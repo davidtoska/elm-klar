@@ -6,6 +6,7 @@ another page or another person stays.
 -}
 
 import Page.Account as Account
+import Page.Admin as Admin
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -22,6 +23,7 @@ import Page.Views as Views
 
 type alias Pages =
     { account : Maybe Account.Model
+    , admin : Maybe Admin.Model
     , issues : Maybe IssuesT.Model
     , my : Maybe IssuesT.Model
     , views : Maybe Views.Model
@@ -41,6 +43,7 @@ type alias Pages =
 none : Pages
 none =
     { account = Nothing
+    , admin = Nothing
     , issues = Nothing
     , my = Nothing
     , views = Nothing

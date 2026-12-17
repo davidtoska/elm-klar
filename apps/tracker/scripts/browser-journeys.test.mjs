@@ -457,7 +457,7 @@ test('J11 palette and keys: Ctrl+K finds an issue by its key first, assign ola s
 test('the / key focuses the search box of each list (ids of Shortcuts.searchBoxOf)', { timeout: 150000 }, async () => {
   await freshSession();
   await signIn(page, server.url, people.ada);
-  const boxes = { '/issues': 'issues-search', '/projects': 'projects-search', '/audit': 'audit-search', '/search': 'search-text' };
+  const boxes = { '/issues': 'issues-search', '/projects': 'projects-search', '/admin/audit': 'audit-search', '/search': 'search-text' };
   for (const [path, id] of Object.entries(boxes)) {
     await goto(page, server.url + path);
     await page.wait(`!!document.getElementById(${JSON.stringify(id)})`, `the search box ${id} on ${path}`);

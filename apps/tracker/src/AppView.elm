@@ -26,6 +26,7 @@ import Klar.Theme as Theme
 import Live
 import Navigation
 import Page.Account as Account
+import Page.Admin as Admin
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -185,8 +186,8 @@ pageView ctx model =
         VelocityRoute ->
             pageOr pages.velocity (ReportVelocity.view ctx.settings >> Html.map VelocityMsg)
 
-        AuditRoute ->
-            logs
+        AdminRoute tab ->
+            pageOr pages.admin (Admin.view ctx tab >> Html.map AdminMsg)
 
         ActivityRoute ->
             logs
@@ -269,6 +270,14 @@ pageOverlays ctx model =
 
         ( SprintsRoute _, _, Just page ) ->
             List.map (Overlay.map SprintsMsg) (Sprints.overlays ctx page)
+
+        ( AdminRoute _, _, _ ) ->
+            case model.pages.admin of
+                Just page ->
+                    List.map (Overlay.map AdminMsg) (Admin.overlays ctx page)
+
+                Nothing ->
+                    []
 
         ( BoardRoute, _, _ ) ->
             case model.pages.board of

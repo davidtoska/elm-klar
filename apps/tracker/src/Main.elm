@@ -24,6 +24,7 @@ import Live
 import LiveGlue
 import Navigation exposing (Entry)
 import Page.Account as Account
+import Page.Admin as Admin
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -46,6 +47,7 @@ import Palette
 import Preferences
 import Route exposing (Route(..))
 import Shortcuts
+import Subs
 import Time
 import Types exposing (Model, Msg(..), SessionState(..), context, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
 import Url exposing (Url)
@@ -63,53 +65,10 @@ main =
         { init = init
         , update = update
         , view = AppView.view
-        , subscriptions = subscriptions
+        , subscriptions = Subs.subscriptions
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
-
-
-subscriptions : Model -> Sub Msg
-subscriptions model =
-    Sub.batch
-        [ Time.every 60000 Tick
-        , Shortcut.subscription ShortcutMsg (shortcutsOf model) model.shortcuts
-        , case ( model.route, model.pages.issue ) of
-            ( IssueRoute _, Just page ) ->
-                Sub.map IssueMsg (Issue.subscriptions page)
-
-            ( BoardRoute, _ ) ->
-                case model.pages.board of
-                    Just page ->
-                        Sub.map BoardMsg (Board.subscriptions page)
-
-                    Nothing ->
-                        Sub.none
-
-            _ ->
-                Sub.none
-        , listKeysSub model
-        , if sessionOf model == Nothing then
-            Sub.none
-
-          else
-            Sub.map LiveMsg (Live.subscriptions model.live)
-        ]
-
-
-{-| The keys of a selection in a list (s, a, p, l open the bulk edit).
--}
-listKeysSub : Model -> Sub Msg
-listKeysSub model =
-    case ( model.route, model.pages.issues, model.pages.my ) of
-        ( BacklogRoute, Just page, _ ) ->
-            Sub.map IssuesMsg (Issues.subscriptions (context model) page)
-
-        ( MyRoute _, _, Just page ) ->
-            Sub.map MyMsg (Issues.subscriptions (context model) page)
-
-        _ ->
-            Sub.none
 
 
 seedOf : D.Value -> String
@@ -432,6 +391,9 @@ update msg model =
 
         AccountMsg inner ->
             step .account (\p s -> { s | account = Just p }) AccountMsg Account.update inner model
+
+        AdminMsg inner ->
+            step .admin (\p s -> { s | admin = Just p }) AdminMsg Admin.update inner model
 
         LiveMsg inner ->
             let

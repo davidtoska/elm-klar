@@ -187,6 +187,7 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	diff := changes(c.DB, before, &rec)
 	if err = writeIssueFields(c.DB, c, before, &rec, "changed"); err != nil {
 		return nil, err
 	}
@@ -195,7 +196,7 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), request(c)); err != nil {
+	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), changeDetail(c, diff)); err != nil {
 		return nil, err
 	}
 	return answer(c, id, merged)

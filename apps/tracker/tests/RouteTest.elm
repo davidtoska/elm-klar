@@ -1,7 +1,7 @@
 module RouteTest exposing (suite)
 
 import Expect
-import Route exposing (MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SettingsTab(..), SprintsTarget(..))
+import Route exposing (AdminTab(..), MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SettingsTab(..), SprintsTarget(..))
 import Test exposing (Test, describe, test)
 import Url
 
@@ -22,7 +22,9 @@ routes =
     , ( "/views", ViewsRoute )
     , ( "/dashboard", DashboardRoute )
     , ( "/board", BoardRoute )
-    , ( "/audit", AuditRoute )
+    , ( "/admin/users", AdminRoute AdminUsers )
+    , ( "/admin/roles", AdminRoute AdminRoles )
+    , ( "/admin/audit", AdminRoute AdminAudit )
     , ( "/activity", ActivityRoute )
     , ( "/issues/new", NewIssueRoute )
     , ( "/issues/KEY", IssueRoute "KEY" )

@@ -6,6 +6,7 @@ module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, r
 import Api exposing (Session)
 import Api.Views
 import Copy
+import Copy.Admin as CopyAdmin
 import Copy.IssueForm as CopyForm
 import Copy.Live as CopyLive
 import Copy.Views as CopyViews
@@ -14,7 +15,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
-import Route exposing (MyTab(..), Route(..))
+import Route exposing (AdminTab(..), MyTab(..), Route(..))
 import Url
 
 
@@ -24,6 +25,8 @@ type Entry
     | EntryActivity
     | EntryVelocity
     | EntryAudit
+    | EntryUsers
+    | EntryRoles
     | EntryBacklog
     | EntryProjectBacklog
     | EntryMy
@@ -59,7 +62,13 @@ entryOf route =
         BoardRoute ->
             Just EntryBoard
 
-        AuditRoute ->
+        AdminRoute AdminUsers ->
+            Just EntryUsers
+
+        AdminRoute AdminRoles ->
+            Just EntryRoles
+
+        AdminRoute AdminAudit ->
             Just EntryAudit
 
         ActivityRoute ->
@@ -100,7 +109,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -145,6 +154,12 @@ keyOf entry =
         EntryAudit ->
             "audit"
 
+        EntryUsers ->
+            "users"
+
+        EntryRoles ->
+            "roles"
+
         EntryProjects ->
             "projects"
 
@@ -184,15 +199,34 @@ entries l session views unread =
             , whenTeam session (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.list)
             , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.list)
-            , whenCan "audit.read" session (item EntryAudit (CopyReports.auditTitle l) "/audit" Icon.list)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]
         )
-    , SideNav.section (CopyViews.navViews l)
-        (List.map (\r -> item (EntryView r.id) r.name ("/issues?view=" ++ Url.percentEncode r.name) Icon.list) (Api.Views.navigation session.user.id views)
-            ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.list ]
-        )
     ]
+        ++ adminSection l session
+        ++ [ SideNav.section (CopyViews.navViews l)
+                (List.map (\r -> item (EntryView r.id) r.name ("/issues?view=" ++ Url.percentEncode r.name) Icon.list) (Api.Views.navigation session.user.id views)
+                    ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.list ]
+                )
+           ]
+
+
+{-| The Administration section; nobody without a permission of it sees the heading.
+-}
+adminSection : Locale -> Session -> List (SideNav.Entry Entry msg)
+adminSection l session =
+    case
+        List.filterMap identity
+            [ whenCan "user.manage" session (item EntryUsers (CopyAdmin.usersTitle l) "/admin/users" Icon.list)
+            , whenCan "user.manage" session (item EntryRoles (CopyAdmin.rolesTitle l) "/admin/roles" Icon.list)
+            , whenCan "audit.read" session (item EntryAudit (CopyAdmin.auditTitle l) "/admin/audit" Icon.list)
+            ]
+    of
+        [] ->
+            []
+
+        found ->
+            [ SideNav.section (CopyAdmin.adminSection l) found ]
 
 
 {-| The unread items on an entry; at zero the entry shows no number.
@@ -268,7 +302,13 @@ routeAllowed session route =
         SprintsRoute _ ->
             not (isGuest session)
 
-        AuditRoute ->
+        AdminRoute AdminUsers ->
+            Api.can "user.manage" session
+
+        AdminRoute AdminRoles ->
+            Api.can "role.read" session
+
+        AdminRoute AdminAudit ->
             Api.can "audit.read" session
 
         ActivityRoute ->

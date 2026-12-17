@@ -31,6 +31,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Live
 import Navigation exposing (Entry(..))
 import Page.Account as Account
+import Page.Admin as Admin
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -153,8 +154,8 @@ enterRoute model0 =
         BoardRoute ->
             into BoardMsg (\p s -> { s | board = Just p }) model (Board.init ctx.keySeed ctx.currentProject)
 
-        AuditRoute ->
-            into LogsMsg (\p s -> { s | logs = Just p }) model (Logs.init Logs.Audit)
+        AdminRoute tab ->
+            into AdminMsg (\p s -> { s | admin = Just p }) model (Admin.init ctx tab)
 
         ActivityRoute ->
             into LogsMsg (\p s -> { s | logs = Just p }) model (Logs.init Logs.Feed)
@@ -320,7 +321,7 @@ addressOfTarget model target =
             Route.href ActivityRoute
 
         Audit ->
-            Route.href AuditRoute
+            Route.href (AdminRoute Route.AdminAudit)
 
 
 storeProject : Model -> String -> Cmd Msg

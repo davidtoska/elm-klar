@@ -39,6 +39,10 @@ func (s *Server) routes() {
 	route("PUT /api/profile", klar.SignedIn, s.putProfile)
 
 	route("GET /api/users", readIssues, s.listUsers)
+	list("GET /api/admin/users", "user.manage", userRule, s.adminUsers)
+	route("POST /api/users", "user.manage", s.createUser)
+	route("PUT /api/users/{id}", "user.manage", s.updateUser)
+	route("GET /api/roles", "role.read", s.listRoles)
 	route("GET /api/projects", readIssues, s.listProjects)
 	route("GET /api/projects/{id}", readIssues, s.getProject)
 	route("GET /api/projects/key-free", "project.create", s.keyFree)
@@ -109,4 +113,5 @@ func (s *Server) routes() {
 	route("GET /api/roadmap", reports, s.roadmap)
 	route("GET /api/search", readIssues, s.search)
 	list("GET /api/audit", "audit.read", auditRule, s.listAudit)
+	list("GET /api/audit/export.csv", "audit.read", auditRule, s.exportAudit)
 }

@@ -1,5 +1,6 @@
 module Route exposing
-    ( Condition
+    ( AdminTab(..)
+    , Condition
     , MyTab(..)
     , ProjectTab(..)
     , ProjectsTarget(..)
@@ -20,6 +21,7 @@ projects and sprints screens live here so that the router does not import its pa
 -}
 
 import Copy
+import Copy.Admin as CopyAdmin
 import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
 import Copy.Views as CopyViews
@@ -64,6 +66,14 @@ type SettingsTab
     | SettingsShortcuts
 
 
+{-| The three screens of Administration, each an address of its own.
+-}
+type AdminTab
+    = AdminUsers
+    | AdminRoles
+    | AdminAudit
+
+
 type MyTab
     = MyAssigned
     | MyReported
@@ -78,7 +88,7 @@ type Route
     | DashboardRoute
     | VelocityRoute
     | BoardRoute
-    | AuditRoute
+    | AdminRoute AdminTab
     | ActivityRoute
     | IssueRoute String
     | NewIssueRoute
@@ -119,7 +129,9 @@ parser =
         , Parser.map DashboardRoute (Parser.s "dashboard")
         , Parser.map VelocityRoute (Parser.s "reports" </> Parser.s "velocity")
         , Parser.map BoardRoute (Parser.s "board")
-        , Parser.map AuditRoute (Parser.s "audit")
+        , Parser.map (AdminRoute AdminUsers) (Parser.s "admin" </> Parser.s "users")
+        , Parser.map (AdminRoute AdminRoles) (Parser.s "admin" </> Parser.s "roles")
+        , Parser.map (AdminRoute AdminAudit) (Parser.s "admin" </> Parser.s "audit")
         , Parser.map ActivityRoute (Parser.s "activity")
         , Parser.map NewIssueRoute (Parser.s "issues" </> Parser.s "new")
         , Parser.map EditIssueRoute (Parser.s "issues" </> Parser.string </> Parser.s "edit")
@@ -192,8 +204,14 @@ href route =
         BoardRoute ->
             "/board"
 
-        AuditRoute ->
-            "/audit"
+        AdminRoute AdminUsers ->
+            "/admin/users"
+
+        AdminRoute AdminRoles ->
+            "/admin/roles"
+
+        AdminRoute AdminAudit ->
+            "/admin/audit"
 
         ActivityRoute ->
             "/activity"
@@ -342,8 +360,14 @@ title l route =
         BoardRoute ->
             CopyReports.boardTitle l
 
-        AuditRoute ->
-            CopyReports.auditTitle l
+        AdminRoute AdminUsers ->
+            CopyAdmin.usersTitle l
+
+        AdminRoute AdminRoles ->
+            CopyAdmin.rolesTitle l
+
+        AdminRoute AdminAudit ->
+            CopyAdmin.auditTitle l
 
         ActivityRoute ->
             CopyReports.activityTitle l

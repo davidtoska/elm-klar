@@ -70,7 +70,7 @@ searchBoxOf route =
         ProjectsRoute _ ->
             "projects-search"
 
-        AuditRoute ->
+        AdminRoute Route.AdminAudit ->
             "audit-search"
 
         SearchRoute ->

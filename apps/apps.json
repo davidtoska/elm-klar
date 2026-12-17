@@ -79,7 +79,8 @@
         "apps/harbor/scripts/browser-sales.test.mjs",
         "apps/harbor/scripts/browser-approval.test.mjs",
         "apps/harbor/scripts/browser-portal.test.mjs",
-        "apps/harbor/scripts/browser-stock.test.mjs"
+        "apps/harbor/scripts/browser-stock.test.mjs",
+        "apps/harbor/scripts/browser-supply.test.mjs"
       ]
     },
     {
@@ -105,7 +106,8 @@
         "apps/fleet/scripts/browser-notices.test.mjs",
         "apps/fleet/scripts/browser-customers.test.mjs", "apps/fleet/scripts/browser-orders.test.mjs",
         "apps/fleet/scripts/browser-drivers.test.mjs",
-        "apps/fleet/scripts/browser-schedule.test.mjs"
+        "apps/fleet/scripts/browser-schedule.test.mjs",
+        "apps/fleet/scripts/browser-vehicles.test.mjs"
       ]
     },
     {
@@ -154,6 +156,7 @@
       "browserTests": [
         "apps/tracker/scripts/browser.test.mjs",
         "apps/tracker/scripts/browser-live.test.mjs",
+        "apps/tracker/scripts/browser-admin.test.mjs",
         "apps/tracker/scripts/browser-journeys.test.mjs",
         "apps/tracker/scripts/browser-views.test.mjs",
         "apps/tracker/scripts/browser-bulk.test.mjs",
@@ -186,6 +189,7 @@
         "apps/ledger/scripts/browser-parts.test.mjs", "apps/ledger/scripts/browser-dashboard.test.mjs", "apps/ledger/scripts/browser-statements.test.mjs", "apps/ledger/scripts/browser-vat.test.mjs",
         "apps/ledger/scripts/browser-close.test.mjs",
         "apps/ledger/scripts/browser-admin.test.mjs",
+        "apps/ledger/scripts/browser-live.test.mjs",
         "apps/ledger/scripts/browser-journal.test.mjs",
         "apps/ledger/scripts/browser-demo.test.mjs"
       ]
@@ -213,6 +217,7 @@
         "apps/helpdesk/scripts/browser-automations.test.mjs", "apps/helpdesk/scripts/browser-dashboard.test.mjs", "apps/helpdesk/scripts/browser-audit.test.mjs", "apps/helpdesk/scripts/browser-reports.test.mjs",
         "apps/helpdesk/scripts/browser-admin.test.mjs",
         "apps/helpdesk/scripts/browser-queues.test.mjs",
+        "apps/helpdesk/scripts/browser-assistant.test.mjs",
         "apps/helpdesk/scripts/browser-notifications.test.mjs",
         "apps/helpdesk/scripts/browser-macros.test.mjs"
       ]
@@ -233,6 +238,7 @@
       "browserTests": [
         "apps/pulse/scripts/browser.test.mjs",
         "apps/pulse/scripts/browser-admin.test.mjs",
+        "apps/pulse/scripts/browser-deploys.test.mjs",
         "apps/pulse/scripts/browser-telemetry.test.mjs",
         "apps/pulse/scripts/browser-observe.test.mjs",
         "apps/pulse/scripts/browser-logs.test.mjs",
@@ -265,7 +271,9 @@
         "apps/campus/scripts/browser-timetable.test.mjs",
         "apps/campus/scripts/browser-enrolment.test.mjs",
         "apps/campus/scripts/browser-teaching.test.mjs",
-        "apps/campus/scripts/browser-sweeps.test.mjs"
+        "apps/campus/scripts/browser-sweeps.test.mjs",
+        "apps/campus/scripts/browser-grades.test.mjs",
+        "apps/campus/scripts/browser-messages.test.mjs"
       ]
     },
     {
@@ -286,6 +294,7 @@
         "apps/console/scripts/browser.test.mjs",
         "apps/console/scripts/browser-admin.test.mjs",
         "apps/console/scripts/browser-rollouts.test.mjs",
+        "apps/console/scripts/browser-planedit.test.mjs",
         "apps/console/scripts/browser-tenants.test.mjs",
         "apps/console/scripts/browser-invitations.test.mjs",
         "apps/console/scripts/browser-roles.test.mjs",

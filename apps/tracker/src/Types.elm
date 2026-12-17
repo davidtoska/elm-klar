@@ -33,6 +33,7 @@ import Klar.ShortcutHelp as ShortcutHelp
 import Live
 import Navigation exposing (Entry)
 import Page.Account as Account
+import Page.Admin as Admin
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -125,6 +126,7 @@ type Msg
     | DashboardMsg Home.Msg
     | VelocityMsg ReportVelocity.Msg
     | LogsMsg Logs.Msg
+    | AdminMsg Admin.Msg
     | SettingsMsg PageSettings.Msg
     | AccountMsg Account.Msg
     | LiveMsg Live.Msg

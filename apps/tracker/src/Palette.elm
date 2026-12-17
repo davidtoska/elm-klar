@@ -210,7 +210,7 @@ overlay ctx input model =
                 , go Sprints (SprintsRoute Route.SprintsListing) (F.goSprints l)
                 , go Projects (ProjectsRoute Route.ProjectsListing) (F.goProjects l)
                 , go Activity ActivityRoute (F.goActivity l)
-                , go Audit AuditRoute (F.goAudit l)
+                , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)
                 ]
 
         create =

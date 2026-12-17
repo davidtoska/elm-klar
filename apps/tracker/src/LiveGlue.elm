@@ -9,6 +9,7 @@ import Browser.Navigation as Nav
 import Driver exposing (endSession, step)
 import Events
 import Live
+import Page.Admin as Admin
 import Page.Home as Home
 import Page.Issues as Issues
 import Page.Logs as Logs
@@ -69,8 +70,8 @@ refresh entities model =
             DashboardRoute ->
                 step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Home.update) ctx i p Events.homeOuts) Home.refreshMsg model
 
-            AuditRoute ->
-                step .logs (\p s -> { s | logs = Just p }) LogsMsg (\ctx i p -> Events.outs (\_ -> Logs.update) ctx i p Events.expiredOuts) Logs.reloadMsg model
+            AdminRoute _ ->
+                step .admin (\p s -> { s | admin = Just p }) AdminMsg Admin.update Admin.reload model
 
             ActivityRoute ->
                 step .logs (\p s -> { s | logs = Just p }) LogsMsg (\ctx i p -> Events.outs (\_ -> Logs.update) ctx i p Events.expiredOuts) Logs.reloadMsg model

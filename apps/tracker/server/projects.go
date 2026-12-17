@@ -409,7 +409,7 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	if archived != cur.Archived {
 		what = map[bool]string{true: "Archived project ", false: "Unarchived project "}[archived]
 	}
-	if err := c.Audit("update", "project", id, what+cur.Key, request(c)); err != nil {
+	if err := c.Audit("update", "project", id, what+cur.Key, changeDetail(c, [][3]string{{"name", cur.Name, name}, {"description", cur.Description, desc}, {"archived", fmt.Sprint(cur.Archived), fmt.Sprint(archived)}, {"visibility", cur.Visibility, visibility}})); err != nil {
 		return nil, err
 	}
 	d, err := projectDetail(c.DB, id)
