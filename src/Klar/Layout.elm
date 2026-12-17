@@ -296,8 +296,9 @@ fillRest =
 
 
 {-| A `grid` with this many equal columns. There is always at least one column:
-0 and negative numbers count as 1. If a grid has both `columns` and `minColumn`,
-`columns` wins.
+0 and negative numbers count as 1. With `minColumn` as well, `columns` is the
+most columns the grid has: `columns 3, minColumn 320` has 3 columns where each
+gets at least 320 pixels, then 2, then 1 on a narrow screen (see `columnSpan`).
 -}
 columns : Int -> Attribute msg
 columns n =
@@ -309,7 +310,8 @@ wide, sharing the free space between them. Columns that would be empty collapse
 (`auto-fit`), so two children in a wide grid share the whole row. On a screen narrower than one column
 there is a single column of full width. A grid with neither `columns` nor
 `minColumn` behaves like `minColumn 240`. The smallest width is 16 pixels:
-smaller numbers (and 0 and negative numbers) count as 16.
+smaller numbers (and 0 and negative numbers) count as 16. Together with `columns`
+it caps the count: see `columns`.
 -}
 minColumn : Int -> Attribute msg
 minColumn px =
@@ -319,8 +321,24 @@ minColumn px =
 {-| How many columns the element takes in the `grid` it sits in: a chart over two
 columns next to two narrow tiles. It is at least 1 and never more than the columns of
 the grid, so `columnSpan 4` in a grid of `columns 3` takes the whole row. A responsive
-grid (`minColumn`) changes its number of columns with the width, so there every
-element takes one column. Give it to the layout that is the child of the grid, around
+grid with only `minColumn` has no fixed count, so there every element takes one column.
+
+For a span that stacks on a narrow screen, give the grid both `columns` and
+`minColumn`. The grid then has as many columns as fit (at most `columns`), and a
+spanned element takes at most the columns there are: in
+`columns 3, minColumn 320` a `columnSpan 2` element takes 2 of 3 columns on a
+wide screen, the whole row when only 2 fit, and on a phone, where 1 fits, every
+element stacks in one column of full width. No width or resize handling in the
+page is needed:
+
+    Layout.grid [ Layout.columns 3, Layout.minColumn 320 ]
+        [ Layout.stack [ Layout.columnSpan 2 ] [ detailsCard ]
+        , sidePanel
+        ]
+
+Such a grid counts its columns from its own width, so it takes the full width of
+the place it is in (inside a `row`, it shares the row with the elements beside it).
+Give `columnSpan` to the layout that is the child of the grid, around
 a card if the cell is a card, or to a grid inside the grid (a block of tiles over two
 columns; its own `columns` are for what is inside it):
 
@@ -434,7 +452,8 @@ row attributes children =
 
 {-| Lays the children out in a CSS grid. Use `columns n` for a fixed number of
 equal columns or `minColumn px` for a responsive grid that adds and removes
-columns as the space changes.
+columns as the space changes. Give both for at most `n` columns that stack on a
+narrow screen, a `columnSpan` element included (see `columnSpan`).
 
     Layout.grid [ Layout.columns 3, Layout.gap 4 ] cards
 
@@ -447,7 +466,25 @@ grid attributes children =
 
         template =
             case ( config.columns, config.minColumn ) of
-                ( Just n, _ ) ->
+                -- At most n columns of at least px each: a column is a third (with
+                -- n = 3) of the grid, or px if that is wider, or the whole grid if
+                -- the grid is narrower than px. `auto-fill` and not `auto-fit`, so
+                -- that a grid with fewer children than columns keeps the empty
+                -- columns, as `columns n` alone does.
+                ( Just n, Just px ) ->
+                    if n > 1 then
+                        "repeat(auto-fill, minmax(min(100%, max("
+                            ++ String.fromInt px
+                            ++ "px, (100% - "
+                            ++ String.fromInt (n - 1)
+                            ++ " * var(--klar-gap)) / "
+                            ++ String.fromInt n
+                            ++ ")), 1fr))"
+
+                    else
+                        "repeat(1, minmax(0, 1fr))"
+
+                ( Just n, Nothing ) ->
                     "repeat(" ++ String.fromInt n ++ ", minmax(0, 1fr))"
 
                 -- `min(..., 100%)`: a column never gets wider than the grid,
@@ -462,19 +499,33 @@ grid attributes children =
         -- How many columns a `columnSpan` inside may take. A class and not a custom
         -- property on the grid itself: a grid inside a grid would hide the count of
         -- the grid it sits in from its own `columnSpan`. The stylesheet has a rule for
-        -- 1 to 24 columns; a responsive grid counts as one.
-        spanLimit =
-            case config.columns of
-                Just n ->
-                    "klar-grid--cols-" ++ String.fromInt (min 24 n)
+        -- 1 to 24 columns; a responsive grid counts as one. A grid with both
+        -- `columns` and `minColumn` (klar-grid--fit) has a number of columns that
+        -- changes with its width: the stylesheet counts them from the width of the
+        -- grid (a size container) with --klar-fit-min and --klar-fit-cols.
+        ( spanLimit, fitDeclarations ) =
+            case ( config.columns, config.minColumn ) of
+                ( Just n, Just px ) ->
+                    if n > 1 then
+                        ( "klar-grid--fit"
+                        , [ ( "--klar-fit-min", String.fromInt px ++ "px" )
+                          , ( "--klar-fit-cols", String.fromInt n )
+                          ]
+                        )
 
-                Nothing ->
-                    "klar-grid--cols-1"
+                    else
+                        ( "klar-grid--cols-1", [] )
+
+                ( Just n, Nothing ) ->
+                    ( "klar-grid--cols-" ++ String.fromInt (min 24 n), [] )
+
+                ( Nothing, _ ) ->
+                    ( "klar-grid--cols-1", [] )
     in
     Html.div
         (commonAttributes "klar-grid"
             [ spanLimit ]
-            [ ( "--klar-grid-template", template ) ]
+            (( "--klar-grid-template", template ) :: fitDeclarations)
             config
         )
         children

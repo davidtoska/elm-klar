@@ -139,6 +139,9 @@
   grid-template-columns: var(--klar-grid-template, repeat(auto-fit, minmax(240px, 1fr)));
   gap: var(--klar-gap, var(--klar-space-3));
 }
+/* Layout.grid with both `columns n` and `minColumn px` (klar-grid--fit): at most n columns of at least px each, fewer as the grid narrows. The grid is a size container (width 100%, since an inline-size container has no width of its own in a flex row) so that its children can count its columns from its width (100cqi): floor((width + gap) / (px + gap)), between 1 and n, the same count as the auto-fill template. tan(atan2(a, b)) is a / b without units; 0.05px keeps an exact fit from rounding down. A columnSpan inside never takes more columns than there are, so a spanned child takes the whole row and then stacks. */
+.klar-grid--fit { container-type: inline-size; width: 100%; --klar-fit-gap: var(--klar-gap, var(--klar-space-3)); }
+.klar-grid--fit > * { --klar-span-max: clamp(1, round(down, tan(atan2(100cqi + var(--klar-fit-gap) + 0.05px, var(--klar-fit-min) + var(--klar-fit-gap)))), var(--klar-fit-cols)); }
 .klar-row--wrap { flex-wrap: wrap; }
 .klar-row--align-start, .klar-grid--align-start { align-items: flex-start; }
 .klar-row--align-center, .klar-grid--align-center { align-items: center; }
