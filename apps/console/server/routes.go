@@ -183,6 +183,18 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/mfa/enrol", scope: "signedIn", handler: postEnrol},
 		{kind: "write", method: "POST", pattern: "/api/session/mfa", scope: "signedIn", handler: postSessionMfa},
 		{kind: "write", method: "POST", pattern: "/api/tenants/extend-trials", scope: "platform", permission: "subscription.manage", handler: extendTrials},
+		{kind: "read", method: "GET", pattern: "/api/outbox", scope: "platform", permission: "delivery.read", handler: listOutbox},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/outbox", scope: "tenant", permission: "org.audit", handler: listOutbox},
+		{kind: "read", method: "GET", pattern: "/api/staff", scope: "platform", permission: "staff.read", handler: listStaff},
+		{kind: "write", method: "POST", pattern: "/api/staff", scope: "platform", permission: "staff.manage", handler: createStaff},
+		{kind: "write", method: "PUT", pattern: "/api/staff/{id}", scope: "platform", permission: "staff.manage", handler: putStaff},
+		{kind: "write", method: "POST", pattern: "/api/staff/{id}/deactivate", scope: "platform", permission: "staff.manage", handler: deactivateStaff},
+		{kind: "write", method: "POST", pattern: "/api/staff/{id}/reactivate", scope: "platform", permission: "staff.manage", handler: reactivateStaff},
+		{kind: "read", method: "GET", pattern: "/api/platform-settings", scope: "platform", permission: "platform.settings", handler: getPlatformSettings},
+		{kind: "write", method: "PUT", pattern: "/api/platform-settings", scope: "platform", permission: "platform.settings", handler: putPlatformSettings},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{id}/notes", scope: "platform", permission: "tenant.read", handler: listNotes},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/notes", scope: "platform", permission: "tenant.update", handler: createNote},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/notes/resolve", scope: "platform", permission: "tenant.update", handler: resolveNote},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

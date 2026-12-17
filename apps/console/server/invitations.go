@@ -217,6 +217,9 @@ func createInvitations(c *Ctx) (any, error) {
 			return nil, err
 		}
 		it.AcceptLink = "/invite/" + token
+		if err := c.mail(c.Tenant(), row.Email, "invitation", map[string]string{"tenant": tenantNameOf(c.DB, c.Tenant()), "link": it.AcceptLink}, "invitation", id); err != nil {
+			return nil, err
+		}
 		items = append(items, *it)
 	}
 	left, _, _, err := c.seatInfo()
@@ -268,6 +271,9 @@ func resendInvitation(c *Ctx) (any, error) {
 		return nil, err
 	}
 	out.AcceptLink = "/invite/" + token
+	if err := c.mail(c.Tenant(), out.Email, "invitation", map[string]string{"tenant": tenantNameOf(c.DB, c.Tenant()), "link": out.AcceptLink}, "invitation", id); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

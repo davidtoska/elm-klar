@@ -8,6 +8,7 @@ the session ends or the person is switched (Main starts again from `init`).
 import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.AdminArea
 import Page.ApiKeyNew
 import Page.ApiKeys
 import Page.ApiRequests
@@ -93,7 +94,7 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries || Page.AdminArea.isDirty model.admin
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
@@ -239,6 +240,10 @@ enter context route query model =
             Page.BillingArea.enter context route query model.billing
                 |> (\( next, cmd, out ) -> ( { model | billing = next }, Cmd.map BillingMsg cmd, out ))
 
+        AdminOf ->
+            Page.AdminArea.enter context route query model.admin
+                |> (\( next, cmd, out ) -> ( { model | admin = next }, Cmd.map AdminMsg cmd, out ))
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -366,6 +371,10 @@ update context msg model =
             Page.PlansArea.update context inner model.plans
                 |> (\( next, cmd, out ) -> ( { model | plans = next }, Cmd.map PlansMsg cmd, out ))
 
+        AdminMsg inner ->
+            Page.AdminArea.update context inner model.admin
+                |> (\( next, cmd, out ) -> ( { model | admin = next }, Cmd.map AdminMsg cmd, out ))
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -472,6 +481,9 @@ view context route model =
 
         BillingOf ->
             wrap BillingMsg (Page.BillingArea.view context route model.billing)
+
+        AdminOf ->
+            wrap AdminMsg (Page.AdminArea.view context route model.admin)
 
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }

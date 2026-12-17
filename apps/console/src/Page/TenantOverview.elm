@@ -12,6 +12,7 @@ import Api
 import Api.Tenants as Tenants exposing (Overview)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Admin as AdminTexts
 import Copy.Overview as Texts
 import Copy.Requests as RequestTexts
 import Copy.Support as SupportTexts
@@ -378,7 +379,15 @@ activityView context tenant =
     Layout.stack [ Layout.gap 2 ]
         (Ui.trail context.settings { id = "tenant-activity", title = Texts.recentActivity locale, empty = Texts.noActivity locale, rows = tenant.trail }
             :: (if Context.canInTenant context "org.audit" then
-                    [ Link.view [ Link.id "tenant-audit-link", Link.settings context.settings ] (Link.internal (Route.href (Route.TenantAudit tenant.id))) (Copy.auditLog locale) ]
+                    [ Link.view [ Link.id "tenant-audit-link", Link.settings context.settings ] (Link.internal (Route.href (Route.TenantAudit tenant.id))) (Copy.auditLog locale)
+                    , Link.view [ Link.id "tenant-outbox-link", Link.settings context.settings ] (Link.internal (Route.href (Route.TenantOutbox tenant.id))) (AdminTexts.outboxTitle locale)
+                    ]
+
+                else
+                    []
+               )
+            ++ (if context.user.kind == "staff" && Context.can context "tenant.read" then
+                    [ Link.view [ Link.id "tenant-notes-link", Link.settings context.settings ] (Link.internal (Route.href (Route.TenantNotes tenant.id))) (AdminTexts.notesTitle locale) ]
 
                 else
                     []

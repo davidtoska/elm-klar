@@ -5,6 +5,7 @@ module Pages.Overlays exposing (overlays, refresh)
 
 import Context exposing (Context, Out)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.AdminArea
 import Page.ApiKeyNew
 import Page.ApiKeys
 import Page.ApiRequests
@@ -92,6 +93,9 @@ overlays context route model =
 
         BillingOf ->
             List.map (Overlay.map BillingMsg) (Page.BillingArea.overlays context route model.billing)
+
+        AdminOf ->
+            List.map (Overlay.map AdminMsg) (Page.AdminArea.overlays context route model.admin)
 
         _ ->
             []

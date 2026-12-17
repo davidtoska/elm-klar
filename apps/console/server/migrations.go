@@ -267,4 +267,15 @@ CREATE TABLE simulated_dns(name TEXT PRIMARY KEY, txt TEXT NOT NULL) WITHOUT ROW
 ALTER TABLE users ADD COLUMN totp_secret TEXT;
 ALTER TABLE session_info ADD COLUMN mfa TEXT NOT NULL DEFAULT '';
 `},
+	{Version: 12, Name: "outbox", SQL: `
+CREATE TABLE outbox(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER REFERENCES tenants(id), to_email TEXT NOT NULL, kind TEXT NOT NULL,
+  subject TEXT NOT NULL, body_md TEXT NOT NULL, at TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', entity_id INTEGER);
+CREATE INDEX outbox_at ON outbox(at, id);
+CREATE INDEX outbox_tenant ON outbox(tenant_id, at, id);
+CREATE TABLE tenant_notes(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), parent_id INTEGER REFERENCES tenant_notes(id),
+  author_id INTEGER NOT NULL REFERENCES users(id), body_md TEXT NOT NULL, at TEXT NOT NULL, edited_at TEXT, resolved INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX tenant_notes_tenant ON tenant_notes(tenant_id, at, id);
+`},
 }

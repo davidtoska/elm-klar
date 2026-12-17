@@ -64,6 +64,12 @@ current maybeSession route =
         ( Just session, Route.TenantAudit id ) ->
             staffOr session Route.Tenants (Route.TenantAudit id)
 
+        ( Just session, Route.TenantOutbox id ) ->
+            staffOr session Route.Tenants (Route.TenantOutbox id)
+
+        ( Just _, Route.TenantNotes id ) ->
+            Route.Tenants
+
         ( Just session, Route.TenantEndpoint id _ ) ->
             staffOr session Route.Tenants (Route.TenantWebhooks id)
 
@@ -174,6 +180,24 @@ entries settings maybeSession =
                                         else
                                             []
                                        )
+                                    ++ (if allowed "delivery.read" session then
+                                            [ item Route.Outbox Icon.mail ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "staff.read" session then
+                                            [ item Route.Staff Icon.users ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "platform.settings" session then
+                                            [ item Route.PlatformSettings Icon.sliders ]
+
+                                        else
+                                            []
+                                       )
                                 )
                                 ++ section (ReportTexts.navTitle locale)
                                     (if allowed "report.read" session then
@@ -238,7 +262,7 @@ entries settings maybeSession =
                                             []
                                        )
                                     ++ (if allowed "org.audit" session then
-                                            [ item (Route.TenantAudit tenantId) Icon.history ]
+                                            [ item (Route.TenantAudit tenantId) Icon.history, item (Route.TenantOutbox tenantId) Icon.mail ]
 
                                         else
                                             []

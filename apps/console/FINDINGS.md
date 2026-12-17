@@ -166,3 +166,10 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - The bill run applies `pending_*` when it bills the period that starts at `pending_from`: the invoice is priced with the pending terms and the price version of that day, then pending is cleared, a `subscription_changes` row (kind `applied`) is written and `applySubscription` runs. The unique-index guard is also checked by query, so a second run creates nothing.
 - A card subscription whose payment demo is `ok` is charged when its period invoice is issued; the others stay open and get their first retry day at due date + 3.
 - Notification kinds `paymentFailed`, `trialEnding`, `trialMovedToFree` reuse the `name` and `reason` params that the bell already reads. No library request. Left out: mrr_monthly is not rewritten by the bill run (the S22/E1 slices read the tenants copy for the tile).
+
+## E3 (outbox and administration)
+
+- `MarkdownEditor` previews the raw text, so the variables `{{tenant}}` show as written; the settings page shows a second preview under each template with the sample invoice filled in by a plain string replace in Elm. A request would be a "preview transform" attribute on `MarkdownEditor.preview`. No marker in the code.
+- The notes are a route with a link on the tenant overview, not a tab: the tenant sub-navigation is the side navigation here and a tab row would be a second one.
+- `PermissionMatrix` with only locked roles works read-only without `onChange`; the locked reason text shows per role.
+- The seeded seller number 923 456 789 failed the mod 11 check of `MaskedInput.norwegianOrganisationNumber`; the seed now holds 923 456 783.

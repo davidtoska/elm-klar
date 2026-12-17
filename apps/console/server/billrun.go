@@ -149,6 +149,9 @@ VALUES(?,?,?,'invoice','period',NULL,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,0,?)`,
 		if err != nil {
 			return err
 		}
+		if err := mailInvoice(db, now, s.Tenant, id, s.Currency, d.Total, dayOf(start.AddDate(0, 0, termDays))); err != nil {
+			return err
+		}
 		for _, l := range d.Lines {
 			if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,kind,metric,description,quantity,unit_price_micro,amount_minor,period_start,period_end) VALUES(?,?,?,?,?,?,?,?,?)`,
 				id, l.Kind, l.Metric, l.Desc, l.Quantity, l.UnitMicro, l.Amount, l.From, l.To); err != nil {

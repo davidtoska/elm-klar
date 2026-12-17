@@ -29,9 +29,12 @@ func notify(db DB, at time.Time, userID int64, kind string, params map[string]an
 	if tenantID != 0 {
 		tid = tenantID
 	}
-	_, err = db.Exec(`INSERT INTO notifications(user_id,kind,params,entity,entity_id,tenant_id,at) VALUES(?,?,?,?,?,?,?)`,
-		userID, kind, string(raw), entity, eid, tid, stamp(at))
-	return err
+	if _, err = db.Exec(`INSERT INTO notifications(user_id,kind,params,entity,entity_id,tenant_id,at) VALUES(?,?,?,?,?,?,?)`,
+		userID, kind, string(raw), entity, eid, tid, stamp(at)); err != nil {
+		return err
+	}
+	// The mail that goes with it is written in the same transaction (E3).
+	return mailForNotification(db, at, userID, kind, params, entity, entityID, tenantID)
 }
 
 // notifyOwners tells every active Owner of a tenant.

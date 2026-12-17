@@ -69,6 +69,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedSecurity(store, today); err != nil {
 		return err
 	}
+	if err := seedOutbox(store, today); err != nil {
+		return err
+	}
 	return ensureIndexes(store.db)
 }
 
@@ -222,7 +225,7 @@ func seedReference(store *Store, today time.Time) error {
 			}
 		}
 		settings, _ := json.Marshal(map[string]any{
-			"sellerName": "Fjordbase AS", "sellerAddress": "Sjøgata 12, 0150 Oslo", "sellerOrgNumber": "923 456 789 MVA",
+			"sellerName": "Fjordbase AS", "sellerAddress": "Sjøgata 12, 0150 Oslo", "sellerOrgNumber": "923 456 783 MVA",
 			"dunningDays": []int{3, 7, 14}, "paymentTermsDays": 14,
 		})
 		if _, err := tx.Exec(`INSERT INTO platform_settings(id,json,version) VALUES(1,?,1)`, string(settings)); err != nil {

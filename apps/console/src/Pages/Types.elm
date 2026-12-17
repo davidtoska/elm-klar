@@ -3,6 +3,7 @@ module Pages.Types exposing (Model, Msg(..), init)
 {-| The model and message of the pages behind one union (split from `Pages` in S21).
 -}
 
+import Page.AdminArea
 import Page.ApiKeyNew
 import Page.ApiKeys
 import Page.ApiRequests
@@ -71,6 +72,7 @@ type alias Model =
     , deliveries : Page.DeliveriesArea.Model
     , plans : Page.PlansArea.Model
     , billing : Page.BillingArea.Model
+    , admin : Page.AdminArea.Model
     }
 
 
@@ -107,6 +109,7 @@ type Msg
     | DeliveriesMsg Page.DeliveriesArea.Msg
     | PlansMsg Page.PlansArea.Msg
     | BillingMsg Page.BillingArea.Msg
+    | AdminMsg Page.AdminArea.Msg
 
 
 init : Model
@@ -142,4 +145,5 @@ init =
     , deliveries = Page.DeliveriesArea.init
     , plans = Page.PlansArea.init
     , billing = Page.BillingArea.init
+    , admin = Page.AdminArea.init
     }

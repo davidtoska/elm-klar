@@ -8,7 +8,7 @@ import Url
 
 every : List Route
 every =
-    [ Home, SignIn, Tenants, TenantNew, Tenant 7, TenantMembers 7, TenantEdit 7, TenantMember 7 42, TenantInvitations 7, TenantInviteNew 7, TenantApiKeys 7, TenantApiKeyNew 7, TenantWebhooks 7, TenantEndpoint 7 3, TenantDelivery 7 "dlv_00ff", Deliveries, Delivery "dlv_00ff", TenantFeatures 7, TenantRoles 7, TenantRole 7 12, TenantSupport 7, Impersonations, Audit, ReportRevenue, ReportUsage, Flags, Flag "new-export-pipeline", TenantAudit 7, Invite "ab12cd", Profile, Appearance, Search, Invoices, Invoice 9, TenantInvoice 7 9, TenantBilling 7, PrintInvoice 7 9 ]
+    [ Home, SignIn, Tenants, TenantNew, Tenant 7, TenantMembers 7, TenantEdit 7, TenantMember 7 42, TenantInvitations 7, TenantInviteNew 7, TenantApiKeys 7, TenantApiKeyNew 7, TenantWebhooks 7, TenantEndpoint 7 3, TenantDelivery 7 "dlv_00ff", Deliveries, Delivery "dlv_00ff", TenantFeatures 7, TenantRoles 7, TenantRole 7 12, TenantSupport 7, Impersonations, Audit, ReportRevenue, ReportUsage, Flags, Flag "new-export-pipeline", TenantAudit 7, Invite "ab12cd", Profile, Appearance, Search, Invoices, Invoice 9, TenantInvoice 7 9, TenantBilling 7, PrintInvoice 7 9, Outbox, TenantOutbox 7, Staff, PlatformSettings, TenantNotes 7 ]
 
 
 parseText : String -> Route

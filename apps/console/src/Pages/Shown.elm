@@ -41,6 +41,7 @@ type Shown
     | DeliveriesOf
     | PlansOf
     | BillingOf
+    | AdminOf
     | Missing
     | Denied String
 
@@ -262,6 +263,21 @@ shownOpen context route =
 
         Route.TenantUsage id ->
             tenantPage context id "usage.read" (\_ -> PlansOf)
+
+        Route.Outbox ->
+            staffOnly context "delivery.read" AdminOf
+
+        Route.TenantOutbox id ->
+            tenantPage context id "org.audit" (\_ -> AdminOf)
+
+        Route.Staff ->
+            staffOnly context "staff.read" AdminOf
+
+        Route.PlatformSettings ->
+            staffOnly context "platform.settings" AdminOf
+
+        Route.TenantNotes _ ->
+            staffOnly context "tenant.read" AdminOf
 
         Route.Flags ->
             staffOnly context "flag.read" FlagsOf

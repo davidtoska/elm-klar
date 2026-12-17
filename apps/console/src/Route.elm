@@ -6,6 +6,7 @@ module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 -}
 
 import Copy
+import Copy.Admin as AdminTexts
 import Copy.Billing as BillingTexts
 import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
@@ -60,6 +61,11 @@ type Route
     | Flags
     | Flag String
     | TenantAudit Int
+    | Outbox
+    | TenantOutbox Int
+    | Staff
+    | PlatformSettings
+    | TenantNotes Int
     | Search
     | Invite String
     | Profile
@@ -183,6 +189,21 @@ toString route =
         TenantAudit id ->
             "tenants/" ++ String.fromInt id ++ "/audit"
 
+        Outbox ->
+            "outbox"
+
+        TenantOutbox id ->
+            "tenants/" ++ String.fromInt id ++ "/outbox"
+
+        Staff ->
+            "staff"
+
+        PlatformSettings ->
+            "settings/platform"
+
+        TenantNotes id ->
+            "tenants/" ++ String.fromInt id ++ "/notes"
+
         Search ->
             "search"
 
@@ -261,6 +282,11 @@ parser =
         , Parser.map ReportUsage (Parser.s "reports" </> Parser.s "usage")
         , Parser.map Flags (Parser.s "flags")
         , Parser.map Flag (Parser.s "flags" </> Parser.string)
+        , Parser.map Outbox (Parser.s "outbox")
+        , Parser.map TenantOutbox (Parser.s "tenants" </> Parser.int </> Parser.s "outbox")
+        , Parser.map Staff (Parser.s "staff")
+        , Parser.map PlatformSettings (Parser.s "settings" </> Parser.s "platform")
+        , Parser.map TenantNotes (Parser.s "tenants" </> Parser.int </> Parser.s "notes")
         , Parser.map Search (Parser.s "search")
         , Parser.map Invite (Parser.s "invite" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
@@ -388,6 +414,21 @@ title locale route =
 
         TenantAudit _ ->
             Copy.auditLog locale
+
+        Outbox ->
+            AdminTexts.outboxTitle locale
+
+        TenantOutbox _ ->
+            AdminTexts.outboxTitle locale
+
+        Staff ->
+            AdminTexts.staffTitle locale
+
+        PlatformSettings ->
+            AdminTexts.settingsTitle locale
+
+        TenantNotes _ ->
+            AdminTexts.notesTitle locale
 
         Search ->
             Shell.searchTitle locale
