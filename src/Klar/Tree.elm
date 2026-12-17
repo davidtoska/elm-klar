@@ -461,6 +461,9 @@ without repeated ids (`fromFlat` would mend those, the sums do not follow it):
     import Klar.Tree as Tree
     import Set
 
+    type alias Category =
+        { id : String, parentId : Maybe String, name : String, products : Int }
+
     totals : List Category -> Dict String Int
     totals rows =
         let

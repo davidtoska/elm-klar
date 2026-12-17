@@ -183,7 +183,7 @@ segment never takes the focus, so its description is also added to the group's
 enters the control. A reason that everyone, also on a touch screen, must see
 belongs in `hint`. Default: none.
 
-    SegmentedControl.option Budget "Budget"
+    SegmentedControl.option "budget" "Budget"
         |> SegmentedControl.withDescription "Needs whole months"
         |> SegmentedControl.disabledOption
 
