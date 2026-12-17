@@ -56,3 +56,4 @@ eight templates and twenty-four faults have full independent evidence.
 
 No new library API has been proposed from this single consumer. Broader claims
 need a domain-distinct second composition and matched evaluation as specified.
+| H16 / seeded batches carry no `warehouse` in `data` | The warehouse of a seeded stock record is a projection column only, so the scope check reads `records.warehouse`, not `data`. Not a library gap. | `server/warehousescope.go`. |

@@ -23,10 +23,12 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Page.Batch
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
 import Page.Home
+import Page.Ledger
 import Page.NoAccess
 import Page.NotFound
 import Page.Order
@@ -41,6 +43,7 @@ import Page.Request
 import Page.Requests as Requests
 import Page.Settings
 import Page.SignIn as SignIn
+import Page.StockLevels
 import Route
 import Screen exposing (Screen(..), screenOf)
 import Ui
@@ -200,6 +203,22 @@ screenView model ctx =
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
                 }
                 model.pages.request
+
+        ShowStockLevels ->
+            Page.StockLevels.view ctx { toMsg = LevelsMsg >> PagesMsg, scope = scoped model } model.pages.levels
+
+        ShowLedger ->
+            Page.Ledger.view ctx { toMsg = LedgerMsg >> PagesMsg, scope = scoped model } model.pages.ledger
+
+        ShowBatch ->
+            Page.Batch.view ctx
+                { command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , noOp = NoOp
+                }
+                model.pages.batch
 
         ShowPortal ->
             Page.Portal.view ctx { refresh = Refresh } model.route.org model.pages.home

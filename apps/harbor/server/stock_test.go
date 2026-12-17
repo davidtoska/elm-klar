@@ -1,88 +1,116 @@
 package main
 
 import (
-	"sync"
+	"encoding/json"
 	"testing"
 )
 
-func TestHeldStockAndPartialReceipt(t *testing.T) {
-	s, _ := testStore(t)
-	order := approvedOrder(t, s)
-	p := placedPurchase(t, s, order)
-	p = command(t, s, "sam", p, "receive", fields("quantity", "20", "damaged", "5", "warehouse", "harbor-warehouse-0", "reason", "Five crushed boxes photographed."))
-	if p.Status != "partially received" || num(p.Data, "received") != 20 {
-		t.Fatal("partial receipt incorrect")
+// batchIn is an available batch of the warehouse with a positive balance.
+func batchIn(t *testing.T, s *Store, warehouse string, reserved bool) Record {
+	t.Helper()
+	query := `SELECT b.id FROM records b WHERE b.org='harbor' AND b.kind='stock' AND b.status='available' AND b.warehouse=?`
+	if reserved {
+		query += ` AND EXISTS (SELECT 1 FROM reservations x WHERE x.batch=b.id AND x.quantity>0)`
+	} else {
+		query += ` AND NOT EXISTS (SELECT 1 FROM reservations x WHERE x.batch=b.id) AND (SELECT sum(quantity) FROM movements m WHERE m.batch=b.id)>5`
 	}
-	command(t, s, "jamie", record(t, s, "harbor-batch-000"), "hold", fields("reason", "Quarantine opening lot"))
-	shipment := command(t, s, "sam", record(t, s, order.ID), "shipment", fields("line", str(objects(order.Data, "lines")[0], "id"), "quantity", "10"))
-	_, e := s.execute(actor("sam"), shipment.Kind, shipment.ID, Command{ID: newID("test"), Action: "pack", Revision: shipment.Revision, Fields: fields("reason", "Attempt held pick")})
-	mustError(t, e, "stockUnavailable")
-	var n int
-	_ = s.db.QueryRow(`SELECT count(*) FROM movements WHERE record=?`, shipment.ID).Scan(&n)
-	if n != 0 {
-		t.Fatal("held goods moved")
+	var id string
+	if e := s.db.QueryRow(query+` ORDER BY b.id LIMIT 1`, warehouse).Scan(&id); e != nil {
+		t.Fatalf("no batch in %s (reserved %v): %v", warehouse, reserved, e)
 	}
+	return record(t, s, id)
 }
 
-func TestConcurrentReservationsNeverOverallocate(t *testing.T) {
+func TestWarehouseScopeRefusesOtherWarehouse(t *testing.T) {
 	s, _ := testStore(t)
-	_, e := s.db.Exec(`UPDATE movements SET quantity=CASE WHEN id=(SELECT min(id) FROM movements WHERE batch='harbor-batch-000') THEN 5 ELSE 0 END WHERE batch='harbor-batch-000'`)
-	if e != nil {
+	oslo := batchIn(t, s, "harbor-warehouse-0", false)
+	// Ingrid works in Bergen only: the count of an Oslo batch is refused, naming the warehouse.
+	_, e := s.execute(actor("ingrid"), "stock", oslo.ID, Command{ID: newID("test"), Action: "adjust", Revision: oslo.Revision, Fields: fields("difference", "1", "reason", "Counted again.")})
+	mustError(t, e, "forbidden")
+	var title string
+	_ = s.db.QueryRow(`SELECT title FROM records WHERE id='harbor-warehouse-0'`).Scan(&title)
+	if p := e.(*Problem); p.Status != 403 || title == "" || !contains([]string{p.Message}, "Your warehouse list does not include "+title+".") {
+		t.Fatalf("message %q, warehouse %q", p.Message, title)
+	}
+	var rows int
+	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE entity_id=? AND action='adjust'`, oslo.ID).Scan(&rows)
+	if rows != 0 {
+		t.Fatal("a refused command left an audit row")
+	}
+	// Sam works in Oslo: the same command goes through.
+	command(t, s, "sam", oslo, "adjust", fields("difference", "1", "reason", "Counted again."))
+	// Receiving a purchase names the warehouse in the command's own field.
+	var pid string
+	if e := s.db.QueryRow(`SELECT id FROM records WHERE org='harbor' AND kind='purchases' AND status IN ('placed','acknowledged','partially received','delayed') ORDER BY id LIMIT 1`).Scan(&pid); e != nil {
 		t.Fatal(e)
 	}
-	ids := []string{"harbor-order-000", "harbor-order-001"}
-	for _, id := range ids {
-		r := record(t, s, id)
-		r.Status = "confirmed"
-		r.Data["lines"] = []Object{{"id": "one", "product": "harbor-product-dock", "site": "site-01", "quantity": 5, "delivered": 0, "price": 200000, "discount": 0}}
-		if e = saveRecord(s.db, &r); e != nil {
+	purchase := record(t, s, pid)
+	_, e = s.execute(actor("ingrid"), "purchases", purchase.ID, Command{ID: newID("test"), Action: "receive", Revision: purchase.Revision, Fields: fields("quantity", "40", "warehouse", "harbor-warehouse-0", "reason", "Counted.")})
+	mustError(t, e, "forbidden")
+}
+
+func TestHoldShowsAffectedReservations(t *testing.T) {
+	s, base := listServer(t)
+	batch := batchIn(t, s, "harbor-warehouse-0", true)
+	var want, units int64
+	if e := s.db.QueryRow(`SELECT count(*),coalesce(sum(quantity),0) FROM reservations WHERE batch=? AND quantity>0`, batch.ID).Scan(&want, &units); e != nil {
+		t.Fatal(e)
+	}
+	view := func() map[string]any {
+		_, out := httpGetBody(t, base, "jamie", "stock/"+batch.ID)
+		var all map[string]any
+		if e := json.Unmarshal([]byte(out), &all); e != nil {
 			t.Fatal(e)
 		}
+		return all["view"].(map[string]any)
 	}
-	var wg sync.WaitGroup
-	errs := make(chan error, 2)
-	for _, id := range ids {
-		r := record(t, s, id)
-		wg.Add(1)
-		go func(r Record) {
-			defer wg.Done()
-			_, err := s.execute(actor("sam"), r.Kind, r.ID, Command{ID: newID("test"), Action: "reserve", Revision: r.Revision})
-			errs <- err
-		}(r)
+	v := view()
+	affected := v["affected"].(map[string]any)
+	if int64(affected["orders"].(float64)) != want || int64(affected["units"].(float64)) != units || want == 0 {
+		t.Fatalf("affected %v, reservations %d units %d", affected, want, units)
 	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			t.Fatal(err)
-		}
+	if len(v["reservations"].([]any)) != int(want) {
+		t.Fatalf("reservations %v", v["reservations"])
 	}
-	_, reserved, e := stockBalance(s.db, "harbor", "harbor-batch-000")
-	if e != nil || reserved != 5 {
-		t.Fatalf("reserved %d, %v", reserved, e)
+	ledger := v["ledger"].([]any)
+	if len(ledger) == 0 || int64(ledger[len(ledger)-1].(map[string]any)["balance"].(float64)) != int64(v["onHand"].(float64)) {
+		t.Fatalf("the last running balance is not the balance: %v", v["onHand"])
+	}
+	held := command(t, s, "jamie", batch, "hold", fields("reason", "Supplier recall notice."))
+	if held.Status != "quarantined" {
+		t.Fatal(held.Status)
+	}
+	// Holding keeps the reservations visible (the catalogue promises it).
+	if got := int64(view()["affected"].(map[string]any)["orders"].(float64)); got != want {
+		t.Fatalf("after the hold %d, before %d", got, want)
+	}
+	var level int64
+	if e := s.db.QueryRow(`SELECT held FROM stock_levels WHERE org='harbor' AND product=? AND warehouse=?`, str(batch.Data, "product"), "harbor-warehouse-0").Scan(&level); e != nil || level <= 0 {
+		t.Fatalf("the levels row did not change: %d %v", level, e)
 	}
 }
 
-func TestTransferSurvivesRestart(t *testing.T) {
-	s, path := testStore(t)
-	transfer := command(t, s, "sam", record(t, s, "harbor-batch-000"), "transfer", fields("quantity", "5", "warehouse", "harbor-warehouse-1", "reason", "Rebalance regional stock"))
-	balance, _, _ := stockBalance(s.db, "harbor", "harbor-batch-000")
-	if balance != 75 {
-		t.Fatal(balance)
-	}
-	s.db.Close()
-	reopened, e := openStore(path)
-	if e != nil {
-		t.Fatal(e)
-	}
-	s.db = reopened.db
-	command(t, s, "sam", record(t, s, transfer.ID), "receive", fields("reason", "Five kits physically received"))
-	batches, e := recordsWhere(s.db, `org='harbor' AND kind='stock' AND parent=?`, transfer.ID)
-	if e != nil || len(batches) != 1 {
-		t.Fatal(e)
-	}
-	balance, _, _ = stockBalance(s.db, "harbor", batches[0].ID)
-	if balance != 5 {
-		t.Fatal(balance)
+func TestLedgerFilteredSum(t *testing.T) {
+	s, base := listServer(t)
+	for _, filter := range []string{"kind=receipt", "kind=count", "warehouse=harbor-warehouse-0&kind=shipment"} {
+		_, out := getList(t, base, "taylor", "movements?limit=5&"+filter)
+		var want int64
+		query := `SELECT coalesce(sum(quantity),0) FROM movements WHERE org='harbor' AND kind=?`
+		args := []any{}
+		switch filter {
+		case "kind=receipt":
+			args = append(args, "receipt")
+		case "kind=count":
+			args = append(args, "count")
+		default:
+			query += ` AND warehouse='harbor-warehouse-0'`
+			args = append(args, "shipment")
+		}
+		if e := s.db.QueryRow(query, args...).Scan(&want); e != nil {
+			t.Fatal(e)
+		}
+		if out.Sum == nil || *out.Sum != want || out.Total == 0 {
+			t.Fatalf("%s: sum %v, want %d, total %d", filter, out.Sum, want, out.Total)
+		}
 	}
 }

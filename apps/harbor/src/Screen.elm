@@ -30,6 +30,9 @@ type Screen
     | ShowPortal
     | ShowPortalOffer
     | ShowPortalOrder
+    | ShowStockLevels
+    | ShowBatch
+    | ShowLedger
 
 
 screenOf : User -> Route -> Screen
@@ -87,6 +90,12 @@ allowedScreen user route =
         Route.Kind "requests" ->
             ShowRequests
 
+        Route.Kind "stock" ->
+            ShowStockLevels
+
+        Route.Kind "movements" ->
+            ShowLedger
+
         Route.Kind _ ->
             ShowRecords
 
@@ -104,6 +113,9 @@ allowedScreen user route =
 
         Route.Item "requests" _ ->
             ShowRequest
+
+        Route.Item "stock" _ ->
+            ShowBatch
 
         Route.Item _ _ ->
             ShowRecords

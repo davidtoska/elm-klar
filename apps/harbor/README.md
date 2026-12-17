@@ -11,6 +11,14 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H16, stock: levels, batches, ledger, warehouse scope)
+
+Stock levels (`#/harbor/stock`), the batch page (`#/harbor/stock/{id}`) and the stock ledger (`#/harbor/movements`, scrolling with the
+server sum of its filter) are screens. A batch shows what a hold affects before the hold dialog is confirmed; hold, release and
+count are the server's typed dialogs. A warehouse member's commands outside their warehouses are refused (403 naming the warehouse) and
+their buttons are disabled with the reason. Tests: `-run 'TestWarehouseScope|TestHold|TestLedger'`,
+`scripts/browser-stock.test.mjs` (3 cases: J6, hold with affected count, ledger scroll and sum with the CSV).
+
 ## Status (H15, requests and the customer portal)
 
 Staff have a Requests list (`#/harbor/requests?status=&search=`, `ServerList` with a status filter) and a

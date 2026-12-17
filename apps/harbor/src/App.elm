@@ -7,6 +7,7 @@ scoped path, a reply for the current generation. Main keeps `init`, `update` and
 
 import Api exposing (Actor, DemoUser, Failure, User)
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
+import Api.Stock
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -24,9 +25,11 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Batch
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
+import Page.Ledger
 import Page.Order
 import Page.Orders as Orders
 import Page.Portal
@@ -37,6 +40,7 @@ import Page.Quotations as Quotations
 import Page.Request
 import Page.Requests
 import Page.SignIn as SignIn
+import Page.StockLevels
 import Route exposing (Route)
 import Screen exposing (Screen(..))
 import Task
@@ -113,7 +117,7 @@ type Msg
     | NoOp
 
 
-{-| The state of the screens of H15: the portal (home, offer, order) and the requests (list, page).
+{-| The state of the screens of H15 and H16: the portal (home, offer, order), the requests (list, page) and the stock (levels, ledger, batch).
 -}
 type alias Pages =
     { home : Remote Page.Portal.Home
@@ -121,6 +125,9 @@ type alias Pages =
     , order : Remote Page.PortalOrder.Order
     , request : Remote Page.Request.Request
     , requests : Page.Requests.Model
+    , levels : Page.StockLevels.Model
+    , ledger : Page.Ledger.Model
+    , batch : Remote Api.Stock.Batch
     }
 
 
@@ -130,11 +137,14 @@ type PagesMsg
     | OrderReply Int (Result Failure Page.PortalOrder.Order)
     | RequestReply Int (Result Failure Page.Request.Request)
     | RequestsMsg Page.Requests.Msg
+    | LevelsMsg Page.StockLevels.Msg
+    | LedgerMsg Page.Ledger.Msg
+    | BatchReply Int (Result Failure Api.Stock.Batch)
 
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked }
 
 
 currentUser : Model -> Maybe User
@@ -280,6 +290,7 @@ commandEnv model =
             |> Maybe.map (.record >> .revision)
             |> orElse (Remote.toMaybe model.pages.offer |> Maybe.andThen (onRecord model .id .revision))
             |> orElse (Remote.toMaybe model.pages.request |> Maybe.andThen (onRecord model .id .revision))
+            |> orElse (Remote.toMaybe model.pages.batch |> Maybe.andThen (onRecord model .id .revision))
             |> Maybe.withDefault 0
     , zone = Settings.zone model.settings
     }
@@ -424,6 +435,15 @@ pagesMsg inner model =
         RequestsMsg msg ->
             Page.Requests.update (scoped model) msg model.pages.requests |> requestsDid model
 
+        BatchReply generation result ->
+            settleReply generation result model (set (\r p -> { p | batch = r })) (settled model.pages.batch)
+
+        LevelsMsg msg ->
+            Page.StockLevels.update (scoped model) msg model.pages.levels |> levelsDid model
+
+        LedgerMsg msg ->
+            Page.Ledger.update (scoped model) msg model.pages.ledger |> ledgerDid model
+
 
 requestsDid : Model -> ( Page.Requests.Model, Cmd Page.Requests.Msg, Page.Requests.Out ) -> ( Model, Cmd Msg )
 requestsDid model ( requests, cmd, out ) =
@@ -432,6 +452,24 @@ requestsDid model ( requests, cmd, out ) =
             model.pages
     in
     listDid { model | pages = { pages | requests = requests } } (Cmd.map (RequestsMsg >> PagesMsg) cmd) out
+
+
+levelsDid : Model -> ( Page.StockLevels.Model, Cmd Page.StockLevels.Msg, Page.StockLevels.Out ) -> ( Model, Cmd Msg )
+levelsDid model ( levels, cmd, out ) =
+    let
+        pages =
+            model.pages
+    in
+    listDid { model | pages = { pages | levels = levels } } (Cmd.map (LevelsMsg >> PagesMsg) cmd) out
+
+
+ledgerDid : Model -> ( Page.Ledger.Model, Cmd Page.Ledger.Msg, Page.Ledger.Out ) -> ( Model, Cmd Msg )
+ledgerDid model ( ledger, cmd, out ) =
+    let
+        pages =
+            model.pages
+    in
+    listDid { model | pages = { pages | ledger = ledger } } (Cmd.map (LedgerMsg >> PagesMsg) cmd) out
 
 
 {-| What the timer and a visit load for the screens of H15 (the fallback of Main's refresh). A
@@ -475,6 +513,15 @@ refreshPages screen base workspaceCmd =
         Just ShowRequests ->
             Page.Requests.enter (scoped base) base.query pages.requests |> requestsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
+        Just ShowBatch ->
+            ( { base | pages = { pages | batch = fresh pages.batch .id } }, load ("stock/" ++ id) Api.Stock.batchDecoder BatchReply )
+
+        Just ShowStockLevels ->
+            Page.StockLevels.enter (scoped base) base.query pages.levels |> levelsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+        Just ShowLedger ->
+            Page.Ledger.enter (scoped base) base.query pages.ledger |> ledgerDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
         _ ->
             ( base, workspaceCmd )
 
@@ -486,6 +533,12 @@ sameRoutePages screen model =
     case screen of
         Just ShowRequests ->
             Page.Requests.enter (scoped model) model.query model.pages.requests |> requestsDid model
+
+        Just ShowStockLevels ->
+            Page.StockLevels.enter (scoped model) model.query model.pages.levels |> levelsDid model
+
+        Just ShowLedger ->
+            Page.Ledger.enter (scoped model) model.query model.pages.ledger |> ledgerDid model
 
         _ ->
             ( model, Cmd.none )

@@ -84,7 +84,7 @@ func TestTransferCountsAsIncomingOnly(t *testing.T) {
 	if l := levels[pair{"harbor-product-dock", "harbor-warehouse-1"}]; l.OnHand != 0 || l.Incoming != 5 {
 		t.Fatalf("destination in transit %+v", l)
 	}
-	command(t, s, "sam", transfer, "receive", fields("reason", "Five kits received"))
+	command(t, s, "ingrid", transfer, "receive", fields("reason", "Five kits received"))
 	if l := levelRows(t, s)[pair{"harbor-product-dock", "harbor-warehouse-1"}]; l.OnHand != 5 || l.Incoming != 0 {
 		t.Fatalf("destination received %+v", l)
 	}

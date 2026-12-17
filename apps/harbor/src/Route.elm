@@ -26,6 +26,9 @@ module Route exposing
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
+    #/harbor/stock                 Kind "stock"  (stock levels, H16)
+    #/harbor/stock/harbor-b1       Item "stock" "harbor-b1"  (a batch; `#/harbor/stock/batches/harbor-b1` reads the same)
+    #/harbor/movements             Kind "movements"  (the stock ledger; `#/harbor/stock/movements` too)
     #/harbor/portal                Portal       (the customer portal, H15)
     #/harbor/portal/offers/q-1     PortalOffer "q-1"
     #/harbor/portal/orders/o-1     PortalOrder "o-1"
@@ -61,7 +64,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
 
 
 work : String -> Route
@@ -155,6 +158,12 @@ pageOf segments =
 
         [ "portal", "orders", id ] ->
             PortalOrder id
+
+        [ "stock", "batches", id ] ->
+            Item "stock" id
+
+        [ "stock", "movements" ] ->
+            Kind "movements"
 
         [ name ] ->
             if List.member name kinds then
@@ -350,7 +359,7 @@ areaPermission name =
     else if List.member name [ "suppliers", "purchases", "rfqs", "offers" ] then
         Just "supply.read"
 
-    else if List.member name [ "stock", "warehouses", "receipts", "transfers" ] then
+    else if List.member name [ "stock", "movements", "warehouses", "receipts", "transfers" ] then
         Just "stock.read"
 
     else if List.member name [ "shipments", "work-items", "projects", "bookings" ] then

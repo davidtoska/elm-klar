@@ -1,0 +1,244 @@
+module Page.StockLevels exposing (Model, Msg, Out, enter, init, update, view)
+
+{-| Screen 10, Stock levels (H16): a `ServerList` over `P/stock-levels` (on hand, held, reserved,
+available, incoming per product and warehouse) with search, sort, pages, the "below reorder
+point" switch as a parameter of the list, the whole query in the address and the CSV link with
+the same filter. A warehouse member sees the rows of their own warehouses only (the server).
+-}
+
+import Api exposing (Failure)
+import Api.Stock exposing (Level)
+import Context exposing (Context)
+import Copy.Sales as T
+import Copy.Stock as S
+import Html exposing (Html)
+import Json.Decode as D exposing (Decoder)
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.PageHeader as PageHeader
+import Klar.Progress as Progress
+import Klar.SegmentedControl as SegmentedControl
+import Klar.ServerList as ServerList
+import Klar.Table as Table
+import Klar.Theme as Theme
+import Klar.Tooltip as Tooltip
+import Route
+import Url.Builder
+
+
+type alias Model =
+    { list : ServerList.State String Level
+    , asked : Bool
+    }
+
+
+type Msg
+    = ListMsg (ServerList.Msg Level)
+    | Answered ServerList.Request (Result Failure (ServerList.Answer Level))
+    | SetBelow String
+    | ClearFilters
+
+
+init : Model
+init =
+    { list =
+        (ServerList.init "stock-levels" []).state
+            |> ServerList.setParamNames [ "below" ]
+            |> ServerList.setDefaultSort [ ( Table.columnId "title", Table.Ascending ) ]
+            |> .state
+    , asked = False
+    }
+
+
+type alias Out =
+    Result () (Maybe String)
+
+
+enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
+enter scope query model =
+    let
+        step =
+            ServerList.fromQueryString query model.list
+    in
+    follow scope
+        model
+        (if List.isEmpty step.requests && not model.asked then
+            ServerList.refresh step.state
+
+         else
+            step
+        )
+
+
+update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update scope msg model =
+    case msg of
+        ListMsg inner ->
+            follow scope model (ServerList.update inner model.list)
+
+        Answered request result ->
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( model, Cmd.none, Err () )
+
+                    else
+                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+
+                Ok answer ->
+                    follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+
+        SetBelow value ->
+            follow scope model (ServerList.setParams [ ( "below", value ) ] model.list)
+
+        ClearFilters ->
+            follow scope model (ServerList.fromQueryString "" model.list)
+
+
+follow : (String -> String) -> Model -> ServerList.Step String Level -> ( Model, Cmd Msg, Out )
+follow scope model step =
+    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+    , Cmd.batch
+        (Cmd.map ListMsg step.cmd
+            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+        )
+    , Ok
+        (if List.isEmpty step.requests then
+            Nothing
+
+         else
+            Just (ServerList.toQueryString step.state)
+        )
+    )
+
+
+belowOf : List ( String, String ) -> String
+belowOf params =
+    params |> List.filter (\( n, _ ) -> n == "below") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+
+serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
+serverParams params =
+    if belowOf params == "true" then
+        [ Url.Builder.string "below" "true" ]
+
+    else
+        []
+
+
+requestPath : ServerList.Request -> String
+requestPath request =
+    case serverParams request.params of
+        [] ->
+            Api.listUrl "stock-levels" request.query
+
+        own ->
+            Api.listUrl "stock-levels" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
+
+
+exportPath : Model -> String
+exportPath model =
+    Url.Builder.relative [ "stock-levels", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: serverParams (ServerList.params model.list))
+
+
+answerDecoder : Decoder (ServerList.Answer Level)
+answerDecoder =
+    D.map2 (\rows total -> { rows = rows, total = Just total })
+        (D.field "items" (D.list Api.Stock.levelDecoder))
+        (D.field "total" D.int)
+
+
+view : Context -> { toMsg : Msg -> msg, scope : String -> String } -> Model -> Html msg
+view ctx config model =
+    let
+        locale =
+            ctx.locale
+
+        settings =
+            ctx.settings
+
+        org =
+            ctx.user.actor.org
+
+        exportButton =
+            if ctx.can "export.csv" then
+                [ Button.view [ Button.secondary, Button.icon Icon.download, Button.id "levels-export", Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope (exportPath model))), Button.settings settings ] (S.exportCsv locale) ]
+
+            else
+                []
+
+        count key label read =
+            Table.text (Table.columnId key) label (read >> String.fromInt) [ Table.alignRight, Table.width 100 ]
+
+        availableCell level =
+            Layout.stack [ Layout.gap 1 ]
+                [ Html.text (String.fromInt level.available)
+                , Progress.view [ Progress.outOf (max 0 level.available) (max 1 level.onHand), Progress.ariaLabel (S.available locale), Progress.tone (progressTone level), Progress.settings settings ]
+                ]
+
+        reorderNote level =
+            if level.below then
+                Tooltip.wrap [ Tooltip.settings settings ] (S.belowReorder locale ++ ": " ++ String.fromInt level.point) (\attrs -> Html.span attrs [ Badge.status Theme.Warning (S.belowReorder locale) ])
+
+            else
+                Html.text ""
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view
+            [ PageHeader.title (S.stockLevels locale)
+            , PageHeader.subtitle (S.levelsIntro locale)
+            , PageHeader.actions
+                (Button.view [ Button.secondary, Button.id "levels-ledger", Button.href (Link.internal (Route.href (Route.forKind org "movements"))), Button.settings settings ] (S.ledgerLink locale)
+                    :: exportButton
+                )
+            ]
+        , SegmentedControl.view
+            [ SegmentedControl.id "levels-below"
+            , SegmentedControl.label (S.quickFilter locale)
+            , SegmentedControl.options [ SegmentedControl.option "" (S.allLevels locale), SegmentedControl.option "true" (S.belowReorder locale) ]
+            , SegmentedControl.selected (belowOf (ServerList.params model.list))
+            , SegmentedControl.onChange (SetBelow >> config.toMsg)
+            , SegmentedControl.settings settings
+            ]
+        , ServerList.viewTable (ListMsg >> config.toMsg)
+            [ Table.ariaLabel (S.levelsList locale)
+            , Table.settings settings
+            , Table.columns
+                [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
+                , Table.link (Table.columnId "title") (S.product locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "products" r.product)) } [ Table.minWidth 220 ]
+                , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 130 ]
+                , count "onHand" (S.onHand locale) .onHand
+                , count "held" (S.held locale) .held
+                , count "reserved" (S.reserved locale) .reserved
+                , Table.custom (Table.columnId "available") (S.available locale) availableCell [ Table.alignRight, Table.width 150 ]
+                , count "incoming" (S.incoming locale) .incoming
+                , Table.money (Table.columnId "value") (S.value locale) .value [ Table.width 130 ]
+                , Table.custom (Table.columnId "below") "" reorderNote [ Table.unsortable, Table.width 170 ]
+                ]
+            , Table.rowId Ids.string (\r -> r.product ++ "/" ++ r.warehouse)
+            , Table.rowLabel (\r -> r.title ++ ", " ++ r.warehouseTitle)
+            , Table.searchable
+            , Table.searchPlaceholder (S.searchLevels locale)
+            , Table.pageSizes [ 25, 50, 100 ]
+            , Table.sortableColumns (List.map Table.columnId [ "number", "title", "warehouse", "onHand", "available", "incoming", "value" ])
+            , Table.emptyState
+                [ EmptyState.title (S.noLevels locale)
+                , EmptyState.actions [ Button.view [ Button.secondary, Button.id "levels-clear", Button.onClick (config.toMsg ClearFilters), Button.settings settings ] (S.clearFilters locale) ]
+                ]
+            ]
+            model.list
+        ]
+
+
+progressTone : Level -> Theme.Tone
+progressTone level =
+    if level.below || level.available <= 0 then
+        Theme.Warning
+
+    else
+        Theme.Success

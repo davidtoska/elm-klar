@@ -85,7 +85,8 @@ func TestJ02DisruptionQuantitiesDatesAndHeldGoods(t *testing.T) {
 	if _, e := s.db.Exec(`INSERT INTO movements(org,batch,record,kind,quantity,reason,at) VALUES('harbor',?,?,'adjustment',5,'J02 checkpoint','2026-10-26T08:00:00Z')`, backup.ID, backup.ID); e != nil {
 		t.Fatal(e)
 	}
-	transfer := command(t, s, "sam", backup, "transfer", fields("quantity", "5", "warehouse", "harbor-warehouse-0", "reason", "Transfer five eligible units before deadline"))
+	// Ingrid works in the source warehouse (Bergen), Sam at the destination (Oslo): the warehouse scope of H16.
+	transfer := command(t, s, "ingrid", backup, "transfer", fields("quantity", "5", "warehouse", "harbor-warehouse-0", "reason", "Transfer five eligible units before deadline"))
 	command(t, s, "sam", transfer, "receive", fields("reason", "Five units received at Oslo"))
 	order = command(t, s, "sam", record(t, s, order.ID), "reserve", nil)
 	for _, index := range []int{10, 11} {

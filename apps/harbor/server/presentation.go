@@ -73,6 +73,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "stock" && can(a, "stock.read") {
+		if out["view"], e = batchView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "orders" && a.Role != "customer" {
 		if out["view"], e = orderView(s.store.db, a.Org, record, clock()); e != nil {
 			return nil, e

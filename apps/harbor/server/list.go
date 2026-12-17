@@ -489,25 +489,26 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 // ---- stock levels, batches, movements, audit --------------------------------------------------
 
 type stockLevelRow struct {
-	Product   string `json:"product"`
-	Number    string `json:"number"`
-	Title     string `json:"title"`
-	Category  string `json:"category"`
-	Warehouse string `json:"warehouse"`
-	OnHand    int64  `json:"onHand"`
-	Held      int64  `json:"held"`
-	Reserved  int64  `json:"reserved"`
-	Incoming  int64  `json:"incoming"`
-	Available int64  `json:"available"`
-	Value     int64  `json:"value"`
-	Point     int64  `json:"reorderPoint"`
-	Below     bool   `json:"belowReorder"`
+	Product        string `json:"product"`
+	Number         string `json:"number"`
+	Title          string `json:"title"`
+	Category       string `json:"category"`
+	Warehouse      string `json:"warehouse"`
+	OnHand         int64  `json:"onHand"`
+	Held           int64  `json:"held"`
+	Reserved       int64  `json:"reserved"`
+	Incoming       int64  `json:"incoming"`
+	Available      int64  `json:"available"`
+	Value          int64  `json:"value"`
+	Point          int64  `json:"reorderPoint"`
+	Below          bool   `json:"belowReorder"`
+	WarehouseTitle string `json:"warehouseTitle"`
 }
 
 func levelsList(a Actor) *List {
 	l := &List{
-		Columns: `s.product,p.number,p.title,p.category,s.warehouse,s.on_hand,s.held,s.reserved,s.incoming,s.on_hand-s.held-s.reserved,s.value,coalesce(o.point,0),coalesce(o.point IS NOT NULL AND s.on_hand-s.held-s.reserved < o.point,0)`,
-		From:    `stock_levels s JOIN records p ON p.id=s.product LEFT JOIN reorder o ON o.org=s.org AND o.product=s.product AND o.warehouse=s.warehouse`,
+		Columns: `s.product,p.number,p.title,p.category,s.warehouse,s.on_hand,s.held,s.reserved,s.incoming,s.on_hand-s.held-s.reserved,s.value,coalesce(o.point,0),coalesce(o.point IS NOT NULL AND s.on_hand-s.held-s.reserved < o.point,0),coalesce(w.title,s.warehouse)`,
+		From:    `stock_levels s JOIN records p ON p.id=s.product LEFT JOIN reorder o ON o.org=s.org AND o.product=s.product AND o.warehouse=s.warehouse LEFT JOIN records w ON w.id=s.warehouse`,
 		Sorts: map[string]string{"title": "p.title", "number": "p.number", "warehouse": "s.warehouse", "onHand": "s.on_hand", "available": "s.on_hand-s.held-s.reserved",
 			"incoming": "s.incoming", "value": "s.value", "category": "p.category"},
 		Sort: "title", Key: "s.product, s.warehouse",
@@ -524,7 +525,7 @@ func levelsList(a Actor) *List {
 func scanLevel(rows *sql.Rows) (any, error) {
 	var r stockLevelRow
 	var below int
-	e := rows.Scan(&r.Product, &r.Number, &r.Title, &r.Category, &r.Warehouse, &r.OnHand, &r.Held, &r.Reserved, &r.Incoming, &r.Available, &r.Value, &r.Point, &below)
+	e := rows.Scan(&r.Product, &r.Number, &r.Title, &r.Category, &r.Warehouse, &r.OnHand, &r.Held, &r.Reserved, &r.Incoming, &r.Available, &r.Value, &r.Point, &below, &r.WarehouseTitle)
 	r.Below = below != 0
 	return r, e
 }
@@ -554,25 +555,26 @@ func scanBatch(a Actor) func(*sql.Rows) (any, error) {
 }
 
 type movementRow struct {
-	ID        int64  `json:"id"`
-	At        string `json:"at"`
-	Batch     string `json:"batch"`
-	Product   string `json:"product"`
-	Number    string `json:"number"`
-	Title     string `json:"title"`
-	Warehouse string `json:"warehouse"`
-	Record    string `json:"record"`
-	Kind      string `json:"kind"`
-	Quantity  int64  `json:"quantity"`
-	UnitCost  int64  `json:"unitCost"`
-	Reason    string `json:"reason"`
-	Actor     string `json:"actor"`
+	ID             int64  `json:"id"`
+	At             string `json:"at"`
+	Batch          string `json:"batch"`
+	Product        string `json:"product"`
+	Number         string `json:"number"`
+	Title          string `json:"title"`
+	Warehouse      string `json:"warehouse"`
+	Record         string `json:"record"`
+	Kind           string `json:"kind"`
+	Quantity       int64  `json:"quantity"`
+	UnitCost       int64  `json:"unitCost"`
+	Reason         string `json:"reason"`
+	Actor          string `json:"actor"`
+	WarehouseTitle string `json:"warehouseTitle"`
 }
 
 func movementsList(a Actor) *List {
 	l := &List{
-		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor`,
-		From:    `movements m LEFT JOIN records p ON p.id=m.product`,
+		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse)`,
+		From:    `movements m LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
 		Sorts:   map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
 		Sort:    "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
 		Filters: map[string]func(*List, []string) error{
@@ -585,7 +587,7 @@ func movementsList(a Actor) *List {
 
 func scanMovement(rows *sql.Rows) (any, error) {
 	var r movementRow
-	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor)
+	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle)
 	return r, e
 }
 

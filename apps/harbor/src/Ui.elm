@@ -60,7 +60,7 @@ navigation ctx =
         List.concat
             [ section "work" [ "work", "notifications", "reports" ]
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "credits", "payments" ]
-            , section "supply" [ "products", "suppliers", "rfqs", "offers", "purchases", "receipts", "stock", "transfers", "warehouses" ]
+            , section "supply" [ "products", "suppliers", "rfqs", "offers", "purchases", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "bookings", "shipments", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
             , section "admin" [ "imports", "bulk-jobs", "memberships", "connectors", "outbox" ]
@@ -84,6 +84,9 @@ kindIcon kind =
 
         "stock" ->
             Icon.warehouse
+
+        "movements" ->
+            Icon.history
 
         "shipments" ->
             Icon.truck

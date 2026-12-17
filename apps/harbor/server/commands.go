@@ -135,6 +135,9 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = requireRole(a, definition.Roles...); e != nil {
 			return out, e
 		}
+		if e = checkWarehouseScope(tx, a, r, c); e != nil {
+			return out, e
+		}
 		if !contains(definition.States, r.Status) {
 			return out, fail(409, "transition", "This action is no longer available in the current state.")
 		}

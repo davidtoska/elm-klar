@@ -54,6 +54,11 @@ suite =
                 , Route.permission (Route "harbor" (PortalOffer "q"))
                 )
                     |> Expect.equal ( [ "portal", "quotations", "orders" ], [ "q", "o" ], Nothing )
+        , test "the batch and ledger addresses of the plan read as the stock routes (H16)" <|
+            \_ ->
+                [ "/harbor/stock/batches/b-1", "/harbor/stock/movements", "/harbor/stock" ]
+                    |> List.map (\fragment -> Route.parse (url fragment))
+                    |> Expect.equal [ Route "harbor" (Item "stock" "b-1"), Route "harbor" (Kind "movements"), Route "harbor" (Kind "stock") ]
         , test "the title follows the route and the language" <|
             \_ ->
                 ( Route.title Locale.en (Route "harbor" (Kind "orders")), Route.title Locale.nb (Route "harbor" (Kind "orders")), Route.title Locale.en (Route "harbor" Settings) )

@@ -96,6 +96,9 @@ kind locale name =
         "stock" ->
             pick locale "Inventory" "Lagerbeholdning"
 
+        "movements" ->
+            pick locale "Stock ledger" "Lagerbevegelser"
+
         "warehouses" ->
             pick locale "Warehouses" "Lagre"
 
