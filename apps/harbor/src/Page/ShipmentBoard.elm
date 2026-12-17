@@ -15,7 +15,10 @@ import Copy.Delivery as T
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Date as Date
+import Klar.DatePicker as DatePicker
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Kanban as Kanban
@@ -24,8 +27,8 @@ import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Select as Select
 import Klar.Table as Table
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 
@@ -34,6 +37,10 @@ type alias Model =
     { board : Remote Board
     , picks : Remote (List PickRow)
     , day : String
+    , picker : DatePicker.State
+    , warehouse : Select.State String
+    , warehouses : List (Select.Option String)
+    , warehousesAsked : Bool
     , kanban : Kanban.State
     , refusals : Dict String String
     , busy : Bool
@@ -46,8 +53,9 @@ type Msg
     = BoardLoaded (Result Failure Board)
     | PicksLoaded (Result Failure (List PickRow))
     | Retry
-    | DayInput String
-    | DayEnter
+    | DateMsg DatePicker.Msg
+    | WarehouseMsg (Select.Msg String)
+    | WarehousesLoaded (Result Failure (List (Select.Option String)))
     | KanbanMsg Kanban.Msg
     | MoveReply String String (Result Failure Outcome)
     | ToastMsg Toast.Msg
@@ -64,6 +72,10 @@ init =
     { board = Remote.NotAsked
     , picks = Remote.NotAsked
     , day = ""
+    , picker = DatePicker.init "delivery-day"
+    , warehouse = Select.init "delivery-warehouse"
+    , warehouses = []
+    , warehousesAsked = False
     , kanban = Kanban.init "delivery-board"
     , refusals = Dict.empty
     , busy = False
@@ -74,11 +86,23 @@ init =
 
 query : Model -> String
 query model =
-    if model.day == "" then
-        ""
+    String.join "&"
+        (List.filterMap identity
+            [ if model.day == "" then
+                Nothing
 
-    else
-        "?date=" ++ model.day
+              else
+                Just ("date=" ++ model.day)
+            , Select.value model.warehouse |> Maybe.map (\w -> "warehouse=" ++ w)
+            ]
+        )
+        |> (\q ->
+                if q == "" then
+                    ""
+
+                else
+                    "?" ++ q
+           )
 
 
 load : (String -> String) -> Model -> Cmd Msg
@@ -91,7 +115,18 @@ load scope model =
 
 enter : (String -> String) -> Model -> ( Model, Cmd Msg )
 enter scope model =
-    ( { model | board = Remote.refresh model.board |> loading, picks = Remote.refresh model.picks |> loading }, load scope model )
+    ( { model | warehousesAsked = True, board = Remote.refresh model.board |> loading, picks = Remote.refresh model.picks |> loading }
+    , Cmd.batch
+        [ load scope model
+        , if model.warehousesAsked then
+            Cmd.none
+
+          else
+            Api.get (scope "lookup/warehouses")
+                (D.field "items" (D.list (D.map2 Select.option (D.field "id" D.string) (D.field "label" D.string))))
+                WarehousesLoaded
+        ]
+    )
 
 
 loading : Remote a -> Remote a
@@ -139,7 +174,7 @@ update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out 
 update ctx scope msg model =
     case msg of
         BoardLoaded (Ok board) ->
-            ( { model | board = Remote.Loaded board, day = board.date }, Cmd.none, Stay )
+            ( { model | board = Remote.Loaded board, day = board.date, picker = DatePicker.setValue (Date.fromIso board.date) model.picker }, Cmd.none, Stay )
 
         BoardLoaded (Err failure) ->
             failed model failure
@@ -153,11 +188,51 @@ update ctx scope msg model =
         Retry ->
             ( { model | board = Remote.Loading, picks = Remote.Loading }, load scope model, Stay )
 
-        DayInput text ->
-            ( { model | day = text }, Cmd.none, Stay )
+        DateMsg inner ->
+            let
+                ( picker, cmd ) =
+                    DatePicker.update inner model.picker
 
-        DayEnter ->
-            ( { model | board = Remote.refresh model.board, picks = Remote.refresh model.picks, refusals = Dict.empty }, load scope model, Stay )
+                changed =
+                    case DatePicker.value picker of
+                        Just date ->
+                            Date.toIso date /= model.day
+
+                        Nothing ->
+                            False
+
+                next =
+                    { model | picker = picker }
+            in
+            if changed then
+                reload { next | day = DatePicker.value picker |> Maybe.map Date.toIso |> Maybe.withDefault model.day } (Cmd.map DateMsg cmd) scope
+
+            else
+                ( next, Cmd.map DateMsg cmd, Stay )
+
+        WarehouseMsg inner ->
+            let
+                ( warehouse, cmd ) =
+                    Select.update inner model.warehouse
+
+                next =
+                    { model | warehouse = warehouse }
+            in
+            if Select.value warehouse /= Select.value model.warehouse then
+                reload next (Cmd.map WarehouseMsg cmd) scope
+
+            else
+                ( next, Cmd.map WarehouseMsg cmd, Stay )
+
+        WarehousesLoaded (Ok options) ->
+            ( { model | warehouses = options }, Cmd.none, Stay )
+
+        WarehousesLoaded (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, SignedOut failure )
+
+            else
+                ( model, Cmd.none, Stay )
 
         KanbanMsg inner ->
             let
@@ -217,6 +292,14 @@ update ctx scope msg model =
             ( model, Cmd.none, Stay )
 
 
+reload : Model -> Cmd Msg -> (String -> String) -> ( Model, Cmd Msg, Out )
+reload model cmd scope =
+    ( { model | board = Remote.refresh model.board, picks = Remote.refresh model.picks, refusals = Dict.empty }
+    , Cmd.batch [ cmd, load scope model ]
+    , Stay
+    )
+
+
 failed : Model -> Failure -> ( Model, Cmd Msg, Out )
 failed model failure =
     if failure.status == 401 then
@@ -239,14 +322,20 @@ view ctx config model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (T.title locale), PageHeader.subtitle (T.intro locale) ]
-        , TextInput.view
-            [ TextInput.id "delivery-day"
-            , TextInput.label (T.date locale)
-            , TextInput.hint (T.dateHint locale)
-            , TextInput.value model.day
-            , TextInput.onInput (DayInput >> config.toMsg)
-            , TextInput.onEnter (config.toMsg DayEnter)
-            , TextInput.settings ctx.settings
+        , Layout.row [ Layout.gap 3, Layout.wrap ]
+            [ DatePicker.view (DateMsg >> config.toMsg)
+                [ DatePicker.label (T.date locale)
+                , DatePicker.hint (T.dateHint locale)
+                , DatePicker.settings ctx.settings
+                ]
+                model.picker
+            , Select.view (WarehouseMsg >> config.toMsg)
+                [ Select.label (T.warehouse locale)
+                , Select.options model.warehouses
+                , Select.clearable
+                , Select.settings ctx.settings
+                ]
+                model.warehouse
             ]
         , Layout.stack [ Layout.gap 2 ] <|
             RemoteView.view
@@ -257,6 +346,7 @@ view ctx config model =
                 model.board
                 (\board -> [ boardView ctx config model board ])
         , Html.h2 [ Attr.id "pick-list-heading" ] [ Html.text (T.pickList locale) ]
+        , Html.a [ Attr.id "pick-list-print", Attr.href ("#/" ++ ctx.user.actor.org ++ "/print/pick-list/" ++ model.day), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (T.printPickList locale) ]
         , Layout.stack [ Layout.gap 2 ] <|
             RemoteView.view
                 [ RemoteView.id "pick-list-data"

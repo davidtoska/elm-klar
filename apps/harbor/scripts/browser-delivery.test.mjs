@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startHarbor, harborSignIn, see, apiLogin, getApi } from './lib-harbor.mjs';
+import { startHarbor, harborSignIn, see, apiLogin, getApi, problems, users } from './lib-harbor.mjs';
 
 // The delivery board and the print document (H19, J7 first half): Sam opens the board for a day
 // that has a planned delivery, sees its card in the Planned column and its pick lines in bin
@@ -46,4 +46,122 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
   assert.match(text, /Delivery note|Følgeseddel/);
   assert.match(text, /Batch numbers|Partinumre/);
   assert.ok(!(await page.evaluate('!!document.querySelector("nav, [role=navigation]")')), 'no navigation on the document');
+}));
+
+test('J7 Orders: pick an order, release it to the warehouse, the result names every order', { timeout: 180000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, sam, '/#/harbor/orders');
+  await page.wait('!!document.querySelector("table tbody input[type=checkbox]")', 'a row checkbox');
+  await page.evaluate('document.querySelector("table tbody input[type=checkbox]").click()');
+  await page.wait('!!document.querySelector("#orders-release")', 'the bulk bar action');
+  await page.click('#orders-release');
+  await page.wait('!!document.querySelector("#orders-release-dialog-confirm")', 'the confirm dialog');
+  await page.click('#orders-release-dialog-confirm');
+  await page.wait('!!document.querySelector("#orders-release-result")', 'the result of the release');
+  const text = await page.evaluate('document.querySelector("#orders-release-result").innerText');
+  assert.match(text, /\d+ released, \d+ refused/);
+  assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));
+}));
+
+test('C15 Prints: the pick list and a quotation open without the shell, under print media, with the whole table', { timeout: 180000 }, () => withPage(async page => {
+  const morgan = await apiLogin(server.url, users.morgan);
+  const list = await getApi(server.url, morgan, 'quotations?pageSize=1');
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const quote = list.body.items[0];
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/orders');
+  await page.navigate(`${server.url}/#/harbor/print/quotation/${quote.id}`);
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  await page.wait('!!document.querySelector("#print-document")', 'the quotation');
+  let text = await page.evaluate('document.body.innerText');
+  assert.match(text, /Quotation|Tilbud/);
+  assert.match(text, /Unit price|Enhetspris/);
+  assert.ok(!(await page.evaluate('!!document.querySelector("nav, [role=navigation], header")')), 'no navigation on the quotation');
+  assert.ok(await page.evaluate('document.querySelectorAll("#print-document tbody tr").length > 0'), 'the lines are all in the document');
+  assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));
+
+  const sam2 = await apiLogin(server.url, sam);
+  let day = '';
+  for (let i = 0; i < 10 && !day; i += 1) {
+    const d = new Date(Date.now() + i * 86400000).toISOString().slice(0, 10);
+    const picks = (await getApi(server.url, sam2, `shipments/pick?date=${d}`)).body;
+    if (picks.total > 0) day = d;
+  }
+  assert.ok(day, 'a day has pick lines');
+  const second = await browser({ waitMs: 20000 });
+  try {
+    await harborSignIn(second, server.url, sam, '/#/harbor/orders');
+    await second.navigate(`${server.url}/#/harbor/print/pick-list/${day}`);
+    await second.send('Emulation.setEmulatedMedia', { media: 'print' });
+    await second.wait('!!document.querySelector("#print-document")', 'the pick list');
+    text = await second.evaluate('document.body.innerText');
+    assert.match(text, /Pick list/);
+    assert.ok(!(await second.evaluate('!!document.querySelector("nav, [role=navigation]")')), 'no navigation on the pick list');
+    assert.ok(await second.evaluate('document.querySelectorAll("#print-document tbody tr").length > 0'), 'the pick lines are in the document');
+  } finally { await second.close(); }
+}));
+
+test('J7 Shipment: start picking, pick one unit short, plan the rest as a backorder, the shipment is packed', { timeout: 180000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, sam);
+  // A planned shipment that can be started and has at least two units: try the first few.
+  let target = null;
+  const list = (await getApi(server.url, session, 'shipments?status=planned&pageSize=25')).body.items;
+  for (const row of list) {
+    const key = `probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const detail = (await getApi(server.url, session, `shipments/${row.id}`)).body;
+    if (Number(detail.record.data.quantity) < 2) continue;
+    const response = await fetch(`${server.url}/api/v1/scope/${session.org}/${session.actor}/shipments/${row.id}/commands`, {
+      method: 'POST',
+      headers: { cookie: session.cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1', 'Idempotency-Key': key },
+      body: JSON.stringify({ id: key, action: 'start-pick', revision: detail.record.revision, fields: {} }),
+    });
+    if (response.ok) { target = row; break; }
+  }
+  assert.ok(target, 'a planned shipment with two units can start picking');
+  await harborSignIn(page, server.url, sam, `/#/harbor/shipments/${target.id}`);
+  await page.wait('!!document.querySelector("#shipment-pack")', 'the pick lines and the confirm button');
+  const first = await page.evaluate('document.querySelector("input[id^=pick-]").id');
+  const full = Number(await page.evaluate(`document.getElementById(${JSON.stringify(first)}).value`));
+  await page.text('#' + first, String(full - 1));
+  await page.text('#shipment-reason', 'Counted at the shelf.');
+  await page.wait('!!document.querySelector("#shipment-short")', 'the short pick notice');
+  await page.evaluate('document.querySelector("#shipment-backorder").click()');
+  await page.click('#shipment-pack');
+  await page.wait('!document.querySelector("#shipment-pack") && document.body.innerText.includes("Packed")', 'the shipment is packed');
+  const rest = (await getApi(server.url, session, `shipments?status=planned&pageSize=100`)).body.items;
+  assert.ok(rest.length > 0, 'the rest is planned again');
+  assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));
+}));
+
+test('J7 Deliveries list: the state filter narrows the list and a row opens its shipment', { timeout: 180000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, sam, '/#/harbor/shipments');
+  await page.wait('!!document.querySelector("#shipments-status")', 'the state filter');
+  await see(page, 'SHP-');
+  await page.evaluate('Array.from(document.querySelectorAll("label")).find(e => e.textContent.trim() === "Planned").click()');
+  await page.wait('location.hash.includes("status=planned")', 'the filter is in the address');
+  await page.evaluate('document.querySelector("table tbody a").click()');
+  await page.wait('location.hash.includes("/shipments/harbor-shipment")', 'a shipment opens');
+  await see(page, 'Delivery');
+  assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));
+}));
+
+const priya = { email: 'priya@harborsupply.example', password: 'harbor-finance-1', name: 'Priya' };
+
+test('J11 Invoices: the list has a state filter and rows; Create invoices names every order it did not invoice', { timeout: 180000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, priya, '/#/harbor/invoices');
+  await page.wait('!!document.querySelector("#invoices-status")', 'the state filter');
+  await see(page, 'Invoices');
+  await page.wait('document.querySelectorAll("table tbody tr").length > 0', 'invoice rows');
+  await page.evaluate('Array.from(document.querySelectorAll("label")).find(e => e.textContent.trim() === "Issued").click()');
+  await page.wait('location.hash.includes("status=issued")', 'the filter is in the address');
+  await page.navigate(`${server.url}/#/harbor/orders`);
+  await page.wait('!!document.querySelector("table tbody input[type=checkbox]")', 'a row checkbox');
+  await page.evaluate('document.querySelector("table tbody input[type=checkbox]").click()');
+  await page.wait('!!document.querySelector("#orders-invoice")', 'the Create invoices action');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#orders-release")')), 'finance does not release orders');
+  await page.click('#orders-invoice');
+  await page.wait('!!document.querySelector("#orders-release-dialog-confirm")', 'the confirm dialog');
+  await page.click('#orders-release-dialog-confirm');
+  await page.wait('!!document.querySelector("#orders-release-result")', 'the result');
+  const text = await page.evaluate('document.querySelector("#orders-release-result").innerText');
+  assert.match(text, /\d+ invoiced, \d+ refused/);
+  assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));
 }));

@@ -29,6 +29,7 @@ import Page.Quotation
 import Page.Quotations as Quotations
 import Page.Record
 import Page.SignIn as SignIn
+import Pages
 import Preferences
 import Route
 import Screen exposing (Screen(..), isNoAccess, screenOf)
@@ -90,7 +91,7 @@ init flags url key =
       , quotation = Page.Quotation.init
       , quotations = Quotations.init
       , shortcuts = Shortcut.init
-      , pages = App.initPages
+      , pages = Pages.initPages
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -463,7 +464,7 @@ update msg model =
             Customers.update (scoped model) inner model.customers |> customersDid model
 
         OrdersMsg inner ->
-            Orders.update (scoped model) inner model.orders |> ordersDid model
+            App.ordersMsg inner model
 
         OrderMsg inner ->
             Page.Order.update inner model.order |> orderDid model

@@ -36,6 +36,9 @@ type Screen
     | ShowReplenishment
     | ShowReceiving
     | ShowDeliveryBoard
+    | ShowShipments
+    | ShowInvoices
+    | ShowShipment
     | ShowPrint
     | ShowPurchases
     | ShowPurchase
@@ -114,6 +117,12 @@ allowedScreen user route =
         Route.Kind "delivery-board" ->
             ShowDeliveryBoard
 
+        Route.Kind "shipments" ->
+            ShowShipments
+
+        Route.Kind "invoices" ->
+            ShowInvoices
+
         Route.Kind "purchases" ->
             ShowPurchases
 
@@ -140,6 +149,9 @@ allowedScreen user route =
 
         Route.Item "purchases" _ ->
             ShowPurchase
+
+        Route.Item "shipments" _ ->
+            ShowShipment
 
         Route.Item _ _ ->
             ShowRecords
