@@ -1,19 +1,24 @@
-module Page.Settings exposing (Msg(..), apply, view)
+module Page.Settings exposing (Msg(..), apply, frame, view)
 
-{-| Appearance: language, mode and density. Main stores the result on the server and through
-the `savePreferences` port.
+{-| Settings: the tabs (an address each) and Appearance, which is language, mode and density. Main stores
+the result on the server and through the `savePreferences` port. Profile, notifications and shortcuts
+are `Page.Account`, drawn in the same frame.
 -}
 
 import Context exposing (Context)
 import Copy
+import Copy.Live as Text
 import Html exposing (Html)
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Tabs as Tabs
 import Klar.Theme as Theme
+import Route exposing (SettingsTab(..))
 
 
 type Msg
@@ -35,15 +40,40 @@ apply msg settings =
             Settings.withDensity density settings
 
 
+{-| The page header and the tabs of Settings around the content of one tab.
+-}
+frame : Settings -> SettingsTab -> Html msg -> Html msg
+frame settings tab content =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view [ PageHeader.title (Copy.settings l), PageHeader.subtitle (Copy.settingsHint l) ]
+        , Tabs.links
+            [ Tabs.ariaLabel (Text.tabsLabel l)
+            , Tabs.tabs
+                [ Tabs.tab SettingsAppearance (Text.tabAppearance l)
+                , Tabs.tab SettingsProfile (Text.tabProfile l)
+                , Tabs.tab SettingsNotifications (Text.tabNotifications l)
+                , Tabs.tab SettingsShortcuts (Text.tabShortcuts l)
+                ]
+            , Tabs.settings settings
+            ]
+            { current = tab, href = \t -> Link.internal (Route.href (Route.SettingsRoute t)) }
+        , content
+        ]
+
+
 view : Context -> Html Msg
 view ctx =
     let
         l =
             Settings.locale ctx.settings
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title (Copy.settings l), PageHeader.subtitle (Copy.settingsHint l) ]
-        , Card.view []
+    frame ctx.settings
+        SettingsAppearance
+        (Card.view []
             [ Layout.stack [ Layout.gap 6 ]
                 [ SegmentedControl.view
                     [ SegmentedControl.settings ctx.settings
@@ -78,4 +108,4 @@ view ctx =
                     ]
                 ]
             ]
-        ]
+        )

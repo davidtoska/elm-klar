@@ -15,5 +15,5 @@ if (reset) {
   }
   console.log('Deleted data/tracker.sqlite; the demo company is seeded again on start.');
 }
-const result = runGo(testing ? ['test', './server', '-count=1'] : ['run', './server', '--demo', ...rest], { cwd, stdio: 'inherit' });
+const result = runGo(testing ? ['test', './server', '-count=1'] : ['run', './server', '--demo', '--simulate', ...rest], { cwd, stdio: 'inherit' });
 process.exitCode = result.status ?? 1;

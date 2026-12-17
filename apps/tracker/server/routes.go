@@ -29,6 +29,14 @@ func (s *Server) routes() {
 	}
 	route("PUT /api/preferences", klar.SignedIn, s.putPreferences)
 	route("PUT /api/session/project", readIssues, s.putSessionProject)
+	route("GET /api/changes", readIssues, s.changes)
+	route("GET /api/notifications", klar.SignedIn, s.listNotifications)
+	route("POST /api/notifications/read", klar.SignedIn, s.readNotifications)
+	route("POST /api/notifications/dismiss", klar.SignedIn, s.dismissNotifications)
+	route("GET /api/notification-settings", klar.SignedIn, s.getNotificationSettings)
+	route("PUT /api/notification-settings", klar.SignedIn, s.putNotificationSettings)
+	route("GET /api/profile", klar.SignedIn, s.getProfile)
+	route("PUT /api/profile", klar.SignedIn, s.putProfile)
 
 	route("GET /api/users", readIssues, s.listUsers)
 	route("GET /api/projects", readIssues, s.listProjects)

@@ -7,6 +7,7 @@ import Api exposing (Session)
 import Api.Views
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.Live as CopyLive
 import Copy.Views as CopyViews
 import CopyReports
 import Klar.Icon as Icon
@@ -30,6 +31,7 @@ type Entry
     | EntryView Int
     | EntryProjects
     | EntrySprints
+    | EntryInbox
     | EntrySettings
 
 
@@ -78,8 +80,11 @@ entryOf route =
         SprintsRoute _ ->
             Just EntrySprints
 
-        SettingsRoute ->
+        SettingsRoute _ ->
             Just EntrySettings
+
+        InboxRoute ->
+            Just EntryInbox
 
         SearchRoute ->
             Nothing
@@ -95,7 +100,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -146,18 +151,22 @@ keyOf entry =
         EntrySprints ->
             "sprints"
 
+        EntryInbox ->
+            "inbox"
+
         EntrySettings ->
             "settings"
 
 
 {-| The entries of the side menu. An entry the person's role cannot use is not built.
 -}
-entries : Locale -> Session -> List Api.Views.Record -> List (SideNav.Entry Entry msg)
-entries l session views =
+entries : Locale -> Session -> List Api.Views.Record -> Int -> List (SideNav.Entry Entry msg)
+entries l session views unread =
     [ SideNav.section "Tracker"
         (List.filterMap identity
             [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/" Icon.list)
             , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.list)
+            , Just (counted unread (item EntryInbox (CopyLive.inbox l) "/inbox" Icon.bell))
             , Just
                 (item EntryBacklog
                     (if isGuest session then
@@ -184,6 +193,17 @@ entries l session views =
             ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.list ]
         )
     ]
+
+
+{-| The unread items on an entry; at zero the entry shows no number.
+-}
+counted : Int -> SideNav.Entry Entry msg -> SideNav.Entry Entry msg
+counted n entry =
+    if n > 0 then
+        SideNav.withCount n entry
+
+    else
+        entry
 
 
 item : Entry -> String -> String -> Icon.Icon -> SideNav.Entry Entry msg

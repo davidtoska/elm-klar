@@ -289,3 +289,12 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - `Chart.donutRemote` with `onSelect` sends the segment's index only, so `Page/Home.elm` keeps the segments in the model and looks the category up. Low.
 - A chart draws its values as a hidden data table (`Chart.showTable` behaviour), which the browser case reads to prove the chart and the velocity table agree.
 - Fixed: the unused `Klar.Toast` import in `Page/WorkflowEdit.elm` (left from S22).
+
+## S24 Live
+
+- The ticker has no `klar.Ctx` to call the handlers with (a Ctx is made only for a request), so `ticker.go` repeats the few rules of the writers by hand (version, activity row, WIP, strict transitions) and writes `klar_audit` with SQL as klar-go's doc says for a scheduled job. KLAR-GO GAP, low: a way to run a handler's code as a named system actor.
+- `NotificationCenter` draws only title, body and time, so the actor names and "+3 more" go into the body text. Items have no per-item menu, so "Stop watching" stays on the issue page.
+- `Popover.customTrigger` made the bell with `Indicator.count` possible; the doc's `aria-describedby` pattern works and the button keeps its focus through a poll (browser case J13).
+- Entering `GET /api/changes` with the caller's own writes left out keeps a page from calling itself stale after the person's own save.
+- Fixed with library run 40: `Machine.noCurrent` on the workflow editor's diagram (`Page/WorkflowEdit.elm`), no state is marked current any more.
+- The shell's user name does not follow a profile save until the next sign-in or switch (the session body is read once). Low; the next slice may read the session again after `PUT /api/profile`.

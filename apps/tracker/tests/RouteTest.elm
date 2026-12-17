@@ -1,7 +1,7 @@
 module RouteTest exposing (suite)
 
 import Expect
-import Route exposing (MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SprintsTarget(..))
+import Route exposing (MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SettingsTab(..), SprintsTarget(..))
 import Test exposing (Test, describe, test)
 import Url
 
@@ -38,7 +38,11 @@ routes =
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
     , ( "/sprints/ID/plan", SprintsRoute (SprintsPlan 3) )
     , ( "/print/sprint/ID", SprintsRoute (SprintsPrint 3) )
-    , ( "/settings", SettingsRoute )
+    , ( "/settings", SettingsRoute SettingsAppearance )
+    , ( "/settings/profile", SettingsRoute SettingsProfile )
+    , ( "/settings/notifications", SettingsRoute SettingsNotifications )
+    , ( "/settings/shortcuts", SettingsRoute SettingsShortcuts )
+    , ( "/inbox", InboxRoute )
     , ( "/search", SearchRoute )
     ]
 

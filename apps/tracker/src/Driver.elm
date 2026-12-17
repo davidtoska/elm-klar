@@ -28,7 +28,9 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
+import Live
 import Navigation exposing (Entry(..))
+import Page.Account as Account
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -79,7 +81,7 @@ withNav : Model -> Model
 withNav model =
     case sessionOf model of
         Just session ->
-            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
+            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views 0) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
 
         Nothing ->
             model
@@ -95,7 +97,7 @@ enterRoute : Model -> ( Model, Cmd Msg )
 enterRoute model0 =
     let
         model =
-            { model0 | sequence = model0.sequence + 1, guard = LeaveGuard.setDirty () False model0.guard }
+            { model0 | sequence = model0.sequence + 1, guard = LeaveGuard.setDirty () False model0.guard, live = Live.clearStale model0.live }
 
         ctx =
             context model
@@ -160,8 +162,14 @@ enterRoute model0 =
         SearchRoute ->
             into SearchMsg (\p s -> { s | search = Just p }) model (Search.init ctx)
 
-        SettingsRoute ->
+        SettingsRoute Route.SettingsAppearance ->
             ( model, Cmd.none )
+
+        SettingsRoute _ ->
+            into AccountMsg (\p s -> { s | account = Just p }) model (Account.init ctx.keySeed)
+
+        InboxRoute ->
+            Live.reload model.live |> (\( live, cmd ) -> ( { model | live = live }, Cmd.map LiveMsg cmd ))
 
         NotFoundRoute ->
             ( model, Cmd.none )
@@ -268,7 +276,7 @@ signing in returns to it. The page models go, so no data of the last person stay
 -}
 endSession : Model -> Model
 endSession model =
-    clearPages { model | session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
+    clearPages { model | live = Live.blank model.seed, session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
 
 
 {-| The views of the person for the navigation: the first five of their own.

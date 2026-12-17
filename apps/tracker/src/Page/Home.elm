@@ -3,6 +3,7 @@ module Page.Home exposing
     , Model
     , Msg
     , init
+    , refreshMsg
     , update
     , view
     )
@@ -77,6 +78,13 @@ type Msg
     | Retry Which
     | RetryAll
     | StatusSelected Int
+
+
+{-| The live poll names a change: every part asks again and keeps its numbers meanwhile.
+-}
+refreshMsg : Msg
+refreshMsg =
+    RetryAll
 
 
 everything : List Which

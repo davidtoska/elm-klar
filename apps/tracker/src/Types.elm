@@ -30,7 +30,9 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Live
 import Navigation exposing (Entry)
+import Page.Account as Account
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -82,6 +84,7 @@ type alias Model =
     , help : ShortcutHelp.State
     , recent : List String
     , views : List Api.Views.Record
+    , live : Live.Model
     }
 
 
@@ -123,6 +126,9 @@ type Msg
     | VelocityMsg ReportVelocity.Msg
     | LogsMsg Logs.Msg
     | SettingsMsg PageSettings.Msg
+    | AccountMsg Account.Msg
+    | LiveMsg Live.Msg
+    | RefreshPage
     | PreferencesSaved (Result Failure D.Value)
     | DismissNotice
     | Tick Time.Posix

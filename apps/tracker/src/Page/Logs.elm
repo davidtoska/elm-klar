@@ -4,6 +4,7 @@ module Page.Logs exposing
     , Msg
     , Target(..)
     , init
+    , reloadMsg
     , update
     , view
     )
@@ -28,6 +29,13 @@ import Klar.Table as Table
 import Reports exposing (AuditRow, FeedRow)
 import Time
 import Url.Builder
+
+
+{-| The live poll names a change: the table asks again and keeps its rows meanwhile.
+-}
+reloadMsg : Msg
+reloadMsg =
+    Reload
 
 
 type Target

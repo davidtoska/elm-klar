@@ -544,7 +544,7 @@ editorView settings model _ =
             , selectedView settings model f
             , if model.diagram then
                 Card.view [ Card.title (W.diagram l) ]
-                    [ Machine.view [ Machine.id "workflow-diagram", Machine.settings settings ] (Workflow.editMachine l f) ]
+                    [ Machine.view [ Machine.id "workflow-diagram", Machine.noCurrent, Machine.settings settings ] (Workflow.editMachine l f) ]
 
               else
                 Html.text ""

@@ -5,6 +5,7 @@ field of its page and leaving it (a new route, a sign-out) empties them all, so 
 another page or another person stays.
 -}
 
+import Page.Account as Account
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -20,7 +21,8 @@ import Page.Views as Views
 
 
 type alias Pages =
-    { issues : Maybe IssuesT.Model
+    { account : Maybe Account.Model
+    , issues : Maybe IssuesT.Model
     , my : Maybe IssuesT.Model
     , views : Maybe Views.Model
     , issue : Maybe Issue.Model
@@ -38,7 +40,8 @@ type alias Pages =
 
 none : Pages
 none =
-    { issues = Nothing
+    { account = Nothing
+    , issues = Nothing
     , my = Nothing
     , views = Nothing
     , issue = Nothing

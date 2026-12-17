@@ -8,6 +8,7 @@ import Browser
 import Context exposing (Context)
 import Copy
 import Copy.Frame as CopyFrame
+import Copy.Live as CopyLive
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
@@ -22,10 +23,13 @@ import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
+import Live
 import Navigation
+import Page.Account as Account
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
+import Page.Inbox as Inbox
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
@@ -92,18 +96,21 @@ appView ctx model session =
         , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = "/issues", logo = Just (Icon.sized Icon.Large Icon.list) })
         , AppShell.userName session.user.name
         , AppShell.userRole session.user.role
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views), SideNav.settings model.settings ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views model.live.unread), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
         , AppShell.overlays (overlaysOf ctx model)
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcutsOf model) model.shortcuts)
         , AppShell.actions
-            [ UserMenu.languageButton model.settings (PageSettings.SetLocale >> SettingsMsg)
+            [ Html.map LiveMsg (Live.mark model.settings model.live)
+            , Html.map LiveMsg (Live.bell model.settings model.live)
+            , UserMenu.languageButton model.settings (PageSettings.SetLocale >> SettingsMsg)
             , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
             ]
         , AppShell.userMenu (userMenuView model session)
         ]
-        [ case model.notice of
+        [ staleNotice model
+        , case model.notice of
             Just text ->
                 Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text
 
@@ -111,6 +118,28 @@ appView ctx model session =
                 Html.text ""
         , pageView ctx model
         ]
+
+
+{-| A page that is not refreshed by itself (the board, an issue, a form) says that there is newer data.
+-}
+staleNotice : Model -> Html Msg
+staleNotice model =
+    let
+        l =
+            localeOf model
+    in
+    if model.live.stale then
+        Alert.view
+            [ Alert.tone Theme.Info
+            , Alert.polite
+            , Alert.id "stale-notice"
+            , Alert.actions [ Button.view [ Button.id "stale-refresh", Button.small, Button.onClick RefreshPage, Button.settings model.settings ] (CopyLive.refreshNow l) ]
+            , Alert.settings model.settings
+            ]
+            (CopyLive.staleBody l)
+
+    else
+        Html.text ""
 
 
 pageView : Context -> Model -> Html Msg
@@ -168,8 +197,14 @@ pageView ctx model =
         SearchRoute ->
             pageOr pages.search (Search.view ctx >> Html.map SearchMsg)
 
-        SettingsRoute ->
+        SettingsRoute Route.SettingsAppearance ->
             Html.map SettingsMsg (PageSettings.view ctx)
+
+        SettingsRoute tab ->
+            pageOr pages.account (Account.view ctx tab >> Html.map AccountMsg)
+
+        InboxRoute ->
+            Html.map LiveMsg (Inbox.view ctx model.live)
 
         NotFoundRoute ->
             NotFound.view ctx

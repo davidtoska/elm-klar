@@ -152,6 +152,7 @@
       "verify": "verify",
       "browserTests": [
         "apps/tracker/scripts/browser.test.mjs",
+        "apps/tracker/scripts/browser-live.test.mjs",
         "apps/tracker/scripts/browser-journeys.test.mjs",
         "apps/tracker/scripts/browser-views.test.mjs",
         "apps/tracker/scripts/browser-bulk.test.mjs",

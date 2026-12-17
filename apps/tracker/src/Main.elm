@@ -20,7 +20,10 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Live
+import LiveGlue
 import Navigation exposing (Entry)
+import Page.Account as Account
 import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
@@ -86,6 +89,11 @@ subscriptions model =
             _ ->
                 Sub.none
         , listKeysSub model
+        , if sessionOf model == Nothing then
+            Sub.none
+
+          else
+            Sub.map LiveMsg (Live.subscriptions model.live)
         ]
 
 
@@ -139,6 +147,7 @@ init flags url key =
       , help = ShortcutHelp.init "shortcut-help"
       , recent = []
       , views = []
+      , live = Live.blank (seedOf flags)
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -421,6 +430,19 @@ update msg model =
         SettingsMsg inner ->
             savePrefs { model | settings = PageSettings.apply inner model.settings }
 
+        AccountMsg inner ->
+            step .account (\p s -> { s | account = Just p }) AccountMsg Account.update inner model
+
+        LiveMsg inner ->
+            let
+                ( live, cmd, events ) =
+                    Live.update (localeOf model) inner model.live
+            in
+            LiveGlue.apply events { model | live = live } |> Tuple.mapSecond (\extra -> Cmd.batch [ Cmd.map LiveMsg cmd, extra ])
+
+        RefreshPage ->
+            enterRoute (clearPages { model | live = Live.clearStale model.live })
+
         PreferencesSaved _ ->
             ( model, Cmd.none )
 
@@ -488,12 +510,16 @@ signedIn session model0 =
             else
                 model0
 
+        ( live, liveCmd ) =
+            Live.init model.seed
+
         ( entered, enterCmd ) =
             enterRoute
                 (withNav
                     (clearPages
                         { model
-                            | session = SignedIn session
+                            | live = live
+                            , session = SignedIn session
                             , settings = Preferences.withSession session model.settings
                             , signIn = SignIn.clear model.signIn
                             , notice = Nothing
@@ -507,6 +533,7 @@ signedIn session model0 =
             (\c ->
                 Cmd.batch
                     [ enterCmd
+                    , Cmd.map LiveMsg liveCmd
                     , c
                     , loadViews
                     , if homeless then

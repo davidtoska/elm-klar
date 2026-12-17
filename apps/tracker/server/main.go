@@ -18,6 +18,8 @@ type options struct {
 	host, database, public, seedSize string
 	port                             int
 	demo                             bool
+	simulate                         bool
+	simulateEvery                    time.Duration
 	clock                            time.Time
 	hasClock                         bool
 }
@@ -34,12 +36,20 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	fs.StringVar(&o.public, "public", "public", "Compiled Elm assets")
 	fs.BoolVar(&o.demo, "demo", false, "Seed an empty database with the demo company and list the demo users")
 	fs.StringVar(&o.seedSize, "seed-size", "full", "Size of the demo company: small or full")
+	fs.BoolVar(&o.simulate, "simulate", false, "Make the demo company move: one simulated event per interval (demo only)")
+	fs.DurationVar(&o.simulateEvery, "simulate-interval", 8*time.Second, "Time between simulated events")
 	clock := fs.String("clock", "", "Start the server's clock at this RFC 3339 instant (demo only; use a fresh --db)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if o.seedSize != "full" && o.seedSize != "small" {
 		return o, errors.New("--seed-size is small or full")
+	}
+	if o.simulate && !o.demo {
+		return o, errors.New("--simulate is for demos: give --demo as well")
+	}
+	if o.simulateEvery <= 0 {
+		return o, errors.New("--simulate-interval must be positive")
 	}
 	if *clock != "" {
 		if !o.demo {
@@ -99,6 +109,9 @@ func main() {
 	stop := make(chan struct{})
 	defer close(stop)
 	go runSnapshotTicker(app.store.db, app.now, 10*time.Minute, stop, nil)
+	if o.simulate {
+		go runTicker(app.store.db, app.now, o.simulateEvery, stop)
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, strconv.Itoa(o.port)))
 	if err != nil {
 		log.Fatal(err)

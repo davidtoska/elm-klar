@@ -10,6 +10,7 @@ module Page.Issues.Types exposing
     , openingOf
     , pageShortcuts
     , presetOf
+    , refreshMsg
     , scopeOf
     , shortcutHints
     , subscriptions
@@ -83,6 +84,7 @@ type Undo
 
 type Msg
     = ListMsg (ServerList.Msg Issue)
+    | Refresh
     | Got ServerList.Request (Result Failure (Page Issue))
     | SummaryReply Int (Result Failure Summary)
     | ProjectsReply (Result Failure (List Project))
@@ -286,6 +288,13 @@ subscriptions ctx model =
 
     else
         Sub.none
+
+
+{-| The live poll names a change: ask for the list again, keeping the old rows on screen.
+-}
+refreshMsg : Msg
+refreshMsg =
+    Refresh
 
 
 {-| Ctrl+Z: the newest change a toast still offers to undo.

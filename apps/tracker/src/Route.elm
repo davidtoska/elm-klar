@@ -4,6 +4,7 @@ module Route exposing
     , ProjectTab(..)
     , ProjectsTarget(..)
     , Route(..)
+    , SettingsTab(..)
     , SprintsTarget(..)
     , href
     , issuesRule
@@ -20,6 +21,7 @@ projects and sprints screens live here so that the router does not import its pa
 
 import Copy
 import Copy.Frame as CopyFrame
+import Copy.Live as CopyLive
 import Copy.Views as CopyViews
 import CopyReports
 import Json.Encode as E
@@ -53,6 +55,15 @@ type SprintsTarget
     | SprintsPrint Int
 
 
+{-| The tabs of Settings, each an address of its own.
+-}
+type SettingsTab
+    = SettingsAppearance
+    | SettingsProfile
+    | SettingsNotifications
+    | SettingsShortcuts
+
+
 type MyTab
     = MyAssigned
     | MyReported
@@ -74,7 +85,8 @@ type Route
     | EditIssueRoute String
     | ProjectsRoute ProjectsTarget
     | SprintsRoute SprintsTarget
-    | SettingsRoute
+    | SettingsRoute SettingsTab
+    | InboxRoute
     | SearchRoute
     | NotFoundRoute
 
@@ -123,7 +135,11 @@ parser =
         , Parser.map (\id -> SprintsRoute (SprintsPlan id)) (Parser.s "sprints" </> Parser.int </> Parser.s "plan")
         , Parser.map (\id -> SprintsRoute (SprintsPrint id)) (Parser.s "print" </> Parser.s "sprint" </> Parser.int)
         , Parser.map (\id -> SprintsRoute (SprintsDetail id)) (Parser.s "sprints" </> Parser.int)
-        , Parser.map SettingsRoute (Parser.s "settings")
+        , Parser.map (SettingsRoute SettingsAppearance) (Parser.s "settings")
+        , Parser.map (SettingsRoute SettingsProfile) (Parser.s "settings" </> Parser.s "profile")
+        , Parser.map (SettingsRoute SettingsNotifications) (Parser.s "settings" </> Parser.s "notifications")
+        , Parser.map (SettingsRoute SettingsShortcuts) (Parser.s "settings" </> Parser.s "shortcuts")
+        , Parser.map InboxRoute (Parser.s "inbox")
         , Parser.map SearchRoute (Parser.s "search")
         ]
 
@@ -224,8 +240,20 @@ href route =
         SprintsRoute (SprintsDetail id) ->
             "/sprints/" ++ String.fromInt id
 
-        SettingsRoute ->
+        SettingsRoute SettingsAppearance ->
             "/settings"
+
+        SettingsRoute SettingsProfile ->
+            "/settings/profile"
+
+        SettingsRoute SettingsNotifications ->
+            "/settings/notifications"
+
+        SettingsRoute SettingsShortcuts ->
+            "/settings/shortcuts"
+
+        InboxRoute ->
+            "/inbox"
 
         SearchRoute ->
             "/search"
@@ -320,8 +348,11 @@ title l route =
         ActivityRoute ->
             CopyReports.activityTitle l
 
-        SettingsRoute ->
+        SettingsRoute _ ->
             Copy.settings l
+
+        InboxRoute ->
+            CopyLive.inbox l
 
         SearchRoute ->
             CopyFrame.searchTitle l

@@ -3,6 +3,7 @@ module Page.Issues exposing
     , init
     , initFor
     , overlays
+    , refreshMsg
     , shortcutHints
     , subscriptions
     , undoMsg
@@ -248,6 +249,9 @@ update ctx msg model =
     case msg of
         ListMsg inner ->
             follow ctx model (ServerList.update inner model.list)
+
+        Refresh ->
+            refreshed ctx model
 
         AddressChanged query ->
             follow ctx model (ServerList.fromQueryString query model.list)
@@ -593,6 +597,13 @@ subscriptions =
 shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
 shortcutHints =
     Types.shortcutHints
+
+
+{-| The live poll names a change: the list asks again and keeps its rows meanwhile.
+-}
+refreshMsg : Msg
+refreshMsg =
+    Types.refreshMsg
 
 
 {-| Ctrl+Z: the newest change a toast still offers to undo.
