@@ -1650,7 +1650,16 @@ the rule and the row. `today` is what the relative date operators (`InLastDays`,
 Given the first three arguments, `matches` prepares the rule once: it looks up
 each field, leaves out what does not take part and reads the operands (numbers,
 dates, day counts, text without case and diacritics). The function it returns
-only reads the rows, so filtering 100 000 rows does that work once.
+only reads the rows, so filtering 100 000 rows does that work once. Give it the
+row outside a lambda, or name the function first: in
+`List.filter (\row -> Rule.matches today fields rule row) rows` the rule is
+prepared again for every row, which made a page with 3 000 rows take seconds.
+
+    let
+        keeps =
+            Rule.matches today fields rule
+    in
+    List.length (List.filter keeps orders)
 
 Conditions that are not complete (see `isComplete`) and conditions on fields
 that are not in the list do not take part. A group is decided by the nodes that

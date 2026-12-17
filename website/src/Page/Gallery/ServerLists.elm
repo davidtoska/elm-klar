@@ -191,9 +191,12 @@ descending.
 searchEvents : Date -> ServerList.Request -> ServerList.Answer Event
 searchEvents today request =
     let
+        keeps =
+            Rule.matches today eventFields request.rule
+
         residues =
             List.range 0 (eventCycle - 1)
-                |> List.filter (\r -> Rule.matches today eventFields request.rule (eventAt r))
+                |> List.filter (\r -> keeps (eventAt r))
                 |> Array.fromList
 
         perCycle =

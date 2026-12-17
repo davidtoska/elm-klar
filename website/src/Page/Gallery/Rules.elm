@@ -519,9 +519,15 @@ countMatches =
 
 countWith : List (Rule.Field Types.Order) -> Rule -> Int
 countWith fields rule =
+    let
+        -- Given three arguments `matches` reads the rule once; giving it the row too
+        -- (inside the lambda) would read the rule again for each of the 3,000 orders.
+        keeps =
+            Rule.matches Sample.today fields rule
+    in
     List.foldl
         (\order n ->
-            if Rule.matches Sample.today fields rule order then
+            if keeps order then
                 n + 1
 
             else
