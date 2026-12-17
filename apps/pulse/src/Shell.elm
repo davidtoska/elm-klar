@@ -87,7 +87,7 @@ navigation ctx =
     [ SideNav.section (Copy.operations l)
         (List.concat
             [ if ctx.can "service.read" then
-                [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server ]
+                [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server, item Route.Dependencies (Route.title l Route.Dependencies) Icon.server, item Route.Deploys (Route.title l Route.Deploys) Icon.zap ]
 
               else
                 []

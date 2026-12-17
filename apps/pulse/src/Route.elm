@@ -26,6 +26,8 @@ type Route
     | AlertRuleNew
     | AlertRuleEdit Int
     | Silences
+    | Deploys
+    | Dependencies
     | Incidents
     | Incident Int
     | IncidentNew
@@ -68,6 +70,8 @@ parser =
         , Parser.map AlertRuleEdit (Parser.s "alert-rules" </> Parser.int </> Parser.s "edit")
         , Parser.map AlertRule (Parser.s "alert-rules" </> Parser.int)
         , Parser.map Silences (Parser.s "silences")
+        , Parser.map Deploys (Parser.s "deploys")
+        , Parser.map Dependencies (Parser.s "dependencies")
         , Parser.map Incidents (Parser.s "incidents")
         , Parser.map Incident (Parser.s "incidents" </> Parser.int)
         , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
@@ -138,6 +142,12 @@ href route =
 
         Silences ->
             "/silences"
+
+        Deploys ->
+            "/deploys"
+
+        Dependencies ->
+            "/dependencies"
 
         Incidents ->
             "/incidents"
@@ -219,6 +229,12 @@ permission route =
 
         Silences ->
             Just "alert.read"
+
+        Deploys ->
+            Just "service.read"
+
+        Dependencies ->
+            Just "service.read"
 
         Services ->
             Just "service.read"
@@ -328,6 +344,12 @@ key route =
         Silences ->
             "silences"
 
+        Deploys ->
+            "deploys"
+
+        Dependencies ->
+            "dependencies"
+
         Incidents ->
             "incidents"
 
@@ -404,6 +426,12 @@ title locale route =
 
         Silences ->
             pick "Silences" "Dempinger"
+
+        Deploys ->
+            pick "Deploys" "Utrullinger"
+
+        Dependencies ->
+            pick "Dependencies" "Avhengigheter"
 
         Incidents ->
             pick "Incidents" "Hendelser"

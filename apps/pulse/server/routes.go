@@ -90,6 +90,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/policies/{id}/now", "oncall.read", handle(s.getPolicyNow))
 	a.Route("POST /api/policies", "oncall.edit", handle(s.createPolicy))
 	a.Route("PUT /api/policies/{id}", "oncall.edit", handle(s.updatePolicy))
+	a.Route("GET /api/deploys", "service.read", handle(s.listDeploys))
+	a.Route("GET /api/deploys/{id}/impact", "service.read", handle(s.deployImpact))
 	a.Route("POST /api/deploys/{id}/rollback", "service.edit", handle(s.rollbackDeploy))
 	a.Route("GET /api/incidents", "incident.read", handle(s.listIncidents))
 	a.Route("GET /api/incidents/export.csv", "incident.read", handle(s.exportIncidents))

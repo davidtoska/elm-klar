@@ -17,6 +17,8 @@ import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
 import Page.Audit as Audit
 import Page.DeclareIncident as DeclareIncident
+import Page.Dependencies as Dependencies
+import Page.Deploys as Deploys
 import Page.Incident as Incident
 import Page.Incidents as Incidents
 import Page.Logs as Logs
@@ -53,6 +55,8 @@ type Page
     | AlertRulePage AlertRule.Model
     | RuleFormPage AlertRuleForm.Model
     | SilencesPage Silences.Model
+    | DeploysPage Deploys.Model
+    | DependenciesPage Dependencies.Model
     | IncidentsPage Incidents.Model
     | IncidentPage Incident.Model
     | PrintIncidentPage PrintIncident.Model
@@ -80,6 +84,8 @@ type Msg
     | AlertRuleMsg AlertRule.Msg
     | RuleFormMsg AlertRuleForm.Msg
     | SilencesMsg Silences.Msg
+    | DeploysMsg Deploys.Msg
+    | DependenciesMsg Dependencies.Msg
     | IncidentsMsg Incidents.Msg
     | IncidentMsg Incident.Msg
     | PrintIncidentMsg PrintIncident.Msg
@@ -141,6 +147,12 @@ open ctx route query =
 
         Route.Silences ->
             Silences.init ctx query |> step SilencesPage SilencesMsg
+
+        Route.Deploys ->
+            Deploys.init ctx query |> step DeploysPage DeploysMsg
+
+        Route.Dependencies ->
+            Dependencies.init ctx |> step DependenciesPage DependenciesMsg
 
         Route.Incidents ->
             Incidents.init ctx query |> step IncidentsPage IncidentsMsg
@@ -220,6 +232,9 @@ urlChanged ctx route query page =
         ( SilencesPage model, Route.Silences ) ->
             Just (Silences.urlChanged ctx query model |> step SilencesPage SilencesMsg)
 
+        ( DeploysPage model, Route.Deploys ) ->
+            Just (Deploys.urlChanged ctx query model |> step DeploysPage DeploysMsg)
+
         ( IncidentsPage model, Route.Incidents ) ->
             Just (Incidents.urlChanged ctx query model |> step IncidentsPage IncidentsMsg)
 
@@ -276,6 +291,12 @@ update ctx msg page =
 
         ( SilencesMsg inner, SilencesPage model ) ->
             Silences.update ctx inner model |> step SilencesPage SilencesMsg
+
+        ( DeploysMsg inner, DeploysPage model ) ->
+            Deploys.update ctx inner model |> step DeploysPage DeploysMsg
+
+        ( DependenciesMsg inner, DependenciesPage model ) ->
+            Dependencies.update ctx inner model |> step DependenciesPage DependenciesMsg
 
         ( IncidentsMsg inner, IncidentsPage model ) ->
             Incidents.update ctx inner model |> step IncidentsPage IncidentsMsg
@@ -421,6 +442,12 @@ view ctx page =
 
         SilencesPage model ->
             Just (mapParts SilencesMsg (Silences.view ctx model))
+
+        DeploysPage model ->
+            Just (mapParts DeploysMsg (Deploys.view ctx model))
+
+        DependenciesPage model ->
+            Just (mapParts DependenciesMsg (Dependencies.view ctx model))
 
         AuditPage model ->
             Just (mapParts AuditMsg (Audit.view ctx model))
