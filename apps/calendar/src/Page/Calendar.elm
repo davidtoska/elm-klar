@@ -9,6 +9,7 @@ module Page.Calendar exposing
     , occurrences
     , openDemoWeek
     , openRoute
+    , overlays
     , refresh
     , replaceEntry
     , returnFocus
@@ -43,12 +44,14 @@ import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateTimePicker as DateTimePicker
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar.Draft as Draft
 import Page.Calendar.Load as Load
+import Page.Calendar.Move as Move
 import Page.Calendar.Range exposing (fetchRange, spanOf, step)
 import Process
 import Route exposing (Mode(..), modeFromKey)
@@ -85,7 +88,7 @@ type alias Model =
     , demoOpened : Bool
     , more : Int
     , context : ContextMenu.State String
-    , undos : Dict Int Occurrence
+    , move : Move.Model
     }
 
 
@@ -103,7 +106,6 @@ type Msg
     | SetMode String
     | GridMsg TimeGrid.Msg
     | OpenGridEvent String
-    | GotMoved (Result Problem Event)
     | RevealMorning
     | GoToday
     | GoPrevious
@@ -120,7 +122,7 @@ type Msg
     | OpenPage Occurrence
     | GotReplied (Result Problem Event)
     | UndoMove Int
-    | GotUndone (Result Problem Event)
+    | MoveMsg Move.Msg
 
 
 {-| The page for an address: a dated address opens that period.
@@ -157,7 +159,7 @@ init route =
     , demoOpened = False
     , more = 0
     , context = ContextMenu.init "agenda-context"
-    , undos = Dict.empty
+    , move = Move.init
     }
 
 
@@ -418,39 +420,35 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        GotMoved (Ok _) ->
-            case model.moving of
-                Just m ->
+        MoveMsg inner ->
+            case Move.update inner model.move of
+                ( move, cmd, Move.Working ) ->
+                    ( { model | move = move }, Cmd.map MoveMsg cmd, [] )
+
+                ( move, cmd, Move.Finished saved outs ) ->
+                    -- A refusal drops the draft: the event springs back to where it was.
                     let
                         moved =
-                            { model | moving = Nothing, items = Draft.shifted m.occurrence m.when model.items }
+                            case ( saved, model.moving ) of
+                                ( True, Just m ) ->
+                                    { model | items = Draft.shifted m.occurrence m.when model.items }
 
-                        undoId =
-                            (Dict.keys model.undos |> List.maximum |> Maybe.withDefault 0) + 1
+                                _ ->
+                                    model
 
-                        key =
-                            moved
-                                |> occurrences ctx.zone
-                                |> List.filter (\o -> o.event.id == m.occurrence.event.id && o.calendar.id == m.occurrence.calendar.id)
-                                |> List.head
-                                |> Maybe.map .key
-                                |> Maybe.withDefault m.occurrence.key
+                        focus =
+                            case model.moving of
+                                Just m ->
+                                    Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids m.occurrence.key model.grid)
+
+                                Nothing ->
+                                    Cmd.none
+
+                        next =
+                            { moved | move = move, moving = Nothing }
                     in
-                    ( { moved | undos = Dict.insert undoId m.occurrence moved.undos }
-                    , Cmd.batch
-                        [ Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids key model.grid)
-                        , loadEvents ctx.zoneName moved
-                        ]
-                    , [ OfferUndo ("\"" ++ Occurrence.title m.occurrence ++ "\" was moved.") undoId ]
-                    )
+                    ( next, Cmd.batch [ Cmd.map MoveMsg cmd, focus, loadEvents ctx.zoneName next ], outs )
                         |> withTicketOut
-
-                Nothing ->
-                    ( model, Cmd.none, [] )
-
-        GotMoved (Err problem) ->
-            -- The draft goes and the event springs back to where it was.
-            ( { model | moving = Nothing }, Cmd.none, [ Notify Theme.Danger ("The event could not be moved: " ++ Api.message problem) ] )
 
         RevealMorning ->
             ( model, Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid), [] )
@@ -536,30 +534,8 @@ update ctx msg model =
             ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
 
         UndoMove id ->
-            case Dict.get id model.undos of
-                Just occ ->
-                    let
-                        ( start, end ) =
-                            Draft.restored ctx occ
-                    in
-                    ( { model | undos = Dict.remove id model.undos }
-                    , Api.patchEvent occ.calendar.id
-                        occ.event.id
-                        ctx.zoneName
-                        (Encode.object [ ( "start", Gcal.encodeEventTime start ), ( "end", Gcal.encodeEventTime end ) ])
-                        GotUndone
-                    , []
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none, [] )
-
-        GotUndone (Ok _) ->
-            ( model, loadEvents ctx.zoneName model, [ Notify Theme.Success "The move was undone." ] )
-                |> withTicketOut
-
-        GotUndone (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger ("The move could not be undone: " ++ Api.message problem) ] )
+            Move.undo id model.move
+                |> (\( move, cmd ) -> ( { model | move = move }, Cmd.map MoveMsg cmd, [] ))
 
         OpenNew ->
             ( { model | returnTo = Nothing }
@@ -759,6 +735,13 @@ findOccurrence ctx key model =
         |> List.head
 
 
+{-| The dialog a move of a series or a meeting with guests opens, for `AppShell.overlays`.
+-}
+overlays : Model -> List (Overlay Msg)
+overlays model =
+    [ Klar.Overlay.map MoveMsg (Move.view model.move) ]
+
+
 {-| A finished gesture on the grid. A new event opens the editor with that time; a
 move or resize of an event the person may change is saved at once (drawn as a
 draft until the answer), and anything else springs back.
@@ -780,18 +763,8 @@ applyChange ctx change model =
                         ( model, Cmd.none, [] )
 
                     else
-                        let
-                            ( start, end ) =
-                                Draft.eventTimes ctx when
-                        in
-                        ( { model | moving = Just { occurrence = occ, when = when } }
-                        , Api.patchEvent occ.calendar.id
-                            occ.event.id
-                            ctx.zoneName
-                            (Encode.object [ ( "start", Gcal.encodeEventTime start ), ( "end", Gcal.encodeEventTime end ) ])
-                            GotMoved
-                        , []
-                        )
+                        Move.start (Time.posixToMillis ctx.now) (Move.askFor ctx occ when) model.move
+                            |> (\( move, cmd ) -> ( { model | moving = Just { occurrence = occ, when = when }, move = move }, Cmd.map MoveMsg cmd, [] ))
 
                 _ ->
                     ( model, Cmd.none, [] )

@@ -4,6 +4,7 @@ module Api.EventEdit exposing
     , Saved
     , editPath
     , encode
+    , encodeWith
     , get
     , people
     , save
@@ -105,7 +106,14 @@ savedDecoder =
 all-day event sends its inclusive dates as `from` and `to`, a timed one its wall clock.
 -}
 encode : Body -> Encode.Value
-encode body =
+encode =
+    encodeWith []
+
+
+{-| `encode` with more fields, such as the series `scope` and `originalStartMs` of a move.
+-}
+encodeWith : List ( String, Encode.Value ) -> Body -> Encode.Value
+encodeWith extra body =
     let
         guest text =
             if String.startsWith "team:" text || String.startsWith "department:" text then
@@ -139,6 +147,7 @@ encode body =
                     Nothing ->
                         []
                )
+            ++ extra
         )
 
 

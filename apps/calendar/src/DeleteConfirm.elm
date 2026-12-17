@@ -9,6 +9,7 @@ import Api
 import Context exposing (Context, Out(..))
 import Editor
 import Gcal exposing (CalendarEntry)
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
@@ -18,7 +19,9 @@ import Klar.Radio as Radio
 import Klar.Remote exposing (Problem)
 import Klar.Theme as Theme
 import Occurrence exposing (Occurrence)
+import Time
 import Ui
+import Url
 
 
 type Pending
@@ -82,7 +85,10 @@ update ctx msg model =
             in
             case model.pending of
                 Just (DeleteEvent occ) ->
-                    if Ui.isRecurring occ.event && not model.deleteAll then
+                    if servedSeries occ && not model.deleteAll then
+                        ( busy, deleteOne ctx occ, [] )
+
+                    else if Ui.isRecurring occ.event && not model.deleteAll then
                         ( busy
                         , Api.patchEvent occ.calendar.id
                             occ.event.id
@@ -132,6 +138,38 @@ update ctx msg model =
             ( { model | dialog = ConfirmDialog.setFailed problem model.dialog }, Cmd.none, [] )
 
 
+{-| An occurrence of a series as the server sent it (not an exception of one): its event
+record carries no rule, so the question comes from the served flags.
+-}
+servedSeries : Occurrence -> Bool
+servedSeries occ =
+    case occ.served of
+        Just item ->
+            item.recurring && item.seriesId == ""
+
+        Nothing ->
+            False
+
+
+{-| "Only this date" of a served series: DELETE with scope `this` and the occurrence's start
+(N10), which adds the date to the series' EXDATE on the server.
+-}
+deleteOne : Context -> Occurrence -> Cmd Msg
+deleteOne ctx occ =
+    let
+        startMs =
+            Maybe.map .startMs occ.served |> Maybe.withDefault 0
+    in
+    Api.call
+        { method = "DELETE"
+        , path = "api/events/" ++ Url.percentEncode occ.calendar.id ++ "/" ++ Url.percentEncode occ.event.id ++ "?scope=this&originalStartMs=" ++ String.fromInt startMs
+        , key = Just ("delete-" ++ occ.event.id ++ "-" ++ String.fromInt startMs ++ "-" ++ String.fromInt (Time.posixToMillis ctx.now))
+        , body = Just (Encode.object [])
+        }
+        (Decode.succeed ())
+        (Done << Result.mapError Api.toProblem)
+
+
 view : Model -> Overlay Msg
 view model =
     let
@@ -141,7 +179,7 @@ view model =
         ( question, attributes ) =
             case model.pending of
                 Just (DeleteEvent occ) ->
-                    if Ui.isRecurring occ.event then
+                    if Ui.isRecurring occ.event || servedSeries occ then
                         ( "Delete a repeating event"
                         , [ ConfirmDialog.tone Theme.Danger
                           , ConfirmDialog.confirmLabel "Delete"

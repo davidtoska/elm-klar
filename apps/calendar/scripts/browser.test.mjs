@@ -432,6 +432,104 @@ test('Undo after a move: the toast offers it and the server has the old time aga
   assert.deepEqual(problems(/./), []);
 });
 
+// N10: a drag of a series or of a meeting with guests asks first, through the event API.
+const newApiWrite = (method, path, body, key) => page.evaluate(`fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)},
+  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify(key)} }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async r => ({ status: r.status, body: await r.json() }))`);
+const editShape = (calendarId, id) => page.evaluate(`fetch('api/events/${encodeURIComponent(calendarId)}/${id}/edit').then(r => r.json())`);
+const dragTwoSlotsDown = async title => {
+  const { from, to } = await page.evaluate(`(() => {
+    const e = ${gridEvent(title)};
+    e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect();
+    const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
+    const slot = column.height / 48;
+    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
+  })()`);
+  await drag(page, from, to);
+};
+const dialogText = () => page.evaluate('document.querySelector("[role=dialog],[role=alertdialog]")?.innerText || ""');
+
+test('J5 series, this event: a drag asks the scope; one stand-up moves, next week is unmoved, the master has an EXDATE', { timeout: 240000 }, async () => {
+  const day = await dayOfShownWeek(1);
+  const next = await dayOfShownWeek(8);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J5 Weekly', start: `${day}T06:00`, end: `${day}T06:30`, zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `j5-${Date.now()}`);
+  assert.equal(made.status, 201);
+  const { calendarId, id } = made.body.event;
+  await showGridWith('J5 Weekly');
+  await dragTwoSlotsDown('J5 Weekly');
+  await page.wait('!!document.querySelector("#move-scope")', 'the scope question');
+  assert.match(await dialogText(), /This event/);
+  await page.click('button', 'Move');
+  await page.wait(`(${gridEvent('J5 Weekly')})?.getAttribute('aria-label').includes('07:00 to 07:30')`, 'the occurrence drawn an hour later');
+  const master = await page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${id}').then(r => r.json())`);
+  assert.ok((master.recurrence || []).some(line => line.startsWith('EXDATE')), 'the master has an EXDATE');
+  const later = await page.evaluate(`fetch('api/occurrences?from=${next}&to=${next}&zone=Europe/Oslo').then(r => r.json())`);
+  const nextOne = later.items.find(i => i.title === 'J5 Weekly');
+  assert.ok(nextOne, 'next week has the stand-up');
+  assert.equal(nextOne.startMs, Date.parse(`${next}T06:00:00+01:00`), 'next week is unmoved');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('J6 series, following: a drag with "This and following events" splits the series in two', { timeout: 240000 }, async () => {
+  const first = await dayOfShownWeek(-5);
+  const next = await dayOfShownWeek(9);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J6 Weekly', start: `${first}T06:00`, end: `${first}T06:30`, zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `j6-${Date.now()}`);
+  assert.equal(made.status, 201);
+  const { calendarId, id } = made.body.event;
+  await showGridWith('J6 Weekly');
+  await dragTwoSlotsDown('J6 Weekly');
+  await page.wait('!![...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\"))', 'the scope question');
+  await page.evaluate('[...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\")).click()');
+  await page.wait('[...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\")).checked', 'following chosen');
+  await page.click('button', 'Move');
+  await page.wait(`(${gridEvent('J6 Weekly')})?.getAttribute('aria-label').includes('07:00 to 07:30')`, 'the series drawn an hour later');
+  const series = await page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?q=J6').then(r => r.json()).then(j => j.items.filter(e => (e.recurrence || []).length > 0 && e.status !== 'cancelled'))`);
+  assert.equal(series.length, 2, 'two series exist');
+  const later = await page.evaluate(`fetch('api/occurrences?from=${next}&to=${next}&zone=Europe/Oslo').then(r => r.json())`);
+  const nextOne = later.items.find(i => i.title === 'J6 Weekly');
+  assert.ok(nextOne && nextOne.eventId !== id, 'next week belongs to the new series');
+  assert.equal(nextOne.startMs, Date.parse(`${next}T07:00:00+01:00`), 'and is at the new time');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('J7 series, delete one: "Only" that date goes, the other occurrences stay', { timeout: 240000 }, async () => {
+  const made = await newApiWrite('POST', 'api/events', { title: 'J7 Weekly', start: '2026-12-15T17:00', end: '2026-12-15T17:30', zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=3' }, `j7-${Date.now()}`);
+  assert.equal(made.status, 201);
+  await open(`${app.url}/?j7#/agenda/2026-12-14`);
+  await page.wait(signedInSelector + ' && !!(' + agendaRow('J7 Weekly') + ')', 'the series in the agenda');
+  const rows = () => page.evaluate(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
+  assert.equal(await rows(), 3, 'three occurrences listed');
+  await rightClick(agendaRow('J7 Weekly'));
+  await page.click('[role=menu] [role=menuitem]', 'Delete');
+  await page.wait('!!document.querySelector("[role=alertdialog]") && document.querySelector("[role=alertdialog]").textContent.includes("Only")', 'the question which events');
+  await page.click('[role=alertdialog] button', 'Delete');
+  await page.wait(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
+  const left = await page.evaluate(`fetch('api/occurrences?from=2026-12-14&to=2027-01-03&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.filter(i => i.title === 'J7 Weekly').map(i => i.startMs))`);
+  assert.deepEqual(left, [Date.parse('2026-12-22T17:00:00+01:00'), Date.parse('2026-12-29T17:00:00+01:00')], 'the others stay');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('J10 a time change asks again: the drag says "1 guest will be asked", the reply is waiting, Undo restores it', { timeout: 240000 }, async () => {
+  const day = await dayOfShownWeek(3);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J10 Sync', start: `${day}T10:00`, end: `${day}T11:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] }, `j10-${Date.now()}`);
+  assert.equal(made.status, 201);
+  const { calendarId, id } = made.body.event;
+  await showGridWith('J10 Sync');
+  await dragTwoSlotsDown('J10 Sync');
+  await page.wait('document.body.innerText.includes("1 guest will be asked to reply again.")', 'the guest count');
+  await page.click('button', 'Move');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('11:00 to 12:00')`, 'the meeting drawn an hour later');
+  const moved = await editShape(calendarId, id);
+  assert.equal(moved.start, `${day}T11:00`);
+  assert.equal(moved.guests[0].response, 'needsAction', 'the guest is asked again');
+  await page.wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
+  await page.click('button', 'Undo');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('10:00 to 11:00')`, 'the meeting back at 10:00');
+  const back = await editShape(calendarId, id);
+  assert.equal(back.start, `${day}T10:00`, 'the server has the old time');
+  assert.deepEqual(problems(/./), []);
+});
+
 // N8b: the events list, the pattern for lists (C4 search, sort, filter, page 2, reload and the
 // count; C12 no hits and offline; C15's CSV part).
 // The page stays loaded between cases: a new address is a change of the hash.

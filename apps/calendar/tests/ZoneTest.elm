@@ -108,7 +108,7 @@ suite =
                 Occurrence.expand { from = date 2027 3 22, to = date 2027 3 29 } calendar { e | id = "trip" }
                     |> List.map (Occurrence.whenOf oslo)
                     |> Expect.equal [ TimeGrid.AllDay { from = date 2027 3 22, to = date 2027 3 24 } ]
-        , test "a recurring event and an event of a calendar one may only read are locked" <|
+        , test "an event of a calendar one may only read is locked; a recurring one is not (N10)" <|
             \_ ->
                 let
                     single =
@@ -121,5 +121,5 @@ suite =
                 , first (Occurrence.expand { from = date 2027 3 22, to = date 2027 3 23 } calendar single)
                 , first (Occurrence.expand { from = date 2027 3 22, to = date 2027 3 23 } { calendar | accessRole = Gcal.Reader } single)
                 )
-                    |> Expect.equal ( Just True, Just False, Just True )
+                    |> Expect.equal ( Just False, Just False, Just True )
         ]

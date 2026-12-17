@@ -87,7 +87,7 @@ suite =
                             { served | allDay = True, from = Date.fromParts 2027 3 15, to = Date.fromParts 2027 3 16 }
                 in
                 Expect.equal ( occ.allDay, occ.end - occ.start ) ( True, 2 * 1440 )
-        , test "a masked or recurring occurrence is locked, an own single one is not" <|
+        , test "a masked occurrence is locked; an own single or recurring one is not (N10: a series is moved with a scope)" <|
             \_ ->
                 let
                     locked item =
@@ -95,7 +95,7 @@ suite =
                 in
                 Expect.equal
                     [ locked served, locked { served | masked = PrivateMask }, locked { served | recurring = True } ]
-                    [ False, True, True ]
+                    [ False, True, False ]
         , test "a holiday of a calendar the person does not list is locked and known as one" <|
             \_ ->
                 let

@@ -443,11 +443,11 @@ func patchEventRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Scope != "" && in.Scope != "all" {
-		return nil, fieldProblem(c, map[string]string{"scope": c.say("fieldInvalid")})
+	if in.UndoOf != "" {
+		return undoWrite(c, cal, existing, in.UndoOf)
 	}
-	if err = checkVersion(c, cal, existing, in.Version); err != nil {
-		return nil, err
+	if answer, err := patchScoped(c, cal, existing, &in); answer != nil || err != nil {
+		return answer, err
 	}
 	before := columnsOf(cal, existing)
 	start, end, startUTC, endUTC, fields := shapeInput(c, &in, cal.TimeZone)
@@ -511,8 +511,13 @@ func patchEventRoute(c *Ctx) (any, error) {
 	for _, field := range []string{"title", "start", "end", "from", "to", "zone", "rrule", "location", "visibility", "eventType"} {
 		add(field, bv[field], av[field])
 	}
-	if err = c.audit("event.update", "event", str(ev["id"]), "Changed "+in.Title, object{"changes": changes, "replies": snapshot, "timeChanged": timeChanged}); err != nil {
+	if err = c.audit("event.update", "event", str(ev["id"]), "Changed "+in.Title, object{"changes": changes, "replies": snapshot, "timeChanged": timeChanged, "before": existing}); err != nil {
 		return nil, err
+	}
+	if before.rrule != "" {
+		if err = dropOrphans(c, cal, ev); err != nil {
+			return nil, err
+		}
 	}
 	for _, p := range people {
 		email := str(p["email"])
@@ -550,6 +555,15 @@ func deleteEventRoute(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	query := c.r.URL.Query()
+	originalStartMs, _ := strconv.ParseInt(query.Get("originalStartMs"), 10, 64)
+	if scope := query.Get("scope"); scope != "" && scope != "all" && scope != "this" && scope != "following" {
+		return nil, fieldProblem(c, map[string]string{"scope": c.say("fieldInvalid")})
+	} else if originalStartMs != 0 {
+		if answer, err := deleteScoped(c, cal, existing, scope, originalStartMs); answer != nil || err != nil {
+			return answer, err
+		}
+	}
 	ev := copyObject(existing)
 	ev["status"] = "cancelled"
 	ev["sequence"] = number(existing["sequence"]) + 1
@@ -558,7 +572,7 @@ func deleteEventRoute(c *Ctx) (any, error) {
 		return nil, err
 	}
 	col := columnsOf(cal, ev)
-	if err = c.audit("event.cancel", "event", str(ev["id"]), "Cancelled "+col.summary, nil); err != nil {
+	if err = c.audit("event.cancel", "event", str(ev["id"]), "Cancelled "+col.summary, object{"before": existing}); err != nil {
 		return nil, err
 	}
 	for _, p := range objects(ev["attendees"]) {

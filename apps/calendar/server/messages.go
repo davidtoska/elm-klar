@@ -59,6 +59,10 @@ var catalog = map[string][2]string{
 	"attendeeBusy":        {"%d guests are busy then.", "%d gjester er opptatt da."},
 	"calendarNotWritable": {"You may not add events to this calendar.", "Du kan ikke legge til hendelser i denne kalenderen."},
 	"attendeeOnly":        {"You are a guest: you may only reply.", "Du er gjest: du kan bare svare."},
+	"occurrenceUnknown":   {"The series has no occurrence at that time.", "Serien har ingen forekomst på det tidspunktet."},
+	"undoUnknown":         {"There is no change of yours to undo.", "Det finnes ingen endring fra deg å angre."},
+	"undoExpired":         {"Too late to undo: a change can be undone for 60 seconds.", "For sent å angre: en endring kan angres i 60 sekunder."},
+	"undoNotOffered":      {"A change of this and following events cannot be undone.", "En endring av denne og følgende hendelser kan ikke angres."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 

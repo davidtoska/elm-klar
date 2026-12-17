@@ -27,6 +27,7 @@ import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Toast as Toast
 import Navigation
+import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -95,7 +96,7 @@ viewShell user model =
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays model.calendar) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->

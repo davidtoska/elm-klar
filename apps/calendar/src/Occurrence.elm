@@ -492,8 +492,7 @@ isLocked occ =
                 Nothing ->
                     False
     in
-    not (List.isEmpty occ.event.recurrence)
-        || servedLock occ
+    servedLock occ
         || not (Gcal.canEdit occ.calendar)
         || occ.calendar.accessRole
         == FreeBusyReader
@@ -504,7 +503,7 @@ servedLock : Occurrence -> Bool
 servedLock occ =
     case occ.served of
         Just item ->
-            item.recurring || item.masked /= Served.Unmasked || (item.invited && item.role == "attendee")
+            item.masked /= Served.Unmasked || (item.invited && item.role == "attendee")
 
         Nothing ->
             False
