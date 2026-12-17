@@ -232,6 +232,9 @@ type State
         , value : String
         , selection : Selection
         , document : Markdown.Document
+
+        -- The text the preview of `previewWith` shows: the value, as of the last parse.
+        , shown : String
         , stale : Bool
         , ticket : Int
         , restore : Maybe Restore
@@ -289,6 +292,7 @@ init id =
         , value = ""
         , selection = { start = 0, end = 0 }
         , document = Markdown.parse ""
+        , shown = ""
         , stale = False
         , ticket = 0
         , restore = Nothing
@@ -320,6 +324,7 @@ setValue text (State state) =
             | value = normal
             , selection = { start = String.length normal, end = String.length normal }
             , document = Markdown.parse normal
+            , shown = normal
             , stale = False
             , history = { past = [], future = [] }
         }
@@ -486,7 +491,7 @@ update msg (State state) =
 
         Settled ticket ->
             if ticket == state.ticket && state.stale then
-                ( State { state | document = Markdown.parse state.value, stale = False }, Cmd.none )
+                ( State { state | document = Markdown.parse state.value, shown = state.value, stale = False }, Cmd.none )
 
             else
                 ( State state, Cmd.none )
@@ -510,6 +515,7 @@ type alias Fields =
     , value : String
     , selection : Selection
     , document : Markdown.Document
+    , shown : String
     , stale : Bool
     , ticket : Int
     , restore : Maybe Restore
@@ -587,7 +593,7 @@ when it is long, so that typing never waits for the parser.
 refreshPreview : Fields -> ( State, Cmd Msg )
 refreshPreview state =
     if String.length state.value <= immediateLimit then
-        ( State { state | document = Markdown.parse state.value, stale = False }, Cmd.none )
+        ( State { state | document = Markdown.parse state.value, shown = state.value, stale = False }, Cmd.none )
 
     else
         let
@@ -839,11 +845,10 @@ preview attributes =
 {-| Changes the text before the preview shows it, so that the preview can show what
 the text will become: the `{{tenant}}` of a mail template as a sample name. Only the
 preview changes; `value` and the text area keep what the user typed. The function
-gets the whole text and is applied again when the text changes, so keep it cheap and
+gets the whole text and is applied when the preview reads the text (at once for a
+short text, after the pause for a long one, as without it), so keep it cheap and
 pure, and define it once (a top-level function, not a lambda in `view`) so that the
-preview is not parsed again on every redraw. The preview then follows each key press
-at once, also for a long text (the pause for texts of more than 8,000 characters is
-skipped).
+preview is not parsed again on every redraw.
 
     sample : String -> String
     sample text =
@@ -1736,7 +1741,7 @@ focusedReading id =
 -- THE PREVIEW
 
 
-viewPreview : Config msg -> Texts -> { a | id : String, value : String, document : Markdown.Document, stale : Bool } -> Html msg
+viewPreview : Config msg -> Texts -> { a | id : String, value : String, shown : String, document : Markdown.Document, stale : Bool } -> Html msg
 viewPreview config words state =
     Html.div
         [ Internal.cls [ "klar-mdeditor__pane", "klar-mdeditor__pane--preview" ]
@@ -1752,7 +1757,7 @@ viewPreview config words state =
           else
             case config.previewText of
                 Just change ->
-                    Lazy.lazy5 previewOfText config.locale (state.id ++ "-md-") config.preview change state.value
+                    Lazy.lazy5 previewOfText config.locale (state.id ++ "-md-") config.preview change state.shown
 
                 Nothing ->
                     Lazy.lazy4 previewOf config.locale (state.id ++ "-md-") config.preview state.document

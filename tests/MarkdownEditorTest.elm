@@ -560,6 +560,14 @@ previewTests =
                     , \_ -> Expect.equal "Dear {{tenant}}" (Editor.value state)
                     ]
                     ()
+        , test "previewWith keeps the pause for a long text" <|
+            \_ ->
+                render [ Editor.previewWith (String.replace "x" "y") ] (typed (long ++ "**x**") 0 (start ""))
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Preview") ]
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.tag "strong" ]
+                        , Query.has [ Selector.attribute (Attr.attribute "aria-busy" "true") ]
+                        ]
         , test "the preview is not announced" <|
             \_ ->
                 render [] (start "text")

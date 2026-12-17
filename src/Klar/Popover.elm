@@ -186,6 +186,7 @@ it to `update`.
 -}
 type Msg
     = Toggle String
+    | Seen String
     | Close
     | Pressed Bool
     | Dismiss
@@ -208,6 +209,15 @@ update msg ((State state) as current) =
                  else
                     State { state | trigger = seen }
                 )
+
+        Seen seen ->
+            ( if seen == "" then
+                current
+
+              else
+                State { state | trigger = seen }
+            , Cmd.none
+            )
 
         Close ->
             close current
@@ -370,8 +380,9 @@ attributes add up when you use it more than once. It has no effect with
 The id of the button is `<id>-trigger`, where `<id>` is the one given to
 `Popover.init`, unless the list has a `Button.id`: then the button keeps that id
 (`Popover.trigger [ Button.id "bell-button" ]`) and focus returns to it when the
-panel closes. The popover learns that id from the first click or `ArrowDown` on
-the button, so a panel opened first with `open` returns focus to the page start.
+panel closes. The popover learns that id when the button first gets focus or a click,
+so a panel opened with `open` before the user has reached the button returns focus to
+the page start.
 
 -}
 trigger : List (Button.Attribute msg) -> Attribute msg
@@ -469,17 +480,8 @@ view toMsg attributes (State state) label content =
                 )
             , Internal.attrIf state.open (Attr.attribute "aria-controls" (popupId state.id))
             , Event.on "click" (Decode.map (toMsg << Toggle) buttonId)
-            , Event.preventDefaultOn "keydown"
-                (Decode.field "key" Decode.string
-                    |> Decode.andThen
-                        (\key ->
-                            if key == "ArrowDown" then
-                                Decode.map (\seen -> ( toMsg (Toggle seen), True )) buttonId
-
-                            else
-                                Decode.fail "not ArrowDown"
-                        )
-                )
+            , Event.on "focus" (Decode.map (toMsg << Seen) buttonId)
+            , Internal.onKeys [ ( "ArrowDown", toMsg (Toggle "") ) ]
             ]
 
         triggerView =
