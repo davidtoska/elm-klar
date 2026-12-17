@@ -103,7 +103,7 @@ navigation settings can inboxCount =
         administration =
             [ ( Macros, SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
             , ( Sla, SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla } |> SideNav.withIcon Icon.shieldCheck )
-            , ( AutomationRuns, SideNav.item routeIds { key = AutomationRuns, label = Route.title l AutomationRuns, href = Route.href AutomationRuns } |> SideNav.withIcon Icon.zap )
+            , ( Automations, SideNav.item routeIds { key = Automations, label = Route.title l Automations, href = Route.href Automations } |> SideNav.withIcon Icon.zap )
             , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
             , ( Users, SideNav.item routeIds { key = Users, label = Route.title l Users, href = Route.href Users } |> SideNav.withIcon Icon.users )
             , ( Roles, SideNav.item routeIds { key = Roles, label = Route.title l Roles, href = Route.href Roles } |> SideNav.withIcon Icon.shieldCheck )
@@ -169,7 +169,7 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, AutomationRuns, Audit, Users, Roles, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -432,6 +432,15 @@ allowedPage model user =
 
         AutomationRuns ->
             Page.AutomationRuns.view model.settings user model.automationRuns |> Html.map AutomationRunsMsg
+
+        Automations ->
+            Page.AutomationRuns.viewList model.settings user model.automationRuns |> Html.map AutomationRunsMsg
+
+        AutomationNew ->
+            Page.AutomationRuns.viewWizard model.settings model.automationRuns |> Html.map AutomationRunsMsg
+
+        AutomationEdit _ ->
+            Page.AutomationRuns.viewWizard model.settings model.automationRuns |> Html.map AutomationRunsMsg
 
         Tickets _ ->
             Page.Tickets.view (context model user) model.tickets |> Html.map TicketsMsg

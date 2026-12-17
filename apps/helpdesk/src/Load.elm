@@ -14,6 +14,7 @@ import Klar.Settings as Settings
 import Live
 import Page.Admin
 import Page.Audit
+import Page.Automation
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
@@ -163,6 +164,15 @@ loadAllowed user model =
 
         AutomationRuns ->
             fromAutomationRuns (Page.AutomationRuns.open l model.automationRuns) model
+
+        Automations ->
+            fromAutomationRuns (Page.AutomationRuns.openList l model.automationRuns) model
+
+        AutomationNew ->
+            fromAutomationRuns (Page.AutomationRuns.openWizard l Page.Automation.New model.automationRuns) model
+
+        AutomationEdit id ->
+            fromAutomationRuns (Page.AutomationRuns.openWizard l (Page.Automation.Edit id) model.automationRuns) model
 
         Tickets query ->
             fromTickets (Page.Tickets.open ctx query model.tickets) model

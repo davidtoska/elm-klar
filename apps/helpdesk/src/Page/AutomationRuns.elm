@@ -1,8 +1,9 @@
-module Page.AutomationRuns exposing (Msg, Out(..), State, init, open, overlays, update, view)
+module Page.AutomationRuns exposing (Msg, Out(..), State, init, open, openList, openWizard, overlays, update, view, viewList, viewWizard)
 
-{-| Automations and their run log (screen 21, slice S22): the rules read-only with an
-active switch for a team lead, and what each run changed, field by field, in a drawer.
-Editing the rules is the wizard of slice S29.
+{-| The run log (screen 21, slice S22): what each run changed, field by field, in a drawer.
+It also holds the state of the list of rules (screen 19) and of the wizard (screen 20),
+slice S29, so that the three screens share one place in the model: viewList, viewWizard,
+openList and openWizard are theirs, and their messages are wrapped here.
 -}
 
 import Api
@@ -34,6 +35,8 @@ import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Automation
+import Page.Automations
 import Route
 import Time
 
@@ -41,6 +44,7 @@ import Time
 type Out
     = Stay
     | Expired
+    | Navigate Route.Route
 
 
 type alias Change =
@@ -59,51 +63,32 @@ type alias Run =
     }
 
 
-type alias Rule =
-    { id : Int
-    , name : String
-    , description : String
-    , kind : String
-    , event : String
-    , active : Bool
-    , runCount : Int
-    , lastRunAt : Maybe Time.Posix
-    , version : Int
-    }
-
-
 type alias State =
     { list : ServerList.State Int Run
-    , rules : Remote (List Rule)
+    , rules : Page.Automations.State
+    , wizard : Page.Automation.State
     , drawer : Drawer.State
     , selected : Maybe Run
-    , busy : Maybe Int
-    , notice : Maybe String
-    , writes : Int
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Run)
     | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Run))
-    | GotRules (Result Api.Failure (List Rule))
-    | Toggle Rule Bool
-    | Toggled (Result Api.Failure Rule)
+    | RulesMsg Page.Automations.Msg
+    | WizardMsg Page.Automation.Msg
     | OpenRun Run
     | DrawerMsg Drawer.Msg
     | CloseDrawer
-    | Retry
 
 
 init : State
 init =
     { list = (ServerList.init "automation-runs" []).state
-    , rules = Remote.NotAsked
+    , rules = Page.Automations.init
+    , wizard = Page.Automation.init Klar.Locale.default
     , drawer = Drawer.init "run-drawer"
     , selected = Nothing
-    , busy = Nothing
-    , notice = Nothing
-    , writes = 0
     }
 
 
@@ -125,32 +110,27 @@ run =
         (D.field "changes" (D.list change))
 
 
-rule : Decoder Rule
-rule =
-    D.map8 Rule
-        (D.field "id" D.int)
-        (D.field "name" D.string)
-        (D.field "description" D.string)
-        (D.field "kind" D.string)
-        (D.field "event" D.string)
-        (D.field "active" D.bool)
-        (D.field "runCount" D.int)
-        (D.field "lastRunAt" (D.nullable Api.moment))
-        |> D.andThen (\partial -> D.map partial (D.field "version" D.int))
-
-
 open : Locale -> State -> ( State, Cmd Msg, Out )
 open l state =
+    follow l (ServerList.refresh state.list) state
+
+
+openList : Locale -> State -> ( State, Cmd Msg, Out )
+openList l state =
     let
-        ( next, cmd, out ) =
-            follow l (ServerList.refresh state.list) state
+        ( list, cmd ) =
+            Page.Automations.open l state.rules
     in
-    ( { next | rules = Remote.refresh state.rules, notice = Nothing }, Cmd.batch [ cmd, loadRules l ], out )
+    ( { state | rules = list }, Cmd.map RulesMsg cmd, Stay )
 
 
-loadRules : Locale -> Cmd Msg
-loadRules l =
-    Api.get l "/api/automations" (D.field "items" (D.list rule)) GotRules
+openWizard : Locale -> Page.Automation.Target -> State -> ( State, Cmd Msg, Out )
+openWizard l target state =
+    let
+        ( wizard, cmd ) =
+            Page.Automation.open l target state.wizard
+    in
+    ( { state | wizard = wizard }, Cmd.map WizardMsg cmd, Stay )
 
 
 follow : Locale -> ServerList.Step Int Run -> State -> ( State, Cmd Msg, Out )
@@ -185,43 +165,40 @@ update l seed msg state =
             else
                 follow l (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
 
-        GotRules (Ok rules) ->
-            ( { state | rules = Remote.settle state.rules (Ok rules) }, Cmd.none, Stay )
+        RulesMsg inner ->
+            let
+                ( list, cmd, out ) =
+                    Page.Automations.update l seed inner state.rules
+            in
+            ( { state | rules = list }
+            , Cmd.map RulesMsg cmd
+            , if out == Page.Automations.Expired then
+                Expired
 
-        GotRules (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | rules = Remote.settle state.rules (Err error.problem) }, Cmd.none, Stay )
-
-        Retry ->
-            ( { state | rules = Remote.refresh state.rules }, loadRules l, Stay )
-
-        Toggle target active ->
-            ( { state | busy = Just target.id, notice = Nothing, writes = state.writes + 1 }
-            , Api.write l
-                "PUT"
-                (seed ++ "-automation-" ++ String.fromInt (state.writes + 1))
-                ("/api/automations/" ++ String.fromInt target.id)
-                (E.object [ ( "active", E.bool active ), ( "version", E.int target.version ) ])
-                rule
-                Toggled
-            , Stay
+              else
+                Stay
             )
 
-        Toggled (Ok saved) ->
-            ( { state | busy = Nothing, rules = Remote.map (List.map (\r -> pick saved r)) state.rules }, Cmd.none, Stay )
+        WizardMsg inner ->
+            let
+                ( wizard, cmd, out ) =
+                    Page.Automation.update l seed inner state.wizard
+            in
+            ( { state | wizard = wizard }
+            , Cmd.map WizardMsg cmd
+            , case out of
+                Page.Automation.Expired ->
+                    Expired
 
-        Toggled (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
+                Page.Automation.Done _ ->
+                    Navigate Route.Automations
 
-            else
-                ( { state | busy = Nothing, notice = Just (Copy.p l "Noen andre har endret regelen. Listen er lastet på nytt." "Someone else changed the rule. The list is loaded again.") }
-                , loadRules l
-                , Stay
-                )
+                Page.Automation.Cancelled ->
+                    Navigate Route.Automations
+
+                Page.Automation.Stay ->
+                    Stay
+            )
 
         OpenRun target ->
             let
@@ -245,48 +222,32 @@ update l seed msg state =
             ( { state | drawer = drawer }, Cmd.map DrawerMsg cmd, Stay )
 
 
-pick : Rule -> Rule -> Rule
-pick saved r =
-    if saved.id == r.id then
-        saved
-
-    else
-        r
-
-
 
 -- VIEW
 
 
+viewList : Settings -> Api.User -> State -> Html Msg
+viewList settings user state =
+    Page.Automations.view settings user state.rules |> Html.map RulesMsg
+
+
+viewWizard : Settings -> State -> Html Msg
+viewWizard settings state =
+    Page.Automation.view settings state.wizard |> Html.map WizardMsg
+
+
 view : Settings -> Api.User -> State -> Html Msg
-view settings user state =
+view settings _ state =
     let
         l =
             Settings.locale settings
-
-        canWrite =
-            List.member "automation.write" user.permissions
     in
     Layout.stack [ Layout.gap 16 ]
         [ PageHeader.view
-            [ PageHeader.title (Copy.p l "Automatiseringer" "Automations")
-            , PageHeader.subtitle (Copy.p l "Reglene og hva hver kjøring endret. Nyeste først." "The rules and what each run changed. Newest first.")
+            [ PageHeader.title (Copy.p l "Kjøringer av automatiseringer" "Automation run log")
+            , PageHeader.subtitle (Copy.p l "Hva hver kjøring endret. Nyeste først." "What each run changed. Newest first.")
+            , PageHeader.backLink { href = Route.href Route.Automations, label = Copy.p l "Automatiseringer" "Automations" }
             ]
-        , state.notice
-            |> Maybe.map (\text -> Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] text)
-            |> Maybe.withDefault (Html.text "")
-        , Layout.stack [ Layout.gap 8, Layout.id "automation-rules" ]
-            (RemoteView.view
-                [ RemoteView.onRetry Retry, RemoteView.id "rules-region", RemoteView.loadingLabel (Copy.p l "Laster regler" "Loading rules"), RemoteView.settings settings ]
-                state.rules
-                (\rules ->
-                    if List.isEmpty rules then
-                        [ EmptyState.view [ EmptyState.title (Copy.p l "Ingen regler ennå" "No rules yet"), EmptyState.settings settings ] ]
-
-                    else
-                        List.map (ruleRow settings canWrite state.busy) rules
-                )
-            )
         , Layout.stack [ Layout.gap 8, Layout.id "automation-log" ]
             [ Text.headingAt 2 (Copy.p l "Kjøringer" "Runs")
             , ServerList.viewTable ListMsg
@@ -304,46 +265,6 @@ view settings user state =
                 state.list
             ]
         ]
-
-
-ruleRow : Settings -> Bool -> Maybe Int -> Rule -> Html Msg
-ruleRow settings canWrite busy r =
-    let
-        l =
-            Settings.locale settings
-    in
-    Card.view [ Card.title r.name, Card.headingLevel 3 ]
-        [ Layout.row [ Layout.gap 12, Layout.wrap, Layout.alignCenter ]
-            [ Switch.view
-                [ Switch.ariaLabel (Copy.p l "Aktiv: " "Active: " ++ r.name)
-                , Switch.checked r.active
-                , Switch.onCheck (Toggle r)
-                , Switch.loading (busy == Just r.id)
-                , Switch.disabled (not canWrite)
-                , Switch.id ("rule-active-" ++ String.fromInt r.id)
-                , Switch.settings settings
-                ]
-            , Badge.status Theme.Neutral (kindText l r)
-            , Text.paragraph r.description
-            , Text.paragraph (String.fromInt r.runCount ++ Copy.p l " kjøringer" " runs" ++ lastRun settings r)
-            ]
-        ]
-
-
-lastRun : Settings -> Rule -> String
-lastRun settings r =
-    r.lastRunAt
-        |> Maybe.map (\at -> ", " ++ Copy.p (Settings.locale settings) "sist " "last " ++ Fmt.dateTime settings at)
-        |> Maybe.withDefault ""
-
-
-kindText : Locale -> Rule -> String
-kindText l r =
-    if r.kind == "time" then
-        Copy.p l "Hver time" "Hourly"
-
-    else
-        Copy.p l "Ved hendelse: " "On event: " ++ r.event
 
 
 outcomeTone : String -> Theme.Tone

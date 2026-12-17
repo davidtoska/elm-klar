@@ -227,7 +227,12 @@ fromAudit ( state, cmd, out ) model =
 
 fromAutomationRuns : ( Page.AutomationRuns.State, Cmd Page.AutomationRuns.Msg, Page.AutomationRuns.Out ) -> Model -> ( Model, Cmd Msg )
 fromAutomationRuns ( state, cmd, out ) model =
-    staying (out == Page.AutomationRuns.Expired) (Cmd.map AutomationRunsMsg cmd) { model | automationRuns = state }
+    case out of
+        Page.AutomationRuns.Navigate route ->
+            following (Just (Context.Go route)) (Cmd.map AutomationRunsMsg cmd) { model | automationRuns = state }
+
+        _ ->
+            staying (out == Page.AutomationRuns.Expired) (Cmd.map AutomationRunsMsg cmd) { model | automationRuns = state }
 
 
 fromTickets : ( Page.Tickets.State, Cmd Page.Tickets.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )

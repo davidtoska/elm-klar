@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"strconv"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -78,15 +77,13 @@ func saveAutomation(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A body with a name is the wizard's full rule; without one it is the active switch.
 	var in struct {
-		Active  *bool `json:"active"`
-		Version int   `json:"version"`
+		Automation
+		Active *bool `json:"active"`
 	}
 	if err = c.Decode(&in); err != nil {
 		return nil, err
-	}
-	if in.Active == nil {
-		return nil, c.Invalid("active", "Say whether the rule is active.", "Si om regelen er aktiv.")
 	}
 	rules, err := loadRules(c.DB, `WHERE id=?`, id)
 	if err != nil {
@@ -98,6 +95,18 @@ func saveAutomation(c *Ctx) (any, error) {
 	r := rules[0]
 	if r.Version != in.Version {
 		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this automation. Review the current version.", "Noen andre har endret automatiseringen. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: toAutomation(r)}
+	}
+	if in.Name != "" {
+		full := in.Automation
+		if in.Active != nil {
+			full.Active = *in.Active
+		} else {
+			full.Active = r.Active
+		}
+		return updateAutomationFull(c, r, full)
+	}
+	if in.Active == nil {
+		return nil, c.Invalid("active", "Say whether the rule is active.", "Si om regelen er aktiv.")
 	}
 	if _, err = c.DB.Exec(`UPDATE automations SET active=?,version=version+1 WHERE id=?`, boolInt(*in.Active), id); err != nil {
 		return nil, err
@@ -175,35 +184,8 @@ func createAutomation(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	if length(in.Name) < 2 {
-		return nil, c.Invalid("name", "Give the rule a name.", "Gi regelen et navn.")
-	}
-	if in.Kind != "trigger" && in.Kind != "time" {
-		return nil, c.Invalid("kind", "Choose trigger or time.", "Velg trigger eller time.")
-	}
-	if (in.Kind == "trigger") != contains(autoEvents, in.Event) {
-		return nil, c.Invalid("event", "A trigger rule needs one of the events, a time rule none.", "En trigger-regel trenger en hendelse, en tidsregel ingen.")
-	}
-	if in.Combinator != "all" && in.Combinator != "any" {
-		return nil, c.Invalid("combinator", "Choose all or any.", "Velg all eller any.")
-	}
-	hasHours := false
-	for i, cd := range in.Conditions {
-		if !contains(autoFields, cd.Field) || !contains(autoOps, cd.Op) {
-			return nil, c.Invalid("conditions."+strconv.Itoa(i)+".field", "Unknown field or operator.", "Ukjent felt eller operator.")
-		}
-		hasHours = hasHours || cd.Field == "hoursInStatus" || cd.Field == "hoursSinceCustomerReply"
-	}
-	if in.Kind == "time" && !hasHours {
-		return nil, c.Invalid("conditions", "A time rule needs hours in status or hours since the customer wrote.", "En tidsregel trenger timer i status eller timer siden kunden skrev.")
-	}
-	if len(in.Actions) < 1 || len(in.Actions) > 10 {
-		return nil, c.Invalid("actions", "A rule has one to ten actions.", "En regel har én til ti handlinger.")
-	}
-	for i, a := range in.Actions {
-		if !contains(autoActionKinds, a.Kind) {
-			return nil, c.Invalid("actions."+strconv.Itoa(i)+".kind", "Unknown action.", "Ukjent handling.")
-		}
+	if err := validateAutomation(c, in); err != nil {
+		return nil, err
 	}
 	id, err := insertAutomation(c.DB, in)
 	if err != nil {

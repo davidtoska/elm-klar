@@ -21,6 +21,9 @@ type Route
     | Audit
     | Print Int
     | AutomationRuns
+    | Automations
+    | AutomationNew
+    | AutomationEdit Int
     | Users
     | UserEdit Int
     | Roles
@@ -91,8 +94,17 @@ fromUrl url =
         [ "print", "ticket", id ] ->
             String.toInt id |> Maybe.map Print |> Maybe.withDefault NotFound
 
+        [ "automations" ] ->
+            Automations
+
         [ "automations", "runs" ] ->
             AutomationRuns
+
+        [ "automations", "new" ] ->
+            AutomationNew
+
+        [ "automations", id ] ->
+            String.toInt id |> Maybe.map AutomationEdit |> Maybe.withDefault NotFound
 
         [ "admin", "users" ] ->
             Users
@@ -176,6 +188,15 @@ permission route =
         AutomationRuns ->
             Just "automation.read"
 
+        Automations ->
+            Just "automation.read"
+
+        AutomationNew ->
+            Just "automation.write"
+
+        AutomationEdit _ ->
+            Just "automation.write"
+
         Users ->
             Just "user.manage"
 
@@ -245,6 +266,15 @@ href route =
 
         AutomationRuns ->
             "/automations/runs"
+
+        Automations ->
+            "/automations"
+
+        AutomationNew ->
+            "/automations/new"
+
+        AutomationEdit id ->
+            "/automations/" ++ String.fromInt id
 
         Users ->
             "/admin/users"
@@ -414,6 +444,15 @@ key route =
         UserEdit _ ->
             Users
 
+        AutomationRuns ->
+            Automations
+
+        AutomationNew ->
+            Automations
+
+        AutomationEdit _ ->
+            Automations
+
         MacroNew ->
             Macros
 
@@ -467,7 +506,16 @@ title locale route =
             Locale.pick locale { nb = "Utskrift av sak ", en = "Print ticket " } ++ String.fromInt id
 
         AutomationRuns ->
+            Locale.pick locale { nb = "Kjøringer", en = "Automation runs" }
+
+        Automations ->
             Locale.pick locale { nb = "Automatiseringer", en = "Automations" }
+
+        AutomationNew ->
+            Locale.pick locale { nb = "Ny automatisering", en = "New automation" }
+
+        AutomationEdit _ ->
+            Locale.pick locale { nb = "Rediger automatisering", en = "Edit automation" }
 
         Users ->
             Locale.pick locale { nb = "Brukere", en = "Users" }

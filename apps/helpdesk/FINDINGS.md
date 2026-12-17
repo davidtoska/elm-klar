@@ -336,3 +336,10 @@ where, and the application workaround.
 - The macro list has no single-macro read route, so the editor reads `GET /api/macros` and picks its macro (the list is small). A `GET /api/macros/{id}` would remove that.
 - Replacing the older single-valued macro fields with ordered actions kept them in the JSON as derived values (`setStatus`, `setPriority`, `addTagId`, `assignToMe`) for the composer and the bulk menu.
 - The macro editor has no `LeaveGuard` (Main is at its line limit); the plan did not ask for one.
+
+## Slice S29 (automations list and wizard)
+
+- No library gap remains for the slice (run 40 answers used): editing a row clears that row's server problems, so the `Form.rejected []` workaround is gone; the last step passes `advance`'s state to `Form.submit` and settles with `Form.finish` (no own busy flag, no hand-mapped 422); `RuleBuilder.noNegation` hides the "Not" box; the add-row button keeps the group's id.
+- Two fields of one row with the same `Spec.serverKey` (value and note both "value") are ambiguous and the server's key stays in the summary without moving the form to a step. The note field has its own key `note`, and the server names `actions.N.note` for a missing note.
+- J12 race fixed: the wizard bumped `countSeq` on every form message (focus, blur), so the reply to a count request sent just before was dropped as stale and the box stayed on "Counting". The sequence now moves only when a request is sent.
+- Main.elm is unchanged (594): the list and the wizard are wrapped in `Page.AutomationRuns` (its messages `RulesMsg`, `WizardMsg`; `Out` has `Navigate`), answered in `Answer.fromAutomationRuns`.

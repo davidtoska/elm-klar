@@ -295,7 +295,7 @@ async function sweep(names) {
   const routes = [
     ['/', names.dashboard], ['/inbox', names.queue], ['/tickets', names.tickets], ['/views', names.views],
     ['/customers', names.customers], ['/organisations', names.organisations], ['/settings', names.settings],
-    ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit], ['/automations/runs', names.automations],
+    ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit], ['/automations', names.automations],
     [`/tickets/${ticket.id}`, `#${ticket.id}`], [`/customers/${customer.id}`, customer.name],
   ];
   for (const [route, heading] of routes) {

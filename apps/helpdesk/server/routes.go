@@ -73,6 +73,10 @@ func (s *Server) routes() {
 	a.Route("POST /api/automations", "automation.write", handle(createAutomation))
 	a.Route("GET /api/automations/{id}", "automation.read", handle(showAutomation))
 	a.Route("PUT /api/automations/{id}", "automation.write", handle(saveAutomation))
+	a.Route("DELETE /api/automations/{id}", "automation.write", handle(deleteAutomation))
+	a.Route("PUT /api/automations/order", "automation.write", handle(orderAutomations))
+	a.Query("POST /api/automations/match-count", "automation.write", handle(matchCount))
+	a.Route("POST /api/automations/dry-run", "automation.write", handle(dryRun))
 	a.Route("GET /api/automation-runs", "automation.read", handle(listAutomationRuns))
 
 	a.Route("GET /api/views", "ticket.read", handle(listViews))

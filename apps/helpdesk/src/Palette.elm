@@ -284,7 +284,7 @@ navigation l env =
                 else
                     Nothing
             )
-            [ ( Macros, Icon.messageSquare ), ( Sla, Icon.shieldCheck ), ( AutomationRuns, Icon.zap ), ( Audit, Icon.inbox ) ]
+            [ ( Macros, Icon.messageSquare ), ( Sla, Icon.shieldCheck ), ( Automations, Icon.zap ), ( Audit, Icon.inbox ) ]
 
 
 actions : Locale -> Env -> String -> List (CommandPalette.Item Msg)
