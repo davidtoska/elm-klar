@@ -65,12 +65,30 @@ async function tenRoutes(setup) {
     for (const p of await checkPage(page)) bad.push(`${path}: ${p}`);
     const wide = await page.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
     if (wide > 1) bad.push(`${path}: ${wide}px too wide`);
+    for (const p of await page.evaluate(clipped)) bad.push(`${path}: ${p}`);
     const shot = await page.send('Page.captureScreenshot', { format: 'png' });
     const name = `${setup.locale}-${setup.mode}-${path.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}.png`;
     writeFileSync(join(shots, name), Buffer.from(shot.data, 'base64'));
   }
   return bad;
 }
+
+// The page header's actions wrap instead of running past the right edge, and a chart's axis text
+// thins out instead of being cut ("20…"): both were library answers to this slice (B29).
+const clipped = `(() => {
+  const out = [];
+  // The header is the nearest of the h1's three ancestors that holds a button or link.
+  let head = document.querySelector('h1');
+  for (let up = 0; head && up < 3 && !head.querySelector('button, a[href]'); up++) head = head.parentElement;
+  if (head && head.tagName !== 'MAIN' && head.querySelector('h1') && head.querySelectorAll('h1, table').length === 1) for (const b of head.querySelectorAll('button, a[href]')) {
+    const r = b.getBoundingClientRect();
+    if (r.width > 0 && (r.right > document.documentElement.clientWidth + 1 || r.left < -1)) out.push('header action "' + b.textContent.trim() + '" is cut at the edge');
+  }
+  for (const t of document.querySelectorAll('svg text')) {
+    const s = t.textContent.trim();
+    if (/(\\u2026|\\.\\.\\.)$/.test(s)) out.push('chart text "' + s + '" is cut');
+  }
+  return out; })()`;
 
 const dark = `(() => { let e = document.elementFromPoint(innerWidth - 40, innerHeight / 2);
   while (e) { const c = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);

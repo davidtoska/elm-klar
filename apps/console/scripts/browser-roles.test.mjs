@@ -22,6 +22,13 @@ before(async () => {
   page = await browser({ waitMs: 40000 });
   await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
   await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+  // CONSOLE_SLOW=1 plays a slow machine (GitHub's Linux runners): the page's CPU six times slower and
+  // every answer 300 ms late. The cases wait for what the page shows, so they must pass this way too.
+  if (process.env.CONSOLE_SLOW) {
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await page.send('Network.enable');
+    await page.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: -1, uploadThroughput: -1 });
+  }
   cookie = await sessionCookie(app.url, KARI);
   tenantId = (await api(app.url, cookie, 'GET', '/api/session')).body.tenantId;
 });

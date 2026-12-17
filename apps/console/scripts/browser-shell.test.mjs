@@ -97,10 +97,15 @@ const DIALOG = `document.querySelector('[role=dialog]')`;
 test('K1 keys only: g t, open a tenant, e, change a field, save; Ctrl+K and a pasted number; ? and Escape', { timeout: 240000 }, async () => {
   await signedInAs(ASTRID, 'Astrid Lund');
   await settled('Dashboard');
+  // Focus on nothing (the body), then a key sequence changes the page: the shell puts focus on
+  // the new page's content, so a keyboard or screen reader user is in the page, not before it.
+  await page.evaluate(`document.activeElement && document.activeElement.blur()`);
   await page.key('g');
   await page.key('t');
   await page.wait(`location.pathname === '/tenants'`, 'g t to open the tenants');
   await settled('Tenants');
+  await page.wait(`(() => { const a = document.activeElement; const h = document.querySelector('h1');
+    return !!a && a !== document.body && !!h && (a.contains(h) || a.closest('main') !== null); })()`, 'focus on the new page content after g t');
   await page.evaluate(`document.querySelector('input[type=search], input[id$="-search"]').focus()`);
   await page.send('Input.insertText', { text: 'nordlys' });
   await see(page, 'Nordlys Energi AS');
