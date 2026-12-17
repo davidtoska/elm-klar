@@ -420,7 +420,7 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
   arrow-key order, so they are not grabbed with the keyboard from the grid; they are opened
   from the list. Not `Klar.Popover` itself: its trigger and state are its own, and the
   list must live inside the grid's state (`overflow`).
-- **The focused event is never behind "+n" (run 41, HANDOFF-B B27 Northstar N10).** The
+- **The just-moved event is never behind "+n" (run 41, HANDOFF-B B27 Northstar N10).** The
   cap is intended (FullCalendar's `eventMaxStack` with its "+more" link is the model; Google
   Calendar draws every column ever narrower, which at 4+ columns in a week leaves no room
   for a title), and nothing is dropped: every event of a capped cluster is either drawn or
@@ -430,9 +430,11 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
   nothing; (2) the real bug: the layout sorts a cluster by (start, longer first, key), so
   a short event dropped into a full cluster landed past the cap and went behind "+n" right
   after the drop, and the focus that a drop gives back to the moved event had no element
-  to go to. Now `View` lays out with `Layout.limitKeeping model.event`: the event with
-  the roving focus (the one just dropped, by keyboard or pointer, or focused by the person)
-  that the cap would hide takes the cluster's last drawn column (`n - 2`) over its time,
+  to go to. Now `View` lays out with `Layout.limitKeeping` of the event of the last
+  finished move or resize (`model.finished`, by keyboard or pointer). Not the roving
+  focus (`model.event`): a first try kept that, and a press that starts a drag then
+  re-laid the cluster out under the pointer (Northstar J2/J3/Undo flaked). The kept event,
+  when the cap would hide it, takes the cluster's last drawn column (`n - 2`) over its time,
   one column wide; the event in that column that overlaps it goes into the "+n" list, and
   events that spanned over that column are cut before it. Nothing else moves. A held event
   keeps its own rule (laid out on its own over the cluster, drawn where it would land).

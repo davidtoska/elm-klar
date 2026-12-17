@@ -274,7 +274,7 @@ keepTests =
                 render (crowdWith 4) state
                     |> Query.findAll [ S.id "bookings-event-mover" ]
                     |> Query.count (Expect.equal 0)
-        , test "the event with the focus (one just dropped there) is drawn, and another goes behind +n" <|
+        , test "a focus alone does not lay a full cluster out again (a press that starts a drag must not move events)" <|
             \_ ->
                 let
                     focused =
@@ -282,7 +282,7 @@ keepTests =
                 in
                 render (crowdWith 4) focused
                     |> Expect.all
-                        [ Query.has [ S.id "bookings-event-mover" ]
+                        [ Query.findAll [ S.id "bookings-event-mover" ] >> Query.count (Expect.equal 0)
                         , Query.findAll [ timedButtons ] >> Query.count (Expect.equal 3)
                         , Query.find [ cls "klar-time-grid__more-button" ] >> Query.has [ S.text "+2" ]
                         ]
@@ -371,6 +371,11 @@ keepTests =
                                 [ Query.has [ S.id "bookings-event-mover" ]
                                 , Query.find [ cls "klar-time-grid__more-button" ] >> Query.has [ S.text "+2" ]
                                 ]
+
+                    -- the focus going on to another event keeps the layout
+                    , \_ ->
+                        render (crowdWith 4) (TimeGrid.update (Core.GrabMsg (Core.EventFocus "e4")) dropped |> Tuple.first)
+                            |> Query.has [ S.id "bookings-event-mover" ]
                     ]
                     ()
         , test "an event moved out of a full cluster is laid out again from the data: all drawn, no +n" <|

@@ -224,12 +224,14 @@ view toMsg config (State model) =
         heldKey =
             Maybe.map .key model.grab
 
-        -- the event with the focus (one just dropped or moved by the keyboard, whose
+        -- the event of the last finished move or resize (keyboard or pointer, whose
         -- focus comes back to it once it is drawn) is never put behind "+n": it takes
-        -- the last drawn column of its cluster and an event there goes behind "+n"
+        -- the last drawn column of its cluster and an event there goes behind "+n".
+        -- Not the event with the focus: a focus change (a press that starts a drag)
+        -- would then lay the cluster out again under the pointer.
         placeAndLimit list =
             placeTimed zone hours slot columns (config.resources /= []) list
-                |> Layout.limitKeeping model.event (mostColumns (List.length columns))
+                |> Layout.limitKeeping (Maybe.andThen .event model.finished) (mostColumns (List.length columns))
 
         -- the held event is always drawn (it has the focus, and its keys are the only
         -- way to drop or cancel it): when its cluster would hide it behind "+n", it is

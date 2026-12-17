@@ -92,8 +92,8 @@ gallery first used. If you built against a source checkout, change these before 
   preview shows sample values for template variables). `Shortcut.shift` with a symbol or
   digit matches the key by its place, so `shift (char '.')` works on any keyboard layout (also
   in WorkQueue, Table and History keys). `AiReview` sources whose url is a path are links. A
-  form summary names two fields of one level that share a `Spec.serverKey`. An event dropped
-  into a full `TimeGrid` overlap group stays drawn and keeps the focus. The website start
+  form summary names two fields of one level that share a `Spec.serverKey`. An event just moved
+  or resized into a full `TimeGrid` overlap group stays drawn and keeps the focus. The website start
   page no longer stalls re-preparing a rule for every sample row (`Rule.matches` docs say
   how to prepare a rule once).
 - New in run 40: `SplitButton.htmlAttrs` (like `Button.htmlAttrs`, e.g. a Mod+S tooltip on
