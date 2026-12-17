@@ -23,7 +23,7 @@ import Url.Builder as Builder
 
 filterIds : List String
 filterIds =
-    [ "status", "priority", "sla", "queue", "assignee", "topic", "type", "channel", "plan", "awaiting", "rating", "when", "tag" ]
+    [ "status", "priority", "sla", "queue", "assignee", "topic", "type", "problem", "channel", "plan", "awaiting", "rating", "when", "tag" ]
 
 
 {-| The filters of a list address (what follows the `?`), without paging.
@@ -143,6 +143,7 @@ fields l o =
         (List.map (\v -> ( v, v )) [ "question", "incident", "problem", "task" ])
         (\_ -> "")
         "type"
+    , pick (Copy.p l "Problem" "Problem") [ ( "linked", Copy.p l "Knyttet til et problem" "Linked to a problem" ), ( "none", Copy.p l "Ikke knyttet" "Not linked" ) ] (\_ -> "") "problem"
     , pick (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, v )) [ "email", "web", "chat", "phone" ]) .channel "channel"
     , pick (Copy.p l "Kundeplan" "Customer plan") (List.map (\v -> ( v, v )) [ "standard", "business", "enterprise" ]) (\_ -> "") "plan"
     , pick (Copy.p l "Venter på" "Awaiting") [ ( "agent", Copy.p l "Oss" "Us" ), ( "customer", Copy.p l "Kunden" "The customer" ) ] .waitingOn "awaiting"

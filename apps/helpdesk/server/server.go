@@ -14,6 +14,9 @@ type Ctx struct {
 	*klar.Ctx[*User]
 	// cause says why a ticket changed when it was not a person's own act ("macro:3").
 	cause string
+	// solveAnyway is the person's confirmation that an incident may be solved while its
+	// problem is not (S32).
+	solveAnyway bool
 	// The restricted queues this user may not see (queues.go), read once per request.
 	hidden       []int64
 	hiddenKnown  bool

@@ -149,6 +149,17 @@ func (c *Ctx) ticketFilter(l *klar.List) error {
 	if err = numbers("organisation", "cu.org_id"); err != nil {
 		return err
 	}
+	switch v := c.Param("problem"); v {
+	case "":
+	case "linked":
+		l.Where("t.problem_id IS NOT NULL")
+	case "none":
+		l.Where("t.problem_id IS NULL")
+	default:
+		if err = numbers("problem", "t.problem_id"); err != nil {
+			return err
+		}
+	}
 	if err = numbers("ids", "t.id"); err != nil {
 		return err
 	}

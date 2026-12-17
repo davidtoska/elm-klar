@@ -281,6 +281,16 @@ var migrations = []klar.Migration{
 	ALTER TABLE tickets ADD COLUMN merged_into_id INTEGER REFERENCES tickets(id);
 	ALTER TABLE messages ADD COLUMN original_ticket_id INTEGER;
 	CREATE INDEX tickets_merged ON tickets(merged_into_id) WHERE merged_into_id IS NOT NULL;`},
+	{Version: 20, Name: "problems and follow-ups", SQL: `
+	-- problem_id links an incident to its problem ticket; follow_up_of is the closed ticket a
+	-- customer's later message continued (S32). The update links databases made before S32
+	-- by the fixture names.
+	ALTER TABLE tickets ADD COLUMN problem_id INTEGER REFERENCES tickets(id);
+	ALTER TABLE tickets ADD COLUMN follow_up_of INTEGER REFERENCES tickets(id);
+	CREATE INDEX tickets_problem ON tickets(problem_id) WHERE problem_id IS NOT NULL;
+	CREATE INDEX tickets_follow_up ON tickets(follow_up_of) WHERE follow_up_of IS NOT NULL;
+	UPDATE tickets SET problem_id=(SELECT p.id FROM tickets p WHERE p.type='problem' AND p.subject='Webhook deliveries delayed' LIMIT 1)
+	  WHERE type='incident' AND subject LIKE 'Webhooks arrive late: %';`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

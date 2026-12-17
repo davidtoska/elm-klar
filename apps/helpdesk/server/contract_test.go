@@ -160,6 +160,8 @@ var routeTests = map[string]string{
 	"POST /api/tickets/{id}/macros/{macro}":        "TestMessagesMacrosAndSLA",
 	"POST /api/tickets/{id}/followers":             "TestFollowers",
 	"POST /api/tickets/{id}/merge":                 "TestMergeMovesMessages",
+	"POST /api/tickets/{id}/link":                  "TestLinkProblem",
+	"POST /api/tickets/{id}/solve-incidents":       "TestSolveIncidents",
 	"GET /api/customers":                           "TestCustomerAndOrganisationScreens",
 	"GET /api/customers/{id}":                      "TestCustomerAndOrganisationScreens",
 	"POST /api/customers":                          "TestCustomerDuplicateEmail",

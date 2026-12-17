@@ -36,6 +36,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/tickets/{id}/messages", "ticket.read", handle(listMessages))
 	a.Route("POST /api/tickets/{id}/messages", "ticket.reply", handle(postMessage))
 	a.Route("POST /api/tickets/{id}/merge", "ticket.merge", handle(mergeTickets))
+	a.Route("POST /api/tickets/{id}/link", "ticket.update", handle(linkProblem))
+	a.Route("POST /api/tickets/{id}/solve-incidents", "ticket.bulk", handle(solveIncidents))
 	a.Route("GET /api/tickets/{id}/presence", "ticket.read", handle(s.ticketPresence))
 	a.Route("POST /api/tickets/{id}/snooze", "ticket.update", handle(snoozeTicket))
 	a.Route("PUT /api/tickets/{id}/draft", "ticket.reply", handle(putDraft))

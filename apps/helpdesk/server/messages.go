@@ -25,6 +25,8 @@ type messageInput struct {
 	// else is a 409 newActivity, unless Force says to send anyway (S16).
 	LastMessageID int64 `json:"lastMessageId"`
 	Force         bool  `json:"force"`
+	// SolveAnyway confirms solving an incident whose problem is not solved (S32).
+	SolveAnyway bool `json:"solveAnyway"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
@@ -128,6 +130,7 @@ func postMessage(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.solveAnyway = in.SolveAnyway
 	if in.Internal {
 		if err = c.Require("ticket.note"); err != nil {
 			return nil, err

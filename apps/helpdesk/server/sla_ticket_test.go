@@ -518,8 +518,12 @@ func TestCustomerReplyReopens(t *testing.T) {
 	if _, err := e.store.db.Exec(`UPDATE tickets SET status='closed' WHERE id=?`, solved); err != nil {
 		t.Fatal(err)
 	}
-	if err := customerMessage(e.store.db, testNow, solved, "Hello?"); err == nil {
-		t.Fatal("a closed ticket took a customer message")
+	// A closed ticket takes no message; a follow-up ticket does (S32).
+	if landed, err := customerMessageTo(e.store.db, testNow, solved, "Hello?"); err != nil || landed == solved {
+		t.Fatalf("a closed ticket needs a follow-up: %d %v", landed, err)
+	}
+	if e.column(solved, "status") != "closed" {
+		t.Fatal("the closed ticket stays closed")
 	}
 }
 

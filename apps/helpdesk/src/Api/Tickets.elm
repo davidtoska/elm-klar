@@ -75,6 +75,9 @@ type alias Ticket =
     , topic : String
     , topicNb : String
     , mergedInto : Maybe Int
+    , problemId : Maybe Int
+    , followUpOf : Maybe Int
+    , kind : String
     }
 
 
@@ -119,6 +122,11 @@ type alias Detail =
     , allowed : Dict String Allow
     , draft : Maybe Draft
     , possibleDuplicate : Maybe Duplicate
+    , problem : Maybe Brief
+    , incidents : List Brief
+    , incidentCount : Int
+    , followUpOf : Maybe Brief
+    , followUps : List Brief
     }
 
 
@@ -206,6 +214,9 @@ ticket =
         |> field "topic" D.string
         |> field "topicNb" D.string
         |> D.map2 (|>) (D.oneOf [ D.field "mergedIntoId" (D.nullable D.int), D.succeed Nothing ])
+        |> D.map2 (|>) (D.oneOf [ D.field "problemId" (D.nullable D.int), D.succeed Nothing ])
+        |> D.map2 (|>) (D.oneOf [ D.field "followUpOf" (D.nullable D.int), D.succeed Nothing ])
+        |> D.map2 (|>) (D.oneOf [ D.field "type" D.string, D.succeed "question" ])
 
 
 topics : Decoder (List Topic)
@@ -242,6 +253,11 @@ detail =
         |> field "allowed" (D.dict (D.map2 Allow (D.field "ok" D.bool) (D.field "reason" D.string)))
         |> field "draft" (D.nullable draft)
         |> field "possibleDuplicate" (D.oneOf [ D.nullable (D.map4 Duplicate (D.field "id" D.int) (D.field "subject" D.string) (D.field "minutes" D.int) (D.field "earlier" D.bool)), D.succeed Nothing ])
+        |> field "problem" (D.oneOf [ D.nullable brief, D.succeed Nothing ])
+        |> field "incidents" (D.oneOf [ D.list brief, D.succeed [] ])
+        |> field "incidentCount" (D.oneOf [ D.int, D.succeed 0 ])
+        |> field "followUpOf" (D.oneOf [ D.nullable brief, D.succeed Nothing ])
+        |> field "followUps" (D.oneOf [ D.list brief, D.succeed [] ])
 
 
 draft : Decoder Draft

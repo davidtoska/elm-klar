@@ -36,6 +36,7 @@ import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
 import Page.Ticket.Facts as Facts
 import Page.Ticket.Header as Header
+import Page.Ticket.Problem as Problem
 import Page.Ticket.Properties as Properties
 import Page.TicketSla
 import Route exposing (Route(..))
@@ -60,6 +61,7 @@ type alias State =
     , properties : Properties.State
     , assistant : Assistant.State
     , merge : Merge.State
+    , problem : Problem.State
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
     , presence : List Api.Presence
@@ -84,6 +86,7 @@ type Msg
     | PropertiesMsg Properties.Msg
     | AssistantMsg Assistant.Msg
     | MergeMsg Merge.Msg
+    | ProblemMsg Problem.Msg
     | PollPresence
     | GotPresence Int (Result Api.Failure (List Api.Presence))
     | DemoReply
@@ -104,6 +107,7 @@ init l =
     , properties = Properties.init l
     , assistant = Assistant.init
     , merge = Merge.init
+    , problem = Problem.init
     , notice = Nothing
     , writes = 0
     , presence = []
@@ -191,11 +195,7 @@ pollPresence l id mode =
 
 modeOf : State -> String
 modeOf state =
-    if Composer.hasText state.composer then
-        "replying"
-
-    else
-        "viewing"
+    Header.mode (Composer.hasText state.composer)
 
 
 {-| Presence is asked every 10 s while a ticket is open.
@@ -387,7 +387,7 @@ step context msg state =
             stay { state | notice = Nothing }
 
         AssignToMe ->
-            current (\detail -> changeTicket context state detail.ticket { assignee = Just context.user.id, status = nextStatus detail.ticket, waitingOn = Nothing })
+            current (\detail -> changeTicket context state detail.ticket { assignee = Just context.user.id, status = Header.nextStatus detail.ticket, waitingOn = Nothing })
 
         Unassign ->
             current (\detail -> changeTicket context state detail.ticket { assignee = Nothing, status = detail.ticket.status, waitingOn = Nothing })
@@ -533,6 +533,9 @@ step context msg state =
         MergeMsg inner ->
             Merge.update context inner state.merge |> (\( s, cmd, out ) -> ( { state | merge = s }, Cmd.map MergeMsg cmd, out ))
 
+        ProblemMsg inner ->
+            current (\detail -> problemStep context detail inner state)
+
         AssistantMsg inner ->
             let
                 ( assistant, cmd, out ) =
@@ -587,7 +590,28 @@ step context msg state =
 -}
 overlays : Settings -> State -> List (Overlay Msg)
 overlays settings state =
-    Properties.overlays settings state.properties |> List.map (Overlay.map PropertiesMsg)
+    (Properties.overlays settings state.properties |> List.map (Overlay.map PropertiesMsg))
+        ++ (Problem.overlays settings state.problem |> List.map (Overlay.map ProblemMsg))
+
+
+problemStep : Context -> Api.Detail -> Problem.Msg -> State -> ( State, Cmd Msg, Maybe Out )
+problemStep context detail inner state =
+    let
+        ( problem, cmd, out ) =
+            Problem.update context detail inner state.problem
+
+        next =
+            { state | problem = problem }
+    in
+    case out of
+        Problem.Stay ->
+            ( next, Cmd.map ProblemMsg cmd, Nothing )
+
+        Problem.Expired ->
+            ( next, Cmd.map ProblemMsg cmd, Just SessionEnded )
+
+        Problem.Updated d ->
+            loaded (Context.locale context) d next |> (\( after, cmd2 ) -> ( after, Cmd.batch [ Cmd.map ProblemMsg cmd, cmd2 ], Nothing ))
 
 
 {-| A demo menu entry: one POST, then (for presence) an immediate poll.
@@ -627,15 +651,6 @@ changeTicket context state ticket wanted =
                 )
     in
     ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id), Nothing )
-
-
-nextStatus : Api.Ticket -> String
-nextStatus ticket =
-    if ticket.status == "new" then
-        "open"
-
-    else
-        ticket.status
 
 
 {-| `listQuery` is the ticket list's query, for the back link.
@@ -730,7 +745,7 @@ content context state detail =
                     , Tabs.tab HistoryTab (Copy.Properties.historyTab l)
                         |> Tabs.withPanel (\() -> Facts.history settings detail)
                     , Tabs.tab RelatedTab (Copy.Properties.relatedTab l)
-                        |> Tabs.withPanel (\() -> Facts.related settings detail)
+                        |> Tabs.withPanel (\() -> Layout.stack [ Layout.gap 4 ] [ Problem.view context detail state.problem |> Html.map ProblemMsg, Facts.related settings detail ])
                     ]
                 , Tabs.settings settings
                 ]

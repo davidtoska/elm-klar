@@ -59,6 +59,7 @@ type alias State =
     , lastMessageId : Int
     , sending : Send
     , review : Maybe Review
+    , solveAnyway : Bool
     }
 
 
@@ -139,6 +140,7 @@ init ticketId =
     , lastMessageId = 0
     , sending = Default
     , review = Nothing
+    , solveAnyway = False
     }
 
 
@@ -413,6 +415,13 @@ afterFailure error state =
         Nothing ->
             { state
                 | pending = False
+                , solveAnyway = error.code == "problemUnsolved"
+                , key =
+                    if error.code == "problemUnsolved" then
+                        Nothing
+
+                    else
+                        state.key
                 , error = Just (Dict.get "body" error.fields |> Maybe.withDefault (Dict.get "status" error.fields |> Maybe.withDefault error.message))
             }
 
@@ -489,7 +498,7 @@ submit context force choice state =
                     []
         in
         ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ) ] ++ status ++ macro ++ seen)) Api.detail (Sent state.ticketId)
+        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ) ] ++ status ++ macro ++ seen)) Api.detail (Sent state.ticketId)
         , Stay
         )
 

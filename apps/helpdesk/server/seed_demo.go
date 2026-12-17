@@ -408,6 +408,9 @@ func (f *fixer) writeProblem(cfg seedSize, owner int64) error {
 			msgs: []fixMsg{{customer: true, at: created, body: tc.opening()}}}); err != nil {
 			return err
 		}
+		if _, err = f.db.Exec(`UPDATE tickets SET problem_id=? WHERE id=?`, ids[0], ids[k+1]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

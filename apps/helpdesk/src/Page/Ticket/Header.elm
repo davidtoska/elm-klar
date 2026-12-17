@@ -1,4 +1,4 @@
-module Page.Ticket.Header exposing (actions, blockedReason)
+module Page.Ticket.Header exposing (actions, blockedReason, mode, nextStatus)
 
 {-| The action row of the ticket's header (print, take, pending, solve, reopen) and the reason
 a person may not change the ticket. The page gives the messages; the buttons are here.
@@ -104,3 +104,25 @@ actions context msgs detail =
             )
             (Copy.solve l)
     ]
+
+
+{-| The status a ticket has once someone takes it: a new ticket opens.
+-}
+nextStatus : Api.Ticket -> String
+nextStatus ticket =
+    if ticket.status == "new" then
+        "open"
+
+    else
+        ticket.status
+
+
+{-| The presence mode: replying while the reply box has text, else viewing.
+-}
+mode : Bool -> String
+mode typing =
+    if typing then
+        "replying"
+
+    else
+        "viewing"

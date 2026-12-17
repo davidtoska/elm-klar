@@ -47,6 +47,10 @@ type Ticket struct {
 	TopicNb            string   `json:"topicNb"` // and in Norwegian
 	// MergedIntoID is the ticket this one was merged into (S31); such a ticket is closed.
 	MergedIntoID *int64 `json:"mergedIntoId"`
+	// ProblemID is the problem ticket an incident is linked to; FollowUpOf the closed ticket
+	// this one continues (S32).
+	ProblemID  *int64 `json:"problemId"`
+	FollowUpOf *int64 `json:"followUpOf"`
 	// Awaiting is whose turn it is: "agent" while the customer waits, else "customer".
 	Awaiting string  `json:"awaiting"`
 	Sla      SlaInfo `json:"sla"`
@@ -152,6 +156,7 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 		return t, err
 	}
 	t.MergedIntoID = mergedInto(db, id)
+	t.ProblemID, t.FollowUpOf = problemLinks(db, id)
 	list := []Ticket{t}
 	if err = loadTags(db, list); err != nil {
 		return t, err
@@ -225,6 +230,14 @@ type Detail struct {
 	Draft   *Draft           `json:"draft"`
 	// PossibleDuplicate is the duplicate hint of S31, or null.
 	PossibleDuplicate *Duplicate `json:"possibleDuplicate"`
+	// Problem is the problem an incident is linked to; Incidents the active incidents linked
+	// to a problem (at most 50, IncidentCount is all of them); FollowUpOf the ticket this
+	// one continues and FollowUps the tickets that continue this one (S32).
+	Problem       *Brief  `json:"problem"`
+	Incidents     []Brief `json:"incidents"`
+	IncidentCount int     `json:"incidentCount"`
+	FollowUpOf    *Brief  `json:"followUpOf"`
+	FollowUps     []Brief `json:"followUps"`
 }
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
@@ -244,6 +257,9 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	if d.PossibleDuplicate, err = c.possibleDuplicate(t); err != nil {
+		return d, err
+	}
+	if err = c.problemDetail(&d); err != nil {
 		return d, err
 	}
 	if d.Customer, err = c.customer(t.CustomerID, c.visibleTickets()); err != nil {
@@ -297,6 +313,8 @@ type ticketInput struct {
 	Version    int     `json:"version"`
 	// TopicID is the contact reason; left out, an update keeps the ticket's own.
 	TopicID *int64 `json:"topicId"`
+	// SolveAnyway confirms solving an incident whose problem is not solved (S32).
+	SolveAnyway bool `json:"solveAnyway"`
 	// onTicket is the ticket an update changes (0 when creating): an archived tag it
 	// already carries may stay.
 	onTicket int64
@@ -474,6 +492,7 @@ func updateTicket(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.solveAnyway = in.SolveAnyway
 	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.DB, id), in.AssigneeID, topic)
 	if err != nil {
 		return nil, err

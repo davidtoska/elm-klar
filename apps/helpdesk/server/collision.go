@@ -234,18 +234,16 @@ func demoCustomerReply(c *Ctx) (any, error) {
 	if language == "nb" {
 		body = "Takk, men jeg ser fortsatt det samme problemet hos meg. Kan dere se på det igjen?"
 	}
-	if err = customerMessage(c.DB, c.Now(), t.ID, body); err != nil {
-		if errors.Is(err, errTicketClosed) {
-			return nil, c.Fail(409, "ticketClosed", "A closed ticket cannot take new messages.", "En lukket sak kan ikke få nye meldinger.")
-		}
+	landed, err := customerMessageTo(c.DB, c.Now(), t.ID, body)
+	if err != nil {
 		return nil, err
 	}
 	var id int64
-	if err = c.DB.QueryRow(`SELECT MAX(id) FROM messages WHERE ticket_id=?`, t.ID).Scan(&id); err != nil {
+	if err = c.DB.QueryRow(`SELECT MAX(id) FROM messages WHERE ticket_id=?`, landed).Scan(&id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("demo.customerReply", "ticket", t.ID, "Simulated customer reply", nil); err != nil {
+	if err = c.Audit("demo.customerReply", "ticket", landed, "Simulated customer reply", nil); err != nil {
 		return nil, err
 	}
-	return map[string]any{"ticketId": t.ID, "messageId": id}, nil
+	return map[string]any{"ticketId": landed, "messageId": id, "followUp": landed != t.ID}, nil
 }

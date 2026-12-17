@@ -38,6 +38,12 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 	if to == "solved" && cur.Status != "solved" && topic == nil {
 		return "", c.Invalid("topic", "Choose a contact reason before solving.", "Velg en kontaktårsak før du løser saken.")
 	}
+	if to == "solved" && cur.Status != "solved" && !c.solveAnyway && c.problemUnsolved(cur) {
+		p := c.Fail(409, "problemUnsolved", "The problem this incident belongs to is not solved yet. Send again to solve the incident anyway.",
+			"Problemet denne hendelsen hører til er ikke løst ennå. Send på nytt for å løse hendelsen likevel.")
+		p.Fields["solveAnyway"] = "required"
+		return "", p
+	}
 	if to != "pending" {
 		if waitingOn != "" {
 			return "", c.Invalid("waitingOn", "Only a pending ticket waits on someone.", "Bare en ventende sak venter på noen.")
@@ -61,18 +67,36 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 
 // customerMessage records a message from the customer: it restarts the next-response
 // clock, and a pending or solved ticket is open again (a solved one counts a reopen). A
-// closed ticket refuses it until follow-up tickets exist (slice S32).
-// errTicketClosed is the refusal of a customer message on a closed ticket.
-var errTicketClosed = errors.New("a closed ticket cannot take new messages")
-
+// closed ticket starts a follow-up ticket (S32).
 func customerMessage(db DB, now time.Time, id int64, body string) error {
+	_, err := customerMessageTo(db, now, id, body)
+	return err
+}
+
+// customerMessageTo is customerMessage that answers the ticket the message landed on: a
+// message on a merged ticket goes to the ticket it was merged into, and a message on a
+// closed ticket starts a follow-up ticket (S32).
+func customerMessageTo(db DB, now time.Time, id int64, body string) (int64, error) {
 	t, err := getTicket(db, id, now)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	for hops := 0; t.MergedIntoID != nil && hops < 10; hops++ {
+		if t, err = getTicket(db, *t.MergedIntoID, now); err != nil {
+			return 0, err
+		}
+	}
+	id = t.ID
 	if t.Status == "closed" {
-		return errTicketClosed
+		return followUp(db, now, t, body)
 	}
+	return id, customerMessageOpen(db, now, t, body)
+}
+
+// customerMessageOpen is the message on a ticket that is not closed.
+func customerMessageOpen(db DB, now time.Time, t Ticket, body string) error {
+	id := t.ID
+	var err error
 	n := stamp(now)
 	var author, name any
 	if err = db.QueryRow(`SELECT id,name FROM customers WHERE id=?`, t.CustomerID).Scan(&author, &name); err != nil {
