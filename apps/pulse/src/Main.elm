@@ -21,6 +21,7 @@ import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Toast as Toast
 import Live
+import Page.PublicStatus as PublicStatus
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Pages
@@ -47,6 +48,7 @@ type Auth
     = Checking
     | SignedOut SignIn.Model
     | SignedIn Session
+    | Public PublicStatus.Model
 
 
 type alias Model =
@@ -93,6 +95,7 @@ type Msg
     | LiveMsg Live.Msg
     | LiveToggle
     | PagingMsg Paging.Msg
+    | PublicMsg PublicStatus.Msg
 
 
 main : Program D.Value Model Msg
@@ -133,6 +136,18 @@ init flags url key =
       }
     , Api.get (Settings.locale settings) "/session" Api.sessionDecoder GotSession
     )
+        |> openPublic
+
+
+{-| The public status page needs no session: it replaces the sign-in check and asks for nothing else.
+-}
+openPublic : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+openPublic ( model, cmd ) =
+    if model.route == Route.Status then
+        PublicStatus.init model.settings |> Tuple.mapBoth (\state -> { model | auth = Public state }) (\more -> Cmd.map PublicMsg more)
+
+    else
+        ( model, cmd )
 
 
 subscriptions : Model -> Sub Msg
@@ -217,6 +232,14 @@ update msg model =
 
                         Nothing ->
                             ( counted, Cmd.map SignInMsg cmd )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PublicMsg inner ->
+            case model.auth of
+                Public state ->
+                    PublicStatus.update inner state |> Tuple.mapBoth (\next -> { model | auth = Public next }) (Cmd.map PublicMsg)
 
                 _ ->
                     ( model, Cmd.none )
@@ -531,6 +554,9 @@ view model =
                     , page = [ Settings.scope model.settings [ Html.map SignInMsg (SignIn.view model.settings state) ] ]
                     , overlays = [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ]
                     }
+
+            Public state ->
+                Html.map PublicMsg (PublicStatus.view state)
 
             Checking ->
                 Html.text ""

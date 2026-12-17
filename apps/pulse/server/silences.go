@@ -182,6 +182,9 @@ func (s *Server) createSilence(c *Ctx) (any, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	if err = syncMaintenance(c.DB, c.Now(), id, c.User.ID); err != nil {
+		return nil, err
+	}
 	if err = c.Audit("silence.create", "silence", fmtID(id), "Silenced alerts: "+b.Name, nil); err != nil {
 		return nil, err
 	}
@@ -229,6 +232,9 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, c.silenceConflict(id)
 	}
+	if err = syncMaintenance(c.DB, c.Now(), id, c.User.ID); err != nil {
+		return nil, err
+	}
 	if err = c.Audit("silence.update", "silence", fmtID(id), "Changed silence "+b.Name, nil); err != nil {
 		return nil, err
 	}
@@ -250,6 +256,9 @@ func (s *Server) endSilence(c *Ctx) (any, error) {
 	}
 	now := c.Now().UTC().Truncate(time.Second)
 	if _, err = c.DB.Exec(`UPDATE silences SET ends_at=?,starts_at=MIN(starts_at,?),version=version+1 WHERE id=?`, stamp(now), stamp(now), id); err != nil {
+		return nil, err
+	}
+	if err = syncMaintenance(c.DB, now, id, c.User.ID); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("silence.end", "silence", fmtID(id), "Ended silence "+old.Name, nil); err != nil {

@@ -38,7 +38,9 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Page.Incident.Actions as Actions
 import Page.Incident.Cards as Cards
+import Page.Incident.Events as Events
 import Page.Incident.Side as Side
+import Page.Incident.Update as PublicUpdate
 import Route
 import Task
 import Time
@@ -71,6 +73,7 @@ type alias Model =
     , title : InlineEdit.State
     , narrow : Bool
     , side : Accordion.State Side.Group
+    , publicUpdate : PublicUpdate.Model
     }
 
 
@@ -94,6 +97,7 @@ type Msg
     | TitleSaved (Result Api.Failure Detail)
     | Width Int
     | SideMsg (Accordion.Msg Side.Group)
+    | UpdateMsg PublicUpdate.Msg
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
@@ -115,10 +119,20 @@ init ctx number =
       , title = InlineEdit.init "incident-title" ""
       , narrow = False
       , side = Accordion.init "incident-side"
+      , publicUpdate = PublicUpdate.init
       }
-    , Cmd.batch [ loadDetail ctx number, loadEvents ctx number, Task.perform (\v -> Width (round v.viewport.width)) Browser.Dom.getViewport ]
+    , Cmd.batch [ loadDetail ctx number, loadEvents ctx number, Task.perform (\v -> Width (round v.viewport.width)) Browser.Dom.getViewport, loadPublic ctx number ]
     , []
     )
+
+
+loadPublic : Context -> Int -> Cmd Msg
+loadPublic ctx number =
+    if ctx.can "status.post" then
+        Cmd.map UpdateMsg (PublicUpdate.load ctx number)
+
+    else
+        Cmd.none
 
 
 subscriptions : Sub Msg
@@ -238,6 +252,16 @@ update ctx msg model =
 
         Width w ->
             ( { model | narrow = w < Side.narrowBelow }, Cmd.none, [] )
+
+        UpdateMsg inner ->
+            let
+                ( next, cmd, result ) =
+                    PublicUpdate.update ctx model.number inner model.publicUpdate
+            in
+            ( { model | publicUpdate = next }
+            , Cmd.batch [ Cmd.map UpdateMsg cmd, onlyWhenCmd result.fetch (loadEvents ctx model.number) ]
+            , result.outs
+            )
 
         SideMsg inner ->
             Accordion.update inner model.side |> (\( side, cmd ) -> ( { model | side = side }, Cmd.map SideMsg cmd, [] ))
@@ -485,6 +509,15 @@ failed failure =
         [ Notify Theme.Danger failure.message ]
 
 
+onlyWhenCmd : Bool -> Cmd msg -> Cmd msg
+onlyWhenCmd yes cmd =
+    if yes then
+        cmd
+
+    else
+        Cmd.none
+
+
 onlyWhen : Bool -> String -> Maybe String
 onlyWhen yes text =
     if yes then
@@ -659,7 +692,10 @@ main_ ctx model d =
 
       else
         Card.view [ Card.title (Copy.summaryHeading l), Card.headingLevel 2 ] [ Html.text d.summary ]
-    , if ctx.can "incident.note" then
+    , if ctx.can "incident.note" && ctx.can "status.post" then
+        PublicUpdate.view ctx UpdateMsg model.publicUpdate (composer ctx model)
+
+      else if ctx.can "incident.note" then
         composer ctx model
 
       else
@@ -717,7 +753,7 @@ timeline ctx model d =
         , Timeline.onRetry Retry
         , Timeline.settings ctx.settings
         ]
-        (Remote.map (withSuspect l model d >> List.map (eventView l)) model.events)
+        (Remote.map (withSuspect l model d >> List.map (Events.view l)) model.events)
 
 
 {-| The deploy the server suspects is a row of the timeline too, at its own time, once the oldest events are in.
@@ -730,42 +766,3 @@ withSuspect l model d events =
 
         _ ->
             events
-
-
-eventView : Locale -> Event -> Timeline.Event Msg
-eventView l e =
-    Timeline.event (String.fromInt e.id) e.at (Copy.kindName l e.kind)
-        |> Timeline.withDescription e.body
-        |> Timeline.withTone (kindTone e.kind)
-        |> (case e.actor of
-                Just who ->
-                    Timeline.withAuthor who.name
-
-                Nothing ->
-                    identity
-           )
-
-
-kindTone : String -> Theme.Tone
-kindTone kind =
-    case kind of
-        "opened" ->
-            Theme.Danger
-
-        "alert" ->
-            Theme.Warning
-
-        "recovered" ->
-            Theme.Success
-
-        "ack" ->
-            Theme.Success
-
-        "rollback" ->
-            Theme.Info
-
-        "escalate" ->
-            Theme.Warning
-
-        _ ->
-            Theme.Neutral

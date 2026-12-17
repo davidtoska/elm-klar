@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S20, 17 Dec 2026)
+## Status (slice S21, 17 Dec 2026)
+
+S21 (B26) adds the status page: `/status` for anyone (no session, no shell, EN / NB switch), fed by incidents. On an incident the composer has a Public update mode (status, impact, four templates, a preview of what the public reads); the first update creates the post, later ones extend it, Resolved closes it. A silence saved with "show on the status page" becomes planned maintenance that the tick starts and completes. Server: `statuspage.go`, `status_write.go`, `seed_statuspage.go` (9 components, 70 posts); Go tests `status_test.go` (6); elm-test `StatusTest.elm`; browser file `browser-status.test.mjs` (J9 and the maintenance case).
+
+## Earlier status (slice S20, 17 Dec 2026)
 
 S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who is on call now and next, the escalation policies as steppers, My shifts with the `.ics` link and a calendar) and `/oncall/schedules/:id` (a TimeGrid week with a column per layer, Overrides and Final, or a month of Final; gaps as red events and an alert; New override; an override moved or resized in the grid, also with the grid's keys, is saved at once). `Shifts.toEvents` cuts a week-long shift into a morning, whole days and a morning on the zone's clock (elm-test across 25 October). Tests: `tests/ShiftsTest.elm` (6), browser file `browser-oncall.test.mjs` (3: J8, grid keys, gaps and month).
 

@@ -183,4 +183,28 @@ CREATE TABLE pages(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENC
   sent_at TEXT NOT NULL, acked_at TEXT, result TEXT NOT NULL DEFAULT 'sent');
 CREATE INDEX pages_user ON pages(user_id, acked_at);
 CREATE INDEX pages_incident ON pages(incident_id);`},
+	// The public status page (plan 3.1, 5.6): components fed by posts, a post by updates. Everything
+	// in status_updates.body_md is public text; the internal timeline stays in incident_events.
+	{Version: 9, Name: "statuspage", SQL: `
+CREATE TABLE status_page(id INTEGER PRIMARY KEY CHECK(id = 1), title TEXT NOT NULL, intro_md TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE status_components(id INTEGER PRIMARY KEY, position INTEGER NOT NULL, group_name TEXT NOT NULL,
+  name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE status_component_services(component_id INTEGER NOT NULL REFERENCES status_components(id) ON DELETE CASCADE,
+  service_id INTEGER NOT NULL REFERENCES services(id), PRIMARY KEY(component_id, service_id));
+CREATE INDEX status_component_services_service ON status_component_services(service_id);
+CREATE TABLE status_posts(id INTEGER PRIMARY KEY, incident_id INTEGER REFERENCES incidents(id),
+  kind TEXT NOT NULL CHECK(kind IN('incident','maintenance')), title TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN('investigating','identified','monitoring','resolved','scheduled','in_progress','completed')),
+  impact TEXT NOT NULL CHECK(impact IN('none','degraded','partial','major')),
+  starts_at TEXT NOT NULL, ends_at TEXT, created_by INTEGER NOT NULL REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX status_posts_incident ON status_posts(incident_id);
+CREATE INDEX status_posts_state ON status_posts(state, starts_at);
+CREATE INDEX status_posts_starts ON status_posts(starts_at);
+CREATE TABLE status_post_components(post_id INTEGER NOT NULL REFERENCES status_posts(id) ON DELETE CASCADE,
+  component_id INTEGER NOT NULL REFERENCES status_components(id) ON DELETE CASCADE, PRIMARY KEY(post_id, component_id));
+CREATE INDEX status_post_components_component ON status_post_components(component_id);
+CREATE TABLE status_updates(id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES status_posts(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, state TEXT NOT NULL, body_md TEXT NOT NULL, author_id INTEGER NOT NULL REFERENCES users(id));
+CREATE INDEX status_updates_post ON status_updates(post_id, at, id);`},
 }

@@ -439,6 +439,9 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 	if err = escalateDue(db, now); err != nil {
 		return err
 	}
+	if err = advanceMaintenance(db, now); err != nil {
+		return err
+	}
 	if err = simulateResponders(db, now); err != nil {
 		return err
 	}
