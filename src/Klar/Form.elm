@@ -704,12 +704,15 @@ The row carries its currency code in a field the view never draws, so the
 values say which currency each row is:
 
     type alias Price =
-        { currency : Currency, monthly : Maybe Money }
+        { currency : Money.Currency, monthly : Maybe Money.Money }
 
-    loaded : List Price -> Form.State ()
-    loaded prices =
+    type alias PriceRow =
+        { code : Form.Field String, monthly : Form.Field (Maybe Money.Money) }
+
+    loaded : Form.Form () fields values -> Form.Field (Form.Rows PriceRow) -> List Price -> Form.State ()
+    loaded form rows prices =
         Form.init form
-            |> Form.fillRows f.prices
+            |> Form.fillRows rows
                 (\price row ->
                     Form.set row.code (Money.currencyCode price.currency)
                         >> Form.setCurrency row.monthly price.currency

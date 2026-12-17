@@ -152,6 +152,7 @@ type Msg
     | RetrySave Settings String
     | RowSaved Settings String (Result Remote.Problem Product)
     | JournalMsg Grid.Msg
+    | RemoveLine String
     | AccountsFound String (List (Select.Option String))
     | NoOp
 
@@ -315,6 +316,12 @@ update msg model =
 
         RowSaved _ sku (Err problem) ->
             ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
+
+        RemoveLine id ->
+            -- the grid removes nothing: take the line out of the rows, and give the focus back
+            ( { model | lines = List.filter (\line -> line.id /= id) model.lines }
+            , Cmd.map JournalMsg (Grid.focusAfterRemoval Ids.string model.journalGrid (List.map .id model.lines) id)
+            )
 
         JournalMsg inner ->
             let
@@ -613,6 +620,7 @@ journalAttributes settings model =
     , Grid.settings settings
     , Grid.rowId Ids.string .id
     , Grid.remote (Remote.Loaded model.lines)
+    , Grid.onRemove RemoveLine
     , Grid.columns
         [ Grid.text lineColumn { header = "Line", get = .id, set = \_ row -> row }
             |> Grid.readOnly
@@ -742,11 +750,11 @@ view playground settings _ model =
         , Doc.configuredSection playground
             [ "DataGrid" ]
             "A wide grid with accounts from the server"
-            "Journal lines with more columns than fit: the Line and Account columns are pinned and stay in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
+            "Journal lines with more columns than fit: the Line and Account columns are pinned and stay in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved. Each line ends in a Remove button: press Enter on it to take the line out; the focus moves to the next line's button."
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Journal lines"
-                , description = Just "Grid.pinned on the first two columns (they stay side by side); Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
+                , description = Just "Grid.pinned on the first two columns (they stay side by side); Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total; Grid.onRemove for a Remove button on each line (Enter on it removes the line, and Grid.focusAfterRemoval moves the focus to the next one)."
                 , code = Just journalCode
                 }
                 (Grid.view JournalMsg (journalAttributes settings model) model.journalGrid)
@@ -1117,6 +1125,14 @@ AccountsFound text answer ->
 
     else
         ( model, Cmd.none )
+
+RemoveLine id ->
+    -- the grid removes nothing: take the line out, and give the focus back
+    ( { model | lines = List.filter (\\line -> line.id /= id) model.lines }
+    , Cmd.map JournalMsg (Grid.focusAfterRemoval Ids.string model.journalGrid (List.map .id model.lines) id)
+    )
+
+-- in the attributes: Grid.onRemove RemoveLine
 
 -- the columns
 [ Grid.text lineColumn { header = "Line", get = .id, set = \\_ row -> row }

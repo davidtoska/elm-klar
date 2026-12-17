@@ -582,10 +582,11 @@ editorSection playground locale model =
             )
         , Doc.configuredExample playground
             [ "MarkdownEditor" ]
-            { title = "Your own toolbar"
-            , description = Just "The application chooses the tools and their order. Two of these are its own: one inserts a template variable, one puts {{ }} around the selection and takes it off again. Ctrl I does nothing here, because italic is not in the toolbar; Ctrl Z undoes the tools."
+            { title = "Your own toolbar and a sample preview"
+            , description = Just "The application chooses the tools and their order. Two of these are its own: one inserts a template variable, one puts {{ }} around the selection and takes it off again. Ctrl I does nothing here, because italic is not in the toolbar; Ctrl Z undoes the tools. The preview shows the variables as sample values (MarkdownEditor.previewWith); the text itself keeps {{ }}."
             , code = Just """MarkdownEditor.view MessageMsg
     [ MarkdownEditor.label "Message to the customer"
+    , MarkdownEditor.previewWith sampleValues
     , MarkdownEditor.toolbar
         [ MarkdownEditor.bold
         , MarkdownEditor.link
@@ -597,12 +598,21 @@ editorSection playground locale model =
         , MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
         ]
     ]
-    model.message"""
+    model.message
+
+-- a top-level function, so that the preview is not parsed again on every redraw
+sampleValues : String -> String
+sampleValues text =
+    text
+        |> String.replace "{{customer.name}}" "Kari Nordmann"
+        |> String.replace "{{order.number}}" "10482"
+"""
             }
             (MarkdownEditor.view TemplatedMsg
                 [ MarkdownEditor.label "Message to the customer"
                 , MarkdownEditor.rows 6
                 , MarkdownEditor.settings (Settings.default |> Settings.withLocale locale)
+                , MarkdownEditor.previewWith sampleValues
                 , MarkdownEditor.toolbar
                     [ MarkdownEditor.bold
                     , MarkdownEditor.link
@@ -651,6 +661,16 @@ PickedMacro text ->
                 ]
             )
         ]
+
+
+{-| The sample values the mail template's preview shows instead of its variables
+(`MarkdownEditor.previewWith`). A top-level function, not a lambda in `view`.
+-}
+sampleValues : String -> String
+sampleValues text =
+    text
+        |> String.replace "{{customer.name}}" "Kari Nordmann"
+        |> String.replace "{{order.number}}" "10482"
 
 
 {-| The macros of the demonstration of `MarkdownEditor.insert`: a reply, a link to an

@@ -29,6 +29,7 @@ import Klar.Validate as Validate
 import Page.Gallery.FormModel.Options as OptionStates
 import Page.Gallery.FormModel.OrderLines as OrderLines
 import Page.Gallery.FormModel.Pickers as Pickers
+import Page.Gallery.FormModel.PriceList as PriceList
 import Page.Gallery.FormModel.Terms as Terms
 import Page.Gallery.FormModel.UserName as UserName
 import Page.Gallery.FormModel.Wizard as Wizard
@@ -247,6 +248,7 @@ type alias Model =
     , userName : UserName.Model
     , pickers : Pickers.Model
     , orderLines : OrderLines.Model
+    , priceList : PriceList.Model
     }
 
 
@@ -261,11 +263,12 @@ type Msg
     | UserNameMsg UserName.Msg
     | PickersMsg Pickers.Msg
     | OrderLinesMsg OrderLines.Msg
+    | PriceListMsg PriceList.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init, pickers = Pickers.init, orderLines = OrderLines.init }, Cmd.none )
+    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init, pickers = Pickers.init, orderLines = OrderLines.init, priceList = PriceList.init }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -294,6 +297,10 @@ update msg model =
         OrderLinesMsg inner ->
             OrderLines.update inner model.orderLines
                 |> Tuple.mapBoth (\orderLines -> { model | orderLines = orderLines }) (Cmd.map OrderLinesMsg)
+
+        PriceListMsg inner ->
+            PriceList.update inner model.priceList
+                |> Tuple.mapBoth (\priceList -> { model | priceList = priceList }) (Cmd.map PriceListMsg)
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\s -> { model | form = s }) (Cmd.map FormMsg)
@@ -477,6 +484,17 @@ view playground locale model =
                 , code = Just OrderLines.code
                 }
                 (Html.map OrderLinesMsg (OrderLines.view locale model.orderLines))
+            ]
+        , Doc.configuredSection playground
+            [ "Form", "Form.Spec", "Money" ]
+            "One row per currency"
+            "A price list has a row for each currency, with one Spec.money field in the row. Form.fillRows loads the rows and Form.setCurrency gives each its own currency, so the NOK, EUR and USD rows each read what is typed in their own currency. The EUR row has no price yet and still shows its currency. The form starts clean: type a price, and Save prices."
+            [ Doc.example
+                { title = "Prices in NOK, EUR and USD"
+                , description = Just "Form.fillRows with a fill that calls Form.setCurrency before Form.set; the currency code is a text field the view never draws."
+                , code = Just PriceList.code
+                }
+                (Html.map PriceListMsg (PriceList.view locale model.priceList))
             ]
         ]
 
