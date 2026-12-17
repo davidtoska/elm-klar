@@ -11,6 +11,7 @@ import Api exposing (Failure)
 import Api.Customers exposing (TrailEntry)
 import Api.Vehicles as Vehicles exposing (Detail, Use)
 import Context exposing (Context)
+import Copy.Maintenance as PlanWords
 import Copy.Vehicles as Words
 import Html exposing (Html)
 import Json.Encode as E
@@ -33,6 +34,7 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Page.Customer.History as History
+import Page.PlanDrawer as PlanDrawer
 import Ui
 import Ui.Detail as Detail
 
@@ -58,6 +60,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , flash : Maybe String
+    , planDrawer : PlanDrawer.Model
     }
 
 
@@ -76,6 +79,9 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | Confirm
     | Retired (Result Failure Detail)
+    | NewPlan
+    | EditPlan Int
+    | PlanMsg PlanDrawer.Msg
 
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )
@@ -92,6 +98,7 @@ open seed flash id =
       , seed = seed
       , counter = 0
       , flash = flash
+      , planDrawer = PlanDrawer.init seed
       }
     , Cmd.batch [ load id, loadUse id ]
     )
@@ -129,6 +136,9 @@ failure msg =
 
             else
                 Nothing
+
+        PlanMsg inner ->
+            PlanDrawer.failure inner
 
         _ ->
             Nothing
@@ -201,6 +211,26 @@ update ctx msg model =
             in
             ( { model | detail = Remote.Loaded detail, dialog = dialog, attempt = Nothing, flash = Just (Words.retired ctx.locale detail.row.plate) }, Cmd.map DialogMsg cmd )
 
+        NewPlan ->
+            PlanDrawer.open ctx "plan-new" Nothing model.id model.planDrawer
+                |> Tuple.mapBoth (\d -> { model | planDrawer = d }) (Cmd.map PlanMsg)
+
+        EditPlan id ->
+            PlanDrawer.open ctx "" (Just id) model.id model.planDrawer
+                |> Tuple.mapBoth (\d -> { model | planDrawer = d }) (Cmd.map PlanMsg)
+
+        PlanMsg inner ->
+            let
+                ( drawer, cmd, outcome ) =
+                    PlanDrawer.update ctx inner model.planDrawer
+            in
+            case outcome of
+                PlanDrawer.Stored text ->
+                    ( { model | planDrawer = drawer, flash = Just text, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map PlanMsg cmd, load model.id ] )
+
+                PlanDrawer.Quiet ->
+                    ( { model | planDrawer = drawer }, Cmd.map PlanMsg cmd )
+
         Retired (Err f) ->
             ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
 
@@ -211,18 +241,19 @@ overlays ctx model =
         plate =
             Remote.toMaybe model.detail |> Maybe.map (\d -> d.row.plate) |> Maybe.withDefault ""
     in
-    [ ConfirmDialog.view DialogMsg
-        [ ConfirmDialog.tone Theme.Danger
-        , ConfirmDialog.message plate
-        , ConfirmDialog.consequences [ Words.word ctx.locale "retireBody" ]
-        , ConfirmDialog.confirmLabel (Words.word ctx.locale "retire")
-        , ConfirmDialog.onConfirm Confirm
-        , ConfirmDialog.onCancel CancelDialog
-        , ConfirmDialog.settings ctx.settings
-        ]
-        model.dialog
-        (Words.word ctx.locale "retireTitle")
-    ]
+    List.map (Overlay.map PlanMsg) (PlanDrawer.overlays ctx model.planDrawer)
+        ++ [ ConfirmDialog.view DialogMsg
+                [ ConfirmDialog.tone Theme.Danger
+                , ConfirmDialog.message plate
+                , ConfirmDialog.consequences [ Words.word ctx.locale "retireBody" ]
+                , ConfirmDialog.confirmLabel (Words.word ctx.locale "retire")
+                , ConfirmDialog.onConfirm Confirm
+                , ConfirmDialog.onCancel CancelDialog
+                , ConfirmDialog.settings ctx.settings
+                ]
+                model.dialog
+                (Words.word ctx.locale "retireTitle")
+           ]
 
 
 
@@ -276,13 +307,13 @@ view ctx permissions model =
 
                 Nothing ->
                     []
-            , RemoteView.view [ RemoteView.id "vehicle-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (tabsView ctx model)
+            , RemoteView.view [ RemoteView.id "vehicle-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (tabsView ctx (List.member "maintenance.write" permissions) model)
             ]
         )
 
 
-tabsView : Context -> Model -> Detail -> List (Html Msg)
-tabsView ctx model d =
+tabsView : Context -> Bool -> Model -> Detail -> List (Html Msg)
+tabsView ctx canPlan model d =
     let
         word =
             Words.word ctx.locale
@@ -303,7 +334,7 @@ tabsView ctx model d =
         , Tabs.settings ctx.settings
         , Tabs.tabs
             [ panel Overview "tabOverview" (overview ctx d)
-            , panel Maintenance "tabMaintenance" [ plansTable ctx model d ] |> count (List.length d.plans)
+            , panel Maintenance "tabMaintenance" [ plansPart ctx canPlan model d ] |> count (List.length d.plans)
             , panel Orders "tabOrders" [ ordersTable ctx model d ] |> count (List.length d.workOrders)
             , panel Use "tabUse" (usePart ctx model)
             , panel History "tabHistory" [ History.view ctx (translated ctx d.trail) ]
@@ -373,8 +404,22 @@ overview ctx d =
     ]
 
 
-plansTable : Context -> Model -> Detail -> Html Msg
-plansTable ctx model d =
+plansPart : Context -> Bool -> Model -> Detail -> Html Msg
+plansPart ctx canPlan model d =
+    Layout.stack [ Layout.gap 3 ]
+        (if canPlan then
+            [ Layout.row [ Layout.justifyEnd ]
+                [ Button.view [ Button.secondary, Button.id "plan-new", Button.icon Icon.plus, Button.onClick NewPlan, Button.settings ctx.settings ] (PlanWords.word ctx.locale "addPlan") ]
+            , plansTable ctx canPlan model d
+            ]
+
+         else
+            [ plansTable ctx canPlan model d ]
+        )
+
+
+plansTable : Context -> Bool -> Model -> Detail -> Html Msg
+plansTable ctx canPlan model d =
     let
         word =
             Words.word ctx.locale
@@ -394,6 +439,11 @@ plansTable ctx model d =
             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight ]
             ]
         , Table.ariaLabel (word "plans")
+        , if canPlan then
+            Table.onRowClick (\p -> EditPlan p.id)
+
+          else
+            Table.rowLabel .title
         , Table.emptyState [ EmptyState.title (word "noPlans") ]
         , Table.settings ctx.settings
         ]

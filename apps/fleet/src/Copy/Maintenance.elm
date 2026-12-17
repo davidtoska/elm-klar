@@ -1,4 +1,4 @@
-module Copy.Maintenance exposing (due, word)
+module Copy.Maintenance exposing (due, saved, word)
 
 {-| The texts of the maintenance screen (plan screen 23), in Norwegian and English.
 -}
@@ -59,8 +59,75 @@ word locale key =
         "filter" ->
             pick locale "Filter" "Filter"
 
+        "daysUnit" ->
+            pick locale "dager" "days"
+
+        "newPlan" ->
+            pick locale "Ny plan" "New plan"
+
+        "addPlan" ->
+            pick locale "Legg til plan" "Add plan"
+
+        "editPlan" ->
+            pick locale "Rediger plan" "Edit plan"
+
+        "planName" ->
+            pick locale "Navn" "Name"
+
+        "planKind" ->
+            pick locale "Type arbeid" "Kind of work"
+
+        "basis" ->
+            pick locale "Gjentas etter" "Repeats by"
+
+        "basisInterval" ->
+            pick locale "Tid eller distanse" "Time or distance"
+
+        "basisCalendar" ->
+            pick locale "Faste datoer" "Fixed dates"
+
+        "leadDays" ->
+            pick locale "Varsle dager i forveien" "Warn days ahead"
+
+        "everyDays" ->
+            pick locale "Hver (dager)" "Every (days)"
+
+        "everyKm" ->
+            pick locale "Hver (km)" "Every (km)"
+
+        "repeats" ->
+            pick locale "Gjentar seg" "Repeats"
+
+        "nextDates" ->
+            pick locale "Neste datoer" "Next dates"
+
+        "chooseRepeat" ->
+            pick locale "Velg hvordan planen gjentas." "Choose how the plan repeats."
+
+        "noDates" ->
+            pick locale "Regelen gir ingen datoer." "The rule gives no dates."
+
+        "everyOne" ->
+            pick locale "Skriv inn dager, km eller begge." "Enter days, kilometres or both."
+
+        "save" ->
+            pick locale "Lagre" "Save"
+
+        "cancel" ->
+            pick locale "Avbryt" "Cancel"
+
+        "showAllPlans" ->
+            pick locale "Vis alle" "Show all"
+
         _ ->
             key
+
+
+{-| What the page says when a plan is stored.
+-}
+saved : Locale -> String -> String
+saved locale title =
+    pick locale ("Planen " ++ title ++ " er lagret.") ("Plan " ++ title ++ " is saved.")
 
 
 spaced : Int -> String

@@ -1,4 +1,4 @@
-module Api.Maintenance exposing (Plan, Tiles, planDecoder, tilesDecoder)
+module Api.Maintenance exposing (Full, Plan, Tiles, fullDecoder, planDecoder, tilesDecoder)
 
 {-| What the maintenance screen (plan screen 23) asks the server for: the tiles and the plans
 that are due, each with the vehicle, what comes first and how far.
@@ -68,3 +68,37 @@ tilesDecoder =
         (D.field "dueSoon" D.int)
         (D.field "inWorkshop" D.int)
         (D.field "inProgress" D.int)
+
+
+{-| One plan with everything the plan drawer edits: the version, the rule text of a calendar plan
+and the day it starts.
+-}
+type alias Full =
+    { id : Int
+    , vehicleId : Int
+    , version : Int
+    , title : String
+    , kind : String
+    , basis : String
+    , everyDays : Maybe Int
+    , everyKm : Maybe Int
+    , rrule : Maybe String
+    , startOn : Maybe String
+    , leadDays : Int
+    }
+
+
+fullDecoder : Decoder Full
+fullDecoder =
+    D.succeed Full
+        |> required "id" D.int
+        |> required "vehicleId" D.int
+        |> required "version" D.int
+        |> required "title" D.string
+        |> required "kind" D.string
+        |> required "basis" D.string
+        |> required "everyDays" (D.nullable D.int)
+        |> required "everyKm" (D.nullable D.int)
+        |> required "rrule" (D.nullable D.string)
+        |> required "startOn" (D.nullable D.string)
+        |> required "leadDays" D.int

@@ -12,6 +12,7 @@ import Copy.Maintenance as Words
 import Copy.Vehicles as VehicleWords
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -26,6 +27,7 @@ import Ui
 type Filter
     = All
     | OnlyOverdue
+    | OnlyDueSoon
 
 
 type Tab
@@ -114,24 +116,33 @@ view ctx model =
         word =
             Words.word ctx.locale
 
+        -- the workshop and work order tiles have no table to filter until F27 brings the Work orders tab
         tile id label pick_ extra =
             Stat.view
-                [ Stat.label (word label)
-                , Stat.id id
-                , Stat.settings ctx.settings
-                , Stat.onRetry Retry
-                , Stat.onClick pick_
-                , Stat.remote model.tiles extra
-                ]
+                (List.filterMap identity
+                    [ Just (Stat.label (word label))
+                    , Just (Stat.id id)
+                    , Just (Stat.settings ctx.settings)
+                    , Just (Stat.onRetry Retry)
+                    , Maybe.map Stat.onClick pick_
+                    , Just (Stat.remote model.tiles extra)
+                    ]
+                )
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view [ PageHeader.title (word "title"), PageHeader.subtitle (word "subtitle") ]
         , Stat.row
-            [ tile "tile-overdue" "overdue" (Pick OnlyOverdue) (\t -> [ Stat.int t.overdue ])
-            , tile "tile-soon" "dueSoon" (Pick All) (\t -> [ Stat.int t.dueSoon ])
-            , tile "tile-workshop" "inWorkshop" (Pick All) (\t -> [ Stat.int t.inWorkshop ])
-            , tile "tile-progress" "inProgress" (Pick All) (\t -> [ Stat.int t.inProgress ])
+            [ tile "tile-overdue" "overdue" (Just (Pick OnlyOverdue)) (\t -> [ Stat.int t.overdue ])
+            , tile "tile-soon" "dueSoon" (Just (Pick OnlyDueSoon)) (\t -> [ Stat.int t.dueSoon ])
+            , tile "tile-workshop" "inWorkshop" Nothing (\t -> [ Stat.int t.inWorkshop ])
+            , tile "tile-progress" "inProgress" Nothing (\t -> [ Stat.int t.inProgress ])
             ]
+        , if model.filter == All then
+            Html.text ""
+
+          else
+            Layout.row [ Layout.gap 2 ]
+                [ Button.view [ Button.secondary, Button.small, Button.id "maintenance-show-all", Button.onClick (Pick All), Button.settings ctx.settings ] (word "showAllPlans") ]
         , Tabs.view TabsMsg
             [ Tabs.ariaLabel (word "title")
             , Tabs.settings ctx.settings
@@ -157,6 +168,9 @@ dueTable ctx model =
 
                             OnlyOverdue ->
                                 p.overdue
+
+                            OnlyDueSoon ->
+                                not p.overdue
                     )
                 )
                 model.plans

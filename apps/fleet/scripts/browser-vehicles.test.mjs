@@ -91,8 +91,9 @@ test('F25 Mona may create and edit vehicles, Vera may only read them', { timeout
   const made = await api(server.url, cookie, 'POST', '/api/vehicles', vehicleBody('F25 00002'));
   const id = made.body.id;
   await page.send('Network.clearBrowserCookies');
-  await signIn(page, server.url, people.mona, '/');
-  await page.wait(`location.pathname === '/vehicles'`, 'Mona lands on the vehicles');
+  // Mona's landing page is /maintenance (plan 2.x, F26); the vehicles list is opened by address
+  await signIn(page, server.url, people.mona, '/vehicles');
+  await page.wait(`location.pathname === '/vehicles'`, 'Mona opens the vehicles');
   await page.wait('!!document.querySelector("#vehicles-new")', 'the New button');
   await page.click('#vehicles-new');
   await page.wait('!!document.querySelector("#vehicle-form") && !!document.querySelector("#vehicle-plate")', 'the empty form');
