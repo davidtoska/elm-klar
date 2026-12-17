@@ -22,6 +22,7 @@ type alias Context =
     , leadOf : List Int
     , query : String
     , listKeys : List String
+    , listReturn : String
     }
 
 
@@ -49,4 +50,5 @@ make settings session keySeed query =
     , leadOf = Maybe.map .leadOf session |> Maybe.withDefault []
     , query = query
     , listKeys = []
+    , listReturn = ""
     }

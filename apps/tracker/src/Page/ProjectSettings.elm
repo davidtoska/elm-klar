@@ -64,6 +64,7 @@ type alias Model =
     , deleteDialog : ConfirmDialog.State
     , deleting : Maybe Label
     , problem : Maybe String
+    , draft : Maybe E.Value
     }
 
 
@@ -98,8 +99,8 @@ type Msg
     | Reload
 
 
-init : Context -> String -> ProjectTab -> ( Model, Cmd Msg )
-init ctx key tab =
+init : Context -> String -> ProjectTab -> Maybe E.Value -> ( Model, Cmd Msg )
+init ctx key tab draft =
     load
         { key = key
         , tab = tab
@@ -117,6 +118,7 @@ init ctx key tab =
         , deleteDialog = ConfirmDialog.init "label-delete-dialog"
         , deleting = Nothing
         , problem = Nothing
+        , draft = draft
         }
 
 
@@ -153,11 +155,17 @@ update ctx msg model =
             ( { model
                 | detail = Remote.settle model.detail (Ok detail)
                 , form =
-                    if Form.isDirty model.form then
-                        model.form
+                    case model.draft of
+                        Just saved ->
+                            General.applyDraft saved (fill detail model.form)
 
-                    else
-                        fill detail model.form
+                        Nothing ->
+                            if Form.isDirty model.form then
+                                model.form
+
+                            else
+                                fill detail model.form
+                , draft = Nothing
               }
             , Cmd.none
             , Nothing
@@ -223,7 +231,7 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Err error) form model.form
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, expired failure )
+            ( { model | form = state }, Cmd.map FormMsg cmd, expiredWith (General.draftOf model.form) failure )
 
         AskArchive ->
             let
@@ -452,6 +460,15 @@ put model path body toMsg =
     , Api.send { method = "PUT", path = path, body = Just body, key = Just key } Api.projectDetailDecoder toMsg
     , Nothing
     )
+
+
+expiredWith : E.Value -> Failure -> Maybe Event
+expiredWith draft failure =
+    if failure.status == 401 then
+        Just (Event.ExpiredWith draft)
+
+    else
+        Nothing
 
 
 expired : Failure -> Maybe Event

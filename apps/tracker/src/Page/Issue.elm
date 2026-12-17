@@ -733,7 +733,14 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
         GoList ->
-            ( model, Cmd.none, [ Go Route.BacklogRoute ] )
+            ( model
+            , Cmd.none
+            , if ctx.listReturn == "" then
+                [ Go Route.BacklogRoute ]
+
+              else
+                [ PushAddress ctx.listReturn ]
+            )
 
         PrevIssue ->
             ( model, Cmd.none, neighbourOut (ListContext.previous model.issueKey ctx.listKeys) )

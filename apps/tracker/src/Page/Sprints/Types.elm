@@ -13,6 +13,8 @@ module Page.Sprints.Types exposing
 -}
 
 import Api exposing (Failure, Page, Sprint)
+import Copy
+import Copy.Sprint as CopySprint
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date exposing (Date)
 import Klar.Form as Form
@@ -57,12 +59,12 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "sprint" Fields Values
-        |> Spec.with (Spec.choice Ids.int "Project" |> Spec.required |> Spec.serverKey "projectId")
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 60 ])
-        |> Spec.with (Spec.text "Goal" |> Spec.rules [ Validate.maxLength 500 ])
-        |> Spec.with (Spec.date "Start date" |> Spec.required |> Spec.serverKey "startDate")
-        |> Spec.with (Spec.date "End date" |> Spec.required |> Spec.serverKey "endDate")
-        |> Spec.with (Spec.number "Capacity" |> Spec.whole |> Spec.range 0 1000)
+        |> Spec.with (Spec.choice Ids.int "Project" |> Spec.label Copy.project |> Spec.required |> Spec.serverKey "projectId")
+        |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.rules [ Validate.maxLength 60 ])
+        |> Spec.with (Spec.text "Goal" |> Spec.label Copy.goal |> Spec.rules [ Validate.maxLength 500 ])
+        |> Spec.with (Spec.date "Start date" |> Spec.label Copy.startDate |> Spec.required |> Spec.serverKey "startDate")
+        |> Spec.with (Spec.date "End date" |> Spec.label Copy.endDate |> Spec.required |> Spec.serverKey "endDate")
+        |> Spec.with (Spec.number "Capacity" |> Spec.label CopySprint.capacity |> Spec.whole |> Spec.range 0 1000)
         |> Spec.build
 
 
