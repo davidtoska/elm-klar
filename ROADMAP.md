@@ -94,3 +94,38 @@ until a real application needs them. `Klar.TimeGrid` is described in
 Rich-text editing, maps, embedded PDF viewers, signature pads and image cropping
 remain outside the library's current scope. Application integrations may supply
 capabilities that require JavaScript, canvas or an iframe at the app boundary.
+
+## Long-term goals (ask the owner before starting)
+
+Directions the owner has chosen to keep in view. None of them is scheduled. Do not
+start, plan in detail or build any part of one without asking the owner first, and
+do not add it to an automated run's plan on your own.
+
+### An application specification format
+
+A language-independent specification of a whole application that AI writes first and
+implements later. Recorded 17 December 2026.
+
+- **Form.** A restricted set of TypeScript types, checked by `tsc`, with no arbitrary
+  TypeScript: entities and their traits, DTOs as projections of entities (`Pick`/`Omit`),
+  actions and queries (input, output, errors, permissions, audit), views (what is
+  shown, actions, states such as empty/error/no access, short web and mobile
+  variants), permissions and roles.
+- **Behaviour.** Business logic as `string[]` pseudocode, one step per line, starting
+  with a fixed verb (`load`, `require`, `set`, `create`, `delete`, `audit`, `notify`,
+  `fail`, `return`), so names and errors in the steps can be checked against the types.
+  Each action carries a few given/when/then examples that become tests.
+- **Views describe intent, not layout.** Klar decides how things look; the
+  specification never holds CSS or class names.
+- **Implementation.** The first target is Klar and klar-go. The specification does not
+  replace the framework: the framework keeps the generated code thin, predictable and
+  cheap, and the specification keeps the application free of any one implementation.
+  Other targets (React, Svelte, Java, ...) need a foundation of their own and come
+  later, if ever.
+- **No generator.** AI implements; a checker compares the running server's contract
+  (klar-go reads its entities at startup) with the specification, and the examples
+  run as tests, so drift is caught rather than prevented by generation.
+- **Open decision.** Whether the specification replaces the Go struct with `klar` tags
+  as the source of truth, or sits above it as a contract that is checked against it.
+- **Suggested first step.** Write a specification for one existing application (such
+  as Campus) after the fact and see whether the checker catches deliberate drift.
