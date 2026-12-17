@@ -43,7 +43,7 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--port` | `8804` | Port; `0` picks a free one and prints it |
 | `--host` | `127.0.0.1` | Must be a loopback address |
 | `--db` | `data/people.sqlite` | SQLite file; never reset by startup |
-| `--public` | `public` | Compiled Elm files |
+| `--public` | empty | Serve the client from this directory; empty serves the embedded files (`public/embed.go`) |
 | `--demo` | off | Seed the synthetic company when the database is empty; enables the demo flags |
 | `--seed-size` | `full` | `small` (60 employees) or `full` (3 000) |
 | `--simulate` | off | One event a company would have every `--simulate-interval` (default 8 s): a vacation request, a decision, a sick day, an onboarding task |
@@ -232,3 +232,29 @@ shared request view (`Ui/Leave`, with the approval flow and override rows); the 
   day the server moves over; a gap over 31 days tells only about the last 31.
 - **Seed** version 7: 30 notifications in the small seed, 3 000 in the full one, made from the newest decided and pending
   requests. A database seeded under version 6 has none until it is re-seeded.
+
+## Speed and deploy (S25)
+
+Budgets: COMMON 2.6. Measured by the orchestrator with `node scripts/perf.mjs` (full seed, idle
+machine): **to be measured by the orchestrator**; the table and the date go here. The lane ran the
+three full-seed Go tests once (`go test ./server -run "TestFullSeedNumbers|TestListBudgets|TestDefaultListsUseIndexes" -count=1`,
+skipped by `-short`; they share one database built in a temporary directory), on a loaded shared machine:
+the full seed has 3 650 employees, 21 267 leave requests, 111 760 leave days and 16 598 history rows, seeds
+in about 23 s and the server starts on the finished file in 55 to 85 ms (budget 2 s). Every list answers
+page 1, last page and a search within the test's 500 ms; the slowest were `/leave/requests` last page
+(about 180 ms), `/reports/absence` over 24 months (about 400 ms, over the 300 ms budget: the loop of
+`possibleDays` over all people and months in Go is what is left) and `/me/home/team` (about 180 ms).
+
+Migration 11 (`performance`) adds three indexes: `leave_requests(employee_id, kind, status, start_date)`
+(the planner used `leave_status` and read every approved request from the cut-off on: the balance cards cost
+60 ms a person, 2.5 s a page of /leave/balances; now under 100 ms a page) and two covering indexes on
+`leave_days` for the absence report. `TestDefaultListsUseIndexes` checks the plans: no default list scans a
+table over 5 000 rows without an index. `/leave/balances` pages the people first (`employees` by
+`employees_hire` with a temporary b-tree over 3 650 rows, then the ledger and pending requests of those 25 people
+by `employee_id`; the ledger is never scanned). Request bodies are capped at 1 MiB by klar-go
+(`TestRequestBodyCap`).
+
+Deploy: `npm run build`, then `go build -o <dir>/people ./server`. The client files are embedded
+(`public/embed.go`), so the one binary serves them; a database is created beside it (`--db`), and `--public public`
+serves the files from disk instead. People binds to a loopback address only, behind a reverse proxy that
+terminates TLS. Delete `data/people.sqlite` before the first demo if it was seeded by an older version.

@@ -9,6 +9,9 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
+// clientFiles is the embedded client (public/embed.go), set by main when --public is empty.
+var clientFiles fs.FS
+
 // newServer opens the database (never reset), runs seed on it when given, brings the
 // roll-forward and the leave ledger up to date and registers the routes. publicDir is
 // the built client.
@@ -16,7 +19,7 @@ func newServer(database, publicDir string, now func() time.Time, demo bool, seed
 	if err := adoptOldMigrations(database); err != nil {
 		return nil, err
 	}
-	var files fs.FS
+	files := clientFiles // the embedded client; nil in tests, which pass a directory or none
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}

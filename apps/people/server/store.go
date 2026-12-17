@@ -161,6 +161,8 @@ ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 	{Version: 9, Name: "checklists", SQL: migration9()},
 	// S19: review cycles, forms, ratings and results replace the old reviews table.
 	{Version: 10, Name: "reviews", SQL: migration10},
+	// S25: indexes for the balances list and the absence report at the full seed.
+	{Version: 11, Name: "performance", SQL: migration11},
 }
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own

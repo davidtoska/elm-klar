@@ -88,7 +88,11 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestMain(m *testing.M) { os.Exit(m.Run()) }
+func TestMain(m *testing.M) {
+	code := m.Run()
+	removeFull()
+	os.Exit(code)
+}
 
 // client keeps the session cookie by hand, so a test can also inspect it.
 type client struct {

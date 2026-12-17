@@ -9,6 +9,8 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	clientpublic "klar-people/public"
 )
 
 // seedSizes maps --seed-size to a seed.
@@ -48,7 +50,7 @@ func main() {
 	host := flag.String("host", "127.0.0.1", "Loopback address to listen on")
 	port := flag.Int("port", 8804, "Port to listen on; 0 picks a free port")
 	database := flag.String("db", "data/people.sqlite", "SQLite file (never reset by startup)")
-	public := flag.String("public", "public", "Compiled Elm assets")
+	public := flag.String("public", "", "Serve the client from this directory instead of the embedded files")
 	demo := flag.Bool("demo", false, "Seed a synthetic company when the database is empty; local evaluation only")
 	seedSize := flag.String("seed-size", "full", "Size of the demo seed: small or full")
 	simulate := flag.Bool("simulate", false, "Simulated activity: one event a company would have every --simulate-interval")
@@ -58,6 +60,9 @@ func main() {
 	ip := net.ParseIP(*host)
 	if ip == nil || !ip.IsLoopback() {
 		log.Fatal("People is a demo application and must bind to a loopback address.")
+	}
+	if *public == "" {
+		clientFiles = clientpublic.Files
 	}
 	size, ok := seedSizes[*seedSize]
 	if !ok {
