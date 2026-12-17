@@ -1,5 +1,6 @@
 module Copy.Supply exposing
-    ( amountNok
+    ( addProduct
+    , amountNok
     , available
     , backToPurchases
     , cancel
@@ -12,16 +13,23 @@ module Copy.Supply exposing
     , createPurchases
     , createdPurchases
     , currency
+    , damaged
     , demand
     , due
     , emptyTitle
     , expected
+    , historyTab
     , incoming
     , invoiced
+    , invoicesTab
     , lateLabel
+    , lineProblem
     , lines
     , linesTitle
+    , noHistory
+    , noInvoices
     , noPurchases
+    , noReceipts
     , nothingBelow
     , nothingBelowHint
     , number
@@ -32,17 +40,24 @@ module Copy.Supply exposing
     , purchaseFacts
     , purchasesList
     , quantity
+    , receiptsTab
     , receivedQty
+    , reference
     , replenishmentIntro
     , replenishmentList
+    , saveLines
+    , searchProducts
     , searchPurchases
     , shipping
+    , statusColumn
     , statusLabel
     , stepLabel
     , suggested
     , supplier
+    , tabsLabel
     , total
     , totalLabel
+    , updated
     , warehouse
     )
 
@@ -316,3 +331,78 @@ stepLabel locale status =
 
         other ->
             other
+
+
+receiptsTab : Locale -> String
+receiptsTab locale =
+    pick locale "Receipts" "Mottak"
+
+
+invoicesTab : Locale -> String
+invoicesTab locale =
+    pick locale "Invoices" "Fakturaer"
+
+
+historyTab : Locale -> String
+historyTab locale =
+    pick locale "History" "Historikk"
+
+
+tabsLabel : Locale -> String
+tabsLabel locale =
+    pick locale "Purchase sections" "Innkjøpets deler"
+
+
+noReceipts : Locale -> String
+noReceipts locale =
+    pick locale "Nothing has been received on this purchase." "Ingenting er mottatt på dette innkjøpet."
+
+
+noInvoices : Locale -> String
+noInvoices locale =
+    pick locale "No supplier invoice is registered for this purchase." "Ingen leverandørfaktura er registrert på dette innkjøpet."
+
+
+noHistory : Locale -> String
+noHistory locale =
+    pick locale "No history to show." "Ingen historikk å vise."
+
+
+statusColumn : Locale -> String
+statusColumn locale =
+    pick locale "Status" "Status"
+
+
+updated : Locale -> String
+updated locale =
+    pick locale "Updated" "Oppdatert"
+
+
+damaged : Locale -> String
+damaged locale =
+    pick locale "Damaged" "Skadet"
+
+
+reference : Locale -> String
+reference locale =
+    pick locale "Reference" "Referanse"
+
+
+addProduct : Locale -> String
+addProduct locale =
+    pick locale "Add product" "Legg til produkt"
+
+
+searchProducts : Locale -> String
+searchProducts locale =
+    pick locale "Search by name or SKU" "Søk på navn eller varenummer"
+
+
+saveLines : Locale -> String
+saveLines locale =
+    pick locale "Save lines" "Lagre linjer"
+
+
+lineProblem : Locale -> Int -> String -> String -> String
+lineProblem locale line column message =
+    pick locale "Line " "Linje " ++ String.fromInt line ++ ", " ++ column ++ ": " ++ message

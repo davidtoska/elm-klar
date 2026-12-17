@@ -12,7 +12,7 @@ command `create-purchases` and the purchase page (`P/purchases/{id}`, its `view`
 -}
 
 import Api exposing (Failure)
-import Api.Records exposing (Action)
+import Api.Records exposing (Action, Event, Record)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Money as Money exposing (Money)
@@ -122,6 +122,9 @@ type alias Purchase =
     , due : String
     , overlimit : Bool
     , approval : Approval
+    , receipts : List Record
+    , invoices : List Record
+    , history : List Event
     }
 
 
@@ -133,6 +136,9 @@ purchaseDecoder =
 
         int key =
             D.oneOf [ D.field key D.int, D.succeed 0 ]
+
+        related kind =
+            D.oneOf [ D.field "related" (D.list Api.Records.recordDecoder |> D.map (List.filter (\r -> r.kind == kind))), D.succeed [] ]
 
         line =
             D.succeed Line
@@ -164,6 +170,9 @@ purchaseDecoder =
         |> andMap (D.at [ "view" ] (text "due"))
         |> andMap (D.at [ "view", "overlimit" ] D.bool)
         |> andMap (D.at [ "view", "approval" ] Approval.decoder)
+        |> andMap (related "receipts")
+        |> andMap (related "invoices")
+        |> andMap (D.oneOf [ D.field "history" (D.list Api.Records.eventDecoder), D.succeed [] ])
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b

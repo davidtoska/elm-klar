@@ -1,4 +1,4 @@
-module Api.Records exposing (Action, Change, Credit, Detail, Event, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, outcomeDecoder, pageDecoder, recordDecoder, stringData, workspaceDecoder)
+module Api.Records exposing (Action, Change, Credit, Detail, Event, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, eventDecoder, outcomeDecoder, pageDecoder, recordDecoder, stringData, workspaceDecoder)
 
 {-| Today's generic record, action and detail types with their decoders.
 -}

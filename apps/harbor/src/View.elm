@@ -17,6 +17,7 @@ import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Money as Money
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Klar.Settings as Settings
@@ -37,6 +38,7 @@ import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
 import Page.Purchase
+import Page.PurchaseLines
 import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
@@ -135,6 +137,22 @@ editor model =
     model.command.editor
         |> Maybe.map (ActionForm.view model.settings model.command >> Html.map CommandMsg)
         |> Maybe.withDefault (Html.text "")
+
+
+{-| The lines of a draft purchase are edited in place when the server offers `set-lines`.
+-}
+purchaseEditor : Context -> Model -> Maybe (Html.Html Msg)
+purchaseEditor ctx model =
+    Remote.toMaybe model.pages.purchase
+        |> Maybe.andThen
+            (\purchase ->
+                if List.any (\a -> a.id == "set-lines") purchase.actions then
+                    Money.currency purchase.currency
+                        |> Maybe.map (\currency -> Page.PurchaseLines.view ctx { toMsg = PurchaseLinesMsg >> PagesMsg, currency = currency } model.pages.purchaseLines)
+
+                else
+                    Nothing
+            )
 
 
 screenView : Model -> Context -> Html.Html Msg
@@ -239,6 +257,9 @@ screenView model ctx =
                 , editor = editor model
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
                 , noOp = NoOp
+                , tabs = model.pages.purchaseTabs
+                , onTabs = PurchaseTabsMsg >> PagesMsg
+                , linesEditor = purchaseEditor ctx model
                 }
                 model.pages.purchase
 

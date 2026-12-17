@@ -21,12 +21,14 @@ async function withPage(run) {
   try { await run(page); } finally { await page.close(); }
 }
 
+const clickTab = (page, label) => page.evaluate(`[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim().startsWith(${JSON.stringify(label)}))?.click()`);
 const digits = text => Number(text.replace(/[^0-9-]/g, ''));
 
 test('J4 Replenishment: three suggestions of two suppliers become draft purchases; the footer sum equals their totals; approved and placed', { timeout: 240000 }, () => withPage(async page => {
   const lin = await apiLogin(server.url, people.lin);
   const all = (await getApi(server.url, lin, 'replenishment')).body.items;
   assert.ok(all.length >= 3, `the seed has suggestions: ${all.length}`);
+  assert.ok(!all.some(s => s.title === 'Dock Pro kit'), 'Dock Pro kit has no reorder row');
   // Three NOK rows of two suppliers (the footer is in NOK).
   const nok = all.filter(s => s.currency === 'NOK' && all.filter(x => x.title === s.title).length === 1);
   const key = s => s.supplier + '|' + s.warehouse;
@@ -103,5 +105,68 @@ test('A suggestion list with nothing below its point shows the empty state', { t
   assert.equal(none.total, 0);
   await harborSignIn(page, server.url, people.lin, '/#/harbor/replenishment?product=harbor-product-none');
   await see(page, 'Nothing is below its reorder point');
+  assert.deepEqual(problems(page, /status of 401/), []);
+}));
+
+test('A draft purchase: its lines are edited in the page and saved; the Receipts, Invoices and History tabs list the purchase\'s documents', { timeout: 180000 }, () => withPage(async page => {
+  const lin = await apiLogin(server.url, people.lin);
+  // J4 consumed its drafts: make a fresh one from the first NOK suggestion.
+  const suggestion = (await getApi(server.url, lin, 'replenishment')).body.items.find(s => s.currency === 'NOK');
+  const key = 'lines-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const made = await fetch(`${server.url}/api/v1/scope/${lin.org}/${lin.actor}/replenishment/commands`, {
+    method: 'POST',
+    headers: { cookie: lin.cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1', 'Idempotency-Key': key },
+    body: JSON.stringify({ id: key, action: 'create-purchases', revision: 0, fields: { lines: JSON.stringify([{ product: suggestion.product, warehouse: suggestion.warehouse, quantity: suggestion.quantity }]) } }),
+  });
+  assert.equal(made.status, 200, 'a draft purchase is created');
+  const drafts = (await getApi(server.url, lin, 'purchases?pageSize=50&status=draft&sort=updated&dir=desc')).body.items;
+  assert.ok(drafts.length > 0, 'a draft purchase exists');
+  const detail = (await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body;
+  assert.ok(detail.actions.some(a => a.id === 'set-lines'), 'Lin may set the lines of a draft');
+  const before = detail.view.lines[0];
+  const wanted = before.quantity + 7;
+
+  await harborSignIn(page, server.url, people.lin, `/#/harbor/purchases/${drafts[0].id}`);
+  await page.wait('!!document.querySelector("#purchase-lines-editor [role=grid]")', 'the line editor');
+  const cell = '#purchase-lines-editor [role=gridcell][id$="_-_quantity"]';
+  await page.wait(`!!document.querySelector(${JSON.stringify(cell)})`, 'a quantity cell');
+  await page.text(cell, String(wanted));
+  await page.key('Enter');
+  await page.wait('!document.querySelector("#purchase-lines-save")?.disabled', 'Save lines enabled');
+  await page.click('#purchase-lines-save');
+  await page.wait(`(() => { const b = document.querySelector('#purchase-lines-save'); return !!b && b.disabled; })()`, 'saved and clean');
+  const saved = (await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body;
+  assert.equal(saved.view.lines[0].quantity, wanted, 'the API holds the typed quantity');
+  assert.equal(saved.view.lines.length, detail.view.lines.length);
+
+  // A quantity of 0 is marked by the grid and cannot be saved; the API still holds the last save.
+  await page.text(cell, '0');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#purchase-lines-editor [aria-invalid=true]") && !!document.querySelector("#purchase-lines-save")?.disabled', 'the grid marks 0 and Save stays off');
+  assert.equal((await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body.view.lines[0].quantity, wanted);
+
+  for (const tab of ['Receipts', 'Invoices', 'History']) {
+    await clickTab(page, tab);
+    await page.wait(`!!document.querySelector('[role=tabpanel]')`, `the ${tab} panel`);
+  }
+  await see(page, 'revision');
+  assert.deepEqual(problems(page, /status of 401|status of 422/), []);
+}));
+
+test('A purchase with receipts and invoices lists them in their tabs', { timeout: 120000 }, () => withPage(async page => {
+  const lin = await apiLogin(server.url, people.lin);
+  const placed = (await getApi(server.url, lin, 'purchases?pageSize=100&status=received')).body.items;
+  let found = null;
+  for (const p of placed) {
+    const d = (await getApi(server.url, lin, `purchases/${p.id}`)).body;
+    if (d.related.some(r => r.kind === 'receipts') && d.related.some(r => r.kind === 'invoices')) { found = d; break; }
+  }
+  assert.ok(found, 'a received purchase with a receipt and an invoice');
+  await harborSignIn(page, server.url, people.lin, `/#/harbor/purchases/${found.record.id}`);
+  await page.wait('!!document.querySelector("#purchase-lines")', 'the lines card');
+  await clickTab(page, 'Receipts');
+  await page.wait(`!!document.querySelector('[role=tabpanel] table') && document.querySelector('[role=tabpanel]').innerText.includes('Receipt')`, 'the receipts');
+  await clickTab(page, 'Invoices');
+  await page.wait(`document.querySelector('[role=tabpanel]').innerText.includes('Supplier invoice')`, 'the invoices');
   assert.deepEqual(problems(page, /status of 401/), []);
 }));

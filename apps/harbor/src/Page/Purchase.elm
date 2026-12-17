@@ -8,7 +8,7 @@ disabled with the reason when the person cannot decide the current step.
 -}
 
 import Api.Records exposing (Action)
-import Api.Supply exposing (Line, Purchase)
+import Api.Supply exposing (Purchase)
 import Command
 import Context exposing (Context)
 import Copy.Supply as T
@@ -27,9 +27,11 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Stepper as Stepper
 import Klar.Table as Table
+import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Page.Approval as Approval
+import Page.PurchaseTabs as PurchaseTabs
 import Route
 import Ui
 
@@ -40,6 +42,9 @@ type alias Config msg =
     , editor : Html msg
     , blocked : Bool
     , noOp : msg
+    , tabs : Tabs.State String
+    , onTabs : Tabs.Msg String -> msg
+    , linesEditor : Maybe (Html msg)
     }
 
 
@@ -134,10 +139,6 @@ body config ctx purchase =
                 |> Maybe.withDefault Money.nok
                 |> (\c -> Money.fromMinor c minor)
                 |> Maybe.withDefault (Money.zero Money.nok)
-
-        lineRow : Line -> Line
-        lineRow l =
-            l
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
         [ Badge.status (Ui.statusTone purchase.status) purchase.status
@@ -160,25 +161,63 @@ body config ctx purchase =
             ]
         ]
     , Card.view [ Card.title (T.linesTitle locale), Card.id "purchase-lines" ]
-        [ Table.view (\_ -> config.noOp)
-            [ Table.ariaLabel (T.linesTitle locale)
-            , Table.rowId Ids.string .id
-            , Table.remote (Remote.Loaded (List.map lineRow purchase.lines))
-            , Table.columns
-                [ Table.link (Table.columnId "title") (T.product locale) { text = \l -> l.sku ++ " · " ++ l.title, target = \l -> Link.internal (Route.href (Route.forRecord org "products" l.product)) } [ Table.minWidth 240 ]
-                , Table.int (Table.columnId "quantity") (T.orderedQty locale) .quantity [ Table.footerSum ]
-                , Table.int (Table.columnId "received") (T.receivedQty locale) .received [ Table.footerSum ]
-                , Table.int (Table.columnId "invoiced") (T.invoiced locale) .invoiced [ Table.footerSum ]
-                , Table.money (Table.columnId "cost") (T.cost locale) (.cost >> money) []
-                , Table.money (Table.columnId "amount") (T.total locale) (.amount >> money) [ Table.footerSum ]
-                , Table.text (Table.columnId "due") (T.due locale) .due [ Table.width 120 ]
+        [ Tabs.view config.onTabs
+            [ Tabs.ariaLabel (T.tabsLabel locale)
+            , Tabs.settings settings
+            , Tabs.tabs
+                [ Tabs.tab "lines" (T.lines locale) |> Tabs.withCount (List.length purchase.lines) |> Tabs.withPanel (\_ -> linesPanel config ctx purchase)
+                , Tabs.tab "receipts" (T.receiptsTab locale) |> Tabs.withCount (List.length purchase.receipts) |> Tabs.withPanel (\_ -> PurchaseTabs.receipts ctx config.noOp purchase)
+                , Tabs.tab "invoices" (T.invoicesTab locale) |> Tabs.withCount (List.length purchase.invoices) |> Tabs.withPanel (\_ -> PurchaseTabs.invoices ctx config.noOp purchase)
+                , Tabs.tab "history" (T.historyTab locale) |> Tabs.withPanel (\_ -> PurchaseTabs.history ctx purchase)
                 ]
-            , Table.unpaged
-            , Table.emptyState [ EmptyState.title (T.noPurchases locale) ]
-            , Table.settings settings
             ]
-            (Table.init "purchase-lines-table")
+            config.tabs
         ]
     , Card.view [ Card.title "", Card.id "purchase-approval" ]
         [ Approval.view ctx purchase.approval ]
     ]
+
+
+linesPanel : Config msg -> Context -> Purchase -> Html msg
+linesPanel config ctx purchase =
+    case config.linesEditor of
+        Just editor ->
+            editor
+
+        Nothing ->
+            readOnlyLines config ctx purchase
+
+
+readOnlyLines : Config msg -> Context -> Purchase -> Html msg
+readOnlyLines config ctx purchase =
+    let
+        locale =
+            ctx.locale
+
+        org =
+            ctx.user.actor.org
+
+        money minor =
+            Money.currency purchase.currency
+                |> Maybe.withDefault Money.nok
+                |> (\c -> Money.fromMinor c minor)
+                |> Maybe.withDefault (Money.zero Money.nok)
+    in
+    Table.view (\_ -> config.noOp)
+        [ Table.ariaLabel (T.linesTitle locale)
+        , Table.rowId Ids.string .id
+        , Table.remote (Remote.Loaded purchase.lines)
+        , Table.columns
+            [ Table.link (Table.columnId "title") (T.product locale) { text = \l -> l.sku ++ " · " ++ l.title, target = \l -> Link.internal (Route.href (Route.forRecord org "products" l.product)) } [ Table.minWidth 240 ]
+            , Table.int (Table.columnId "quantity") (T.orderedQty locale) .quantity [ Table.footerSum ]
+            , Table.int (Table.columnId "received") (T.receivedQty locale) .received [ Table.footerSum ]
+            , Table.int (Table.columnId "invoiced") (T.invoiced locale) .invoiced [ Table.footerSum ]
+            , Table.money (Table.columnId "cost") (T.cost locale) (.cost >> money) []
+            , Table.money (Table.columnId "amount") (T.total locale) (.amount >> money) [ Table.footerSum ]
+            , Table.text (Table.columnId "due") (T.due locale) .due [ Table.width 120 ]
+            ]
+        , Table.unpaged
+        , Table.emptyState [ EmptyState.title (T.noPurchases locale) ]
+        , Table.settings ctx.settings
+        ]
+        (Table.init "purchase-lines-table")

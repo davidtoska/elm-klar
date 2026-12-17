@@ -21,10 +21,12 @@ import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale
 import Klar.Menu as Menu
+import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Table as Table
+import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Page.Batch
 import Page.Customer
@@ -37,6 +39,7 @@ import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
 import Page.Purchase
+import Page.PurchaseLines
 import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
@@ -135,6 +138,8 @@ type alias Pages =
     , replenishment : Page.Replenishment.Model
     , purchases : Page.Purchases.Model
     , purchase : Remote Api.Supply.Purchase
+    , purchaseLines : Page.PurchaseLines.Model
+    , purchaseTabs : Tabs.State String
     }
 
 
@@ -150,11 +155,13 @@ type PagesMsg
     | ReplenishmentMsg Page.Replenishment.Msg
     | PurchasesMsg Page.Purchases.Msg
     | PurchaseReply Int (Result Failure Api.Supply.Purchase)
+    | PurchaseLinesMsg Page.PurchaseLines.Msg
+    | PurchaseTabsMsg (Tabs.Msg String)
 
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
 
 
 currentUser : Model -> Maybe User
@@ -456,7 +463,73 @@ pagesMsg inner model =
             Page.Ledger.update (scoped model) msg model.pages.ledger |> ledgerDid model
 
         PurchaseReply generation result ->
+            let
+                before =
+                    Remote.toMaybe model.pages.purchase |> Maybe.map (\p -> ( p.id, p.revision ))
+            in
             settleReply generation result model (set (\r p -> { p | purchase = r })) (settled model.pages.purchase)
+                |> Tuple.mapFirst
+                    (\next ->
+                        case Remote.toMaybe next.pages.purchase of
+                            Just purchase ->
+                                if before == Just ( purchase.id, purchase.revision ) then
+                                    next
+
+                                else
+                                    let
+                                        pages =
+                                            next.pages
+                                    in
+                                    { next | pages = { pages | purchaseLines = Page.PurchaseLines.setRows purchase.lines pages.purchaseLines } }
+
+                            Nothing ->
+                                next
+                    )
+
+        PurchaseTabsMsg tabMsg ->
+            Tabs.update tabMsg model.pages.purchaseTabs
+                |> (\( tabs, cmd ) ->
+                        let
+                            pages =
+                                model.pages
+                        in
+                        ( { model | pages = { pages | purchaseTabs = tabs } }, Cmd.map (PurchaseTabsMsg >> PagesMsg) cmd )
+                   )
+
+        PurchaseLinesMsg linesMsg ->
+            case ( currentUser model, Remote.toMaybe model.pages.purchase ) of
+                ( Just user, Just purchase ) ->
+                    let
+                        currency =
+                            Money.currency purchase.currency |> Maybe.withDefault Money.nok
+
+                        env =
+                            { scope = scoped model, keySeed = (context model user).keySeed, path = "purchases/" ++ purchase.id ++ "/commands", revision = purchase.revision }
+
+                        ( lines, cmd, out ) =
+                            Page.PurchaseLines.update (context model user) currency env linesMsg model.pages.purchaseLines
+
+                        pages =
+                            model.pages
+
+                        next =
+                            { model | pages = { pages | purchaseLines = lines } }
+
+                        mapped =
+                            Cmd.map (PurchaseLinesMsg >> PagesMsg) cmd
+                    in
+                    case out of
+                        Page.PurchaseLines.Saved ->
+                            ( next, Cmd.batch [ mapped, Task.perform (\_ -> Refresh) (Task.succeed ()) ] )
+
+                        Page.PurchaseLines.Unauthorized failure ->
+                            ( authenticationFailure failure next, mapped )
+
+                        Page.PurchaseLines.Idle ->
+                            ( next, mapped )
+
+                _ ->
+                    ( model, Cmd.none )
 
         PurchasesMsg msg ->
             Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
