@@ -25,6 +25,8 @@ import Page.NotFound as NotFound
 import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
 import Page.PrintIncident as PrintIncident
+import Page.Reports.AlertNoise as AlertNoise
+import Page.Reports.Reliability as Reliability
 import Page.Roles as Roles
 import Page.Schedule as Schedule
 import Page.Search as Search
@@ -63,6 +65,8 @@ type Page
     | UserFormPage UserForm.Model
     | TeamsPage Teams.Model
     | RolesPage Roles.Model
+    | ReliabilityPage Reliability.Model
+    | AlertNoisePage AlertNoise.Model
 
 
 type Msg
@@ -88,6 +92,8 @@ type Msg
     | UserFormMsg UserForm.Msg
     | TeamsMsg Teams.Msg
     | RolesMsg Roles.Msg
+    | ReliabilityMsg Reliability.Msg
+    | AlertNoiseMsg AlertNoise.Msg
 
 
 type alias Step =
@@ -171,6 +177,12 @@ open ctx route query =
 
         Route.Roles ->
             Roles.init ctx |> step RolesPage RolesMsg
+
+        Route.Reliability ->
+            Reliability.init ctx query |> step ReliabilityPage ReliabilityMsg
+
+        Route.AlertNoise ->
+            AlertNoise.init ctx query |> step AlertNoisePage AlertNoiseMsg
 
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
@@ -298,6 +310,12 @@ update ctx msg page =
         ( RolesMsg inner, RolesPage model ) ->
             Roles.update ctx inner model |> step RolesPage RolesMsg
 
+        ( ReliabilityMsg inner, ReliabilityPage model ) ->
+            Reliability.update ctx inner model |> step ReliabilityPage ReliabilityMsg
+
+        ( AlertNoiseMsg inner, AlertNoisePage model ) ->
+            AlertNoise.update ctx inner model |> step AlertNoisePage AlertNoiseMsg
+
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
 
@@ -418,6 +436,12 @@ view ctx page =
 
         RolesPage model ->
             Just (mapParts RolesMsg (Roles.view ctx model))
+
+        ReliabilityPage model ->
+            Just (mapParts ReliabilityMsg (Reliability.view ctx model))
+
+        AlertNoisePage model ->
+            Just (mapParts AlertNoiseMsg (AlertNoise.view ctx model))
 
         ServicesPage model ->
             Just (mapParts ServicesMsg (Services.view ctx model))

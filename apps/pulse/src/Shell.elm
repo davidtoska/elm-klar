@@ -12,6 +12,7 @@ import Copy.Alerts as Alerts
 import Copy.Incidents as Incidents
 import Copy.Logs as Logs
 import Copy.Observe as Observe
+import Copy.Reports as Reports
 import Copy.Search as Find
 import Html exposing (Html)
 import Klar.AppShell as AppShell
@@ -118,8 +119,43 @@ navigation ctx =
             ]
         )
     ]
+        ++ reportsSection ctx
         ++ adminSection ctx
         ++ [ SideNav.section (Copy.account l) [ item Route.Settings (Copy.navSettings l) Icon.settings ] ]
+
+
+{-| The Reports group: the reliability report for everyone who may read reports, the alert noise report for those
+who may also read alert rules. None, no group.
+-}
+reportsSection : Context -> List (SideNav.Entry String msg)
+reportsSection ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        item route label icon =
+            SideNav.item Ids.string { key = Route.key route, label = label, href = Route.href route }
+                |> SideNav.withIcon icon
+
+        entries =
+            List.concat
+                [ if ctx.can "report.read" then
+                    [ item Route.Reliability (Reports.navReliability l) Icon.barChart ]
+
+                  else
+                    []
+                , if ctx.can "report.read" && ctx.can "alert.read" then
+                    [ item Route.AlertNoise (Reports.navAlerts l) Icon.bell ]
+
+                  else
+                    []
+                ]
+    in
+    if List.isEmpty entries then
+        []
+
+    else
+        [ SideNav.section (Reports.group l) entries ]
 
 
 {-| The Administration group: only the entries the person may open; none, no group.

@@ -190,6 +190,8 @@ test('C3 route sweep: every route as the administrator shows its heading and its
     ['/admin/users/new', 'New user'],
     ['/admin/teams', 'Teams'],
     ['/admin/roles', 'Roles and permissions'],
+    ['/reports/reliability', 'Reliability report'],
+    ['/reports/alerts', 'Alert noise'],
     ['/no/such/page', 'Not found'],
   ];
   for (const [path, title] of routes) {
@@ -432,6 +434,8 @@ const sweepRoutes = (orders) => [
   ['/admin/users/new', 'New user', 'Ny bruker'],
   ['/admin/teams', 'Teams', 'Team'],
   ['/admin/roles', 'Roles and permissions', 'Roller og tillatelser'],
+  ['/reports/reliability', 'Reliability report', 'Pålitelighetsrapport'],
+  ['/reports/alerts', 'Alert noise', 'Varselstøy'],
   ['/settings', 'Settings', 'Innstillinger'],
 ];
 

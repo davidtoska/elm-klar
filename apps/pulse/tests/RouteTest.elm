@@ -57,6 +57,10 @@ suite =
             \_ ->
                 Expect.equal [ Just "user.admin", Just "user.admin", Just "user.admin", Just "team.admin", Just "user.admin" ]
                     (List.map (parse >> Route.permission) [ "/admin/users", "/admin/users/new", "/admin/users/3/edit", "/admin/teams", "/admin/roles" ])
+        , test "the report addresses name their permissions" <|
+            \_ ->
+                Expect.equal [ Just "report.read", Just "alert.read" ]
+                    (List.map (parse >> Route.permission) [ "/reports/reliability", "/reports/alerts" ])
         , test "the audit address names audit.read" <|
             \_ -> Expect.equal (Just "audit.read") (Route.permission (parse "/audit"))
         , test "the service form needs service.edit" <|

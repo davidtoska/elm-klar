@@ -39,6 +39,8 @@ type Route
     | UserEdit Int
     | Teams
     | Roles
+    | Reliability
+    | AlertNoise
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -79,6 +81,8 @@ parser =
         , Parser.map UserEdit (Parser.s "admin" </> Parser.s "users" </> Parser.int </> Parser.s "edit")
         , Parser.map Teams (Parser.s "admin" </> Parser.s "teams")
         , Parser.map Roles (Parser.s "admin" </> Parser.s "roles")
+        , Parser.map Reliability (Parser.s "reports" </> Parser.s "reliability")
+        , Parser.map AlertNoise (Parser.s "reports" </> Parser.s "alerts")
         ]
 
 
@@ -174,6 +178,12 @@ href route =
         Roles ->
             "/admin/roles"
 
+        Reliability ->
+            "/reports/reliability"
+
+        AlertNoise ->
+            "/reports/alerts"
+
         Planned p ->
             p.path
 
@@ -257,6 +267,12 @@ permission route =
 
         Roles ->
             Just "user.admin"
+
+        Reliability ->
+            Just "report.read"
+
+        AlertNoise ->
+            Just "alert.read"
 
         Planned p ->
             Just p.permission
@@ -345,6 +361,12 @@ key route =
         Roles ->
             "roles"
 
+        Reliability ->
+            "reliability"
+
+        AlertNoise ->
+            "alert-noise"
+
         _ ->
             ""
 
@@ -421,6 +443,12 @@ title locale route =
 
         Roles ->
             pick "Roles" "Roller"
+
+        Reliability ->
+            pick "Reliability report" "Pålitelighetsrapport"
+
+        AlertNoise ->
+            pick "Alert noise" "Varselstøy"
 
         SignIn ->
             pick "Sign in" "Logg inn"

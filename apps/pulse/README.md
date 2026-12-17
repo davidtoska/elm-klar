@@ -155,6 +155,7 @@ The seed runs the evaluator minute by minute over the replayed span, so with the
 | `GET`, `PUT /api/saved-views/{list}` | signed in |
 | `GET /api/users`, `GET /api/teams` | `service.read` (`/users` without `active=1`: `user.admin`) |
 | `GET /api/audit` | `audit.read` |
+| `GET /api/reports/reliability`, `/reports/alerts` and their `/export.csv` (`from`, `to`) | `report.read` (alerts also `alert.read`) |
 | `GET /api/services`, `/services/export.csv`, `/services/{key}` | `service.read` |
 | `POST /api/services`, `PUT /api/services/{key}` | `service.edit` and the person's team (`notYourTeam`) |
 | `DELETE /api/services/{key}` (archive; 409 `hasOpenIncident`) | `service.archive` |

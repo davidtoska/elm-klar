@@ -78,6 +78,8 @@ async function coreRoutes() {
     [`/admin/users/${person}/edit`],
     ['/admin/teams', 'Team'],
     ['/admin/roles', 'Roller og tillatelser'],
+    ['/reports/reliability', 'Pålitelighetsrapport'],
+    ['/reports/alerts', 'Varselstøy'],
     ['/settings', 'Innstillinger'],
     ['/print/incident/1000'],
     ['/status', 'Brygga Commerce status'],

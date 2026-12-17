@@ -184,3 +184,82 @@ test('Viewer: no administration entries and No access on the routes', { timeout:
   assert.equal((await call('GET', '/roles')).status, 403);
   assert.deepEqual(problems(/40[13]/), []);
 });
+
+// J19 Reports (X10): a viewer opens the reliability report and chooses "30 days": the address holds the range and a
+// reload keeps it; the services table's incident total equals the sum of the chart's data table; the viewer has no Alert
+// noise entry. A lead opens Alert noise: the first rule's firings equal the API's, its link opens the rule page, and the
+// CSV link answers text/csv. A range of more than 24 months shows the server's message at the picker.
+const openPicker = async () => {
+  await mark('document.querySelector("[role=group] button")');
+  await page.click('[data-t="1"]');
+};
+const choosePreset = async (words) => {
+  await openPicker();
+  await mark(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === ${JSON.stringify(words)})`);
+  await page.click('[data-t="1"]');
+};
+const sum = (nums) => nums.reduce((a, b) => a + b, 0);
+
+test('J19 reports: viewer, range in the address, table equals the chart, no Alert noise; lead, rule link and CSV', { timeout: 240000 }, async () => {
+  await open('/sign-in');
+  assert.equal((await call('DELETE', '/session')).status, 204);
+  assert.equal((await call('POST', '/session', { email: 'thomas.berg@brygga.example', password: 'pulse-viewer-1' }, 'j19-viewer')).status, 200);
+  await open('/reports/reliability');
+  await waitHeading('Reliability report');
+  await page.wait('/from=\\d{4}-\\d\\d-\\d\\d&to=\\d{4}-\\d\\d-\\d\\d/.test(location.search)', 'the default range in the address');
+  assert.ok(!(await text()).includes('Alert noise'), 'the viewer has no Alert noise entry');
+  await choosePreset('7 days');
+  await page.wait('new URLSearchParams(location.search).get("to") !== null && (new Date(new URLSearchParams(location.search).get("to")) - new Date(new URLSearchParams(location.search).get("from"))) / 86400000 === 6', 'seven days in the address');
+  await choosePreset('30 days');
+  await page.wait('(new Date(new URLSearchParams(location.search).get("to")) - new Date(new URLSearchParams(location.search).get("from"))) / 86400000 === 29', 'thirty days in the address');
+  const range = await where();
+  await open(range);
+  await waitHeading('Reliability report');
+  assert.equal(await where(), range, 'a reload keeps the range');
+  await page.wait('!!document.querySelector("#tile-incidents") || document.body.innerText.includes("Nothing in this period")', 'the report');
+  const api = (await call('GET', `/reports/reliability${range.slice(range.indexOf('?'))}`)).body;
+  assert.ok(api.tiles.incidents > 0, "the seed has incidents in the last 30 days");
+  {
+    await page.wait('!!document.querySelector("#reliability-weeks table")', 'the chart data table');
+    const chart = await page.evaluate(`Array.from(document.querySelectorAll("#reliability-weeks tbody tr")).map(r => Array.from(r.cells).map(c => c.textContent.trim()))`);
+    const header = await page.evaluate(`Array.from(document.querySelectorAll("#reliability-weeks thead th")).map(c => c.textContent.trim())`);
+    const total = header.findIndex((h) => /^total$/i.test(h));
+    const bars = total >= 0 ? sum(chart.map((r) => Number(r[total]))) : sum(chart.map((r) => sum(r.slice(1).map(Number))));
+    const rows = await page.evaluate(`Array.from(document.querySelectorAll("tbody tr")).map(r => Array.from(r.cells).map(c => c.textContent.trim())).filter(r => r.length === 4)`);
+    assert.equal(bars, api.tiles.incidents, 'the chart data table adds up to the tile');
+    assert.equal(sum(rows.map((r) => Number(r[1]))), api.tiles.incidents, 'the services table adds up to the chart');
+  }
+  await open('/reports/alerts');
+  await waitHeading('No access');
+  assert.deepEqual(problems(/40[13]/), []);
+
+  // an empty range shows the empty state, not an empty chart
+  await open('/reports/reliability?from=2020-01-01&to=2020-01-31');
+  await see('Nothing in this period');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#reliability-weeks")')), 'no chart');
+  // more than 24 months: the server's message at the picker
+  await open('/reports/reliability?from=2023-01-01&to=2026-12-13');
+  await see('24 months');
+
+  // the lead: Alert noise
+  await open('/sign-in');
+  assert.equal((await call('DELETE', '/session')).status, 204);
+  assert.equal((await call('POST', '/session', { email: 'marcus.lindqvist@brygga.example', password: 'pulse-lead-1' }, 'j19-lead')).status, 200);
+  await open('/reports/alerts');
+  await waitHeading('Alert noise');
+  await page.wait('!!document.querySelector("#tile-firings")', 'the report');
+  const query = (await where()).slice((await where()).indexOf('?'));
+  const noise = (await call('GET', `/reports/alerts${query}`)).body;
+  const first = noise.rules[0];
+  assert.ok(first, 'a rule fired in the last 30 days');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(first.name)})`, 'the first rule');
+  const firingsCell = await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll("tbody tr")).find(r => r.innerText.includes(${JSON.stringify(first.name)})); return row ? Number(row.cells[1].textContent.trim()) : -1; })()`);
+  assert.equal(firingsCell, first.firings);
+  const csv = await page.evaluate(`fetch(document.querySelector("#report-csv").getAttribute("href")).then(r => ({ status: r.status, type: r.headers.get("content-type") }))`);
+  assert.equal(csv.status, 200);
+  assert.ok(csv.type.startsWith('text/csv'), csv.type);
+  await mark(`Array.from(document.querySelectorAll("tbody a")).find(a => a.textContent.trim() === ${JSON.stringify(first.name)})`);
+  await page.click('[data-t="1"]');
+  await page.wait(`location.pathname === "/alert-rules/${first.id}"`, 'the rule page');
+  assert.deepEqual(problems(/422/), []);
+});
