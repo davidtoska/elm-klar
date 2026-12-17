@@ -35,6 +35,9 @@ func apiError(code int, reason, message string) error {
 }
 func sendError(w http.ResponseWriter, err error) {
 	p := &apiProblem{code: 500, reason: "backendError", message: "Internal error"}
+	if rb, ok := asRoomBusy(err); ok {
+		err = legacyRoomError(rb)
+	}
 	if !errors.As(err, &p) {
 		log.Printf("calendar: %v", err)
 	}

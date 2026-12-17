@@ -557,6 +557,7 @@ type alias Failure =
     , code : String
     , message : String
     , fields : Dict String String
+    , current : String
     }
 
 
@@ -666,33 +667,34 @@ listUrl path filters r =
 failureFrom : Int -> String -> Failure
 failureFrom status body =
     Decode.decodeString
-        (Decode.map3 (\code text fields -> { status = status, code = code, message = text, fields = fields })
+        (Decode.map4 (\code text fields current -> { status = status, code = code, message = text, fields = fields, current = current })
             (Decode.field "code" Decode.string)
             (Decode.field "message" Decode.string)
             (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+            (Decode.oneOf [ Decode.field "current" (Decode.value |> Decode.map (Encode.encode 0)), Decode.succeed "" ])
         )
         body
-        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty }
+        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, current = "" }
 
 
 resolveNew : Decoder a -> Http.Response String -> Result Failure a
 resolveNew decoder response =
     case response of
         Http.BadUrl_ url ->
-            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty }
+            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty, current = "" }
 
         Http.Timeout_ ->
-            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, current = "" }
 
         Http.NetworkError_ ->
-            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+            Err { status = 0, code = "network", message = "", fields = Dict.empty, current = "" }
 
         Http.BadStatus_ metadata body ->
             Err (failureFrom metadata.statusCode body)
 
         Http.GoodStatus_ _ body ->
             Decode.decodeString decoder body
-                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty })
+                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, current = "" })
 
 
 {-| One request to a new route. A change carries its `Idempotency-Key`; the address is

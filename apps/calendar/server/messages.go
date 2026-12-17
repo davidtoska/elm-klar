@@ -63,6 +63,13 @@ var catalog = map[string][2]string{
 	"undoUnknown":         {"There is no change of yours to undo.", "Det finnes ingen endring fra deg å angre."},
 	"undoExpired":         {"Too late to undo: a change can be undone for 60 seconds.", "For sent å angre: en endring kan angres i 60 sekunder."},
 	"undoNotOffered":      {"A change of this and following events cannot be undone.", "En endring av denne og følgende hendelser kan ikke angres."},
+	"roomBusy":            {"The room is already booked on %s.", "Rommet er allerede booket %s."},
+	"roomUnknown":         {"Unknown room.", "Ukjent rom."},
+	"roomRestricted":      {"%s may only be booked by %s.", "%s kan bare bookes av %s."},
+	"roomTooLong":         {"This room may be booked for at most %d minutes.", "Dette rommet kan bookes i høyst %d minutter."},
+	"roomNotice":          {"This room must be booked at least %d minutes ahead.", "Dette rommet må bookes minst %d minutter i forveien."},
+	"roomTooSmall":        {"%s has %d seats for %d people.", "%s har %d plasser til %d personer."},
+	"tooFarAhead":         {"Rooms can be booked only as far ahead as the calendar reaches.", "Rom kan bare bookes så langt frem som kalenderen rekker."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 

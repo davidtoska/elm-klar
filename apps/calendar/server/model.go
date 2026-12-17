@@ -447,6 +447,8 @@ func exdate(original, master object, c *calendar) string {
 	return "EXDATE;TZID=" + tz + ":" + compact(formatInZone(instant, tz)[:19])
 }
 func (d *state) importGoogle(tx *sql.Tx, c *calendar, u *user, items []object) (int, int, error) {
+	// an import never fails on a room: a clash stores the room as declined (N11a)
+	defer planRooms(tx, &roomPlan{lenient: true})()
 	masters := map[string]object{}
 	changed := map[string]bool{}
 	imported, skipped := 0, 0

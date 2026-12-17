@@ -109,13 +109,13 @@ csv fields current toMsg =
                             Ok body
 
                         Http.BadStatus_ metadata _ ->
-                            Err { status = metadata.statusCode, code = "http", message = "", fields = Dict.empty }
+                            Err { status = metadata.statusCode, code = "http", message = "", fields = Dict.empty, current = "" }
 
                         Http.Timeout_ ->
-                            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+                            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, current = "" }
 
                         _ ->
-                            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+                            Err { status = 0, code = "network", message = "", fields = Dict.empty, current = "" }
         , timeout = Just 20000
         , tracker = Nothing
         }

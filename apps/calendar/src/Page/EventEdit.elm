@@ -46,8 +46,9 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
+import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, repeatFor, startOf, timeOf, timedText, wallOf)
+import Page.EventEdit.Wall exposing (FieldId(..), dateOf, endOf, fieldIds, orHour, orTime, queryPairs, repeatFor, startOf, timeOf, timedText, wallOf, windowOf, withRule)
 import Route
 import Time
 import Url
@@ -97,15 +98,6 @@ type alias Values =
     }
 
 
-type FieldId
-    = TitleField
-    | StartField
-    | EndField
-    | ZoneField
-    | LocationField
-    | DescriptionField
-
-
 type alias Model =
     { target : Target
     , form : Form.State ()
@@ -123,6 +115,7 @@ type alias Model =
     , at : Maybe Int
     , query : String
     , scope : String
+    , rooms : Rooms.State
     }
 
 
@@ -142,6 +135,7 @@ type Msg
     | Merged (List ( FieldId, Maybe String ))
     | Retry
     | SetScope String
+    | RoomsMsg Rooms.Msg
 
 
 form : Form.Form () Fields Values
@@ -195,6 +189,7 @@ init =
     , at = Nothing
     , query = ""
     , scope = "this"
+    , rooms = Rooms.init
     }
 
 
@@ -252,16 +247,7 @@ prefill : String -> Form.State () -> Form.State ()
 prefill query state =
     let
         pairs =
-            String.split "&" query
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ key, value ] ->
-                                Url.percentDecode value |> Maybe.map (Tuple.pair key)
-
-                            _ ->
-                                Nothing
-                    )
+            queryPairs query
 
         apply ( key, value ) s =
             case key of
@@ -338,6 +324,8 @@ toBody base ownCalendar v =
     , zone = v.zone
     , rrule = base |> Maybe.map .rrule |> Maybe.withDefault ""
     , guests = v.guests
+    , rooms = base |> Maybe.map .rooms |> Maybe.withDefault []
+    , skipRoomOn = []
     , location = Maybe.withDefault "" v.location
     , visibility = v.visibility
     , description = Maybe.withDefault "" v.description
@@ -371,8 +359,33 @@ saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
 
 
+{-| Every message may change the time the form shows, and the rooms are asked for that time.
+-}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
+    step ctx msg model
+        |> (\( m, cmd, out ) -> syncRooms m |> (\( m2, c2 ) -> ( m2, Cmd.batch [ cmd, c2 ], out )))
+
+
+syncRooms : Model -> ( Model, Cmd Msg )
+syncRooms model =
+    let
+        at date time =
+            windowOf (Form.get fields.allDay model.form) (Form.get date model.form) (Form.get time model.form)
+
+        ( rooms, cmd ) =
+            Rooms.sync (at fields.startDate fields.startTime) (at fields.endDate fields.endTime) (Maybe.withDefault "" (Form.get fields.zone model.form)) model.rooms
+    in
+    ( { model | rooms = rooms }, Cmd.map RoomsMsg cmd )
+
+
+withRooms : Model -> EventEdit.Body -> EventEdit.Body
+withRooms model body =
+    { body | rooms = Rooms.chosen model.rooms, skipRoomOn = Rooms.skipDates model.rooms }
+
+
+step : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+step ctx msg model =
     case msg of
         FormMsg inner ->
             let
@@ -440,7 +453,7 @@ update ctx msg model =
                     Just r ->
                         let
                             body =
-                                EventEdit.encodeWith (scopeFields model) (withRule model (toBody (Remote.toMaybe model.base) ctx.user.email r.values))
+                                EventEdit.encodeWith (scopeFields model) (withRule model.repeat (Remote.toMaybe model.base) (toBody (Remote.toMaybe model.base) ctx.user.email r.values) |> withRooms model)
 
                             ( keys, key ) =
                                 WriteKey.for (targetPath model.target) body model.keys
@@ -459,7 +472,21 @@ update ctx msg model =
                     Locale.pick (Settings.locale ctx.settings) { en = "Saved.", nb = "Lagret." }
 
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> said) result |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish ticket
+                        (Result.map (\_ -> said) result
+                            |> Result.mapError
+                                (\f ->
+                                    Api.toSubmission
+                                        (if f.code == "roomBusy" then
+                                            { f | status = 422 }
+
+                                         else
+                                            f
+                                        )
+                                )
+                        )
+                        form
+                        model.form
             in
             case result of
                 Ok saved ->
@@ -479,6 +506,9 @@ update ctx msg model =
                         -- The session ended with the draft open: the shell asks for a sign-in and keeps this page.
                         ( { model | form = state }, Cmd.map FormMsg cmd, [ SessionLost ] )
 
+                    else if failure.code == "roomBusy" then
+                        ( { model | form = state, rooms = Rooms.withClash failure model.rooms }, Cmd.map FormMsg cmd, [] )
+
                     else if failure.status == 409 then
                         case model.target of
                             Just t ->
@@ -496,13 +526,25 @@ update ctx msg model =
         GotBase result ->
             case result of
                 Ok stored ->
-                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False }, Cmd.none, [] )
+                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False, rooms = Rooms.setChosen stored.rooms model.rooms }, Cmd.none, [] )
 
                 Err failure ->
                     ( { model | base = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
 
         SetScope scope ->
             ( { model | scope = scope }, Cmd.none, [] )
+
+        RoomsMsg inner ->
+            let
+                ( rooms, cmd, action ) =
+                    Rooms.update inner model.rooms
+            in
+            case action of
+                Rooms.Resend ->
+                    step ctx Save { model | rooms = rooms } |> (\( m, c, o ) -> ( m, Cmd.batch [ Cmd.map RoomsMsg cmd, c ], o ))
+
+                Rooms.Stay ->
+                    ( { model | rooms = rooms }, Cmd.map RoomsMsg cmd, [] )
 
         GotLatest result ->
             ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [] )
@@ -575,28 +617,6 @@ shownLocation model =
         Autocomplete.setText (Form.get fields.location model.form) model.location
 
 
-{-| The rule to save: the picker's, or the stored one the picker cannot read (kept as it was).
--}
-withRule : Model -> EventEdit.Body -> EventEdit.Body
-withRule model body =
-    case RecurrencePicker.value model.repeat of
-        Just rule ->
-            { body | rrule = Recurrence.toRRule rule }
-
-        Nothing ->
-            case Remote.toMaybe model.base of
-                Just stored ->
-                    case Recurrence.fromRRule { start = RecurrencePicker.start model.repeat } stored.rrule of
-                        Ok _ ->
-                            { body | rrule = "" }
-
-                        Err _ ->
-                            { body | rrule = stored.rrule }
-
-                Nothing ->
-                    { body | rrule = "" }
-
-
 searchGuests : String -> Model -> ( Model, Cmd Msg )
 searchGuests text model =
     if String.length text < 2 then
@@ -640,33 +660,6 @@ applyMerged ( id, value ) state =
 
         DescriptionField ->
             Form.set fields.description text state
-
-
-fieldIds : Ids.Ids FieldId
-fieldIds =
-    Ids.list fieldKey [ TitleField, StartField, EndField, ZoneField, LocationField, DescriptionField ]
-
-
-fieldKey : FieldId -> String
-fieldKey id =
-    case id of
-        TitleField ->
-            "title"
-
-        StartField ->
-            "start"
-
-        EndField ->
-            "end"
-
-        ZoneField ->
-            "zone"
-
-        LocationField ->
-            "location"
-
-        DescriptionField ->
-            "description"
 
 
 conflictFields : Model -> Editor -> List (ConflictResolver.Field FieldId)
@@ -768,6 +761,7 @@ editor ctx locale model =
                 ]
             , Form.select bound fields.zone zoneOptions []
             , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity ]
+            , Html.map RoomsMsg (Rooms.view ctx.settings locale ctx.zone Nothing model.rooms)
             , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
                 [ Autocomplete.view LocationMsg
                     [ Autocomplete.label "Location"

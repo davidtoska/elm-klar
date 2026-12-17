@@ -82,7 +82,7 @@ suite =
                     |> Encode.encode 0
                     |> Expect.equal
                         ("{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"allDay\":false,\"start\":\"2027-03-10T09:30\",\"end\":\"2027-03-11T10:15\",\"zone\":\"America/New_York\",\"rrule\":\"\""
-                            ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"description\":\"The **agenda**\"}"
+                            ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"rooms\":[],\"skipRoomOn\":[],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"description\":\"The **agenda**\"}"
                         )
         , test "an all-day event survives the form without times" <|
             \_ -> Check.roundTrip EventEdit.form fill allDay |> Expect.equal (Ok allDay)

@@ -135,6 +135,9 @@ func (s *store) extendHorizon(now time.Time) (bool, error) {
 	if err = writeAllOccurrences(tx); err != nil {
 		return false, err
 	}
+	if err = resolveHorizonClashes(tx, to, now); err != nil {
+		return false, err
+	}
 	return true, tx.Commit()
 }
 

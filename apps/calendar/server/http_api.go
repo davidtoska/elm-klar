@@ -210,6 +210,9 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 		if errors.As(err, &p) {
 			return p
 		}
+		if rb, ok := asRoomBusy(err); ok {
+			return roomProblem(c, rb)
+		}
 		log.Printf("calendar: %s %s: %v", c.r.Method, c.r.URL.Path, err)
 		return newProblem(500, "internal", c.say("internal"))
 	}

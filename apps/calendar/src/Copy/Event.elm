@@ -25,6 +25,7 @@ module Copy.Event exposing
     , noAccessDescription
     , noAccessTitle
     , noRoom
+    , noRoomOnDate
     , notFoundDescription
     , notFoundTitle
     , openPage
@@ -274,6 +275,11 @@ visibilityName l kind =
 allDay : Locale -> String -> String
 allDay l text =
     t l (text ++ ", all day") (text ++ ", hele dagen")
+
+
+noRoomOnDate : Locale -> String
+noRoomOnDate l =
+    t l "No room on this date" "Ingen rom denne dagen"
 
 
 noRoom : Locale -> String

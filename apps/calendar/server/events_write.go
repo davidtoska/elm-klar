@@ -311,6 +311,11 @@ func createEventRoute(c *Ctx) (any, error) {
 		ev["organizer"] = object{"email": organizer, "displayName": cal.Summary}
 	}
 	applyInput(ev, &in, start, end, people, organizer, c.user.Name)
+	roomWarnings, release, err := attachRooms(c, &in, ev, nil, startUTC, endUTC, len(people)+1)
+	defer release()
+	if err != nil {
+		return nil, err
+	}
 	if err = putEvent(c.tx, cal, ev); err != nil {
 		return nil, err
 	}
@@ -318,6 +323,7 @@ func createEventRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	warnings = append(warnings, roomWarnings...)
 	if err = c.audit("event.create", "event", id, "Created "+in.Title, object{"calendarId": cal.ID}); err != nil {
 		return nil, err
 	}
@@ -377,6 +383,7 @@ func editorView(c *Ctx, cal *calendar, ev object) object {
 			"response": first(str(p["responseStatus"]), "needsAction")})
 	}
 	view["guests"] = guests
+	view["rooms"] = roomsOfView(ev)
 	return view
 }
 
@@ -493,11 +500,16 @@ func patchEventRoute(c *Ctx) (any, error) {
 			}
 		}
 	}
+	roomWarnings, release, err := attachRooms(c, &in, ev, existing, startUTC, endUTC, len(people)+1)
+	defer release()
+	if err != nil {
+		return nil, err
+	}
 	if err = putEvent(c.tx, cal, ev); err != nil {
 		return nil, err
 	}
 	if timeChanged {
-		if _, err = c.tx.Exec("DELETE FROM occurrence_responses WHERE calendar_id=? AND event_id=? AND email<>?", cal.ID, str(ev["id"]), organizer); err != nil {
+		if _, err = c.tx.Exec("DELETE FROM occurrence_responses WHERE calendar_id=? AND event_id=? AND email<>? AND email NOT IN (SELECT email FROM event_attendees WHERE calendar_id=? AND event_id=? AND is_resource=1)", cal.ID, str(ev["id"]), organizer, cal.ID, str(ev["id"])); err != nil {
 			return nil, err
 		}
 	}
@@ -536,6 +548,7 @@ func patchEventRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	warnings = append(warnings, roomWarnings...)
 	return object{"event": av, "warnings": warnings}, nil
 }
 

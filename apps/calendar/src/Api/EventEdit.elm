@@ -43,6 +43,7 @@ type alias Editor =
     , visibility : String
     , description : String
     , guests : List String
+    , rooms : List String
     }
 
 
@@ -59,6 +60,8 @@ type alias Body =
     , zone : String
     , rrule : String
     , guests : List String
+    , rooms : List String
+    , skipRoomOn : List String
     , location : String
     , visibility : String
     , description : String
@@ -90,6 +93,7 @@ decoder =
         |> field "visibility" Decode.string
         |> field "description" Decode.string
         |> field "guests" (Decode.list (Decode.field "email" Decode.string))
+        |> field "rooms" (Decode.list (Decode.field "id" Decode.string))
 
 
 field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
@@ -138,6 +142,8 @@ encodeWith extra body =
             ++ [ ( "zone", Encode.string body.zone )
                , ( "rrule", Encode.string body.rrule )
                , ( "guests", Encode.list guest body.guests )
+               , ( "rooms", Encode.list Encode.string body.rooms )
+               , ( "skipRoomOn", Encode.list Encode.string body.skipRoomOn )
                , ( "location", Encode.string body.location )
                , ( "visibility", Encode.string body.visibility )
                , ( "description", Encode.string body.description )

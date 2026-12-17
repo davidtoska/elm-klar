@@ -177,10 +177,32 @@ func TestSeedRoomsNeverOverlap(t *testing.T) {
 	s := smallStore(t, filepath.Join(t.TempDir(), "rooms.sqlite"), false)
 	booked := countOf(t, s.db, "SELECT COUNT(*) FROM event_attendees WHERE is_resource=1")
 	check(t, booked > 0, "some series hold a room")
-	clashes := countOf(t, s.db, `SELECT COUNT(*) FROM event_attendees a JOIN occurrences o ON o.calendar_id=a.calendar_id AND o.event_id=a.event_id
-JOIN event_attendees b ON b.email=a.email AND b.is_resource=1 AND (b.calendar_id<>a.calendar_id OR b.event_id<>a.event_id)
-JOIN occurrences p ON p.calendar_id=b.calendar_id AND p.event_id=b.event_id
-WHERE a.is_resource=1 AND a.response NOT IN ('needsAction','declined') AND b.response NOT IN ('needsAction','declined') AND o.busy=1 AND p.busy=1 AND p.start_utc<o.end_utc AND o.start_utc<p.end_utc`)
+	// busyOf is the one definition of "busy" (plan section 3): no room is busy twice
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	rooms, err := loadRooms(tx, "", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, r := range rooms {
+		ids = append(ids, r.ID)
+	}
+	blocks, err := busyOf(tx, ids, 0, 1<<40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clashes := 0
+	end := map[string]int64{}
+	for _, b := range blocks { // sorted by start
+		if b.StartUTC < end[b.Principal] {
+			clashes++
+		}
+		end[b.Principal] = max(end[b.Principal], b.EndUTC)
+	}
 	check(t, clashes == 0, fmt.Sprintf("%d room clashes", clashes))
 }
 

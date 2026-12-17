@@ -354,7 +354,18 @@ detailsPanel ctx model detail =
                     [ Text.muted (Copy.noRoom l) ]
 
                  else
-                    List.map (\room -> Html.div [] [ Html.text (Copy.roomWith l room.name room.capacity) ]) detail.rooms
+                    List.map
+                        (\room ->
+                            Html.div []
+                                [ Html.text (Copy.roomWith l room.name room.capacity)
+                                , if room.response == "declined" then
+                                    Text.muted (" - " ++ Copy.noRoomOnDate l)
+
+                                  else
+                                    Html.text ""
+                                ]
+                        )
+                        detail.rooms
                 )
             , DescriptionList.maybe (Copy.place l) (nonEmpty o.location)
             , DescriptionList.text (Copy.visibility l) (Copy.visibilityName l detail.visibility)
