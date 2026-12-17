@@ -257,7 +257,7 @@ view attributes options actions =
     -- region is the same element from one count to the next.
     Html.div
         [ Internal.cls [ "klar-bulk" ]
-        , Internal.attrMaybe Attr.id config.id
+        , Internal.idMaybe config.id
         , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
         ]
         [ Html.div

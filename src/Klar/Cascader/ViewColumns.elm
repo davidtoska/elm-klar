@@ -134,7 +134,7 @@ viewColumns toMsg config t env data cache cursor _ =
 
                           else
                             Attr.attribute "role" "group"
-                        , Internal.attrIf (col.depth > 0) (Attr.id (groupId data.id col.depth))
+                        , Internal.attrIf (col.depth > 0) (Internal.idAttr (groupId data.id col.depth))
                         , Internal.onMouseDownPrevent (toMsg NoOp)
                         ]
                     ]

@@ -298,7 +298,7 @@ scrollArea ctx label tabStop content =
                     , Attr.attribute "aria-label" label
                     ]
                         ++ (if ctx.interactive then
-                                [ Attr.id (state.id ++ "-scroll") ]
+                                [ Internal.idAttr (state.id ++ "-scroll") ]
 
                             else
                                 []

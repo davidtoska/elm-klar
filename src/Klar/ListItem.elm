@@ -424,7 +424,7 @@ row root config title =
         mainContent =
             [ viewLeading config.leading
             , Html.span [ Internal.cls [ "klar-list-item__body" ] ]
-                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title, Internal.attrMaybe Attr.id titleId ] (Search.highlight config.highlight title)
+                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title, Internal.idMaybe titleId ] (Search.highlight config.highlight title)
                 , Internal.viewMaybe
                     (\text -> Html.span [ Internal.cls [ "klar-list-item__secondary" ], Attr.title text ] [ Html.text text ])
                     config.secondary
@@ -444,7 +444,7 @@ row root config title =
         -- has no role that takes `aria-label`, so it gets none.
         clickableAttributes =
             [ Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
-            , Internal.attrMaybe Attr.id config.id
+            , Internal.idMaybe config.id
 
             -- out of the Tab order, but still able to hold the focus it has
             , Internal.attrIf config.disabled (Attr.attribute "tabindex" "-1")
@@ -518,7 +518,7 @@ row root config title =
             Internal.noAttr
 
            else
-            Internal.attrMaybe Attr.id config.id
+            Internal.idMaybe config.id
 
          -- a plain row with a context menu takes the focus itself, for the keyboard
          , Internal.attrIf (not clickable && hasMenu) (Attr.tabindex 0)
@@ -903,7 +903,7 @@ viewRemote attributes data =
     in
     Html.div
         [ Internal.cls [ "klar-list-fresh", Freshness.className freshness ]
-        , Internal.attrMaybe Attr.id config.listId
+        , Internal.idMaybe config.listId
         , Internal.attrIf (config.listId /= Nothing) (Attr.tabindex -1)
         ]
         [ -- The one live region, in the slot of the marker of old data: "Loading"

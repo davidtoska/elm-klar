@@ -14,6 +14,8 @@ module Klar.Internal exposing
     , focusFirst
     , hasLatinLetters
     , heading
+    , idAttr
+    , idMaybe
     , kbd
     , kbdCombo
     , keyEvent
@@ -105,6 +107,32 @@ attrMaybe toAttr maybe =
 
         Nothing ->
             noAttr
+
+
+{-| An `id` for an element that may have none in another render (a `Maybe` id,
+a condition, an empty string): none for "". Use it instead of `Attr.id` there.
+
+`Attr.id` sets the `id` property, and when Elm reuses the element and the
+property goes away, it writes "": the element keeps `id=""`, an empty id that
+counts as a duplicate. An attribute is removed for real.
+
+    attrIf open (idAttr (popupId state.id))
+
+-}
+idAttr : String -> Attribute msg
+idAttr value =
+    if value == "" then
+        noAttr
+
+    else
+        Attr.attribute "id" value
+
+
+{-| `idAttr` for a `Maybe` id: none for `Nothing` and for "".
+-}
+idMaybe : Maybe String -> Attribute msg
+idMaybe =
+    attrMaybe idAttr
 
 
 {-| The mark that the density of the settings leaves on an element, which the

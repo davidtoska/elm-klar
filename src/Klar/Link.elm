@@ -506,7 +506,7 @@ view attributes destination label =
             (classNames
                 :: Internal.attrIf config.current (Attr.attribute "aria-current" "page")
                 :: Internal.attrIf config.truncate (Attr.title label)
-                :: Internal.attrMaybe Attr.id config.id
+                :: Internal.idMaybe config.id
                 :: Destination.inactiveAttributes { focusable = True }
             )
             content
@@ -525,7 +525,7 @@ view attributes destination label =
             , Internal.attrMaybe (Attr.attribute "download") file
             , Internal.attrIf config.current (Attr.attribute "aria-current" "page")
             , Internal.attrIf config.truncate (Attr.title label)
-            , Internal.attrMaybe Attr.id config.id
+            , Internal.idMaybe config.id
 
             -- A link that opens a new tab or saves a file is left to the browser:
             -- stopping the click would stop the tab or the file.

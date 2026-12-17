@@ -18,8 +18,14 @@
 //   (use `Klar.Internal.Event`): elm/json compares two `Decode.oneOf` as equal whatever
 //   they hold, so Elm keeps the handler of the first view and a menu's Enter picks the item
 //   that was highlighted when it opened. Klar.Internal.Event renews the decoder every view.
+// - An id that comes and goes as an `Attr.id` property (`attrMaybe Attr.id`, `attrIf c (Attr.id
+//   ..)`, `Maybe.map Attr.id`): when Elm reuses the element and the property goes away, it
+//   writes "", which leaves `id=""`, a duplicate empty id. Use `Internal.idMaybe` or
+//   `Internal.idAttr`, which set an attribute (removed for real) and skip "". Only these
+//   one-line forms are seen; an id in a list that is there in one branch only is not.
 //
-// A Fresh branch or an own notice that has been read and found sound (the box around it is
+// A Fresh branch, an own notice or an optional Attr.id (Button's, which owners replace in
+// htmlAttrs) that has been read and found sound (the box around it is
 // the same element in every state) carries a comment on one of the three lines above it:
 //
 //   -- klar-rules: verified <why it is sound>
@@ -209,6 +215,7 @@ const freshBranches = [];
 const ownNotices = [];
 const badMarkers = [];
 const rawEvents = [];
+const optionalIds = [];
 let verified = 0;
 const markerPattern = /--\s*klar-rules:\s*verified\b(.*)$/;
 for (const file of walk(path.join(root, 'src'))) {
@@ -237,6 +244,7 @@ for (const file of walk(path.join(root, 'src'))) {
     if (/\bFreshness\.Fresh\s*\)?\s*->\s*$/.test(line)) unlessVerified(freshBranches, index);
     if (/\bFreshness\.notice(Saying)?\b/.test(line)) unlessVerified(ownNotices, index);
     if (!file.endsWith(path.join('Internal', 'Event.elm')) && /\bEvents\.(on|preventDefaultOn|stopPropagationOn|custom)\b/.test(line)) rawEvents.push(at(index));
+    if (/\battrMaybe\s*\(?\s*Attr\.id\b|\battrIf\b.*\(\s*Attr\.id\b|\bMaybe\.map\s*\(?\s*Attr\.id\b/.test(line)) unlessVerified(optionalIds, index);
   });
   raw.forEach((line, index) => {
     const marker = line.match(markerPattern);
@@ -272,12 +280,17 @@ else {
   console.log(`${rawEvents.length} raw Html.Events handler(s) (use Klar.Internal.Event, whose decoder is renewed every view):`);
   for (const d of rawEvents) console.log(`  - ${d}`);
 }
+if (optionalIds.length === 0) console.log('rules: no id that comes and goes is an Attr.id property');
+else {
+  console.log(`${optionalIds.length} optional Attr.id(s) (use Internal.idMaybe or Internal.idAttr: Elm removes an id property by writing "", which leaves id=""):`);
+  for (const d of optionalIds) console.log(`  - ${d}`);
+}
 if (verified > 0) console.log(`rules: ${verified} Fresh branch(es) and notice(s) verified by hand (klar-rules: verified)`);
 if (badMarkers.length > 0) {
   console.log(`${badMarkers.length} klar-rules marker(s) to fix:`);
   for (const d of badMarkers) console.log(`  - ${d}`);
 }
-if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length + rawEvents.length > 0) {
+if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length + rawEvents.length + optionalIds.length > 0) {
   if (strict) process.exit(1);
   console.log('(report only; run with --strict to fail)');
 }

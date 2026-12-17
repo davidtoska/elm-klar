@@ -21,6 +21,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -212,7 +213,7 @@ render c run =
             Html.pre [ Attr.class "klar-workflow-run__json" ] [ Html.code [] [ Html.text (Encode.encode 2 (displayValue value)) ] ]
     in
     Html.section
-        ([ Attr.class "klar-workflow-run" ] ++ (c.id |> Maybe.map (\value -> [ Attr.id value, Attr.tabindex -1 ]) |> Maybe.withDefault []))
+        ([ Attr.class "klar-workflow-run" ] ++ (c.id |> Maybe.map (\value -> [ Internal.idAttr value, Attr.tabindex -1 ]) |> Maybe.withDefault []))
         [ Html.header [ Attr.class "klar-workflow-run__header" ]
             [ Html.strong [] [ Html.text run.definition.title ]
             , Html.span [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (run.id ++ " · " ++ statusText (Settings.locale c.settings) run.status) ]

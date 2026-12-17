@@ -405,7 +405,7 @@ view attributes =
             , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
             , Internal.attrIf (shownError /= Nothing) (Attr.attribute "aria-invalid" "true")
             , Internal.attrIf config.required (Attr.attribute "aria-required" "true")
-            , Internal.attrMaybe Attr.id config.id
+            , Internal.idMaybe config.id
             ]
     in
     Html.label

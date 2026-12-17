@@ -716,7 +716,7 @@ viewAdornment ownId position adornment =
         Just (AdornText text) ->
             Html.span
                 [ Internal.cls [ "klar-input__adornment", "klar-input__adornment--text", "klar-input__" ++ position ]
-                , Internal.attrIf (ownId /= "") (Attr.id ownId)
+                , Internal.idAttr ownId
                 ]
                 [ Html.text text ]
 

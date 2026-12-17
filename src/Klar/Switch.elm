@@ -398,7 +398,7 @@ view attributes =
         -- The name is the label alone (not the hint, the error or the "Saving
         -- ..." that sit inside the label element too).
         ariaAttributes =
-            [ Internal.attrMaybe Attr.id config.id
+            [ Internal.idMaybe config.id
             , Internal.attrMaybe (Attr.attribute "aria-label") accessibleName
             , Internal.attrIf (config.label /= Nothing && config.id /= Nothing) (Attr.attribute "aria-labelledby" labelId)
             , if List.isEmpty described then

@@ -727,7 +727,7 @@ view attributes =
                 [ classNames
                 , Attr.type_ "button"
                 , Events.onClick msg
-                , Internal.attrMaybe Attr.id config.id
+                , Internal.idMaybe config.id
                 ]
                 content
 
@@ -738,7 +738,7 @@ view attributes =
                 , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
                 , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
                 , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
-                , Internal.attrMaybe Attr.id config.id
+                , Internal.idMaybe config.id
                 ]
                 (content
                     ++ [ Internal.viewIf opensTab
@@ -751,7 +751,7 @@ view attributes =
         Nothing ->
             Html.div
                 [ classNames
-                , Internal.attrMaybe Attr.id config.id
+                , Internal.idMaybe config.id
                 , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
                 ]
                 content

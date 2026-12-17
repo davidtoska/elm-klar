@@ -506,7 +506,7 @@ view attributes children =
              else
                 "false"
             )
-        , Internal.attrMaybe Attr.id config.id
+        , Internal.idMaybe config.id
         , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
         , case config.onSubmit of
             Just msg ->

@@ -626,7 +626,7 @@ viewHeaderCell ctx index col =
         , pinStyle ctx index
 
         -- the drag measures the header cells by this id
-        , Internal.attrIf movable (Attr.id (Machine.itemDomId model.columnDrag.domId col.id))
+        , Internal.attrIf movable (Internal.idAttr (Machine.itemDomId model.columnDrag.domId col.id))
         , case ( direction, isPrimary ) of
             ( Just Ascending, True ) ->
                 Attr.attribute "aria-sort" "ascending"

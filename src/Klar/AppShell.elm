@@ -1749,7 +1749,7 @@ viewContent config content =
         ]
         [ Page.view config.pageKey
             ([ Internal.cls [ "klar-app-shell__page" ]
-             , Internal.attrIf (not framed) (Attr.id Internal.pageStartId)
+             , Internal.attrIf (not framed) (Internal.idAttr Internal.pageStartId)
              , Attr.tabindex -1
              ]
                 ++ (case config.contentMaxWidth of

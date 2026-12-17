@@ -1228,7 +1228,7 @@ wrap config options children =
             )
         , Attr.attribute "role" "group"
         , Attr.attribute "aria-label" (Maybe.withDefault (texts config.locale).label config.label)
-        , Internal.attrMaybe Attr.id config.id
+        , Internal.idMaybe config.id
         , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
         , if options.busy then
             Attr.attribute "aria-busy" "true"

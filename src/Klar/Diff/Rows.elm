@@ -75,7 +75,7 @@ openedRowAttributes ctx opened index =
     case opened of
         Just key ->
             if ctx.interactive && index > 0 && modBy rowStep index == 0 then
-                [ Attr.id (rowDomId ctx.state.id key index), Attr.tabindex -1 ]
+                [ Internal.idAttr (rowDomId ctx.state.id key index), Attr.tabindex -1 ]
 
             else
                 []
@@ -131,7 +131,7 @@ markCell extra ctx kind focus =
         (Internal.cls [ "klar-diff__mark", kindClass kind ]
             :: (case focus of
                     Just ( domId, _ ) ->
-                        [ Attr.id domId, Attr.tabindex -1 ]
+                        [ Internal.idAttr domId, Attr.tabindex -1 ]
 
                     Nothing ->
                         []

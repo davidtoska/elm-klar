@@ -273,7 +273,7 @@ view attributes label =
                 Html.button
                     ([ Internal.cls [ "klar-tag__remove" ]
                      , Attr.type_ "button"
-                     , Internal.attrMaybe Attr.id config.removeId
+                     , Internal.idMaybe config.removeId
                      , Attr.attribute "aria-label" buttonLabel
                      , Attr.title buttonLabel
                      ]

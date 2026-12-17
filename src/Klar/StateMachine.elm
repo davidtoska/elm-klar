@@ -415,7 +415,7 @@ view attributes machine =
                     )
                 ]
     in
-    Html.section [ Attr.class "klar-state-machine", Internal.attrMaybe Attr.id c.id, Internal.attrIf (c.id /= Nothing) (Attr.tabindex -1), Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
+    Html.section [ Attr.class "klar-state-machine", Internal.idMaybe c.id, Internal.attrIf (c.id /= Nothing) (Attr.tabindex -1), Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
         [ -- the live region is always drawn, so a later change of state is announced
           Html.p [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
             [ if c.noCurrent then

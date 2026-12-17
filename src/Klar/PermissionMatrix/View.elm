@@ -202,7 +202,7 @@ drawRoleHeader t prefix token label reasonId column flags shown =
                     placeOf 0 column
 
                 else
-                    placeOf 0 column ++ [ Attr.id domId, Attr.tabindex tabIndex ]
+                    placeOf 0 column ++ [ Internal.idAttr domId, Attr.tabindex tabIndex ]
                )
         )
         [ Internal.viewMaybe identity checkbox

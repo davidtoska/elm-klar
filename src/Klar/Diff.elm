@@ -982,7 +982,7 @@ render toMsg config state ((Diff diff) as whole) =
                     ]
                  ]
                     ++ (if interactive then
-                            [ Attr.id s.id ]
+                            [ Internal.idAttr s.id ]
 
                         else
                             []

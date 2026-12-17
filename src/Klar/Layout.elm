@@ -716,7 +716,7 @@ commonAttributes block extraClasses extra config =
     -- A scroll area must be reachable with the keyboard, or its content cannot
     -- be read without a mouse.
     , Internal.attrIf scrolls (Attr.tabindex 0)
-    , Internal.attrMaybe Attr.id config.id
+    , Internal.idMaybe config.id
     , Internal.attrIf (config.ariaLabel /= Nothing) (Attr.attribute "role" "region")
     , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
     ]

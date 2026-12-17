@@ -514,6 +514,8 @@ render isIconOnly config label =
 
         common =
             [ classNames
+
+            -- klar-rules: verified a property on purpose: Popover and Menu replace a Button.id with their own Attr.id in htmlAttrs, and only a property overrides a property
             , Internal.attrMaybe Attr.id config.id
             , if isIconOnly then
                 Internal.noAttr

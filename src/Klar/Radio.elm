@@ -572,7 +572,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
 
                 -- an attribute: Elm removes an `Attr.id` property by writing "",
                 -- which would leave `id=""` when the content goes away
-                , Internal.attrIf isCard (Attr.attribute "id" labelId)
+                , Internal.attrIf isCard (Internal.idAttr labelId)
                 ]
                 [ Html.text o.label ]
             , Internal.viewMaybe

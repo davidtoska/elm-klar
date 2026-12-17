@@ -262,7 +262,7 @@ viewWith attributes children =
              else
                 "status"
             )
-        , Internal.attrMaybe Attr.id config.id
+        , Internal.idMaybe config.id
         , Internal.attrMaybe (\_ -> Attr.tabindex -1) config.id
         ]
         [ Html.span [ Internal.cls [ "klar-alert__icon" ] ]

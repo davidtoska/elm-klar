@@ -304,7 +304,7 @@ view attributes data =
                 , Collection.more config.locale config.onLoadMore
                 ]
     in
-    Html.section [ Internal.cls [ "klar-card-list" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.attrMaybe Attr.id config.domId ]
+    Html.section [ Internal.cls [ "klar-card-list" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.idMaybe config.domId ]
         (Collection.view { locale = config.locale, settings = config.settings, onRetry = config.onRetry, onLoadMore = config.onLoadMore }
             (pick "No records" "Ingen poster")
             data.items

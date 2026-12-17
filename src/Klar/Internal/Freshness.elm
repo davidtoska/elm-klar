@@ -210,17 +210,8 @@ attribute, and an empty id draws none (never `id=""`).
 -}
 region : String -> List (Html.Attribute msg) -> String -> List (Html msg) -> Html msg
 region id attributes spoken children =
-    -- the id as an attribute, and none for an empty id: Elm removes an `Attr.id`
-    -- property by writing "", and an empty id counts as a duplicate
     Html.div
-        ((if id == "" then
-            identity
-
-          else
-            (::) (Attr.attribute "id" id)
-         )
-            (Attr.tabindex -1 :: Internal.cls [ "klar-region" ] :: attributes)
-        )
+        (Internal.idAttr id :: Attr.tabindex -1 :: Internal.cls [ "klar-region" ] :: attributes)
         (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text spoken ]
             :: children
         )

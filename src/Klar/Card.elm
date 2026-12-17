@@ -295,7 +295,7 @@ view attributes children =
         -- element of a card that had an id for one that has none, it removes a
         -- property by writing "", which leaves `id=""` (a duplicate id on a page
         -- with two of them). An attribute is removed.
-        , Internal.attrMaybe (Attr.attribute "id") cardId
+        , Internal.idMaybe cardId
         , Internal.attrMaybe (Attr.attribute "aria-labelledby") titleId
         ]
         [ Internal.viewIf hasHeader
@@ -304,7 +304,7 @@ view attributes children =
                     [ Internal.viewMaybe
                         (\t ->
                             Internal.heading config.headingLevel
-                                [ Internal.cls [ "klar-card__title" ], Internal.attrMaybe (Attr.attribute "id") titleId ]
+                                [ Internal.cls [ "klar-card__title" ], Internal.idMaybe titleId ]
                                 [ Html.text t ]
                         )
                         titleText

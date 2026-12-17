@@ -571,7 +571,7 @@ frame config live modifiers attributes content =
             ([ "klar-compare", "klar-compare--" ++ Internal.densitySuffix config.density ]
                 ++ modifiers
             )
-         , Internal.attrMaybe Attr.id config.domId
+         , Internal.idMaybe config.domId
          , Internal.attrIf (config.domId /= Nothing) (Attr.tabindex -1)
          ]
             ++ attributes
@@ -811,7 +811,7 @@ viewRecords config t columns freshness records =
                                     ]
                                 , Attr.scope "col"
                                 ]
-                                [ Html.div [ Internal.cls [ "klar-compare__title" ], Internal.attrIf picking (Attr.attribute "id" titleId) ] [ columns.header record ]
+                                [ Html.div [ Internal.cls [ "klar-compare__title" ], Internal.attrIf picking (Internal.idAttr titleId) ] [ columns.header record ]
                                 , case ( config.onBaseline, recordCount >= 2 ) of
                                     ( Just toMsg, True ) ->
                                         -- every record has the button, the baseline's says so and

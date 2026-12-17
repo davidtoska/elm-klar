@@ -174,7 +174,7 @@ counter { id, locale, length, limit } =
             ]
         ]
         [ Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text (String.fromInt length ++ "/" ++ String.fromInt limit) ]
-        , Html.span [ Internal.cls [ "klar-sr-only" ], Internal.attrIf (id /= "") (Attr.id id) ] [ Html.text description ]
+        , Html.span [ Internal.cls [ "klar-sr-only" ], Internal.idAttr id ] [ Html.text description ]
         , Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text spoken ]
         ]
 
@@ -210,7 +210,7 @@ controlAttributes field extra =
         described =
             own ++ List.filter (\id -> id /= "") extra.describedBy
     in
-    [ Internal.attrIf (FieldConfig.id field /= "") (Attr.id (FieldConfig.id field))
+    [ Internal.idAttr (FieldConfig.id field)
     , case described of
         [] ->
             Internal.noAttr

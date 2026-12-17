@@ -150,7 +150,7 @@ sparkline attributes rawValues =
         idAttrs =
             case config.id of
                 Just domId ->
-                    [ Attr.id domId, Attr.tabindex -1 ]
+                    [ Internal.idAttr domId, Attr.tabindex -1 ]
 
                 Nothing ->
                     []

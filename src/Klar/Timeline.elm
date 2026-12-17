@@ -729,7 +729,7 @@ view attributes events =
 
                   else
                     Internal.attrMaybe (Attr.attribute "aria-label") config.label
-                , Internal.attrMaybe Attr.id config.id
+                , Internal.idMaybe config.id
                 , if scrollsWithoutButton then
                     Attr.tabindex 0
 

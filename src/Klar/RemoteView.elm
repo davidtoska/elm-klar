@@ -206,7 +206,7 @@ view attributes data toBody =
             [ Html.div
                 [ Internal.cls ("klar-remote-body" :: modifiers)
                 , busy
-                , Internal.attrMaybe Attr.id config.id
+                , Internal.idMaybe config.id
                 , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
                 ]
                 (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text announced ]

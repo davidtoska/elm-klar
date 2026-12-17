@@ -267,5 +267,5 @@ view attributes data =
                 , Collection.more c.locale c.onLoadMore
                 ]
     in
-    Html.section [ Internal.cls [ "klar-audit-log" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.attrMaybe Attr.id c.id ]
+    Html.section [ Internal.cls [ "klar-audit-log" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.idMaybe c.id ]
         (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = c.onLoadMore } (pick "No activity yet" "Ingen aktivitet ennå") data.entries render)

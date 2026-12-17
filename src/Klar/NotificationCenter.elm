@@ -302,5 +302,5 @@ view attributes data =
                 , Collection.more c.locale c.onLoadMore
                 ]
     in
-    Html.section [ Internal.cls [ "klar-notification-center" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.attrMaybe Attr.id c.domId ]
+    Html.section [ Internal.cls [ "klar-notification-center" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.idMaybe c.domId ]
         (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = c.onLoadMore } (pick "No notifications" "Ingen varsler") data.items render)

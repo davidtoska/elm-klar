@@ -123,7 +123,7 @@ viewEntry ctx source index entry =
         focusAttributes =
             case ( index, ctx.interactive ) of
                 ( Just i, True ) ->
-                    [ Attr.id (changeDomId state.id i), Attr.tabindex -1 ]
+                    [ Internal.idAttr (changeDomId state.id i), Attr.tabindex -1 ]
 
                 _ ->
                     []

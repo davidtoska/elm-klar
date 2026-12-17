@@ -125,7 +125,7 @@ withState config kind placeholderHeight hasData body =
     -- the same root in every state, with the status region as its first child
     Html.div
         [ Internal.cls [ "klar-chart-state" ]
-        , Internal.attrMaybe Attr.id config.id
+        , Internal.idMaybe config.id
         , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
         ]
         [ Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text live ]
@@ -464,7 +464,7 @@ trendNote config k sentences =
     else
         Html.p
             [ Internal.cls [ "klar-sr-only" ]
-            , Internal.attrMaybe Attr.id (trendId config k)
+            , Internal.idMaybe (trendId config k)
             ]
             [ Html.text (String.join " " sentences) ]
 
