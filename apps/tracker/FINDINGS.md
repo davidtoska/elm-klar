@@ -39,7 +39,8 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
    (it does not exist; `Icon.list` does). The compiler suggested close names, which was
    enough. Where: `Klar.Icon`, 500 icons spread over 16 `Klar.Icon.*` modules.
    Workaround: used `Icon.list`.
-2. **Server filters outside the table need hand-wired refetching.** The backlog has filters
+2. ~~**Server filters outside the table need hand-wired refetching.**~~ Fixed in S11 (`Page/Issues.elm`
+   is on `ServerList`; `Main.filterChanged` is gone). Old text: the backlog has filters
    (project, type, priority, scope) that are not `Table` filters, so a change must also reset
    the table to page 1 and refetch. Where: `Main.filterChanged`. Workaround: compare
    `Select.value` before and after `Select.update`, call `Table.setPage 1`, then
