@@ -57,6 +57,18 @@ export async function browser(options = {}) {
   throw failure;
 }
 
+// Ends the processes whose command line names `profile` (a klar-browser-* folder this run
+// made, so only browsers started for it). Windows only; never fails.
+async function killProfileProcesses(profile) {
+  const name = path.basename(profile).replace(/[^\w-]/g, '');
+  if (!name.startsWith('klar-browser-')) return;
+  const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${name}*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+  try {
+    const killer = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'ignore', windowsHide: true });
+    await Promise.race([once(killer, 'exit').catch(() => {}), delay(15000)]);
+  } catch {}
+}
+
 async function launch(executable, { waitMs = 12000, commandMs = 15000, language = "en-GB" } = {}) {
   sweepOldProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-browser-'));
@@ -102,6 +114,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
   // locked after that is left, and the next run sweeps it away.
   function close() {
     closing ??= (async () => {
+      // A launcher that exited by itself (headless Edge on 16 Dec) can leave the real browser
+      // running on this profile, out of reach of taskkill /T: end every process that names it.
+      if (!running() && process.platform === 'win32') await killProfileProcesses(profile);
       if (running()) await closeGracefully();
       try { socket?.close(); } catch {}
       if (running()) {
