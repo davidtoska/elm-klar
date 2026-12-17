@@ -272,3 +272,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `Api.elm` still has `Vehicle` and `vehicleDecoder` (the schedule's vehicle select reads them); the dead `Maintenance`, `VehicleDetail` and their decoders are removed.
 - Browser cases: `scripts/browser-vehicles.test.mjs` (add to `browserTests` in apps.json).
 - Left: plans are read-only (F26 edits them), work orders are read-only (F27), no live refresh of the vehicle pages, the `Use` period is fixed to the last eight weeks (the endpoint takes `from` and `to`).
+
+## F26 Maintenance plans, partly (17 Dec 2026)
+
+- Server done (`maintenance.go`, 3 Go tests); client has the tiles and the Due tab only. Left: the plan Drawer with `NumberInput` / `RecurrencePicker`, plan editing from the vehicle tab, the Work orders tab.
+- The mechanic lands on `/maintenance` (Main, Navigation); `browser-dashboard.test.mjs` D5 follows.
+- `Remote.fromResult` does not take an `Api.Failure`: pages use `Remote.settle` with `Api.failureProblem`.
+- `TestEveryRouteIsHit` needs each new write route in `f2WriteRoutes` (order_write_test.go).
+- J12 (orders browser file): the bulk dialog's options and the typed count were used without waiting for them; it now waits for each state (it passed 5/5 alone twice and with concurrency 2).

@@ -16,6 +16,7 @@ import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
+import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
@@ -100,6 +101,9 @@ title locale route =
         Schedule ->
             ScheduleWords.word locale "title"
 
+        Maintenance ->
+            MaintenanceWords.word locale "title"
+
         Vehicles ->
             VehicleWords.word locale "title"
 
@@ -155,6 +159,7 @@ type Route
     | DriverNew
     | DriverEdit Int
     | Schedule
+    | Maintenance
     | Vehicles
     | VehicleShow Int
     | VehicleNew
@@ -205,6 +210,7 @@ parser =
         , Parser.map DriverEdit (Parser.s "drivers" </> Parser.int </> Parser.s "edit")
         , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
         , Parser.map Schedule (Parser.s "schedule")
+        , Parser.map Maintenance (Parser.s "maintenance")
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map VehicleNew (Parser.s "vehicles" </> Parser.s "new")
         , Parser.map VehicleEdit (Parser.s "vehicles" </> Parser.int </> Parser.s "edit")
@@ -288,6 +294,9 @@ toPath route =
 
         Schedule ->
             "/schedule"
+
+        Maintenance ->
+            "/maintenance"
 
         Vehicles ->
             "/vehicles"
@@ -393,6 +402,9 @@ key route =
 
         Schedule ->
             "schedule"
+
+        Maintenance ->
+            "maintenance"
 
         Vehicles ->
             "vehicles"

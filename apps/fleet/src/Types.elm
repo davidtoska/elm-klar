@@ -25,6 +25,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
@@ -52,6 +53,7 @@ type alias Model =
     , orders : Lists.Page Order
     , ordersBulk : OrdersBulk.Model
     , vehicles : VehicleScreens.Model
+    , maintenance : Maintenance.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -88,6 +90,7 @@ type Msg
     | OrdersMsg (Lists.Msg Order)
     | OrdersBulkMsg OrdersBulk.Msg
     | VehiclesMsg VehicleScreens.Msg
+    | MaintenanceMsg Maintenance.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg

@@ -17,6 +17,7 @@ import Live
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Maintenance as Maintenance
 import Page.Orders.Bulk as OrdersBulk
 import Route
 import RoutePages
@@ -48,6 +49,7 @@ forgetLists model =
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , ordersBulk = OrdersBulk.init
         , vehicles = VehicleScreens.init
+        , maintenance = Maintenance.init
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -115,6 +117,13 @@ driversStep model step =
     )
 
 
+{-| The maintenance screen opens fresh at every visit.
+-}
+maintenanceStep : Model -> ( Maintenance.Model, Cmd Maintenance.Msg ) -> ( Model, Cmd Msg )
+maintenanceStep model ( page, cmd ) =
+    ( { model | maintenance = page }, Cmd.map MaintenanceMsg cmd )
+
+
 {-| A step of the vehicle screens, as `customersStep`.
 -}
 vehiclesStep : Model -> VehicleScreens.Step -> ( Model, Cmd Msg )
@@ -145,6 +154,9 @@ enterScreens user model =
 
     else if List.member (Route.key model.route) [ "drivers", "schedule" ] && List.member "driver.read" user.permissions then
         Just (driversStep model (DriverScreens.enter (driversEnv model) model.route model.drivers))
+
+    else if Route.key model.route == "maintenance" && List.member "maintenance.read" user.permissions then
+        Just (maintenanceStep model Maintenance.open)
 
     else if Route.key model.route == "vehicles" && List.member "vehicle.read" user.permissions then
         Just (vehiclesStep model (VehicleScreens.enter (vehiclesEnv model) model.route model.vehicles))

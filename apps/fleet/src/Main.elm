@@ -22,6 +22,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
@@ -82,6 +83,7 @@ init flags url key =
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , ordersBulk = OrdersBulk.init
       , vehicles = VehicleScreens.init
+      , maintenance = Maintenance.init
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -286,6 +288,13 @@ update msg model =
             in
             ( next, Cmd.batch [ Cmd.map OrdersBulkMsg cmd, more ] )
 
+        MaintenanceMsg inner ->
+            let
+                ( page, cmd ) =
+                    Maintenance.update inner model.maintenance
+            in
+            ( expireOnMaybe (Maintenance.failure inner) { model | maintenance = page }, Cmd.map MaintenanceMsg cmd )
+
         VehiclesMsg inner ->
             vehiclesStep model (VehicleScreens.update (vehiclesEnv model) (context model) inner model.vehicles)
 
@@ -412,7 +421,7 @@ signedIn user model =
                 Route.MyRoute
 
             else if user.role == "mechanic" && model.route == Route.Dashboard then
-                Route.Vehicles
+                Route.Maintenance
 
             else
                 model.route

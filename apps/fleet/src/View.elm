@@ -28,6 +28,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Maintenance as PageMaintenance
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Order as PageOrder
@@ -208,12 +209,18 @@ pageView model user =
         vehicleScreen =
             only (List.member "vehicle.read" user.permissions) (VehicleScreens.view ctx user.permissions model.route model.vehicles |> Html.map VehiclesMsg)
 
+        maintenancePage =
+            only (List.member "maintenance.read" user.permissions) (PageMaintenance.view ctx model.maintenance |> Html.map MaintenanceMsg)
+
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
     in
     case model.route of
         Route.Dashboard ->
             only (List.member "report.read" user.permissions) (PageDashboard.view { context = ctx, userName = user.name } model.dashboard |> Html.map DashboardMsg)
+
+        Route.Maintenance ->
+            maintenancePage
 
         Route.Orders ->
             PageOrders.view

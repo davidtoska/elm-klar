@@ -53,13 +53,20 @@ test('J12 a priority change on all matching orders: the dialog asks with the cou
   await page.wait(`!!document.querySelector('[role=alertdialog], dialog[open]')`, 'the dialog');
   await see(page, `Set a new priority on ${unplanned.total} orders?`);
   await page.click('#orders-bulk-priority');
-  await clickText('Critical', '[role=option]');
+  // under load the list of options renders late: wait for it, then pick, then wait until the pick shows
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.offsetWidth && e.innerText.trim().includes('Critical'))`, 'the priority options');
+  assert.ok(await clickText('Critical', '[role=option]'), 'the Critical option');
+  await page.wait(`!document.querySelector('[role=option]') && /Critical/.test((document.querySelector('[role=alertdialog], dialog[open]') || document.body).innerText)`, 'Critical chosen in the dialog');
+  const confirmDisabled = `Array.from(document.querySelectorAll('[role=alertdialog] button, dialog button')).some(b => b.innerText.trim() === 'Set priority' && b.disabled)`;
   if (unplanned.total > 50) {
     // above 50 the person types the count before the button works
-    const disabled = await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.innerText.trim() === 'Set priority' && b.disabled)`);
-    assert.ok(disabled, 'the confirm button waits for the typed count');
+    assert.ok(await page.evaluate(confirmDisabled), 'the confirm button waits for the typed count');
+    await page.wait(`Array.from(document.querySelectorAll('[role=alertdialog] input, dialog input')).some(e => e.type === 'text')`, 'the count field');
     await page.evaluate(`(() => { const i = Array.from(document.querySelectorAll('[role=alertdialog] input, dialog input')).find(e => e.type === 'text'); i.focus(); })()`);
+    await page.wait(`document.activeElement && document.activeElement.type === 'text'`, 'the focused count field');
     await page.send('Input.insertText', { text: String(unplanned.total) });
+    await page.wait(`document.activeElement.value === ${JSON.stringify(String(unplanned.total))}`, 'the typed count');
+    await page.wait(`!(${confirmDisabled})`, 'the confirm button to enable');
   }
   assert.ok(await clickText('Set priority', '[role=alertdialog] button, dialog button'), 'the confirm button');
   await page.wait(`!!document.querySelector('#orders-bulk-result')`, 'the result');

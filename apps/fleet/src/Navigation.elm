@@ -13,6 +13,7 @@ import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
+import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
@@ -118,7 +119,7 @@ chrome ctx config =
 afterSwitch : String -> Route.Route -> Route.Route
 afterSwitch role route =
     if role == "mechanic" && route == Route.Dashboard then
-        Route.Vehicles
+        Route.Maintenance
 
     else if role /= "driver" || (List.member (Route.key route) [ "my-route", "orders", "settings", "not-found" ] && route /= Route.Orders) then
         route
@@ -182,6 +183,11 @@ entries ctx role openCount =
                   else
                     []
                 , [ item Route.Vehicles (Copy.vehicles locale) Icon.truck ]
+                , if List.member role [ "admin", "manager", "mechanic" ] then
+                    [ item Route.Maintenance (MaintenanceWords.word locale "title") Icon.wrench ]
+
+                  else
+                    []
                 ]
             )
         , preferences

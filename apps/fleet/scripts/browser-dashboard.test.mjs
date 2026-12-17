@@ -1,7 +1,7 @@
 // Fleet browser cases of the dashboard (F16): the six tiles and the second row equal what the API
 // says, each part fails alone with its own retry, the donut opens the orders list filtered, the
-// depot picker narrows every part, and a mechanic (no report permission) lands on the vehicles with
-// no refused request.
+// depot picker narrows every part, and a mechanic (no report permission) lands on the maintenance screen
+// with no refused request.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
@@ -126,13 +126,13 @@ test('D4 the depot picker narrows every part, and an empty depot day says so', {
   assert.deepEqual(problems(page, blocked), []);
 });
 
-test('D5 a mechanic has no dashboard: the landing page is the vehicles list and no request is refused', { timeout: 120000 }, async () => {
+test('D5 a mechanic has no dashboard: the landing page is the maintenance screen and no request is refused', { timeout: 120000 }, async () => {
   await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'out-d5', 'Content-Type': 'application/json' } })`);
   const seen = [];
   await page.send('Network.enable');
   await signIn(page, server.url, mona, '/');
-  await page.wait(`location.pathname === '/vehicles'`, 'the vehicles list');
-  await see(page, 'Vehicles');
+  await page.wait(`location.pathname === '/maintenance'`, 'the maintenance screen');
+  await see(page, 'Maintenance');
   const refused = await page.evaluate(`performance.getEntriesByType('resource').filter(e => e.name.includes('/api/dashboard')).length`);
   assert.equal(refused, 0, 'the dashboard endpoints were never asked for');
   assert.ok(!(await page.evaluate(`Array.from(document.querySelectorAll('nav a')).some(a => a.getAttribute('href') === '/')`)), 'no dashboard entry in the navigation');

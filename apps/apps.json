@@ -107,7 +107,8 @@
         "apps/fleet/scripts/browser-customers.test.mjs", "apps/fleet/scripts/browser-orders.test.mjs",
         "apps/fleet/scripts/browser-drivers.test.mjs",
         "apps/fleet/scripts/browser-schedule.test.mjs",
-        "apps/fleet/scripts/browser-vehicles.test.mjs"
+        "apps/fleet/scripts/browser-vehicles.test.mjs",
+        "apps/fleet/scripts/browser-maintenance.test.mjs"
       ]
     },
     {
