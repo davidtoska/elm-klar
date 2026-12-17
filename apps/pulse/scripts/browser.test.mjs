@@ -185,7 +185,11 @@ test('C3 route sweep: every route as the administrator shows its heading and its
     ['/services/orders-db?tab=deploys', orders],
     ['/services/orders-db?tab=history', orders],
     ['/settings', 'Settings'],
-    ['/audit', 'Not found'],
+    ['/audit', 'Audit log'],
+    ['/admin/users', 'Users'],
+    ['/admin/users/new', 'New user'],
+    ['/admin/teams', 'Teams'],
+    ['/admin/roles', 'Roles and permissions'],
     ['/no/such/page', 'Not found'],
   ];
   for (const [path, title] of routes) {
@@ -254,6 +258,7 @@ test('C8 roles: the viewer has no New service button and no audit; the API refus
   const body = await text();
   assert.ok(!body.includes('New service'), 'the viewer sees no New service');
   assert.ok(!body.includes('Download CSV'), 'the viewer has no CSV export');
+  assert.ok(!body.includes('Administration'), 'the viewer sees no administration entries');
   await open('/audit');
   await waitHeading('No access');
   await see('audit.read');
@@ -422,6 +427,11 @@ const sweepRoutes = (orders) => [
   ['/services/new', 'New service', 'Ny tjeneste'],
   ['/services/orders-db/edit', 'Edit orders-db', 'Endre orders-db'],
   ['/alert-rules/new', 'New alert rule', 'Ny varselregel'],
+  ['/audit', 'Audit log', 'Revisjonslogg'],
+  ['/admin/users', 'Users', 'Brukere'],
+  ['/admin/users/new', 'New user', 'Ny bruker'],
+  ['/admin/teams', 'Teams', 'Team'],
+  ['/admin/roles', 'Roles and permissions', 'Roller og tillatelser'],
   ['/settings', 'Settings', 'Innstillinger'],
 ];
 

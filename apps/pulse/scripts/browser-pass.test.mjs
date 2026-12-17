@@ -49,6 +49,7 @@ async function coreRoutes() {
   const schedules = await getJson('/api/schedules');
   const rule = rules.items[0].id;
   const schedule = (schedules.items || schedules)[0].id;
+  const person = (await getJson('/api/users?pageSize=1')).items[0].id;
   return [
     ['/', 'Oversikt'],
     ['/services', 'Tjenester'],
@@ -71,6 +72,12 @@ async function coreRoutes() {
     ['/oncall', 'På vakt nå'],
     [`/oncall/schedules/${schedule}`],
     ['/simulator', 'Simulator'],
+    ['/audit', 'Revisjonslogg'],
+    ['/admin/users', 'Brukere'],
+    ['/admin/users/new', 'Ny bruker'],
+    [`/admin/users/${person}/edit`],
+    ['/admin/teams', 'Team'],
+    ['/admin/roles', 'Roller og tillatelser'],
     ['/settings', 'Innstillinger'],
     ['/print/incident/1000'],
     ['/status', 'Brygga Commerce status'],

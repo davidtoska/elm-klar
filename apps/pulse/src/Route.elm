@@ -33,6 +33,12 @@ type Route
     | OnCall
     | Schedule Int
     | Status
+    | Audit
+    | Users
+    | UserNew
+    | UserEdit Int
+    | Teams
+    | Roles
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -67,8 +73,12 @@ parser =
         , Parser.map Status (Parser.s "status")
         , Parser.map OnCall (Parser.s "oncall")
         , Parser.map Schedule (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int)
-        , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
-        , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
+        , Parser.map Audit (Parser.s "audit")
+        , Parser.map Users (Parser.s "admin" </> Parser.s "users")
+        , Parser.map UserNew (Parser.s "admin" </> Parser.s "users" </> Parser.s "new")
+        , Parser.map UserEdit (Parser.s "admin" </> Parser.s "users" </> Parser.int </> Parser.s "edit")
+        , Parser.map Teams (Parser.s "admin" </> Parser.s "teams")
+        , Parser.map Roles (Parser.s "admin" </> Parser.s "roles")
         ]
 
 
@@ -146,6 +156,24 @@ href route =
         Status ->
             "/status"
 
+        Audit ->
+            "/audit"
+
+        Users ->
+            "/admin/users"
+
+        UserNew ->
+            "/admin/users/new"
+
+        UserEdit id ->
+            "/admin/users/" ++ String.fromInt id ++ "/edit"
+
+        Teams ->
+            "/admin/teams"
+
+        Roles ->
+            "/admin/roles"
+
         Planned p ->
             p.path
 
@@ -211,6 +239,24 @@ permission route =
 
         Schedule _ ->
             Just "oncall.read"
+
+        Audit ->
+            Just "audit.read"
+
+        Users ->
+            Just "user.admin"
+
+        UserNew ->
+            Just "user.admin"
+
+        UserEdit _ ->
+            Just "user.admin"
+
+        Teams ->
+            Just "team.admin"
+
+        Roles ->
+            Just "user.admin"
 
         Planned p ->
             Just p.permission
@@ -281,6 +327,24 @@ key route =
         Schedule _ ->
             "oncall"
 
+        Audit ->
+            "audit"
+
+        Users ->
+            "users"
+
+        UserNew ->
+            "users"
+
+        UserEdit _ ->
+            "users"
+
+        Teams ->
+            "teams"
+
+        Roles ->
+            "roles"
+
         _ ->
             ""
 
@@ -339,6 +403,24 @@ title locale route =
 
         Status ->
             pick "Status" "Status"
+
+        Audit ->
+            pick "Audit log" "Revisjonslogg"
+
+        Users ->
+            pick "Users" "Brukere"
+
+        UserNew ->
+            pick "New user" "Ny bruker"
+
+        UserEdit _ ->
+            pick "Edit user" "Endre bruker"
+
+        Teams ->
+            pick "Teams" "Team"
+
+        Roles ->
+            pick "Roles" "Roller"
 
         SignIn ->
             pick "Sign in" "Logg inn"

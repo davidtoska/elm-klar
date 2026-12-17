@@ -1,0 +1,429 @@
+module Page.UserForm exposing (Model, Msg, TeamRow, Values, fill, form, init, isDirty, update, view)
+
+{-| Administration: a new person (`/admin/users/new`) or an edited one (`/admin/users/:id/edit`) on
+`Klar.Form`. The team memberships are repeating rows (`Spec.rows`: a team and "lead"); the server's
+field problems (`email` taken, `teams.1.teamId` twice, the last admin's role) come back through
+`Api.toSubmission`; an edit sends the version it was loaded at, and a 409 offers the other version.
+-}
+
+import Api
+import Api.Admin as Admin exposing (UserRow)
+import Context exposing (Context, Out(..))
+import Copy
+import Copy.Admin as Copy
+import Html exposing (Html)
+import Json.Decode as D
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Select as Select
+import Klar.Settings as Settings
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Klar.Validate as Validate
+import Route
+
+
+
+-- THE DECLARATION
+
+
+type alias TeamRow =
+    { teamId : Int, isLead : Bool }
+
+
+type alias TeamFields =
+    { teamId : Form.Field (Maybe Int)
+    , isLead : Form.Field Bool
+    }
+
+
+type alias Fields =
+    { name : Form.Field String
+    , email : Form.Field String
+    , role : Form.Field (Maybe String)
+    , title : Form.Field String
+    , timeZone : Form.Field (Maybe String)
+    , teams : Form.Field (Form.Rows TeamFields)
+    }
+
+
+type alias Values =
+    { name : String
+    , email : String
+    , role : String
+    , title : Maybe String
+    , timeZone : String
+    , teams : List TeamRow
+    }
+
+
+teamForm : Form.Form () TeamFields TeamRow
+teamForm =
+    Spec.define "team" TeamFields TeamRow
+        |> Spec.with (Spec.choice Ids.int "Team" |> Spec.label (named "Team" "Team") |> Spec.required |> Spec.serverKey "teamId")
+        |> Spec.with (Spec.toggle "Lead" |> Spec.label (named "Lead of this team" "Leder for dette teamet") |> Spec.serverKey "isLead")
+        |> Spec.build
+
+
+form : Form.Form () Fields Values
+form =
+    Spec.define "user" Fields Values
+        |> Spec.with (Spec.text "Name" |> Spec.label (named "Name" "Navn") |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "name")
+        |> Spec.with (Spec.text "Email" |> Spec.label (named "Email" "E-post") |> Spec.required |> Spec.rules [ Validate.email, Validate.maxLength 200 ] |> Spec.serverKey "email")
+        |> Spec.with (Spec.choice Ids.string "Role" |> Spec.label (named "Role" "Rolle") |> Spec.required |> Spec.serverKey "role")
+        |> Spec.with (Spec.text "Job title" |> Spec.label (named "Job title" "Stilling") |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "title")
+        |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.label (named "Time zone" "Tidssone") |> Spec.required |> Spec.serverKey "timeZone")
+        |> Spec.with (Spec.rows { label = "Teams", item = "Team" } teamForm |> Spec.atMost 20 |> Spec.serverKey "teams")
+        |> Spec.build
+
+
+named : String -> String -> Locale -> String
+named en nb locale =
+    Locale.pick locale { en = en, nb = nb }
+
+
+fields : Fields
+fields =
+    Form.fields form
+
+
+{-| Loads a record into the form; `Form.Check.roundTrip` proves it against `form`.
+-}
+fill : Values -> Form.State () -> Form.State ()
+fill v state =
+    state
+        |> Form.set fields.name v.name
+        |> Form.set fields.email v.email
+        |> Form.set fields.role (Just v.role)
+        |> Form.set fields.title (Maybe.withDefault "" v.title)
+        |> Form.set fields.timeZone (Just v.timeZone)
+        |> Form.fillRows fields.teams fillTeam v.teams
+
+
+fillTeam : TeamRow -> TeamFields -> Form.State () -> Form.State ()
+fillTeam row f state =
+    state
+        |> Form.set f.teamId (Just row.teamId)
+        |> Form.set f.isLead row.isLead
+
+
+fromUser : UserRow -> Values
+fromUser u =
+    { name = u.name
+    , email = u.email
+    , role = u.role
+    , title =
+        if String.isEmpty u.title then
+            Nothing
+
+        else
+            Just u.title
+    , timeZone = u.timeZone
+    , teams = List.map (\t -> { teamId = t.id, isLead = t.isLead }) u.teams
+    }
+
+
+timeZones : List String
+timeZones =
+    [ "Europe/Oslo", "Europe/Stockholm", "Europe/Copenhagen", "Europe/Helsinki", "Europe/London", "Europe/Berlin", "UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney" ]
+
+
+
+-- THE MODEL
+
+
+type alias Model =
+    { editing : Maybe Int
+    , form : Form.State ()
+    , loaded : Remote String
+    , version : Int
+    , counter : Int
+    , theirs : Maybe UserRow
+    }
+
+
+type Msg
+    = FormMsg Form.Msg
+    | GotUser Int (Result Api.Failure UserRow)
+    | Retry
+    | Save
+    | Replied Submission.Ticket (Result Api.Failure UserRow)
+    | UseTheirs
+    | Cancel
+
+
+init : Context -> Maybe Int -> ( Model, Cmd Msg, List Out )
+init ctx editing =
+    ( { editing = editing
+      , form = Form.init form |> Form.set fields.role (Just "engineer") |> Form.set fields.timeZone (Just ctx.user.timeZone) |> Form.markClean
+      , loaded =
+            if editing == Nothing then
+                Remote.Loaded ""
+
+            else
+                Remote.Loading
+      , version = 0
+      , counter = 0
+      , theirs = Nothing
+      }
+    , Maybe.map (load ctx) editing |> Maybe.withDefault Cmd.none
+    , []
+    )
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
+
+
+load : Context -> Int -> Cmd Msg
+load ctx id =
+    Api.get (Settings.locale ctx.settings) ("/users/" ++ String.fromInt id) Admin.userDecoder (GotUser id)
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    case msg of
+        FormMsg inner ->
+            let
+                ( state, cmd ) =
+                    Form.update form inner model.form
+            in
+            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+
+        GotUser id result ->
+            case ( result, model.editing == Just id ) of
+                ( _, False ) ->
+                    ( model, Cmd.none, [] )
+
+                ( Ok u, True ) ->
+                    ( { model | loaded = Remote.Loaded u.name, form = Form.init form |> fill (fromUser u) |> Form.markClean, version = u.version }, Cmd.none, [] )
+
+                ( Err failure, True ) ->
+                    failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+
+        Retry ->
+            ( { model | loaded = Remote.Loading }, Maybe.map (load ctx) model.editing |> Maybe.withDefault Cmd.none, [] )
+
+        Save ->
+            let
+                attempt =
+                    Form.submit l form model.form
+
+                key =
+                    ctx.keySeed ++ "-user-" ++ String.fromInt model.counter
+            in
+            ( { model | form = attempt.state, counter = model.counter + 1 }
+            , Cmd.batch
+                [ Cmd.map FormMsg attempt.cmd
+                , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
+                ]
+            , []
+            )
+
+        Replied ticket (Ok saved) ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Ok (Copy.saved l)) form model.form
+            in
+            ( { model | form = state, version = saved.version, theirs = Nothing }
+            , Cmd.map FormMsg cmd
+            , [ Notify Theme.Success (Copy.savedUser l saved.name), Go Route.Users ]
+            )
+
+        Replied ticket (Err failure) ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+
+                theirs =
+                    if failure.code == "conflict" then
+                        Maybe.andThen (D.decodeValue Admin.userDecoder >> Result.toMaybe) failure.current
+
+                    else
+                        Nothing
+            in
+            failed failure ( { model | form = state, theirs = theirs }, Cmd.map FormMsg cmd, [] )
+
+        UseTheirs ->
+            case model.theirs of
+                Just u ->
+                    ( { model | form = Form.init form |> fill (fromUser u), version = u.version, theirs = Nothing }, Cmd.none, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        Cancel ->
+            ( model, Cmd.none, [ Go Route.Users ] )
+
+
+failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+failed failure ( model, cmd, outs ) =
+    if Api.endsSession failure then
+        ( model, cmd, outs ++ [ SessionEnded ] )
+
+    else
+        ( model, cmd, outs )
+
+
+send : Context -> Model -> String -> Submission.Ticket -> Values -> Cmd Msg
+send ctx model idempotency ticket v =
+    let
+        body =
+            Admin.userBody
+                { name = v.name
+                , email = v.email
+                , role = v.role
+                , title = Maybe.withDefault "" v.title
+                , timeZone = v.timeZone
+                , teams = v.teams
+                , version = model.version
+                }
+
+        ( method, path ) =
+            case model.editing of
+                Just id ->
+                    ( "PUT", "/users/" ++ String.fromInt id )
+
+                Nothing ->
+                    ( "POST", "/users" )
+    in
+    Api.send (Settings.locale ctx.settings) method path idempotency (Just body) Admin.userDecoder (Replied ticket)
+
+
+
+-- THE VIEW
+
+
+view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
+view ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        title =
+            case ( model.editing, model.loaded ) of
+                ( Just _, Remote.Loaded name ) ->
+                    Copy.editTitle l name
+
+                ( Just _, _ ) ->
+                    Copy.edit l
+
+                ( Nothing, _ ) ->
+                    Copy.newTitle l
+    in
+    { header =
+        PageHeader.view
+            [ PageHeader.title title
+            , PageHeader.backLink { href = Route.href Route.Users, label = Copy.backToUsers l }
+            ]
+    , body =
+        Layout.stack [ Layout.gap 4 ]
+            (RemoteView.view [ RemoteView.id "user-form-load", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
+                model.loaded
+                (\_ -> [ conflict ctx model, formView ctx model ])
+            )
+    , overlays = []
+    }
+
+
+conflict : Context -> Model -> Html Msg
+conflict ctx model =
+    case model.theirs of
+        Just _ ->
+            let
+                l =
+                    Settings.locale ctx.settings
+            in
+            Alert.view
+                [ Alert.tone Theme.Warning
+                , Alert.id "user-conflict"
+                , Alert.actions [ Button.view [ Button.small, Button.id "user-use-theirs", Button.onClick UseTheirs, Button.settings ctx.settings ] (Copy.useTheirs l) ]
+                , Alert.settings ctx.settings
+                ]
+                (Copy.conflictBody l)
+
+        Nothing ->
+            Html.text ""
+
+
+formView : Context -> Model -> Html Msg
+formView ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        v =
+            Form.bind l FormMsg form model.form
+
+        saving =
+            Submission.status (Form.submission model.form) == FormLayout.Submitting
+
+        roles =
+            List.map (\r -> Select.option r (Copy.roleName l r)) [ "admin", "lead", "engineer", "comms", "viewer" ]
+
+        zones =
+            List.map (\z -> Select.option z z) timeZones
+
+        teams =
+            List.map (\t -> Select.option t.id t.name) ctx.teams
+    in
+    FormLayout.view [ FormLayout.id "user-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
+        [ Form.summary v
+        , FormLayout.section (Copy.sectionPerson l)
+            ""
+            [ FormLayout.grid 2
+                [ Form.textInput v fields.name []
+                , Form.textInput v fields.email []
+                , Form.textInput v fields.title []
+                , Form.select v fields.timeZone (Remote.Loaded zones) []
+                ]
+            ]
+        , FormLayout.section (Copy.sectionAccess l)
+            (if model.editing == Nothing then
+                ""
+
+             else
+                Copy.lastAdminHint l
+            )
+            [ FormLayout.grid 2 [ Form.select v fields.role (Remote.Loaded roles) [] ] ]
+        , FormLayout.section (Copy.sectionTeams l)
+            (Copy.sectionTeamsHint l)
+            (List.indexedMap (teamView v teams) (Form.rowFields fields.teams model.form)
+                ++ [ Form.addRow v fields.teams [] (Copy.addTeam l) ]
+            )
+        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.actions
+            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            , Layout.spacer
+            , Button.view [ Button.onClick Cancel, Button.settings ctx.settings ] (Copy.cancel l)
+            , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "user-save", Button.settings ctx.settings ] (Copy.save l)
+            ]
+        ]
+
+
+teamView : Form.View Msg -> List (Select.Option Int) -> Int -> TeamFields -> Html Msg
+teamView v teams index row =
+    Card.view []
+        [ FormLayout.grid 2
+            [ Form.select v row.teamId (Remote.Loaded teams) []
+            , Form.checkbox v row.isLead []
+            ]
+        , Form.removeRow v fields.teams index [ Button.secondary ]
+        ]

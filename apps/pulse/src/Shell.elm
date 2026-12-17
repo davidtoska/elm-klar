@@ -7,6 +7,7 @@ Main gives the messages, so this module holds no state.
 import Api.Search as Search exposing (Answer, Hit)
 import Context exposing (Context)
 import Copy
+import Copy.Admin as Admin
 import Copy.Alerts as Alerts
 import Copy.Incidents as Incidents
 import Copy.Logs as Logs
@@ -116,8 +117,47 @@ navigation ctx =
                 []
             ]
         )
-    , SideNav.section (Copy.account l) [ item Route.Settings (Copy.navSettings l) Icon.settings ]
     ]
+        ++ adminSection ctx
+        ++ [ SideNav.section (Copy.account l) [ item Route.Settings (Copy.navSettings l) Icon.settings ] ]
+
+
+{-| The Administration group: only the entries the person may open; none, no group.
+-}
+adminSection : Context -> List (SideNav.Entry String msg)
+adminSection ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        item route label icon =
+            SideNav.item Ids.string { key = Route.key route, label = label, href = Route.href route }
+                |> SideNav.withIcon icon
+
+        entries =
+            List.concat
+                [ if ctx.can "audit.read" then
+                    [ item Route.Audit (Admin.navAudit l) Icon.fileText ]
+
+                  else
+                    []
+                , if ctx.can "user.admin" then
+                    [ item Route.Users (Admin.navUsers l) Icon.users, item Route.Roles (Admin.navRoles l) Icon.shield ]
+
+                  else
+                    []
+                , if ctx.can "team.admin" then
+                    [ item Route.Teams (Admin.navTeams l) Icon.users ]
+
+                  else
+                    []
+                ]
+    in
+    if List.isEmpty entries then
+        []
+
+    else
+        [ SideNav.section (Admin.adminGroup l) entries ]
 
 
 paletteSections : Context -> Messages msg -> Remote Answer -> List (CommandPalette.Section msg)

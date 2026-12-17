@@ -61,14 +61,17 @@ func (s *Server) listTeams(c *Ctx) (any, error) {
 }
 
 type userRow struct {
-	ID       int64      `json:"id"`
-	Name     string     `json:"name"`
-	Email    string     `json:"email,omitempty"`
-	Role     string     `json:"role"`
-	Title    string     `json:"title"`
-	TimeZone string     `json:"timeZone"`
-	Active   bool       `json:"active"`
-	Teams    []UserTeam `json:"teams"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email,omitempty"`
+	Role     string `json:"role"`
+	Title    string `json:"title"`
+	TimeZone string `json:"timeZone"`
+	Active   bool   `json:"active"`
+	Version  int    `json:"version"`
+	// LastSignIn is the moment of the person's latest sign-in, nil when they never signed in.
+	LastSignIn *int64     `json:"lastSignIn"`
+	Teams      []UserTeam `json:"teams"`
 }
 
 // listUsers is GET /users. With active=1 it is the picker everyone who reads services may ask for
@@ -81,8 +84,8 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 		}
 	}
 	l := &klar.List{
-		Columns: `id,name,email,role,title,time_zone,active`, From: "users", Key: "id",
-		Sorts: map[string]string{"name": "name COLLATE NOCASE", "role": "role", "title": "title"},
+		Columns: `id,name,email,role,title,time_zone,active,version,` + lastSignInColumn, From: "users", Key: "id",
+		Sorts: map[string]string{"name": "name COLLATE NOCASE", "role": "role", "title": "title", "email": "email", "lastSignIn": lastSignInColumn},
 		Sort:  "name",
 	}
 	if activeOnly {
@@ -93,11 +96,23 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "role", roles)
-	l.Search(c.Param("q"), "name", "title")
+	if activeOnly {
+		l.Search(c.Param("q"), "name", "title")
+	} else {
+		l.Search(c.Param("q"), "name", "title", "email")
+		if err = c.ruleList(l, userFields); err != nil {
+			return nil, err
+		}
+	}
 	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
 		var u userRow
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Active); err != nil {
+		var last sql.NullString
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Active, &u.Version, &last); err != nil {
 			return nil, err
+		}
+		if last.Valid {
+			ms := stampMillis(last.String)
+			u.LastSignIn = &ms
 		}
 		if activeOnly {
 			u.Email = ""

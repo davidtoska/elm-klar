@@ -67,8 +67,25 @@ func trailOf(db DB, entity, id string) ([]auditNote, error) {
 	return out, rows.Err()
 }
 
-// listAudit is GET /audit: entity, user, action, q, from and to filter it.
+// auditFields is the whitelist of the audit list's rule= filter: who, what, on which record, when.
+var auditFields = map[string]ruleField{
+	"actor":  {kind: kindText, column: "user_name"},
+	"action": {kind: kindText, column: "action"},
+	"entity": {kind: kindText, column: "entity"},
+	"date":   {kind: kindDate, column: "CAST(strftime('%s',at) AS INTEGER)"},
+}
+
+// listAudit is GET /audit: the rule, entity, user, action, q, from and to filter it.
 func (s *Server) listAudit(c *Ctx) (any, error) {
+	l, err := c.auditList()
+	if err != nil {
+		return nil, err
+	}
+	return c.Page(l, scanAudit)
+}
+
+// auditList reads the request of the list and of its CSV export, which share every parameter.
+func (c *Ctx) auditList() (*klar.List, error) {
 	l := &klar.List{
 		Columns: auditColumns, From: "klar_audit", Key: "id",
 		Sorts: map[string]string{"at": "at", "action": "action", "user": "user_name", "entity": "entity"},
@@ -101,7 +118,39 @@ func (s *Server) listAudit(c *Ctx) (any, error) {
 	if to != "" {
 		l.Where("at < ?", stamp(parseDay(to).AddDate(0, 0, 1)))
 	}
-	return c.Page(l, scanAudit)
+	return l, c.ruleList(l, auditFields)
+}
+
+// exportAudit is GET /audit/export.csv: every row the list parameters match, newest first.
+func (s *Server) exportAudit(c *Ctx) (any, error) {
+	l, err := c.auditList()
+	if err != nil {
+		return nil, err
+	}
+	var lines []auditNote
+	total, err := c.All(l, maxExportRows, func(rows *sql.Rows) error {
+		v, err := scanAudit(rows)
+		if err != nil {
+			return err
+		}
+		lines = append(lines, v.(auditNote))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err = c.Audit("export.csv", "audit", "", "Exported the audit trail", map[string]any{"rows": len(lines)}); err != nil {
+		return nil, err
+	}
+	w := c.csvWriter("pulse-audit-"+c.Now().UTC().Format("2006-01-02")+".csv",
+		[]string{c.Say("Time", "Tid"), c.Say("Person", "Person"), c.Say("Action", "Handling"), c.Say("Record", "Post"), c.Say("Summary", "Sammendrag")})
+	for _, a := range lines {
+		_ = w.Write([]string{stamp(time.UnixMilli(a.At)), csvCell(a.UserName), a.Action, csvCell(a.Entity + " " + a.EntityID), csvCell(a.Summary)})
+	}
+	if total > maxExportRows {
+		_ = w.Write([]string{c.Say("Cut at 100000 rows.", "Kuttet ved 100000 rader.")})
+	}
+	return w.file(), nil
 }
 
 // parseDay reads a YYYY-MM-DD the request holder already checked.

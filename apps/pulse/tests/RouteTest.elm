@@ -29,7 +29,12 @@ suite =
                 , Settings
                 , Simulator
                 , Search
-                , Planned { path = "/audit", permission = "audit.read" }
+                , Audit
+                , Users
+                , UserNew
+                , UserEdit 7
+                , Teams
+                , Roles
                 , ServiceNew
                 , ServiceEdit "payments"
                 , AlertRules
@@ -48,6 +53,10 @@ suite =
             \_ -> Expect.equal NotFound (parse "/nothing/here")
         , test "a service needs service.read" <|
             \_ -> Expect.equal (Just "service.read") (Route.permission (Service "orders"))
+        , test "the administration addresses name their permissions" <|
+            \_ ->
+                Expect.equal [ Just "user.admin", Just "user.admin", Just "user.admin", Just "team.admin", Just "user.admin" ]
+                    (List.map (parse >> Route.permission) [ "/admin/users", "/admin/users/new", "/admin/users/3/edit", "/admin/teams", "/admin/roles" ])
         , test "the audit address names audit.read" <|
             \_ -> Expect.equal (Just "audit.read") (Route.permission (parse "/audit"))
         , test "the service form needs service.edit" <|

@@ -15,6 +15,7 @@ import Klar.Theme as Theme
 import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
+import Page.Audit as Audit
 import Page.DeclareIncident as DeclareIncident
 import Page.Incident as Incident
 import Page.Incidents as Incidents
@@ -24,6 +25,7 @@ import Page.NotFound as NotFound
 import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
 import Page.PrintIncident as PrintIncident
+import Page.Roles as Roles
 import Page.Schedule as Schedule
 import Page.Search as Search
 import Page.Service as Service
@@ -31,6 +33,9 @@ import Page.ServiceForm as ServiceForm
 import Page.Services as Services
 import Page.Silences as Silences
 import Page.Simulator as Simulator
+import Page.Teams as Teams
+import Page.UserForm as UserForm
+import Page.Users as Users
 import Route exposing (Route)
 
 
@@ -53,6 +58,11 @@ type Page
     | OnCallPage OnCallNow.Model
     | SchedulePage Schedule.Model
     | SearchPage Search.Model
+    | AuditPage Audit.Model
+    | UsersPage Users.Model
+    | UserFormPage UserForm.Model
+    | TeamsPage Teams.Model
+    | RolesPage Roles.Model
 
 
 type Msg
@@ -73,6 +83,11 @@ type Msg
     | OnCallMsg OnCallNow.Msg
     | ScheduleMsg Schedule.Msg
     | SearchMsg Search.Msg
+    | AuditMsg Audit.Msg
+    | UsersMsg Users.Msg
+    | UserFormMsg UserForm.Msg
+    | TeamsMsg Teams.Msg
+    | RolesMsg Roles.Msg
 
 
 type alias Step =
@@ -139,6 +154,24 @@ open ctx route query =
         Route.Schedule id ->
             Schedule.init ctx id |> step SchedulePage ScheduleMsg
 
+        Route.Audit ->
+            Audit.init ctx query |> step AuditPage AuditMsg
+
+        Route.Users ->
+            Users.init ctx query |> step UsersPage UsersMsg
+
+        Route.UserNew ->
+            UserForm.init ctx Nothing |> step UserFormPage UserFormMsg
+
+        Route.UserEdit id ->
+            UserForm.init ctx (Just id) |> step UserFormPage UserFormMsg
+
+        Route.Teams ->
+            Teams.init ctx |> step TeamsPage TeamsMsg
+
+        Route.Roles ->
+            Roles.init ctx |> step RolesPage RolesMsg
+
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
 
@@ -184,6 +217,12 @@ urlChanged ctx route query page =
 
             else
                 Nothing
+
+        ( AuditPage model, Route.Audit ) ->
+            Just (Audit.urlChanged ctx query model |> step AuditPage AuditMsg)
+
+        ( UsersPage model, Route.Users ) ->
+            Just (Users.urlChanged ctx query model |> step UsersPage UsersMsg)
 
         ( ServicesPage model, Route.Services ) ->
             Just (Services.urlChanged ctx query model |> step ServicesPage ServicesMsg)
@@ -244,6 +283,21 @@ update ctx msg page =
         ( ScheduleMsg inner, SchedulePage model ) ->
             Schedule.update ctx inner model |> step SchedulePage ScheduleMsg
 
+        ( AuditMsg inner, AuditPage model ) ->
+            Audit.update ctx inner model |> step AuditPage AuditMsg
+
+        ( UsersMsg inner, UsersPage model ) ->
+            Users.update ctx inner model |> step UsersPage UsersMsg
+
+        ( UserFormMsg inner, UserFormPage model ) ->
+            UserForm.update ctx inner model |> step UserFormPage UserFormMsg
+
+        ( TeamsMsg inner, TeamsPage model ) ->
+            Teams.update ctx inner model |> step TeamsPage TeamsMsg
+
+        ( RolesMsg inner, RolesPage model ) ->
+            Roles.update ctx inner model |> step RolesPage RolesMsg
+
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
 
@@ -286,6 +340,9 @@ isDirty page =
 
         SchedulePage model ->
             Form.isDirty model.form
+
+        UserFormPage model ->
+            UserForm.isDirty model
 
         _ ->
             False
@@ -346,6 +403,21 @@ view ctx page =
 
         SilencesPage model ->
             Just (mapParts SilencesMsg (Silences.view ctx model))
+
+        AuditPage model ->
+            Just (mapParts AuditMsg (Audit.view ctx model))
+
+        UsersPage model ->
+            Just (mapParts UsersMsg (Users.view ctx model))
+
+        UserFormPage model ->
+            Just (mapParts UserFormMsg (UserForm.view ctx model))
+
+        TeamsPage model ->
+            Just (mapParts TeamsMsg (Teams.view ctx model))
+
+        RolesPage model ->
+            Just (mapParts RolesMsg (Roles.view ctx model))
 
         ServicesPage model ->
             Just (mapParts ServicesMsg (Services.view ctx model))
