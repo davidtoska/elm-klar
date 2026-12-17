@@ -42,6 +42,8 @@ suite =
                 , AlertRuleNew
                 , AlertRuleEdit 12
                 , Silences
+                , Slos
+                , Slo 5
                 , Incidents
                 , Incident 1000
                 , PrintIncident 1000
