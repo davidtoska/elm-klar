@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), locale)
+module Context exposing (Context, Out(..), Undoable, locale)
 
 {-| What every signed-in page is given, and what a page may ask of the shell.
 
@@ -31,9 +31,17 @@ type alias Context =
     }
 
 
+{-| A write the person may take back from its toast: `undoOf` is the Idempotency-Key of the
+write (PATCH with `undoOf`); an empty key means a new event that Undo cancels (quick create
+writes through the Google-shaped route, whose audit row names no event).
+-}
+type alias Undoable =
+    { calendarId : String, eventId : String, title : String, undoOf : String }
+
+
 type Out
     = Notify Theme.Tone String
-    | OfferUndo String Int
+    | OfferUndo String Undoable
     | Reload
     | SignedInAs User
     | EntryChanged CalendarEntry

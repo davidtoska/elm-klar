@@ -11,8 +11,7 @@ Idempotency-Key. A single event or scope "this" then offers Undo, which is a PAT
 
 import Api exposing (Failure)
 import Api.EventEdit as EventEdit
-import Context exposing (Context, Out(..))
-import Dict exposing (Dict)
+import Context exposing (Context, Out(..), Undoable)
 import Json.Encode as Encode
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -73,16 +72,11 @@ type alias Ask =
     }
 
 
-type alias Undoable =
-    { calendarId : String, eventId : String, key : String, title : String }
-
-
 type alias Model =
     { dialog : ConfirmDialog.State
     , asking : Maybe Ask
     , scope : String
     , keys : WriteKey.State
-    , undos : Dict Int Undoable
     }
 
 
@@ -106,7 +100,7 @@ type Step
 
 init : Model
 init =
-    { dialog = ConfirmDialog.init "move-confirm", asking = Nothing, scope = "this", keys = WriteKey.init "grid-move", undos = Dict.empty }
+    { dialog = ConfirmDialog.init "move-confirm", asking = Nothing, scope = "this", keys = WriteKey.init "grid-move" }
 
 
 {-| A finished gesture: asks first when the event repeats or has guests, else saves.
@@ -125,28 +119,28 @@ start millis ask model =
         ( keyed, EventEdit.get ask.calendarId ask.eventId (GotEditor ask "") )
 
 
-{-| Undo of the write offered under `id`.
+{-| Undo of a write from its toast: a PATCH with `undoOf` its key, or for a new event made
+through the Google-shaped route (no key to name) the cancel of that event.
 -}
-undo : Int -> Model -> ( Model, Cmd Msg )
-undo id model =
-    case Dict.get id model.undos of
-        Just u ->
-            let
-                body =
-                    Encode.object [ ( "undoOf", Encode.string u.key ) ]
+undo : Int -> Undoable -> Model -> ( Model, Cmd Msg )
+undo millis u model =
+    let
+        body =
+            Encode.object [ ( "undoOf", Encode.string u.undoOf ) ]
 
-                target =
-                    { calendarId = u.calendarId, eventId = u.eventId }
+        target =
+            { calendarId = u.calendarId, eventId = u.eventId }
 
-                ( keys, key ) =
-                    WriteKey.for (EventEdit.editPath u.calendarId u.eventId) body model.keys
-            in
-            ( { model | keys = WriteKey.confirm keys, undos = Dict.remove id model.undos }
-            , EventEdit.save (Just target) key body (Undone u.title)
-            )
+        ( keys, key ) =
+            WriteKey.for (EventEdit.editPath u.calendarId u.eventId ++ "/undo" ++ u.undoOf) body (WriteKey.start millis model.keys)
+    in
+    ( { model | keys = WriteKey.confirm keys }
+    , if u.undoOf == "" then
+        EventEdit.cancel target key (Undone u.title)
 
-        Nothing ->
-            ( model, Cmd.none )
+      else
+        EventEdit.save (Just target) key body (Undone u.title)
+    )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Step )
@@ -221,16 +215,13 @@ update msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.close model.dialog
 
-                id =
-                    (Dict.keys model.undos |> List.maximum |> Maybe.withDefault 0) + 1
-
                 done =
                     { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
             in
             if scope == "" || scope == "this" then
-                ( { done | undos = Dict.insert id { calendarId = ask.calendarId, eventId = ask.eventId, key = key, title = ask.title } done.undos }
+                ( done
                 , Cmd.map DialogMsg cmd
-                , Finished True [ OfferUndo ("\"" ++ ask.title ++ "\" was moved.") id ]
+                , Finished True [ OfferUndo ("\"" ++ ask.title ++ "\" was moved.") { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
                 )
 
             else

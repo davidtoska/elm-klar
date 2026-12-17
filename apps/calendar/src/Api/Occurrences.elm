@@ -62,6 +62,9 @@ type alias Occurrence =
     , moved : Bool
     , hasRoom : Bool
     , seriesId : String
+    , originalStartMs : Maybe Int
+    , unsupported : Bool
+    , rule : String
     }
 
 
@@ -147,6 +150,9 @@ occurrenceDecoder =
         |> andMap (optional "moved" False Decode.bool)
         |> andMap (optional "hasRoom" False Decode.bool)
         |> andMap (optional "seriesId" "" Decode.string)
+        |> andMap (optional "originalStartMs" Nothing (Decode.map Just Decode.int))
+        |> andMap (optional "unsupported" False Decode.bool)
+        |> andMap (optional "rule" "" Decode.string)
 
 
 staleDecoder : Decoder Stale

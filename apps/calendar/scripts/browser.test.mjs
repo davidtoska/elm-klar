@@ -483,8 +483,9 @@ test('J6 series, following: a drag with "This and following events" splits the s
   await page.wait('[...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\")).checked', 'following chosen');
   await page.click('button', 'Move');
   await page.wait(`(${gridEvent('J6 Weekly')})?.getAttribute('aria-label').includes('07:00 to 07:30')`, 'the series drawn an hour later');
-  const series = await page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?q=J6').then(r => r.json()).then(j => j.items.filter(e => (e.recurrence || []).length > 0 && e.status !== 'cancelled'))`);
-  assert.equal(series.length, 2, 'two series exist');
+  // The draft is drawn at the new time while the save is still on its way: wait for the server.
+  const seriesCount = () => page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?q=J6').then(r => r.json()).then(j => j.items.filter(e => (e.recurrence || []).length > 0 && e.status !== 'cancelled').length)`);
+  await until(seriesCount, 2, 'two series exist');
   const later = await page.evaluate(`fetch('api/occurrences?from=${next}&to=${next}&zone=Europe/Oslo').then(r => r.json())`);
   const nextOne = later.items.find(i => i.title === 'J6 Weekly');
   assert.ok(nextOne && nextOne.eventId !== id, 'next week belongs to the new series');
@@ -528,6 +529,100 @@ test('J10 a time change asks again: the drag says "1 guest will be asked", the r
   const back = await editShape(calendarId, id);
   assert.equal(back.start, `${day}T10:00`, 'the server has the old time');
   assert.deepEqual(problems(/./), []);
+});
+
+// N10: Undo after a quick create and after a delete, and a drag the server refuses.
+const live = async query => page.evaluate(`fetch('calendar/v3/calendars/primary/events?q=${encodeURIComponent(query)}').then(r => r.json()).then(j => j.items.filter(e => e.status !== 'cancelled').length)`);
+async function until(read, want, what) {
+  let seen;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    seen = await read();
+    if (seen === want) return;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.equal(seen, want, what);
+}
+const undoToast = '[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")';
+
+test('N10 Undo after a quick create: the toast offers it and the new event is gone again', { timeout: 180000 }, async () => {
+  await open(`${app.url}/?n10q#/`);
+  await page.wait(signedInSelector, 'the calendar');
+  await page.key('c');
+  await page.wait('document.activeElement.id === "event-title"', 'focus in the title');
+  await page.text('#event-title', 'N10 Quick undo');
+  await page.click('[role="dialog"] button', 'Save');
+  await page.wait('!document.querySelector("#event-title")', 'the editor closes');
+  await page.wait(undoToast, 'the Undo toast');
+  assert.equal(await live('N10 Quick undo'), 1, 'the server holds the new event');
+  await page.click('button', 'Undo');
+  await until(() => live('N10 Quick undo'), 0, 'Undo cancels the new event');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('N10 Undo after a delete: the agenda row comes back and the server has the event again', { timeout: 240000 }, async () => {
+  assert.equal(await postEvent('N10 Delete undo', '2026-12-16', '15:00', '15:30'), 200);
+  await open(`${app.url}/?n10d#/agenda/2026-12-14`);
+  await page.wait(signedInSelector + ' && !!(' + agendaRow('N10 Delete undo') + ')', 'the row in the agenda');
+  await rightClick(agendaRow('N10 Delete undo'));
+  await page.click('[role=menu] [role=menuitem]', 'Delete');
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the confirmation');
+  await page.click('[role=alertdialog] button', 'Delete');
+  await page.wait('!' + agendaRow('N10 Delete undo'), 'the row is gone');
+  assert.equal(await live('N10 Delete undo'), 0, 'the server cancelled it');
+  await page.wait(undoToast, 'the Undo toast');
+  await page.click('button', 'Undo');
+  await page.wait(`!!(${agendaRow('N10 Delete undo')})`, 'the row is back');
+  assert.equal(await live('N10 Delete undo'), 1, 'the server has it again');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('N10 a drag the server refuses springs back and the toast says why (Bob is no longer a writer of the team calendar)', { timeout: 240000 }, async () => {
+  await signInAs('Bob Hansen', 'bob@example.com');
+  const day = await dayOfShownWeek(2);
+  const calendars = await page.evaluate(`fetch('calendar/v3/users/me/calendarList').then(r => r.json())`);
+  const team = calendars.items.find(c => c.summary === 'Warehouse team');
+  assert.equal(team?.accessRole, 'writer', 'Bob writes the team calendar');
+  assert.equal(await postEvent('N10 Refused', day, '12:00', '13:00', encodeURIComponent(team.id)), 200);
+  await showGridWith('N10 Refused');
+  // Ada (the owner) makes Bob a reader while his page still shows him as a writer: the cookie
+  // is switched to Ada and back by the API, the page keeps what it loaded.
+  const role = async value => page.evaluate(`(async () => {
+    await fetch('auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ada@example.com' }) });
+    const r = await fetch('calendar/v3/calendars/${encodeURIComponent(team.id)}/acl', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: '${value}', scope: { type: 'user', value: 'bob@example.com' } }) });
+    await fetch('auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'bob@example.com' }) });
+    return r.status;
+  })()`);
+  assert.equal(await role('reader'), 200);
+  await dragTwoSlotsDown('N10 Refused');
+  await page.wait('/The event could not be moved: /.test(document.body.innerText)', "the toast with the server's message");
+  await page.wait(`(${gridEvent('N10 Refused')})?.getAttribute('aria-label').includes('12:00 to 13:00')`, 'the event springs back to 12:00');
+  const stored = await page.evaluate(`fetch('api/occurrences?from=${day}&to=${day}&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.find(i => i.title === 'N10 Refused'))`);
+  assert.equal(stored.startMs, Date.parse(`${day}T12:00:00+01:00`), 'the server kept the time');
+  assert.equal(await role('writer'), 200);
+  await signInAs('Ada Lovelace', 'ada@example.com');
+  assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
+});
+
+test('N10 the editor asks which events: Edit on the page of one date shows that date, "This event" changes only it', { timeout: 240000 }, async () => {
+  const made = await newApiWrite('POST', 'api/events', { title: 'N10 Planning', start: '2026-12-08T08:00', end: '2026-12-08T08:30', zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `n10e-${Date.now()}`);
+  assert.equal(made.status, 201);
+  const { calendarId, id } = made.body.event;
+  const at = Date.parse('2026-12-15T08:00:00+01:00');
+  await open(`${app.url}/?n10e#/event/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}?at=${at}`);
+  await page.wait('!!document.querySelector("#event-edit") && document.body.innerText.includes("N10 Planning")', 'the page of the second date');
+  await page.evaluate('document.querySelector("#event-edit").click()');
+  await page.wait('!!document.querySelector("#event-form") && !!document.querySelector("input[type=radio][name=edit-scope]")', 'the editor with the scope question');
+  assert.match(await page.evaluate('document.querySelector("#event-form").innerText'), /This and following events/);
+  assert.equal(await page.evaluate(`(${fieldOf('Starts on')}).value`).then(v => /15/.test(v)), true, 'the form shows the date of the occurrence');
+  await page.evaluate(`(() => { const i = ${fieldOf('Title')}; i.focus(); i.select(); })()`);
+  await page.send('Input.insertText', { text: 'N10 Planning (moved)' });
+  await page.wait(`(${fieldOf('Title')}).value === 'N10 Planning (moved)'`, 'the new title');
+  await saveForm();
+  await page.wait('location.hash.startsWith("#/event/") && document.body.innerText.includes("N10 Planning (moved)")', 'the page of the changed date');
+  const week = await page.evaluate(`fetch('api/occurrences?from=2026-12-07&to=2026-12-27&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.filter(i => i.title.startsWith('N10 Planning')).map(i => i.title + '@' + i.startMs))`);
+  assert.deepEqual(week, [`N10 Planning@${Date.parse('2026-12-08T08:00:00+01:00')}`, `N10 Planning (moved)@${at}`, `N10 Planning@${Date.parse('2026-12-22T08:00:00+01:00')}`], 'only that date changed');
+  assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
 });
 
 // N8b: the events list, the pattern for lists (C4 search, sort, filter, page 2, reload and the

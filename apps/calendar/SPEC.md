@@ -228,6 +228,20 @@ snapshot (`before`, `exceptionBefore`, `created`, `responses`) in its audit deta
 the unread notifications whose `cause` is that key. Undo of a create cancels the event.
 A DELETE needs a JSON body (`{}`) like every write of the route table.
 
+N10 rest (B28, 17 Dec 2026): an occurrence of `api/occurrences` (and of the event page) carries
+`originalStartMs` when it is an exception whose start differs from its original one (the grid
+says "moved from 15 Dec 09:00", the page "Moved from ..."), and `unsupported: true` with the raw
+`rule` when the expander does not read the rule (grid locked, no Edit or Delete in the details,
+no Edit on the page, which shows the raw rule). `GET api/events/<cal>/<id>` adds `wallStart` and
+`wallEnd` (the occurrence in the event's zone) so the page's Edit for one date of a timed series
+opens `#/event/<cal>/<id>/edit?at=<ms>&start=<wall>&end=<wall>`: the editor shows that date's
+time and asks "This event / This and following events / All events" (`Page/EventEdit/Scope.elm`),
+sending `scope` and `originalStartMs`. The delete dialog of an event the person writes goes
+through `DELETE api/events` with its own Idempotency-Key and the three scopes; its toast offers
+Undo (`undoOf`) except for "following". Quick create offers Undo too: the create goes through
+the Google-shaped route, whose audit row names no event, so that Undo is a `DELETE` of the new
+event (DEVIATION from "Undo is PATCH undoOf"). Toasts with Undo stay 8 seconds.
+
 Added in N9, server half (B25, 16 Dec 2026), `events_write.go` and `people_api.go`:
 `POST api/events` (`calendar.write`, plus `room.book` when `rooms` is not empty; 201
 `{event, warnings}`), `PATCH api/events/<cal>/<id>` (scopes since N10; `version` required),

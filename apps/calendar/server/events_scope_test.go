@@ -179,3 +179,21 @@ func TestUndoExpires(t *testing.T) {
 	gone := p.keyed("PATCH", path, p.olga, "undo-1", object{"undoOf": "del-1"}, 410)
 	check(t, gone["code"] == "undoExpired", "after 60 seconds Undo is refused")
 }
+
+// TestOccurrenceSaysMovedFromAndUnsupported: a changed occurrence carries its original start, and a
+// series whose rule the expander does not read is flagged with the raw rule (N10, plan 5 B).
+func TestOccurrenceSaysMovedFromAndUnsupported(t *testing.T) {
+	p := viewHost(t)
+	id, starts := standup(p)
+	p.write("PATCH", "/api/events/olga@example.org/"+id, p.olga, meeting("Stand-up", object{"scope": "this", "originalStartMs": ms(starts[1]), "version": 0,
+		"start": "2027-03-17T11:00", "end": "2027-03-17T12:00", "guests": []object{{"email": "gus@example.org"}}}), 200)
+	week := p.occurrences(p.olga, "from=2027-03-15&to=2027-03-21&zone=Europe/Oslo")
+	check(t, len(week) == 1 && week[0]["moved"] == true && week[0]["originalStartMs"] == float64(ms(starts[1])), "the moved occurrence says where it was")
+	plain := p.occurrences(p.olga, "from=2027-03-22&to=2027-03-28&zone=Europe/Oslo")
+	check(t, len(plain) == 1 && plain[0]["originalStartMs"] == nil && plain[0]["unsupported"] == nil, "an ordinary occurrence says neither")
+
+	p.h.call("POST", primaryEvents(), p.olga, timed("Week review", "2027-05-17T09:00:00", "2027-05-17T09:30:00",
+		object{"recurrence": []string{"RRULE:FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO"}}), 200)
+	odd := p.occurrences(p.olga, "from=2027-05-17&to=2027-05-17&zone=Europe/Oslo")
+	check(t, len(odd) == 1 && odd[0]["unsupported"] == true && odd[0]["rule"] == "FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO", "the unread rule is flagged with its text")
+}

@@ -292,18 +292,28 @@ update ctx msg model =
             let
                 ( modal, cmd ) =
                     Modal.close model.modal
+
+                said =
+                    (if event.summary == "" then
+                        "The event"
+
+                     else
+                        "“" ++ event.summary ++ "”"
+                    )
+                        ++ " was saved."
+
+                -- A new event offers Undo, which cancels it (N10).
+                told =
+                    case ( editor.original, Editor.buildEvent { zoneName = ctx.zoneName, primaryId = primaryId ctx } editor ) of
+                        ( Nothing, Ok ( calendarId, _ ) ) ->
+                            OfferUndo said { calendarId = calendarId, eventId = event.id, title = event.summary, undoOf = "" }
+
+                        _ ->
+                            Notify Theme.Success said
             in
             ( { model | editor = { editor | busy = False }, modal = modal, writeKey = WriteKey.confirm model.writeKey }
             , Cmd.map ModalMsg cmd
-            , [ Notify Theme.Success
-                    ((if event.summary == "" then
-                        "The event"
-
-                      else
-                        "“" ++ event.summary ++ "”"
-                     )
-                        ++ " was saved."
-                    )
+            , [ told
               , Reload
               , ModalClosed
               ]

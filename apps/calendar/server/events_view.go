@@ -75,6 +75,17 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 	item["recurring"] = col.rrule != "" || col.seriesID != ""
 	item["moved"] = col.seriesID != ""
 	item["seriesId"] = col.seriesID
+	// N10: a changed occurrence says where it was ("moved from Tue 09:00"); a rule the
+	// expander does not read makes the series read-only, with the raw rule to show.
+	if col.seriesID != "" && col.originalStart != 0 && col.originalStart != col.start {
+		item["originalStartMs"] = col.originalStart * 1000
+	}
+	if col.rrule != "" {
+		if _, _, err := eventRule(stringsOf(ev["recurrence"]), seriesStartDay(col)); err != nil {
+			item["unsupported"] = true
+			item["rule"] = col.rrule
+		}
+	}
 	for _, p := range objects(ev["attendees"]) {
 		if p["resource"] == true {
 			item["hasRoom"] = true

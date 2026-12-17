@@ -201,7 +201,7 @@ header ctx model =
             ++ (case loaded of
                     Just detail ->
                         [ PageHeader.badges (badges ctx detail.occurrence)
-                        , PageHeader.actions (inCalendar ctx detail.occurrence :: editButton ctx detail.occurrence)
+                        , PageHeader.actions (inCalendar ctx detail.occurrence :: editButton ctx detail)
                         ]
 
                     Nothing ->
@@ -263,16 +263,29 @@ inCalendar ctx o =
         (Copy.goToCalendar (Context.locale ctx))
 
 
-{-| Edit, for a writer of the event, timed or all-day.
+{-| Edit, for a writer of the event, timed or all-day. For one date of a timed series the
+address names that occurrence (`at`, its wall clock in the event's zone), and the editor asks
+which events change (N10). A series whose rule the app does not read is read-only.
 -}
-editButton : Context -> Occurrence -> List (Html msg)
-editButton ctx o =
-    if o.role == "writer" || o.role == "owner" then
+editButton : Context -> Detail -> List (Html msg)
+editButton ctx detail =
+    let
+        o =
+            detail.occurrence
+
+        occurrence =
+            if o.recurring && o.seriesId == "" && detail.wallStart /= "" then
+                "?at=" ++ String.fromInt o.startMs ++ "&start=" ++ detail.wallStart ++ "&end=" ++ detail.wallEnd
+
+            else
+                ""
+    in
+    if (o.role == "writer" || o.role == "owner") && not o.unsupported then
         [ Button.view
             [ Button.settings ctx.settings
             , Button.id "event-edit"
             , Button.icon Icon.edit
-            , Button.href (Link.internal (Route.href (Route.EventEdit (Just { calendarId = o.calendarId, eventId = o.eventId }))))
+            , Button.href (Link.internal (Route.href (Route.EventEdit (Just { calendarId = o.calendarId, eventId = o.eventId })) ++ occurrence))
             ]
             (Copy.edit (Context.locale ctx))
         ]
@@ -433,11 +446,15 @@ whenView ctx detail =
     in
     Layout.stack [ Layout.gap 1 ]
         (Html.div [] [ Html.text mine ]
-            :: (if o.moved then
-                    [ Text.muted (Copy.changedOccurrence l) ]
+            :: (case ( o.moved, o.originalStartMs ) of
+                    ( True, Just ms ) ->
+                        [ Text.muted (Copy.movedFrom l (Format.dateTime l ctx.zone (Time.millisToPosix ms))) ]
 
-                else
-                    []
+                    ( True, Nothing ) ->
+                        [ Text.muted (Copy.changedOccurrence l) ]
+
+                    _ ->
+                        []
                )
             ++ there
         )
@@ -448,6 +465,15 @@ said so, and the raw lines are not shown as if they were understood.
 -}
 ruleText : Locale -> Detail -> String
 ruleText l detail =
+    if detail.occurrence.unsupported then
+        Copy.unsupportedRule l ++ ": " ++ detail.occurrence.rule
+
+    else
+        ruleInWords l detail
+
+
+ruleInWords : Locale -> Detail -> String
+ruleInWords l detail =
     case detail.recurrence of
         [] ->
             if detail.occurrence.recurring then

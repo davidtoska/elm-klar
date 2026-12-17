@@ -142,6 +142,9 @@ func eventDetailRoute(c *Ctx) (any, error) {
 	if !allDay {
 		answer["when"] = wallTimesIn(col.zone, start, end, zoneDayOf(col.zone, start))
 		answer["seriesStart"] = time.Unix(col.start, 0).In(location(col.zone)).Format("2006-01-02")
+		// the occurrence as the editor's wall clock in the event's zone (N10: Edit of one date)
+		answer["wallStart"] = time.Unix(start, 0).In(location(col.zone)).Format("2006-01-02T15:04")
+		answer["wallEnd"] = time.Unix(end, 0).In(location(col.zone)).Format("2006-01-02T15:04")
 	} else {
 		answer["seriesStart"] = isoOfDay(int(col.start / 86400))
 	}

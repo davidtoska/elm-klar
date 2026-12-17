@@ -93,6 +93,8 @@ type alias Detail =
     , guests : List Guest
     , rooms : List Room
     , trail : List TrailEntry
+    , wallStart : String
+    , wallEnd : String
     }
 
 
@@ -181,6 +183,8 @@ decoder =
         |> andMap (optional "attendees" [] (Decode.list guestDecoder))
         |> andMap (optional "rooms" [] (Decode.list roomDecoder))
         |> andMap (optional "trail" [] (Decode.list trailDecoder))
+        |> andMap (optional "wallStart" "" Decode.string)
+        |> andMap (optional "wallEnd" "" Decode.string)
 
 
 {-| The relative address (the app is also mounted under a prefix): the names are

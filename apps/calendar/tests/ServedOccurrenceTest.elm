@@ -59,6 +59,9 @@ served =
     , moved = False
     , hasRoom = False
     , seriesId = ""
+    , originalStartMs = Nothing
+    , unsupported = False
+    , rule = ""
     }
 
 

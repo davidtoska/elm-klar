@@ -9,7 +9,9 @@ module Occurrence exposing
     , ids
     , isHoliday
     , isLocked
+    , isUnsupported
     , monthName
+    , movedFrom
     , pageAddress
     , rule
     , ruleFrom
@@ -477,9 +479,9 @@ ids =
     Ids.string
 
 
-{-| An occurrence that cannot be moved or resized on the grid: a recurring one
-(the scope question comes with N10), one on a calendar the person may not write,
-one seen as free and busy only, and one the person is a guest of.
+{-| An occurrence that cannot be moved or resized on the grid: one of a series whose
+rule the app does not read, one on a calendar the person may not write, one seen as
+free and busy only, and one the person is a guest of.
 -}
 isLocked : Occurrence -> Bool
 isLocked occ =
@@ -503,7 +505,7 @@ servedLock : Occurrence -> Bool
 servedLock occ =
     case occ.served of
         Just item ->
-            item.masked /= Served.Unmasked || (item.invited && item.role == "attendee")
+            item.masked /= Served.Unmasked || (item.invited && item.role == "attendee") || item.unsupported
 
         Nothing ->
             False
@@ -534,6 +536,39 @@ whenOf zone occ =
 
     else
         TimeGrid.Timed { start = Zone.wallToPosix zone occ.start, end = Zone.wallToPosix zone (max occ.end occ.start) }
+
+
+{-| Where a changed occurrence of a series was: "moved from 16 Dec 09:00" in the viewer's
+zone, "moved" when the server did not say, and nothing for an occurrence that keeps its time.
+-}
+movedFrom : Time.Zone -> Occurrence -> String
+movedFrom zone occ =
+    case occ.served of
+        Just item ->
+            case ( item.moved, item.originalStartMs ) of
+                ( True, Just ms ) ->
+                    let
+                        at =
+                            Time.millisToPosix ms
+                    in
+                    "moved from " ++ Format.dateShort Locale.en (Date.fromPosix zone at) ++ " " ++ Format.time zone at
+
+                ( True, Nothing ) ->
+                    "moved"
+
+                _ ->
+                    ""
+
+        Nothing ->
+            ""
+
+
+{-| A series whose rule the app does not read is shown read-only (plan 5 B): one occurrence,
+the raw rule on its page, no move or edit.
+-}
+isUnsupported : Occurrence -> Bool
+isUnsupported occ =
+    occ.served |> Maybe.map .unsupported |> Maybe.withDefault False
 
 
 {-| An occurrence as an event of `Klar.TimeGrid`: its color (the event's own or
@@ -581,9 +616,6 @@ toGridEvent zone occ =
         neutral =
             isHoliday occ || (occ.served |> Maybe.map (\item -> item.masked /= Served.Unmasked) |> Maybe.withDefault False)
 
-        moved =
-            occ.served |> Maybe.map .moved |> Maybe.withDefault False
-
         detailText =
             String.join " · "
                 (List.filter ((/=) "")
@@ -592,11 +624,7 @@ toGridEvent zone occ =
 
                       else
                         occ.event.location
-                    , if moved then
-                        "moved"
-
-                      else
-                        ""
+                    , movedFrom zone occ
                     ]
                 )
 

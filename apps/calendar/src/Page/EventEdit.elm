@@ -21,6 +21,7 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Html.Events
 import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
@@ -45,7 +46,8 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
-import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, startOf, timeOf, timedText, wallOf)
+import Page.EventEdit.Scope as Scope
+import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, repeatFor, startOf, timeOf, timedText, wallOf)
 import Route
 import Time
 import Url
@@ -118,6 +120,9 @@ type alias Model =
     , repeat : RecurrencePicker.State
     , repeatEdited : Bool
     , warnings : List String
+    , at : Maybe Int
+    , query : String
+    , scope : String
     }
 
 
@@ -136,6 +141,7 @@ type Msg
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
     | Retry
+    | SetScope String
 
 
 form : Form.Form () Fields Values
@@ -186,6 +192,9 @@ init =
     , repeat = RecurrencePicker.init "event-repeat" (Date.fromEpochDay 0)
     , repeatEdited = False
     , warnings = []
+    , at = Nothing
+    , query = ""
+    , scope = "this"
     }
 
 
@@ -205,7 +214,7 @@ enter : Context -> String -> Target -> Model -> ( Model, Cmd Msg )
 enter ctx query target model =
     let
         fresh =
-            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow }
+            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow, at = Scope.atOf query, query = query }
 
         sitesNow =
             if Remote.isLoaded model.sites then
@@ -336,6 +345,27 @@ toBody base ownCalendar v =
     }
 
 
+{-| An occurrence of a series named in the address: the form shows that date's time.
+-}
+fillAt : Model -> Editor -> Form.State ()
+fillAt model stored =
+    if Scope.applies model.at stored.rrule then
+        fill stored (Form.init form) |> prefill model.query |> Form.markClean
+
+    else
+        fill stored (Form.init form)
+
+
+baseRule : Model -> String
+baseRule model =
+    Remote.toMaybe model.base |> Maybe.map .rrule |> Maybe.withDefault ""
+
+
+scopeFields : Model -> List ( String, Encode.Value )
+scopeFields model =
+    Scope.fields model.at (baseRule model) model.scope
+
+
 saving : Model -> Bool
 saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
@@ -410,7 +440,7 @@ update ctx msg model =
                     Just r ->
                         let
                             body =
-                                EventEdit.encode (withRule model (toBody (Remote.toMaybe model.base) ctx.user.email r.values))
+                                EventEdit.encodeWith (scopeFields model) (withRule model (toBody (Remote.toMaybe model.base) ctx.user.email r.values))
 
                             ( keys, key ) =
                                 WriteKey.for (targetPath model.target) body model.keys
@@ -466,10 +496,13 @@ update ctx msg model =
         GotBase result ->
             case result of
                 Ok stored ->
-                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fill stored (Form.init form), repeat = repeatFor stored, repeatEdited = False }, Cmd.none, [] )
+                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False }, Cmd.none, [] )
 
                 Err failure ->
                     ( { model | base = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+
+        SetScope scope ->
+            ( { model | scope = scope }, Cmd.none, [] )
 
         GotLatest result ->
             ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [] )
@@ -540,27 +573,6 @@ shownLocation model =
 
     else
         Autocomplete.setText (Form.get fields.location model.form) model.location
-
-
-repeatFor : Editor -> RecurrencePicker.State
-repeatFor stored =
-    let
-        start =
-            dateOf (startOf stored) |> Maybe.withDefault (Date.fromEpochDay 0)
-    in
-    RecurrencePicker.init "event-repeat" start
-        |> RecurrencePicker.setValue
-            (Recurrence.fromRRule { start = start } stored.rrule
-                |> Result.toMaybe
-                |> Maybe.andThen
-                    (\r ->
-                        if stored.rrule == "" then
-                            Nothing
-
-                        else
-                            Just r
-                    )
-            )
 
 
 {-| The rule to save: the picker's, or the stored one the picker cannot read (kept as it was).
@@ -765,6 +777,11 @@ editor ctx locale model =
                     ]
                     model.location
                 ]
+            , if Scope.applies model.at (baseRule model) then
+                Scope.view ctx.settings locale SetScope model.scope
+
+              else
+                Html.text ""
             , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Locale.pick locale { en = "Repeats", nb = "Gjentas" }), RecurrencePicker.settings ctx.settings ] model.repeat
             , Form.select bound fields.visibility visibilities []
             , Form.textArea bound fields.description [ TextArea.rows 4 ]

@@ -1,4 +1,4 @@
-module Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, startOf, timeOf, timedText, wallOf)
+module Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, repeatFor, startOf, timeOf, timedText, wallOf)
 
 {-| The editor's times as text: a stored event gives a wall clock (`2027-03-10T10:00`) in its
 zone, or inclusive dates when it is all-day; the form keeps a date and a time apart.
@@ -6,7 +6,32 @@ zone, or inclusive dates when it is all-day; the form keeps a date and a time ap
 
 import Api.EventEdit exposing (Editor)
 import Klar.Date as Date exposing (Date)
+import Klar.Recurrence as Recurrence
+import Klar.RecurrencePicker as RecurrencePicker
 import Klar.TimePicker as TimePicker
+
+
+{-| The rule picker for a stored event, from its first day; empty for a single event.
+-}
+repeatFor : Editor -> RecurrencePicker.State
+repeatFor stored =
+    let
+        start =
+            dateOf (startOf stored) |> Maybe.withDefault (Date.fromEpochDay 0)
+    in
+    RecurrencePicker.init "event-repeat" start
+        |> RecurrencePicker.setValue
+            (Recurrence.fromRRule { start = start } stored.rrule
+                |> Result.toMaybe
+                |> Maybe.andThen
+                    (\r ->
+                        if stored.rrule == "" then
+                            Nothing
+
+                        else
+                            Just r
+                    )
+            )
 
 
 orHour : Int -> Maybe TimePicker.Time -> Maybe TimePicker.Time

@@ -5,11 +5,12 @@ series), a calendar, or a calendar taken off the person's list. The request is s
 here; what follows a deletion is asked of the shell as an `Out`.
 -}
 
-import Api
+import Api exposing (Failure)
+import Api.EventEdit as EventEdit
+import Api.Occurrences as Served
 import Context exposing (Context, Out(..))
 import Editor
 import Gcal exposing (CalendarEntry)
-import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
@@ -21,7 +22,7 @@ import Klar.Theme as Theme
 import Occurrence exposing (Occurrence)
 import Time
 import Ui
-import Url
+import WriteKey
 
 
 type Pending
@@ -33,21 +34,23 @@ type Pending
 type alias Model =
     { dialog : ConfirmDialog.State
     , pending : Maybe Pending
-    , deleteAll : Bool
+    , scope : String
+    , keys : WriteKey.State
     }
 
 
 type Msg
     = DialogMsg ConfirmDialog.Msg
-    | SetAll Bool
+    | SetScope String
     | Confirm
     | Cancel
     | Done (Result Problem ())
+    | Cancelled String (Result Failure EventEdit.Saved)
 
 
 init : Model
 init =
-    { dialog = ConfirmDialog.init "confirm", pending = Nothing, deleteAll = False }
+    { dialog = ConfirmDialog.init "confirm", pending = Nothing, scope = "this", keys = WriteKey.init "delete" }
 
 
 {-| Opens the dialog for `pending`; the focus goes back to `opener` when it closes.
@@ -58,14 +61,14 @@ ask pending opener model =
         ( dialog, cmd ) =
             ConfirmDialog.open opener model.dialog
     in
-    ( { model | pending = Just pending, dialog = dialog, deleteAll = False }, Cmd.map DialogMsg cmd )
+    ( { model | pending = Just pending, dialog = dialog, scope = "this" }, Cmd.map DialogMsg cmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
-        SetAll all ->
-            ( { model | deleteAll = all }, Cmd.none, [] )
+        SetScope scope ->
+            ( { model | scope = scope }, Cmd.none, [] )
 
         DialogMsg m ->
             ConfirmDialog.update m model.dialog
@@ -85,10 +88,10 @@ update ctx msg model =
             in
             case model.pending of
                 Just (DeleteEvent occ) ->
-                    if servedSeries occ && not model.deleteAll then
-                        ( busy, deleteOne ctx occ, [] )
+                    if throughEventApi occ then
+                        cancelThroughApi ctx occ busy
 
-                    else if Ui.isRecurring occ.event && not model.deleteAll then
+                    else if Ui.isRecurring occ.event && model.scope /= "all" then
                         ( busy
                         , Api.patchEvent occ.calendar.id
                             occ.event.id
@@ -137,6 +140,32 @@ update ctx msg model =
         Done (Err problem) ->
             ( { model | dialog = ConfirmDialog.setFailed problem model.dialog }, Cmd.none, [] )
 
+        Cancelled key (Ok _) ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.close model.dialog
+
+                -- Undo for one event, one date or the whole series; "following" split the series.
+                offer =
+                    case model.pending of
+                        Just (DeleteEvent occ) ->
+                            if model.scope == "following" && servedSeries occ then
+                                Notify Theme.Success ("“" ++ Occurrence.title occ ++ "” was deleted from this date on.")
+
+                            else
+                                OfferUndo ("“" ++ Occurrence.title occ ++ "” was deleted.") { calendarId = occ.calendar.id, eventId = occ.event.id, title = Occurrence.title occ, undoOf = key }
+
+                        _ ->
+                            Notify Theme.Success "Done."
+            in
+            ( { model | dialog = dialog, pending = Nothing, keys = WriteKey.confirm model.keys }
+            , Cmd.map DialogMsg cmd
+            , [ offer, Deleted, Reload, ModalClosed ]
+            )
+
+        Cancelled _ (Err failure) ->
+            ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = WriteKey.confirm model.keys }, Cmd.none, [] )
+
 
 {-| An occurrence of a series as the server sent it (not an exception of one): its event
 record carries no rule, so the question comes from the served flags.
@@ -151,23 +180,42 @@ servedSeries occ =
             False
 
 
-{-| "Only this date" of a served series: DELETE with scope `this` and the occurrence's start
-(N10), which adds the date to the series' EXDATE on the server.
+{-| An occurrence the person may change, as the server sent it, is deleted through the event
+API (N10): one Idempotency-Key per delete, so that Undo can name it. Anything else (an event
+the person is only a guest of) keeps the Google-shaped route.
 -}
-deleteOne : Context -> Occurrence -> Cmd Msg
-deleteOne ctx occ =
+throughEventApi : Occurrence -> Bool
+throughEventApi occ =
+    case occ.served of
+        Just item ->
+            (item.role == "owner" || item.role == "writer") && not item.invited && item.masked == Served.Unmasked
+
+        Nothing ->
+            False
+
+
+{-| DELETE with the scope the person chose for a series, addressed by the occurrence's start.
+-}
+cancelThroughApi : Context -> Occurrence -> Model -> ( Model, Cmd Msg, List Out )
+cancelThroughApi ctx occ model =
     let
         startMs =
             Maybe.map .startMs occ.served |> Maybe.withDefault 0
+
+        scope =
+            if servedSeries occ then
+                model.scope
+
+            else
+                ""
+
+        target =
+            { calendarId = occ.calendar.id, eventId = occ.event.id }
+
+        ( keys, key ) =
+            WriteKey.for (occ.key ++ "/" ++ scope) (Encode.object [ ( "scope", Encode.string scope ) ]) (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
     in
-    Api.call
-        { method = "DELETE"
-        , path = "api/events/" ++ Url.percentEncode occ.calendar.id ++ "/" ++ Url.percentEncode occ.event.id ++ "?scope=this&originalStartMs=" ++ String.fromInt startMs
-        , key = Just ("delete-" ++ occ.event.id ++ "-" ++ String.fromInt startMs ++ "-" ++ String.fromInt (Time.posixToMillis ctx.now))
-        , body = Just (Encode.object [])
-        }
-        (Decode.succeed ())
-        (Done << Result.mapError Api.toProblem)
+    ( { model | keys = keys }, EventEdit.cancelScoped target { scope = scope, originalStartMs = startMs } key (Cancelled key), [] )
 
 
 view : Model -> Overlay Msg
@@ -186,17 +234,18 @@ view model =
                           , ConfirmDialog.body
                                 [ Radio.view
                                     [ Radio.label "Which events?"
-                                    , Radio.options [ Radio.option "one" ("Only " ++ Format.dateLong Locale.en occ.date), Radio.option "all" "All events in the series" ]
-                                    , Radio.selected
-                                        (Just
-                                            (if model.deleteAll then
-                                                "all"
+                                    , Radio.options
+                                        (Radio.option "this" ("Only " ++ Format.dateLong Locale.en occ.date)
+                                            :: (if servedSeries occ then
+                                                    [ Radio.option "following" "This and following events" ]
 
-                                             else
-                                                "one"
-                                            )
+                                                else
+                                                    []
+                                               )
+                                            ++ [ Radio.option "all" "All events in the series" ]
                                         )
-                                    , Radio.onChange (\k -> SetAll (k == "all"))
+                                    , Radio.selected (Just model.scope)
+                                    , Radio.onChange SetScope
                                     , Radio.id "delete-which"
                                     ]
                                 ]

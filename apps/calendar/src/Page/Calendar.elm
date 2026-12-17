@@ -32,7 +32,7 @@ modules; this one asks for them through `Out`.
 import Agenda
 import Api
 import Api.Occurrences as Served
-import Context exposing (Context, Out(..))
+import Context exposing (Context, Out(..), Undoable)
 import Dict exposing (Dict)
 import Editor exposing (Editor, fromWall, newEditor)
 import Gcal exposing (CalendarEntry, Event, EventTime(..), ResponseStatus)
@@ -121,7 +121,7 @@ type Msg
     | DeleteOccurrence Occurrence
     | OpenPage Occurrence
     | GotReplied (Result Problem Event)
-    | UndoMove Int
+    | Undo Undoable
     | MoveMsg Move.Msg
 
 
@@ -533,8 +533,8 @@ update ctx msg model =
         GotReplied (Err problem) ->
             ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
 
-        UndoMove id ->
-            Move.undo id model.move
+        Undo undoable ->
+            Move.undo (Time.posixToMillis ctx.now) undoable model.move
                 |> (\( move, cmd ) -> ( { model | move = move }, Cmd.map MoveMsg cmd, [] ))
 
         OpenNew ->

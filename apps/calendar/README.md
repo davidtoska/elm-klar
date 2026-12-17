@@ -228,9 +228,9 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
-| Go tests | 60+ | 84 `func Test` (N8c added 4 in `event_detail_test.go`) |
+| Go tests | 60+ | 100 `func Test` (N10 rest added `TestOccurrenceSaysMovedFromAndUnsupported`) |
 | elm-test cases | 15+ | 80 (`CalendarTest`, `RecurrenceParityTest`, `ZoneTest`, `RouteTest`, `EventsApiTest`, `OccurrenceKeyTest`, `ServedOccurrenceTest`) |
-| Browser cases | 22+ | 26 (own file: N10: J5 series this, J6 series following, J7 delete one, J10 guests asked again with Undo; C1, C3 sweep with the dated routes, J1 with the `c` key, J2 drag, J3 keyboard resize, J4 month and day chooser, J8 clock change, holiday and "Week 53", J16 private, J17 free/busy, J19 stale mirror, endpoints, C9/C10 first parts, N8: day header, agenda menu and Load 30 more days, Undo, N8b: C4, C12, C15, N8c: the event page with C2 and the Norwegian rule, 240 guests through the virtual list, Private for Cleo and Not found) plus 3 frozen files |
+| Browser cases | 22+ | 34 (own file: N10 rest: Undo after quick create, Undo after delete, a refused drag springs back with the server's message, the editor's scope question; N10: J5 series this, J6 series following, J7 delete one, J10 guests asked again with Undo; C1, C3 sweep with the dated routes, J1 with the `c` key, J2 drag, J3 keyboard resize, J4 month and day chooser, J8 clock change, holiday and "Week 53", J16 private, J17 free/busy, J19 stale mirror, endpoints, C9/C10 first parts, N8: day header, agenda menu and Load 30 more days, Undo, N8b: C4, C12, C15, N8c: the event page with C2 and the Norwegian rule, 240 guests through the virtual list, Private for Cleo and Not found) plus 3 frozen files |
 | Largest Elm module / Go file | 800 / 600 | `Main.elm` 599 (split in N2, N3; largest module `Ics.elm` 781) / under 600 since N4b |
 | klar-lint | 0 and 0 | not run in N0 |
 

@@ -61,7 +61,7 @@ view config details =
                             False
 
                 editable =
-                    Gcal.canEdit occ.calendar && not isGuest && not busyOnly
+                    Gcal.canEdit occ.calendar && not isGuest && not busyOnly && not (Occurrence.isUnsupported occ)
 
                 openPage =
                     Button.view [ Button.ghost, Button.icon Icon.externalLink, Button.onClick (config.onOpenPage occ), Button.id "details-open-page" ]

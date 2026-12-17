@@ -20,6 +20,7 @@ module Copy.Event exposing
     , historyTab
     , localAt
     , maskedHelp
+    , movedFrom
     , myReply
     , noAccessDescription
     , noAccessTitle
@@ -302,6 +303,11 @@ unsupportedRule l =
 changedOccurrence : Locale -> String
 changedOccurrence l =
     t l "This date was changed on its own." "Denne datoen er endret for seg."
+
+
+movedFrom : Locale -> String -> String
+movedFrom l before =
+    t l ("Moved from " ++ before ++ ".") ("Flyttet fra " ++ before ++ ".")
 
 
 maskedHelp : Locale -> String -> String

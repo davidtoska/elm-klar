@@ -2,6 +2,8 @@ module Api.EventEdit exposing
     ( Body
     , Editor
     , Saved
+    , cancel
+    , cancelScoped
     , editPath
     , encode
     , encodeWith
@@ -176,6 +178,29 @@ save target key value =
 
         Just t ->
             Api.call { method = "PATCH", path = eventPath t.calendarId t.eventId, key = Just key, body = Just value } savedDecoder
+
+
+{-| DELETE of an event (it is cancelled), with its Idempotency-Key.
+-}
+cancel : { calendarId : String, eventId : String } -> String -> (Result Failure Saved -> msg) -> Cmd msg
+cancel target key =
+    cancelScoped target { scope = "", originalStartMs = 0 } key
+
+
+{-| DELETE of one occurrence (`this`), of it and the later ones (`following`) or of the whole
+series (`all` or empty), addressed by the occurrence's original start.
+-}
+cancelScoped : { calendarId : String, eventId : String } -> { scope : String, originalStartMs : Int } -> String -> (Result Failure Saved -> msg) -> Cmd msg
+cancelScoped target which key =
+    let
+        query =
+            if which.scope == "" || which.scope == "all" then
+                ""
+
+            else
+                "?scope=" ++ which.scope ++ "&originalStartMs=" ++ String.fromInt which.originalStartMs
+    in
+    Api.call { method = "DELETE", path = eventPath target.calendarId target.eventId ++ query, key = Just key, body = Just (Encode.object []) } savedDecoder
 
 
 {-| The company's sites as suggestions for the location: the name, with the address and the
