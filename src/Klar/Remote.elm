@@ -1,5 +1,5 @@
 module Klar.Remote exposing
-    ( Remote(..), fromResult, map, map2, map3, toMaybe, withDefault, isLoading, isLoaded, isFailed
+    ( Remote(..), fromResult, map, map2, map3, toMaybe, withDefault, isNotAsked, isLoading, isLoaded, isFailed
     , Kept, refresh, settle, refreshWith, isRefreshing, isStale, staleProblem, loadedAt, staleIn
     , Problem, problem, withTitle, withDetail, withCode, withBody, isRetryable
     , title, detail, code, kind, extension
@@ -63,6 +63,21 @@ and combine two with `map2` (three with `map3`). A `case` of your own on a `Remo
 `Kept` (or `toMaybe`): a `case` that only knows `Loaded` shows a skeleton while the
 data is refreshed.
 
+**Never compare a `Remote` with `==`.** `model.latest == Remote.NotAsked` compares the
+data inside too, and Elm throws when that data holds a function (an optimized build
+threw in `_Utils_eqHelp`); it is also wrong for `Kept`, whose time and refresh flag
+are not what you mean. Ask with a predicate or a `case`:
+
+    if Remote.isNotAsked model.latest then
+        fetchLatest
+
+    case model.latest of
+        NotAsked ->
+            fetchLatest
+
+        _ ->
+            Cmd.none
+
 A `Problem` says what went wrong in terms that decide what to tell the user: a
 `Kind` (whether trying again could help), an optional title, explanation and
 code. Turn your own error type into one with `problem` and a `Kind`, and
@@ -100,7 +115,7 @@ is drawn with `extension`, so a conflict can show what changed without asking ag
 
 # Remote data
 
-@docs Remote, fromResult, map, map2, map3, toMaybe, withDefault, isLoading, isLoaded, isFailed
+@docs Remote, fromResult, map, map2, map3, toMaybe, withDefault, isNotAsked, isLoading, isLoaded, isFailed
 
 
 # Refreshing and old data
@@ -704,6 +719,26 @@ fromResult result =
 
         Err p ->
             Failed p
+
+
+{-| Whether nothing has been asked for yet. Use it instead of `== NotAsked`, which
+compares the data and can throw when the data holds a function.
+
+    if Remote.isNotAsked model.orders then
+        ( { model | orders = Remote.refresh model.orders }, fetchOrders )
+
+    else
+        ( model, Cmd.none )
+
+-}
+isNotAsked : Remote a -> Bool
+isNotAsked remote =
+    case remote of
+        NotAsked ->
+            True
+
+        _ ->
+            False
 
 
 {-| Whether the first request is on its way and there is nothing to show yet.

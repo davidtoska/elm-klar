@@ -97,6 +97,10 @@ remote =
                     (List.map (\r -> ( Remote.isLoading r, Remote.isLoaded r, Remote.isFailed r ))
                         [ NotAsked, Loading, Failed failure, Loaded () ]
                     )
+        , test "isNotAsked" <|
+            \_ ->
+                Expect.equal [ True, False, False, False ]
+                    (List.map Remote.isNotAsked [ NotAsked, Loading, Failed failure, Loaded (\x -> x + 1) ])
         , test "isLoading is not confused by data that contains functions" <|
             \_ -> Expect.equal False (Remote.isLoading (Loaded (\x -> x + 1)))
         ]
