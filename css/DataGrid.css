@@ -129,6 +129,9 @@
 }/* The ground of a pinned cell (DataGrid.pinned): the cells scrolled under it must not show through. One class and before the tints (changed, selected, read-only, the header's ground), so they still win; the sticky rules are at the end. */
 .klar-data-grid__cell--pinned {
   background: var(--klar-surface);
+}/* the same ground for the column of Remove buttons pinned to the end (DataGrid.onRemove) */
+.klar-data-grid__cell--pinned-end {
+  background: var(--klar-surface);
 }/* The clipboard box: a text box over the focused cell that holds the focus, so the browser's own copy, cut and paste reach the grid (DataGrid.viewProxy). It is not seen and takes no clicks; the cell around it shows the focus. Its font is at least 16px, or iOS zooms the page when it takes the focus. */
 .klar-data-grid__clipboard {/* its selected text is what the browser copies: never user-select none from the cell */
   -webkit-user-select: text;
@@ -444,6 +447,31 @@
 }
 .klar-data-grid__table--pinned.klar-data-grid__table--removable .klar-data-grid__row {
   grid-template-columns: repeat(var(--klar-data-grid-pins, 1), var(--klar-data-grid-pin-w)) repeat(var(--klar-data-grid-free, 1), minmax(8rem, 1fr)) var(--klar-data-grid-remove-w);
+}
+/* The column of Remove buttons is pinned to the end (inset-inline-end, so also in a right-to-left page), as AG Grid and MUI X pin an actions column: in a grid wider than its box the buttons stay in view while it scrolls sideways, over the cells scrolled under them, with a line at their edge. Its cells, header and footer cell have the pinned ground (above); the focus targets of the other cells keep its width of room at their end, so the browser's scrolling to a focused cell stops clear of it. */
+.klar-data-grid__table--removable .klar-data-grid__cell--pinned-end {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: var(--klar-z-sticky);
+  border-inline-start: 1px solid var(--klar-border);
+}
+.klar-data-grid__table--removable :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned-end),
+.klar-data-grid__table--removable .klar-data-grid__cell:not(.klar-data-grid__cell--pinned-end) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
+  scroll-margin-inline-end: var(--klar-data-grid-remove-w);
+}
+.klar-data-grid__table--removable .klar-data-grid__cell--pinned-end:focus-within {
+  z-index: calc(var(--klar-z-sticky) + 2);
+}
+.klar-data-grid__table--removable .klar-data-grid__header.klar-data-grid__cell--pinned-end {
+  z-index: calc(var(--klar-z-sticky) + 1);
+  background: var(--klar-surface-subtle);
+}
+.klar-data-grid__table--removable .klar-data-grid__total.klar-data-grid__cell--pinned-end {
+  background: var(--klar-surface-subtle);
+}
+.klar-data-grid__table--virtual.klar-data-grid__table--removable .klar-data-grid__head .klar-data-grid__row,
+.klar-data-grid__table--virtual.klar-data-grid__table--removable .klar-data-grid__row--foot {
+  z-index: calc(var(--klar-z-sticky) + 3);
 }
 .klar-data-grid__cell--remove {
   display: flex;

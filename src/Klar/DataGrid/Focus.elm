@@ -7,6 +7,7 @@ import Browser.Dom as Dom
 import Klar.DataGrid.DomIds exposing (cellDomId, gridDomId, proxyDomId)
 import Klar.DataGrid.Layout exposing (rowPx)
 import Klar.DataGrid.Types exposing (Action(..), Pointer, Target)
+import Klar.DataGrid.Values exposing (removeColumnId)
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Task
@@ -83,7 +84,8 @@ revealInPage gridId t =
 clipboard box, a hidden text box, and Chrome does not scroll a focused text box
 into view the way it does a focused cell, so the grid does it: the cell's place is
 read from the box as it is after the focus (a scroll the browser did itself leaves
-nothing to do).
+nothing to do). The cell is kept clear of the pinned columns at the start (`pinned`)
+and of the column of Remove buttons pinned to the end (`onRemove`).
 -}
 revealColumn : String -> Target -> Task.Task Dom.Error ()
 revealColumn gridId t =
@@ -100,9 +102,20 @@ revealColumn gridId t =
 
                 Nothing ->
                     Task.succeed 0
+
+        -- the width of the column of Remove buttons pinned to the end (`onRemove`), the
+        -- row's own cell of it: 0 without one, and for a target in it
+        endWidth =
+            if t.column == removeColumnId then
+                Task.succeed 0
+
+            else
+                Dom.getElement (cellDomId gridId t.row removeColumnId)
+                    |> Task.map (\e -> e.element.width)
+                    |> Task.onError (\_ -> Task.succeed 0)
     in
-    Task.map4
-        (\viewport box cell pinned ->
+    Task.map5
+        (\viewport box cell pinned pinnedEnd ->
             let
                 -- the cell's left edge from the box's left edge (its 1px border is
                 -- not worth reading: a cell is never hidden by it), less the pinned
@@ -112,7 +125,7 @@ revealColumn gridId t =
                     cell.element.x - box.element.x - pinned
 
                 shown =
-                    viewport.viewport.width - pinned
+                    viewport.viewport.width - pinned - pinnedEnd
 
                 x =
                     if left < 0 then
@@ -131,6 +144,7 @@ revealColumn gridId t =
         (Dom.getElement (gridDomId gridId))
         (Dom.getElement (cellDomId gridId t.row t.column))
         pinWidth
+        endWidth
         |> Task.andThen
             (\m ->
                 if m.to == m.from then

@@ -1,4 +1,4 @@
-module Klar.DataGrid.Fill exposing (fillCell, fillHandle, fillMove, fillOf, fillOver, fillPlan, fillRelease, fillReleaseAt, fillSource, fillToBlockEnd, filling, modHeld)
+module Klar.DataGrid.Fill exposing (dataPart, fillCell, fillHandle, fillMove, fillOf, fillOver, fillPlan, fillRelease, fillReleaseAt, fillSource, fillToBlockEnd, filling, modHeld)
 
 {-| The fill handle and Mod+D and Mod+R: the cells a fill writes.
 -}
@@ -71,8 +71,13 @@ fillPlan : Env msg -> Cell -> Maybe { source : Range, box : Range }
 fillPlan env over =
     Maybe.map2 Tuple.pair (fillSource env) (positionOf env over)
         |> Maybe.andThen
-            (\( r, ( tr, tc ) ) ->
+            (\( r, ( tr, tc0 ) ) ->
                 let
+                    -- the column of Remove buttons (`onRemove`, last) is never filled: the
+                    -- pointer over it is over the last column of data
+                    tc =
+                        min tc0 (env.dataCols - 1)
+
                     down =
                         if tr > r.bottom then
                             tr - r.bottom
@@ -124,7 +129,7 @@ fillPlan env over =
 -}
 fillSource : Env msg -> Maybe Range
 fillSource env =
-    case env.range of
+    (case env.range of
         Just r ->
             Just r
 
@@ -132,6 +137,22 @@ fillSource env =
             env.stop
                 |> Maybe.andThen (\( row, column ) -> positionOf env { row = row, column = column })
                 |> Maybe.map (\( r, c ) -> { top = r, bottom = r, start = c, end = c })
+    )
+        |> Maybe.andThen (dataPart env)
+
+
+{-| The part of a box in the columns of data: without the column of Remove buttons
+(`onRemove`, the grid's last), which holds nothing to fill from or into. A box of Remove
+cells alone has none (`Nothing`). The fill handle sits on this part's last cell, so a
+range that ends in the Remove column (Shift+End) still has one.
+-}
+dataPart : Env msg -> Range -> Maybe Range
+dataPart env r =
+    if r.start > env.dataCols - 1 then
+        Nothing
+
+    else
+        Just { r | end = min r.end (env.dataCols - 1) }
 
 
 {-| A fill drag let go: the cells the drag reached are filled from the source box (see

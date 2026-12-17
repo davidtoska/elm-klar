@@ -1,4 +1,4 @@
-module Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell, viewProxy)
+module Klar.DataGrid.ViewCell exposing (pinClasses, pinEndClass, pinOffset, viewCell, viewProxy)
 
 {-| A cell and its clipboard box.
 -}
@@ -10,7 +10,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.DataGrid.Clipboard exposing (boxText, cellTsv, clearing, clipping, copyLimit, proxyInput)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId, saveDomId)
-import Klar.DataGrid.Fill exposing (fillHandle, fillOver, fillReleaseAt)
+import Klar.DataGrid.Fill exposing (dataPart, fillHandle, fillOver, fillReleaseAt)
 import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick)
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
@@ -121,6 +121,7 @@ viewRemoveCell env ri key removing ci c =
         [ Internal.cls
             ([ "klar-data-grid__cell"
              , "klar-data-grid__cell--remove"
+             , pinEndClass True
              , if selected then
                 "klar-data-grid__cell--selected"
 
@@ -396,10 +397,17 @@ viewDataCell env ri key row draft shownRowSave ci column =
             s.editing
                 == Nothing
                 && (case env.range of
-                        Just r ->
-                            -- a column that is read-only as a whole is passed over before
+                        Just range ->
+                            -- on the last column of data in the range: a range that ends in
+                            -- the column of Remove buttons (Shift+End) has its handle beside
+                            -- it; a column that is read-only as a whole is passed over before
                             -- its rows are looked at
-                            ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.columnsEditable == Just True && anyRowFrom r.top r.bottom (\j -> env.editable j i)) (List.range r.start r.end)
+                            case dataPart env range of
+                                Just r ->
+                                    ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.columnsEditable == Just True && anyRowFrom r.top r.bottom (\j -> env.editable j i)) (List.range r.start r.end)
+
+                                Nothing ->
+                                    False
 
                         Nothing ->
                             here && c.editable
@@ -784,6 +792,19 @@ pinClasses pins ci =
 
     else
         []
+
+
+{-| The class of a cell of the column of Remove buttons (`onRemove`), its header and its
+footer cell: pinned to the end, as the actions column of AG Grid and MUI X, so a grid
+wider than its box keeps its Remove buttons in view while it scrolls sideways.
+-}
+pinEndClass : Bool -> String
+pinEndClass removes =
+    if removes then
+        "klar-data-grid__cell--pinned-end"
+
+    else
+        ""
 
 
 {-| The place of a pinned cell among the pinned columns, which sets how far from the

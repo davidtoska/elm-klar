@@ -15,7 +15,7 @@ import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
 import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownOf, shownSave, totalOf)
-import Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell)
+import Klar.DataGrid.ViewCell exposing (pinClasses, pinEndClass, pinOffset, viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -224,7 +224,7 @@ viewTable env config rows layout rowCount colCount =
                 (List.indexedMap
                     (\ci c ->
                         Html.div
-                            [ Internal.cls ("klar-data-grid__header" :: pinClasses pins ci)
+                            [ Internal.cls ("klar-data-grid__header" :: pinEndClass c.removes :: pinClasses pins ci)
                             , pinOffset pins ci
                             , Attr.attribute "role" "columnheader"
                             , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
@@ -373,7 +373,8 @@ viewFooter env config rows rowCount =
                                else
                                 ""
                              ]
-                                ++ pinClasses env.pins ci
+                                ++ pinEndClass c.removes
+                                :: pinClasses env.pins ci
                             )
                         , pinOffset env.pins ci
                         , Attr.id (footDomId env.state.id c.id)

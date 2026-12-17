@@ -2100,7 +2100,10 @@ the grid with `focusAfterRemoval`, in the same `update`.
     , Grid.onRemove RemoveLine
 
 The buttons are a last column of the grid, after the columns you give, with no header
-text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). Each is named for
+text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). The column is pinned
+to the end, as an actions column is in AG Grid and MUI X: in a grid wider than its box
+the buttons stay in view while it scrolls sideways, and a cell of data focused beside
+them scrolls clear of them. Each is named for
 its row by the text of its first column as the user sees it, typed text included:
 "Remove row: Hammer"; a row whose first cell is empty is named by its number, "Remove
 row 4". The column is in the grid's arrow path: the button is focused as a cell is
@@ -2112,7 +2115,8 @@ removes the row").
 
 With a range of cells selected the column is a read-only column: Enter moves inside
 the range as on any cell, and copy, cut and paste work from its cells as from any
-other. It holds no data: a copy leaves it out, a paste or a fill skips it, and the
+other. It holds no data: a copy leaves it out, a paste or a fill skips it (a range
+that ends in it, after Shift+End, has its fill handle on its last column of data), and the
 cells counted ("6 cells selected", "Copied 6 cells") are cells of data only. After a
 removal `focusAfterRemoval` puts the focus on the Remove button of the next row (else
 the row before it), so pressing Enter again removes the next row, as in a list.

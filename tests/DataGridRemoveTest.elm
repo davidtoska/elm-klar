@@ -13,6 +13,7 @@ import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Settings as Settings
+import Support.Css as Css
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -116,6 +117,21 @@ sent state row column event =
 step : String -> Grid.ColumnId -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
 step row column event state =
     case sent state row column event of
+        Ok (GridMsg inner) ->
+            Ok (Tuple.first (Grid.update inner state))
+
+        Ok (Remove id) ->
+            Err ("removed " ++ id)
+
+        Err problem ->
+            Err problem
+
+
+{-| Apply the grid message an event on the element found by these selectors sends.
+-}
+onElement : List S.Selector -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+onElement selector event state =
+    case Grid.view GridMsg attributes state |> Query.fromHtml |> Query.find selector |> Event.simulate event |> Event.toResult of
         Ok (GridMsg inner) ->
             Ok (Tuple.first (Grid.update inner state))
 
@@ -275,6 +291,80 @@ suite =
                     , \s -> Grid.canSave attributes s |> Expect.equal True
                     ]
                     start
+        , test "a range that ends on the Remove cell has its fill handle on its last column of data" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } "End")
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \s -> cellOf attributes s "p1" sku |> Query.has [ S.class "klar-data-grid__fill-handle" ]
+                                , \s -> cellOf attributes s "p1" removeColumn |> Query.findAll [ S.class "klar-data-grid__fill-handle" ] |> Query.count (Expect.equal 0)
+                                ]
+                                state
+                        )
+                    |> Result.withDefault (Expect.fail "Shift+End did not extend")
+        , test "a range of Remove cells alone has no fill handle" <|
+            \_ ->
+                start
+                    |> step "p1" name (key { ctrl = False } "End")
+                    |> Result.andThen (step "p1" removeColumn (keyWith { ctrl = False, shift = True, repeat = False } "ArrowDown"))
+                    |> Result.map
+                        (\state ->
+                            Grid.view GridMsg attributes state
+                                |> Query.fromHtml
+                                |> Query.findAll [ S.class "klar-data-grid__fill-handle" ]
+                                |> Query.count (Expect.equal 0)
+                        )
+                    |> Result.withDefault (Expect.fail "Shift+ArrowDown did not extend")
+        , test "the fill handle of such a range let go on the next row's Remove cell fills that row's cells of data" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } "End")
+                    |> Result.andThen (onElement [ S.class "klar-data-grid__fill-handle" ] (Event.custom "pointerdown" (Encode.object [ ( "pointerType", Encode.string "mouse" ), ( "button", Encode.int 0 ) ])))
+                    |> Result.andThen (step "p2" removeColumn (Event.custom "pointerup" (Encode.object [])))
+                    |> Result.map (\state -> cellOf attributes state "p2" name |> Query.has [ S.containing [ S.text "Hammer" ] ])
+                    |> Result.withDefault (Expect.fail "the fill was not handled")
+        , test "the Remove cells and their header are pinned to the end; the cells of data are not" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> cellOf attributes start "p1" removeColumn |> Query.has [ S.class "klar-data-grid__cell--pinned-end" ]
+                    , \_ -> cellOf attributes start "p1" sku |> Query.hasNot [ S.class "klar-data-grid__cell--pinned-end" ]
+                    , \_ ->
+                        Grid.view GridMsg attributes start
+                            |> Query.fromHtml
+                            |> Query.find [ S.attribute (Attr.attribute "role" "columnheader"), S.attribute (Attr.attribute "aria-colindex" "3") ]
+                            |> Query.has [ S.class "klar-data-grid__cell--pinned-end" ]
+                    ]
+                    ()
+        , test "the column sticks to the end (a logical side, so also right to left) over an opaque ground, before the tints" <|
+            \_ ->
+                let
+                    ground =
+                        String.indexes ".klar-data-grid__cell--pinned-end{background: var(--klar-surface)}" Css.rules
+
+                    selected =
+                        String.indexes ".klar-data-grid__cell--selected{" Css.rules
+                in
+                Expect.all
+                    [ \_ ->
+                        Css.rules
+                            |> String.contains ".klar-data-grid__table--removable .klar-data-grid__cell--pinned-end{position: sticky;inset-inline-end: 0;"
+                            |> Expect.equal True
+                    , \_ ->
+                        case ( ground, selected ) of
+                            ( g :: _, t :: _ ) ->
+                                Expect.lessThan t g
+
+                            _ ->
+                                Expect.fail "a rule is missing"
+                    ]
+                    ()
+        , test "a focused cell of data is scrolled clear of the Remove column: the other cells' focus targets keep its width as scroll margin" <|
+            \_ ->
+                Css.rules
+                    |> String.contains ".klar-data-grid__cell:not(.klar-data-grid__cell--pinned-end) :is(.klar-data-grid__clipboard,.klar-data-grid__input){scroll-margin-inline-end: var(--klar-data-grid-remove-w)}"
+                    |> Expect.equal True
         , test "without rowId the grid is read-only and draws no Remove buttons" <|
             \_ ->
                 Grid.view GridMsg (List.drop 3 attributes) start

@@ -10,7 +10,10 @@
 // moves inside a range, and a range drag near the bottom of the long grid scrolls it.
 // The journal: its pinned first column stays in view while the grid scrolls sideways
 // (moving in it keeps the scroll, a focused pinned cell is on top), and a serverChoice
-// code committed with a fast Enter settles when the pretend server answers.
+// code committed with a fast Enter settles when the pretend server answers. Its Remove column
+// (onRemove) is pinned to the end while it scrolls sideways (a data cell focused beside it
+// scrolls clear of it), and a range that ends in it (Shift+End) has a fill handle on its
+// last column of data, which fills by drag.
 // The totals grid (virtual, SKU pinned, a footer of totals): the footer stays at the bottom
 // of the box with no row drawn over it, the arrows, Mod+End, Home and End go into and along it
 // and ArrowUp back, a footer cell holds no Tab stop; the pinned cells (header, body, footer)
@@ -613,6 +616,85 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.equal(state.within, true, JSON.stringify(state));
     assert.equal(state.top, true, `the focused pinned cell is on top at its middle: ${JSON.stringify(state)}`);
     assert.ok(state.focused > state.other, `above the other pinned cells: ${JSON.stringify(state)}`);
+  });
+
+  // the 560px journal runs past the gallery's stage, under the playground panel beside it:
+  // the panel is hidden, so what is on top at a point is the grid's
+  const uncover = async () => {
+    await b.evaluate(`document.querySelectorAll('.playground-panel').forEach(p => { p.style.visibility = 'hidden'; })`);
+    await frames(b);
+  };
+
+  await t.test('x: the Remove column is pinned to the end while the grid scrolls sideways; a cell focused beside it is not under it', async () => {
+    await openJournal();
+    await uncover();
+    const last = Number(await b.evaluate(`${journal}.getAttribute('aria-colcount')`));
+    const remove = row => b.evaluate(`(() => { const c = ${cell('journal-grid', row, last)}; const r = c.getBoundingClientRect(); const g = ${journal};
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { pinned: c.classList.contains('klar-data-grid__cell--pinned-end'), button: !!c.querySelector('.klar-data-grid__remove'),
+               left: r.left, right: r.right, edge: g.getBoundingClientRect().left + g.clientLeft + g.clientWidth, onTop: !!top && top.closest('[role=gridcell]') === c }; })()`);
+    assert.ok(await b.evaluate(`${journal}.scrollWidth - ${journal}.clientWidth > 100`), 'the journal scrolls sideways');
+    for (const scroll of [0, 150, 100000]) {
+      await b.evaluate(`${journal}.scrollLeft = ${scroll}`);
+      await frames(b);
+      const at = await remove(1);
+      assert.ok(at.pinned && at.button, `a Remove cell, pinned to the end: ${JSON.stringify(at)}`);
+      assert.ok(Math.abs(at.right - at.edge) <= 2, `at the right edge of the box (scrollLeft ${scroll}): ${JSON.stringify(at)}`);
+      assert.ok(at.onTop, `drawn over the cells scrolled under it (scrollLeft ${scroll}): ${JSON.stringify(at)}`);
+    }
+    const header = await b.evaluate(`(() => { const h = document.querySelector('#journal-grid [role=columnheader][aria-colindex="${last}"]'); return h.classList.contains('klar-data-grid__cell--pinned-end') && getComputedStyle(h).position; })()`);
+    assert.equal(header, 'sticky', 'its header sticks too');
+
+    // the last column of data, focused from the start, scrolls into view beside the Remove column
+    await b.evaluate(`${journal}.scrollLeft = 0`);
+    await focusCell(b, 'journal-grid', 1, 3);
+    const column = () => b.evaluate(`document.activeElement.closest('[role=gridcell]').getAttribute('aria-colindex')`);
+    await press(b, 'End');
+    assert.equal(await column(), String(last), 'End reaches the Remove cell');
+    await press(b, 'ArrowLeft');
+    assert.equal(await column(), String(last - 1));
+    const beside = await b.evaluate(`${cell('journal-grid', 1, last - 1)}.getBoundingClientRect().right`);
+    const pin = await remove(1);
+    assert.ok(beside <= pin.left + 1, `the last data cell is beside the Remove column, not under it: ${JSON.stringify({ beside, pin })}`);
+  });
+
+  await t.test('y: a range that ends in the Remove column has a fill handle on its last column of data', async () => {
+    await openJournal();
+    await uncover();
+    const last = Number(await b.evaluate(`${journal}.getAttribute('aria-colcount')`));
+    const handle = `document.querySelector('#journal-grid .klar-data-grid__fill-handle')`;
+    await focusCell(b, 'journal-grid', 1, 3);
+    await press(b, 'End', 8);
+    assert.equal(await b.evaluate(`document.activeElement.closest('[role=gridcell]').getAttribute('aria-colindex')`), String(last), 'Shift+End ends the range in the Remove column');
+    // the focused Remove cell is pinned, so it is in view without a scroll: scroll to the range's end
+    await b.evaluate(`${journal}.scrollLeft = ${journal}.scrollWidth`);
+    await b.evaluate(`${cell('journal-grid', 2, last - 1)}.scrollIntoView({ block: 'center', inline: 'nearest' })`);
+    await frames(b);
+    const drawn = await b.evaluate(`(() => { const h = ${handle}; if (!h) return null; const c = h.closest('[role=gridcell]'); const r = h.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { column: c.getAttribute('aria-colindex'), row: c.closest('[role=row]').getAttribute('aria-rowindex'), onTop: top === h, top: top && top.className, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    assert.ok(drawn, 'a fill handle is drawn');
+    assert.deepEqual([drawn.row, drawn.column], ['2', String(last - 1)], `on the last data cell of the range: ${JSON.stringify(drawn)}`);
+    assert.ok(drawn.onTop, `not under the pinned Remove column: ${JSON.stringify(drawn)}`);
+
+    // drag it one row down: the row's cells of data are filled, the Remove column is not
+    const description = row => b.evaluate(`${cell('journal-grid', row, 3)}.firstChild.textContent`);
+    const before = [await description(1), await description(2)];
+    const to = await b.evaluate(`(() => { const r = ${cell('journal-grid', 2, last - 1)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const mouse = (type, at, buttons) => b.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: 1 });
+    await mouse('mouseMoved', drawn, 0);
+    await mouse('mousePressed', drawn, 1);
+    await frames(b);
+    await mouse('mouseMoved', to, 1);
+    await frames(b);
+    assert.equal(await b.evaluate(`!!${cell('journal-grid', 2, last)}.querySelector('.klar-data-grid__fill-target')`), false, 'the Remove cell is not outlined');
+    await mouse('mouseReleased', to, 0);
+    await frames(b);
+    assert.match(await b.evaluate(status('journal-grid')), /Filled/);
+    assert.equal(await description(2), before[0], 'row 2 takes the description of row 1');
+    await press(b, 'z', ctrl);
+    assert.equal(await description(2), before[1], 'undo takes the fill back');
+    await press(b, 'Escape');
   });
 
   await t.test('s: a serverChoice code typed and committed with a fast Enter settles when the answer comes', async () => {
