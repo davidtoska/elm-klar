@@ -130,7 +130,7 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/people/scripts/browser.test.mjs",
+        "apps/people/scripts/browser.test.mjs", "apps/people/scripts/browser-pay.test.mjs",
         "apps/people/scripts/browser-leave.test.mjs",
         "apps/people/scripts/browser-admin.test.mjs",
         "apps/people/scripts/browser-home.test.mjs",

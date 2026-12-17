@@ -50,6 +50,7 @@ import Klar.Theme as Theme
 import Page.EmployeeActions as Actions
 import Page.EmployeeActivity as ActivityView
 import Page.EmployeeLeave as TimeOff
+import Page.EmployeePay as EmployeePay
 import Page.EmployeeReviews as ReviewsTab
 import Page.EmployeeTerminate as Terminate
 import Route
@@ -722,53 +723,54 @@ jobPay ctx model detail =
         [ Card.view [ Card.title (t C.jobAndPay) ] [ list ctx [ Ui.restricted ctx (t C.jobHistory) "employment.viewAll" ] ] ]
 
     else
-        [ Card.view [ Card.title (t C.jobHistory) ]
-            [ case Remote.map .job model.records of
-                Remote.Loaded Nothing ->
-                    list ctx [ Ui.restricted ctx (t C.jobHistory) "employment.viewAll" ]
+        (Remote.toMaybe model.records |> Maybe.map (EmployeePay.view ctx) |> Maybe.withDefault [])
+            ++ [ Card.view [ Card.title (t C.jobHistory) ]
+                    [ case Remote.map .job model.records of
+                        Remote.Loaded Nothing ->
+                            list ctx [ Ui.restricted ctx (t C.jobHistory) "employment.viewAll" ]
 
-                remote ->
-                    Table.view JobTableMsg
-                        [ Table.rowId Ids.int .id
-                        , Table.rowLabel .effectiveFrom
-                        , Table.remote (Remote.map (Maybe.withDefault []) remote)
-                        , Table.columns
-                            [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
-                            , Table.text (Table.columnId "title") (t Copy.jobTitle) .title []
-                            , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName []
-                            , Table.text (Table.columnId "manager") (t Copy.manager) .managerName []
-                            , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
-                            , Table.text (Table.columnId "state") (t Copy.status) state []
-                            ]
-                        , Table.settings ctx.settings
-                        , Table.onRetry RetryRecords
-                        , Table.ariaLabel (t C.jobHistory)
-                        , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
-                        ]
-                        model.jobTable
-            ]
-        , Card.view [ Card.title (t C.payHistory) ]
-            [ case Remote.map .pay model.records of
-                Remote.Loaded Nothing ->
-                    list ctx [ Ui.restricted ctx (t Copy.salary) "compensation.viewAll" ]
+                        remote ->
+                            Table.view JobTableMsg
+                                [ Table.rowId Ids.int .id
+                                , Table.rowLabel .effectiveFrom
+                                , Table.remote (Remote.map (Maybe.withDefault []) remote)
+                                , Table.columns
+                                    [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
+                                    , Table.text (Table.columnId "title") (t Copy.jobTitle) .title []
+                                    , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName []
+                                    , Table.text (Table.columnId "manager") (t Copy.manager) .managerName []
+                                    , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
+                                    , Table.text (Table.columnId "state") (t Copy.status) state []
+                                    ]
+                                , Table.settings ctx.settings
+                                , Table.onRetry RetryRecords
+                                , Table.ariaLabel (t C.jobHistory)
+                                , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
+                                ]
+                                model.jobTable
+                    ]
+               , Card.view [ Card.title (t C.payHistory) ]
+                    [ case Remote.map .pay model.records of
+                        Remote.Loaded Nothing ->
+                            list ctx [ Ui.restricted ctx (t Copy.salary) "compensation.viewAll" ]
 
-                remote ->
-                    Table.view PayTableMsg
-                        [ Table.rowId Ids.int .id
-                        , Table.rowLabel .effectiveFrom
-                        , Table.remote (Remote.map (Maybe.withDefault []) remote)
-                        , Table.columns
-                            [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
-                            , Table.text (Table.columnId "salary") (t Copy.salary) (\r -> money ctx (Just r.salaryMinor) (Just r.currency)) []
-                            , Table.text (Table.columnId "bonus") (t Copy.bonus) (\r -> String.fromInt r.bonusPercent ++ " %") []
-                            , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
-                            , Table.text (Table.columnId "state") (t Copy.status) state []
-                            ]
-                        , Table.settings ctx.settings
-                        , Table.onRetry RetryRecords
-                        , Table.ariaLabel (t C.payHistory)
-                        , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
-                        ]
-                        model.payTable
-            ]
-        ]
+                        remote ->
+                            Table.view PayTableMsg
+                                [ Table.rowId Ids.int .id
+                                , Table.rowLabel .effectiveFrom
+                                , Table.remote (Remote.map (Maybe.withDefault []) remote)
+                                , Table.columns
+                                    [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
+                                    , Table.text (Table.columnId "salary") (t Copy.salary) (\r -> money ctx (Just r.salaryMinor) (Just r.currency)) []
+                                    , Table.text (Table.columnId "bonus") (t Copy.bonus) (\r -> String.fromInt r.bonusPercent ++ " %") []
+                                    , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
+                                    , Table.text (Table.columnId "state") (t Copy.status) state []
+                                    ]
+                                , Table.settings ctx.settings
+                                , Table.onRetry RetryRecords
+                                , Table.ariaLabel (t C.payHistory)
+                                , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
+                                ]
+                                model.payTable
+                    ]
+               ]

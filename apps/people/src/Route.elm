@@ -50,6 +50,8 @@ type Route
     | Audit
     | ReportWorkforce
     | ReportAbsence
+    | Pay
+    | PayBands
     | AdminUsers
     | AdminRoles (Maybe Int)
     | Settings
@@ -96,6 +98,8 @@ parser =
         , Parser.map Audit (s "audit")
         , Parser.map ReportWorkforce (s "reports" </> s "workforce")
         , Parser.map ReportAbsence (s "reports" </> s "absence")
+        , Parser.map PayBands (s "pay" </> s "bands")
+        , Parser.map Pay (s "pay")
         , Parser.map AdminUsers (s "admin" </> s "users")
         , Parser.map AdminRoles (s "admin" </> s "roles" <?> Query.int "employee")
         , Parser.map Settings (s "settings")
@@ -109,7 +113,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/pay" ]
+    []
 
 
 {-| The print documents are drawn without the shell.
@@ -233,6 +237,12 @@ href route =
 
         ReportAbsence ->
             "/reports/absence"
+
+        Pay ->
+            "/pay"
+
+        PayBands ->
+            "/pay/bands"
 
         AdminUsers ->
             "/admin/users"
@@ -387,6 +397,12 @@ title locale route =
 
                 ReportAbsence ->
                     pick "Fravær" "Absence"
+
+                Pay ->
+                    pick "Lønn og bånd" "Pay and bands"
+
+                PayBands ->
+                    pick "Lønnsbånd" "Salary bands"
 
                 AdminUsers ->
                     pick "Brukere" "Users"
