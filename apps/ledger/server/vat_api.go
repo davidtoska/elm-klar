@@ -106,6 +106,9 @@ func fileVatTerm(c *Ctx) (any, error) {
 	if err := c.audit("vat.file", "vat_return", id, t.Label); err != nil {
 		return nil, err
 	}
+	if err := notifyWith(c.db, c.stamp(), "vat.file", c.user.ID, "vat.filed", map[string]any{"term": t.Label, "by": c.user.Name}, "vat_return", id); err != nil {
+		return nil, err
+	}
 	c.status = 201
 	return termState(c.db, t, c.today)
 }

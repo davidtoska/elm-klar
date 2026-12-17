@@ -1,4 +1,4 @@
-module Page.Invoices exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Invoices exposing (Model, Msg, enter, init, overlays, refresh, update, view)
 
 {-| The invoice list: four tiles from `/api/invoices/summary`, a `ServerList` and five filters, all
 kept in the address (`/invoices?status=issued&overdue=true&page=2`), and the bulk action "issue
@@ -428,6 +428,18 @@ filtersFromQuery query =
     , dueFrom = day "dueFrom"
     , dueTo = day "dueTo"
     }
+
+
+{-| Ask again for the rows and the tab counts, keeping what is on screen, an open dialog and the
+typing in the search field (S23: the polling of Main).
+-}
+refresh : Model -> ( Model, Cmd Msg, Effect )
+refresh model =
+    let
+        ( next, cmd, effect ) =
+            follow model (ServerList.refresh model.list)
+    in
+    ( { next | summary = Remote.refresh next.summary }, Cmd.batch [ cmd, loadSummary ], effect )
 
 
 follow : Model -> ServerList.Step Int Api.Invoices.InvoiceRow -> ( Model, Cmd Msg, Effect )

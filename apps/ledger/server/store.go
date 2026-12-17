@@ -275,6 +275,7 @@ DROP INDEX journal_lines_account;
 DROP INDEX invoices_customer;
 DROP INDEX invoices_number;
 `},
+	{Version: 18, Name: "notifications", SQL: notificationsSQL},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

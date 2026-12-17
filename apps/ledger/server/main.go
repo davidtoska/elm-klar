@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -17,9 +18,15 @@ func main() {
 	demo := flag.Bool("demo", false, "Seed the demo company when the database has no users")
 	seedName := flag.String("seed-size", "full", "Demo volume: empty, small or full")
 	clockFlag := flag.String("clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
-	flag.Bool("simulate", false, "Simulated activity (not built yet)")
-	flag.Duration("simulate-interval", 8*time.Second, "Time between simulated steps")
+	simulate := flag.Bool("simulate", false, "Make the demo company move: one simulated event per interval (needs --demo)")
+	every := flag.Duration("simulate-interval", 8*time.Second, "Time between simulated steps")
 	flag.Parse()
+	if *simulate && !*demo {
+		log.Fatal("--simulate is for demos: give --demo as well")
+	}
+	if *every <= 0 {
+		log.Fatal("--simulate-interval must be positive")
+	}
 
 	size, err := parseSeedSize(*seedName)
 	if err != nil {
@@ -54,6 +61,11 @@ func main() {
 	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *simulate {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		go app.runTicker(ctx, *every)
 	}
 	fmt.Printf("Ledger ready at http://%s\n", listener.Addr())
 	if err := app.app.Serve(listener); err != nil {

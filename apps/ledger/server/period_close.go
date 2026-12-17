@@ -331,6 +331,9 @@ func requestClose(c *Ctx) (any, error) {
 	if err := c.audit("period.request-close", "period", id, p.Label); err != nil {
 		return nil, err
 	}
+	if err := notifyUsers(c.db, at, pool, "period.closeRequested", map[string]any{"period": p.Label, "by": c.user.Name}, "period", id); err != nil {
+		return nil, err
+	}
 	return periodDetailOf(c.db, id)
 }
 
@@ -372,6 +375,9 @@ func approveClose(c *Ctx) (any, error) {
 	if err := c.audit("period.close", "period", id, p.Label); err != nil {
 		return nil, err
 	}
+	if err := notifyUsers(c.db, c.stamp(), []int64{requester}, "period.closed", map[string]any{"period": p.Label, "by": c.user.Name}, "period", id); err != nil {
+		return nil, err
+	}
 	return periodDetailOf(c.db, id)
 }
 
@@ -406,8 +412,15 @@ func rejectClose(c *Ctx) (any, error) {
   AND round=(SELECT MAX(round) FROM period_approvals WHERE period_id=?)`, c.stamp(), in.Reason, id, c.user.ID, id); err != nil {
 		return nil, err
 	}
+	var requester int64
+	_ = c.db.QueryRow(`SELECT COALESCE(requested_by,0) FROM periods WHERE id=?`, id).Scan(&requester)
 	if _, err := c.db.Exec(`UPDATE periods SET status='open',requested_by=NULL,requested_at=NULL,note=?,version=version+1 WHERE id=?`, "Rejected: "+in.Reason, id); err != nil {
 		return nil, err
+	}
+	if requester != 0 {
+		if err := notifyUsers(c.db, c.stamp(), []int64{requester}, "period.closeRejected", map[string]any{"period": p.Label, "by": c.user.Name, "reason": in.Reason}, "period", id); err != nil {
+			return nil, err
+		}
 	}
 	if err := c.audit("period.reject-close", "period", id, p.Label+": "+in.Reason); err != nil {
 		return nil, err

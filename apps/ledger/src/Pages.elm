@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Overlay as Overlay
 import Klar.Settings exposing (Settings)
+import Ledger.Live as Live
 import Page.AccountForm
 import Page.AccountLedger
 import Page.Accounts
@@ -80,11 +81,14 @@ type alias Model =
     , customers : Page.Customers.Model
     , invoices : Page.Invoices.Model
     , page : Page
+    , here : Route
+    , live : Live.Model
     }
 
 
 type Msg
-    = AccountsMsg Page.Accounts.Msg
+    = LiveMsg Live.Msg
+    | AccountsMsg Page.Accounts.Msg
     | JournalMsg Page.Journal.Msg
     | CustomersMsg Page.Customers.Msg
     | InvoicesMsg Page.Invoices.Msg
@@ -121,6 +125,8 @@ init =
     , customers = Page.Customers.init
     , invoices = Page.Invoices.init
     , page = NoPage
+    , here = Route.Dashboard
+    , live = Live.init
     }
 
 
@@ -163,6 +169,11 @@ listen settings model =
 
 subscriptions : Settings -> Model -> Sub Msg
 subscriptions settings model =
+    Sub.batch [ Sub.map LiveMsg (Live.subscriptions model.live), pageSubscriptions settings model ]
+
+
+pageSubscriptions : Settings -> Model -> Sub Msg
+pageSubscriptions settings model =
     case model.page of
         EntryNewPage page ->
             Sub.map EntryNewMsg (Page.JournalNew.subscriptions settings page)
@@ -191,6 +202,16 @@ close model =
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update settings msg model =
     case ( msg, model.page ) of
+        ( LiveMsg inner, _ ) ->
+            let
+                ( live, cmd, entities ) =
+                    Live.update inner model.live
+
+                ( next, refreshCmd, effect ) =
+                    refreshFor entities { model | live = live }
+            in
+            ( next, Cmd.batch [ Cmd.map LiveMsg cmd, refreshCmd ], effect )
+
         ( AccountsMsg inner, _ ) ->
             Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
 
@@ -279,6 +300,34 @@ update settings msg model =
             ( model, Cmd.none, NoEffect )
 
 
+{-| The pages that show what somebody else changed ask again. The old rows stay on screen; an open
+dialog, the typing in a field and the scroll position are not touched.
+-}
+refreshFor : List String -> Model -> ( Model, Cmd Msg, Effect )
+refreshFor entities model =
+    let
+        touched names =
+            List.any (\name -> List.member name entities) names
+    in
+    case ( model.page, model.here ) of
+        ( DashboardPage page, _ ) ->
+            if touched [ "invoice", "journal", "bank_transaction", "bank_import", "bank_batch", "period", "vat_return", "rates" ] then
+                Page.Dashboard.refresh page |> (\( next, cmd ) -> ( { model | page = DashboardPage next }, Cmd.map DashboardMsg cmd, NoEffect ))
+
+            else
+                ( model, Cmd.none, NoEffect )
+
+        ( NoPage, Route.Invoices ) ->
+            if touched [ "invoice", "bank_transaction", "bank_batch" ] then
+                Page.Invoices.refresh model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
+
+            else
+                ( model, Cmd.none, NoEffect )
+
+        _ ->
+            ( model, Cmd.none, NoEffect )
+
+
 {-| The answer of a list page: its model, its command, and what it asked of `Main`.
 -}
 listed : (pageModel -> Model) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> ( Model, Cmd Msg, Effect )
@@ -305,6 +354,18 @@ every other page starts fresh with `seed` for its idempotency keys.
 -}
 enter : List String -> String -> Settings -> String -> Route -> Model -> ( Model, Cmd Msg, Effect )
 enter permissions seed settings query route model =
+    let
+        ( opened, cmd, effect ) =
+            openRoute permissions seed settings query route model
+
+        ( live, liveCmd ) =
+            Live.start opened.live
+    in
+    ( { opened | here = route, live = live }, Cmd.batch [ cmd, Cmd.map LiveMsg liveCmd ], effect )
+
+
+openRoute : List String -> String -> Settings -> String -> Route -> Model -> ( Model, Cmd Msg, Effect )
+openRoute permissions seed settings query route model =
     let
         fresh =
             { model | page = NoPage }

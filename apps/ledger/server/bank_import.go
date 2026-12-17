@@ -436,6 +436,11 @@ func commitImport(c *Ctx) (any, error) {
 	if err := c.audit("bank.import", "bank_import", id, fmt.Sprintf("%d new lines", written)); err != nil {
 		return nil, err
 	}
+	if written > 0 {
+		if err := notifyWith(c.db, c.stamp(), "bank.reconcile", c.user.ID, "bank.imported", map[string]any{"count": written, "by": c.user.Name}, "bank_import", id); err != nil {
+			return nil, err
+		}
+	}
 	out, err := c.importBody(id)
 	if err != nil || !in.AcceptExact {
 		return out, err

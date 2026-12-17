@@ -1,4 +1,4 @@
-module Page.Dashboard exposing (Model, Msg, init, update, view)
+module Page.Dashboard exposing (Model, Msg, init, refresh, update, view)
 
 {-| The dashboard (S18, screen 2): six tiles, four charts and the "For you" card. Every tile and
 every chart is its own request with its own retry, so one failure hides nothing else. A user who
@@ -253,6 +253,32 @@ settle old result set =
             Ui.settle old result
     in
     ( set next, Cmd.none, effect )
+
+
+{-| Ask again for every tile that was asked before. The old figures stay on screen until the new
+ones arrive (S23: the polling of Main).
+-}
+refresh : Model -> ( Model, Cmd Msg )
+refresh model =
+    let
+        asked =
+            List.filter (\( _, isAsked ) -> isAsked)
+                [ ( TCash, not (Remote.isNotAsked model.cash) )
+                , ( TReceivables, not (Remote.isNotAsked model.receivables) )
+                , ( TVat, not (Remote.isNotAsked model.vat) )
+                , ( TResult, not (Remote.isNotAsked model.result) )
+                , ( TBank, not (Remote.isNotAsked model.bank) )
+                , ( TInvoiced, not (Remote.isNotAsked model.invoiced) )
+                , ( TMonths, not (Remote.isNotAsked model.months) )
+                , ( TAged, not (Remote.isNotAsked model.aged) )
+                , ( TForecast, not (Remote.isNotAsked model.forecast) )
+                , ( TClasses, not (Remote.isNotAsked model.classes) )
+                , ( TForYou, not (Remote.isNotAsked model.forYou) )
+                , ( TClose, not (Remote.isNotAsked model.close) )
+                ]
+                |> List.map Tuple.first
+    in
+    ( List.foldl refreshed model asked, Cmd.batch (List.map load asked) )
 
 
 refreshed : Tile -> Model -> Model

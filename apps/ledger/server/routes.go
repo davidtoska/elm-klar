@@ -96,5 +96,10 @@ func (s *Server) routes() {
 	a.Route("GET /api/reports/balance-sheet/export.csv", "ledger.read", h(exportBalanceSheet))
 	a.Route("GET /api/audit", "audit.read", h(listAudit))
 	s.adminRoutes()
-	a.Route("GET /api/search", "ledger.read", h(search))
+	a.Route("GET /api/search", klar.SignedIn, h(search))
+	a.Route("GET /api/changes", klar.SignedIn, h(changes))
+	a.Route("GET /api/notifications", klar.SignedIn, h(listNotifications))
+	a.Route("POST /api/notifications/read-all", klar.SignedIn, h(readAllNotifications))
+	a.Route("POST /api/notifications/{id}/read", klar.SignedIn, h(markNotification("read_at")))
+	a.Route("POST /api/notifications/{id}/dismiss", klar.SignedIn, h(markNotification("dismissed_at")))
 }
