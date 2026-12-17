@@ -21,6 +21,7 @@ import Page.Audit
 import Page.BalanceSheet
 import Page.Bank
 import Page.BankImport
+import Page.Budget
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -39,6 +40,9 @@ import Page.ProfitLoss
 import Page.Reconcile
 import Page.Roles
 import Page.Search
+import Page.Supplier
+import Page.SupplierForm
+import Page.Suppliers
 import Page.TrialBalance
 import Page.Users
 import Page.VatReturn
@@ -55,6 +59,8 @@ type Page
     | AccountFormPage Page.AccountForm.Model
     | CustomerPage Page.Customer.Model
     | CustomerFormPage Page.CustomerForm.Model
+    | SupplierFormPage Page.SupplierForm.Model
+    | SupplierPage Page.Supplier.Model
     | EntryPage Page.JournalEntry.Model
     | EntryNewPage Page.JournalNew.Model
     | InvoicePage Page.Invoice.Model
@@ -75,6 +81,7 @@ type Page
     | VatTermsPage Page.VatTerms.Model
     | VatReturnPage Page.VatReturn.Model
     | ProfitLossPage Page.ProfitLoss.Model
+    | BudgetPage Page.Budget.Model
     | BalanceSheetPage Page.BalanceSheet.Model
 
 
@@ -82,6 +89,7 @@ type alias Model =
     { accounts : Page.Accounts.Model
     , journal : Page.Journal.Model
     , customers : Page.Customers.Model
+    , suppliers : Page.Suppliers.Model
     , invoices : Page.Invoices.Model
     , page : Page
     , here : Route
@@ -94,11 +102,14 @@ type Msg
     | AccountsMsg Page.Accounts.Msg
     | JournalMsg Page.Journal.Msg
     | CustomersMsg Page.Customers.Msg
+    | SuppliersMsg Page.Suppliers.Msg
     | InvoicesMsg Page.Invoices.Msg
     | AccountLedgerMsg Page.AccountLedger.Msg
     | AccountFormMsg Page.AccountForm.Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
+    | SupplierFormMsg Page.SupplierForm.Msg
+    | SupplierMsg Page.Supplier.Msg
     | EntryMsg Page.JournalEntry.Msg
     | EntryNewMsg Page.JournalNew.Msg
     | InvoiceMsg Page.Invoice.Msg
@@ -119,6 +130,7 @@ type Msg
     | VatTermsMsg Page.VatTerms.Msg
     | VatReturnMsg Page.VatReturn.Msg
     | ProfitLossMsg Page.ProfitLoss.Msg
+    | BudgetMsg Page.Budget.Msg
     | BalanceSheetMsg Page.BalanceSheet.Msg
 
 
@@ -127,6 +139,7 @@ init =
     { accounts = Page.Accounts.init
     , journal = Page.Journal.init
     , customers = Page.Customers.init
+    , suppliers = Page.Suppliers.init
     , invoices = Page.Invoices.init
     , page = NoPage
     , here = Route.Dashboard
@@ -139,6 +152,9 @@ init =
 isDirty : Model -> Bool
 isDirty model =
     case model.page of
+        SupplierFormPage page ->
+            Page.SupplierForm.isDirty page
+
         CustomerFormPage page ->
             Page.CustomerForm.isDirty page
 
@@ -150,6 +166,9 @@ isDirty model =
 
         InvoiceEditorPage page ->
             Page.InvoiceEditor.isDirty page
+
+        BudgetPage page ->
+            Page.Budget.isDirty page
 
         _ ->
             False
@@ -230,6 +249,15 @@ update settings msg model =
         ( JournalMsg inner, _ ) ->
             Page.Journal.update settings inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
+        ( SuppliersMsg inner, _ ) ->
+            Page.Suppliers.update inner model.suppliers |> listed (\next -> { model | suppliers = next }) SuppliersMsg
+
+        ( SupplierMsg inner, SupplierPage page ) ->
+            embed SupplierPage SupplierMsg (Page.Supplier.update inner page) model
+
+        ( SupplierFormMsg inner, SupplierFormPage page ) ->
+            embed SupplierFormPage SupplierFormMsg (Page.SupplierForm.update settings inner page) model
+
         ( CustomersMsg inner, _ ) ->
             Page.Customers.update settings inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
 
@@ -292,6 +320,9 @@ update settings msg model =
 
         ( TrialBalanceMsg inner, TrialBalancePage page ) ->
             embed TrialBalancePage TrialBalanceMsg (Page.TrialBalance.update inner page) model
+
+        ( BudgetMsg inner, BudgetPage page ) ->
+            embed BudgetPage BudgetMsg (Page.Budget.update settings inner page) model
 
         ( ProfitLossMsg inner, ProfitLossPage page ) ->
             embed ProfitLossPage ProfitLossMsg (Page.ProfitLoss.update inner page) model
@@ -424,6 +455,18 @@ openRoute permissions seed settings query route model =
                 _ ->
                     Page.Customer.init seed id query |> open CustomerPage CustomerMsg
 
+        Route.Suppliers ->
+            Page.Suppliers.enter query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
+
+        Route.SupplierDetail id ->
+            Page.Supplier.init id |> open SupplierPage SupplierMsg
+
+        Route.SupplierNew ->
+            Page.SupplierForm.init seed Page.SupplierForm.New Nothing |> open SupplierFormPage SupplierFormMsg
+
+        Route.SupplierEdit id ->
+            Page.SupplierForm.init seed Page.SupplierForm.Edit (Just id) |> open SupplierFormPage SupplierFormMsg
+
         Route.CustomerEdit id ->
             Page.CustomerForm.init seed Page.CustomerForm.Edit (Just id) |> open CustomerFormPage CustomerFormMsg
 
@@ -462,6 +505,9 @@ openRoute permissions seed settings query route model =
 
         Route.PrintVat term ->
             Page.VatReturn.init seed True term |> open VatReturnPage VatReturnMsg
+
+        Route.Budget year ->
+            Page.Budget.init seed year |> open BudgetPage BudgetMsg
 
         Route.TrialBalance ->
             Page.TrialBalance.init False query |> open TrialBalancePage TrialBalanceMsg
@@ -586,6 +632,15 @@ view context allowed userName route model =
         ( Route.Journal, _ ) ->
             Html.map JournalMsg (Page.Journal.view context model.journal)
 
+        ( Route.Suppliers, _ ) ->
+            Html.map SuppliersMsg (Page.Suppliers.view context model.suppliers)
+
+        ( _, SupplierPage page ) ->
+            Html.map SupplierMsg (Page.Supplier.view settings allowed page)
+
+        ( _, SupplierFormPage page ) ->
+            Html.map SupplierFormMsg (Page.SupplierForm.view settings page)
+
         ( Route.Customers, _ ) ->
             Html.map CustomersMsg (Page.Customers.view context model.customers)
 
@@ -612,6 +667,9 @@ view context allowed userName route model =
 
         ( _, TrialBalancePage page ) ->
             Html.map TrialBalanceMsg (Page.TrialBalance.view settings page)
+
+        ( _, BudgetPage page ) ->
+            Html.map BudgetMsg (Page.Budget.view settings allowed page)
 
         ( _, ProfitLossPage page ) ->
             Html.map ProfitLossMsg (Page.ProfitLoss.view settings page)

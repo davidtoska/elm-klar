@@ -39,6 +39,12 @@ everyRoute =
     , VatTerms
     , VatReturn "2026-T5"
     , PrintVat "2026-T5"
+    , Suppliers
+    , SupplierNew
+    , SupplierDetail 5
+    , SupplierEdit 5
+    , Budget Nothing
+    , Budget (Just 2026)
     , Audit
     , Users
     , Roles

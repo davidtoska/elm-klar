@@ -108,7 +108,7 @@ test('Switch demo user: the user menu signs in as another demo user without a pa
 
 const SWEEP = [
   ['/', 'Dashboard'], ['/accounts', 'Chart of accounts'], ['/journal', 'Journal'], ['/customers', 'Customers'], ['/invoices', 'Invoices'],
-  ['/bank', 'Bank accounts'], ['/bank/import', 'Import statement'], ['/periods', 'Periods'], ['/reports/trial-balance', 'Trial balance'], ['/reports/profit-loss', 'Profit and loss'], ['/reports/balance-sheet', 'Balance sheet'], ['/reports/vat', 'VAT terms'], ['/reports/vat/2026-T5', 'VAT return 2026-T5'], ['/audit', 'Audit log'], ['/settings', 'Settings'],
+  ['/bank', 'Bank accounts'], ['/bank/import', 'Import statement'], ['/periods', 'Periods'], ['/reports/trial-balance', 'Trial balance'], ['/reports/profit-loss', 'Profit and loss'], ['/reports/balance-sheet', 'Balance sheet'], ['/reports/vat', 'VAT terms'], ['/reports/vat/2026-T5', 'VAT return 2026-T5'], ['/suppliers', 'Suppliers'], ['/suppliers/new', null], ['/budget', 'Budget'], ['/budget/2027', 'Budget'], ['/budget/2025', 'Budget'], ['/audit', 'Audit log'], ['/settings', 'Settings'],
   ['/accounts/new', null], ['/journal/new', null], ['/customers/new', null],
 ];
 
@@ -120,7 +120,8 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
     [`/journal/${await first('/api/journal')}`, null],
     [`/customers/${await first('/api/customers')}`, null], [`/customers/${await first('/api/customers')}?tab=statement`, null],
     [`/customers/${await first('/api/customers')}?tab=history`, null], [`/customers/${await first('/api/customers')}/edit`, null], ['/customers/new', null],
-    [`/invoices/${await first('/api/invoices')}`, null]];
+    [`/invoices/${await first("/api/invoices")}`, null],
+    [`/suppliers/${await first("/api/suppliers")}`, null], [`/suppliers/${await first("/api/suppliers")}/edit`, null]];
   const bad = [];
   // C1 left the page signed in as the accountant; the sweep needs the controller (the audit log).
   await page.send('Network.clearBrowserCookies');

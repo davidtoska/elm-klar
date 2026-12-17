@@ -69,7 +69,7 @@ func TestProfitLossCompare(t *testing.T) {
 	if n("grossProfit") != n("revenue")-n("goods") || n("operatingResult") != n("grossProfit")-n("payroll")-n("other") || n("result") != n("operatingResult")-n("financial") {
 		t.Errorf("subtotals: %v", tt)
 	}
-	if r := h.get("controller", base+"&compare=budget"); r.status != 422 {
+	if r := h.get("controller", base+"&compare=nonsense"); r.status != 422 {
 		t.Errorf("unknown comparison: %d", r.status)
 	}
 	if r := h.get("controller", "/api/reports/profit-loss/export.csv?from=2026-01-01&compare=previous"); r.status != 200 {

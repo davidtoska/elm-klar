@@ -204,8 +204,11 @@ func compareRange(mode, from, to string) (string, string, bool) {
 func profitLoss(c *Ctx) (any, error) {
 	from, to := c.statementRange()
 	mode := c.str("compare")
-	if mode != "" && mode != "none" && mode != "previous" && mode != "lastYear" {
-		c.badParam("compare", "Choose none, previous or lastYear.", "Velg none, previous eller lastYear.")
+	if mode != "" && mode != "none" && mode != "previous" && mode != "lastYear" && mode != "budget" {
+		c.badParam("compare", "Choose none, previous, lastYear or budget.", "Velg none, previous, lastYear eller budget.")
+	}
+	if mode == "budget" && validDate(from) && validDate(to) && !wholeMonths(from, to) {
+		c.badParam("compare", "The budget is compared for whole months only.", "Budsjettet sammenlignes bare for hele måneder.")
 	}
 	if err := c.refused(); err != nil {
 		return nil, err
@@ -220,7 +223,20 @@ func profitLoss(c *Ctx) (any, error) {
 	}
 	cf, ct, compared := compareRange(mode, from, to)
 	other := map[int64]movement{}
-	if compared {
+	if mode == "budget" {
+		cf, ct, compared = from, to, true
+		amounts, err := budgetAmounts(c.db, from, to)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range chart {
+			if a.Kind == "revenue" {
+				other[a.ID] = movement{credit: amounts[a.ID]}
+			} else {
+				other[a.ID] = movement{debit: amounts[a.ID]}
+			}
+		}
+	} else if compared {
 		if other, err = movements(c.db, cf, ct); err != nil {
 			return nil, err
 		}

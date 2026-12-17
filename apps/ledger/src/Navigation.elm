@@ -49,11 +49,17 @@ requiresSection section =
         Route.ProfitLoss ->
             Just "ledger.read"
 
+        Route.Budget _ ->
+            Just "ledger.read"
+
         Route.BalanceSheet ->
             Just "ledger.read"
 
         Route.Dashboard ->
             Just "invoice.read"
+
+        Route.Suppliers ->
+            Just "supplier.read"
 
         Route.Customers ->
             Just "customer.read"
@@ -100,7 +106,7 @@ entries settings permissions =
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
-        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ) ]
-        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
+        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ) ]
+        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

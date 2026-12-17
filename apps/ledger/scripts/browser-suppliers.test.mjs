@@ -1,0 +1,81 @@
+// S25 Suppliers: the list (twelve at the small seed, search, CSV), the form with a bank account
+// number that the server checks (the error lands on its field, C5 style), a stale save that
+// shows the conflict alert (C6 style), and sales, who may not read suppliers.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+
+const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
+
+let app;
+let page;
+let cookie;
+
+before(async () => {
+  app = await startApp({ name: 'ledger' });
+  cookie = await sessionCookie(app.url, KARI);
+  page = await browser({ waitMs: 40000 });
+  await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
+  await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+  await signIn(page, app.url, KARI, 'Dashboard');
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+});
+
+async function open(path, heading) {
+  await page.navigate(app.url + path);
+  await page.wait(`document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(heading)}`, `heading ${heading}`);
+  await page.wait(`!document.querySelector('[aria-busy="true"]')`, 'loaded');
+  await frames(page);
+}
+
+test('the list shows the seeded suppliers and a new one with a wrong check digit is refused on its field', { timeout: 120000 }, async () => {
+  await open('/suppliers', 'Suppliers');
+  await page.wait(`document.querySelectorAll('table tbody tr').length >= 12`, 'twelve rows');
+  assert.deepEqual(await checkPage(page), [], 'the list is clean');
+  assert.ok((await page.evaluate('document.body.innerText')).includes('Marinegrossisten AS'));
+  const nav = await page.evaluate(`!!document.querySelector('nav a[href="/suppliers"]')`);
+  assert.ok(nav, 'Suppliers is in the navigation');
+
+  await open('/suppliers/new', 'New supplier');
+  await fill(page, 'Name', 'Kystvarer Test AS');
+  await fill(page, 'Bank account', '12345678904');
+  await click(page, 'button', 'Save');
+  await page.wait(`document.body.innerText.includes('not a valid bank account number')`, 'the error on the field');
+  assert.equal(await page.evaluate('location.pathname'), '/suppliers/new');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/suppliers?q=Kystvarer')).body.total, 0);
+
+  await fill(page, 'Bank account', '12345678903');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname === '/suppliers'`, 'back on the list');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/suppliers?q=Kystvarer')).body.total, 1);
+
+  // The number opens the supplier's page with its facts and an Edit button.
+  await page.wait(`!!document.querySelector('table tbody a[href^="/suppliers/"]')`, 'number links');
+  const href = await page.evaluate(`document.querySelector('table tbody a[href^="/suppliers/"]').getAttribute('href')`);
+  await page.navigate(app.url + href);
+  await page.wait(`!!document.getElementById('supplier-facts') && !!document.getElementById('supplier-edit')`, 'facts and Edit');
+  assert.deepEqual(await checkPage(page), [], 'the supplier page is clean');
+});
+
+test('a change made meanwhile shows the conflict alert and the supplier is not overwritten', { timeout: 120000 }, async () => {
+  const row = (await api(app.url, cookie, 'GET', '/api/suppliers?q=Kystvarer')).body.items[0];
+  await open(`/suppliers/${row.id}/edit`, 'Edit supplier');
+  await page.wait(`!!document.querySelector('input')`, 'the form');
+  const mine = await api(app.url, cookie, 'PUT', `/api/suppliers/${row.id}`, { name: 'Kystvarer Endret AS', country: row.country, currency: row.currency, paymentDays: row.paymentDays, bankAccountNo: row.bankAccountNo, version: row.version });
+  assert.equal(mine.status, 200);
+  await fill(page, 'Name', 'Kystvarer Min AS');
+  await click(page, 'button', 'Save');
+  await see(page, 'Someone else changed this supplier');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/suppliers/${row.id}`)).body.name, 'Kystvarer Endret AS');
+  assert.deepEqual(await checkPage(page), [], 'the form with the alert is clean');
+});
+
+test('sales may not read suppliers', { timeout: 60000 }, async () => {
+  const sales = await sessionCookie(app.url, { email: 'sara.sales@ledger.example', password: 'ledger-sales-1' });
+  assert.equal((await api(app.url, sales, 'GET', '/api/suppliers')).status, 403);
+});

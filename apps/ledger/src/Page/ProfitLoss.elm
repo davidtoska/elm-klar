@@ -8,6 +8,7 @@ range it was computed over. Range and comparison live in the address.
 
 import Api
 import Api.Statements exposing (ProfitLoss, Row, Totals)
+import Copy.Budget as BC
 import Copy.Statements as S
 import Html exposing (Html)
 import Klar.Button as Button
@@ -24,6 +25,8 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Table as Table
+import Klar.Text as Text
+import Ledger.Budget as Sheet
 import Page.StatementKit as Kit exposing (Params)
 import Route
 import Ui exposing (Effect(..))
@@ -173,8 +176,8 @@ sectionRank row =
             5
 
 
-columns : Settings -> ProfitLoss -> List (Table.Column Row Msg)
-columns settings p =
+columns : Settings -> Bool -> ProfitLoss -> List (Table.Column Row Msg)
+columns settings budget p =
     let
         locale =
             Settings.locale settings
@@ -184,13 +187,38 @@ columns settings p =
 
         change r =
             Money.subtract r.amount r.compare |> Result.withDefault r.amount
+
+        variance r =
+            case Money.compare r.amount r.compare of
+                GT ->
+                    1
+
+                LT ->
+                    -1
+
+                EQ ->
+                    0
     in
     [ Table.text (Table.columnId "section") (S.colName locale) (\r -> S.section locale r.section) [ Table.hiddenByDefault ]
     , Table.text (Table.columnId "code") (S.colAccount locale) .code [ Table.width 100 ]
     , Table.text (Table.columnId "name") (S.colName locale) (Kit.nameOf locale) [ Table.minWidth 220 ]
     , Table.money (Table.columnId "amount") (S.colAmount locale) .amount [ Table.footerSum, Table.cell (linked p.from p.to .amount) ]
     ]
-        ++ (if p.compared then
+        ++ (if p.compared && budget then
+                [ Table.money (Table.columnId "compare")
+                    (BC.colBudget locale)
+                    .compare
+                    [ Table.footerSum
+                    , Table.cell (\r -> Kit.amountLink settings (Route.href (Route.Budget (String.toInt (String.left 4 p.from)))) r.compare)
+                    ]
+                , Table.money (Table.columnId "change") (S.colChange locale) change [ Table.footerSum ]
+                , Table.text (Table.columnId "percent")
+                    (S.colChangePercent locale)
+                    (\r -> BC.varianceText locale (variance r) (Kit.compareText locale r.amount r.compare))
+                    [ Table.unsortable, Table.alignRight ]
+                ]
+
+            else if p.compared then
                 [ Table.money (Table.columnId "compare") (S.colComparison locale) .compare [ Table.footerSum, Table.cell (linked p.compareFrom p.compareTo .compare) ]
                 , Table.money (Table.columnId "change") (S.colChange locale) change [ Table.footerSum ]
                 , Table.text (Table.columnId "percent") (S.colChangePercent locale) (\r -> Kit.compareText locale r.amount r.compare) [ Table.unsortable, Table.alignRight ]
@@ -201,15 +229,23 @@ columns settings p =
            )
 
 
-compareOptions : Settings -> List (SegmentedControl.Option String)
-compareOptions settings =
+compareOptions : Settings -> Bool -> List (SegmentedControl.Option String)
+compareOptions settings wholeMonths =
     let
         locale =
             Settings.locale settings
+
+        budget =
+            SegmentedControl.option "budget" (BC.compareBudget locale)
     in
     [ SegmentedControl.option "none" (S.compareNone locale)
     , SegmentedControl.option "previous" (S.comparePrevious locale)
     , SegmentedControl.option "lastYear" (S.compareLastYear locale)
+    , if wholeMonths then
+        budget
+
+      else
+        SegmentedControl.disabledOption budget
     ]
 
 
@@ -253,6 +289,9 @@ view settings model =
 
         loaded =
             Remote.toMaybe model.data
+
+        monthsOnly =
+            Sheet.wholeMonths (shown model .from model.params.from) (shown model .to model.params.to)
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
@@ -265,7 +304,7 @@ view settings model =
                 [ SegmentedControl.settings settings
                 , SegmentedControl.label (S.compareLabel locale)
                 , SegmentedControl.id "pl-compare"
-                , SegmentedControl.options (compareOptions settings)
+                , SegmentedControl.options (compareOptions settings monthsOnly)
                 , SegmentedControl.selected (compareOf model.params)
                 , SegmentedControl.onChange CompareChosen
                 ]
@@ -282,11 +321,16 @@ view settings model =
                 ]
                 (S.exportCsv locale)
             ]
+        , if monthsOnly then
+            Html.text ""
+
+          else
+            Text.caption (BC.compareBudgetNeedsMonths locale)
         , statRow settings model.data
         , Table.view TableMsg
             [ Table.ariaLabel (S.profitLoss locale)
             , Table.settings settings
-            , Table.columns (columns settings (loaded |> Maybe.withDefault empty))
+            , Table.columns (columns settings (compareOf model.params == "budget") (loaded |> Maybe.withDefault empty))
             , Table.rowId Ids.int .accountId
             , Table.remote (Remote.map .rows model.data)
             , Table.onRetry Reload

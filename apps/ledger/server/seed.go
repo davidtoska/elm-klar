@@ -288,6 +288,12 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err := env.closePeriods(); err != nil {
 		return err
 	}
+	if err := env.seedSuppliers(); err != nil {
+		return seedErr("suppliers", err)
+	}
+	if err := env.seedBudget(); err != nil {
+		return seedErr("budget", err)
+	}
 	return writeAudit(db, nil, today, "seed", "system", 0, "Demo data created")
 }
 

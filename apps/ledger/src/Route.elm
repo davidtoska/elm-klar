@@ -9,9 +9,11 @@ arrive with their slices.
 import Copy
 import Copy.Admin as A
 import Copy.Bank as Bank
+import Copy.Budget as Budgets
 import Copy.Reconcile as Reconcile
 import Copy.Shell as Shell
 import Copy.Statements as Statements
+import Copy.Suppliers as Suppliers
 import Copy.Vat as Vat
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
@@ -32,6 +34,10 @@ type Route
     | CustomerNew
     | CustomerDetail Int
     | CustomerEdit Int
+    | Suppliers
+    | SupplierNew
+    | SupplierDetail Int
+    | SupplierEdit Int
     | Invoices
     | InvoiceNew
     | InvoiceDetail Int
@@ -41,6 +47,7 @@ type Route
     | ProfitLoss
     | BalanceSheet
     | PrintTrialBalance
+    | Budget (Maybe Int)
     | VatTerms
     | VatReturn String
     | PrintVat String
@@ -63,7 +70,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Audit, Users, Roles, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Audit, Users, Roles, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -95,6 +102,15 @@ section route =
         CustomerEdit _ ->
             Customers
 
+        SupplierDetail _ ->
+            Suppliers
+
+        SupplierNew ->
+            Suppliers
+
+        SupplierEdit _ ->
+            Suppliers
+
         InvoiceNew ->
             Invoices
 
@@ -124,6 +140,9 @@ section route =
 
         PrintVat _ ->
             VatTerms
+
+        Budget _ ->
+            Budget Nothing
 
         Reconcile _ ->
             Bank
@@ -173,6 +192,18 @@ toString route =
         CustomerEdit id ->
             "customers/" ++ String.fromInt id ++ "/edit"
 
+        Suppliers ->
+            "suppliers"
+
+        SupplierDetail id ->
+            "suppliers/" ++ String.fromInt id
+
+        SupplierNew ->
+            "suppliers/new"
+
+        SupplierEdit id ->
+            "suppliers/" ++ String.fromInt id ++ "/edit"
+
         Invoices ->
             "invoices"
 
@@ -199,6 +230,12 @@ toString route =
 
         PrintTrialBalance ->
             "print/report/trial-balance"
+
+        Budget Nothing ->
+            "budget"
+
+        Budget (Just year) ->
+            "budget/" ++ String.fromInt year
 
         VatTerms ->
             "reports/vat"
@@ -283,6 +320,10 @@ parser =
         , Parser.map CustomerNew (Parser.s "customers" </> Parser.s "new")
         , Parser.map CustomerDetail (Parser.s "customers" </> Parser.int)
         , Parser.map CustomerEdit (Parser.s "customers" </> Parser.int </> Parser.s "edit")
+        , Parser.map Suppliers (Parser.s "suppliers")
+        , Parser.map SupplierNew (Parser.s "suppliers" </> Parser.s "new")
+        , Parser.map SupplierDetail (Parser.s "suppliers" </> Parser.int)
+        , Parser.map SupplierEdit (Parser.s "suppliers" </> Parser.int </> Parser.s "edit")
         , Parser.map Invoices (Parser.s "invoices")
         , Parser.map InvoiceNew (Parser.s "invoices" </> Parser.s "new")
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
@@ -292,6 +333,8 @@ parser =
         , Parser.map ProfitLoss (Parser.s "reports" </> Parser.s "profit-loss")
         , Parser.map BalanceSheet (Parser.s "reports" </> Parser.s "balance-sheet")
         , Parser.map PrintTrialBalance (Parser.s "print" </> Parser.s "report" </> Parser.s "trial-balance")
+        , Parser.map (Budget Nothing) (Parser.s "budget")
+        , Parser.map (\year -> Budget (Just year)) (Parser.s "budget" </> Parser.int)
         , Parser.map VatTerms (Parser.s "reports" </> Parser.s "vat")
         , Parser.map VatReturn (Parser.s "reports" </> Parser.s "vat" </> Parser.string)
         , Parser.map PrintVat (Parser.s "print" </> Parser.s "vat" </> Parser.string)
@@ -356,6 +399,18 @@ title locale route =
         CustomerEdit _ ->
             Copy.editCustomer locale
 
+        Suppliers ->
+            Suppliers.suppliers locale
+
+        SupplierDetail _ ->
+            Suppliers.suppliers locale
+
+        SupplierNew ->
+            Suppliers.newSupplier locale
+
+        SupplierEdit _ ->
+            Suppliers.editSupplier locale
+
         Invoices ->
             Copy.invoices locale
 
@@ -376,6 +431,9 @@ title locale route =
 
         PrintTrialBalance ->
             Statements.trialBalance locale
+
+        Budget _ ->
+            Budgets.budget locale
 
         VatTerms ->
             Vat.vatTerms locale
