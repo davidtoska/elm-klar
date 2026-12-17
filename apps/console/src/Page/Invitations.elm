@@ -10,6 +10,7 @@ import Api
 import Api.Invitations as Invitations exposing (Invitation)
 import Api.Json as Json
 import Context exposing (Context, InvitationUndo, Out(..))
+import Copy
 import Copy.Invitations as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -373,7 +374,7 @@ columns settings =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "email") (Texts.colEmail locale) .email [ Table.minWidth 240 ]
-    , Table.text (Table.columnId "role") (Texts.colRole locale) .roleName [ Table.width 160 ]
+    , Table.text (Table.columnId "role") (Texts.colRole locale) (.roleName >> Copy.tenantRoleName locale) [ Table.width 160 ]
     , Table.text (Table.columnId "invitedBy") (Texts.colInvitedBy locale) .invitedByName [ Table.width 170 ]
     , Table.dateTime (Table.columnId "sent") (Texts.colSent locale) .createdAt [ Table.width 170 ]
     , Table.text (Table.columnId "expires") (Texts.colExpires locale) (expiresText settings) [ Table.width 150 ]

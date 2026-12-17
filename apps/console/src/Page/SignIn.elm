@@ -254,7 +254,7 @@ demoUsers settings users =
                 Copy.roleName locale u.role
 
             else
-                u.roleName
+                Copy.tenantRoleName locale u.roleName
     in
     if List.isEmpty users then
         Html.text ""

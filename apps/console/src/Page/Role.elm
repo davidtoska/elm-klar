@@ -532,7 +532,7 @@ view context model =
             Context.canInTenant context "role.manage"
 
         heading =
-            Remote.toMaybe model.role |> Maybe.map .name |> Maybe.withDefault (Copy.roleTitle locale)
+            Remote.toMaybe model.role |> Maybe.map (.name >> Copy.tenantRoleName locale) |> Maybe.withDefault (Copy.roleTitle locale)
     in
     { header =
         Ui.pageHeader

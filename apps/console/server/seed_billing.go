@@ -328,7 +328,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 							net := amount - vat
 							cn := &seedInvoice{tenant: t.id, sub: subID, kind: "creditNote", reason: "manual", creditsIdx: len(invoices) - 1, currency: t.cur,
 								d:      draft{Net: net, VatBp: d.VatBp, Vat: vat, Total: amount, VatNote: d.VatNote, Lang: d.Lang},
-								lines:  []invLine{{Kind: "credit", Desc: "Credit note, goodwill", Quantity: 1, UnitMicro: net * 10000, Amount: net, From: dayOf(s), To: dayOf(e)}},
+								lines:  []invLine{{Kind: "credit", Desc: lineText(d.Lang, "goodwill"), Quantity: 1, UnitMicro: net * 10000, Amount: net, From: dayOf(s), To: dayOf(e)}},
 								issued: at, due: at, start: s, end: e, status: "paid", paidAt: &at}
 							inv.credit += amount
 							balances[t.id] += amount

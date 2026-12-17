@@ -289,7 +289,7 @@ bulkActions context model =
     in
     (if Context.canInTenant context "member.update" then
         [ Select.view RoleMsg
-            [ Select.options (List.map (\r -> Select.option r.id r.name) model.roles)
+            [ Select.options (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) model.roles)
             , Select.label (MemberTexts.bulkRoleLabel locale)
             , Select.labelHidden
             , Select.placeholder (MemberTexts.bulkRoleLabel locale)
@@ -400,7 +400,7 @@ columns settings =
                     ]
             )
         ]
-    , Table.text (Table.columnId "role") (Texts.colRole locale) .roleName [ Table.width 160 ]
+    , Table.text (Table.columnId "role") (Texts.colRole locale) (.roleName >> Copy.tenantRoleName locale) [ Table.width 160 ]
     , Table.badge (Table.columnId "status")
         (Texts.colStatus locale)
         (\m ->

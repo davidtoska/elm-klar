@@ -46,6 +46,7 @@ module Copy exposing
     , supportSessions
     , switchDemoUser
     , switchTo
+    , tenantRoleName
     , tenants
     , undo
     , userMenu
@@ -197,6 +198,32 @@ roleName locale role =
 
         "viewer" ->
             Locale.pick locale { nb = "Leser", en = "Viewer" }
+
+        other ->
+            other
+
+
+{-| The name of a tenant role as a person reads it. The server stores the five system roles with
+their English names (a tenant cannot give a custom role one of those names); custom roles are the
+tenant's own words and stay as written.
+-}
+tenantRoleName : Locale -> String -> String
+tenantRoleName locale name =
+    case name of
+        "Owner" ->
+            Locale.pick locale { nb = "Eier", en = "Owner" }
+
+        "Admin" ->
+            Locale.pick locale { nb = "Administrator", en = "Admin" }
+
+        "Developer" ->
+            Locale.pick locale { nb = "Utvikler", en = "Developer" }
+
+        "Billing" ->
+            Locale.pick locale { nb = "Fakturering", en = "Billing" }
+
+        "Member" ->
+            Locale.pick locale { nb = "Medlem", en = "Member" }
 
         other ->
             other

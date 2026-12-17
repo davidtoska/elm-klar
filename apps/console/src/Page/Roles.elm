@@ -214,10 +214,10 @@ toMatrix context draft matrix =
             List.map
                 (\r ->
                     if r.system then
-                        PermissionMatrix.role r r.name |> PermissionMatrix.locked (Texts.systemLocked locale r.name)
+                        PermissionMatrix.role r (Copy.tenantRoleName locale r.name) |> PermissionMatrix.locked (Texts.systemLocked locale (Copy.tenantRoleName locale r.name))
 
                     else
-                        PermissionMatrix.role r r.name
+                        PermissionMatrix.role r (Copy.tenantRoleName locale r.name)
                 )
                 matrix.roles
         , roleKey = .id >> String.fromInt
@@ -581,7 +581,7 @@ overlays context model =
                     [ ConfirmDialog.view DialogMsg
                         [ ConfirmDialog.message (Texts.matrixIntro locale)
                         , ConfirmDialog.consequences
-                            (List.map (\i -> Texts.affected locale i.roleName i.permission i.access i.membersAffected) impact.items
+                            (List.map (\i -> Texts.affected locale (Copy.tenantRoleName locale i.roleName) i.permission i.access i.membersAffected) impact.items
                                 ++ impact.warnings
                             )
                         , ConfirmDialog.confirmLabel (Texts.confirmSave locale)

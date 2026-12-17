@@ -395,7 +395,7 @@ VALUES(?,?,?,'creditNote','manual',?,'paid',?,?,?,?,?,0,0,0,?,?,?,?,?,?,?,0,NULL
 		return nil, err
 	}
 	if _, err := c.DB.Exec(`INSERT INTO invoice_lines(invoice_id,kind,metric,description,quantity,unit_price_micro,amount_minor,period_start,period_end) VALUES(?,'credit','',?,1,?,?,?,?)`,
-		cnID, "Credit note: "+in.Reason, net*10000, net, inv.PeriodStart, inv.PeriodEnd); err != nil {
+		cnID, lineText(inv.Lang, "creditNote", in.Reason), net*10000, net, inv.PeriodStart, inv.PeriodEnd); err != nil {
 		return nil, err
 	}
 	toRemainder := min(in.AmountMinor, inv.remaining())

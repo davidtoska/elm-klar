@@ -1,6 +1,7 @@
 module ShellTest exposing (suite)
 
 import Api.Search as Search
+import Copy
 import Copy.Shell as Texts
 import Expect
 import Klar.Locale as Locale
@@ -30,4 +31,10 @@ suite =
             \_ -> Texts.notificationTitle Locale.en "somethingNew" "" |> Expect.equal "somethingNew"
         , test "quota reached is a known kind" <|
             \_ -> Texts.notificationBody Locale.en "quotaReached" "" "80" "API calls" |> Expect.equal "API calls reached 80 percent of the plan."
+        , test "system tenant roles read in Norwegian, a custom role stays as the tenant wrote it" <|
+            \_ ->
+                List.map (Copy.tenantRoleName Locale.nb) [ "Owner", "Admin", "Developer", "Billing", "Member", "Integrations" ]
+                    |> Expect.equal [ "Eier", "Administrator", "Utvikler", "Fakturering", "Medlem", "Integrations" ]
+        , test "system tenant roles keep their English names in English" <|
+            \_ -> Copy.tenantRoleName Locale.en "Owner" |> Expect.equal "Owner"
         ]

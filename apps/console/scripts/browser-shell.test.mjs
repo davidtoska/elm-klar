@@ -139,6 +139,71 @@ test('K1 keys only: g t, open a tenant, e, change a field, save; Ctrl+K and a pa
   await page.wait(`!${DIALOG}`, 'Escape to close the sheet');
 });
 
+// Tab (at most `max` times) until the focused element's text or label starts with `text`, then Enter.
+// A table row that opens a record is reached with Tab and then moved along with the arrow keys.
+async function tabToAndEnter(text, max = 80) {
+  const at = `(() => { const a = document.activeElement; if (!a || a === document.body) return false;
+    if (a.closest('tr,[role=row]') && a.closest('tbody,[role=rowgroup]')) return a.closest('tr,[role=row]').textContent.includes(${JSON.stringify(text)});
+    const t = ((a.getAttribute('aria-label') || '') + '|' + (a.textContent || '').trim()).split('|');
+    return t.some(s => s.trim().startsWith(${JSON.stringify(text)})); })()`;
+  const inRows = `(() => { const a = document.activeElement; return !!a && !!a.closest('tbody,[role=rowgroup]') && !!a.closest('tr,[role=row]'); })()`;
+  for (let i = 0; i < max && !(await page.evaluate(at)); i++) {
+    await page.key((await page.evaluate(inRows)) ? 'ArrowDown' : 'Tab');
+  }
+  assert.ok(await page.evaluate(at), `Tab reaches "${text}"`);
+  await page.key('Enter');
+}
+
+const focusInContent = `(() => { const a = document.activeElement; return !!a && a !== document.body; })()`;
+
+async function palette(query) {
+  await page.key('k', 2);
+  await page.wait(`!!${DIALOG} && document.activeElement && document.activeElement.tagName === 'INPUT'`, 'the palette with its search box focused');
+  await page.send('Input.insertText', { text: query });
+  await page.wait(`${DIALOG}.innerText.includes(${JSON.stringify(query)})`, `"${query}" in the palette`);
+  await page.key('Enter');
+  await page.wait(`!${DIALOG}`, 'the palette to close');
+}
+
+test('K1 one journey per area with keys alone: audit, reports, flags, a tenant by the palette, a member\'s members, billing, webhooks and keys', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await settled('Dashboard');
+  // Audit and reports: g a, g r; focus is in the new page each time.
+  for (const [keys, path, heading] of [['a', '/audit', 'Audit log'], ['r', '/reports/revenue', 'Revenue report']]) {
+    await page.evaluate(`document.activeElement && document.activeElement.blur()`);
+    await page.key('g');
+    await page.key(keys);
+    await page.wait(`location.pathname === '${path}'`, `g ${keys}`);
+    await settled(heading);
+    await page.wait(focusInContent, `focus in the page after g ${keys}`);
+  }
+  // Flags: Tab to the side menu's Flags, Enter; Tab to the anchor flag, Enter.
+  await tabToAndEnter('Flags');
+  await page.wait(`location.pathname === '/flags'`, 'the flags list');
+  await settled('Flags');
+  await tabToAndEnter('New export pipeline', 150);
+  await page.wait(`location.pathname === '/flags/new-export-pipeline'`, 'the flag page');
+  await settled('New export pipeline');
+  // A tenant by the palette: Enter lands on it.
+  await palette('Vestkyst Logistikk AS');
+  await page.wait(`location.pathname === '/tenants/${vestkyst.id}'`, 'the tenant from the palette');
+  await settled('Vestkyst Logistikk AS');
+  // A member's areas: Members and Billing from the side menu by Tab, webhooks and API keys from the palette.
+  await signedInAs(KARI, 'Kari Nordmann');
+  await tabToAndEnter('Members');
+  await page.wait(`location.pathname === '/tenants/${nordlys.id}/members'`, 'Members by keys');
+  await settled('Members');
+  await tabToAndEnter('Billing');
+  await page.wait(`location.pathname === '/tenants/${nordlys.id}/billing'`, 'Billing by keys');
+  await settled('Billing');
+  for (const [entry, tail] of [['Webhook endpoints', '/webhooks'], ['API keys', '/api-keys']]) {
+    await palette(entry);
+    await page.wait(`location.pathname.endsWith('${tail}')`, `${entry} from the palette`);
+    await page.wait(`!!document.querySelector('h1') && !document.querySelector('[aria-busy="true"]')`, `the ${entry} page`);
+    await page.wait(focusInContent, `focus in the page after ${entry}`);
+  }
+});
+
 test('the bell counts unread, shows a support session after the next poll, and marks read', { timeout: 240000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
   const kari = await sessionCookie(app.url, KARI);
