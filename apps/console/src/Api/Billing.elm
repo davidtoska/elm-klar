@@ -593,7 +593,7 @@ values, `overdue=true`, and `from` and `to` on the issue date.
 listParams : List (Rule.Field row) -> ServerList.Request -> List ( String, String )
 listParams fields request =
     List.concat
-        [ List.filterMap (choice fields request.rule) [ "status", "currency" ]
+        [ List.filterMap (choice fields request.rule) [ "status", "currency", "dunning" ]
         , overdue fields request.rule
         , dates fields request.rule
         ]

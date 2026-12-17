@@ -63,6 +63,7 @@ func invoiceList(c *Ctx) *listSpec {
 	l.Search(c.Param("q"), "i.number", "t.name")
 	l.enum("status", "i.status", invoiceStatuses)
 	l.enum("currency", "i.currency", currencyCodes)
+	l.intFilter("dunning", "i.dunning_step", "=")
 	if c.Tenant() == 0 {
 		l.intFilter("tenant", "i.tenant_id", "=")
 	}

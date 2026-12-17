@@ -174,7 +174,8 @@ entries settings maybeSession =
 
                         ( _, Just tenantId ) ->
                             section (Copy.navOrganisation locale)
-                                (item (Route.Tenant tenantId) Icon.building
+                                (item Route.Home Icon.home
+                                    :: item (Route.Tenant tenantId) Icon.building
                                     :: (if allowed "member.read" session then
                                             [ item (Route.TenantMembers tenantId) Icon.users
                                             , item (Route.TenantInvitations tenantId) Icon.mail

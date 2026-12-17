@@ -101,12 +101,12 @@ test('a demo user row fills the sign-in form', { timeout: 120000 }, async () => 
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
-test('a member lands on the own organisation, sees only its sidebar and Not found on /tenants', { timeout: 120000 }, async () => {
+test('a member lands on the organisation home, sees only its sidebar and Not found on /tenants', { timeout: 120000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
   const tenantId = (await api(app.url, await sessionCookie(app.url, KARI), 'GET', '/api/session')).body.tenantId;
-  await settled('Nordlys Energi AS');
-  assert.equal(await page.evaluate('location.pathname'), `/tenants/${tenantId}`, '/ lands on the own tenant');
-  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/"]').length`), 0, 'no dashboard entry');
+  await settled('Home');
+  assert.equal(await page.evaluate('location.pathname'), '/', '/ is the home of a member');
+  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/"]').length`), 1, 'the home entry');
   assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants/${tenantId}/members"]').length`), 1, 'the own members entry');
   await visit('/tenants');
   await see(page, 'Not found');
@@ -339,7 +339,7 @@ test('one click in the user menu switches from Ingrid to Kari and drops every pa
   await press('Switch to Kari Nordmann');
   // the trail of Recent activity may name Ingrid as an author; the shell must not
   await page.wait(`document.body.innerText.includes('Kari Nordmann') && !document.body.innerText.split('Recent activity')[0].includes('Ingrid Solberg')`, 'the shell shows Kari');
-  await settled('Nordlys Energi AS');
+  await settled('Home');
   assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants"]').length`), 0, 'no staff entry is left');
   assert.ok(!(await page.evaluate('document.body.innerText')).includes('Vestkyst'), 'no row of the Tenants list is left');
   assert.deepEqual(problems(page, /401|403|Failed to load resource/), []);

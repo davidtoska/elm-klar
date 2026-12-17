@@ -22,6 +22,7 @@ import Page.Member
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
+import Page.OrgHome
 import Page.PlansArea
 import Page.Profile
 import Page.Role
@@ -106,6 +107,10 @@ refresh context route entities model =
         Dashboard ->
             Page.Dashboard.enter context model.dashboard
                 |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
+
+        HomeOf id ->
+            Page.OrgHome.enter context id model.orgHome
+                |> (\( next, cmd, out ) -> ( { model | orgHome = next }, Cmd.map OrgHomeMsg cmd, out ))
 
         AuditOf ->
             Page.Audit.refresh context model.audit

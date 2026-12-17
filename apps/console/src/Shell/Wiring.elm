@@ -329,8 +329,8 @@ enter model =
 
                 start =
                     case ( signedIn.user.kind, signedIn.tenantId ) of
-                        ( "member", Just tenantId ) ->
-                            Route.Tenant tenantId
+                        ( "member", Just _ ) ->
+                            Route.Home
 
                         _ ->
                             Route.Home

@@ -24,6 +24,8 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/profile/sessions", scope: "signedIn", handler: listOwnSessions},
 		{kind: "write", method: "DELETE", pattern: "/api/profile/sessions/{id}", scope: "signedIn", handler: revokeOwnSession},
 		{kind: "read", method: "GET", pattern: "/api/dashboard/{tile}", scope: "platform", permission: "report.read", handler: getDashboardTile},
+		{kind: "read", method: "GET", pattern: "/api/attention", scope: "platform", permission: "report.read", handler: getAttention},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/home", scope: "tenant", permission: "org.read", handler: getHome},
 		{kind: "read", method: "GET", pattern: "/api/permissions", scope: "signedIn", handler: getPermissions},
 		{kind: "read", method: "GET", pattern: "/api/plans", scope: "signedIn", handler: listPlans},
 		{kind: "read", method: "GET", pattern: "/api/plans/{id}", scope: "signedIn", handler: getPlan},

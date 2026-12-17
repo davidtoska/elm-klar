@@ -36,6 +36,7 @@ module Copy.Invoices exposing
     , dunningOpen
     , dunningPaid
     , dunningRetry
+    , dunningStepName
     , dunningTitle
     , emptyText
     , emptyTitle
@@ -45,6 +46,7 @@ module Copy.Invoices exposing
     , failureText
     , filterBarLabel
     , filterCurrency
+    , filterDunning
     , filterIssued
     , filterOverdue
     , filterStatus
@@ -741,3 +743,17 @@ runResult locale created skipped applied =
     pick locale
         (String.fromInt created ++ " fakturaer opprettet, " ++ String.fromInt skipped ++ " hoppet over, " ++ String.fromInt applied ++ " planlagte endringer gjennomført.")
         (String.fromInt created ++ " invoices created, " ++ String.fromInt skipped ++ " skipped, " ++ String.fromInt applied ++ " scheduled changes applied.")
+
+
+filterDunning : Locale -> String
+filterDunning locale =
+    pick locale "Purretrinn" "Dunning step"
+
+
+dunningStepName : Locale -> Int -> String
+dunningStepName locale n =
+    if n == 0 then
+        pick locale "Ingen purring" "No reminder"
+
+    else
+        pick locale ("Trinn " ++ String.fromInt n) ("Step " ++ String.fromInt n)

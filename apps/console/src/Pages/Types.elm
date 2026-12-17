@@ -20,6 +20,7 @@ import Page.Member
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
+import Page.OrgHome
 import Page.PlansArea
 import Page.Profile
 import Page.Role
@@ -36,6 +37,7 @@ import Page.Webhooks
 
 type alias Model =
     { dashboard : Page.Dashboard.Model
+    , orgHome : Page.OrgHome.Model
     , tenants : Page.Tenants.Model
     , overview : Page.TenantOverview.Model
     , members : Page.Members.Model
@@ -66,6 +68,7 @@ type alias Model =
 
 type Msg
     = DashboardMsg Page.Dashboard.Msg
+    | OrgHomeMsg Page.OrgHome.Msg
     | TenantsMsg Page.Tenants.Msg
     | OverviewMsg Page.TenantOverview.Msg
     | MembersMsg Page.Members.Msg
@@ -97,6 +100,7 @@ type Msg
 init : Model
 init =
     { dashboard = Page.Dashboard.init
+    , orgHome = Page.OrgHome.init
     , tenants = Page.Tenants.init
     , overview = Page.TenantOverview.init
     , members = Page.Members.init

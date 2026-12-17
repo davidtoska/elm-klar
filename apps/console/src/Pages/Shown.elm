@@ -11,6 +11,7 @@ import Route exposing (Route)
 -}
 type Shown
     = Dashboard
+    | HomeOf Int
     | Tenants
     | Overview Int
     | Members Int
@@ -105,7 +106,16 @@ shownOpen : Context -> Route -> Shown
 shownOpen context route =
     case route of
         Route.Home ->
-            staffOnly context "report.read" Dashboard
+            if isStaff context then
+                staffOnly context "report.read" Dashboard
+
+            else
+                case context.tenantId of
+                    Just id ->
+                        tenantPage context id "org.read" HomeOf
+
+                    Nothing ->
+                        Missing
 
         Route.Tenants ->
             if Context.can context "tenant.read" then

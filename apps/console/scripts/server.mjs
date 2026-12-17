@@ -70,6 +70,8 @@ export function byRole(role, name) {
 export async function click(page, role, name) {
   const target = byRole(role, name);
   await page.wait(`!!${target}`, `${role} "${name}"`);
+  // Measure after the next render: a popup that has just opened is placed by that render.
+  await frames(page);
   const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'});
     const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });

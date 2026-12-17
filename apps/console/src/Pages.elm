@@ -25,6 +25,7 @@ import Page.Member
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
+import Page.OrgHome
 import Page.PlansArea
 import Page.Profile
 import Page.Role
@@ -114,6 +115,10 @@ enter context route query model =
         Dashboard ->
             Page.Dashboard.enter context model.dashboard
                 |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
+
+        HomeOf id ->
+            Page.OrgHome.enter context id model.orgHome
+                |> (\( next, cmd, out ) -> ( { model | orgHome = next }, Cmd.map OrgHomeMsg cmd, out ))
 
         Tenants ->
             Page.Tenants.enter context query model.tenants
@@ -222,6 +227,10 @@ enter context route query model =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     case msg of
+        OrgHomeMsg inner ->
+            Page.OrgHome.update context inner model.orgHome
+                |> (\( next, cmd, out ) -> ( { model | orgHome = next }, Cmd.map OrgHomeMsg cmd, out ))
+
         DashboardMsg inner ->
             Page.Dashboard.update context inner model.dashboard
                 |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
@@ -333,6 +342,9 @@ update context msg model =
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
 view context route model =
     case shown context route of
+        HomeOf _ ->
+            wrap OrgHomeMsg (Page.OrgHome.view context model.orgHome)
+
         Dashboard ->
             wrap DashboardMsg (Page.Dashboard.view context model.dashboard)
 

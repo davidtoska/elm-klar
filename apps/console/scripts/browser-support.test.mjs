@@ -148,12 +148,12 @@ test('J3 view as: the dialog, the banner on every route, a refused write, Stop, 
 
 test('J16 member scope: another tenant is Not found, the sidebar has no platform entries', { timeout: 180000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
-  await settled('Nordlys Energi AS');
+  await settled('Home');
   await open(`/tenants/${tenantId + 1}`);
   await see(page, 'Not found');
   await open('/impersonations');
   await see(page, 'Not found');
-  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/impersonations"], nav a[href="/tenants"], nav a[href="/"]').length`), 0, 'no platform entries');
+  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/impersonations"], nav a[href="/tenants"]').length`), 0, 'no platform entries');
   assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants/${tenantId}/support-access"]').length`), 1, 'the own support access entry');
   const cookie = await sessionCookie(app.url, KARI);
   assert.equal((await api(app.url, cookie, 'GET', '/api/impersonations')).status, 403);

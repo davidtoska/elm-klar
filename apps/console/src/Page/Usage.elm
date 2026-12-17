@@ -1,4 +1,4 @@
-module Page.Usage exposing (Model, Msg, enter, init, update, view)
+module Page.Usage exposing (Model, Msg, enter, init, meterView, seatsMeter, update, view)
 
 {-| Usage (screen 33, S18): the meters of one organisation against its plan, the daily use as lines
 with a dashed quota (months as bars), a heat map of the last seven days' requests and the calls
@@ -196,7 +196,7 @@ unitOf metric =
         ""
 
 
-meterView : Context -> Meter -> Html Msg
+meterView : Context -> Meter -> Html msg
 meterView context meter =
     let
         locale =
@@ -231,7 +231,7 @@ meterView context meter =
         ]
 
 
-seatsMeter : Context -> Summary -> Html Msg
+seatsMeter : Context -> Summary -> Html msg
 seatsMeter context summary =
     let
         locale =

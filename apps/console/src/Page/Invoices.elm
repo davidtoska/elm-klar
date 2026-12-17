@@ -182,6 +182,8 @@ fields locale =
     , pick "currency" (Texts.filterCurrency locale) (List.map (\c -> { value = c, label = c }) Billing.currencies) (\i -> Money.currencyCode i.currency)
     , Rule.choiceField "overdue" (Texts.filterOverdue locale) [ { value = "true", label = Texts.overdueYes locale } ] (\i -> boolText i.overdue)
         |> Rule.withOperators [ Rule.Is ]
+    , Rule.choiceField "dunning" (Texts.filterDunning locale) (List.map (\n -> { value = String.fromInt n, label = Texts.dunningStepName locale n }) [ 0, 1, 2, 3 ]) (\i -> String.fromInt i.dunningStep)
+        |> Rule.withOperators [ Rule.Is ]
     , Rule.dateField "issued" (Texts.filterIssued locale) (\_ -> Nothing)
         |> Rule.withOperators [ Rule.OnOrAfter, Rule.OnOrBefore ]
     ]
