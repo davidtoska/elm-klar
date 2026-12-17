@@ -1,0 +1,204 @@
+module FormServerRowsTest exposing (suite)
+
+{-| A server problem of a field in a row goes when any field of that row is
+edited (`rejected` and `finish`); a stepped form saves through `submit` and
+`finish` after `advance`; `addRow` keeps the group's DOM id.
+-}
+
+import Expect
+import Html.Attributes as Attr
+import Klar.Button as Button
+import Klar.Form as Form
+import Klar.Form.Layout as Layout
+import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
+import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+
+
+type alias RuleFields =
+    { kind : Form.Field String, value : Form.Field String }
+
+
+type alias Rule =
+    { kind : String, value : String }
+
+
+ruleForm : Form.Form () RuleFields Rule
+ruleForm =
+    Spec.define "rule" RuleFields Rule
+        |> Spec.with (Spec.text "Kind" |> Spec.required)
+        |> Spec.with (Spec.text "Value" |> Spec.required)
+        |> Spec.build
+
+
+type alias Fields =
+    { name : Form.Field String, rules : Form.Field (Form.Rows RuleFields) }
+
+
+type alias Values =
+    { name : String, rules : List Rule }
+
+
+form : Form.Form () Fields Values
+form =
+    Spec.define "automation" Fields Values
+        |> Spec.with (Spec.text "Name" |> Spec.required)
+        |> Spec.with (Spec.rows { label = "Rules", item = "Rule" } ruleForm)
+        |> Spec.build
+
+
+f : Fields
+f =
+    Form.fields form
+
+
+filled : Form.State ()
+filled =
+    Form.init form
+        |> Form.set f.name "Escalate"
+        |> Form.fillRows f.rules
+            (\rule row state -> state |> Form.set row.kind rule.kind |> Form.set row.value rule.value)
+            [ { kind = "priority", value = "urgent" }, { kind = "queue", value = "billing" } ]
+
+
+rows : Form.State () -> List RuleFields
+rows state =
+    Form.rowFields f.rules state
+
+
+editKindOfFirstRow : Form.State () -> Form.State ()
+editKindOfFirstRow state =
+    case rows state of
+        first :: _ ->
+            Form.update form (Form.edit first.kind "tag") state |> Tuple.first
+
+        [] ->
+            state
+
+
+standing : Form.State () -> List String
+standing state =
+    Form.problems Locale.en form state |> List.map .message
+
+
+serverProblems : List { field : String, label : String, message : String, step : Maybe () }
+serverProblems =
+    [ { field = "rules.0.value", label = "", message = "Not a priority.", step = Nothing }
+    , { field = "rules.1.value", label = "", message = "No such queue.", step = Nothing }
+    , { field = "name", label = "", message = "Name taken.", step = Nothing }
+    ]
+
+
+type Step
+    = Basics
+    | Review
+
+
+type alias StepFields =
+    { title : Form.Field String }
+
+
+type alias StepValues =
+    { title : String }
+
+
+wizard : Form.Form Step StepFields StepValues
+wizard =
+    Spec.define "wizard" StepFields StepValues
+        |> Spec.step Basics "Basics"
+        |> Spec.with (Spec.text "Title" |> Spec.required)
+        |> Spec.step Review "Review"
+        |> Spec.build
+
+
+suite : Test
+suite =
+    describe "Server problems in rows, stepped saves, the add button's id"
+        [ test "editing a row's kind clears the server problem of that row's value (rejected)" <|
+            \_ ->
+                let
+                    after =
+                        Form.rejected serverProblems form filled |> Tuple.first |> editKindOfFirstRow
+                in
+                Expect.equal [ "Name taken.", "No such queue." ] (List.sort (standing after))
+        , test "before the edit all three server problems stand" <|
+            \_ ->
+                Form.rejected serverProblems form filled
+                    |> Tuple.first
+                    |> standing
+                    |> List.sort
+                    |> Expect.equal [ "Name taken.", "No such queue.", "Not a priority." ]
+        , test "editing a top-level field clears only its own server problem" <|
+            \_ ->
+                Form.rejected serverProblems form filled
+                    |> Tuple.first
+                    |> Form.update form (Form.edit f.name "Escalate now")
+                    |> Tuple.first
+                    |> standing
+                    |> List.sort
+                    |> Expect.equal [ "No such queue.", "Not a priority." ]
+        , test "editing a row's kind clears the problem finish gave for that row's value" <|
+            \_ ->
+                let
+                    attempt =
+                        Form.submit Locale.en form filled
+                in
+                case attempt.request of
+                    Just request ->
+                        Form.finish request.ticket
+                            (Err (Submission.Rejected [ { field = "rules.0.value", message = "Not a priority." }, { field = "rules.1.value", message = "No such queue." } ]))
+                            form
+                            attempt.state
+                            |> Tuple.first
+                            |> editKindOfFirstRow
+                            |> standing
+                            |> Expect.equal [ "No such queue." ]
+
+                    Nothing ->
+                        Expect.fail "Expected a request"
+        , test "a stepped form saves with submit after advance, and finish moves to the step of a 422" <|
+            \_ ->
+                let
+                    wf =
+                        Form.fields wizard
+
+                    onReview =
+                        (Form.advance wizard (Form.init wizard |> Form.set wf.title "Quarterly")).state
+
+                    next =
+                        Form.advance wizard onReview
+                in
+                case Maybe.map (\_ -> Form.submit Locale.en wizard next.state) next.submit of
+                    Just attempt ->
+                        case attempt.request of
+                            Just request ->
+                                let
+                                    rejected =
+                                        Form.finish request.ticket (Err (Submission.Rejected [ { field = "title", message = "Title taken." } ])) wizard attempt.state |> Tuple.first
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal (Just Review) (Form.currentStep wizard onReview)
+                                    , \_ -> Expect.equal Layout.Submitting (Submission.status (Form.submission attempt.state))
+                                    , \_ -> Expect.equal Nothing (Form.submit Locale.en wizard attempt.state).request
+                                    , \_ -> Expect.equal { title = "Quarterly" } request.values
+                                    , \_ -> Expect.equal (Just Basics) (Form.currentStep wizard rejected)
+                                    , \_ -> Expect.equal [ "Title taken." ] (Form.problems Locale.en wizard rejected |> List.map .message)
+                                    , \_ -> Expect.equal Layout.Idle (Submission.status (Form.submission rejected))
+                                    ]
+                                    ()
+
+                            Nothing ->
+                                Expect.fail "Expected a request from submit"
+
+                    Nothing ->
+                        Expect.fail "Expected advance on the last step to give the values"
+        , test "addRow keeps the group's DOM id over a Button.id" <|
+            \_ ->
+                Form.addRow (Form.bind Locale.en identity form filled) f.rules [ Button.id "my-add" ] "Add rule"
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button" ]
+                    |> Query.has [ Selector.attribute (Attr.id (Form.domId f.rules)) ]
+        ]

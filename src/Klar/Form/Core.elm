@@ -2765,24 +2765,8 @@ attempted declared value (State data) =
             False
 
 
-{-| What the Next and Save buttons do. On a step before the last it checks that
-step: with problems, they are shown, the step is marked as failed in the stepper
-and the focus goes to the summary; without, the form moves on and the focus goes
-to the first field of the next step. On the last step it checks the whole form:
-with problems, they are all shown and the form goes to the review step (or, when
-the last step has fields, to the first step with a problem); without,
-`submit` is the record, ready to send. Sending it and keeping the
-`FormLayout.Status` stays with the application.
-
-    Submit ->
-        let
-            next =
-                Fm.advance declaration model.form
-        in
-        ( { model | form = next.state }
-        , Cmd.batch [ Cmd.map FormMsg next.cmd, Maybe.map send next.submit |> Maybe.withDefault Cmd.none ]
-        )
-
+{-| What the Next and Save buttons do; see Klar.Form.advance. On the last step it
+only validates: the save itself begins with `submit`, as in a form without steps.
 -}
 advance : Form step fields values -> State step -> { state : State step, cmd : Cmd Msg, submit : Maybe values }
 advance ((Form form) as declared) ((State data) as current) =
@@ -3892,7 +3876,9 @@ quantityInput ((View view) as bound) ((Field field) as handle) units attributes 
 {-| The button that adds a row to a group, with the group's problem under it
 ("Add at least 1") when that is showing. The new row is added at the end and its
 first field gets the focus. The button's DOM id is the group's: it is where the
-summary and the focus after removing the last row lead.
+summary and the focus after removing the last row lead, so `Button.id` comes
+after the caller's attributes and a caller's `Button.id` is ignored (the last
+attribute of a kind wins).
 
     Fm.addRow v f.contacts [] "Add contact"
 

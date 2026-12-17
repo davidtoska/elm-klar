@@ -60,7 +60,10 @@ withSlot key change data =
 
 {-| Puts the new slot in place. When the value changed, the field is touched
 and its server problem is dropped (also when the old value is typed again: the
-server said no to a value the user has since changed). A question to the server
+server said no to a value the user has since changed). In a row, the server
+problems of every field of that row go with it (`sameRow`): the server judged the
+row as a whole (a value for the row's kind), so a change of the row's kind
+answers its problem about the value. A question to the server
 (`awaiting`) goes only when the value it was about changed: a trailing space does
 not change the text the form saves.
 -}
@@ -78,10 +81,58 @@ moved key before after data =
                 Dict.remove key next.asked
     in
     if stable (rawOf before) /= stable (rawOf after) then
-        { next | touched = touchedBy after key next.touched, server = Dict.remove key next.server, asked = asked, submission = Submission.edited key next.submission }
+        let
+            answers =
+                sameRow key next
+        in
+        { next
+            | touched = touchedBy after key next.touched
+            , server = Dict.filter (\k _ -> not (answers k)) next.server
+            , asked = asked
+            , submission =
+                Submission.problems next.submission
+                    |> List.map .field
+                    |> List.filter answers
+                    |> List.foldl Submission.edited (Submission.edited key next.submission)
+        }
 
     else
         next
+
+
+{-| Whether a server problem of this key is answered by an edit of `key`: the
+key itself, or any field of the innermost row `key` is in (`group-3-` for
+`group-3-kind`; a field of a row inside a row answers only its own inner row).
+A field of the form's own level answers only itself.
+-}
+sameRow : String -> Data -> String -> Bool
+sameRow key data =
+    let
+        longer prefix best =
+            if String.startsWith prefix key && String.length prefix > String.length best then
+                prefix
+
+            else
+                best
+
+        row =
+            Dict.foldl
+                (\group slot best ->
+                    case slot of
+                        SRows rows ->
+                            List.foldl (\id -> longer (group ++ "-" ++ String.fromInt id ++ "-")) best rows.order
+
+                        _ ->
+                            best
+                )
+                ""
+                data.slots
+    in
+    if row == "" then
+        \other -> other == key
+
+    else
+        \other -> other == key || String.startsWith row other
 
 
 {-| The value a question to the server is about: the value the form will save,
