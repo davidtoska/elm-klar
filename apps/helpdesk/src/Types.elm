@@ -25,6 +25,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Kb
 import Page.Macros
 import Page.Organisations
 import Page.Print
@@ -95,6 +96,7 @@ type alias Model =
     , print : Page.Print.State
     , automationRuns : Page.AutomationRuns.State
     , search : Page.Search.State
+    , kb : Page.Kb.State
     , settingsPage : Page.Settings.State
     , palette : Palette.State
     , shortcuts : Shortcut.State
@@ -140,6 +142,7 @@ type Msg
     | PrintMsg Page.Print.Msg
     | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg
+    | KbMsg Page.Kb.Msg
     | SettingsMsg Page.Settings.Msg
     | PaletteMsg Palette.Msg
     | OpenPalette

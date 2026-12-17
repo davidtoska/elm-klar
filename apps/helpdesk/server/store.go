@@ -291,6 +291,25 @@ var migrations = []klar.Migration{
 	CREATE INDEX tickets_follow_up ON tickets(follow_up_of) WHERE follow_up_of IS NOT NULL;
 	UPDATE tickets SET problem_id=(SELECT p.id FROM tickets p WHERE p.type='problem' AND p.subject='Webhook deliveries delayed' LIMIT 1)
 	  WHERE type='incident' AND subject LIKE 'Webhooks arrive late: %';`},
+	{Version: 21, Name: "knowledge base", SQL: `
+	-- Categories, articles and revisions (S33). A non-published article is seen only by its
+	-- author and by users with kb.publish; ticket_articles counts the tickets that linked
+	-- an article (written by S34).
+	CREATE TABLE kb_categories(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES kb_categories(id), name TEXT NOT NULL, name_nb TEXT NOT NULL,
+	  position INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1);
+	CREATE TABLE kb_articles(id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL REFERENCES kb_categories(id), topic_id INTEGER REFERENCES topics(id),
+	  title TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, body TEXT NOT NULL, keywords TEXT NOT NULL DEFAULT '',
+	  status TEXT NOT NULL CHECK(status IN ('draft','review','published','archived')), locale TEXT NOT NULL CHECK(locale IN ('en','nb')),
+	  author_id INTEGER NOT NULL REFERENCES users(id), reviewer_id INTEGER REFERENCES users(id), review_comment TEXT NOT NULL DEFAULT '',
+	  published_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+	CREATE INDEX kb_articles_category ON kb_articles(category_id, status);
+	CREATE INDEX kb_articles_status ON kb_articles(status, updated_at);
+	CREATE INDEX kb_articles_reviewer ON kb_articles(reviewer_id, status);
+	CREATE TABLE kb_revisions(id INTEGER PRIMARY KEY, article_id INTEGER NOT NULL REFERENCES kb_articles(id), version INTEGER NOT NULL,
+	  title TEXT NOT NULL, body TEXT NOT NULL, author_name TEXT NOT NULL, at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+	CREATE INDEX kb_revisions_article ON kb_revisions(article_id, version);
+	CREATE TABLE ticket_articles(ticket_id INTEGER NOT NULL REFERENCES tickets(id), article_id INTEGER NOT NULL REFERENCES kb_articles(id),
+	  linked_at TEXT NOT NULL, PRIMARY KEY(ticket_id, article_id));`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

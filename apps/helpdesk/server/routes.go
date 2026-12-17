@@ -100,5 +100,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/audit/export.csv", "audit.read", handle(exportAudit))
 	a.Route("GET /api/print/ticket/{id}", "ticket.read", handle(printTicket))
 	a.Route("GET /api/audit", "audit.read", handle(listAudit))
+	a.Route("GET /api/kb/categories", "kb.read", handle(listKbCategories))
+	a.Route("GET /api/kb/articles", "kb.read", handle(listKbArticles))
+	a.Route("GET /api/kb/articles/{id}", "kb.read", handle(showKbArticle))
 	a.Route("GET /api/search", "ticket.read", handle(search))
 }

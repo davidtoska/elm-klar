@@ -272,6 +272,9 @@ row settings text hit =
         "customer" ->
             ListItem.view [ ListItem.href (Route.href (Route.Customer hit.id)), ListItem.secondary hit.hint, ListItem.highlight text ] hit.title
 
+        "article" ->
+            ListItem.view [ ListItem.href (Route.href (Route.KbArticle hit.id)), ListItem.secondary hit.hint, ListItem.highlight text ] hit.title
+
         _ ->
             ListItem.view [ ListItem.href (Route.href (Route.Organisation hit.id)), ListItem.secondary hit.hint, ListItem.highlight text ] hit.title
 
@@ -287,6 +290,9 @@ kindTitle l kind =
 
         "customer" ->
             Copy.p l "Kunder" "Customers"
+
+        "article" ->
+            Copy.p l "Artikler" "Articles"
 
         _ ->
             Copy.p l "Organisasjoner" "Organisations"

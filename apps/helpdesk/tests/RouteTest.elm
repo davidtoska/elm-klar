@@ -39,6 +39,9 @@ routes =
     , Organisation 4
     , Settings
     , Notifications
+    , Kb Nothing
+    , Kb (Just 3)
+    , KbArticle 9
     , ReportSla ""
     , ReportSla "from=2026-11-01&to=2026-11-30&queue=2"
     , ReportVolume ""

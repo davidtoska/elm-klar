@@ -38,6 +38,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Kb
 import Page.Macros
 import Page.NoAccess
 import Page.NotFound
@@ -127,6 +128,8 @@ navigation settings can inboxCount =
             |> SideNav.withIcon Icon.users
         , SideNav.item routeIds { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
             |> SideNav.withIcon Icon.building
+        , SideNav.item routeIds { key = Kb Nothing, label = Route.title l (Kb Nothing), href = Route.href (Kb Nothing) }
+            |> SideNav.withIcon Icon.book
         , SideNav.item routeIds { key = ReportSla "", label = Route.title l (ReportSla ""), href = Route.href (ReportSla "") }
             |> SideNav.withIcon Icon.shieldCheck
         , SideNav.item routeIds { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
@@ -519,6 +522,12 @@ allowedPage model user =
 
         Search _ ->
             Page.Search.view model.settings model.search |> Html.map SearchMsg
+
+        Kb _ ->
+            Page.Kb.view model.settings model.kb |> Html.map KbMsg
+
+        KbArticle _ ->
+            Page.Kb.viewArticle model.settings model.kb |> Html.map KbMsg
 
         NotFound ->
             Page.NotFound.view model.settings

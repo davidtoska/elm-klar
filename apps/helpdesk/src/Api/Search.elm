@@ -30,7 +30,7 @@ type alias Answer =
 -}
 kinds : List String
 kinds =
-    [ "ticket", "message", "customer", "organisation" ]
+    [ "ticket", "message", "customer", "organisation", "article" ]
 
 
 hit : Decoder Hit

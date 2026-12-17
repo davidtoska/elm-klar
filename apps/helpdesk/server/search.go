@@ -21,7 +21,7 @@ const (
 	searchPage   = 20
 )
 
-var searchKinds = []string{"ticket", "message", "customer", "organisation"}
+var searchKinds = []string{"ticket", "message", "customer", "organisation", "article"}
 
 // ftsQuery passes the text to FTS5 as one quoted string, with every quote doubled, so
 // operators and column filters in the text are only words.
@@ -58,6 +58,10 @@ func searchSources(c *Ctx, q string) map[string]searchSource {
 		"customer": {
 			from: `customers cu WHERE (cu.name LIKE ? ESCAPE '\' OR cu.email LIKE ? ESCAPE '\')`,
 			cols: `cu.id, 0, cu.name, cu.email`, order: `cu.name, cu.id`, args: []any{p, p},
+		},
+		"article": {
+			from: `kb_articles ka WHERE (ka.title LIKE ? ESCAPE '\' OR ka.keywords LIKE ? ESCAPE '\' OR ka.body LIKE ? ESCAPE '\') AND ` + c.visibleArticles("ka"),
+			cols: `ka.id, 0, ka.title, substr(ka.body,1,120)`, order: `ka.title COLLATE NOCASE, ka.id`, args: []any{p, p, p},
 		},
 		"organisation": {
 			from: `organisations o WHERE o.name LIKE ? ESCAPE '\'`,

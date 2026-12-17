@@ -21,12 +21,14 @@ module Answer exposing
     , fromTickets
     , fromViews
     , inboxFollows
+    , kbInit
     , resetSession
     , setNotificationKind
     , setSingleKeys
     , staying
     , syncGuard
     , unlessExpired
+    , updateKb
     , withExpiry
     )
 
@@ -45,6 +47,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
@@ -57,6 +60,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Kb
 import Page.Macros
 import Page.Organisations
 import Page.Print
@@ -388,6 +392,7 @@ resetSession notice model =
         , print = Page.Print.init
         , automationRuns = Page.AutomationRuns.init
         , search = Page.Search.init
+        , kb = Page.Kb.init
         , palette = Palette.init
         , organisations = Page.Organisations.init
         , writes = model.writes + 1
@@ -475,6 +480,33 @@ fromPrint printNow ( state, out, pressed ) model =
 fromReports : ( Page.Reports.State, Cmd Page.Reports.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
 fromReports ( state, cmd, out ) model =
     following out (Cmd.map ReportsMsg cmd) { model | reports = state }
+
+
+{-| The knowledge base as a page of the model (kept here so `Main` stays small).
+-}
+kbInit : Page.Kb.State
+kbInit =
+    Page.Kb.init
+
+
+updateKb : Locale -> Page.Kb.Msg -> Model -> ( Model, Cmd Msg )
+updateKb l inner model0 =
+    let
+        ( kb, cmd, out ) =
+            Page.Kb.update l inner model0.kb
+
+        model =
+            { model0 | kb = kb }
+    in
+    case out of
+        Page.Kb.Stay ->
+            ( model, Cmd.map KbMsg cmd )
+
+        Page.Kb.Expired ->
+            withExpiry (Cmd.map KbMsg cmd) model
+
+        Page.Kb.Push route ->
+            ( model, Cmd.batch [ Cmd.map KbMsg cmd, Nav.pushUrl model.key (Route.href route) ] )
 
 
 fromSearch : ( Page.Search.State, Cmd Page.Search.Msg, Page.Search.Out ) -> Model -> ( Model, Cmd Msg )

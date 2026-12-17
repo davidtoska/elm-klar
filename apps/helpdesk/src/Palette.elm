@@ -273,6 +273,7 @@ navigation l env =
     , keyed (Customers "") Icon.users 'c'
     , keyed (Organisations "") Icon.building 'o'
     , keyed (Search "") Icon.search 's'
+    , keyed (Kb Nothing) Icon.book 'k'
     , entry Views Icon.search Nothing
     , entry Settings Icon.settings Nothing
     ]
@@ -434,6 +435,9 @@ hitItem hit =
                 "customer" ->
                     Customer hit.id
 
+                "article" ->
+                    KbArticle hit.id
+
                 _ ->
                     Organisation hit.id
 
@@ -455,6 +459,9 @@ hitItem hit =
                 "organisation" ->
                     Icon.building
 
+                "article" ->
+                    Icon.book
+
                 _ ->
                     Icon.inbox
             )
@@ -473,6 +480,9 @@ hitSections l hits =
 
                 "customer" ->
                     Copy.p l "Kunder" "Customers"
+
+                "article" ->
+                    Copy.p l "Artikler" "Articles"
 
                 _ ->
                     Copy.p l "Organisasjoner" "Organisations"

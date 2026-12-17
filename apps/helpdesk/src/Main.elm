@@ -1,9 +1,9 @@
 port module Main exposing (main)
 
-{-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
+{-| Helpdesk: Main holds the session, the shell and one state per page; ports `savePreferences`, `printPage`.
 -}
 
-import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, kbInit, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, updateKb, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -82,7 +82,6 @@ init flags url key =
                 |> Settings.withMode Theme.System
                 |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.en)
 
-        -- What the person chose last time wins over the browser's language.
         settings =
             flags.preferences
                 |> Maybe.andThen (\text -> D.decodeString (Settings.preferencesDecoder base) text |> Result.toMaybe)
@@ -113,6 +112,7 @@ init flags url key =
       , print = Page.Print.init
       , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
+      , kb = kbInit
       , settingsPage = Page.Settings.init
       , palette = Palette.init
       , shortcuts = Shortcut.init
@@ -251,7 +251,6 @@ update msg model =
                     ( next, Cmd.map ShellMsg cmd )
 
         Clock zone now ->
-            -- The desk's zone from the session wins over the browser's once someone is signed in.
             case model.session of
                 SignedIn _ ->
                     ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
@@ -409,6 +408,9 @@ update msg model =
 
         AutomationRunsMsg inner ->
             fromAutomationRuns (Page.AutomationRuns.update l (seed model) inner model.automationRuns) model
+
+        KbMsg inner ->
+            updateKb l inner model
 
         SearchMsg inner ->
             fromSearch (Page.Search.update l inner model.search) model

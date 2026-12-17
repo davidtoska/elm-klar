@@ -43,6 +43,8 @@ type Route
     | Settings
     | Notifications
     | Search String
+    | Kb (Maybe Int)
+    | KbArticle Int
     | ReportSla String
     | ReportVolume String
     | NotFound
@@ -181,6 +183,15 @@ fromUrl url =
 
         [ "search" ] ->
             Search (queryText query)
+
+        [ "kb" ] ->
+            Kb Nothing
+
+        [ "kb", "category", id ] ->
+            String.toInt id |> Maybe.map (Just >> Kb) |> Maybe.withDefault NotFound
+
+        [ "kb", id ] ->
+            String.toInt id |> Maybe.map KbArticle |> Maybe.withDefault NotFound
 
         [ "reports", "sla" ] ->
             ReportSla query
@@ -379,6 +390,15 @@ href route =
         Notifications ->
             "/notifications"
 
+        Kb Nothing ->
+            "/kb"
+
+        Kb (Just id) ->
+            "/kb/category/" ++ String.fromInt id
+
+        KbArticle id ->
+            "/kb/" ++ String.fromInt id
+
         Search "" ->
             "/search"
 
@@ -501,6 +521,12 @@ key route =
 
         UserEdit _ ->
             Users
+
+        Kb _ ->
+            Kb Nothing
+
+        KbArticle _ ->
+            Kb Nothing
 
         AutomationRuns ->
             Automations
@@ -631,6 +657,12 @@ title locale route =
 
         Search _ ->
             Locale.pick locale { nb = "Søk", en = "Search" }
+
+        Kb _ ->
+            Locale.pick locale { nb = "Kunnskapsbase", en = "Knowledge base" }
+
+        KbArticle _ ->
+            Locale.pick locale { nb = "Artikkel", en = "Article" }
 
         ReportSla _ ->
             Locale.pick locale { nb = "SLA-rapport", en = "SLA report" }

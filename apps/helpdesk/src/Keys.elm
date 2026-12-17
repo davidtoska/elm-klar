@@ -71,6 +71,7 @@ routeKeys l route composing =
             , go 't' (Copy.p l "Gå til sakene" "Go to the tickets") (Tickets "")
             , go 'c' (Copy.p l "Gå til kundene" "Go to the customers") (Customers "")
             , go 'o' (Copy.p l "Gå til organisasjonene" "Go to the organisations") (Organisations "")
+            , go 'k' (Copy.p l "Gå til kunnskapsbasen" "Go to the knowledge base") (Kb Nothing)
             , go 's' (Copy.p l "Gå til søket" "Go to the search") (Search "")
             , Shortcut.shortcut (key 'c') (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Ny sak" "New ticket") (Go NewTicket)
             , Shortcut.shortcut (key '/') (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Søk" "Search") FocusSearch

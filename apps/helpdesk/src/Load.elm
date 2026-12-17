@@ -21,6 +21,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Kb
 import Page.Macro
 import Page.Macros
 import Page.Organisations
@@ -129,6 +130,20 @@ loadAllowed user model =
 
         Sla ->
             fromSla (Page.Sla.open model.settings model.sla) model
+
+        Kb selected ->
+            let
+                ( kb, cmd ) =
+                    Page.Kb.openList l selected model.kb
+            in
+            ( { model | kb = kb }, Cmd.map KbMsg cmd )
+
+        KbArticle id ->
+            let
+                ( kb, cmd ) =
+                    Page.Kb.openArticle l id model.kb
+            in
+            ( { model | kb = kb }, Cmd.map KbMsg cmd )
 
         Search text ->
             let
