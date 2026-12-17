@@ -28,6 +28,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
@@ -272,6 +273,9 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, FollowupsPage page ) ->
+            Html.map FollowupsMsg (Page.Followups.view context page)
 
         ( _, ApprovalsPage page ) ->
             Html.map ApprovalsMsg (Page.Approvals.view context page)

@@ -14,7 +14,6 @@ import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
-import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -42,7 +41,8 @@ import Page.GuardianColumns as GuardianColumns
 import Page.MessagesTab as MessagesTab
 import Page.StudentAttendance as Attendance
 import Page.StudentGrades as Grades
-import Page.StudentParts exposing (address, dash, identityItems)
+import Page.StudentNotes as Notes
+import Page.StudentParts exposing (address, dash, history, identityItems, notesAllowed)
 import Route
 import Ui exposing (Effect(..))
 import WeekPlan
@@ -66,6 +66,7 @@ type alias Model =
     , attendance : Attendance.Model
     , grades : Grades.Model
     , messages : MessagesTab.Model
+    , notes : Notes.Model
     }
 
 
@@ -75,6 +76,7 @@ type Tab
     | AttendanceTab
     | GradesTab
     | MessagesPanel
+    | NotesTab
     | HistoryTab
 
 
@@ -106,6 +108,7 @@ type Msg
     | AttendanceMsg Attendance.Msg
     | GradesMsg Grades.Msg
     | MessagesMsg MessagesTab.Msg
+    | NotesMsg Notes.Msg
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -131,6 +134,7 @@ init context nonce id =
       , attendance = Attendance.init context id
       , grades = Grades.init id
       , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
+      , notes = Notes.init nonce id
       }
     , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
     )
@@ -187,7 +191,10 @@ update context msg model =
                 ( student, effect ) =
                     Ui.settle model.student result
             in
-            ( { model | student = student }, Cmd.none, effect )
+            ( { model | student = student }
+            , Remote.toMaybe student |> Maybe.map (\loaded -> Cmd.map NotesMsg (Notes.loadIf (notesAllowed context loaded) context model.notes)) |> Maybe.withDefault Cmd.none
+            , effect
+            )
 
         Reload ->
             ( { model | student = Remote.refresh model.student, enrolments = Remote.refresh model.enrolments }
@@ -221,6 +228,9 @@ update context msg model =
 
         MessagesMsg inner ->
             MessagesTab.update context inner model.messages |> (\( messages, cmd, effect ) -> ( { model | messages = messages }, Cmd.map MessagesMsg cmd, effect ))
+
+        NotesMsg inner ->
+            Notes.update context inner model.notes |> (\( notes, cmd, effect ) -> ( { model | notes = notes }, Cmd.map NotesMsg cmd, effect ))
 
         TabsMsg inner ->
             let
@@ -488,7 +498,13 @@ view context model =
                                     else
                                         []
                                    )
-                                ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model) ]
+                                ++ (if Maybe.map (notesAllowed context) loaded == Just True then
+                                        [ Tabs.tab NotesTab (say "Notater" "Notes" locale) |> Tabs.withPanel (\() -> Html.map NotesMsg (Notes.view context model.notes)) ]
+
+                                    else
+                                        []
+                                   )
+                                ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> history context model.student) ]
 
                         else
                             []
@@ -688,22 +704,6 @@ overviewPanel context model =
             model.student
             (overview context model)
         )
-
-
-{-| The History tab: the audit trail of the student, newest first, with the fields each change touched.
--}
-historyPanel : Context -> Model -> Html Msg
-historyPanel context model =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    AuditLog.view
-        [ AuditLog.id "student-history", AuditLog.settings context.settings ]
-        { label = People.history locale
-        , ids = Ids.int
-        , entries = Remote.map (\s -> List.map (Ui.trailEntry locale) s.trail) model.student
-        }
 
 
 {-| The "Medical note" marker on the name: only when the server sent a note (a teacher of the

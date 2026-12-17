@@ -258,6 +258,9 @@ func (c *Ctx) reconcileNotices(studentID int64) (int, error) {
 			return 0, err
 		}
 	}
+	if err = afterMarksChanged(c.DB, c.Now(), []int64{studentID}); err != nil {
+		return 0, err
+	}
 	return changed, nil
 }
 

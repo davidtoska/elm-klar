@@ -1,7 +1,6 @@
 port module Main exposing (main)
 
-{-| Campus: the school office system. Main owns the session, the shell, the settings and which
-page is open; every screen is a module under `Page`. Every request goes through `Api`.
+{-| Campus: the school office system. Main owns the session, the shell and which page is open.
 -}
 
 import Api
@@ -31,6 +30,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
@@ -385,6 +385,9 @@ update msg model =
 
         ( AttendanceReportMsg inner, AttendanceReportPage page ) ->
             withContext model (\context -> embed AttendanceReportPage AttendanceReportMsg (Page.AttendanceReport.update context inner page) model)
+
+        ( FollowupsMsg inner, FollowupsPage page ) ->
+            withContext model (\context -> embed FollowupsPage FollowupsMsg (Page.Followups.update context inner page) model)
 
         ( ApprovalsMsg inner, ApprovalsPage page ) ->
             withContext model (\context -> embed ApprovalsPage ApprovalsMsg (Page.Approvals.update context inner page) model)

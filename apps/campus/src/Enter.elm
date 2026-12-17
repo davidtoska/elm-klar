@@ -25,6 +25,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
@@ -377,6 +378,9 @@ enter model =
 
                     Route.Gradebooks ->
                         Page.Gradebooks.init context |> openWith GradebooksPage GradebooksMsg open
+
+                    Route.Followups ->
+                        Page.Followups.init context nonce |> openWith FollowupsPage FollowupsMsg open
 
                     Route.Approvals ->
                         Page.Approvals.init context nonce |> openWith ApprovalsPage ApprovalsMsg open

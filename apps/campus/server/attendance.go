@@ -454,6 +454,13 @@ func (s *Server) registerPut(c *Ctx) (any, error) {
 	if err = c.recountDays(l.Date, students); err != nil {
 		return nil, err
 	}
+	ids := make([]int64, 0, len(in.Marks))
+	for _, m := range in.Marks {
+		ids = append(ids, m.StudentID)
+	}
+	if err = afterMarksChanged(c.DB, c.Now(), ids); err != nil {
+		return nil, err
+	}
 	if _, err = c.DB.Exec(`UPDATE lessons SET register_status='taken',taken_by=?,taken_at=? WHERE id=?`, c.User.ID, formatMoment(c.Now()), id); err != nil {
 		return nil, err
 	}

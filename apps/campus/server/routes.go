@@ -134,6 +134,12 @@ func (s *Server) routes() {
 	a.Route("GET /api/portal/messages", "portal.read", handle(s.portalMessages))
 	a.Route("GET /api/portal/messages/{id}", "portal.read", handle(s.portalMessage))
 	a.Route("POST /api/portal/messages/{id}/read", "portal.read", handle(s.portalMessageRead))
+	a.Route("GET /api/followups", "attendance.read", handle(s.followupsList))
+	a.Route("GET /api/followups/{id}", "attendance.read", handle(s.followupGet))
+	a.Route("POST /api/followups/{id}/action", "attendance.read", handle(s.followupAct))
+	a.Route("POST /api/followups/{id}/warning", "message.send", handle(s.followupWarning))
+	a.Route("GET /api/students/{id}/notes", "student.read", handle(s.notesList))
+	a.Route("POST /api/students/{id}/notes", "student.read", handle(s.notesAdd))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(s.listDemoUsers))
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSession))

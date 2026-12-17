@@ -60,7 +60,7 @@ entries settings permissions =
                     []
                )
             ++ (if List.member "attendance.read" permissions then
-                    [ item Route.Registers Icon.check, item Route.Notices Icon.fileText, item Route.AbsenceLog Icon.list ]
+                    [ item Route.Registers Icon.check, item Route.Notices Icon.fileText, item Route.AbsenceLog Icon.list, item Route.Followups Icon.users ]
 
                 else
                     []
