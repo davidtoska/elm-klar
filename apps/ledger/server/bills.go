@@ -105,10 +105,57 @@ func listBills(c *Ctx) (any, error) {
 		Sort:    "dueDate", Key: "b.id",
 	}
 	l.Search(c.str("q"), "b.number", "s.name", "b.supplier_ref", "b.memo")
+	if v := c.str("supplierId"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			l.Where("b.supplier_id = ?", n)
+		} else {
+			c.badParam("supplierId", "Unknown value.", "Ukjent verdi.")
+		}
+	}
 	if c.oneOf("status", "draft", "submitted", "approved", "rejected", "void") {
 		l.Where("b.status = ?", c.str("status"))
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanBill(r) })
+}
+
+// billsSummary counts the bills by status with their gross, for the tiles of the bills page.
+func billsSummary(c *Ctx) (any, error) {
+	type row struct {
+		Status string `json:"status"`
+		Count  int64  `json:"count"`
+		Gross  int64  `json:"gross"`
+	}
+	rows, err := c.db.Query(`SELECT status,COUNT(*),COALESCE(SUM(gross),0) FROM bills GROUP BY status ORDER BY status`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []row{}
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.Status, &r.Count, &r.Gross); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return map[string]any{"statuses": out}, rows.Err()
+}
+
+func exportBills(c *Ctx) (any, error) {
+	header := []string{c.say("Number", "Nummer"), c.say("Supplier", "Leverandør"), c.say("Supplier invoice no.", "Leverandørens fakturanr."), c.say("Bill date", "Fakturadato"),
+		c.say("Due date", "Forfallsdato"), c.say("Net", "Netto"), c.say("VAT", "Mva"), c.say("Gross", "Brutto"), c.say("Status", "Status")}
+	l := &klar.List{Columns: billColumns, From: `bills b JOIN suppliers s ON s.id=b.supplier_id`, Sorts: map[string]string{"number": "b.number", "dueDate": "b.due_date"}, Sort: "number", Key: "b.id"}
+	l.Search(c.str("q"), "b.number", "s.name", "b.supplier_ref", "b.memo")
+	if c.oneOf("status", "draft", "submitted", "approved", "rejected", "void") {
+		l.Where("b.status = ?", c.str("status"))
+	}
+	return c.writeCSV("bills", header, l, func(r *sql.Rows) ([]string, error) {
+		b, err := scanBill(r)
+		if err != nil {
+			return nil, err
+		}
+		return []string{b.Number, b.SupplierName, b.SupplierRef, b.BillDate, b.DueDate, minor(b.Net), minor(b.Vat), minor(b.Gross), b.Status}, nil
+	})
 }
 
 func getBill(c *Ctx) (any, error) {

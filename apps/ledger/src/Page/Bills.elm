@@ -8,11 +8,15 @@ import Api
 import Api.Bills exposing (Bill)
 import Context exposing (Context)
 import Copy.Bills as B
+import Copy.Customers as Words
 import Copy.Lists as Lists
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -23,6 +27,7 @@ import Page.ListFilters as ListFilters
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type alias Model =
@@ -144,6 +149,23 @@ tone status =
             Theme.Neutral
 
 
+exportUrl : Model -> String
+exportUrl model =
+    let
+        query =
+            ServerList.query model.list
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ Url.Builder.string "q" (String.trim query.search) ]
+    in
+    Url.Builder.absolute [ "api", "bills", "export.csv" ]
+        (search ++ List.map (\( name, value ) -> Url.Builder.string name value) (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)))
+
+
 view : Context -> Model -> Html Msg
 view context model =
     let
@@ -168,7 +190,19 @@ view context model =
         , actions = ListKit.newButton context "bill.enter" Route.BillNew (B.newBill locale)
         }
         (Layout.stack [ Layout.gap 3 ]
-            [ ServerList.viewFilterBar ListMsg
+            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+                [ Layout.spacer
+                , Button.view
+                    [ Button.secondary
+                    , Button.small
+                    , Button.icon Icon.download
+                    , Button.id "bill-export"
+                    , Button.href (Link.serverFile { url = exportUrl model, fileName = "bills.csv" })
+                    , Button.settings settings
+                    ]
+                    (Words.exportCsv locale)
+                ]
+            , ServerList.viewFilterBar ListMsg
                 [ FilterBar.fields (fields locale)
                 , FilterBar.settings settings
                 ]

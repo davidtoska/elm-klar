@@ -27,15 +27,17 @@ import Copy.Customers as Words
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
+import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale
 import Klar.Money as Money
@@ -45,6 +47,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
+import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 import Ui exposing (Effect(..))
@@ -180,7 +183,30 @@ body revision v =
 
 
 type alias Option =
-    { id : Int, label : String }
+    { id : Int, label : String, account : Maybe Int, vat : Maybe String }
+
+
+type ConflictField
+    = CRef
+    | CDue
+    | CMemo
+
+
+conflictIds : Ids ConflictField
+conflictIds =
+    Ids.list
+        (\id ->
+            case id of
+                CRef ->
+                    "supplierRef"
+
+                CDue ->
+                    "dueDate"
+
+                CMemo ->
+                    "memo"
+        )
+        [ CRef, CDue, CMemo ]
 
 
 type alias Model =
@@ -192,6 +218,8 @@ type alias Model =
     , keys : Api.Keys
     , suppliers : Remote (List Option)
     , meta : Remote Api.Bills.Meta
+    , latest : Remote Bill
+    , conflict : ConflictResolver.State
     }
 
 
@@ -201,6 +229,10 @@ type Msg
     | GotMeta (Result Api.Failure Api.Bills.Meta)
     | Reload
     | FormMsg Form.Msg
+    | GotLatest (Result Api.Failure Bill)
+    | ConflictMsg ConflictResolver.Msg
+    | Merged (List ( ConflictField, Maybe String ))
+    | ReloadLatest
     | Save
     | Saved Submission.Ticket (Result Api.Failure Bill)
 
@@ -227,6 +259,8 @@ init seed settings mode id =
       , keys = Api.initKeys (seed ++ "-billform")
       , suppliers = Remote.NotAsked |> Remote.refresh
       , meta = Remote.NotAsked |> Remote.refresh
+      , latest = Remote.NotAsked
+      , conflict = ConflictResolver.init "bill-conflict"
       }
     , Cmd.batch
         [ case id of
@@ -243,10 +277,21 @@ init seed settings mode id =
 
 optionDecoder : Decode.Decoder Option
 optionDecoder =
-    Decode.map3 (\id number name -> { id = id, label = number ++ " " ++ name })
+    Decode.map5 (\id number name account vat -> { id = id, label = number ++ " " ++ name, account = account, vat = vat })
         (Decode.field "id" Decode.int)
         (Decode.field "number" Decode.string)
         (Decode.field "name" Decode.string)
+        (Decode.field "defaultAccountId" (Decode.nullable Decode.int))
+        (Decode.field "defaultVatCode" Decode.string
+            |> Decode.map
+                (\code ->
+                    if String.isEmpty code then
+                        Nothing
+
+                    else
+                        Just code
+                )
+        )
 
 
 load : Int -> Cmd Msg
@@ -257,6 +302,42 @@ load id =
 isDirty : Model -> Bool
 isDirty model =
     Form.isDirty model.form
+
+
+{-| A new supplier choice fills the empty account and VAT code of each line from the supplier's defaults.
+-}
+prefill : Model -> Form.State () -> Form.State ()
+prefill model state =
+    let
+        chosen =
+            Form.get fields.supplier state
+    in
+    if model.mode /= New || chosen == Form.get fields.supplier model.form then
+        state
+
+    else
+        case Maybe.andThen (\id -> Remote.toMaybe model.suppliers |> Maybe.andThen (List.filter (\o -> o.id == id) >> List.head)) chosen of
+            Just option ->
+                List.foldl
+                    (\row ->
+                        (if Form.get row.account state == Nothing then
+                            Form.set row.account option.account
+
+                         else
+                            identity
+                        )
+                            >> (if Form.get row.vatCode state == Nothing then
+                                    Form.set row.vatCode option.vat
+
+                                else
+                                    identity
+                               )
+                    )
+                    state
+                    (Form.rowFields fields.lines state)
+
+            Nothing ->
+                state
 
 
 valuesOf : Bill -> Maybe Values
@@ -349,7 +430,7 @@ update settings msg model =
                 ( state, cmd ) =
                     Form.update form inner model.form
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect )
+            ( { model | form = prefill model state }, Cmd.map FormMsg cmd, NoEffect )
 
         Save ->
             if Submission.status (Form.submission model.form) == FormLayout.Submitting then
@@ -408,7 +489,113 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Ui.unauthorized failure )
+                    if failure.status == 409 then
+                        case Api.current Api.Bills.billDecoder failure of
+                            Just theirs ->
+                                ( { model | form = state, keys = keys, latest = Remote.settle (Remote.refresh model.latest) (Ok theirs) }, Cmd.map FormMsg cmd, NoEffect )
+
+                            Nothing ->
+                                ( { model | form = state, keys = keys, latest = Remote.refresh model.latest }
+                                , Cmd.batch [ Cmd.map FormMsg cmd, latestCmd model.id ]
+                                , NoEffect
+                                )
+
+                    else
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Ui.unauthorized failure )
+
+        GotLatest result ->
+            let
+                ( latest, effect ) =
+                    Ui.settle model.latest result
+            in
+            ( { model | latest = latest }, Cmd.none, effect )
+
+        ReloadLatest ->
+            ( { model | latest = Remote.refresh model.latest }, latestCmd model.id, NoEffect )
+
+        ConflictMsg inner ->
+            let
+                ( conflict, cmd ) =
+                    ConflictResolver.update inner model.conflict
+            in
+            ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
+
+        Merged choices ->
+            case Remote.toMaybe model.latest of
+                Just theirs ->
+                    ( { model
+                        | form = List.foldl applyChoice model.form choices
+                        , base = Just theirs
+                        , latest = Remote.NotAsked
+                        , conflict = ConflictResolver.reset model.conflict
+                      }
+                    , Cmd.none
+                    , NoEffect
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+
+latestCmd : Maybe Int -> Cmd Msg
+latestCmd id =
+    case id of
+        Just billId ->
+            Ui.get ("/api/bills/" ++ String.fromInt billId) Api.Bills.billDecoder GotLatest
+
+        Nothing ->
+            Cmd.none
+
+
+applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
+applyChoice ( field, value ) state =
+    case field of
+        CRef ->
+            Form.set fields.supplierRef (Maybe.withDefault "" value) state
+
+        CDue ->
+            Form.set fields.dueDate (Maybe.andThen Date.fromIso value) state
+
+        CMemo ->
+            Form.set fields.memo (Maybe.withDefault "" value) state
+
+
+conflictFields : Settings -> Model -> Bill -> List (ConflictResolver.Field ConflictField)
+conflictFields settings model theirs =
+    let
+        locale =
+            Settings.locale settings
+
+        one id label mine base their =
+            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
+    in
+    [ one CRef (B.supplierRef locale) (Just (Form.get fields.supplierRef model.form)) .supplierRef .supplierRef
+    , one CDue (B.dueDate locale) (Form.get fields.dueDate model.form |> Maybe.map Date.toIso) .dueDate .dueDate
+    , one CMemo (B.memo locale) (Just (Form.get fields.memo model.form)) .memo .memo
+    ]
+
+
+viewConflict : Settings -> Model -> Html Msg
+viewConflict settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    case model.latest of
+        Remote.NotAsked ->
+            Html.text ""
+
+        _ ->
+            Layout.stack [ Layout.gap 3 ]
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.id "bill-conflict-alert", Alert.title (B.conflict locale), Alert.settings settings ] (Words.conflictText locale)
+                , ConflictResolver.view ConflictMsg
+                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
+                    { label = B.conflict locale
+                    , ids = conflictIds
+                    , fields = Remote.map (conflictFields settings model) model.latest
+                    }
+                    model.conflict
+                ]
 
 
 view : Settings -> Model -> Html Msg
@@ -450,6 +637,7 @@ view settings model =
                     ]
                 , body = sections settings model
                 }
+            , viewConflict settings model
             ]
     in
     Layout.stack [ Layout.gap 4 ]

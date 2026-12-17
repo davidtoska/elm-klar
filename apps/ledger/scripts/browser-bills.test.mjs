@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
@@ -75,4 +75,41 @@ test('the form opens clean and a duplicate supplier invoice number is refused on
   });
   assert.equal(dup.status, 422);
   assert.ok(dup.body.fields.supplierRef, 'the duplicate lands on its field');
+});
+
+async function pick(label, search, optionText) {
+  await click(page, 'combobox', label);
+  if (search) await page.send('Input.insertText', { text: search });
+  await frames(page);
+  const option = `Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes(${JSON.stringify(optionText)}))`;
+  await page.wait(`!!(${option})`, `the option ${optionText}`);
+  const at = await page.evaluate(`(() => { const e = ${option}; e.scrollIntoView({block: 'center'});
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  await frames(page);
+}
+
+test('the form fills the account from the supplier, saves a draft, and the supplier page lists the bill', { timeout: 120000 }, async () => {
+  const supplier = (await api(app.url, anna, 'GET', '/api/suppliers?q=Marinegrossisten')).body.items[0];
+  assert.ok(supplier.defaultAccountId, 'the supplier has a default account');
+  await open('/bills/new', 'New bill');
+  await page.wait(`!!document.getElementById('bill-form')`, 'the form');
+  await pick('Supplier', '', supplier.number);
+  await fill(page, 'Supplier invoice number', 'UI-2001');
+  await fill(page, 'Line 1, Description', 'Rope and shackles');
+  await fill(page, 'Line 1, Amount', '1000');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(supplier.defaultAccount.split(' ')[0])})`, 'the default account is chosen');
+  await click(page, 'button', 'Save draft');
+  await page.wait(`/^\\/bills\\/\\d+$/.test(location.pathname)`, 'on the bill page');
+  await see(page, 'Draft');
+  const saved = (await api(app.url, anna, 'GET', '/api/bills?q=UI-2001')).body.items[0];
+  assert.equal(saved.supplierId, supplier.id);
+  assert.equal(saved.status, 'draft');
+  assert.equal(saved.net, 100000);
+  await open(`/suppliers/${supplier.id}`, supplier.name);
+  await page.wait(`!!document.getElementById('supplier-bills')`, 'the bills card');
+  await page.wait(`document.getElementById('supplier-bills').querySelectorAll('tbody tr').length >= 1`, 'a bill row');
+  await page.wait(`!!document.getElementById('supplier-history')`, 'the history card');
+  assert.deepEqual(await checkPage(page), [], 'the supplier page is clean');
 });

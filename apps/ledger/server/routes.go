@@ -100,6 +100,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/suppliers/{id}", "supplier.read", h(getSupplier))
 	a.Route("PUT /api/suppliers/{id}", "supplier.manage", h(updateSupplier))
 	a.Route("GET /api/bills", "bill.read", h(listBills))
+	a.Route("GET /api/bills/summary", "bill.read", h(billsSummary))
+	a.Route("GET /api/bills/export.csv", "bill.read", h(exportBills))
 	a.Route("POST /api/bills", "bill.enter", h(createBill))
 	a.Route("GET /api/bills/{id}", "bill.read", h(getBill))
 	a.Route("PUT /api/bills/{id}", "bill.enter", h(updateBill))

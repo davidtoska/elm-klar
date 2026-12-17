@@ -4,17 +4,21 @@ module Copy.Bills exposing
     , amount
     , approve
     , approveHint
+    , awaiting
     , bill
     , billDate
     , bills
+    , conflict
     , description
     , dueDate
     , editBill
+    , history
     , intro
     , label
     , lines
     , memo
     , newBill
+    , noHistory
     , reject
     , saveDraft
     , statusName
@@ -120,6 +124,26 @@ vat =
 vatCode : Locale -> String
 vatCode =
     t "VAT code" "Mva-kode"
+
+
+awaiting : Locale -> String
+awaiting =
+    t "Bills awaiting approval" "Regninger til godkjenning"
+
+
+conflict : Locale -> String
+conflict =
+    t "Someone else changed this bill first" "Noen andre endret denne regningen først"
+
+
+history : Locale -> String
+history =
+    t "History" "Historikk"
+
+
+noHistory : Locale -> String
+noHistory =
+    t "No bills from this supplier yet." "Ingen regninger fra denne leverandøren ennå."
 
 
 amount : Locale -> String

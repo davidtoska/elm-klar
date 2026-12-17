@@ -96,3 +96,35 @@ func TestBillAuthorCannotApproveAndRejectReopens(t *testing.T) {
 		t.Errorf("a rejected bill is edited back to a draft: %d %v", r.status, r.body)
 	}
 }
+
+func TestSeedHasSixBillsAwaitingApproval(t *testing.T) {
+	h := newHarness(t, 10)
+	if n := h.count(`SELECT COUNT(*) FROM bills WHERE status='submitted'`); n != 6 {
+		t.Errorf("the seed has six submitted bills, got %d", n)
+	}
+	supplier := h.firstSupplier()
+	r := h.get("controller", fmt.Sprintf("/api/bills?supplierId=%d", supplier))
+	if r.status != 200 {
+		t.Fatalf("filter by supplier: %d %v", r.status, r.body)
+	}
+	for _, b := range r.items() {
+		if int64(b["supplierId"].(float64)) != supplier {
+			t.Errorf("a bill of another supplier: %v", b)
+		}
+	}
+}
+
+func TestBillsSummaryAndExport(t *testing.T) {
+	h := newHarness(t, 10)
+	s := h.get("controller", "/api/bills/summary")
+	if s.status != 200 || len(s.body["statuses"].([]any)) == 0 {
+		t.Fatalf("summary: %d %v", s.status, s.body)
+	}
+	csv := h.call(h.as("controller"), "GET", "/api/bills/export.csv?status=submitted", nil, "")
+	if csv.status != 200 {
+		t.Fatalf("export: %d", csv.status)
+	}
+	if h.get("sales", "/api/bills/summary").status != 403 {
+		t.Errorf("sales may not read bills")
+	}
+}
