@@ -31,6 +31,7 @@ func buildPermissions() map[string][]string {
 			out[kind+"."+a.ID] = a.Roles
 		}
 	}
+	out["purchases.create"] = roles("procurement") // the replenishment command (P/replenishment/commands)
 	return out
 }
 

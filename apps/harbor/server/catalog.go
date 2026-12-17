@@ -168,8 +168,9 @@ func actionCatalog(kind string) []Action {
 	case "purchases":
 		return []Action{
 			action("cancel-remainder", "Cancel remaining purchase", "Keep receipts and the original placement. Queue an explicit simulated cancellation for the unreceived quantity.", "procurement manager", "placed|acknowledged|delayed|partially received", reasonField),
-			action("submit", "Request purchase approval", "An independent manager must approve the exact quantity and cost.", "procurement", "draft"),
-			action("approve", "Approve purchase", "The requester cannot approve their own purchase.", "manager", "awaiting approval", reasonField),
+			entry("set-lines", text("Save lines", "Lagre linjer"), text("Replace the lines of the draft. Every line is checked at once.", "Erstatt linjene i utkastet. Alle linjer kontrolleres samtidig."), "procurement", "draft", field("lines", "Lines (JSON)", "[{id,product,quantity,cost,due}]").is("json")),
+			action("submit", "Request purchase approval", "The steps of the purchase policies decide, in order; the requester cannot decide any of them.", "procurement", "draft"),
+			action("approve", "Approve purchase", "The requester cannot approve their own purchase. Only a seat of the current step can decide it.", "manager finance", "awaiting approval", reasonField),
 			action("place", "Place purchase", "Atomically store the placement and one durable simulated outbound message.", "procurement", "approved"),
 			action("acknowledge", "Acknowledge purchase", "Confirm the supplier commitment using this exact purchase revision.", "supplier", "placed", dateField),
 			action("delay", "Report supplier delay", "Preserve the original promise and flag the affected order.", "supplier procurement", "placed|acknowledged|partially received|delayed", dateField, reasonField),

@@ -90,6 +90,9 @@ kind locale name =
         "purchases" ->
             pick locale "Purchases" "Innkjøp"
 
+        "replenishment" ->
+            pick locale "Replenishment" "Etterfylling"
+
         "receipts" ->
             pick locale "Receipts" "Varemottak"
 
@@ -216,6 +219,9 @@ description locale name =
 
         "stock" ->
             pick locale "Physical goods, active reservations and quality holds, backed by the movement ledger." "Fysiske varer, aktive reservasjoner og kvalitetssperrer, støttet av bevegelsesloggen."
+
+        "replenishment" ->
+            pick locale "Products projected below their reorder point, turned into draft purchases." "Produkter beregnet under bestillingspunktet, gjort om til innkjøpsutkast."
 
         "purchases" ->
             pick locale "Resolve shortages with independently approved, traceable supplier commitments." "Løs mangler med uavhengig godkjente, sporbare leverandøravtaler."

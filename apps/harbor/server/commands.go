@@ -13,6 +13,8 @@ type Outcome struct {
 	Revision int    `json:"revision"`
 	Message  string `json:"message"`
 	Command  string `json:"command"`
+	// Records lists every record a command created (create-purchases makes several).
+	Records *[]string `json:"records,omitempty"`
 }
 
 type Operation struct {
@@ -96,6 +98,15 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	// A repeated command id is klar-go's: over HTTP the id is the Idempotency-Key, and a
 	// repeat gets the stored answer (klar_idempotency) without running again.
 	o := Operation{tx, a, c, map[pair]bool{}}
+	if kind == "replenishment" {
+		if c.Action != "create-purchases" {
+			return out, fail(422, "action", "Unknown replenishment action.")
+		}
+		if out, e = o.createPurchases(); e != nil {
+			return out, e
+		}
+		return out, o.flushLevels()
+	}
 	var r Record
 	if c.Action == "create" {
 		definition, ok := createAction(kind)

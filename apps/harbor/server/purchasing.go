@@ -9,15 +9,26 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if _, e := o.add("outbox", "Cancel remaining · "+r.Title, "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "quantity": num(r.Data, "cancelledQuantity"), "reason": f["reason"], "operation": o.command.ID, "configuration": 1}); e != nil {
 			return r, e
 		}
+	case "set-lines":
+		return o.setPurchaseLines(r)
 	case "submit":
+		r.Data["submittedBy"] = o.actor.ID
+		steps, e := approvalSteps(o.db, r, clock())
+		if e != nil {
+			return r, e
+		}
+		if e = noSeat(steps); e != nil {
+			return r, e
+		}
 		r.Status = "awaiting approval"
+		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "requestedBy") == o.actor.ID {
 			return r, fail(403, "independentReview", "The purchase requester cannot approve it.")
 		}
-		r.Status = "approved"
-		r.Data["approvedBy"] = o.actor.ID
-		r.Data["approvedRevision"] = r.Revision
+		if e := o.decide(&r, clock()); e != nil {
+			return r, e
+		}
 	case "place":
 		if str(r.Data, "approvedBy") == "" {
 			return r, fail(409, "reviewRequired", "Purchase approval is required.")
@@ -56,6 +67,9 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, e
 		}
 	case "receive":
+		if len(objects(r.Data, "lines")) > 1 && f["line"] == "" {
+			return r, invalid("line", "This purchase has several lines: choose the line to receive.")
+		}
 		q, e := positive(f, "quantity", num(r.Data, "quantity")-num(r.Data, "received"))
 		if e != nil {
 			return r, e

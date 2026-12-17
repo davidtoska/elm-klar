@@ -64,7 +64,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
 
 
 work : String -> Route
@@ -356,7 +356,7 @@ areaPermission name =
     if List.member name [ "customers", "requests", "quotations", "orders", "order-changes" ] then
         Just "sales.read"
 
-    else if List.member name [ "suppliers", "purchases", "rfqs", "offers" ] then
+    else if List.member name [ "suppliers", "purchases", "replenishment", "rfqs", "offers" ] then
         Just "supply.read"
 
     else if List.member name [ "stock", "movements", "warehouses", "receipts", "transfers" ] then

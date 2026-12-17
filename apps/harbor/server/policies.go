@@ -296,16 +296,20 @@ func seatsOf(db DB, org, role string, totalNOKMinor int64, exclude []string) ([]
 
 // approvalSteps evaluates the policies of the quotation: one step per match, in order.
 func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
-	facts, e := quotationFacts(db, r)
-	if e != nil {
+	target := "quotation"
+	var facts map[string]any
+	var e error
+	if r.Kind == "purchases" {
+		target, facts = "purchase", purchaseFacts(db, r)
+	} else if facts, e = quotationFacts(db, r); e != nil {
 		return nil, e
 	}
-	policies, e := activePolicies(db, r.Org, "quotation")
+	policies, e := activePolicies(db, r.Org, target)
 	if e != nil {
 		return nil, e
 	}
 	total := toNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), clock().Format("2006-01"), num(r.Data, "total"))
-	exclude := []string{r.CreatedBy, str(r.Data, "submittedBy"), str(r.Data, "owner")}
+	exclude := []string{r.CreatedBy, str(r.Data, "submittedBy"), str(r.Data, "owner"), str(r.Data, "requestedBy")}
 	steps := []Object{}
 	for _, p := range policies {
 		rule, _ := p.Data["rule"].(map[string]any)
@@ -401,9 +405,9 @@ func approvalView(db DB, r Record, today time.Time) (Object, error) {
 	state := "preview"
 	steps := stored
 	switch {
-	case len(stored) > 0 && contains([]string{"in review", "approved", "sent", "accepted"}, r.Status):
+	case len(stored) > 0 && r.Status != "draft" && r.Status != "rejected":
 		state = map[bool]string{true: "approved", false: "review"}[currentStep(stored) < 0]
-	case r.Status == "in review" || r.Status == "approved":
+	case r.Status == "in review" || r.Status == "awaiting approval" || r.Status == "approved":
 		var e error
 		if steps, e = approvalSteps(db, r, today); e != nil {
 			return nil, e

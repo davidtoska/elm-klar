@@ -78,6 +78,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "purchases" {
+		if out["view"], e = purchaseView(s.store.db, a.Org, record, clock()); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "orders" && a.Role != "customer" {
 		if out["view"], e = orderView(s.store.db, a.Org, record, clock()); e != nil {
 			return nil, e

@@ -11,6 +11,15 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H17, purchases with lines and replenishment)
+
+`#/harbor/replenishment` lists what is projected below its reorder point; selected rows become draft purchases (one per supplier,
+warehouse and currency) in one command, `POST P/replenishment/commands` (`create-purchases`, all or nothing, `purchases.create` = procurement).
+Purchases hold `lines`; a one-line purchase keeps `product`, `quantity`, `received`, `cost`. `set-lines` replaces the lines of a draft; `submit`
+and `approve` run the purchase policies (manager; finance over NOK 250 000) with seats, the preparer excluded. `receive` on a purchase with
+several lines needs a `line` (the receiving desk is H18). Tests: `-run 'TestReplenishment|TestCreatePurchases|TestPurchaseOver|TestOneLinePurchase'`,
+`scripts/browser-supply.test.mjs` (2 cases: J4, empty state).
+
 ## Status (H16, stock: levels, batches, ledger, warehouse scope)
 
 Stock levels (`#/harbor/stock`), the batch page (`#/harbor/stock/{id}`) and the stock ledger (`#/harbor/movements`, scrolling with the

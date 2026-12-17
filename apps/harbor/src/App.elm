@@ -8,6 +8,7 @@ scoped path, a reply for the current generation. Main keeps `init`, `update` and
 import Api exposing (Actor, DemoUser, Failure, User)
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
+import Api.Supply
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -35,8 +36,11 @@ import Page.Orders as Orders
 import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
+import Page.Purchase
+import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
+import Page.Replenishment
 import Page.Request
 import Page.Requests
 import Page.SignIn as SignIn
@@ -128,6 +132,9 @@ type alias Pages =
     , levels : Page.StockLevels.Model
     , ledger : Page.Ledger.Model
     , batch : Remote Api.Stock.Batch
+    , replenishment : Page.Replenishment.Model
+    , purchases : Page.Purchases.Model
+    , purchase : Remote Api.Supply.Purchase
     }
 
 
@@ -140,11 +147,14 @@ type PagesMsg
     | LevelsMsg Page.StockLevels.Msg
     | LedgerMsg Page.Ledger.Msg
     | BatchReply Int (Result Failure Api.Stock.Batch)
+    | ReplenishmentMsg Page.Replenishment.Msg
+    | PurchasesMsg Page.Purchases.Msg
+    | PurchaseReply Int (Result Failure Api.Supply.Purchase)
 
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked }
 
 
 currentUser : Model -> Maybe User
@@ -291,6 +301,7 @@ commandEnv model =
             |> orElse (Remote.toMaybe model.pages.offer |> Maybe.andThen (onRecord model .id .revision))
             |> orElse (Remote.toMaybe model.pages.request |> Maybe.andThen (onRecord model .id .revision))
             |> orElse (Remote.toMaybe model.pages.batch |> Maybe.andThen (onRecord model .id .revision))
+            |> orElse (Remote.toMaybe model.pages.purchase |> Maybe.andThen (onRecord model .id .revision))
             |> Maybe.withDefault 0
     , zone = Settings.zone model.settings
     }
@@ -444,6 +455,46 @@ pagesMsg inner model =
         LedgerMsg msg ->
             Page.Ledger.update (scoped model) msg model.pages.ledger |> ledgerDid model
 
+        PurchaseReply generation result ->
+            settleReply generation result model (set (\r p -> { p | purchase = r })) (settled model.pages.purchase)
+
+        PurchasesMsg msg ->
+            Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
+
+        ReplenishmentMsg msg ->
+            case currentActor model of
+                Just _ ->
+                    Page.Replenishment.update (scoped model) model.nonce msg model.pages.replenishment |> replenishmentDid model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
+purchasesDid : Model -> ( Page.Purchases.Model, Cmd Page.Purchases.Msg, Page.Purchases.Out ) -> ( Model, Cmd Msg )
+purchasesDid model ( purchases, cmd, out ) =
+    let
+        pages =
+            model.pages
+    in
+    listDid { model | pages = { pages | purchases = purchases } } (Cmd.map (PurchasesMsg >> PagesMsg) cmd) out
+
+
+replenishmentDid : Model -> ( Page.Replenishment.Model, Cmd Page.Replenishment.Msg, Page.Replenishment.Out ) -> ( Model, Cmd Msg )
+replenishmentDid model ( replenishment, cmd, out ) =
+    let
+        pages =
+            model.pages
+
+        next =
+            { model | pages = { pages | replenishment = replenishment } }
+    in
+    case out of
+        Page.Replenishment.Stay ->
+            ( next, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd )
+
+        Page.Replenishment.SignedOut failure ->
+            ( authenticationFailure failure next, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd )
+
 
 requestsDid : Model -> ( Page.Requests.Model, Cmd Page.Requests.Msg, Page.Requests.Out ) -> ( Model, Cmd Msg )
 requestsDid model ( requests, cmd, out ) =
@@ -522,6 +573,15 @@ refreshPages screen base workspaceCmd =
         Just ShowLedger ->
             Page.Ledger.enter (scoped base) base.query pages.ledger |> ledgerDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
+        Just ShowPurchase ->
+            ( { base | pages = { pages | purchase = fresh pages.purchase .id } }, load ("purchases/" ++ id) Api.Supply.purchaseDecoder PurchaseReply )
+
+        Just ShowPurchases ->
+            Page.Purchases.enter (scoped base) base.query pages.purchases |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+        Just ShowReplenishment ->
+            Page.Replenishment.enter (scoped base) base.query pages.replenishment |> (\( m, cmd ) -> ( { base | pages = { pages | replenishment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd ] ))
+
         _ ->
             ( base, workspaceCmd )
 
@@ -539,6 +599,9 @@ sameRoutePages screen model =
 
         Just ShowLedger ->
             Page.Ledger.enter (scoped model) model.query model.pages.ledger |> ledgerDid model
+
+        Just ShowPurchases ->
+            Page.Purchases.enter (scoped model) model.query model.pages.purchases |> purchasesDid model
 
         _ ->
             ( model, Cmd.none )

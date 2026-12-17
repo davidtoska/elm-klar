@@ -33,6 +33,9 @@ type Screen
     | ShowStockLevels
     | ShowBatch
     | ShowLedger
+    | ShowReplenishment
+    | ShowPurchases
+    | ShowPurchase
 
 
 screenOf : User -> Route -> Screen
@@ -96,6 +99,12 @@ allowedScreen user route =
         Route.Kind "movements" ->
             ShowLedger
 
+        Route.Kind "replenishment" ->
+            ShowReplenishment
+
+        Route.Kind "purchases" ->
+            ShowPurchases
+
         Route.Kind _ ->
             ShowRecords
 
@@ -116,6 +125,9 @@ allowedScreen user route =
 
         Route.Item "stock" _ ->
             ShowBatch
+
+        Route.Item "purchases" _ ->
+            ShowPurchase
 
         Route.Item _ _ ->
             ShowRecords

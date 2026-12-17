@@ -36,9 +36,12 @@ import Page.Orders as Orders
 import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
+import Page.Purchase
+import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
 import Page.Record
+import Page.Replenishment
 import Page.Request
 import Page.Requests as Requests
 import Page.Settings
@@ -119,6 +122,9 @@ orderOverlays model ctx =
     case screenOf ctx.user model.route of
         ShowOrder ->
             Page.Order.overlays ctx OrderMsg model.order
+
+        ShowReplenishment ->
+            Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
 
         _ ->
             []
@@ -219,6 +225,22 @@ screenView model ctx =
                 , noOp = NoOp
                 }
                 model.pages.batch
+
+        ShowReplenishment ->
+            Page.Replenishment.view ctx { toMsg = ReplenishmentMsg >> PagesMsg } model.pages.replenishment
+
+        ShowPurchases ->
+            Page.Purchases.view ctx { toMsg = PurchasesMsg >> PagesMsg } model.pages.purchases
+
+        ShowPurchase ->
+            Page.Purchase.view ctx
+                { command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , noOp = NoOp
+                }
+                model.pages.purchase
 
         ShowPortal ->
             Page.Portal.view ctx { refresh = Refresh } model.route.org model.pages.home
