@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { drag, startApp } from './server.mjs';
+import { clock, drag, startApp } from './server.mjs';
 
 let app;
 let page;
@@ -140,12 +140,15 @@ test('J1 create an event: the editor opens with focus in the title and Save stor
 // the title and says the day and the times ("J2 Move me, Friday 18 December, 13:00 to 14:00").
 const gridEvent = title => `[...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => (e.getAttribute('aria-label') || '').startsWith(${JSON.stringify(title + ',')}))`;
 
-// A day of the week on screen (Monday + offset) as YYYY-MM-DD in the browser's zone.
-const dayOfShownWeek = offset => page.evaluate(`(() => {
-  const d = new Date(); d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + ${offset});
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-})()`);
+// A day of the week on screen (Monday + offset) as YYYY-MM-DD. The calendar opens on the
+// server's fixed clock (the Monday `clock`), never on the machine's date: the browser's own
+// Date is the real one, so a run in another week (or on a UTC machine near midnight) would
+// put the event outside the week drawn.
+const dayOfShownWeek = async offset => {
+  const d = new Date(`${clock}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + offset);
+  return d.toISOString().slice(0, 10);
+};
 
 async function eventByTitle(title) {
   const found = await page.evaluate(`fetch('calendar/v3/calendars/primary/events?q=${encodeURIComponent(title)}').then(r => r.json())`);
@@ -512,22 +515,22 @@ test('J7 series, delete one: "Only" that date goes, the other occurrences stay',
 
 test('J10 a time change asks again: the drag says "1 guest will be asked", the reply is waiting, Undo restores it', { timeout: 240000 }, async () => {
   const day = await dayOfShownWeek(3);
-  const made = await newApiWrite('POST', 'api/events', { title: 'J10 Sync', start: `${day}T10:00`, end: `${day}T11:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] }, `j10-${Date.now()}`);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J10 Sync', start: `${day}T06:00`, end: `${day}T07:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] }, `j10-${Date.now()}`);
   assert.equal(made.status, 201);
   const { calendarId, id } = made.body.event;
   await showGridWith('J10 Sync');
   await dragTwoSlotsDown('J10 Sync');
   await page.wait('document.body.innerText.includes("1 guest will be asked to reply again.")', 'the guest count');
   await page.click('button', 'Move');
-  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('11:00 to 12:00')`, 'the meeting drawn an hour later');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('07:00 to 08:00')`, 'the meeting drawn an hour later');
   const moved = await editShape(calendarId, id);
-  assert.equal(moved.start, `${day}T11:00`);
+  assert.equal(moved.start, `${day}T07:00`);
   assert.equal(moved.guests[0].response, 'needsAction', 'the guest is asked again');
   await page.wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
   await page.click('button', 'Undo');
-  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('10:00 to 11:00')`, 'the meeting back at 10:00');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('06:00 to 07:00')`, 'the meeting back at 06:00');
   const back = await editShape(calendarId, id);
-  assert.equal(back.start, `${day}T10:00`, 'the server has the old time');
+  assert.equal(back.start, `${day}T06:00`, 'the server has the old time');
   assert.deepEqual(problems(/./), []);
 });
 
@@ -582,7 +585,7 @@ test('N10 a drag the server refuses springs back and the toast says why (Bob is 
   const calendars = await page.evaluate(`fetch('calendar/v3/users/me/calendarList').then(r => r.json())`);
   const team = calendars.items.find(c => c.summary === 'Warehouse team');
   assert.equal(team?.accessRole, 'writer', 'Bob writes the team calendar');
-  assert.equal(await postEvent('N10 Refused', day, '12:00', '13:00', encodeURIComponent(team.id)), 200);
+  assert.equal(await postEvent('N10 Refused', day, '17:00', '18:00', encodeURIComponent(team.id)), 200);
   await showGridWith('N10 Refused');
   // Ada (the owner) makes Bob a reader while his page still shows him as a writer: the cookie
   // is switched to Ada and back by the API, the page keeps what it loaded.
@@ -593,14 +596,19 @@ test('N10 a drag the server refuses springs back and the toast says why (Bob is 
     await fetch('auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'bob@example.com' }) });
     return r.status;
   })()`);
-  assert.equal(await role('reader'), 200);
-  await dragTwoSlotsDown('N10 Refused');
-  await page.wait('/The event could not be moved: /.test(document.body.innerText)', "the toast with the server's message");
-  await page.wait(`(${gridEvent('N10 Refused')})?.getAttribute('aria-label').includes('12:00 to 13:00')`, 'the event springs back to 12:00');
-  const stored = await page.evaluate(`fetch('api/occurrences?from=${day}&to=${day}&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.find(i => i.title === 'N10 Refused'))`);
-  assert.equal(stored.startMs, Date.parse(`${day}T12:00:00+01:00`), 'the server kept the time');
-  assert.equal(await role('writer'), 200);
-  await signInAs('Ada Lovelace', 'ada@example.com');
+  // The role and the user are put back even when the case fails: the cases after it read as Ada
+  // with Bob a writer (CI B30: one failure here left Bob signed in and failed four cases more).
+  try {
+    assert.equal(await role('reader'), 200);
+    await dragTwoSlotsDown('N10 Refused');
+    await page.wait('/The event could not be moved: /.test(document.body.innerText)', "the toast with the server's message");
+    await page.wait(`(${gridEvent('N10 Refused')})?.getAttribute('aria-label').includes('17:00 to 18:00')`, 'the event springs back to 17:00');
+    const stored = await page.evaluate(`fetch('api/occurrences?from=${day}&to=${day}&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.find(i => i.title === 'N10 Refused'))`);
+    assert.equal(stored.startMs, Date.parse(`${day}T17:00:00+01:00`), 'the server kept the time');
+  } finally {
+    assert.equal(await role('writer'), 200);
+    await beAda();
+  }
   assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
 });
 
@@ -726,6 +734,7 @@ const eventPageHash = (calendar, id) => `#/event/${encodeURIComponent(calendar)}
 const onEventPage = (text) => `location.hash.startsWith("#/event/") && document.querySelector("h1")?.textContent === "Event" && document.body.innerText.includes(${JSON.stringify(text)})`;
 
 test('N8c event page: reached from the list, the rule and the guests are drawn, Back keeps the list query, and the address survives sign-in (C2)', { timeout: 300000 }, async () => {
+  await beAda();
   assert.equal(await post('calendar/v3/calendars/primary/events', { summary: 'N8c Review', description: 'The **agenda** is short.',
     recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=6'], attendees: [{ email: 'cleo@example.com' }, { email: 'bob@example.com' }],
     start: { dateTime: '2026-12-16T09:30:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '2026-12-16T10:30:00', timeZone: 'Europe/Oslo' } }), 200);
@@ -769,6 +778,7 @@ test('N8c event page: reached from the list, the rule and the guests are drawn, 
 });
 
 test('N8c event page: 240 guests are drawn through a virtual list and the page passes the checks', { timeout: 240000 }, async () => {
+  await beAda();
   const guests = Array.from({ length: 240 }, (_, i) => ({ email: `employee${String(i + 1).padStart(4, '0')}@example.test` }));
   assert.equal(await post('calendar/v3/calendars/primary/events', { summary: 'N8c All-hands', attendees: guests,
     start: { dateTime: '2026-12-17T14:00:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '2026-12-17T15:00:00', timeZone: 'Europe/Oslo' } }), 200);
@@ -784,6 +794,7 @@ test('N8c event page: 240 guests are drawn through a virtual list and the page p
 });
 
 test('N8c event page: Cleo reads Private for a private event, and an event without a role and an unknown address are Not found with one h1', { timeout: 300000 }, async () => {
+  await beAda();
   const calendars = await page.evaluate(`fetch('calendar/v3/users/me/calendarList').then(r => r.json())`);
   const team = calendars.items.find(c => c.summary === 'Warehouse team');
   const secret = (await page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(team.id)}/events?q=J16%20Secret').then(r => r.json())`)).items[0];
@@ -830,7 +841,10 @@ async function beAda() {
   if (me) await page.click('button', 'Sign out');
   await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
   await page.click('button', 'Ada Lovelace (ada@example.com)');
-  await page.wait(signedInSelector, 'the calendar of Ada');
+  // Sign-in returns to the address the page had, which need not be the calendar (an event
+  // page has no #create-event): wait for the signed-in shell and the session of Ada.
+  await page.wait('!!document.querySelector(\'a[href="#/workplace"]\')', 'the app of Ada');
+  assert.equal((await page.evaluate(`fetch('auth/me').then(r => r.json())`)).email, 'ada@example.com', 'Ada is signed in');
 }
 // The control of a form field by its label.
 const fieldOf = label => `document.getElementById([...document.querySelectorAll('#event-form label')].find(l => l.textContent.trim().replace(/\\s*\\*$/, '') === ${JSON.stringify(label)})?.htmlFor || '')`;
