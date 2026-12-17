@@ -1,0 +1,586 @@
+module Page.ReviewForm exposing (Fields, Model, Msg, Values, fillForm, form, init, isDirty, update, view)
+
+{-| One review form (screen 20): a rating from 1 to 5 and a comment for each competency
+(`Spec.rows`), an overall rating, a Markdown summary and two text fields. Save keeps a
+draft, Submit locks the form. From `shared` the employee sees the self form beside the
+manager's in `Compare` and acknowledges the result.
+-}
+
+import Api exposing (Failure)
+import Api.Review as Review exposing (Competency)
+import Context exposing (Context, Out(..))
+import Html exposing (Html)
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Compare as Compare
+import Klar.DescriptionList as DescriptionList
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Markdown as Markdown
+import Klar.MarkdownEditor as MarkdownEditor
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Select as Select
+import Klar.Text as Text
+import Klar.TextArea as TextArea
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Klar.Validate as Validate
+import Route
+import Ui
+import Ui.Review as Texts
+
+
+
+-- The declaration
+
+
+type alias RowFields =
+    { competency : Form.Field String
+    , rating : Form.Field (Maybe Int)
+    , comment : Form.Field String
+    }
+
+
+type alias RowValues =
+    { competency : String
+    , rating : Maybe Int
+    , comment : Maybe String
+    }
+
+
+type alias Fields =
+    { overall : Form.Field (Maybe Int)
+    , summary : Form.Field String
+    , strengths : Form.Field String
+    , growth : Form.Field String
+    , competencies : Form.Field (Form.Rows RowFields)
+    }
+
+
+type alias Values =
+    { overall : Maybe Int
+    , summary : Maybe String
+    , strengths : Maybe String
+    , growth : Maybe String
+    , competencies : List RowValues
+    }
+
+
+words : String -> String -> Locale -> String
+words nb en locale =
+    Locale.pick locale { nb = nb, en = en }
+
+
+row : Form.Form () RowFields RowValues
+row =
+    Spec.define "competency" RowFields RowValues
+        |> Spec.with (Spec.text "Competency" |> Spec.required |> Spec.serverKey "competency")
+        |> Spec.with (Spec.choice Ids.int "Rating" |> Spec.label (words "Vurdering" "Rating") |> Spec.serverKey "rating")
+        |> Spec.with (Spec.text "Comment" |> Spec.label (words "Kommentar" "Comment") |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "comment")
+        |> Spec.build
+
+
+form : Form.Form () Fields Values
+form =
+    Spec.define "review" Fields Values
+        |> Spec.with (Spec.choice Ids.int "Overall rating" |> Spec.label (words "Totalvurdering" "Overall rating") |> Spec.serverKey "overall")
+        |> Spec.with (Spec.text "Summary" |> Spec.label (words "Oppsummering" "Summary") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "summary")
+        |> Spec.with (Spec.text "Strengths" |> Spec.label (words "Styrker" "Strengths") |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "strengths")
+        |> Spec.with (Spec.text "Growth" |> Spec.label (words "Utviklingsområder" "Areas to grow") |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "growth")
+        |> Spec.with (Spec.rows { label = "Competencies", item = "Competency" } row |> Spec.label (words "Kompetanser" "Competencies") |> Spec.serverKey "competencies")
+        |> Spec.build
+
+
+fields : Fields
+fields =
+    Form.fields form
+
+
+ratingOptions : List (Select.Option Int)
+ratingOptions =
+    List.map (\n -> Select.option n (String.fromInt n)) [ 1, 2, 3, 4, 5 ]
+
+
+{-| The form's state from values: what a saved form shows again.
+-}
+fillForm : Values -> Form.State () -> Form.State ()
+fillForm v state =
+    state
+        |> Form.set fields.overall v.overall
+        |> Form.set fields.summary (Maybe.withDefault "" v.summary)
+        |> Form.set fields.strengths (Maybe.withDefault "" v.strengths)
+        |> Form.set fields.growth (Maybe.withDefault "" v.growth)
+        |> Form.fillRows fields.competencies
+            (\c r -> Form.set r.competency c.competency >> Form.set r.rating c.rating >> Form.set r.comment (Maybe.withDefault "" c.comment))
+            v.competencies
+
+
+fromServer : Review.Form -> Values
+fromServer f =
+    let
+        rated n =
+            if n > 0 then
+                Just n
+
+            else
+                Nothing
+
+        text s =
+            if s == "" then
+                Nothing
+
+            else
+                Just s
+    in
+    { overall = rated f.overall
+    , summary = text f.summary
+    , strengths = text f.strengths
+    , growth = text f.growth
+    , competencies = List.map (\c -> { competency = c.competency, rating = rated c.rating, comment = text c.comment }) f.competencies
+    }
+
+
+body : Int -> Values -> E.Value
+body version v =
+    let
+        text =
+            Maybe.withDefault "" >> E.string
+    in
+    E.object
+        [ ( "overall", E.int (Maybe.withDefault 0 v.overall) )
+        , ( "summary", text v.summary )
+        , ( "strengths", text v.strengths )
+        , ( "growth", text v.growth )
+        , ( "competencies"
+          , E.list
+                (\c ->
+                    E.object
+                        [ ( "competency", E.string c.competency )
+                        , ( "rating", E.int (Maybe.withDefault 0 c.rating) )
+                        , ( "comment", text c.comment )
+                        ]
+                )
+                v.competencies
+          )
+        , ( "version", E.int version )
+        ]
+
+
+
+-- The model
+
+
+type alias Model =
+    { id : Int
+    , source : Remote Review.Form
+    , form : Form.State ()
+    , writes : Api.Writes
+    , notice : Maybe String
+    , busy : Bool
+    }
+
+
+type Msg
+    = FormMsg Form.Msg
+    | Got (Result Failure Review.Form)
+    | Save
+    | SubmitForm
+    | Replied Submission.Ticket (Result Failure Review.Form)
+    | Acknowledge
+    | Acknowledged (Result Failure ())
+    | Reload
+
+
+init : Context -> Int -> ( Model, Cmd Msg )
+init ctx id =
+    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, busy = False }
+    , load ctx id
+    )
+
+
+load : Context -> Int -> Cmd Msg
+load ctx id =
+    Api.get (Ui.lang ctx) ("/api/review-forms/" ++ String.fromInt id) Review.formDecoder Got
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    case msg of
+        FormMsg inner ->
+            let
+                ( state, cmd ) =
+                    Form.update form inner model.form
+            in
+            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+
+        Got result ->
+            case result of
+                Ok f ->
+                    ( { model | source = Remote.Loaded f, form = Form.markClean (fillForm (fromServer f) model.form) }, Cmd.none, [] )
+
+                Err failure ->
+                    ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, expired result )
+
+        Reload ->
+            ( { model | source = Remote.Loading }, load ctx model.id, [] )
+
+        Save ->
+            send ctx "save" "PUT" "" model
+
+        SubmitForm ->
+            send ctx "submit" "POST" "/submit" model
+
+        Replied ticket result ->
+            let
+                writes =
+                    Api.settleWrite result model.writes
+
+                outcome =
+                    result |> Result.map (\_ -> Ui.pick ctx "Lagret." "Saved.") |> Result.mapError Api.toSubmission
+
+                ( state, cmd ) =
+                    Form.finish ticket outcome form model.form
+            in
+            case result of
+                Ok f ->
+                    ( { model
+                        | source = Remote.Loaded f
+                        , form = Form.markClean (fillForm (fromServer f) state)
+                        , writes = writes
+                        , busy = False
+                        , notice =
+                            Just
+                                (if f.status == "submitted" then
+                                    Ui.pick ctx "Skjemaet er levert." "The form was submitted."
+
+                                 else
+                                    Ui.pick ctx "Utkastet er lagret." "The draft was saved."
+                                )
+                      }
+                    , Cmd.map FormMsg cmd
+                    , []
+                    )
+
+                Err failure ->
+                    ( { model | form = state, writes = writes, busy = False, notice = Nothing }, Cmd.map FormMsg cmd, expired result )
+
+        Acknowledge ->
+            let
+                payload =
+                    E.object []
+
+                ( key, writes ) =
+                    Api.keyFor ctx.keySeed "acknowledge" payload model.writes
+            in
+            case Remote.toMaybe model.source of
+                Just f ->
+                    ( { model | writes = writes, busy = True }
+                    , Api.send (Ui.lang ctx) "POST" ("/api/review-results/" ++ String.fromInt f.cycleId ++ "/" ++ String.fromInt f.employeeId ++ "/acknowledge") key payload (D.succeed ()) Acknowledged
+                    , []
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        Acknowledged result ->
+            case result of
+                Ok () ->
+                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just (Ui.pick ctx "Du har bekreftet resultatet." "You acknowledged the result.") }, load ctx model.id, [] )
+
+                Err failure ->
+                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just failure.message }, Cmd.none, expired result )
+
+
+expired : Result Failure a -> List Out
+expired result =
+    if Ui.expired result then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+send : Context -> String -> String -> String -> Model -> ( Model, Cmd Msg, List Out )
+send ctx scope method suffix model =
+    case Remote.toMaybe model.source of
+        Nothing ->
+            ( model, Cmd.none, [] )
+
+        Just f ->
+            if Submission.status (Form.submission model.form) == FormLayout.Submitting then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    attempt =
+                        Form.submit (Ui.lang ctx) form model.form
+                in
+                case attempt.request of
+                    Just request ->
+                        let
+                            payload =
+                                body f.version request.values
+
+                            ( key, writes ) =
+                                Api.keyFor ctx.keySeed ("review-" ++ scope) payload model.writes
+                        in
+                        ( { model | form = attempt.state, writes = writes, busy = True, notice = Nothing }
+                        , Cmd.batch
+                            [ Cmd.map FormMsg attempt.cmd
+                            , Api.send (Ui.lang ctx) method ("/api/review-forms/" ++ String.fromInt model.id ++ suffix) key payload Review.formDecoder (Replied request.ticket)
+                            ]
+                        , []
+                        )
+
+                    Nothing ->
+                        ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
+
+
+
+-- View
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    case model.source of
+        Remote.Loaded f ->
+            page ctx model f
+
+        _ ->
+            Layout.stack [ Layout.gap 4 ]
+                (PageHeader.view [ PageHeader.title (Ui.pick ctx "Vurderingsskjema" "Review form") ]
+                    :: Ui.block ctx Reload "review-form" model.source (\_ -> [])
+                )
+
+
+page : Context -> Model -> Review.Form -> Html Msg
+page ctx model f =
+    let
+        t =
+            Ui.pick ctx
+    in
+    Layout.stack [ Layout.gap 6 ]
+        ([ PageHeader.view
+            [ PageHeader.title (Texts.kindLabel ctx f.kind ++ ": " ++ f.employeeName)
+            , PageHeader.subtitle (f.cycleName ++ " · " ++ t "Frist " "Due " ++ f.due)
+            , PageHeader.backLink { href = Route.href Route.Reviews, label = t "Vurderinger" "Reviews" }
+            , PageHeader.actions [ Badge.status (Texts.formTone f.status) (Texts.formStatus ctx f.status) ]
+            ]
+         , case model.notice of
+            Just text ->
+                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "review-notice", Alert.settings ctx.settings ] text
+
+            Nothing ->
+                Html.text ""
+         , if f.canEdit then
+            editor ctx model f
+
+           else
+            readOnly ctx f
+         ]
+            ++ acknowledgement ctx model f
+            ++ compare ctx f
+        )
+
+
+editor : Context -> Model -> Review.Form -> Html Msg
+editor ctx model f =
+    let
+        t =
+            Ui.pick ctx
+
+        v =
+            Form.bind (Ui.lang ctx) FormMsg form model.form
+
+        saving =
+            Submission.status (Form.submission model.form) == FormLayout.Submitting
+    in
+    FormLayout.view [ FormLayout.id "review", FormLayout.onSubmit SubmitForm, FormLayout.saving saving, FormLayout.settings ctx.settings ]
+        [ Form.summary v
+        , FormLayout.section (t "Kompetanser" "Competencies")
+            (t "Vurder hver kompetanse fra 1 til 5." "Rate each competency from 1 to 5.")
+            (List.indexedMap
+                (\i r ->
+                    FormLayout.grid 2
+                        [ Layout.stack [ Layout.gap 2 ]
+                            [ Text.strong (Texts.competencyLabel ctx (Form.get r.competency model.form))
+                            , Form.segmented v r.rating ratingOptions []
+                            ]
+                        , Form.textInput v r.comment [ TextInput.settings ctx.settings ]
+                        ]
+                )
+                (Form.rowFields fields.competencies model.form)
+            )
+        , FormLayout.section (t "Totalvurdering" "Overall")
+            ""
+            [ Form.segmented v fields.overall ratingOptions []
+            , Form.markdownEditor v fields.summary [ MarkdownEditor.rows 6, MarkdownEditor.maxLength 4000 ]
+            , FormLayout.grid 2
+                [ Form.textArea v fields.strengths [ TextArea.rows 3, TextArea.settings ctx.settings ]
+                , Form.textArea v fields.growth [ TextArea.rows 3, TextArea.settings ctx.settings ]
+                ]
+            ]
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
+        , FormLayout.actions
+            [ Submission.view [ FormLayout.onRetry SubmitForm, FormLayout.settings ctx.settings ] (Form.submission model.form)
+            , Layout.spacer
+            , Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Reviews)), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+            , Button.view [ Button.secondary, Button.id "save-review", Button.onClick Save, Button.loading saving, Button.settings ctx.settings ] (t "Lagre utkast" "Save draft")
+            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "submit-review", Button.loading saving, Button.settings ctx.settings ] (t "Lever" "Submit")
+            ]
+        ]
+
+
+readOnly : Context -> Review.Form -> Html Msg
+readOnly ctx f =
+    let
+        t =
+            Ui.pick ctx
+
+        rating n =
+            if n > 0 then
+                String.fromInt n ++ " / 5"
+
+            else
+                "-"
+    in
+    Card.view [ Card.title (t "Innhold" "Content"), Card.id "review-readonly" ]
+        [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
+            (List.map
+                (\c ->
+                    DescriptionList.text (Texts.competencyLabel ctx c.competency)
+                        (rating c.rating
+                            ++ (if c.comment == "" then
+                                    ""
+
+                                else
+                                    " · " ++ c.comment
+                               )
+                        )
+                )
+                f.competencies
+                ++ [ DescriptionList.text (t "Totalvurdering" "Overall") (rating f.overall)
+                   , DescriptionList.text (t "Styrker" "Strengths") (orDash f.strengths)
+                   , DescriptionList.text (t "Utviklingsområder" "Areas to grow") (orDash f.growth)
+                   ]
+            )
+        , Markdown.view [ Markdown.settings ctx.settings ] f.summary
+        ]
+
+
+orDash : String -> String
+orDash s =
+    if s == "" then
+        "-"
+
+    else
+        s
+
+
+acknowledgement : Context -> Model -> Review.Form -> List (Html Msg)
+acknowledgement ctx model f =
+    let
+        t =
+            Ui.pick ctx
+    in
+    if f.canAcknowledge then
+        [ Card.view [ Card.title (t "Sluttresultat" "Final result"), Card.id "review-result" ]
+            [ Text.paragraph (t "Din endelige vurdering er " "Your final rating is " ++ String.fromInt f.final ++ " / 5.")
+            , Button.view [ Button.primary, Button.id "acknowledge-review", Button.loading model.busy, Button.onClick Acknowledge, Button.settings ctx.settings ] (t "Bekreft at jeg har lest" "Acknowledge")
+            ]
+        ]
+
+    else if f.shared && f.final > 0 then
+        [ Text.muted
+            (t "Sluttvurdering: " "Final rating: "
+                ++ String.fromInt f.final
+                ++ " / 5"
+                ++ (if f.acknowledged then
+                        t " · bekreftet" " · acknowledged"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+
+    else
+        []
+
+
+type alias Side =
+    { key : String
+    , heading : String
+    , overall : Int
+    , summary : String
+    , strengths : String
+    , growth : String
+    , competencies : List Competency
+    }
+
+
+compare : Context -> Review.Form -> List (Html Msg)
+compare ctx f =
+    case f.counterpart of
+        Nothing ->
+            []
+
+        Just c ->
+            let
+                t =
+                    Ui.pick ctx
+
+                mine =
+                    { key = f.kind, heading = Texts.kindLabel ctx f.kind, overall = f.overall, summary = f.summary, strengths = f.strengths, growth = f.growth, competencies = f.competencies }
+
+                other =
+                    { key = c.kind, heading = Texts.kindLabel ctx c.kind ++ " (" ++ c.authorName ++ ")", overall = c.overall, summary = c.summary, strengths = c.strengths, growth = c.growth, competencies = c.competencies }
+
+                ordered =
+                    if f.kind == "self" then
+                        [ mine, other ]
+
+                    else
+                        [ other, mine ]
+
+                rating side name =
+                    side.competencies
+                        |> List.filter (\r -> r.competency == name)
+                        |> List.head
+                        |> Maybe.map (.rating >> String.fromInt)
+                        |> Maybe.withDefault "-"
+            in
+            [ Card.view [ Card.title (t "Egen og leders vurdering" "Self beside manager"), Card.id "review-compare" ]
+                [ Compare.view [ Compare.id "review-compare-table", Compare.settings ctx.settings ]
+                    { ariaLabel = t "Egen og leders vurdering" "Self and manager review"
+                    , ids = Ids.string
+                    , id = .key
+                    , header = \side -> Html.text side.heading
+                    , fields =
+                        List.map (\name -> Compare.text (Texts.competencyLabel ctx name) (\side -> rating side name)) Review.competencyIds
+                            ++ [ Compare.text (t "Totalvurdering" "Overall") (.overall >> String.fromInt)
+                               , Compare.longText (t "Oppsummering" "Summary") .summary
+                               , Compare.longText (t "Styrker" "Strengths") .strengths
+                               , Compare.longText (t "Utviklingsområder" "Areas to grow") .growth
+                               ]
+                    }
+                    ordered
+                ]
+            ]

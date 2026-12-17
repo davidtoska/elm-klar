@@ -50,6 +50,7 @@ import Klar.Theme as Theme
 import Page.EmployeeActions as Actions
 import Page.EmployeeActivity as ActivityView
 import Page.EmployeeLeave as TimeOff
+import Page.EmployeeReviews as ReviewsTab
 import Page.EmployeeTerminate as Terminate
 import Route
 import Ui
@@ -60,6 +61,7 @@ type Tab
     | JobPay
     | Activity
     | TimeOff
+    | Reviews
 
 
 type alias Model =
@@ -72,6 +74,7 @@ type alias Model =
     , seen : Remote (List Viewing)
     , tasks : Remote (Page Api.Checklist.RunRow)
     , leave : TimeOff.Model
+    , reviews : ReviewsTab.Model
     , jobTable : Table.State Int
     , payTable : Table.State Int
     , writes : Api.Writes
@@ -89,6 +92,7 @@ type Msg
     | GotSeen (Result Failure (List Viewing))
     | GotTasks (Result Failure (Page Api.Checklist.RunRow))
     | LeaveMsg TimeOff.Msg
+    | ReviewsMsg ReviewsTab.Msg
     | TabsMsg (Tabs.Msg Tab)
     | JobTableMsg Table.Msg
     | PayTableMsg Table.Msg
@@ -119,6 +123,7 @@ init ctx id tab =
             , seen = Remote.NotAsked
             , tasks = Remote.NotAsked
             , leave = TimeOff.init
+            , reviews = ReviewsTab.init
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
             , writes = Api.noWrites
@@ -205,6 +210,9 @@ loadTab ctx model =
                 TimeOff ->
                     TimeOff.load ctx model.id m1.leave |> Tuple.mapBoth (\l -> { m1 | leave = l }) (\c -> Cmd.batch [ c1, Cmd.map LeaveMsg c ])
 
+                Reviews ->
+                    ReviewsTab.load ctx model.id m1.reviews |> Tuple.mapBoth (\r -> { m1 | reviews = r }) (\c -> Cmd.batch [ c1, Cmd.map ReviewsMsg c ])
+
                 Activity ->
                     if seesActivity ctx m1 && m1.trail == Remote.NotAsked then
                         ( { m1 | trail = Remote.Loading, seen = Remote.Loading }
@@ -250,6 +258,9 @@ update ctx msg model =
 
         LeaveMsg inner ->
             TimeOff.update inner model.leave |> (\( l, ended ) -> loadTab ctx { model | leave = l } |> (\( m, c ) -> ( m, c, ended )))
+
+        ReviewsMsg inner ->
+            ReviewsTab.update inner model.reviews |> (\( r, ended ) -> loadTab ctx { model | reviews = r } |> (\( m, c ) -> ( m, c, ended )))
 
         TabsMsg inner ->
             let
@@ -379,6 +390,9 @@ routeOf id tab =
         TimeOff ->
             Route.EmployeeLeave id
 
+        Reviews ->
+            Route.EmployeeReviews id
+
 
 
 -- View
@@ -406,7 +420,7 @@ header ctx model =
             PageHeader.tabs
                 (Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t Copy.navDirectory)
-                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ])
+                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ] ++ List.filter (\_ -> ReviewsTab.shows ctx model.id) [ Tabs.tab Reviews (Ui.pick ctx "Vurderinger" "Reviews") ])
                     , Tabs.settings ctx.settings
                     ]
                     model.tabs
@@ -473,6 +487,9 @@ tabBody ctx model detail =
 
                 TimeOff ->
                     [ Html.map LeaveMsg (TimeOff.view ctx model.id model.leave) ]
+
+                Reviews ->
+                    [ Html.map ReviewsMsg (ReviewsTab.view ctx model.reviews) ]
            )
 
 

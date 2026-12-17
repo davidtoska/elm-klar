@@ -360,7 +360,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 	}{
 		{"employees", r.hr.sendWith("GET", "/api/employees?sort=nope", nil, "", nb)},
 		{"leave", r.employee.sendWith("GET", "/api/leave/requests?scope=all", nil, "", nb)},
-		{"reviews", r.employee.sendWith("GET", "/api/reviews?scope=all", nil, "", nb)},
+		{"reviews", r.employee.sendWith("GET", "/api/review-cycles", nil, "", nb)},
 		{"departments", r.hr.sendWith("GET", "/api/departments/99999", nil, "", nb)},
 		{"employee form", r.hr.sendWith("POST", "/api/departments", validDept(""), "nb-1", nb)},
 		{"roles", r.hr.sendWith("PUT", "/api/roles/grants", map[string]any{"changes": []any{}}, "nb-2", nb)},

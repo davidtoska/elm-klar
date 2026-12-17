@@ -27,6 +27,7 @@ type Route
     | EmployeeChange Int
     | EmployeeHistory Int
     | EmployeeLeave Int
+    | EmployeeReviews Int
     | Leave
     | LeaveNew
     | LeaveEdit Int
@@ -41,6 +42,10 @@ type Route
     | Org
     | Department Int
     | Reviews
+    | ReviewCycleNew
+    | ReviewCycle Int
+    | ReviewCycleEdit Int
+    | ReviewForm Int
     | Audit
     | ReportWorkforce
     | ReportAbsence
@@ -62,6 +67,7 @@ parser =
         , Parser.map EmployeeChange (s "people" </> Parser.int </> s "change")
         , Parser.map EmployeeHistory (s "people" </> Parser.int </> s "history")
         , Parser.map EmployeeLeave (s "people" </> Parser.int </> s "leave")
+        , Parser.map EmployeeReviews (s "people" </> Parser.int </> s "reviews")
         , Parser.map Leave (s "leave")
         , Parser.map LeaveNew (s "leave" </> s "new")
         , Parser.map LeaveEdit (s "leave" </> s "requests" </> Parser.int </> s "edit")
@@ -81,6 +87,10 @@ parser =
         , Parser.map Org (s "departments")
         , Parser.map Department (s "departments" </> Parser.int)
         , Parser.map Reviews (s "reviews")
+        , Parser.map ReviewCycleNew (s "reviews" </> s "cycles" </> s "new")
+        , Parser.map ReviewCycleEdit (s "reviews" </> s "cycles" </> Parser.int </> s "edit")
+        , Parser.map ReviewCycle (s "reviews" </> s "cycles" </> Parser.int)
+        , Parser.map ReviewForm (s "reviews" </> s "forms" </> Parser.int)
         , Parser.map Audit (s "audit")
         , Parser.map ReportWorkforce (s "reports" </> s "workforce")
         , Parser.map ReportAbsence (s "reports" </> s "absence")
@@ -153,6 +163,9 @@ href route =
         EmployeeLeave id ->
             "/people/" ++ String.fromInt id ++ "/leave"
 
+        EmployeeReviews id ->
+            "/people/" ++ String.fromInt id ++ "/reviews"
+
         Leave ->
             "/leave"
 
@@ -194,6 +207,18 @@ href route =
 
         Reviews ->
             "/reviews"
+
+        ReviewCycleNew ->
+            "/reviews/cycles/new"
+
+        ReviewCycle id ->
+            "/reviews/cycles/" ++ String.fromInt id
+
+        ReviewCycleEdit id ->
+            "/reviews/cycles/" ++ String.fromInt id ++ "/edit"
+
+        ReviewForm id ->
+            "/reviews/forms/" ++ String.fromInt id
 
         Audit ->
             "/audit"
@@ -289,6 +314,9 @@ title locale route =
                 EmployeeLeave _ ->
                     pick "Fravær" "Time off"
 
+                EmployeeReviews _ ->
+                    pick "Vurderinger" "Reviews"
+
                 Leave ->
                     pick "Mitt fravær" "My time off"
 
@@ -330,6 +358,18 @@ title locale route =
 
                 Reviews ->
                     pick "Vurderinger" "Reviews"
+
+                ReviewCycleNew ->
+                    pick "Ny vurderingssyklus" "New review cycle"
+
+                ReviewCycle _ ->
+                    pick "Vurderingssyklus" "Review cycle"
+
+                ReviewCycleEdit _ ->
+                    pick "Endre vurderingssyklus" "Edit review cycle"
+
+                ReviewForm _ ->
+                    pick "Vurderingsskjema" "Review form"
 
                 Audit ->
                     pick "Revisjonslogg" "Audit log"

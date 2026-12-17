@@ -44,6 +44,18 @@ pageOf route =
         Route.Reviews ->
             Reviews
 
+        Route.ReviewCycleNew ->
+            Reviews
+
+        Route.ReviewCycle _ ->
+            Reviews
+
+        Route.ReviewCycleEdit _ ->
+            Reviews
+
+        Route.ReviewForm _ ->
+            Reviews
+
         Route.Org ->
             Organization
 

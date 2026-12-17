@@ -4,228 +4,398 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
+	"net/url"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-var periodPattern = regexp.MustCompile(`^20[0-9]{2}-H[12]$`)
+// Review cycles (plan 3.2): draft -> self -> manager -> calibration -> shared -> closed,
+// forward only. A cycle has an audience (the query of an employee list), and launch gives
+// every active person in it a self form and, with a manager, a manager form.
 
-type review struct {
-	ID           int64  `json:"id"`
-	EmployeeID   int64  `json:"employeeId"`
-	EmployeeName string `json:"employeeName"`
-	ReviewerID   int64  `json:"reviewerId"`
-	ReviewerName string `json:"reviewerName"`
-	Period       string `json:"period"`
-	Rating       int    `json:"rating"`
-	Status       string `json:"status"`
-	Summary      string `json:"summary"`
-	UpdatedAt    Moment `json:"updatedAt"`
-	CanEdit      bool   `json:"canEdit"`
+var cyclePhases = []string{"draft", "self", "manager", "calibration", "shared", "closed"}
+
+type cycle struct {
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	PeriodFrom     string `json:"periodFrom"`
+	PeriodTo       string `json:"periodTo"`
+	SelfDue        string `json:"selfDue"`
+	ManagerDue     string `json:"managerDue"`
+	CalibrationDue string `json:"calibrationDue"`
+	Audience       string `json:"audience"`
+	Status         string `json:"status"`
+	Version        int    `json:"version"`
+	// AudienceCount is the total of GET /employees for the audience.
+	AudienceCount  int `json:"audienceCount"`
+	FormsTotal     int `json:"formsTotal"`
+	FormsSubmitted int `json:"formsSubmitted"`
+	Unfinished     int `json:"unfinished"`
 }
 
-const reviewColumns = `v.id,v.employee_id,e.first_name||' '||e.last_name,v.reviewer_id,r.first_name||' '||r.last_name,v.period,v.rating,v.status,v.summary,v.updated_at`
+const cycleColumns = `id,name,period_from,period_to,self_due,manager_due,calibration_due,audience,status,version`
 
-const reviewFrom = `reviews v JOIN employees e ON e.id=v.employee_id JOIN employees r ON r.id=v.reviewer_id`
-
-const reviewSelect = `SELECT ` + reviewColumns + `
-	FROM ` + reviewFrom
-
-func scanReview(rows interface{ Scan(...any) error }, u *User) (review, error) {
-	var v review
-	err := rows.Scan(&v.ID, &v.EmployeeID, &v.EmployeeName, &v.ReviewerID, &v.ReviewerName, &v.Period, &v.Rating, &v.Status, &v.Summary, &v.UpdatedAt)
-	v.CanEdit = v.Status == "draft" && (v.ReviewerID == u.EmployeeID || u.can("reviews.manage"))
-	return v, err
-}
-
-func loadReview(db DB, id int64, u *User) (*review, error) {
-	v, err := scanReview(db.QueryRow(reviewSelect+` WHERE v.id=?`, id), u)
+func loadCycle(db DB, id int64) (*cycle, error) {
+	var c cycle
+	err := db.QueryRow(`SELECT `+cycleColumns+` FROM review_cycles WHERE id=?`, id).Scan(
+		&c.ID, &c.Name, &c.PeriodFrom, &c.PeriodTo, &c.SelfDue, &c.ManagerDue, &c.CalibrationDue, &c.Audience, &c.Status, &c.Version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, notFound("The review")
+		return nil, notFound("The review cycle")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &v, nil
+	_ = db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(status='submitted'),0) FROM review_forms WHERE cycle_id=?`, id).Scan(&c.FormsTotal, &c.FormsSubmitted)
+	c.Unfinished = c.FormsTotal - c.FormsSubmitted
+	return &c, nil
 }
 
-// visibleReview: the subject sees a review only once it is submitted.
-func visibleReview(u *User, v *review) bool {
-	if u.can("reviews.manage") || v.ReviewerID == u.EmployeeID {
-		return true
+// audienceList is the employee list an audience stands for.
+func audienceList(q *req, audience string) (klar.List, error) {
+	vals, err := url.ParseQuery(audience)
+	if err != nil {
+		return klar.List{}, fieldErrors(map[string]string{"audience": q.say("The audience is not a query", "Målgruppen er ikke en spørring")})
 	}
-	return v.EmployeeID == u.EmployeeID && v.Status == "submitted"
-}
-
-func reviewList() klar.List {
-	return klar.List{
-		Columns: reviewColumns,
-		From:    reviewFrom,
-		Sorts: map[string]string{
-			"period": "v.period", "rating": "v.rating", "status": "v.status", "updated": "v.updated_at",
-			"employee": byPerson,
+	for name := range vals {
+		switch name {
+		case "department", "subtree", "direct", "state", "location", "employmentType", "level", "from", "to":
+		default:
+			return klar.List{}, fieldErrors(map[string]string{"audience": q.say("The audience cannot filter by "+name, "Målgruppen kan ikke filtrere på "+name)})
+		}
+	}
+	return employeeFilterOf(filterSource{
+		param: func(n string) string { return strings.TrimSpace(vals.Get(n)) },
+		say:   q.say,
+		date: func(n string) (string, error) {
+			v := strings.TrimSpace(vals.Get(n))
+			if _, ok := parseDate(v); v != "" && !ok {
+				return "", fieldErrors(map[string]string{"audience": q.say(n+" must be a date", n+" må være en dato")})
+			}
+			return v, nil
 		},
-		Sort: "period", Desc: true, Key: "v.id",
-	}
+		today: q.today(),
+		me:    q.user.EmployeeID,
+	})
 }
 
-func (s *Server) listReviews(q *req, db DB) (any, error) {
-	l := reviewList()
-	switch scope := q.param("scope"); scope {
-	case "", "mine":
-		l.Where(`v.employee_id=? AND v.status='submitted'`, q.user.EmployeeID)
-	case "team":
-		if !q.user.can("leave.viewTeam") && !q.user.can("reviews.manage") {
-			return nil, forbidden()
-		}
-		l.Where(`v.reviewer_id=?`, q.user.EmployeeID)
-	case "all":
-		if !q.user.can("reviews.manage") {
-			return nil, forbidden()
-		}
-	default:
-		return nil, fieldErrors(map[string]string{"scope": "scope must be mine, team or all"})
+func (q *req) audienceCount(audience string) (int, error) {
+	l, err := audienceList(q, audience)
+	if err != nil {
+		return 0, err
 	}
-	if v := q.param("status"); v != "" {
-		if v != "draft" && v != "submitted" {
-			return nil, fieldErrors(map[string]string{"status": "Unknown status " + v})
-		}
-		l.Where(`v.status=?`, v)
-	}
-	if v := q.param("period"); v != "" {
-		l.Where(`v.period=?`, v)
-	}
-	l.Search(q.param("q"), `e.first_name||' '||e.last_name`)
-	return q.Page(&l, func(rows *sql.Rows) (any, error) { return scanReview(rows, q.user) })
+	return q.All(&l, 0, nil)
 }
 
-type reviewInput struct {
-	EmployeeID int64  `json:"employeeId"`
-	Period     string `json:"period"`
-	Rating     int    `json:"rating"`
-	Summary    string `json:"summary"`
-}
-
-func validateReviewBody(rating int, summary string, f map[string]string) {
-	if rating < 0 || rating > 5 {
-		f["rating"] = "The rating is 1 to 5."
-	}
-	if len([]rune(summary)) > 2000 {
-		f["summary"] = "The summary can be at most 2000 characters."
-	}
-}
-
-func (s *Server) createReview(q *req, db DB) (any, error) {
-	if !q.user.can("reviews.manage") && !q.user.can("leave.viewTeam") {
-		return nil, forbidden() // only people who lead a team, and reviews managers, write reviews
-	}
-	var in reviewInput
-	if err := q.decode(&in); err != nil {
-		return nil, err
-	}
-	in.Summary = strings.TrimSpace(in.Summary)
-	f := map[string]string{}
-	var manager sql.NullInt64
-	if err := db.QueryRow(`SELECT manager_id FROM employees WHERE id=?`, in.EmployeeID).Scan(&manager); err != nil {
-		f["employeeId"] = "Choose the employee to review."
-	} else if in.EmployeeID == q.user.EmployeeID {
-		f["employeeId"] = "You cannot review yourself."
-	} else if !q.user.can("reviews.manage") && manager.Int64 != q.user.EmployeeID {
-		f["employeeId"] = "You can review your direct reports."
-	}
-	if !periodPattern.MatchString(in.Period) {
-		f["period"] = "Use a period like 2026-H2."
-	} else if f["employeeId"] == "" && count(db, `SELECT COUNT(*) FROM reviews WHERE employee_id=? AND period=?`, in.EmployeeID, in.Period) > 0 {
-		f["period"] = "This employee already has a review for this period."
-	}
-	validateReviewBody(in.Rating, in.Summary, f)
-	if len(f) > 0 {
-		return nil, fieldErrors(f)
-	}
-	var id int64
-	if err := db.QueryRow(`SELECT COALESCE(MAX(id),0)+1 FROM reviews`).Scan(&id); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(`INSERT INTO reviews(id,employee_id,reviewer_id,period,rating,status,summary,updated_at) VALUES(?,?,?,?,?,'draft',?,?)`,
-		id, in.EmployeeID, q.user.EmployeeID, in.Period, in.Rating, in.Summary, s.stamp()); err != nil {
-		return nil, err
-	}
-	if err := q.audit(db, "create", "review", id, fmt.Sprintf("Started the %s review of employee %d", in.Period, in.EmployeeID)); err != nil {
-		return nil, err
-	}
-	v, err := loadReview(db, id, q.user)
+func (s *Server) listCycles(q *req, db DB) (any, error) {
+	rows, err := db.Query(`SELECT id FROM review_cycles ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
-	return created{v}, nil
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	out := []*cycle{}
+	for _, id := range ids {
+		c, err := loadCycle(db, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return map[string]any{"items": out, "total": len(out)}, nil
 }
 
-func (s *Server) updateReview(q *req, db DB) (any, error) {
+type departmentProgress struct {
+	Department string `json:"department"`
+	Total      int    `json:"total"`
+	Submitted  int    `json:"submitted"`
+}
+
+func (s *Server) getCycle(q *req, db DB) (any, error) {
 	id, err := q.pathID("id")
 	if err != nil {
 		return nil, err
 	}
-	var in reviewInput
-	if err := q.decode(&in); err != nil {
-		return nil, err
-	}
-	v, err := loadReview(db, id, q.user)
+	c, err := loadCycle(db, id)
 	if err != nil {
 		return nil, err
 	}
-	if !visibleReview(q.user, v) || (v.ReviewerID != q.user.EmployeeID && !q.user.can("reviews.manage")) {
-		return nil, forbidden()
-	}
-	if v.Status != "draft" {
-		return nil, httpErr(409, "conflict", "A submitted review cannot be changed.")
-	}
-	in.Summary = strings.TrimSpace(in.Summary)
-	f := map[string]string{}
-	validateReviewBody(in.Rating, in.Summary, f)
-	if len(f) > 0 {
-		return nil, fieldErrors(f)
-	}
-	if _, err := db.Exec(`UPDATE reviews SET rating=?,summary=?,updated_at=? WHERE id=?`, in.Rating, in.Summary, s.stamp(), id); err != nil {
+	if c.AudienceCount, err = q.audienceCount(c.Audience); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "update", "review", id, "Edited the draft review of "+v.EmployeeName); err != nil {
+	rows, err := db.Query(`SELECT d.name,COUNT(*),SUM(f.status='submitted') FROM review_forms f
+		JOIN employees e ON e.id=f.employee_id JOIN departments d ON d.id=e.department_id
+		WHERE f.cycle_id=? GROUP BY d.id ORDER BY d.name COLLATE NOCASE`, id)
+	if err != nil {
 		return nil, err
 	}
-	return loadReview(db, id, q.user)
+	defer rows.Close()
+	progress := []departmentProgress{}
+	for rows.Next() {
+		var p departmentProgress
+		if err := rows.Scan(&p.Department, &p.Total, &p.Submitted); err != nil {
+			return nil, err
+		}
+		progress = append(progress, p)
+	}
+	return map[string]any{"cycle": c, "byDepartment": progress}, rows.Err()
 }
 
-func (s *Server) submitReview(q *req, db DB) (any, error) {
+type participant struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Department    string `json:"department"`
+	SelfStatus    string `json:"selfStatus"`
+	ManagerStatus string `json:"managerStatus"`
+	SelfID        int64  `json:"selfFormId"`
+	ManagerID     int64  `json:"managerFormId"`
+}
+
+func (s *Server) cycleParticipants(q *req, db DB) (any, error) {
 	id, err := q.pathID("id")
 	if err != nil {
 		return nil, err
 	}
-	v, err := loadReview(db, id, q.user)
+	if _, err := loadCycle(db, id); err != nil {
+		return nil, err
+	}
+	l := klar.List{
+		Columns: `p.id,p.name,p.dept,p.selfStatus,p.managerStatus,p.selfId,p.managerId`,
+		From: `(SELECT e.id id,e.first_name||' '||e.last_name name,d.name dept,COALESCE(s.status,'') selfStatus,COALESCE(m.status,'') managerStatus,COALESCE(s.id,0) selfId,COALESCE(m.id,0) managerId
+			FROM employees e JOIN departments d ON d.id=e.department_id
+			LEFT JOIN review_forms s ON s.employee_id=e.id AND s.kind='self' AND s.cycle_id=?
+			LEFT JOIN review_forms m ON m.employee_id=e.id AND m.kind='manager' AND m.cycle_id=?
+			WHERE s.id IS NOT NULL OR m.id IS NOT NULL) p`,
+		FromArgs: []any{id, id},
+		Sorts: map[string]string{"name": "p.name COLLATE NOCASE", "department": "p.dept COLLATE NOCASE",
+			"selfStatus": "p.selfStatus", "managerStatus": "p.managerStatus"},
+		Sort: "name", Key: "p.id",
+	}
+	l.Search(q.param("q"), "p.name")
+	if v := q.param("state"); v == "unfinished" {
+		l.Where(`(p.selfStatus NOT IN ('','submitted') OR p.managerStatus NOT IN ('','submitted'))`)
+	}
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
+		var p participant
+		err := rows.Scan(&p.ID, &p.Name, &p.Department, &p.SelfStatus, &p.ManagerStatus, &p.SelfID, &p.ManagerID)
+		return p, err
+	})
+}
+
+type cycleInput struct {
+	Name           string `json:"name"`
+	PeriodFrom     string `json:"periodFrom"`
+	PeriodTo       string `json:"periodTo"`
+	SelfDue        string `json:"selfDue"`
+	ManagerDue     string `json:"managerDue"`
+	CalibrationDue string `json:"calibrationDue"`
+	Audience       string `json:"audience"`
+	Version        int    `json:"version"`
+}
+
+func (s *Server) validateCycle(q *req, in *cycleInput) error {
+	in.Name, in.Audience = strings.TrimSpace(in.Name), strings.TrimSpace(in.Audience)
+	f := map[string]string{}
+	if in.Name == "" || len([]rune(in.Name)) > 80 {
+		f["name"] = q.say("Give the cycle a name of at most 80 characters.", "Gi syklusen et navn på høyst 80 tegn.")
+	}
+	for _, d := range []struct{ key, v string }{{"periodFrom", in.PeriodFrom}, {"periodTo", in.PeriodTo}, {"selfDue", in.SelfDue}, {"managerDue", in.ManagerDue}, {"calibrationDue", in.CalibrationDue}} {
+		if _, ok := parseDate(d.v); !ok {
+			f[d.key] = q.say("Use a date like 2027-01-31.", "Bruk en dato som 2027-01-31.")
+		}
+	}
+	order := func(a, b, key string) {
+		if f[key] == "" && b < a {
+			f[key] = q.say("This date cannot be before the one above it.", "Datoen kan ikke være før datoen over.")
+		}
+	}
+	if f["periodFrom"] == "" && f["periodTo"] == "" && in.PeriodTo < in.PeriodFrom {
+		f["periodTo"] = q.say("The period ends before it starts.", "Perioden slutter før den begynner.")
+	}
+	if f["selfDue"] == "" && f["managerDue"] == "" && in.ManagerDue < in.SelfDue {
+		f["managerDue"] = q.say("The manager forms are due before the self forms.", "Lederskjemaene forfaller før egenvurderingene.")
+	}
+	order(in.ManagerDue, in.CalibrationDue, "calibrationDue")
+	if _, err := audienceList(q, in.Audience); err != nil {
+		var p *apiErr
+		if errors.As(err, &p) && p.Fields["audience"] != "" {
+			f["audience"] = p.Fields["audience"]
+		} else {
+			return err
+		}
+	}
+	if len(f) > 0 {
+		return fieldErrors(f)
+	}
+	return nil
+}
+
+func (s *Server) createCycle(q *req, db DB) (any, error) {
+	var in cycleInput
+	if err := q.decode(&in); err != nil {
+		return nil, err
+	}
+	if err := s.validateCycle(q, &in); err != nil {
+		return nil, err
+	}
+	res, err := db.Exec(`INSERT INTO review_cycles(name,period_from,period_to,self_due,manager_due,calibration_due,audience,status) VALUES(?,?,?,?,?,?,?,'draft')`,
+		in.Name, in.PeriodFrom, in.PeriodTo, in.SelfDue, in.ManagerDue, in.CalibrationDue, in.Audience)
 	if err != nil {
 		return nil, err
 	}
-	if v.ReviewerID != q.user.EmployeeID && !q.user.can("reviews.manage") {
-		return nil, forbidden()
-	}
-	if v.Status != "draft" {
-		return nil, httpErr(409, "conflict", "This review is already submitted.")
-	}
-	f := map[string]string{}
-	if v.Rating < 1 {
-		f["rating"] = "Give a rating from 1 to 5 before submitting."
-	}
-	if len([]rune(v.Summary)) < 20 {
-		f["summary"] = "Write at least 20 characters before submitting."
-	}
-	if len(f) > 0 {
-		return nil, fieldErrors(f)
-	}
-	if _, err := db.Exec(`UPDATE reviews SET status='submitted',updated_at=? WHERE id=?`, s.stamp(), id); err != nil {
+	id, _ := res.LastInsertId()
+	if err := q.audit(db, "create", "review", id, "Created the review cycle "+in.Name); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "submit", "review", id, "Submitted the review of "+v.EmployeeName); err != nil {
+	c, err := loadCycle(db, id)
+	if err != nil {
 		return nil, err
 	}
-	return loadReview(db, id, q.user)
+	c.AudienceCount, _ = q.audienceCount(c.Audience)
+	return created{c}, nil
+}
+
+func (s *Server) updateCycle(q *req, db DB) (any, error) {
+	id, err := q.pathID("id")
+	if err != nil {
+		return nil, err
+	}
+	var in cycleInput
+	if err := q.decode(&in); err != nil {
+		return nil, err
+	}
+	c, err := loadCycle(db, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.Status != "draft" {
+		return nil, httpErr(409, "wrongPhase", q.say("A cycle can be edited only before it starts.", "En syklus kan bare endres før den starter."))
+	}
+	if in.Version != 0 && in.Version != c.Version {
+		return nil, httpErr(409, "conflict", q.say("The cycle was changed by someone else.", "Syklusen er endret av en annen."))
+	}
+	if err := s.validateCycle(q, &in); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`UPDATE review_cycles SET name=?,period_from=?,period_to=?,self_due=?,manager_due=?,calibration_due=?,audience=?,version=version+1 WHERE id=?`,
+		in.Name, in.PeriodFrom, in.PeriodTo, in.SelfDue, in.ManagerDue, in.CalibrationDue, in.Audience, id); err != nil {
+		return nil, err
+	}
+	if err := q.audit(db, "update", "review", id, "Edited the review cycle "+in.Name); err != nil {
+		return nil, err
+	}
+	c, err = loadCycle(db, id)
+	if err != nil {
+		return nil, err
+	}
+	c.AudienceCount, _ = q.audienceCount(c.Audience)
+	return c, nil
+}
+
+type advanceInput struct {
+	Force bool `json:"force"`
+}
+
+func (s *Server) advanceCycle(q *req, db DB) (any, error) {
+	id, err := q.pathID("id")
+	if err != nil {
+		return nil, err
+	}
+	var in advanceInput
+	_ = q.decode(&in)
+	c, err := loadCycle(db, id)
+	if err != nil {
+		return nil, err
+	}
+	next := ""
+	for i, p := range cyclePhases {
+		if p == c.Status && i+1 < len(cyclePhases) {
+			next = cyclePhases[i+1]
+		}
+	}
+	if next == "" {
+		return nil, httpErr(409, "wrongPhase", q.say("The cycle is closed.", "Syklusen er lukket."))
+	}
+	now := s.stamp()
+	switch c.Status {
+	case "draft":
+		made, err := s.launchCycle(q, db, c)
+		if err != nil {
+			return nil, err
+		}
+		if made == 0 {
+			return nil, httpErr(409, "emptyAudience", q.say("No active person matches the audience.", "Ingen aktive personer passer til målgruppen."))
+		}
+	case "manager":
+		if c.Unfinished > 0 && !in.Force {
+			e := httpErr(409, "unfinishedForms", fmt.Sprintf(q.say("%d forms are not submitted. Send force to move on anyway.", "%d skjemaer er ikke levert. Send force for å gå videre likevel."), c.Unfinished))
+			e.Fields = map[string]string{"unfinished": fmt.Sprint(c.Unfinished)}
+			return nil, e
+		}
+		if _, err := db.Exec(`INSERT OR IGNORE INTO review_results(cycle_id,employee_id,department_id,manager_id,proposed)
+			SELECT ?,e.id,e.department_id,COALESCE(e.manager_id,0),COALESCE((SELECT m.overall FROM review_forms m WHERE m.cycle_id=? AND m.employee_id=e.id AND m.kind='manager' AND m.status='submitted'),0)
+			FROM employees e WHERE e.id IN (SELECT employee_id FROM review_forms WHERE cycle_id=?)`, id, id, id); err != nil {
+			return nil, err
+		}
+	case "calibration":
+		if _, err := db.Exec(`UPDATE review_results SET final=CASE WHEN final=0 THEN proposed ELSE final END,shared_at=?,version=version+1 WHERE cycle_id=?`, now, id); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := db.Exec(`UPDATE review_cycles SET status=?,version=version+1 WHERE id=?`, next, id); err != nil {
+		return nil, err
+	}
+	if err := q.audit(db, "advance", "review", id, fmt.Sprintf("Moved the review cycle %s to %s", c.Name, next)); err != nil {
+		return nil, err
+	}
+	out, err := loadCycle(db, id)
+	if err != nil {
+		return nil, err
+	}
+	out.AudienceCount, _ = q.audienceCount(out.Audience)
+	return out, nil
+}
+
+// launchCycle creates the forms of a cycle: a self form for every active person of the
+// audience and a manager form for each who has a manager.
+func (s *Server) launchCycle(q *req, db DB, c *cycle) (int, error) {
+	l, err := audienceList(q, c.Audience)
+	if err != nil {
+		return 0, err
+	}
+	l.Columns = `e.id,COALESCE(e.manager_id,0)`
+	l.Where(`e.status<>'terminated' AND e.hire_date<=?`, q.today())
+	type person struct{ id, manager int64 }
+	var people []person
+	if _, err := q.All(&l, 100000, func(rows *sql.Rows) error {
+		var p person
+		if err := rows.Scan(&p.id, &p.manager); err != nil {
+			return err
+		}
+		people = append(people, p)
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	made := 0
+	for _, p := range people {
+		if _, err := db.Exec(`INSERT OR IGNORE INTO review_forms(cycle_id,employee_id,kind,author_id,status) VALUES(?,?,'self',?,'not_started')`, c.ID, p.id, p.id); err != nil {
+			return 0, err
+		}
+		made++
+		if p.manager != 0 {
+			if _, err := db.Exec(`INSERT OR IGNORE INTO review_forms(cycle_id,employee_id,kind,author_id,status) VALUES(?,?,'manager',?,'not_started')`, c.ID, p.id, p.manager); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return made, nil
 }

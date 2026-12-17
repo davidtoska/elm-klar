@@ -159,6 +159,8 @@ ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 `},
 	// S17: checklist templates, runs, steps and tasks.
 	{Version: 9, Name: "checklists", SQL: migration9()},
+	// S19: review cycles, forms, ratings and results replace the old reviews table.
+	{Version: 10, Name: "reviews", SQL: migration10},
 }
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own

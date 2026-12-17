@@ -99,7 +99,7 @@ func TestUnknownApiPathIsJson404(t *testing.T) {
 	}
 }
 
-var listPaths = []string{"/api/employees", "/api/leave/requests", "/api/audit", "/api/reviews", "/api/checklists"}
+var listPaths = []string{"/api/employees", "/api/leave/requests", "/api/audit", "/api/checklists"}
 
 func TestUnknownSortIs422(t *testing.T) {
 	_, r := setup(t)

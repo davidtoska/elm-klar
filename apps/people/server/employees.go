@@ -155,9 +155,9 @@ const derivedState = `CASE WHEN e.hire_date > ? THEN 'starting'
 var directoryStates = []string{"starting", "active", "on_leave", "leaving", "terminated"}
 
 // listParam reads a comma-separated parameter into its values.
-func (q *req) listParam(name string) []string {
+func (f filterSource) listParam(name string) []string {
 	var out []string
-	for _, v := range strings.Split(q.param(name), ",") {
+	for _, v := range strings.Split(f.param(name), ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			out = append(out, v)
 		}
@@ -166,12 +166,12 @@ func (q *req) listParam(name string) []string {
 }
 
 // idList reads a comma-separated parameter of ids; a text that is not an id is 422 on the name.
-func (q *req) idList(name string) ([]int64, error) {
+func (f filterSource) idList(name string) ([]int64, error) {
 	var ids []int64
-	for _, v := range q.listParam(name) {
+	for _, v := range f.listParam(name) {
 		var id int64
 		if _, err := fmt.Sscan(v, &id); err != nil || fmt.Sprint(id) != v {
-			return nil, fieldErrors(map[string]string{name: q.say(name+" must be ids", name+" må være id-er")})
+			return nil, fieldErrors(map[string]string{name: f.say(name+" must be ids", name+" må være id-er")})
 		}
 		ids = append(ids, id)
 	}
@@ -181,10 +181,24 @@ func (q *req) idList(name string) ([]int64, error) {
 // employeeFilter is the list of the directory with every filter of the query applied: the
 // list, the CSV and the bulk routes ("everyone the list shows") read it the same way.
 func (s *Server) employeeFilter(q *req) (klar.List, error) {
+	return employeeFilterOf(filterSource{param: q.param, say: q.say, date: q.dateParam, today: q.today(), me: q.user.EmployeeID})
+}
+
+// filterSource is where the filters of an employee list are read from: the query of a
+// request, or the stored audience of a review cycle (reviews.go).
+type filterSource struct {
+	param func(string) string
+	say   func(en, nb string) string
+	date  func(string) (string, error)
+	today string
+	me    int64
+}
+
+func employeeFilterOf(f filterSource) (klar.List, error) {
 	l := employeeList()
-	today := q.today()
-	l.Search(q.param("q"), `e.first_name||' '||e.last_name`, "e.email", "e.number", "e.title")
-	if ids, err := q.idList("department"); err != nil {
+	today := f.today
+	l.Search(f.param("q"), `e.first_name||' '||e.last_name`, "e.email", "e.number", "e.title")
+	if ids, err := f.idList("department"); err != nil {
 		return l, err
 	} else if len(ids) > 0 {
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
@@ -192,17 +206,17 @@ func (s *Server) employeeFilter(q *req) (klar.List, error) {
 		for i, id := range ids {
 			args[i] = id
 		}
-		if q.param("direct") == "1" || q.param("subtree") == "0" {
+		if f.param("direct") == "1" || f.param("subtree") == "0" {
 			l.Where(`e.department_id IN (`+marks+`)`, args...)
 		} else {
 			l.Where(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT id FROM departments WHERE id IN (`+marks+`) UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, args...)
 		}
 	}
 	// state is the derived state of plan 3.2; status stays as the stored value.
-	if values := q.listParam("state"); len(values) > 0 {
+	if values := f.listParam("state"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, directoryStates) {
-				return l, fieldErrors(map[string]string{"state": q.say("Unknown state "+v, "Ukjent tilstand "+v)})
+				return l, fieldErrors(map[string]string{"state": f.say("Unknown state "+v, "Ukjent tilstand "+v)})
 			}
 		}
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
@@ -212,38 +226,38 @@ func (s *Server) employeeFilter(q *req) (klar.List, error) {
 		}
 		l.Where(`(`+derivedState+`) IN (`+marks+`)`, args...)
 	}
-	if v := q.param("status"); v != "" {
+	if v := f.param("status"); v != "" {
 		if !oneOf(v, statuses) {
 			return l, fieldErrors(map[string]string{"status": "Unknown status " + v})
 		}
 		l.Where(`e.status=?`, v)
 	}
-	if values := q.listParam("location"); len(values) > 0 {
+	if values := f.listParam("location"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, locations) {
-				return l, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
+				return l, fieldErrors(map[string]string{"location": f.say("Unknown location "+v, "Ukjent sted "+v)})
 			}
 		}
 		klar.In(&l, `e.location`, values)
 	}
-	if values := q.listParam("employmentType"); len(values) > 0 {
+	if values := f.listParam("employmentType"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, employmentTypes) {
-				return l, fieldErrors(map[string]string{"employmentType": q.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
+				return l, fieldErrors(map[string]string{"employmentType": f.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
 			}
 		}
 		klar.In(&l, `e.employment_type`, values)
 	}
-	if values := q.listParam("level"); len(values) > 0 {
+	if values := f.listParam("level"); len(values) > 0 {
 		for _, v := range values {
 			if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 20 {
-				return l, fieldErrors(map[string]string{"level": q.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
+				return l, fieldErrors(map[string]string{"level": f.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
 			}
 		}
 		klar.In(&l, `e.level`, values)
 	}
 	for _, bound := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
-		v, err := q.dateParam(bound.name)
+		v, err := f.date(bound.name)
 		if err != nil {
 			return l, err
 		}
@@ -251,20 +265,20 @@ func (s *Server) employeeFilter(q *req) (klar.List, error) {
 			l.Where(`e.hire_date `+bound.op+` ?`, v)
 		}
 	}
-	if v := q.param("probation"); v == "on" {
+	if v := f.param("probation"); v == "on" {
 		l.Where(`e.probation_end != '' AND e.probation_end >= ? AND e.hire_date <= ?`, today, today)
 	} else if v != "" {
-		return l, fieldErrors(map[string]string{"probation": q.say("probation must be on", "probation må være on")})
+		return l, fieldErrors(map[string]string{"probation": f.say("probation must be on", "probation må være on")})
 	}
 	managerParam := "managerId"
-	if q.param(managerParam) == "" {
+	if f.param(managerParam) == "" {
 		managerParam = "manager"
 	}
-	if v := q.param(managerParam); v != "" {
-		id := q.user.EmployeeID
+	if v := f.param(managerParam); v != "" {
+		id := f.me
 		if v != "me" {
 			if _, err := fmt.Sscan(v, &id); err != nil {
-				return l, fieldErrors(map[string]string{managerParam: q.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
+				return l, fieldErrors(map[string]string{managerParam: f.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
 			}
 		}
 		l.Where(`e.manager_id=?`, id)

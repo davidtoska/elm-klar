@@ -4,7 +4,6 @@ module Api exposing
     , DepartmentInfo
     , Failure
     , Page
-    , Review
     , Writes
     , andMap
     , choiceParams
@@ -21,8 +20,6 @@ module Api exposing
     , pageDecoder
     , rangeParams
     , retryBody
-    , reviewDecoder
-    , reviewPageDecoder
     , send
     , settleWrite
     , toProblem
@@ -70,19 +67,6 @@ type alias DepartmentInfo =
 
 type alias DepartmentDetail =
     { department : DepartmentInfo, children : List DepartmentInfo }
-
-
-type alias Review =
-    { id : Int
-    , employeeId : Int
-    , employeeName : String
-    , reviewerName : String
-    , period : String
-    , rating : Int
-    , status : String
-    , summary : String
-    , canEdit : Bool
-    }
 
 
 type alias Failure =
@@ -139,25 +123,6 @@ departmentInfoDecoder =
 departmentDetailDecoder : Decoder DepartmentDetail
 departmentDetailDecoder =
     D.map2 DepartmentDetail (D.field "department" departmentInfoDecoder) (D.field "children" (D.list departmentInfoDecoder))
-
-
-reviewDecoder : Decoder Review
-reviewDecoder =
-    D.succeed Review
-        |> andMap (D.field "id" D.int)
-        |> andMap (D.field "employeeId" D.int)
-        |> andMap (D.field "employeeName" D.string)
-        |> andMap (D.field "reviewerName" D.string)
-        |> andMap (D.field "period" D.string)
-        |> andMap (D.field "rating" D.int)
-        |> andMap (D.field "status" D.string)
-        |> andMap (D.field "summary" D.string)
-        |> andMap (D.field "canEdit" D.bool)
-
-
-reviewPageDecoder : Decoder (Page Review)
-reviewPageDecoder =
-    pageDecoder reviewDecoder
 
 
 

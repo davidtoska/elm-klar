@@ -14,7 +14,7 @@ parse path =
 
 routes : List Route
 routes =
-    [ Dashboard, Directory, NewHire, PrintConfirmation 7, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Org, Department 3, Inbox, LeaveRequests, LeaveRequest 5, LeaveEdit 5, Reviews, Audit, ReportWorkforce, ReportAbsence, AdminUsers, AdminRoles Nothing, AdminRoles (Just 20), Settings, Search, NotFound ]
+    [ Dashboard, Directory, NewHire, PrintConfirmation 7, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Org, Department 3, Inbox, LeaveRequests, LeaveRequest 5, LeaveEdit 5, Reviews, ReviewCycleNew, ReviewCycle 4, ReviewCycleEdit 4, ReviewForm 9, Audit, ReportWorkforce, ReportAbsence, AdminUsers, AdminRoles Nothing, AdminRoles (Just 20), Settings, Search, NotFound ]
 
 
 suite : Test

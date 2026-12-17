@@ -5,6 +5,7 @@ import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Check as Check
 import Page.EmployeeEdit exposing (Values, form)
+import Page.ReviewForm as ReviewForm
 import Test exposing (Test, describe, test)
 
 
@@ -47,8 +48,42 @@ fill v state =
         |> Form.set f.bankIban v.bankIban
 
 
+reviewSample : ReviewForm.Values
+reviewSample =
+    { overall = Just 4
+    , summary = Just "A solid half year."
+    , strengths = Just "Care for the detail."
+    , growth = Nothing
+    , competencies =
+        [ { competency = "delivery", rating = Just 4, comment = Just "On time." }
+        , { competency = "collaboration", rating = Just 5, comment = Nothing }
+        , { competency = "craft", rating = Just 3, comment = Just "Tests are thin." }
+        , { competency = "ownership", rating = Just 4, comment = Nothing }
+        , { competency = "leadership", rating = Nothing, comment = Nothing }
+        ]
+    }
+
+
 suite : Test
 suite =
+    describe "the forms"
+        [ personal
+        , describe "the review form"
+            [ test "its competency rows survive the form" <|
+                \_ -> Check.roundTrip ReviewForm.form ReviewForm.fillForm reviewSample |> Expect.equal (Ok reviewSample)
+            , test "a draft with no ratings is a valid form" <|
+                \_ ->
+                    Check.roundTrip ReviewForm.form ReviewForm.fillForm { reviewSample | overall = Nothing, competencies = List.map (\c -> { c | rating = Nothing }) reviewSample.competencies }
+                        |> Result.map (\v -> List.length v.competencies)
+                        |> Expect.equal (Ok 5)
+            , test "the review form is unchanged by its own fields" <|
+                \_ -> Check.failingWhenHidden ReviewForm.form |> Expect.equal []
+            ]
+        ]
+
+
+personal : Test
+personal =
     describe "the edit form of personal details"
         [ test "a record survives the form" <|
             \_ -> Check.roundTrip form fill sample |> Expect.equal (Ok sample)

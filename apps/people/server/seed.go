@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "7"
+const seedVersion = "8"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -427,34 +427,6 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 
-	// Reviews: a closed 2025-H2 round and some open 2026-H2 drafts.
-	insertReview, err := tx.Prepare(`INSERT INTO reviews(employee_id,reviewer_id,period,rating,status,summary,updated_at) VALUES(?,?,?,?,?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer insertReview.Close()
-	summaries := []string{
-		"Reliable delivery and good collaboration across the team. Keep growing ownership of larger topics.",
-		"Strong results this period. Communicates clearly and supports colleagues when work is under pressure.",
-		"Meets expectations. Focus next period on planning ahead and sharing progress earlier with stakeholders.",
-		"Great initiative and quality. Ready to take on more responsibility in the coming half year.",
-	}
-	for _, p := range people {
-		if p.manager == 0 || p.status == "terminated" {
-			continue
-		}
-		if p.hire.Before(seedDate(400)) && r.intn(100) < 60 {
-			if _, err := insertReview.Exec(p.id, p.manager, "2025-H2", 1+r.intn(5), "submitted", r.pick(summaries), "2026-01-20T09:00:00Z"); err != nil {
-				return err
-			}
-		}
-		if p.hire.Before(seedDate(100)) && r.intn(100) < 12 {
-			if _, err := insertReview.Exec(p.id, p.manager, "2026-H2", 0, "draft", "", seedToday+"T09:00:00Z"); err != nil {
-				return err
-			}
-		}
-	}
-
 	if err := seedOrg(tx, today, n); err != nil {
 		return err
 	}
@@ -478,6 +450,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedChecklists(tx, seedToday); err != nil {
+		return err
+	}
+	if err := seedReviews(tx, seedToday); err != nil {
 		return err
 	}
 	return tx.Commit()

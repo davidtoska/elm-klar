@@ -32,7 +32,7 @@ import Page.Org.State
 import Page.PrintConfirmation
 import Page.ReportAbsence
 import Page.ReportWorkforce
-import Page.Reviews
+import Page.Review
 import Page.Roles
 import Page.Search
 import Page.Settings
@@ -61,7 +61,7 @@ type Page
     | Checklists Page.Checklists.Model
     | Checklist Page.Checklist.Model
     | Org Page.Org.State.Model
-    | Reviews Page.Reviews.Model
+    | Review Page.Review.Model
     | Audit Page.Audit.Model
     | ReportWorkforce Page.ReportWorkforce.Model
     | ReportAbsence Page.ReportAbsence.Model
@@ -91,7 +91,7 @@ type Msg
     | ChecklistsMsg Page.Checklists.Msg
     | ChecklistMsg Page.Checklist.Msg
     | OrgMsg Page.Org.State.Msg
-    | ReviewsMsg Page.Reviews.Msg
+    | ReviewMsg Page.Review.Msg
     | AuditMsg Page.Audit.Msg
     | ReportWorkforceMsg Page.ReportWorkforce.Msg
     | ReportAbsenceMsg Page.ReportAbsence.Msg
@@ -145,6 +145,15 @@ requires route =
         Route.LeaveEdit _ ->
             Just "leave.request"
 
+        Route.ReviewCycleNew ->
+            Just "reviews.manage"
+
+        Route.ReviewCycle _ ->
+            Just "reviews.manage"
+
+        Route.ReviewCycleEdit _ ->
+            Just "reviews.manage"
+
         _ ->
             Nothing
 
@@ -196,6 +205,9 @@ init ctx route query current =
 
             Route.EmployeeLeave id ->
                 employee ctx id Page.Employee.TimeOff current
+
+            Route.EmployeeReviews id ->
+                employee ctx id Page.Employee.Reviews current
 
             Route.Leave ->
                 wrap MyLeave MyLeaveMsg (Page.MyLeave.init ctx)
@@ -282,7 +294,19 @@ init ctx route query current =
                 wrap Roles RolesMsg (Page.Roles.init ctx employeeId)
 
             Route.Reviews ->
-                wrap Reviews ReviewsMsg (Page.Reviews.init ctx)
+                wrap Review ReviewMsg (Page.Review.init ctx route)
+
+            Route.ReviewCycleNew ->
+                wrap Review ReviewMsg (Page.Review.init ctx route)
+
+            Route.ReviewCycle _ ->
+                wrap Review ReviewMsg (Page.Review.init ctx route)
+
+            Route.ReviewCycleEdit _ ->
+                wrap Review ReviewMsg (Page.Review.init ctx route)
+
+            Route.ReviewForm _ ->
+                wrap Review ReviewMsg (Page.Review.init ctx route)
 
             Route.Settings ->
                 wrap Settings SettingsMsg (Page.Settings.init ctx)
@@ -411,8 +435,12 @@ update ctx msg page =
             in
             ( Checklist next, Cmd.map ChecklistMsg cmd, outs )
 
-        ( ReviewsMsg inner, Reviews pm ) ->
-            step Reviews ReviewsMsg (Page.Reviews.update ctx inner pm)
+        ( ReviewMsg inner, Review pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Review.update ctx inner pm
+            in
+            ( Review next, Cmd.map ReviewMsg cmd, outs )
 
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
@@ -536,8 +564,8 @@ draw ctx page =
         Checklist pm ->
             Html.map ChecklistMsg (Page.Checklist.view ctx pm)
 
-        Reviews pm ->
-            Html.map ReviewsMsg (Page.Reviews.view ctx pm)
+        Review pm ->
+            Html.map ReviewMsg (Page.Review.view ctx pm)
 
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
@@ -629,6 +657,9 @@ isDirty page =
         LeaveForm pm ->
             Page.LeaveForm.isDirty pm
 
+        Review pm ->
+            Page.Review.isDirty pm
+
         _ ->
             False
 
@@ -648,6 +679,9 @@ key route =
             "employee/" ++ String.fromInt id
 
         Route.EmployeeLeave id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeReviews id ->
             "employee/" ++ String.fromInt id
 
         Route.EmployeeEdit id ->
@@ -685,6 +719,9 @@ overlays ctx page =
 
         Checklist pm ->
             List.map (Overlay.map ChecklistMsg) (Page.Checklist.overlays ctx pm)
+
+        Review pm ->
+            List.map (Overlay.map ReviewMsg) (Page.Review.overlays ctx pm)
 
         Users pm ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)
