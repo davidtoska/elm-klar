@@ -13,10 +13,11 @@ import Html exposing (Html)
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DateTimePicker as DateTimePicker
+import Klar.Locale as Locale
 import Klar.Money as Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Time
 
 
@@ -27,9 +28,9 @@ type Control
     | NumberField NumberKind NumberInput.State
 
 
-{-| -- KLAR GAP: `QuantityInput` needs an `Ids` table and a unit list even for one fixed
-unit, and the catalogue's quantities are whole units of the record's product; a quantity is a
-`NumberInput` with no decimals and a minimum of 0 here.
+{-| A quantity is whole units of the record's product: one fixed unit is a `NumberInput` with
+no decimals, a minimum of 0 and the unit as `suffixText` (the documented recipe since run 39;
+`QuantityInput` is for a choice of units).
 -}
 type NumberKind
     = Whole
@@ -160,12 +161,19 @@ update zone msg control =
                 ( next, cmd ) =
                     NumberInput.update inner state
 
+                -- Text that is not a number is sent as typed (NumberInput.text), so the server says
+                -- "Enter a whole number" instead of "required".
                 wire =
-                    if kind == Percent then
-                        percent (NumberInput.value next)
+                    case ( NumberInput.value next, NumberInput.text next ) of
+                        ( Nothing, typed ) ->
+                            String.trim typed
 
-                    else
-                        quantity (NumberInput.value next)
+                        ( value, _ ) ->
+                            if kind == Percent then
+                                percent value
+
+                            else
+                                quantity value
             in
             ( NumberField kind next, Cmd.map NumberMsg cmd, wire )
 
@@ -199,12 +207,21 @@ view settings field problem toMsg control =
                             [ NumberInput.decimals 0 ]
 
                         Units ->
-                            [ NumberInput.decimals 0, NumberInput.min 0 ]
+                            [ NumberInput.decimals 0, NumberInput.min 0, NumberInput.suffixText (pick settings "units" "stk") ]
 
                         Percent ->
                             [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.max 100, NumberInput.suffixText "%" ]
             in
             NumberInput.view (NumberMsg >> toMsg) (List.filterMap identity [ Just (NumberInput.label field.label), Just (NumberInput.hint field.hint), Just (NumberInput.errorMaybe problem), Just (NumberInput.settings settings), requiredIf field NumberInput.required ] ++ extra) state
+
+
+pick : Settings -> String -> String -> String
+pick settings en nb =
+    if Settings.locale settings == Locale.nb then
+        nb
+
+    else
+        en
 
 
 requiredIf : Field -> a -> Maybe a

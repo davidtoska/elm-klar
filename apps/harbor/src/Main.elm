@@ -2,7 +2,7 @@ port module Main exposing (main)
 
 import Api exposing (User)
 import Api.Records
-import App exposing (Model, Msg(..), authenticationFailure, currentActor, currentUser, customersDid, get, orderDid, ordersDid, scoped, settleReply)
+import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentActor, currentUser, customersDid, get, orderDid, ordersDid, quotationsDid, scoped, settleReply)
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -24,6 +24,8 @@ import Page.CustomerForm
 import Page.Customers as Customers
 import Page.Order
 import Page.Orders as Orders
+import Page.Quotation
+import Page.Quotations as Quotations
 import Page.Record
 import Page.SignIn as SignIn
 import Preferences
@@ -84,6 +86,8 @@ init flags url key =
       , customerForm = Nothing
       , orders = Orders.init
       , order = Page.Order.init
+      , quotation = Page.Quotation.init
+      , quotations = Quotations.init
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -125,6 +129,12 @@ refresh model =
 
                     ( ShowOrder, Route.Item _ id ) ->
                         Page.Order.load (scoped model) id model.order |> Tuple.mapBoth (\order -> { base | order = order }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map OrderMsg cmd ])
+
+                    ( ShowQuotations, _ ) ->
+                        Quotations.enter (scoped model) model.query model.quotations |> quotationsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+                    ( ShowQuotation, Route.Item _ id ) ->
+                        Page.Quotation.load (scoped model) id model.quotation |> Tuple.mapBoth (\quotation -> { base | quotation = quotation }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map QuotationMsg cmd ])
 
                     ( ShowCustomer, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
@@ -172,6 +182,9 @@ update msg model =
                                         Just ShowOrders ->
                                             Orders.enter (scoped next) next.query next.orders |> ordersDid next
 
+                                        Just ShowQuotations ->
+                                            Quotations.enter (scoped next) next.query next.quotations |> quotationsDid next
+
                                         _ ->
                                             ( next, Cmd.none )
                                )
@@ -199,6 +212,7 @@ update msg model =
                                                 , customerForm = Nothing
                                                 , guard = LeaveGuard.setDirty "customer-form" False next.guard
                                                 , order = App.onSameRoute route model .order Page.Order.init
+                                                , quotation = App.onSameRoute route model .quotation Page.Quotation.init
                                                 , customer = App.onSameRoute route model .customer Page.Customer.init
                                                 , table =
                                                     if Route.kind route == Route.kind model.route then
@@ -451,6 +465,12 @@ update msg model =
         OrderMsg inner ->
             Page.Order.update inner model.order |> orderDid model
 
+        QuotationsMsg inner ->
+            Quotations.update (scoped model) inner model.quotations |> quotationsDid model
+
+        QuotationMsg inner ->
+            App.quotationMsg inner model
+
         CustomerMsg inner ->
             Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)
 
@@ -531,18 +551,6 @@ signedIn user model =
     )
 
 
-commandEnv : Model -> Command.Env
-commandEnv model =
-    { nonce = model.nonce
-    , scope = scoped model
-    , locale = Settings.locale model.settings
-    , kind = Route.kind model.route
-    , record = Route.record model.route
-    , revision = Remote.toMaybe model.detail |> Maybe.map (.record >> .revision) |> Maybe.withDefault 0
-    , zone = Settings.zone model.settings
-    }
-
-
 {-| What the command lifecycle asks of Main, in order.
 -}
 applyOut : Command.Out -> ( Model, List (Cmd Msg) ) -> ( Model, List (Cmd Msg) )
@@ -575,22 +583,5 @@ applyOut out ( model, cmds ) =
 {-| The person's choices go to the browser (the port) and, signed in, to the server.
 -}
 persistPreferences : Model -> ( Model, Cmd Msg )
-persistPreferences model =
-    let
-        encoded =
-            Settings.encodePreferences model.settings
-
-        ( sequence, command ) =
-            Command.takeSequence model.command
-    in
-    ( { model | command = command }
-    , Cmd.batch
-        [ savePreferences (E.encode 0 encoded)
-        , case currentActor model of
-            Just _ ->
-                Api.change (model.nonce ++ "-preferences-" ++ String.fromInt sequence) "PUT" (scoped model "preferences") (Just encoded) (D.field "locale" D.string) (\_ -> NoOp)
-
-            Nothing ->
-                Cmd.none
-        ]
-    )
+persistPreferences =
+    App.persistPreferences savePreferences

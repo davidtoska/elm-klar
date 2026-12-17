@@ -70,6 +70,12 @@ func (o Operation) validateQuote(r Record) error {
 func (o Operation) quotation(r Record) (Record, error) {
 	f := o.command.Fields
 	switch o.command.Action {
+	case "set-lines":
+		return o.setLines(r)
+	case "edit-header":
+		return o.editHeader(r)
+	case "new-revision":
+		return o.newRevision(r)
 	case "edit-line":
 		q, e := positive(f, "quantity", 1000000)
 		if e != nil {

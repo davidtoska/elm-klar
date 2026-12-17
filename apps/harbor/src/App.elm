@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, scoped, settleReply)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, persistPreferences, quotationMsg, quotationsDid, scoped, settleReply)
 
 {-| Main's model, its messages and the small helpers every part of Main uses: the session, the
 scoped path, a reply for the current generation. Main keeps `init`, `update` and the port;
@@ -14,6 +14,7 @@ import Context exposing (Context)
 import Dict
 import File exposing (File)
 import Json.Decode as D
+import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale
@@ -27,6 +28,8 @@ import Page.CustomerForm
 import Page.Customers as Customers
 import Page.Order
 import Page.Orders as Orders
+import Page.Quotation
+import Page.Quotations as Quotations
 import Page.SignIn as SignIn
 import Route exposing (Route)
 import Time
@@ -57,6 +60,8 @@ type alias Model =
     , customerForm : Maybe Page.CustomerForm.Model
     , orders : Orders.Model
     , order : Page.Order.Model
+    , quotation : Page.Quotation.Model
+    , quotations : Quotations.Model
     }
 
 
@@ -91,6 +96,8 @@ type Msg
     | CustomerFormMsg Page.CustomerForm.Msg
     | OrdersMsg Orders.Msg
     | OrderMsg Page.Order.Msg
+    | QuotationMsg Page.Quotation.Msg
+    | QuotationsMsg Quotations.Msg
     | NoOp
 
 
@@ -144,6 +151,11 @@ ordersDid model ( orders, cmd, out ) =
     listDid { model | orders = orders } (Cmd.map OrdersMsg cmd) out
 
 
+quotationsDid : Model -> ( Quotations.Model, Cmd Quotations.Msg, Quotations.Out ) -> ( Model, Cmd Msg )
+quotationsDid model ( quotations, cmd, out ) =
+    listDid { model | quotations = quotations } (Cmd.map QuotationsMsg cmd) out
+
+
 listDid : Model -> Cmd Msg -> Result () (Maybe String) -> ( Model, Cmd Msg )
 listDid next cmd out =
     case out of
@@ -176,6 +188,49 @@ orderDid model ( order, cmd, out ) =
 
         Page.Order.Stay ->
             ( { model | order = order }, Cmd.map OrderMsg cmd )
+
+
+{-| A step of the quotation workspace: a 401 ends the session.
+-}
+quotationDid : Model -> ( Page.Quotation.Model, Cmd Page.Quotation.Msg, Page.Quotation.Out ) -> ( Model, Cmd Msg )
+quotationDid model ( quotation, cmd, out ) =
+    case out of
+        Page.Quotation.SignedOut failure ->
+            ( authenticationFailure failure { model | quotation = quotation }, Cmd.map QuotationMsg cmd )
+
+        Page.Quotation.Stay ->
+            ( { model | quotation = quotation }, Cmd.map QuotationMsg cmd )
+
+
+commandEnv : Model -> Command.Env
+commandEnv model =
+    { nonce = model.nonce
+    , scope = scoped model
+    , locale = Settings.locale model.settings
+    , kind = Route.kind model.route
+    , record = Route.record model.route
+    , revision =
+        -- The record page, the order or the quotation workspace: whichever holds the record of the address.
+        [ Remote.toMaybe model.detail, Remote.toMaybe model.quotation.quote |> Maybe.map Tuple.first, Remote.toMaybe model.order.order |> Maybe.map Tuple.first ]
+            |> List.filterMap identity
+            |> List.filter (\d -> d.record.id == Route.record model.route)
+            |> List.head
+            |> Maybe.map (.record >> .revision)
+            |> Maybe.withDefault 0
+    , zone = Settings.zone model.settings
+    }
+
+
+{-| A message of the quotation workspace, which needs the context (its grid reads the locale).
+-}
+quotationMsg : Page.Quotation.Msg -> Model -> ( Model, Cmd Msg )
+quotationMsg inner model =
+    case currentUser model of
+        Just user ->
+            Page.Quotation.update (context model user) (scoped model) inner model.quotation |> quotationDid model
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 authenticationFailure : Failure -> Model -> Model
@@ -217,3 +272,27 @@ settleReply generation result model set settled =
 
         else
             ( set (settled result) next, Cmd.none )
+
+
+{-| The person's choices go to the browser (the port Main gives) and, signed in, to the server.
+-}
+persistPreferences : (String -> Cmd Msg) -> Model -> ( Model, Cmd Msg )
+persistPreferences savePreferences model =
+    let
+        encoded =
+            Settings.encodePreferences model.settings
+
+        ( sequence, command ) =
+            Command.takeSequence model.command
+    in
+    ( { model | command = command }
+    , Cmd.batch
+        [ savePreferences (E.encode 0 encoded)
+        , case currentActor model of
+            Just _ ->
+                Api.change (model.nonce ++ "-preferences-" ++ String.fromInt sequence) "PUT" (scoped model "preferences") (Just encoded) (D.field "locale" D.string) (\_ -> NoOp)
+
+            Nothing ->
+                Cmd.none
+        ]
+    )

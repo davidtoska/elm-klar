@@ -178,6 +178,8 @@ func (o Operation) create(kind string) (Record, error) {
 		return o.prepareBulk()
 	case "customers":
 		return o.createCustomer()
+	case "quotations":
+		return o.createQuotation()
 	case "requests":
 		c, e := o.sameKind(f["customer"], "customers")
 		if e != nil {

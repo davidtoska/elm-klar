@@ -11,6 +11,26 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H13, quotation workspace)
+
+Quotations have their own list (`#/harbor/quotations?quick=`: mine in draft, waiting for approval,
+expiring this week, lost) and workspace (`#/harbor/quotations/{id}`). The line part
+(`src/Page/Lines.elm`, written to be reused by order entry in H27) is a `DataGrid` with
+"Add line", a pasted TSV block, the grid's own checks (quantity 1-100 000, required price), the
+server's problems on their cells and in an error summary whose entries focus the cell, and Save as
+ONE `set-lines` command (two fast presses send one). Totals are computed in the client by
+`src/Lines.elm` with the server's rules: a line's net rounds half away from zero, VAT is rounded once
+per rate group, gross = net + VAT (`tests/LinesTest.elm`: the flagship reads 228 000,00 net,
+57 000,00 VAT, 285 000,00 to pay, 30,0 % margin). Server (`server/quotations.go`): `resolvePrice`
+(the customer's list at the date, else Standard; the list's name and date are copied to the line),
+`set-lines` (every bad line at once as `lines.<n>.<field>`: unknown or discontinued product, a site
+that is not the customer's, a wanted date in the past, a net unit price under cost; under cost + 8 %
+is accepted and sets the fact `underFloor`), `edit-header`, `new-revision` (a sent offer is
+superseded by a draft copy), `create`, and the quotation `view` (lines, totals with VAT per rate,
+availability). Any change after review returns the quotation to draft, and the page says so before
+saving. A sent or accepted revision cannot change. Illustrative VAT rates, not tax advice.
+Not yet: "Add product" server search, approval panel and revisions (H14).
+
 ## Status (H12, orders)
 
 Orders have their own list (`#/harbor/orders?quick=&search=&sort=&page=`, quick filters At risk,
@@ -78,16 +98,16 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
 - Browser: C4, C12, C5, C6, the tabs case and C8 in `scripts/browser.test.mjs`; form inputs are
   found by their label (`fieldId`), ids `customer-save`, `customer-edit`, `customer-conflict-card`.
 
-### Against the bar (COMMON 2.2), 17 Dec 2026, after H12
+### Against the bar (COMMON 2.2), 17 Dec 2026, after H13
 
 | | Now | Bar |
 |---|---|---|
-| Go lines / test lines | 13 687 / 3 466 | 6 000+ / 2 000+ |
-| Go test functions | 80 | 60+ |
-| Elm lines | 7 290 in 32 modules (largest `Command.elm` 669, `Main.elm` 596) | 8 000+ |
-| Browser cases | 20 | 22+ |
-| elm-test cases | 31 | 15+ |
-| `go test ./server -short` | 14.7 s under load | 20 s |
+| Go lines / test lines | 14 290 / 3 675 | 6 000+ / 2 000+ |
+| Go test functions | 87 | 60+ |
+| Elm lines | 8 944 in 38 modules (largest `Command.elm` 669, `Main.elm` 587) | 8 000+ |
+| Browser cases | 25 (`browser.test.mjs` 21, `browser-sales.test.mjs` 4) | 22+ |
+| elm-test cases | 37 | 15+ |
+| `go test ./server -short` | 12.8 s under load | 20 s |
 
 ## Status (K1, server on klar-go)
 

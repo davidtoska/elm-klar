@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
+// lineNet is quantity x price less the discount (basis points), rounded half away from zero.
 func lineNet(quantity, price, discount int64) int64 {
-	return (quantity*price*(10000-discount) + 5000) / 10000
+	return roundHalfAway(quantity*price*(10000-discount), 10000)
 }
 
 // seasonWeight is the relative order intake of a date: a peak in August to October, a dip in July

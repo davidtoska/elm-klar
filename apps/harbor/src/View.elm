@@ -30,6 +30,8 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Order
 import Page.Orders as Orders
+import Page.Quotation
+import Page.Quotations as Quotations
 import Page.Record
 import Page.Settings
 import Page.SignIn as SignIn
@@ -154,6 +156,19 @@ screenView model ctx =
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
                 }
                 model.order
+
+        ShowQuotations ->
+            Quotations.view ctx { toMsg = QuotationsMsg } model.quotations
+
+        ShowQuotation ->
+            Page.Quotation.view ctx
+                { toMsg = QuotationMsg
+                , command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.quotation
 
         ShowCustomer ->
             Page.Customer.view ctx

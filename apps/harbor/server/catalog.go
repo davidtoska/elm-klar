@@ -137,6 +137,9 @@ func actionCatalog(kind string) []Action {
 	case "quotations":
 		return []Action{
 			action("edit-line", "Edit quotation line", "Changing a reviewed draft invalidates its previous review. Sent and accepted offers are immutable.", "sales", "draft|rejected|in review|approved", field("line", "Line", "Choose the site line.").is("choice"), quantityField, field("price", "Unit price", "").money(""), field("discount", "Discount (%)", "0 to 100.").is("percentBp")),
+			entry("set-lines", text("Save lines", "Lagre linjer"), text("Replace the lines. Every line is checked at once; a change after review returns the quotation to draft.", "Erstatt linjene. Alle linjer kontrolleres samtidig; en endring etter kontroll setter tilbudet tilbake til utkast."), "sales", "draft|rejected|in review|approved", field("lines", "Lines (JSON)", "[{id,product,site,quantity,price,discount,due}]").is("json")),
+			entry("edit-header", text("Edit header", "Rediger hode"), text("Valid until, payment terms and a note. A change after review returns the quotation to draft.", "Gyldig til, betalingsbetingelser og en merknad. En endring etter kontroll setter tilbudet tilbake til utkast."), "sales", "draft|rejected|in review|approved", field("validUntil", "Valid until", "").is("date"), field("paymentTerms", "Payment terms (days)", "").is("integer"), optional("note", "Note", "").is("multiline")),
+			entry("new-revision", text("New revision", "Ny revisjon"), text("Copy this offer into a new draft; this revision stays as it was sent.", "Kopier tilbudet til et nytt utkast; denne revisjonen forblir slik den ble sendt."), "sales", "sent|rejected"),
 			action("submit", "Request independent review", "Validate every line and site contact, then submit the exact current content.", "sales", "draft|rejected"),
 			action("approve", "Approve quotation", "Approve only this revision. The preparer cannot approve their own quotation.", "commercial manager", "in review", reasonField),
 			action("reject", "Return for correction", "Retain this decision and request changes from the preparer.", "commercial manager", "in review", reasonField),
@@ -259,6 +262,8 @@ func createAction(kind string) (Action, bool) {
 		return action("create", "Prepare bulk reassignment", "Capture matching task IDs and their revisions before review. New tasks entering the search are not added later.", "planner manager", "", field("search", "Task title contains", "The exact server search to capture.").is("text"), field("owner", "New owner", "").is("choice")), true
 	case "customers":
 		return action("create", "New customer", "Create a distinct customer identity; the organisation number is unique.", "sales commercial", "", customerFields()...), true
+	case "quotations":
+		return entry("create", text("New quotation", "Nytt tilbud"), text("An empty draft for the customer; add lines in the workspace.", "Et tomt utkast for kunden; legg til linjer i arbeidsflaten."), "sales", "", field("customer", "Customer", "").lookup("customers"), optional("title", "Title", "").is("text")), true
 	case "requests":
 		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
 	case "products":

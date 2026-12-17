@@ -237,16 +237,12 @@ test('C5 Customers: a duplicate organisation number lands on its field; a valid 
   await page.wait(`document.querySelector('#${name}')?.getAttribute('aria-invalid') === 'true'`, 'the name marked');
   await page.text(`#${name}`, 'Browser Fjell AS');
   await page.text(`#${orgNumber}`, beacon.body.view.orgNumber);
-  // A masked field checks itself when it loses focus; its message going away moves Save (FINDINGS).
-  await page.evaluate('document.activeElement.blur()');
-  await page.wait(`document.querySelector('#${orgNumber}')?.getAttribute('aria-invalid') !== 'true'`, 'the number accepted');
-  await page.evaluate('document.querySelector("#customer-save").click()');
+  // A masked field checks itself when it loses focus; page.click measures Save after that render.
+  await page.click('#customer-save');
   await see(page, 'Another customer already has this organisation number');
   assert.equal(await page.evaluate(`document.querySelector('#${name}').value`), 'Browser Fjell AS');
   await page.text(`#${orgNumber}`, '987654023');
-  await page.evaluate('document.activeElement.blur()');
-  await page.wait(`document.querySelector('#${orgNumber}')?.getAttribute('aria-invalid') !== 'true'`, 'the number accepted');
-  await page.evaluate('document.querySelector("#customer-save").click()');
+  await page.click('#customer-save');
   await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")', 'the new customer page');
   const list = await getApi(server.url, session, 'customers?q=Browser%20Fjell');
   assert.equal(list.body.total, 1);
@@ -307,7 +303,8 @@ test('Switch demo user: choosing Noor keeps the address', { timeout: 60000 }, ()
   await page.click('[role="menuitem"]', 'Switch demo user');
   await page.click('[role="menuitemcheckbox"]', 'Noor · commercial');
   await page.wait('document.body.innerText.includes("Noor · commercial")');
-  assert.equal(await page.evaluate('location.hash'), '#/harbor/quotations');
+  // The quotation list (H13) writes its query into the address.
+  assert.equal(await page.evaluate('location.hash.split("?")[0]'), '#/harbor/quotations');
   assert.equal(await page.evaluate('document.title'), 'Quotations - Harbor');
   // A role without the permission goes home instead: Ellis cannot open memberships.
   await page.evaluate('location.hash = "#/harbor/memberships"');
@@ -373,7 +370,8 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   assert.equal(await page.evaluate('parseFloat(document.querySelector("#field-discount").value)'), 5);
   await page.text('#field-discount', 'abc');
   await page.click('button', 'Review and submit');
-  await page.wait('document.querySelector("#command-form")?.innerText.includes("Line discount (%) is required.")');
+  // Text that is not a number is sent as typed (NumberInput.text, run 39), so the server says so.
+  await page.wait('document.querySelector("#command-form")?.innerText.includes("Line discount (%): Enter a whole number.")');
   assert.equal(await page.evaluate('document.querySelector("#field-discount").value'), 'abc');
   await page.text('#field-discount', '5');
   await page.click('button', 'Save draft');
@@ -386,7 +384,8 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.wait('!Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Recover saved draft"))');
   assert.equal(await page.evaluate('parseFloat(document.querySelector("#field-discount").value)'), 5);
   await page.click('button', 'Review and submit');
-  await page.wait('document.body.innerText.includes("NOK 228000.00") && document.querySelector("#action-submit")');
+  // The quotation workspace (H13): the totals come from the line part.
+  await page.wait('document.querySelector("#lines-net")?.innerText.replace(/[^0-9]/g, "") === "22800000" && document.querySelector("#action-submit")');
   await page.click('#action-submit');
   await page.click('button', 'Review and submit');
   await page.wait('document.body.innerText.includes("Add a site contact")');
@@ -435,8 +434,7 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await fillSignIn(page, 'riley@beaconoffices.example', 'harbor-customer-1');
   await page.wait('document.body.innerText.includes("Riley") && !document.querySelector("#sign-in")');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  // The order list (H12) writes its query into the address, so the hash is set, not navigated to.
-  await page.evaluate('location.hash = "#/harbor/orders"');
+  await page.navigate(server.url + '/#/harbor/orders');
   await page.wait('document.body.innerText.includes("No orders match")');
   assert.equal(await page.evaluate('document.documentElement.scrollWidth <= 390'), true);
   assert.equal(await page.evaluate('Array.from(document.querySelectorAll("nav a")).some(a=>a.textContent.includes("Inventory"))'), false);

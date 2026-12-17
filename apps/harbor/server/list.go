@@ -449,6 +449,9 @@ func recordList(a Actor, kind string) *List {
 	if kind == "orders" {
 		l.Filters["quick"] = orderQuick
 	}
+	if kind == "quotations" {
+		l.Filters["quick"] = quotationQuick(a)
+	}
 	for k, f := range timeFilters(kind) {
 		l.Filters[k] = f
 	}
