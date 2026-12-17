@@ -31,23 +31,25 @@ type Ctx[U Account] struct {
 	// something created, 204 with a nil answer).
 	Status int
 
-	app      *App[U]
-	userID   int64
-	signedIn bool
-	anyone   bool   // the route's permission is Anyone
-	byHeader bool   // the session came in the Authorization header (Config.SessionHeader)
-	token    string // the session token, for SessionToken
-	tenant   int64
-	tenanted bool // Config.Tenant answered this request
-	body     []byte
-	parts    []Part // an upload's; nil on any other route
-	key      string // the change's Idempotency-Key; "" for a change that is not stored
-	changing bool   // the request is a change (Route other than GET, or Upload)
-	lang     string
-	audited  bool
-	refused  []func() error
-	refusing bool
-	params   *Fields // the problems the query readers found (badParam)
+	app           *App[U]
+	userID        int64
+	signedIn      bool
+	anyone        bool    // the route's permission is Anyone
+	byHeader      bool    // the session came in the Authorization header (Config.SessionHeader)
+	token         string  // the session token, for SessionToken
+	session       Session // the session, for Session and Config.SessionPolicy
+	policyRefused bool    // Config.SessionPolicy refused the last SignIn
+	tenant        int64
+	tenanted      bool // Config.Tenant answered this request
+	body          []byte
+	parts         []Part // an upload's; nil on any other route
+	key           string // the change's Idempotency-Key; "" for a change that is not stored
+	changing      bool   // the request is a change (Route other than GET, or Upload)
+	lang          string
+	audited       bool
+	refused       []func() error
+	refusing      bool
+	params        *Fields // the problems the query readers found (badParam)
 }
 
 // Now is the application's clock (Config.Now).

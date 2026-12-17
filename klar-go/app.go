@@ -114,6 +114,55 @@ type Config[U Account] struct {
 	// request goes on in no tenant, so a member of a closed tenant can still see why and
 	// sign out; at sign-in sql.ErrNoRows refuses the sign-in as a wrong password would.
 	Tenant func(c *Ctx[U], tenant int64) (int64, U, error)
+
+	// SessionPolicy is the application's rule for a session, asked on every request that
+	// carries one (after LoadUser, before Config.Tenant) and at every sign-in (POST
+	// /api/session and Ctx.SignIn, of the session about to be made). nil, the default,
+	// keeps the package's rule alone: a session lasts twelve hours.
+	//
+	// It reads c.Session() (when it began, when it was last used, this request's client
+	// address, when its second factor was confirmed), c.User as LoadUser gave it, c.R (the
+	// route is c.R.Pattern) and c.DB, and answers:
+	//
+	//   - nil: the request goes on; the package notes the use (last_seen_at, to the minute,
+	//     and address in klar_sessions), so an idle rule needs no table of the application's.
+	//   - sql.ErrNoRows: the session has ended (past the tenant's lifetime, idle too long):
+	//     it is deleted and the request is the 401 of an ended session (anonymous on an
+	//     Anyone route). At POST /api/session it answers exactly as a wrong password does
+	//     (401 badCredentials, audit row auth.failed, counted by the throttle), so the
+	//     answer does not tell that the password was right.
+	//   - a Problem (an address outside the allow-list: 403; a second factor still due:
+	//     403 with the application's own code): that is the answer and the session stays.
+	//     At sign-in it refuses the sign-in and no session is made; at POST /api/session it
+	//     also writes auth.failed with the Problem's code and counts as a failure for the
+	//     throttle, but its answer tells the caller the password was right: return
+	//     sql.ErrNoRows instead where that must not show. A second-factor rule lets the
+	//     routes that sign in and those that take the code (and GET /api/session, whose
+	//     Config.Session tells the client a code is due) pass. Only the package's own
+	//     DELETE /api/session goes on whatever the policy answers, so a refused session can
+	//     sign out; an application's own sign-out route is asked like any other route.
+	//
+	// Any other error is a 500. A session never outlives its twelve hours: the policy
+	// only shortens it.
+	//
+	//	SessionPolicy: func(c *klar.Ctx[*User]) error {
+	//		p, err := policyOf(c.DB, c.User.TenantID)
+	//		s, now := c.Session(), c.Now()
+	//		switch {
+	//		case err != nil:
+	//			return err
+	//		case now.Sub(s.Started) >= p.Lifetime, now.Sub(s.LastSeen) >= p.Idle:
+	//			return sql.ErrNoRows
+	//		case !p.allows(s.Address): // "203.0.113.7", no port
+	//			return c.Fail(403, "addressNotAllowed", "...", "...")
+	//		case p.RequireCode && s.SecondFactor.IsZero() && !openWithoutCode[c.R.Pattern]:
+	//			return c.Fail(403, "secondFactor", "Enter your code.", "Skriv inn koden.")
+	//		}
+	//		return nil
+	//	},
+	//
+	// The change route that checks the code calls Ctx.ConfirmSecondFactor.
+	SessionPolicy func(c *Ctx[U]) error
 }
 
 // Handler answers one request. The value it returns is sent as JSON with Ctx.Status

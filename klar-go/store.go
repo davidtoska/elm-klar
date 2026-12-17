@@ -40,7 +40,8 @@ type Migration struct {
 const ownTables = `
 CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS klar_sessions(
-  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+  last_seen_at TEXT, address TEXT NOT NULL DEFAULT '', second_factor_at TEXT);
 CREATE INDEX IF NOT EXISTS klar_sessions_user ON klar_sessions(user_id);
 CREATE TABLE IF NOT EXISTS klar_idempotency(
   user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
@@ -57,9 +58,17 @@ CREATE INDEX IF NOT EXISTS klar_audit_entity ON klar_audit(entity, entity_id);
 CREATE INDEX IF NOT EXISTS klar_audit_user ON klar_audit(user_id);
 `
 
-// tenantColumn adds klar_audit.tenant_id to a database made before the package had
-// tenants, with its index.
-const tenantColumn = `ALTER TABLE klar_audit ADD COLUMN tenant_id INTEGER`
+// laterColumns are the columns added to the package's tables after their first release,
+// as table, column and declaration: a database made before gets them on Open, its rows
+// kept (NULL or the default in the new column). klar_audit.tenant_id came with tenants
+// (its index below); the klar_sessions columns with Config.SessionPolicy (a NULL
+// last_seen_at reads as created_at).
+var laterColumns = [][3]string{
+	{"klar_audit", "tenant_id", "INTEGER"},
+	{"klar_sessions", "last_seen_at", "TEXT"},
+	{"klar_sessions", "address", "TEXT NOT NULL DEFAULT ''"},
+	{"klar_sessions", "second_factor_at", "TEXT"},
+}
 
 // The index is not partial: with a partial index on the table, SQLite (built with STAT4)
 // re-prepares every query with a bound "col=?" on klar_audit at each bind, which cost
@@ -88,11 +97,19 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
-	var has int
-	if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('klar_audit') WHERE name='tenant_id'`).Scan(&has); err == nil && has == 0 {
-		// Another process may have added it between the check and here.
-		if _, err = db.Exec(tenantColumn); err != nil && strings.Contains(err.Error(), "duplicate column name") {
-			err = nil
+	for _, c := range laterColumns {
+		var has int
+		if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&has); err != nil {
+			break
+		}
+		if has == 0 {
+			// Another process may have added it between the check and here.
+			if _, err = db.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` ` + c[2]); err != nil {
+				if !strings.Contains(err.Error(), "duplicate column name") {
+					break
+				}
+				err = nil
+			}
 		}
 	}
 	if err == nil {

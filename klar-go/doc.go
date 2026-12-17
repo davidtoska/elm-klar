@@ -117,6 +117,18 @@
 // page reads: the page would hand its scripts the secret of the HttpOnly cookie. An
 // application whose only client is its own page never calls it.
 //
+// A session lasts twelve hours. An application whose rule is stricter (a tenant's own
+// lifetime, an idle limit, an address allow-list, a second factor after the password) sets
+// [Config].SessionPolicy: one function, asked on every request with a session and at every
+// sign-in, that reads [Ctx.Session] (started, last seen, this request's client address,
+// second factor confirmed) and answers nil (go on), sql.ErrNoRows (the session has ended:
+// a 401) or a Problem (refused; the session stays). Only the package's own
+// DELETE /api/session goes on whatever it answers; an application's own sign-out route is
+// asked like any other. The package keeps the last use and its address in klar_sessions
+// (see Tables), so idle and address rules need no session table of the application's; the
+// change route that checks a code calls [Ctx.ConfirmSecondFactor]. Without SessionPolicy
+// nothing of this runs.
+//
 // # Lists
 //
 // A [List] is the server side of a table: its columns, joins, conditions and sort keys.
@@ -215,8 +227,13 @@
 // # Tables
 //
 // The package keeps schema_migrations, klar_sessions, klar_idempotency and klar_audit in the
-// application's database. Only klar_audit is for the application to read: id, at (UTC
-// RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON),
+// application's database. Of klar_sessions the application may read (to list a user's
+// sessions) user_id, created_at, expires_at, last_seen_at and address, and ends them with [EndSessions]:
+// the moments are UTC RFC 3339; last_seen_at is the last use noted while
+// [Config].SessionPolicy is set, to the minute (NULL for a session older than the column:
+// read COALESCE(last_seen_at, created_at)), and address the client address of that use
+// (” when none was noted). Of the rest only klar_audit is for the application to read:
+// id, at (UTC RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON),
 // idempotency_key and tenant_id (NULL outside a tenant; a seed of tenant data sets it).
 // entity_id is the record id given to [Ctx.Audit]: a whole number, or a text for an
 // application whose records have text ids, which scans it into a string. A

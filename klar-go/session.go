@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -157,8 +158,10 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 	}
 	ended := c.Fail(401, "unauthenticated", "Your session has ended. Sign in again.", "Økten er avsluttet. Logg inn på nytt.")
 	var id int64
-	var expires string
-	err := a.db.QueryRow(`SELECT user_id,expires_at FROM klar_sessions WHERE token_hash=?`, hashToken(token)).Scan(&id, &expires)
+	var created, expires, seen string
+	var second sql.NullString
+	err := a.db.QueryRow(`SELECT user_id,created_at,expires_at,COALESCE(last_seen_at,created_at),second_factor_at FROM klar_sessions WHERE token_hash=?`,
+		hashToken(token)).Scan(&id, &created, &expires, &seen, &second)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= stamp(c.Now())) {
 		return ended
 	}
@@ -173,7 +176,8 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 		return err
 	}
 	c.User, c.userID, c.signedIn, c.token, c.byHeader = u, id, true, token, byHeader
-	return nil
+	c.session = Session{Started: moment(created), LastSeen: moment(seen), Address: remoteHost(c.R), SecondFactor: moment(second.String)}
+	return a.checkSession(c)
 }
 
 // authenticateIfAny is authenticate for an Anyone route: no session, an ended one, a wrong
@@ -196,6 +200,7 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 	}
 	var nobody U
 	c.User, c.userID, c.signedIn, c.token, c.byHeader, c.tenant, c.tenanted = nobody, 0, false, "", false, 0, false
+	c.session = Session{}
 	return nil
 }
 
@@ -204,8 +209,8 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 // without cookies reads the new one from SessionToken). It is for a route of the application
 // that switches user without a password, such as a demo switch; the password sign-in is
 // POST /api/session. With Config.Tenant the request then acts in the new user's tenant;
-// sql.ErrNoRows (from LoadUser or Config.Tenant) means the user may not sign in, and no
-// session is made.
+// sql.ErrNoRows (from LoadUser, Config.SessionPolicy or Config.Tenant) means the user may
+// not sign in, and no session is made; a Problem from Config.SessionPolicy refuses it too.
 // On an Anyone change, each live session it ends gets the audit row auth.logout.
 func (c *Ctx[U]) SignIn(userID int64) error {
 	u, err := c.app.cfg.LoadUser(c.DB, userID)
@@ -214,10 +219,20 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	}
 	// The new user's tenant (Config.Tenant) holds for the rest of the request: its audit
 	// rows and the Session answer. It is settled first, so a refusal makes no session.
-	oldUser, oldID, oldIn, oldTenant, oldTenanted := c.User, c.userID, c.signedIn, c.tenant, c.tenanted
+	// Config.SessionPolicy is asked first, of the session about to be made.
+	now := c.Now()
+	oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession := c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session
 	c.User, c.userID, c.signedIn, c.tenant, c.tenanted = u, userID, true, 0, false
-	if err = c.resolveTenant(); err != nil {
-		c.User, c.userID, c.signedIn, c.tenant, c.tenanted = oldUser, oldID, oldIn, oldTenant, oldTenanted
+	c.session = Session{Started: moment(stamp(now)), LastSeen: moment(stamp(now)), Address: remoteHost(c.R)}
+	if c.app.cfg.SessionPolicy != nil {
+		err = c.app.cfg.SessionPolicy(c)
+		c.policyRefused = err != nil
+	}
+	if err == nil {
+		err = c.resolveTenant()
+	}
+	if err != nil {
+		c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session = oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession
 		return err
 	}
 	ended, err := c.endSession()
@@ -227,13 +242,12 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	if err = c.auditEnded(ended, oldTenant); err != nil {
 		return err
 	}
-	now := c.Now()
 	if _, err = c.DB.Exec(`DELETE FROM klar_sessions WHERE expires_at<=?`, stamp(now)); err != nil {
 		return err
 	}
 	token := newToken()
-	if _, err = c.DB.Exec(`INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)`,
-		hashToken(token), userID, stamp(now), stamp(now.Add(sessionLifetime))); err != nil {
+	if _, err = c.DB.Exec(`INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at,last_seen_at,address) VALUES(?,?,?,?,?,?)`,
+		hashToken(token), userID, stamp(now), stamp(now.Add(sessionLifetime)), stamp(now), c.session.Address); err != nil {
 		return err
 	}
 	c.setCookie(token, int(sessionLifetime.Seconds()))
@@ -346,6 +360,13 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 			_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 			return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 		}
+		var p *Problem
+		if c.policyRefused && errors.As(err, &p) {
+			// Config.SessionPolicy refused the session (an address outside the allow-list):
+			// a failure like a wrong password, with the policy's code in the trail.
+			a.recordFailure(email, c.Now())
+			_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email+": "+p.Code, map[string]string{"code": p.Code}, "")
+		}
 		return nil, err
 	}
 	_ = c.Audit("auth.login", "user", id, c.User.AuditName()+" signed in", nil)
@@ -424,4 +445,101 @@ func (a *App[U]) recordFailure(email string, now time.Time) {
 		}
 	}
 	a.failures[email] = append(a.failures[email], now)
+}
+
+// Session is what the package knows of the request's session, for Config.SessionPolicy and
+// for Config.Session (the answer may say a second factor is still due). Ctx.Session gives
+// it; it is the zero Session when the request has none (a Public route, an Anyone route
+// without one).
+type Session struct {
+	// Started is when the session was made (the sign-in). Every session ends twelve hours
+	// after it at the latest, whatever the policy says.
+	Started time.Time
+	// LastSeen is when the session was last used before this request, to the minute
+	// (Started for its first). It moves on each request only while Config.SessionPolicy
+	// is set.
+	LastSeen time.Time
+	// Address is the client address of this request: the host of its RemoteAddr, without
+	// the port ("203.0.113.7", "2001:db8::1"), so an allow-list compares it as it is. The
+	// package reads no forwarding header: a proxy in front must pass the client's own
+	// address as RemoteAddr. It is what the package records in klar_sessions.address with
+	// the use.
+	Address string
+	// SecondFactor is when Ctx.ConfirmSecondFactor ran on the session; zero until then.
+	SecondFactor time.Time
+}
+
+// Session is the request's session as the package keeps it (see Session); after SignIn,
+// the new one.
+func (c *Ctx[U]) Session() Session { return c.session }
+
+// ConfirmSecondFactor notes on the request's session that its second factor (a code the
+// application checked) is done: from now on Ctx.Session().SecondFactor is this moment, and
+// Config.SessionPolicy stops asking for it. Only on a change route (not a GET or a Query),
+// as SignOut: it holds only when the change does, and a refused change confirms nothing.
+// Outside a change, or without a session, it is a mistake of the program (an error, so a
+// 500).
+func (c *Ctx[U]) ConfirmSecondFactor() error {
+	if !c.changing {
+		return errors.New("klar: ConfirmSecondFactor is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
+	}
+	if c.token == "" {
+		return errors.New("klar: ConfirmSecondFactor on " + c.R.Method + " " + c.R.URL.Path + ", which has no session")
+	}
+	now := c.Now()
+	if _, err := c.DB.Exec(`UPDATE klar_sessions SET second_factor_at=? WHERE token_hash=?`, stamp(now), hashToken(c.token)); err != nil {
+		return err
+	}
+	c.session.SecondFactor = moment(stamp(now))
+	return nil
+}
+
+// moment reads a stored moment; zero for NULL or text that is none.
+func moment(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// remoteHost is the client address of the request: the host of RemoteAddr.
+func remoteHost(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// checkSession runs Config.SessionPolicy on the session authenticate read. nil lets the
+// request go on and notes its use (LastSeen, Address); sql.ErrNoRows ends the session (the
+// row is deleted, the cookie cleared) with the 401 of an ended one; a Problem is the
+// answer and keeps the session, except on DELETE /api/session, which always goes on.
+func (a *App[U]) checkSession(c *Ctx[U]) error {
+	if a.cfg.SessionPolicy == nil {
+		return nil
+	}
+	err := a.cfg.SessionPolicy(c)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = a.db.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, hashToken(c.token)); err != nil {
+			return err
+		}
+		if !c.byHeader {
+			c.setCookie("", -1)
+		}
+		return c.Fail(401, "unauthenticated", "Your session has ended. Sign in again.", "Økten er avsluttet. Logg inn på nytt.")
+	}
+	if err != nil {
+		var p *Problem
+		if errors.As(err, &p) && c.R.Pattern == "DELETE /api/session" {
+			return nil // signing out always works
+		}
+		return err
+	}
+	// At most one write a minute per session: LastSeen is to the minute, and the stored
+	// address is that of the last use written.
+	if now := c.Now(); now.Sub(c.session.LastSeen) >= time.Minute {
+		_, err = a.db.Exec(`UPDATE klar_sessions SET last_seen_at=?,address=? WHERE token_hash=?`, stamp(now), c.session.Address, hashToken(c.token))
+	}
+	return err
 }

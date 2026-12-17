@@ -52,6 +52,7 @@ type harness struct {
 	app    *App[*user]
 	now    time.Time
 	cookie *http.Cookie
+	addr   string // the RemoteAddr of each request; "" is httptest's 192.0.2.1:1234
 	// other is an application with another user type (the tenant tests); nil means app.
 	other interface {
 		http.Handler
@@ -198,6 +199,9 @@ func (h *harness) call(method, path, body string, headers ...string) answer {
 	h.t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "orders.test"
+	if h.addr != "" {
+		r.RemoteAddr = h.addr
+	}
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
