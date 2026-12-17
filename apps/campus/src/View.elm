@@ -19,6 +19,7 @@ import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Page.AbsenceLog
+import Page.Admin
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Checking
@@ -164,6 +165,9 @@ viewShell model session =
                         RoomsPage page ->
                             List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        AdminPage page ->
+                            List.map (Overlay.map AdminMsg) (Page.Admin.overlays (Context.fromSession model.settings model.seed session) page)
+
                         TimetablePage page ->
                             List.map (Overlay.map TimetableMsg) (Page.Timetable.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -252,6 +256,9 @@ viewOpen model context =
 
         ( _, RoomsPage page ) ->
             Html.map RoomsMsg (Page.Rooms.view context page)
+
+        ( _, AdminPage page ) ->
+            Html.map AdminMsg (Page.Admin.view context page)
 
         ( _, ClashesPage page ) ->
             Html.map ClashesMsg (Page.Clashes.view context page)

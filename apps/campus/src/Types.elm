@@ -15,6 +15,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Page.AbsenceLog
+import Page.Admin
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -73,6 +74,7 @@ type Page
     | StaffPage Page.Staff.Model
     | StaffMemberPage Page.StaffMember.Model
     | RoomsPage Page.Rooms.Model
+    | AdminPage Page.Admin.Model
     | TimetablePage Page.Timetable.Model
     | ClashesPage Page.Clashes.Model
     | RegistersPage Page.Registers.Model
@@ -145,6 +147,7 @@ type Msg
     | StaffMsg Page.Staff.Msg
     | StaffMemberMsg Page.StaffMember.Msg
     | RoomsMsg Page.Rooms.Msg
+    | AdminMsg Page.Admin.Msg
     | TimetableMsg Page.Timetable.Msg
     | ClashesMsg Page.Clashes.Msg
     | RegistersMsg Page.Registers.Msg

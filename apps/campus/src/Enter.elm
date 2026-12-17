@@ -17,6 +17,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
+import Page.Admin
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -219,6 +220,21 @@ enter model =
 
                 open page cmd =
                     ( { shelled | page = page }, cmd )
+
+                adminPage =
+                    let
+                        kept =
+                            case model.page of
+                                AdminPage page ->
+                                    Just page
+
+                                _ ->
+                                    Nothing
+
+                        ( next, cmd, effect ) =
+                            Page.Admin.enter context nonce model.route model.query kept
+                    in
+                    apply effect ( { shelled | page = AdminPage next }, Cmd.map AdminMsg cmd )
             in
             if model.route == Route.Start && session.guardianId /= Nothing then
                 -- a guardian has no start page: the portal is the home
@@ -429,6 +445,18 @@ enter model =
 
                     Route.PortalAbsence ->
                         Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+
+                    Route.AdminUsers ->
+                        adminPage
+
+                    Route.AdminRoles ->
+                        adminPage
+
+                    Route.AuditLog ->
+                        adminPage
+
+                    Route.AdminSchool ->
+                        adminPage
 
                     Route.Settings ->
                         ( shelled, Cmd.none )

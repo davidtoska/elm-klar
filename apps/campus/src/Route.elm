@@ -51,6 +51,10 @@ type Route
     | Portal
     | PortalChild Int
     | PortalAbsence
+    | AdminUsers
+    | AdminRoles
+    | AuditLog
+    | AdminSchool
     | Settings
     | NotFound
 
@@ -59,7 +63,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -191,6 +195,18 @@ permission route =
 
         PortalAbsence ->
             Just "portal.reportAbsence"
+
+        AdminUsers ->
+            Just "user.admin"
+
+        AdminRoles ->
+            Just "user.admin"
+
+        AuditLog ->
+            Just "audit.read"
+
+        AdminSchool ->
+            Just "school.settings"
 
         Settings ->
             Nothing
@@ -399,6 +415,18 @@ toString route =
         PortalAbsence ->
             "portal/absence"
 
+        AdminUsers ->
+            "admin/users"
+
+        AdminRoles ->
+            "admin/roles"
+
+        AuditLog ->
+            "audit"
+
+        AdminSchool ->
+            "admin/school"
+
         Settings ->
             "settings"
 
@@ -466,6 +494,10 @@ parser =
         , Parser.map Portal (Parser.s "portal")
         , Parser.map PortalChild (Parser.s "portal" </> Parser.s "children" </> Parser.int)
         , Parser.map PortalAbsence (Parser.s "portal" </> Parser.s "absence")
+        , Parser.map AdminUsers (Parser.s "admin" </> Parser.s "users")
+        , Parser.map AdminRoles (Parser.s "admin" </> Parser.s "roles")
+        , Parser.map AdminSchool (Parser.s "admin" </> Parser.s "school")
+        , Parser.map AuditLog (Parser.s "audit")
         , Parser.map Settings (Parser.s "settings")
         ]
 
@@ -612,6 +644,18 @@ title locale route =
 
         PortalAbsence ->
             Locale.pick locale { nb = "Meld fravær", en = "Report absence" }
+
+        AdminUsers ->
+            Locale.pick locale { nb = "Brukere", en = "Users" }
+
+        AdminRoles ->
+            Locale.pick locale { nb = "Roller", en = "Roles" }
+
+        AuditLog ->
+            Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
+
+        AdminSchool ->
+            Locale.pick locale { nb = "Skoleinnstillinger", en = "School settings" }
 
         Settings ->
             Copy.settings locale

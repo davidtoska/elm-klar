@@ -45,13 +45,18 @@ the language the school has on record for them (`guardians.language`).
 -}
 startSettings : Session -> Settings -> Settings
 startSettings session settings =
-    case ( Decode.decodeValue (Decode.null ()) session.preferences, session.language |> Maybe.andThen Locale.fromCode ) of
-        ( Ok _, Just locale ) ->
-            Settings.withLocale locale settings
+    let
+        base =
+            case session.language |> Maybe.andThen Locale.fromCode of
+                Just locale ->
+                    Settings.withLocale locale settings
 
-        _ ->
-            Decode.decodeValue (Settings.preferencesDecoder settings) session.preferences
-                |> Result.withDefault settings
+                Nothing ->
+                    settings
+    in
+    -- stored preferences win over the school's record; the decoder accepts null and then changes nothing
+    Decode.decodeValue (Settings.preferencesDecoder base) session.preferences
+        |> Result.withDefault base
 
 
 {-| The first era is the offset before any change; the rest are the changes, oldest first.

@@ -95,6 +95,24 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "user.admin" permissions then
+                    [ item Route.AdminUsers Icon.key, item Route.AdminRoles Icon.shieldCheck ]
+
+                else
+                    []
+               )
+            ++ (if List.member "audit.read" permissions then
+                    [ item Route.AuditLog Icon.shield ]
+
+                else
+                    []
+               )
+            ++ (if List.member "school.settings" permissions then
+                    [ item Route.AdminSchool Icon.settings ]
+
+                else
+                    []
+               )
             ++ (if staff then
                     [ item Route.Search Icon.search ]
 

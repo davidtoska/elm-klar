@@ -21,7 +21,7 @@ func (s *Server) runTicker(ctx context.Context, every time.Duration, seed uint64
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = s.simulateStep(s.now(), rng)
+			_ = s.step(s.now(), rng)
 		}
 	}
 }

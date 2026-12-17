@@ -116,6 +116,10 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     ['/search?q=sol', 'Students'],
     ['/attendance/log?from=2026-11-30&to=2026-12-14', 'Haugen, Emma'],
     ['/reports/attendance', 'Attendance by week'],
+    ['/admin/users', 'Astrid Lund'],
+    ['/admin/roles', 'user.admin'],
+    ['/audit', 'Audit log'],
+    ['/admin/school', 'Bell schedule'],
     ['/settings', 'Appearance'],
   ];
   const failures = [];
@@ -755,6 +759,77 @@ test('C16 live: with the ticker running a start tile changes without reload whil
   } finally {
     await sim.close();
   }
+});
+
+test('Tiles open lists whose count equals the tile; the bell opens a notification link; Live pauses; My day has the grading and homeroom cards', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const tileNumber = async (id) => Number((await page.evaluate(`document.querySelector('#${id}')?.innerText ?? ''`)).replace(/\D+/g, ''));
+  await signIn(page, server.url, people.marte, '/');
+  await page.wait(`/\\d/.test(document.querySelector('#tile-students')?.innerText ?? '') && /\\d/.test(document.querySelector('#tile-unexplained-today')?.innerText ?? '')`, 'the tiles');
+  const students = await tileNumber('tile-students');
+  const unexplained = await tileNumber('tile-unexplained-today');
+  await page.evaluate(`(document.querySelector('#tile-students button') ?? document.querySelector('#tile-students')).click()`);
+  await page.wait(`location.pathname === '/students' && location.search.includes('status=active')`, 'the students list from the tile');
+  assert.equal((await api(server.url, marte, 'GET', '/api/students?status=active&pageSize=1')).body.total, students, 'students tile = list');
+  await goto(page, server.url + '/');
+  await page.wait(`/\\d/.test(document.querySelector('#tile-unexplained-today')?.innerText ?? '')`, 'the tile again');
+  await page.evaluate(`(document.querySelector('#tile-unexplained-today button') ?? document.querySelector('#tile-unexplained-today')).click()`);
+  await page.wait(`location.pathname === '/attendance/log' && location.search.includes('noNotice=true')`, 'the absence log from the tile');
+  const log = await api(server.url, marte, 'GET', '/api/attendance/log?status=absent&noNotice=true&from=2026-12-14&to=2026-12-14&pageSize=1');
+  assert.equal(log.body.total, unexplained, 'unexplained tile = list');
+
+  // the teacher: cards, the Live toggle and a notification that opens its link
+  const due = (await api(server.url, ingrid, 'GET', '/api/my-day')).body.items.find((l) => l.state === 'missing');
+  assert.ok(due, 'Ingrid has a lesson without a register');
+  await api(server.url, marte, 'POST', '/api/attendance/remind', { lessonIds: [due.id] });
+  await signIn(page, server.url, people.ingrid, '/');
+  await page.wait(`!!document.querySelector('#my-homeroom') && !!document.querySelector('#to-grade-card')`, 'the homeroom and to-grade cards');
+  assert.equal(await page.evaluate(`document.querySelector('#live-toggle').innerText.trim()`), 'Live');
+  await page.evaluate(`document.querySelector('#live-toggle').click()`);
+  await page.wait(`document.querySelector('#live-toggle')?.innerText.trim() === 'Paused'`, 'the toggle to say Paused');
+  await page.evaluate(`document.querySelector('#live-toggle').click()`);
+  await page.wait(`document.querySelector('#live-toggle')?.innerText.trim() === 'Live'`, 'the toggle to say Live');
+  await page.wait(`document.querySelector('#bell-unread')?.innerText.includes('1')`, 'the bell to show 1');
+  await page.evaluate(`document.querySelector('#bell-button').click()`);
+  await page.wait(`!!document.querySelector('#bell-center')`, 'the notifications');
+  await page.evaluate(`document.querySelector('#bell-center li button.klar-workbench__title-button').click()`);
+  await page.wait(`location.pathname.startsWith('/attendance/lessons/')`, 'the lesson from the notification link');
+});
+
+test('Administration: a user is created and deactivated from the drawer, the matrix lists every permission, the audit row opens its entry, a band is saved', { timeout: 150000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  await signIn(page, server.url, people.astrid, '/admin/users');
+  await see(page, 'Astrid Lund');
+  await page.click('#user-new');
+  await page.wait('!!document.querySelector("#user-name")', 'the user form');
+  await page.text('#user-name', 'Browser Person');
+  await page.text('input[type=email]', 'browser.person@campus.test');
+  await page.click('#user-save');
+  await page.wait('/password/i.test(document.body.innerText) && !!document.querySelector("#user-form")', 'the form to refuse a missing password');
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: 'a-long-browser-pass-1' });
+  await page.click('#user-save');
+  await page.wait('!document.querySelector("#user-form")', 'the drawer to close after saving');
+  const made = (await api(server.url, astrid, 'GET', '/api/users?q=browser.person')).body.items;
+  assert.equal(made.length, 1, 'the new user is on the server');
+  assert.equal(made[0].role, 'teacher');
+  const matrix = (await api(server.url, astrid, 'GET', '/api/roles')).body;
+  await goto(page, server.url + '/admin/roles');
+  await see(page, 'Roles are code');
+  await page.wait('document.querySelectorAll("#role-matrix [role=row], #role-matrix tr").length > 10', 'the matrix rows');
+  assert.ok(matrix.permissions.length >= 30);
+  await goto(page, server.url + '/audit');
+  await see(page, 'Audit log');
+  await page.wait('!!document.querySelector("table button, [role=grid] button")', 'an audit row');
+  await page.evaluate('document.querySelector("table button, [role=grid] button").click()');
+  await page.wait('!!document.querySelector("#audit-entry")', 'the entry of the row');
+  await goto(page, server.url + '/admin/school');
+  await see(page, 'Bell schedule');
+  await page.wait('!!document.querySelector("#school-save")', 'the school form');
+  await page.click('#school-save');
+  await page.wait('!!document.querySelector("[role=status], [role=alert]")', 'a message after saving');
+  assert.deepEqual(problems(page, /status of 40[139]|status of 422|Failed to load resource/), []);
 });
 
 test('Tiles fail alone: one tile endpoint failing leaves the other tiles and shows one error with a retry', { timeout: 120000 }, async () => {

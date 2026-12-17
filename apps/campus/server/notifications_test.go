@@ -70,13 +70,66 @@ func TestTickerLeavesFixtures(t *testing.T) {
 	lesson := a.dueLesson()
 	rng := rand.New(rand.NewPCG(3, 5))
 	for i := 0; i < 300; i++ {
-		_ = a.srv.simulateStep(testNow, rng)
+		_ = a.srv.step(testNow, rng)
 	}
 	if st := a.oneString(fmt.Sprintf(`SELECT register_status FROM lessons WHERE id=%d`, lesson)); st != "none" {
 		t.Errorf("the fixture lesson's register is %q after the ticker", st)
 	}
-	if a.one(`SELECT count(*) FROM notifications`) != 0 {
-		t.Error("the ticker wrote notifications")
+	if a.one(`SELECT count(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.name='Ingrid Solberg'`) != 0 {
+		t.Error("the ticker wrote notifications to the demo teacher")
+	}
+	a.checkCounters("after 300 mixed steps")
+}
+
+func TestTickerStepsTellTheRightPeople(t *testing.T) {
+	a := newApp(t, true)
+	rng := rand.New(rand.NewPCG(9, 13))
+	freed, covered := 0, 0
+	// the small seed has no waiting list outside the fixtures: put one student on the list of a section
+	section := a.one(`SELECT s.id FROM sections s JOIN terms t ON t.id=s.term_id WHERE t.status IN ('planned','open') AND s.status<>'cancelled'
+		AND s.name NOT IN ('Mathematics 10-2','Physics 11-1','Science 9-2','Spanish 10-1','Chemistry 11-1','Drama 9-1','Mathematics R 11-1')
+		AND (SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='enrolled')>=3 ORDER BY s.id LIMIT 1`)
+	if section == 0 {
+		t.Skip("no open section with three students in the small seed")
+	}
+	a.store.db.Exec(`UPDATE enrollments SET status='waitlisted',waitlist_position=1 WHERE id=(SELECT max(id) FROM enrollments WHERE section_id=? AND status='enrolled' AND student_id NOT IN (SELECT sg.student_id FROM student_guardians sg JOIN users u ON u.guardian_id=sg.guardian_id))`, section)
+	a.store.db.Exec(`UPDATE sections SET enrolled_count=enrolled_count-1,waitlist_count=1 WHERE id=?`, section)
+	for i := 0; i < 40; i++ {
+		if ok, err := a.srv.simulateWaitingPlace(testNow, rng); err != nil {
+			t.Fatalf("waiting step: %v", err)
+		} else if ok {
+			freed++
+		}
+		if ok, err := a.srv.simulateCover(testNow, rng); err != nil {
+			t.Fatalf("cover step: %v", err)
+		} else if ok {
+			covered++
+		}
+	}
+	if freed == 0 {
+		t.Error("no waiting-list place freed")
+	}
+	if freed > 0 && a.one(`SELECT count(*) FROM notifications WHERE kind='waitingListPromotion'`) == 0 {
+		t.Error("no registrar was told of a promotion")
+	}
+	if n := a.one(`SELECT count(*) FROM notifications WHERE kind='coverAssigned'`); n != int64(covered) || n > 3 {
+		t.Errorf("%d cover rows for %d covers", n, covered)
+	}
+	a.checkCounters("after waiting and cover steps")
+}
+
+func TestMyDayHasToGradeAndHomeroom(t *testing.T) {
+	a := newApp(t, true)
+	day := a.get("/api/my-day", a.ingrid()).json()
+	if _, ok := day["toGrade"].([]any); !ok {
+		t.Errorf("toGrade missing: %v", day["toGrade"])
+	}
+	rooms, ok := day["homeroom"].([]any)
+	if !ok || len(rooms) == 0 {
+		t.Fatalf("Ingrid leads 10B but homeroom is %v", day["homeroom"])
+	}
+	if r := a.get("/api/my-day", a.registrar()).json(); len(r["homeroom"].([]any)) != 0 || len(r["toGrade"].([]any)) != 0 {
+		t.Errorf("the office has no teacher cards: %v", r)
 	}
 }
 

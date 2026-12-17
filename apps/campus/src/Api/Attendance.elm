@@ -1,12 +1,15 @@
 module Api.Attendance exposing
     ( DayAnswer
     , DayLesson
+    , Homeroom
     , MyDay
+    , Pupil
     , Register
     , RegisterRow
     , ReturnedSection
     , Saved
     , Status(..)
+    , ToGrade
     , dayDecoder
     , missingDaysDecoder
     , myDayDecoder
@@ -124,8 +127,26 @@ type alias ReturnedSection =
     { sectionId : Int, name : String, note : String }
 
 
+type alias ToGrade =
+    { assessmentId : Int, sectionId : Int, section : String, title : String, due : String, open : Int }
+
+
+type alias Pupil =
+    { studentId : Int, name : String }
+
+
+type alias Homeroom =
+    { groupId : Int, group : String, absent : List Pupil, near : List Pupil }
+
+
 type alias MyDay =
-    { date : String, today : Bool, items : List DayLesson, returned : List ReturnedSection }
+    { date : String
+    , today : Bool
+    , items : List DayLesson
+    , returned : List ReturnedSection
+    , toGrade : List ToGrade
+    , homeroom : List Homeroom
+    }
 
 
 type alias RegisterRow =
@@ -195,21 +216,41 @@ dayDecoder =
 
 myDayDecoder : Decoder MyDay
 myDayDecoder =
-    Decode.map4 MyDay
+    let
+        listOr name decoder =
+            Decode.oneOf [ Decode.field name (Decode.list decoder), Decode.succeed [] ]
+
+        pupil =
+            Decode.map2 Pupil (Decode.field "studentId" Decode.int) (Decode.field "name" Decode.string)
+    in
+    Decode.map6 MyDay
         (Decode.field "date" Decode.string)
         (Decode.field "today" Decode.bool)
         (Decode.field "items" (Decode.list dayLessonDecoder))
-        (Decode.oneOf
-            [ Decode.field "returned"
-                (Decode.list
-                    (Decode.map3 ReturnedSection
-                        (Decode.field "sectionId" Decode.int)
-                        (Decode.field "name" Decode.string)
-                        (Decode.field "note" Decode.string)
-                    )
-                )
-            , Decode.succeed []
-            ]
+        (listOr "returned"
+            (Decode.map3 ReturnedSection
+                (Decode.field "sectionId" Decode.int)
+                (Decode.field "name" Decode.string)
+                (Decode.field "note" Decode.string)
+            )
+        )
+        (listOr "toGrade"
+            (Decode.map6 ToGrade
+                (Decode.field "assessmentId" Decode.int)
+                (Decode.field "sectionId" Decode.int)
+                (Decode.field "section" Decode.string)
+                (Decode.field "title" Decode.string)
+                (Decode.field "due" Decode.string)
+                (Decode.field "open" Decode.int)
+            )
+        )
+        (listOr "homeroom"
+            (Decode.map4 Homeroom
+                (Decode.field "groupId" Decode.int)
+                (Decode.field "group" Decode.string)
+                (listOr "absent" pupil)
+                (listOr "near" pupil)
+            )
         )
 
 

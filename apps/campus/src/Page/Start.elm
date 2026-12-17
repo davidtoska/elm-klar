@@ -5,7 +5,7 @@ teacher their sections of the current term. Made fresh every time the route is e
 -}
 
 import Api
-import Api.Attendance exposing (DayLesson, MyDay)
+import Api.Attendance exposing (MyDay)
 import Api.Json
 import Api.People exposing (SectionRow)
 import Context exposing (Context)
@@ -14,6 +14,7 @@ import Copy.People as People
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Card as Card
+import Klar.Date as Date
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Remote as Remote exposing (Remote)
@@ -23,6 +24,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.StartCharts as Charts
+import Page.StartDay as StartDay
 import Page.TimetableLesson exposing (longDate, text)
 import Route
 import Timetable
@@ -62,7 +64,7 @@ type Msg
     | RetryMine
     | Refresh
     | ChartsMsg Charts.Msg
-    | Open Route.Route
+    | Open String
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -349,8 +351,8 @@ update context msg model =
         RetryMine ->
             ( { model | mine = Remote.refresh model.mine }, mineCmd context, NoEffect )
 
-        Open route ->
-            ( model, Cmd.none, GoTo (Route.href route) )
+        Open address ->
+            ( model, Cmd.none, GoTo address )
 
 
 view : Context -> Model -> Html Msg
@@ -374,8 +376,8 @@ view context model =
                  , Stat.settings settings
                  ]
                     ++ (case target of
-                            Just route ->
-                                [ Stat.onClick (Open route) ]
+                            Just address ->
+                                [ Stat.onClick (Open address) ]
 
                             Nothing ->
                                 []
@@ -391,32 +393,32 @@ view context model =
             , badges = []
             }
         , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-            [ tile (People.tileStudents locale) Students model.students "tile-students" (Just Route.Students)
+            [ tile (People.tileStudents locale) Students model.students "tile-students" (Just (Route.href Route.Students ++ "?status=active"))
             , tile (People.tileSections locale) Sections model.sections "tile-sections" Nothing
             , tile (People.tileSectionsFull locale) Full model.full "tile-full" Nothing
             ]
         , let
             attendanceTiles =
                 (if Context.can context "attendance.read" && context.role /= "teacher" then
-                    [ tile (text locale "Lister som mangler nå" "Registers missing now") Missing model.missing "tile-registers-missing" (Just Route.Registers) ]
+                    [ tile (text locale "Lister som mangler nå" "Registers missing now") Missing model.missing "tile-registers-missing" (Just (Route.href Route.Registers)) ]
 
                  else
                     []
                 )
                     ++ (if Context.can context "report.read" then
-                            [ tileWith (text locale "Oppmøte siste 30 dager" "Attendance, last 30 days") Rate model.rate "tile-attendance-rate" (Just Route.AttendanceReport) (\bp -> [ Stat.decimal 1 (toFloat bp / 100), Stat.unit "%" ]) ]
+                            [ tileWith (text locale "Oppmøte siste 30 dager" "Attendance, last 30 days") Rate model.rate "tile-attendance-rate" (Just (Route.href Route.AttendanceReport)) (\bp -> [ Stat.decimal 1 (toFloat bp / 100), Stat.unit "%" ]) ]
 
                         else
                             []
                        )
                     ++ (if Context.can context "attendance.amend" then
-                            [ tile (text locale "Uforklart fravær i dag" "Unexplained absence today") Unexplained model.unexplained "tile-unexplained-today" (Just Route.AbsenceLog) ]
+                            [ tile (text locale "Uforklart fravær i dag" "Unexplained absence today") Unexplained model.unexplained "tile-unexplained-today" (Just (Route.href Route.AbsenceLog ++ unexplainedQuery settings)) ]
 
                         else
                             []
                        )
                     ++ (if Context.can context "grades.approve" then
-                            [ tile (text locale "Seksjoner til godkjenning" "Sections to approve") ToApprove model.toApprove "tile-sections-to-approve" (Just Route.Approvals) ]
+                            [ tile (text locale "Seksjoner til godkjenning" "Sections to approve") ToApprove model.toApprove "tile-sections-to-approve" (Just (Route.href Route.Approvals)) ]
 
                         else
                             []
@@ -428,7 +430,7 @@ view context model =
           else
             Layout.grid [ Layout.minColumn 220, Layout.gap 4 ] attendanceTiles
         , Html.map ChartsMsg (Charts.view context model.charts)
-        , myDayCard context model
+        , StartDay.view context RetryMyDay model.myDay
         , mineCard context model
         , Card.view [ Card.title (People.waitingForYou locale), Card.headingLevel 2 ]
             [ Text.secondary (People.waitingNothing locale) ]
@@ -469,79 +471,13 @@ mineCard context model =
             ]
 
 
-myDayCard : Context -> Model -> Html Msg
-myDayCard context model =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    if context.role /= "teacher" then
-        Html.text ""
-
-    else
-        Card.view [ Card.title (text locale "Min dag" "My day"), Card.headingLevel 2 ]
-            [ returnedNotes context model
-            , ListItem.viewRemote
-                [ ListItem.ariaLabel (text locale "Min dag" "My day")
-                , ListItem.listId "my-day"
-                , ListItem.onRetry RetryMyDay
-                , ListItem.settings context.settings
-                ]
-                (Remote.map (\d -> List.map (lessonItem context d) d.items) model.myDay)
-            ]
-
-
-lessonItem : Context -> MyDay -> DayLesson -> ( String, Html Msg )
-lessonItem context day l =
-    let
-        locale =
-            Settings.locale context.settings
-
-        status =
-            case l.state of
-                "taken" ->
-                    text locale "Ført" "Register taken"
-
-                "missing" ->
-                    if day.today then
-                        text locale "Ikke ført" "Register not taken"
-
-                    else
-                        text locale "Mangler ført" "Register outstanding"
-
-                _ ->
-                    text locale "Senere" "Later"
-    in
-    ( String.fromInt l.id
-    , ListItem.view
-        [ ListItem.secondary (longDate locale l.date ++ " · " ++ l.room ++ " · " ++ status)
-        , ListItem.href (Route.href (Route.Register l.id))
-        , ListItem.meta (Timetable.clock l.startsMin)
-        ]
-        l.section
-    )
-
-
-{-| The sections the office returned, with its note, so the teacher sees them where the day starts.
+{-| The absence log as the tile counts it: today's absences with no notice.
 -}
-returnedNotes : Context -> Model -> Html Msg
-returnedNotes context model =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    case Remote.toMaybe model.myDay |> Maybe.map .returned |> Maybe.withDefault [] of
-        [] ->
-            Html.text ""
+unexplainedQuery : Settings.Settings -> String
+unexplainedQuery settings =
+    case Settings.today settings of
+        Just today ->
+            "?status=absent&noNotice=true&from=" ++ Date.toIso today ++ "&to=" ++ Date.toIso today
 
-        sections ->
-            Layout.stack [ Layout.gap 2 ]
-                (List.map
-                    (\r ->
-                        Alert.viewWith [ Alert.id ("returned-" ++ String.fromInt r.sectionId), Alert.tone Theme.Warning, Alert.settings context.settings ]
-                            [ ListKit.link context.settings (Route.Gradebook r.sectionId) r.name
-                            , Text.text (text locale " er returnert av kontoret: " " was returned by the office: " ++ r.note)
-                            ]
-                    )
-                    sections
-                )
+        Nothing ->
+            ""

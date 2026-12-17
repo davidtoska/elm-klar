@@ -378,16 +378,25 @@ update env msg state =
 
         BellMsg inner ->
             let
-                ( next, cmd, moved ) =
+                ( next, cmd, out ) =
                     Bell.update env.settings inner state.bell
             in
             ( { state | bell = next }
             , Cmd.map BellMsg cmd
-            , if moved then
-                Just Changed
+            , case out of
+                Just Bell.Moved ->
+                    Just Changed
 
-              else
-                Nothing
+                Just (Bell.OpenLink path) ->
+                    case Route.fromPath path of
+                        Route.NotFound ->
+                            Nothing
+
+                        route ->
+                            Just (Open route)
+
+                Nothing ->
+                    Nothing
             )
 
         PaletteMsg inner ->

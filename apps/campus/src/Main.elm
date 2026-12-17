@@ -23,6 +23,7 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
+import Page.Admin
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -70,10 +71,6 @@ port savePreferences : String -> Cmd msg
 
 
 port printPage : () -> Cmd msg
-
-
-
--- MODEL
 
 
 main : Program Decode.Value Model Msg
@@ -127,10 +124,6 @@ init raw url key =
         , Task.perform (\viewport -> Resized (round viewport.viewport.width)) Browser.Dom.getViewport
         ]
     )
-
-
-
--- UPDATE
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -332,6 +325,9 @@ update msg model =
 
         ( StartMsg inner, StartPage page ) ->
             withContext model (\context -> embed StartPage StartMsg (Page.Start.update context inner page) model)
+
+        ( AdminMsg inner, AdminPage page ) ->
+            withContext model (\context -> embed AdminPage AdminMsg (Page.Admin.update context inner page) model)
 
         ( StudentsMsg inner, _ ) ->
             withContext model

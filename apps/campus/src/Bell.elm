@@ -1,7 +1,8 @@
-module Bell exposing (Msg, State, init, start, subscription, update, view)
+module Bell exposing (Msg, Out(..), State, init, start, subscription, update, view)
 
-{-| The bell of the staff (S21): the unread count on the button, the notifications in a popover.
-The server owns the rows; the bell asks again every ten seconds and after each change it makes.
+{-| The bell of the staff (S21): the unread count on the button, the notifications in a popover,
+and the Live mark that pauses the asking. The server owns the rows; the bell asks again every ten
+seconds and after each change it makes.
 -}
 
 import Api
@@ -36,7 +37,15 @@ type alias State =
     , tick : Int
     , sent : Int
     , latest : Maybe Int
+    , paused : Bool
     }
+
+
+{-| What the bell asks of the shell: the audit trail moved, or a notification's link was opened.
+-}
+type Out
+    = Moved
+    | OpenLink String
 
 
 type Msg
@@ -49,11 +58,21 @@ type Msg
     | UnreadOnly Bool
     | Retry
     | GotChanges (Result Api.Failure Int)
+    | OpenItem Int
+    | TogglePaused
 
 
 init : State
 init =
-    { popover = Popover.init "bell-popover", items = Remote.NotAsked, unread = 0, unreadOnly = False, tick = 0, sent = 0, latest = Nothing }
+    { popover = Popover.init "bell-popover"
+    , items = Remote.NotAsked
+    , unread = 0
+    , unreadOnly = False
+    , tick = 0
+    , sent = 0
+    , latest = Nothing
+    , paused = False
+    }
 
 
 itemDecoder : Decoder Item
@@ -90,8 +109,12 @@ start settings =
 
 
 subscription : State -> Sub Msg
-subscription _ =
-    Time.every 10000 Poll
+subscription state =
+    if state.paused then
+        Sub.none
+
+    else
+        Time.every 10000 Poll
 
 
 change : Settings -> State -> String -> List ( String, Encode.Value ) -> ( State, Cmd Msg )
@@ -109,20 +132,39 @@ change settings state path body =
     )
 
 
-{-| The third part is True when the audit trail moved since the last answer.
+{-| The third part says what the shell should do: follow the audit trail, or open a link.
 -}
-update : Settings -> Msg -> State -> ( State, Cmd Msg, Bool )
+update : Settings -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
 update settings msg state =
     case msg of
         GotChanges (Ok latest) ->
-            ( { state | latest = Just latest }, Cmd.none, Maybe.withDefault latest state.latest < latest )
+            ( { state | latest = Just latest }
+            , Cmd.none
+            , if Maybe.withDefault latest state.latest < latest then
+                Just Moved
+
+              else
+                Nothing
+            )
 
         GotChanges (Err _) ->
-            ( state, Cmd.none, False )
+            ( state, Cmd.none, Nothing )
+
+        OpenItem id ->
+            case List.filter (\i -> i.id == id) (Remote.toMaybe state.items |> Maybe.withDefault []) of
+                item :: _ ->
+                    let
+                        ( next, cmd ) =
+                            updateOwn settings (Read [ id ]) state
+                    in
+                    ( next, cmd, Just (OpenLink item.link) )
+
+                [] ->
+                    ( state, Cmd.none, Nothing )
 
         _ ->
             updateOwn settings msg state
-                |> (\( next, cmd ) -> ( next, cmd, False ))
+                |> (\( next, cmd ) -> ( next, cmd, Nothing ))
 
 
 updateOwn : Settings -> Msg -> State -> ( State, Cmd Msg )
@@ -157,11 +199,7 @@ updateOwn settings msg state =
             )
 
         Dismiss id ->
-            let
-                ( next, cmd ) =
-                    change settings state "/api/notifications/dismiss" [ ( "ids", Encode.list Encode.int [ id ] ) ]
-            in
-            ( next, cmd )
+            change settings state "/api/notifications/dismiss" [ ( "ids", Encode.list Encode.int [ id ] ) ]
 
         Changed _ ->
             ( state, load settings )
@@ -172,12 +210,53 @@ updateOwn settings msg state =
         Retry ->
             ( { state | items = Remote.refresh state.items }, load settings )
 
+        TogglePaused ->
+            ( { state | paused = not state.paused }
+            , if state.paused then
+                Cmd.batch [ load settings, changes settings state.latest ]
+
+              else
+                Cmd.none
+            )
+
         GotChanges _ ->
+            ( state, Cmd.none )
+
+        OpenItem _ ->
             ( state, Cmd.none )
 
 
 view : Settings -> State -> Html Msg
 view settings state =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Html.div
+        [ Html.Attributes.style "display" "flex"
+        , Html.Attributes.style "align-items" "center"
+        , Html.Attributes.style "gap" "0.25rem"
+        ]
+        [ Button.view
+            [ Button.ghost
+            , Button.small
+            , Button.settings settings
+            , Button.pressed (not state.paused)
+            , Button.onClick TogglePaused
+            , Button.htmlAttrs [ Html.Attributes.id "live-toggle" ]
+            ]
+            (if state.paused then
+                Locale.pick locale { nb = "Pauset", en = "Paused" }
+
+             else
+                "Live"
+            )
+        , bell settings state
+        ]
+
+
+bell : Settings -> State -> Html Msg
+bell settings state =
     let
         locale =
             Settings.locale settings
@@ -204,6 +283,7 @@ view settings state =
             [ Notifications.id "bell-center"
             , Notifications.unreadOnly state.unreadOnly UnreadOnly
             , Notifications.unreadCount state.unread
+            , Notifications.onOpen OpenItem
             , Notifications.onRead (\id -> Read [ id ])
             , Notifications.onReadAll Read
             , Notifications.onDismiss Dismiss

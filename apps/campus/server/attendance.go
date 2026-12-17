@@ -222,7 +222,18 @@ func (s *Server) myDay(c *Ctx) (any, error) {
 		}
 		rows.Close()
 	}
-	return map[string]any{"date": date, "today": date == today, "items": items, "returned": returned}, nil
+	toGrade, homeroom := []map[string]any{}, []map[string]any{}
+	if c.User.Role == roleTeacher {
+		term := currentTermID(c.DB, today)
+		var err error
+		if toGrade, err = c.toGrade(today, term); err != nil {
+			return nil, err
+		}
+		if homeroom, err = c.homeroomCard(today, term); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"date": date, "today": date == today, "items": items, "returned": returned, "toGrade": toGrade, "homeroom": homeroom}, nil
 }
 
 // registersMissing counts the lessons of the day whose period has started and that have no register.

@@ -316,6 +316,10 @@ func (c *Ctx) promote(section int64) ([]promoted, error) {
 		}
 		out = append(out, p)
 		free--
+		if err := notifyRole(c.DB, c.Now(), roleRegistrar, "waitingListPromotion", "Promoted: "+p.Name,
+			p.Name+" moved from the waiting list of "+f.name+".", fmt.Sprintf("/sections/%d", section)); err != nil {
+			return nil, err
+		}
 	}
 	return out, recount(c.DB, section)
 }
