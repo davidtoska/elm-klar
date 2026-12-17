@@ -1,11 +1,11 @@
 module Klar.SavedViews exposing
     ( view
     , State, init, Msg, update
-    , SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withKey
+    , SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withParams, withKey
     , Change(..), changes
     , encode, decoder
     , views, active, defaultView, revision, isOpen, setViews, setActive, apply, startSave
-    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, shareable, label, settings, size, alignEnd
+    , Attribute, currentRule, currentQuery, currentLayout, currentParams, remote, onRetry, shareable, label, settings, size, alignEnd
     )
 
 {-| Named, saved filters ("views"): a dropdown button that lists the saved
@@ -96,6 +96,31 @@ A layout never marks a view "modified" (dragging a column a little wider is not 
 change of what the view shows), and a view that holds no layout leaves the columns
 as they are.
 
+**The page's own parameters too**: a quick filter or a status that the page keeps outside
+the rule (with [Klar.ServerList](Klar-ServerList): `setParams`) is saved with the view when
+you give `currentParams`, marks the active view "modified" when it differs, and comes back
+in `.params` of `active`. `ServerList.viewSavedViews` gives it and applies it for you; with
+a `SavedViews` of your own, apply it beside the rule when `revision` changed, as in the
+example above (a view that holds no parameters, `Nothing`, leaves them as they are). A
+pair with an empty value is no parameter: it is dropped, so `[ ( "quick", "" ) ]` holds
+none and compares equal to `[]`.
+
+    -- after the user applied a view; `next` is the model with the new views
+    case SavedViews.active views |> Maybe.andThen .params of
+        Just pairs ->
+            { next | quick = quickOf pairs }
+
+        Nothing ->
+            next
+
+    quickOf : List ( String, String ) -> String
+    quickOf pairs =
+        pairs
+            |> List.filter (\( name, _ ) -> name == "quick")
+            |> List.head
+            |> Maybe.map Tuple.second
+            |> Maybe.withDefault ""
+
 **Open the save form from a command or a shortcut**: `startSave` opens the list
 with the "Save current view" form open and focus in its name field, so that a
 command palette entry or a shortcut needs no dialog of your own. The form saves
@@ -163,7 +188,7 @@ text follows `settings`, which is English by default.
 
 # Defining views
 
-@docs SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withKey
+@docs SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withParams, withKey
 
 
 ## A backend that keeps each view
@@ -207,7 +232,7 @@ make that view the default again after the load, or the choice is lost on reload
 
 # Attributes
 
-@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, shareable, label, settings, size, alignEnd
+@docs Attribute, currentRule, currentQuery, currentLayout, currentParams, remote, onRetry, shareable, label, settings, size, alignEnd
 
 -}
 
@@ -245,7 +270,8 @@ case. The `note` is a short description shown under the name. `isDefault` marks
 the view that "Reset" returns to; at most one view is the default. `isShared`
 is set by the application, and the list shows a badge for it. `query` is the search,
 sort, filters and page size of the table, when the view holds them, and `layout` its
-columns and density. `key` is the id your
+columns and density. `params` are the page's own parameters (a quick filter kept outside
+the rule, `currentParams`), `Nothing` for a view that holds none. `key` is the id your
 backend gave the view (`withKey`), `Nothing` until it is stored; a rename keeps it, so
 `changes` can tell a rename from a new view.
 
@@ -263,13 +289,15 @@ type alias SavedView =
     , key : Maybe String
     , isLocked : Bool
     , layout : Maybe Table.Layout
+    , params : Maybe (List ( String, String ))
     }
 
 
 {-| One view as JSON: the name, the rule (`Rule.encode`), the note, the flags (default,
 shared and locked, read back by `decoder`), the
-table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, and
-the key when it has one. It carries
+table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, the
+page's parameters (`"params": [["quick", "late"]]`) when it has them, and the key when it
+has one. It carries
 a version, `"v": 1`.
 -}
 encode : SavedView -> Encode.Value
@@ -285,7 +313,53 @@ encode saved =
         , ( "key", Maybe.map Encode.string saved.key |> Maybe.withDefault Encode.null )
         , ( "locked", Encode.bool saved.isLocked )
         , ( "layout", Maybe.map Table.encodeLayout saved.layout |> Maybe.withDefault Encode.null )
+        , ( "params", Maybe.map encodeParams saved.params |> Maybe.withDefault Encode.null )
         ]
+
+
+encodeParams : List ( String, String ) -> Encode.Value
+encodeParams pairs =
+    Encode.list (\( name, value ) -> Encode.list Encode.string [ name, value ]) pairs
+
+
+paramsDecoder : Decoder (List ( String, String ))
+paramsDecoder =
+    Decode.list
+        (Decode.list Decode.string
+            |> Decode.andThen
+                (\pair ->
+                    case pair of
+                        [ name, value ] ->
+                            Decode.succeed ( name, value )
+
+                        _ ->
+                            Decode.fail "A parameter is a name and a value"
+                )
+        )
+        |> Decode.map normalParams
+
+
+{-| Parameters as a view holds and compares them: no empty value, sorted, each pair once.
+-}
+normalParams : List ( String, String ) -> List ( String, String )
+normalParams pairs =
+    pairs
+        |> List.filter (\( _, value ) -> value /= "")
+        |> List.sort
+        |> List.foldr
+            (\pair kept ->
+                case kept of
+                    first :: _ ->
+                        if first == pair then
+                            kept
+
+                        else
+                            pair :: kept
+
+                    [] ->
+                        [ pair ]
+            )
+            []
 
 
 {-| Reads what `encode` wrote. The name (not empty) and the rule are required; the note,
@@ -293,7 +367,10 @@ the flags and the query may be missing, a field it does not know is ignored, and
 newer than 1 is refused. A query that is there but cannot be read (see
 `Table.queryDecoder`) fails the view: silently dropping it would apply the rule alone
 and show another table than the one that was saved. A layout that cannot be read is
-left out (`Nothing`): the view still shows the same rows. The rule is read as
+left out (`Nothing`): the view still shows the same rows. Parameters that are missing (a
+view stored before views held them) give `Nothing`, so applying it leaves the page's
+parameters alone; parameters that are there but cannot be read (each pair is a list of exactly two strings) fail the view, as a query
+does. The rule is read as
 `Rule.decoder` reads it.
 
     Decode.decodeString SavedViews.decoder text
@@ -308,7 +385,7 @@ decoder =
                     Decode.fail ("This view was written by a newer version (v" ++ String.fromInt version ++ ")")
 
                 else
-                    Decode.map2 (<|)
+                    Decode.map3 (\make layout params -> make layout params)
                         (Decode.map8 SavedView
                             (Decode.field "name" Decode.string
                                 |> Decode.andThen
@@ -339,6 +416,18 @@ decoder =
                             (Decode.oneOf [ Decode.field "locked" Decode.bool, Decode.succeed False ])
                         )
                         (Decode.oneOf [ Decode.field "layout" (Decode.nullable Table.layoutDecoder), Decode.succeed Nothing ])
+                        -- like the query: parameters that are there but cannot be read fail the view
+                        (Decode.maybe (Decode.field "params" Decode.value)
+                            |> Decode.andThen
+                                (\present ->
+                                    case present of
+                                        Nothing ->
+                                            Decode.succeed Nothing
+
+                                        Just _ ->
+                                            Decode.field "params" (Decode.nullable paramsDecoder)
+                                )
+                        )
             )
 
 
@@ -349,7 +438,7 @@ decoder =
 -}
 savedView : String -> Rule -> SavedView
 savedView name rule =
-    { name = name, rule = rule, note = Nothing, isDefault = False, isShared = False, query = Nothing, key = Nothing, isLocked = False, layout = Nothing }
+    { name = name, rule = rule, note = Nothing, isDefault = False, isShared = False, query = Nothing, key = Nothing, isLocked = False, layout = Nothing, params = Nothing }
 
 
 {-| Adds a short description, shown under the name in the list.
@@ -406,6 +495,23 @@ withLayout saved view_ =
     { view_ | layout = Just saved }
 
 
+{-| Gives the view the page's own parameters: name and value pairs such as a quick filter
+or a status kept outside the rule (with [Klar.ServerList](Klar-ServerList), what
+`ServerList.setParams` takes). Use it for views you make yourself; the ones the user saves
+get them from `currentParams` (`ServerList.viewSavedViews` gives it). `[]` is a view that
+holds "no parameters" and clears them when applied; a view without `withParams` leaves
+them as they are. The pairs are kept sorted, each once, and a pair with an empty value is
+dropped (it is no parameter).
+
+    SavedViews.savedView "Late orders" Rule.emptyGroup
+        |> SavedViews.withParams [ ( "quick", "late" ) ]
+
+-}
+withParams : List ( String, String ) -> SavedView -> SavedView
+withParams pairs saved =
+    { saved | params = Just (normalParams pairs) }
+
+
 firstPage : Table.Query -> Table.Query
 firstPage q =
     { q | page = 1 }
@@ -426,7 +532,7 @@ withKey key saved =
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query, layout, default or sharing changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout, parameters, default or sharing changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
@@ -710,14 +816,14 @@ type Msg
     | SaveStarted
     | NameTyped String
     | NoteTyped String
-    | SaveConfirmed Rule (Maybe Table.Query) (Maybe Table.Layout)
+    | SaveConfirmed Rule (Maybe Table.Query) (Maybe Table.Layout) (Maybe (List ( String, String )))
     | RenameStarted String
     | RenameConfirmed
     | DeleteAsked String
     | DeleteConfirmed String
     | DefaultToggled String
     | SharedToggled String
-    | ActiveUpdated Rule (Maybe Table.Query) (Maybe Table.Layout)
+    | ActiveUpdated Rule (Maybe Table.Query) (Maybe Table.Layout) (Maybe (List ( String, String )))
     | ModeCancelled
     | FocusItem Int
     | RetryClicked
@@ -779,7 +885,7 @@ update msg (State s) =
         NoteTyped text ->
             ( State { s | mode = mapForm (\form -> { form | note = text }) s.mode }, Cmd.none )
 
-        SaveConfirmed rule query layout ->
+        SaveConfirmed rule query layout params ->
             case s.mode of
                 Saving form ->
                     case checkName s.views Nothing form.name of
@@ -802,7 +908,7 @@ update msg (State s) =
                             in
                             ( State
                                 { s
-                                    | views = s.views ++ [ { name = name, rule = rule, note = note, isDefault = False, isShared = False, query = query, key = Nothing, isLocked = False, layout = layout } ]
+                                    | views = s.views ++ [ { name = name, rule = rule, note = note, isDefault = False, isShared = False, query = query, key = Nothing, isLocked = False, layout = layout, params = params } ]
                                     , active = Just name
                                     , open = False
                                     , mode = Browsing
@@ -953,14 +1059,14 @@ update msg (State s) =
                 , Cmd.none
                 )
 
-        ActiveUpdated rule query layout ->
+        ActiveUpdated rule query layout params ->
             ( State
                 { s
                     | views =
                         List.map
                             (\saved ->
                                 if Just saved.name == s.active then
-                                    { saved | rule = rule, query = orElse saved.query query, layout = orElse saved.layout layout }
+                                    { saved | rule = rule, query = orElse saved.query query, layout = orElse saved.layout layout, params = orElse saved.params params }
 
                                 else
                                     saved
@@ -1048,6 +1154,7 @@ configure attributes =
         { current = Nothing
         , currentQuery = Nothing
         , currentLayout = Nothing
+        , currentParams = Nothing
         , settings = Settings.default
         , label = Nothing
         , alignEnd = False
@@ -1143,6 +1250,25 @@ currentLayout layout =
     Attribute (\config -> { config | currentLayout = Just layout })
 
 
+{-| The page's own parameters now: name and value pairs that filter the list outside
+the rule (a quick filter, a status tab). A view that is saved holds them with the rule,
+"Update view" replaces them, and the active view is "modified" when the parameters it
+holds differ from these. Without it views hold no parameters. `ServerList.viewSavedViews`
+gives it for you when the list has parameters (`ServerList.setParamNames`); with a
+`SavedViews` of your own, apply `.params` of `active` yourself, as the rule.
+
+    SavedViews.view ViewsMsg
+        [ SavedViews.currentRule model.rule
+        , SavedViews.currentParams [ ( "quick", model.quick ) ]
+        ]
+        model.views
+
+-}
+currentParams : List ( String, String ) -> Attribute msg
+currentParams pairs =
+    Attribute (\config -> { config | currentParams = Just (normalParams pairs) })
+
+
 {-| Lets the user share and unshare their own views from the list: every view that
 is not locked gets a "Shared" toggle (a button with `aria-pressed`, named "Shared:
 " and the name of the view, "Delt: ..." in Norwegian) next to the default star. It
@@ -1234,6 +1360,13 @@ view toMsg attributes (State s) =
                 ( Just saved, Just rule ) ->
                     not (Support.same saved.rule rule)
                         || (case ( saved.query, config.currentQuery ) of
+                                ( Just held, Just now ) ->
+                                    held /= now
+
+                                _ ->
+                                    False
+                           )
+                        || (case ( saved.params, config.currentParams ) of
                                 ( Just held, Just now ) ->
                                     held /= now
 
@@ -1662,7 +1795,7 @@ viewSaveArea ctx activeView =
                     , nameLabel = t.name
                     , form = form
                     , withNote = True
-                    , confirm = ctx.toMsg (SaveConfirmed rule ctx.config.currentQuery ctx.config.currentLayout)
+                    , confirm = ctx.toMsg (SaveConfirmed rule ctx.config.currentQuery ctx.config.currentLayout ctx.config.currentParams)
                     , confirmLabel = t.save
                     }
                 ]
@@ -1684,7 +1817,7 @@ viewSaveArea ctx activeView =
                                 , icon = Icon.refresh
                                 , label = t.updateView saved.name
                                 , hint = Nothing
-                                , msg = ctx.toMsg (ActiveUpdated rule ctx.config.currentQuery ctx.config.currentLayout)
+                                , msg = ctx.toMsg (ActiveUpdated rule ctx.config.currentQuery ctx.config.currentLayout ctx.config.currentParams)
                                 }
 
                         else

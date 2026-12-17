@@ -5,7 +5,7 @@ module Klar.ServerList exposing
     , Request, Answer, Ticket
     , refresh, clearFilters, setRule, setViews, applyView, startSaveView
     , toQueryString, fromQueryString, setDefaultSort
-    , setParamNames, setParams, params
+    , setParamNames, setParams, params, setViewParamNames
     , rowsAdded, showNewRows, newRowCount, viewNewRows, Attribute, settings
     , setTotals, totals
     , rows, total, rule, query, savedViews, activeView
@@ -360,7 +360,10 @@ ignored.
     -- in view: the controls show what the list has
     filtersOf (ServerList.params model.invoices)
 
-@docs setParamNames, setParams, params
+**A quick filter that views keep**: name it with `setViewParamNames` as well, and a saved
+view keeps it and sets it when applied, while the other parameters stay.
+
+@docs setParamNames, setParams, params, setViewParamNames
 
 
 # Rows added at the top
@@ -485,6 +488,31 @@ older query never shows; read them with `totals`.
     capped : Bool
     capped =
         Dict.get "capped" (ServerList.totals model.events) == Just "true"
+
+**A summary with a shape of its own** (totals per currency, a breakdown by status) rides
+the same way, so it too is dropped with an answer to an older query: keep its JSON as
+text under one name and decode it where you draw it. Do not keep it in your model from
+every answer beside `got`: an answer that comes late would put the totals of an old
+filter above the new rows.
+
+    -- the body: { rows, total, totals: [ { currency, net, total, remaining } ] }
+    invoicesDecoder : Decode.Decoder { answer : ServerList.Answer Invoice, totals : Dict String String }
+    invoicesDecoder =
+        Decode.map2 (\answer raw -> { answer = answer, totals = Dict.singleton "currencies" (Encode.encode 0 raw) })
+            (Decode.map2 ServerList.Answer
+                (Decode.field "rows" (Decode.list invoiceDecoder))
+                (Decode.maybe (Decode.field "total" Decode.int))
+            )
+            (Decode.oneOf [ Decode.field "totals" Decode.value, Decode.succeed (Encode.list identity []) ])
+
+    -- the line above the table: your own type, decoded from what the list kept
+    currencyTotals : ServerList.State String Invoice -> List CurrencyTotal
+    currencyTotals list =
+        Dict.get "currencies" (ServerList.totals list)
+            |> Maybe.andThen (Decode.decodeString (Decode.list currencyTotalDecoder) >> Result.toMaybe)
+            |> Maybe.withDefault []
+
+`Answer` stays `{ rows, total }`: everything else of an answer goes through `setTotals`.
 
 @docs setTotals, totals
 
@@ -748,6 +776,7 @@ start id views scroll =
                     , totalOf = Nothing
                     , params = []
                     , paramNames = []
+                    , viewParamNames = []
                     , defaultSort = []
                     , ticket = 0
                     , viewsArrived = False
@@ -1543,10 +1572,11 @@ not filters: the table does not count them as active filters (an empty tab says 
 rows", not "no matches"), and its "Reset filters" and `clearFilters` leave them.
 
 A saved view keeps the rule and the query, not these parameters, and applying a view
-leaves them as they are. So a filter that the user should save in a view, or see as a
-chip, is a condition of the rule (`setRule` with `Rule.setConditionOn`); parameters are
-for the scope of the page that stays the same across its views (a tab, a period, an
-"Overdue only" switch).
+leaves them as they are: parameters are for the scope of the page that stays the same
+across its views (a tab, a period, an "Overdue only" switch). A parameter that is a filter
+the user should save in a view (a quick filter, a status) is named with
+`setViewParamNames` too; a filter the user should see as a chip is a condition of the rule
+(`setRule` with `Rule.setConditionOn`).
 
 -}
 setParams : List ( String, String ) -> State id row -> Step id row
@@ -1577,6 +1607,34 @@ setParamNames names (State inner) =
             List.filter (\name -> name /= "" && not (List.member name reservedParams)) names
     in
     State { inner | paramNames = declared, params = ownParams declared inner.params }
+
+
+{-| Names the page's parameters (of `setParamNames`) that a saved view keeps, once, on the
+state of `init`: a quick filter or a status kept as a parameter rather than in the rule.
+"Save current view ..." saves their pairs with the rule and the query (in
+`SavedView.params`), the active view is "modified" when they differ, and applying the view
+sets them, also to none, while the other parameters (the scope of the page: a tab, a
+customer) stay. A view saved without parameters (before this, or `SavedViews.savedView`
+alone) leaves them all as they are. Without it (the default) views keep no parameters.
+A name that is not declared with `setParamNames` is ignored. A pair of a view with a name
+the list does not keep (from `SavedViews.withParams` or stored data) is ignored too: applying
+does not set it and it never marks the view "modified". A default view that comes later
+(`setViews`) does not replace a kept parameter the user already set, as it does not
+replace a rule.
+
+    -- in init: the address (or "Reset", an empty one) then applies the default view
+    (ServerList.init "orders" [ SavedViews.savedView "Late" Rule.emptyGroup |> SavedViews.withParams [ ( "quick", "late" ) ] ]).state
+        |> ServerList.setParamNames [ "quick", "customer" ]
+        |> ServerList.setViewParamNames [ "quick" ]
+        |> ServerList.fromQueryString (Maybe.withDefault "" url.query)
+
+An address with `view=Name` and none of the list's own names applies the view with its
+parameters; an address that `toQueryString` wrote keeps the parameters it says.
+
+-}
+setViewParamNames : List String -> State id row -> State id row
+setViewParamNames names (State inner) =
+    State { inner | viewParamNames = names }
 
 
 {-| The page's own filters as `setParams` (or an address) gave them, sorted by name, with
@@ -2531,8 +2589,9 @@ viewFilterBar toMsg attributes (State inner) =
         inner.filterBar
 
 
-{-| The saved views button. It gets the current rule, query and table layout, which is
-what "Save current view ..." saves; a view is compared with the rule and the query.
+{-| The saved views button. It gets the current rule, query and table layout, and the
+page's parameters that views keep (`setViewParamNames`), which is what "Save current
+view ..." saves; a view is compared with the rule, the query and those parameters.
 -}
 viewSavedViews : (Msg row -> msg) -> List (SavedViews.Attribute msg) -> State id row -> Html msg
 viewSavedViews toMsg attributes (State inner) =
@@ -2541,6 +2600,12 @@ viewSavedViews toMsg attributes (State inner) =
          , SavedViews.currentQuery (Table.query inner.table)
          , SavedViews.currentLayout (Table.layout inner.table)
          ]
+            ++ (if List.isEmpty inner.viewParamNames then
+                    []
+
+                else
+                    [ SavedViews.currentParams (heldParams inner) ]
+               )
             ++ attributes
         )
         inner.views

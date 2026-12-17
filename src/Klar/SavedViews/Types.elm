@@ -34,6 +34,7 @@ type alias Config msg =
     { current : Maybe Rule
     , currentQuery : Maybe Table.Query
     , currentLayout : Maybe Table.Layout
+    , currentParams : Maybe (List ( String, String ))
     , settings : Settings
     , label : Maybe String
     , alignEnd : Bool

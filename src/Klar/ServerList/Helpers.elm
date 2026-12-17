@@ -7,7 +7,7 @@ import Klar.FilterBar as FilterBar
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
-import Klar.ServerList.Address exposing (sameRule)
+import Klar.ServerList.Address exposing (ownParams, sameRule)
 import Klar.ServerList.Types exposing (..)
 import Klar.Table as Table
 
@@ -81,6 +81,19 @@ loadActiveView inner =
     in
     { inner
         | filterBar = FilterBar.setRule newRule inner.filterBar
+
+        -- a view saved with the page's parameters sets those a view keeps; one without
+        -- leaves them, and the other parameters (the scope of the page) always stay
+        , params =
+            case active |> Maybe.andThen .params of
+                Just pairs ->
+                    ownParams inner.paramNames
+                        (List.filter (\( name, _ ) -> not (List.member name inner.viewParamNames)) inner.params
+                            ++ viewParams inner pairs
+                        )
+
+                Nothing ->
+                    inner.params
         , table =
             (case active |> Maybe.andThen .query of
                 Just q ->
@@ -99,9 +112,37 @@ loadActiveView inner =
     }
 
 
+{-| The pairs of `pairs` whose name a saved view keeps (`setViewParamNames`).
+-}
+viewParams : Inner id row -> List ( String, String ) -> List ( String, String )
+viewParams inner pairs =
+    List.filter (\( name, _ ) -> List.member name inner.viewParamNames) pairs
+
+
+{-| The parameters the saved views get as `currentParams`: those views keep, plus the
+pairs of the active view with a name the list does not keep (not in `setViewParamNames`,
+or not declared). Applying ignores those, so the view must not read "modified" for them;
+a view saved from it carries them along, ignored as before.
+-}
+heldParams : Inner id row -> List ( String, String )
+heldParams inner =
+    let
+        kept name =
+            List.member name inner.viewParamNames && List.member name inner.paramNames
+
+        ignored =
+            SavedViews.active inner.views
+                |> Maybe.andThen .params
+                |> Maybe.withDefault []
+                |> List.filter (\( name, _ ) -> not (kept name))
+    in
+    viewParams inner inner.params ++ ignored
+
+
 {-| Whether the user has filtered or paged the list yet: a default view that arrives
 later must not replace what they did. The sort and the page size do not count: the
-application may set them from a stored setting before the views come.
+application may set them from a stored setting before the views come. A parameter that
+saved views keep (`setViewParamNames`) counts: a default view would replace it.
 -}
 untouched : Inner id row -> Bool
 untouched inner =
@@ -114,6 +155,7 @@ untouched inner =
         && List.isEmpty q.filters
         && (q.page == 1)
         && (SavedViews.active inner.views == Nothing)
+        && List.isEmpty (viewParams inner inner.params)
 
 
 {-| How long the live region waits before it says how many rows wait, so a fast tail

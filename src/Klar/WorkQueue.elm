@@ -113,6 +113,54 @@ The status above the list then reads "20 of 20 loaded · 340 in queue". For a qu
 of tens of thousands of rows that people scan rather than work through, use
 [`Klar.Table`](Klar-Table) with virtual rows.
 
+**Saved views.** The queue keeps no filter of its own: which records it holds is the
+application's request (`items`), and `searchable` only narrows the loaded ones. So a
+[`Klar.SavedViews`](Klar-SavedViews) beside the queue works on the application's filter
+directly, with no [`Klar.ServerList`](Klar-ServerList) behind it: keep the rule (from a
+[`Klar.FilterBar`](Klar-FilterBar), or one made with `Rule.setConditionOn` from a
+`Select`) and any quick filter of your own in the model, give them to the views as
+`currentRule` and `currentParams`, and when `revision` changes, load the active view's
+`.rule` and `.params` and ask the server for the queue again:
+
+    -- model: { views : SavedViews.State, rule : Rule, quick : String, queue : WorkQueue.State, cases : Remote (List Case) }
+    ViewsMsg m ->
+        let
+            ( views, cmd ) =
+                SavedViews.update m model.views
+
+            next =
+                { model | views = views }
+        in
+        if SavedViews.revision views /= SavedViews.revision model.views then
+            let
+                active =
+                    SavedViews.active views
+
+                applied =
+                    { next
+                        | rule = active |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
+                        , quick = active |> Maybe.andThen .params |> Maybe.map quickOf |> Maybe.withDefault next.quick
+                        , cases = Remote.refresh next.cases
+                    }
+            in
+            ( applied, Cmd.batch [ Cmd.map ViewsMsg cmd, fetchCases applied ] )
+
+        else
+            ( next, Cmd.map ViewsMsg cmd )
+
+    -- view, above the queue
+    SavedViews.view ViewsMsg
+        [ SavedViews.currentRule model.rule
+        , SavedViews.currentParams [ ( "quick", model.quick ) ]
+        ]
+        model.views
+
+Here `quickOf` reads the `"quick"` pair of the view's parameters and `fetchCases` sends
+the rule and the quick filter to your server. Store and restore the views as
+[`Klar.SavedViews`](Klar-SavedViews) says (`encode`, `changes`). A selection that is not
+in the new answer is reported by the queue, not replaced; clear it with `setSelected`
+when a view should start from no record. The queue's own search is not part of a view.
+
 @docs view
 
 

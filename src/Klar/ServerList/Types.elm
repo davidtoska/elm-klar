@@ -33,6 +33,9 @@ type alias Inner id row =
     -- the parameter names the page declared (`setParamNames`); every other is not the list's
     , paramNames : List String
 
+    -- the declared names that a saved view keeps and sets (`setViewParamNames`)
+    , viewParamNames : List String
+
     -- the sort the list starts with and an address without `sort` means (`setDefaultSort`);
     -- `toQueryString` leaves it out, and writes an empty `sort=` for no sort when it is set
     , defaultSort : List ( Table.ColumnId, Table.Direction )
