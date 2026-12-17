@@ -1,0 +1,404 @@
+module Page.Schedule.Drawer exposing (Model, Msg, Out(..), failure, init, open, overlays, update)
+
+{-| The shift drawer of the schedule (plan 5.3): a new shift (start and end from the gesture) or
+an existing one by fields. Save posts or puts; the server's rules come back as field messages.
+-}
+
+import Api exposing (Failure)
+import Api.Schedule as Schedule exposing (Shift)
+import Context exposing (Context)
+import Copy.Drivers as DriverWords
+import Copy.Schedule as Words
+import Dict
+import Html exposing (Html)
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Button as Button
+import Klar.DateTimePicker as DateTimePicker
+import Klar.Drawer as Drawer
+import Klar.Layout as Layout
+import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay
+import Klar.Select as Select
+import Klar.Settings as Settings
+import Time
+import Ui
+
+
+type alias Model =
+    { drawer : Drawer.State
+    , editing : Maybe Shift
+    , driver : Select.State Int
+    , vehicle : Select.State Int
+    , start : DateTimePicker.State
+    , end : DateTimePicker.State
+    , kind : Select.State String
+    , break : NumberInput.State
+    , drivers : List ( Int, String )
+    , vehicles : List ( Int, String )
+    , busy : Bool
+    , problem : Maybe Failure
+    , attempt : Ui.Attempt
+    , seed : String
+    , counter : Int
+    }
+
+
+type Msg
+    = DrawerMsg Drawer.Msg
+    | DriverMsg (Select.Msg Int)
+    | VehicleMsg (Select.Msg Int)
+    | StartMsg DateTimePicker.Msg
+    | EndMsg DateTimePicker.Msg
+    | KindMsg (Select.Msg String)
+    | BreakMsg NumberInput.Msg
+    | Save
+    | Cancel
+    | Delete
+    | Saved (Result Failure Shift)
+    | Deleted (Result Failure ())
+
+
+{-| What the page learns: nothing, the drawer was closed without a change, or the server stored
+or removed a shift.
+-}
+type Out
+    = Quiet
+    | Closed
+    | Stored Shift
+    | Removed
+
+
+init : String -> Model
+init seed =
+    { drawer = Drawer.init "shift-drawer" |> Drawer.setInitialFocus [ "shift-driver" ]
+    , editing = Nothing
+    , driver = Select.init "shift-driver"
+    , vehicle = Select.init "shift-vehicle"
+    , start = DateTimePicker.init "shift-start"
+    , end = DateTimePicker.init "shift-end"
+    , kind = Select.init "shift-kind" |> Select.setValue (Just "regular")
+    , break = NumberInput.init "shift-break" |> NumberInput.setValue (Just 30)
+    , drivers = []
+    , vehicles = []
+    , busy = False
+    , problem = Nothing
+    , attempt = Nothing
+    , seed = seed
+    , counter = 0
+    }
+
+
+{-| Open for a new shift (`Nothing`) or an existing one, with the people and cars to choose from.
+-}
+open : Context -> { drivers : List ( Int, String ), vehicles : List ( Int, String ) } -> Maybe Shift -> { driver : Maybe Int, start : Time.Posix, end : Time.Posix } -> Model -> ( Model, Cmd Msg )
+open ctx choices editing prefill model =
+    let
+        zone =
+            Settings.zone ctx.settings
+
+        ( drawer, cmd ) =
+            -- klar-lint: verified the opener is the grid of Page.Schedule (id schedule-grid), whose events and slots give the focus back
+            Drawer.open "schedule-grid" model.drawer
+
+        moment t =
+            Just (DateTimePicker.fromPosix zone t)
+
+        fresh =
+            { model
+                | drawer = drawer
+                , editing = editing
+                , drivers = choices.drivers
+                , vehicles = choices.vehicles
+                , driver = Select.setValue (Maybe.map .driverId editing |> orElse prefill.driver) model.driver
+                , vehicle = Select.setValue (Maybe.andThen .vehicleId editing) model.vehicle
+                , start = DateTimePicker.setValue (moment prefill.start) model.start
+                , end = DateTimePicker.setValue (moment prefill.end) model.end
+                , kind = Select.setValue (Just (Maybe.map .kind editing |> Maybe.withDefault "regular")) model.kind
+                , break = NumberInput.setValue (Just (Maybe.map (.breakMin >> toFloat) editing |> Maybe.withDefault 30)) model.break
+                , busy = False
+                , problem = Nothing
+                , attempt = Nothing
+            }
+    in
+    ( fresh, Cmd.map DrawerMsg cmd )
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            fallback
+
+
+failure : Msg -> Maybe Failure
+failure msg =
+    case msg of
+        Saved (Err f) ->
+            expired f
+
+        Deleted (Err f) ->
+            expired f
+
+        _ ->
+            Nothing
+
+
+expired : Failure -> Maybe Failure
+expired f =
+    if f.status == 401 then
+        Just f
+
+    else
+        Nothing
+
+
+body : Context -> Model -> Maybe E.Value
+body ctx model =
+    let
+        zone =
+            Settings.zone ctx.settings
+
+        millis state =
+            DateTimePicker.value state |> Maybe.map (\dt -> Time.posixToMillis (DateTimePicker.toPosix zone dt))
+    in
+    case ( Select.value model.driver, millis model.start, millis model.end ) of
+        ( Just driver, Just from, Just to ) ->
+            Just
+                (E.object
+                    [ ( "version", E.int (Maybe.map .version model.editing |> Maybe.withDefault 0) )
+                    , ( "driverId", E.int driver )
+                    , ( "vehicleId", Select.value model.vehicle |> Maybe.map E.int |> Maybe.withDefault E.null )
+                    , ( "startsAt", E.int from )
+                    , ( "endsAt", E.int to )
+                    , ( "kind", E.string (Select.value model.kind |> Maybe.withDefault "regular") )
+                    , ( "breakMin", E.int (NumberInput.value model.break |> Maybe.map round |> Maybe.withDefault 0) )
+                    , ( "note", E.string (Maybe.map .note model.editing |> Maybe.withDefault "") )
+                    ]
+                )
+
+        _ ->
+            Nothing
+
+
+missing : Context -> Model -> Failure
+missing ctx model =
+    { status = 422
+    , code = "validation"
+    , message = Words.word ctx.locale "fillIn"
+    , fields =
+        Dict.fromList
+            (List.filterMap identity
+                [ if Select.value model.driver == Nothing then
+                    Just ( "driverId", Words.word ctx.locale "chooseDriver" )
+
+                  else
+                    Nothing
+                , if DateTimePicker.value model.start == Nothing then
+                    Just ( "startsAt", Words.word ctx.locale "enterTime" )
+
+                  else
+                    Nothing
+                , if DateTimePicker.value model.end == Nothing then
+                    Just ( "endsAt", Words.word ctx.locale "enterTime" )
+
+                  else
+                    Nothing
+                ]
+            )
+    }
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx msg model =
+    case msg of
+        DrawerMsg inner ->
+            Drawer.update inner model.drawer |> (\( d, c ) -> ( { model | drawer = d }, Cmd.map DrawerMsg c, Quiet ))
+
+        DriverMsg inner ->
+            Select.update inner model.driver |> (\( s, c ) -> ( { model | driver = s }, Cmd.map DriverMsg c, Quiet ))
+
+        VehicleMsg inner ->
+            Select.update inner model.vehicle |> (\( s, c ) -> ( { model | vehicle = s }, Cmd.map VehicleMsg c, Quiet ))
+
+        KindMsg inner ->
+            Select.update inner model.kind |> (\( s, c ) -> ( { model | kind = s }, Cmd.map KindMsg c, Quiet ))
+
+        StartMsg inner ->
+            DateTimePicker.update inner model.start |> (\( s, c ) -> ( { model | start = s }, Cmd.map StartMsg c, Quiet ))
+
+        EndMsg inner ->
+            DateTimePicker.update inner model.end |> (\( s, c ) -> ( { model | end = s }, Cmd.map EndMsg c, Quiet ))
+
+        BreakMsg inner ->
+            NumberInput.update inner model.break |> (\( s, c ) -> ( { model | break = s }, Cmd.map BreakMsg c, Quiet ))
+
+        Cancel ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.close model.drawer
+            in
+            ( { model | drawer = drawer, problem = Nothing }, Cmd.map DrawerMsg cmd, Closed )
+
+        Save ->
+            case ( body ctx model, model.busy ) of
+                ( _, True ) ->
+                    ( model, Cmd.none, Quiet )
+
+                ( Nothing, False ) ->
+                    ( { model | problem = Just (missing ctx model) }, Cmd.none, Quiet )
+
+                ( Just value, False ) ->
+                    let
+                        ( key, attempt ) =
+                            Ui.attemptKey (model.seed ++ "-shift-" ++ String.fromInt model.counter) model.attempt (E.encode 0 value)
+
+                        ( method, path ) =
+                            case model.editing of
+                                Just shift ->
+                                    ( "PUT", "/api/shifts/" ++ String.fromInt shift.id )
+
+                                Nothing ->
+                                    ( "POST", "/api/shifts" )
+                    in
+                    ( { model | busy = True, problem = Nothing, attempt = attempt, counter = model.counter + 1 }
+                    , Api.send method path (Just key) (Just value) Schedule.shiftDecoder Saved
+                    , Quiet
+                    )
+
+        Delete ->
+            case model.editing of
+                Just shift ->
+                    ( { model | busy = True, problem = Nothing }
+                    , Api.send "DELETE" ("/api/shifts/" ++ String.fromInt shift.id ++ "?version=" ++ String.fromInt shift.version) (Just (model.seed ++ "-del-" ++ String.fromInt shift.id ++ "-" ++ String.fromInt shift.version)) Nothing (D.succeed ()) Deleted
+                    , Quiet
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, Quiet )
+
+        Saved (Ok shift) ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.close model.drawer
+            in
+            ( { model | drawer = drawer, busy = False, attempt = Nothing }, Cmd.map DrawerMsg cmd, Stored shift )
+
+        Saved (Err f) ->
+            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none, Quiet )
+
+        Deleted (Ok ()) ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.close model.drawer
+            in
+            ( { model | drawer = drawer, busy = False }, Cmd.map DrawerMsg cmd, Removed )
+
+        Deleted (Err f) ->
+            ( { model | busy = False, problem = Just f }, Cmd.none, Quiet )
+
+
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays ctx model =
+    let
+        word =
+            Words.word ctx.locale
+
+        field name =
+            model.problem |> Maybe.andThen (\f -> Dict.get name f.fields)
+
+        general =
+            case model.problem of
+                Just f ->
+                    if Dict.isEmpty f.fields then
+                        Ui.failureAlert ctx.settings f
+
+                    else
+                        Html.text ""
+
+                Nothing ->
+                    Html.text ""
+    in
+    [ Drawer.view DrawerMsg
+        [ Drawer.medium
+        , Drawer.busy model.busy
+        , Drawer.onRequestClose Cancel
+        , Drawer.footer
+            [ Button.view [ Button.secondary, Button.id "shift-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (word "cancel")
+            , Button.view [ Button.primary, Button.id "shift-save", Button.onClick Save, Button.loading model.busy, Button.settings ctx.settings ] (word "save")
+            ]
+        , case model.editing of
+            Just _ ->
+                Drawer.footerStart [ Button.view [ Button.danger, Button.id "shift-delete", Button.onClick Delete, Button.settings ctx.settings ] (word "delete") ]
+
+            Nothing ->
+                Drawer.footerStart []
+        , Drawer.settings ctx.settings
+        ]
+        model.drawer
+        (word
+            (if model.editing == Nothing then
+                "newShift"
+
+             else
+                "editShift"
+            )
+        )
+        [ Layout.stack [ Layout.gap 3 ]
+            [ general
+            , Select.view DriverMsg
+                [ Select.label (word "driver")
+                , Select.required
+                , Select.options (List.map (\( id, name ) -> Select.option id name) model.drivers)
+                , Select.errorMaybe (field "driverId")
+                , Select.settings ctx.settings
+                ]
+                model.driver
+            , DateTimePicker.view StartMsg
+                [ DateTimePicker.label (word "starts")
+                , DateTimePicker.required
+                , DateTimePicker.step 15
+                , DateTimePicker.errorMaybe (field "startsAt")
+                , DateTimePicker.settings ctx.settings
+                ]
+                model.start
+            , DateTimePicker.view EndMsg
+                [ DateTimePicker.label (word "ends")
+                , DateTimePicker.required
+                , DateTimePicker.step 15
+                , DateTimePicker.errorMaybe (field "endsAt")
+                , DateTimePicker.settings ctx.settings
+                ]
+                model.end
+            , Select.view VehicleMsg
+                [ Select.label (word "vehicle")
+                , Select.clearable
+                , Select.placeholder (word "noVehicle")
+                , Select.options (List.map (\( id, plate ) -> Select.option id plate) model.vehicles)
+                , Select.errorMaybe (field "vehicleId")
+                , Select.settings ctx.settings
+                ]
+                model.vehicle
+            , Select.view KindMsg
+                [ Select.label (word "kind")
+                , Select.options (List.map (\k -> Select.option k (DriverWords.shiftKind ctx.locale k)) [ "regular", "standby", "overtime" ])
+                , Select.errorMaybe (field "kind")
+                , Select.settings ctx.settings
+                ]
+                model.kind
+            , NumberInput.view BreakMsg
+                [ NumberInput.label (word "break")
+                , NumberInput.min 0
+                , NumberInput.max 240
+                , NumberInput.step 5
+                , NumberInput.suffixText "min"
+                , NumberInput.errorMaybe (field "breakMin")
+                , NumberInput.settings ctx.settings
+                ]
+                model.break
+            ]
+        ]
+    ]

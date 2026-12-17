@@ -133,7 +133,7 @@ customersEnv model =
 -}
 driversEnv : Model -> DriverScreens.Env
 driversEnv model =
-    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Drivers }
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Drivers, context = context model }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;

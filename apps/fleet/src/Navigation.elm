@@ -15,6 +15,7 @@ import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
+import Copy.Schedule as ScheduleWords
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
@@ -174,7 +175,9 @@ entries ctx role openCount =
                   else
                     []
                 , if List.member role [ "admin", "manager", "dispatcher", "mechanic", "viewer" ] then
-                    [ item Route.Drivers (DriverWords.word locale "title") Icon.userCheck ]
+                    [ item Route.Drivers (DriverWords.word locale "title") Icon.userCheck
+                    , item Route.Schedule (ScheduleWords.word locale "title") Calendar.calendarDays
+                    ]
 
                   else
                     []

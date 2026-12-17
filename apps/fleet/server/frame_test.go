@@ -434,7 +434,7 @@ func TestEveryRouteIsHit(t *testing.T) {
 		if strings.HasSuffix(path, "/absences/impact") {
 			path += "?driver=1&from=2026-12-14&to=2026-12-18"
 		}
-		if strings.HasSuffix(path, "/api/absences") {
+		if strings.HasSuffix(path, "/api/absences") || strings.HasSuffix(path, "/api/shifts") {
 			path += "?from=2026-12-14&to=2026-12-18"
 		}
 		who := c

@@ -18,6 +18,7 @@ import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
+import Copy.Schedule as ScheduleWords
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), (<?>), Parser)
@@ -95,6 +96,9 @@ title locale route =
         DriverEdit _ ->
             DriverWords.word locale "title"
 
+        Schedule ->
+            ScheduleWords.word locale "title"
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -140,6 +144,7 @@ type Route
     | DriverShow Int
     | DriverNew
     | DriverEdit Int
+    | Schedule
     | Vehicles
     | Exceptions
     | ExceptionShow Int
@@ -186,6 +191,7 @@ parser =
         , Parser.map DriverNew (Parser.s "drivers" </> Parser.s "new")
         , Parser.map DriverEdit (Parser.s "drivers" </> Parser.int </> Parser.s "edit")
         , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
+        , Parser.map Schedule (Parser.s "schedule")
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
@@ -263,6 +269,9 @@ toPath route =
 
         DriverEdit id ->
             "/drivers/" ++ String.fromInt id ++ "/edit"
+
+        Schedule ->
+            "/schedule"
 
         Vehicles ->
             "/vehicles"
@@ -356,6 +365,9 @@ key route =
 
         DriverEdit _ ->
             "drivers"
+
+        Schedule ->
+            "schedule"
 
         Vehicles ->
             "vehicles"

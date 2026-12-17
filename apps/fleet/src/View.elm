@@ -149,7 +149,7 @@ orderOverlays model ctx =
             else if Route.key model.route == "customers" then
                 List.map (Overlay.map CustomersMsg) (CustomerPages.overlays ctx model.route model.customers)
 
-            else if Route.key model.route == "drivers" then
+            else if List.member (Route.key model.route) [ "drivers", "schedule" ] then
                 List.map (Overlay.map DriversMsg) (DriverScreens.overlays ctx model.route model.drivers)
 
             else if Route.key model.route == "exceptions" then
@@ -282,6 +282,9 @@ pageView model user =
 
         Route.DriverEdit _ ->
             only (List.member "driver.write" user.permissions) driverScreen
+
+        Route.Schedule ->
+            driverScreen
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })

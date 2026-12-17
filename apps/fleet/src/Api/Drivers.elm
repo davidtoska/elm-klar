@@ -9,6 +9,7 @@ module Api.Drivers exposing
     , Saved
     , Shift
     , TripRow
+    , absenceDecoder
     , detailDecoder
     , impactDecoder
     , impactUrl

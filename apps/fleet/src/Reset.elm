@@ -121,7 +121,7 @@ enterScreens user model =
     if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
         Just (customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers))
 
-    else if Route.key model.route == "drivers" && List.member "driver.read" user.permissions then
+    else if List.member (Route.key model.route) [ "drivers", "schedule" ] && List.member "driver.read" user.permissions then
         Just (driversStep model (DriverScreens.enter (driversEnv model) model.route model.drivers))
 
     else

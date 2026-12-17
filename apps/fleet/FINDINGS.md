@@ -251,3 +251,13 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Main.elm stays at 599 lines: the entry of the customer and driver screens moved into `Reset.enterScreens`.
 - Browser cases: `scripts/browser-drivers.test.mjs` (add to `browserTests` in apps.json).
 - Left: driver depot filter in the list (the server takes `depot`, the list has no control), live refresh of the driver pages, a field-by-field merge on a 409 in the driver form.
+
+## F24 Shift schedule (17 Dec 2026)
+
+- A browser click on an empty TimeGrid slot makes no gesture when the press and the release arrive in one frame (the mouse-up listener is installed after the render that follows the press): `page.click` of the browser helper therefore cannot create. The case `browser-schedule.test.mjs` presses, waits 120 ms and releases (`slowClick`). Not an app fault; a note for the helper (`scripts/lib/browser.mjs` could offer a held click).
+- The shifts, the absences and the calendar marks arrive one after the other and each redraws the grid; a gesture begun in that window is lost, so the cases wait 1.5 s after the first events.
+- Space on a focused event picks it up only with the key event of `scripts/timegrid-browser.test.mjs` (text and unmodifiedText ' ', no `code`); with `code: 'Space'` the button was pressed and the drawer opened.
+- The depot `Select` of the schedule lists every depot (`GET /api/depots`), also to a dispatcher with two; the server refuses writes outside the dispatcher's depots, as everywhere.
+- The shift page lives inside `DriverScreens` (route key `schedule`, entered by `Reset.enterScreens`), so Main.elm stays at 599 lines.
+- Browser cases: `scripts/browser-schedule.test.mjs` (add to `browserTests` in apps.json).
+- Left: shading of the hours outside a driver's usual day (`resourceWorkingHours`), live refresh by feed message, D4 (week, vehicles, copy week).

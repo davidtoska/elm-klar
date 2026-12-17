@@ -17,6 +17,7 @@ import Page.Driver as Driver
 import Page.DriverForm as DriverForm
 import Page.Drivers as DriversList
 import Page.NotFound as NotFound
+import Page.Schedule as Schedule
 import Route exposing (Route)
 
 
@@ -24,6 +25,7 @@ type alias Model =
     { list : Lists.Page Drivers.Row
     , detail : Maybe Driver.Model
     , form : Maybe DriverForm.Model
+    , schedule : Maybe Schedule.Model
     , flash : Maybe String
     , opens : Int
     }
@@ -33,6 +35,7 @@ type Msg
     = ListMsg (Lists.Msg Drivers.Row)
     | DetailMsg Driver.Msg
     | FormMsg DriverForm.Msg
+    | ScheduleMsg Schedule.Msg
 
 
 {-| The page asks again (a live message named drivers, absences or shifts).
@@ -40,6 +43,9 @@ type Msg
 refresh : Route -> Msg
 refresh route =
     case route of
+        Route.Schedule ->
+            ScheduleMsg Schedule.reload
+
         Route.Drivers ->
             ListMsg Lists.Refresh
 
@@ -48,7 +54,7 @@ refresh route =
 
 
 type alias Env =
-    { seed : String, place : Lists.Place }
+    { seed : String, place : Lists.Place, context : Context }
 
 
 type alias Step =
@@ -57,7 +63,7 @@ type alias Step =
 
 init : Model
 init =
-    { list = Lists.init Kinds.drivers, detail = Nothing, form = Nothing, flash = Nothing, opens = 0 }
+    { list = Lists.init Kinds.drivers, detail = Nothing, form = Nothing, schedule = Nothing, flash = Nothing, opens = 0 }
 
 
 idle : Env -> Model -> Cmd Msg -> Step
@@ -86,6 +92,13 @@ enter env route model =
                     Driver.open (opened env model) model.flash id
             in
             idle env { model | detail = Just page, flash = Nothing, opens = model.opens + 1 } (Cmd.map DetailMsg cmd)
+
+        Route.Schedule ->
+            let
+                ( page, cmd ) =
+                    Schedule.enter env.context (opened env model)
+            in
+            idle env { model | schedule = Just page, opens = model.opens + 1 } (Cmd.map ScheduleMsg cmd)
 
         Route.DriverNew ->
             openForm env DriverForm.Create model
@@ -141,6 +154,21 @@ update env ctx msg model =
                 Nothing ->
                     idle env model Cmd.none
 
+        ScheduleMsg inner ->
+            case model.schedule of
+                Just page ->
+                    let
+                        ( next, cmd ) =
+                            Schedule.update ctx inner page
+
+                        step =
+                            idle env { model | schedule = Just next } (Cmd.map ScheduleMsg cmd)
+                    in
+                    { step | expired = Schedule.failure inner }
+
+                Nothing ->
+                    idle env model Cmd.none
+
         FormMsg inner ->
             case model.form of
                 Just page ->
@@ -184,6 +212,9 @@ update env ctx msg model =
 overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
 overlays ctx route model =
     case ( route, model.detail ) of
+        ( Route.Schedule, _ ) ->
+            Maybe.map (Schedule.overlays ctx >> List.map (Overlay.map ScheduleMsg)) model.schedule |> Maybe.withDefault []
+
         ( Route.DriverShow _, Just page ) ->
             List.map (Overlay.map DetailMsg) (Driver.overlays ctx page)
 
@@ -194,6 +225,9 @@ overlays ctx route model =
 view : Context -> List String -> Route -> Model -> Html Msg
 view ctx permissions route model =
     case ( route, model.detail, model.form ) of
+        ( Route.Schedule, _, _ ) ->
+            Maybe.map (\page -> Schedule.view ctx permissions page |> Html.map ScheduleMsg) model.schedule |> Maybe.withDefault (NotFound.view ctx)
+
         ( Route.DriverShow _, Just page, _ ) ->
             Driver.view ctx permissions page |> Html.map DetailMsg
 
