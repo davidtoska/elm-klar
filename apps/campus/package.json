@@ -7,7 +7,7 @@
     "start": "npm run build && node scripts/run.mjs",
     "test": "node scripts/run.mjs --test",
     "test:elm": "elm-test --offline",
-    "test:browser": "node --test --test-concurrency=1 scripts/browser.test.mjs scripts/browser-office.test.mjs scripts/browser-enrolment.test.mjs scripts/browser-timetable.test.mjs scripts/browser-teaching.test.mjs scripts/browser-grades.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 scripts/browser.test.mjs scripts/browser-office.test.mjs scripts/browser-enrolment.test.mjs scripts/browser-timetable.test.mjs scripts/browser-teaching.test.mjs scripts/browser-grades.test.mjs scripts/browser-sweeps.test.mjs",
     "verify": "npm run build && npm run build:server && npm run test:elm && npm test && npm run test:browser"
   }
 }
