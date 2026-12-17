@@ -308,10 +308,11 @@ suite =
                             |> Query.fromHtml
                             |> Query.findAll [ S.class "klar-table__group-row" ]
                 in
-                -- # Late (o4: 2), # Open (o1: 2, o3: 7), # Shipped (o2: 2)
+                -- # Late (o4: 2), # Open (o1: 2, o3: 7), # Shipped (o2: 2); the name
+                -- spans Order alone: Status is hidden while grouped by it
                 Expect.all
                     [ \_ -> withItems |> Query.index 1 |> Query.find [ S.class "klar-table__group-aggregate" ] |> Query.has [ S.text "9" ]
-                    , \_ -> withItems |> Query.index 1 |> Query.find [ S.class "klar-table__group" ] |> Query.has [ S.attribute (Attr.colspan 2), S.text "Open" ]
+                    , \_ -> withItems |> Query.index 1 |> Query.find [ S.class "klar-table__group" ] |> Query.has [ S.attribute (Attr.colspan 1), S.text "Open" ]
                     , \_ -> withItems |> Query.index 0 |> Query.find [ S.class "klar-table__group-aggregate" ] |> Query.has [ S.text "2" ]
                     ]
                     ()

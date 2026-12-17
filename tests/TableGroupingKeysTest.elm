@@ -181,6 +181,9 @@ suite =
                                             2
                                     )
                                     [ Columns.footerSum ]
+                                , Columns.text (ColumnId "id") "Order" .id []
+
+                                -- hidden while grouped by it
                                 , Columns.text (ColumnId "status") "Status" .status []
                                 ]
                             , Config.remote (Remote.Loaded orders)

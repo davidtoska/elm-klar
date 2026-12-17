@@ -23,4 +23,4 @@ suite =
                 hidden =
                     { model | visibility = Dict.fromList [ ( "a", False ), ( "b", False ) ] }
             in
-            Logic.visibleColumns hidden columns |> List.map .id |> Expect.equal [ "a" ]
+            Logic.visibleColumns Nothing hidden columns |> List.map .id |> Expect.equal [ "a" ]

@@ -9,7 +9,7 @@ import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table.Blocks as Blocks exposing (Blocks)
-import Klar.Table.ColumnLogic exposing (findColumn, hasFooter, isSortable, sortKeyOf, sortLevel)
+import Klar.Table.ColumnLogic exposing (findColumn, groupColumn, hasFooter, isSortable, searchedColumns, sortKeyOf, sortLevel)
 import Klar.Table.Columns exposing (status)
 import Klar.Table.Filter exposing (filterTest, searchTest, searchText, searchWords)
 import Klar.Table.Index as Index exposing (Index)
@@ -677,7 +677,7 @@ processMatches config model allColumns visible source =
             usablePrepared loc allColumns source
 
         searched =
-            List.filter .searchable visible
+            searchedColumns (groupColumn config.server config.groupBy allColumns) allColumns visible
 
         words =
             searchWords model.search
@@ -933,7 +933,7 @@ keepMatching config model allColumns visible excluded allRows =
             List.concat
                 [ config.rowFilter |> Maybe.map List.singleton |> Maybe.withDefault []
                 , columnTests
-                , searchTest loc (List.filter .searchable visible) model.search |> Maybe.map List.singleton |> Maybe.withDefault []
+                , searchTest loc (searchedColumns (groupColumn config.server config.groupBy allColumns) allColumns visible) model.search |> Maybe.map List.singleton |> Maybe.withDefault []
                 ]
     in
     case tests of

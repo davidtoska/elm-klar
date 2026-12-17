@@ -23,7 +23,7 @@ prepareRows loc givenColumns array =
         searched =
             (case init "" of
                 State model ->
-                    visibleColumns model allColumns
+                    visibleColumns Nothing model allColumns
             )
                 -- a column written in the zone (`Table.dateTime`) is left out: these rows
                 -- know only the locale, so its text here would be in UTC. The table still

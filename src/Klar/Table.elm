@@ -1181,7 +1181,7 @@ collapseAll arg1 =
 
 {-| Whether the user chose to show (`Just True`) or hide (`Just False`) the
 column with this id. `Nothing` means no choice yet: the column follows its
-default, shown unless it is `hiddenByDefault`. With `setColumnVisible` this lets
+default, shown unless it is `hiddenByDefault` or the column of `groupBy`. With `setColumnVisible` this lets
 you remember the user's column choices.
 -}
 isColumnVisible : ColumnId -> State id -> Maybe Bool
@@ -1710,8 +1710,8 @@ pinnedEnd =
 
 
 {-| The column starts hidden. The user can show it in the column chooser (see
-`columnChooser`), and you can with `setColumnVisible`. Give it to the column of
-`groupBy`, whose value the group row already shows.
+`columnChooser`), and you can with `setColumnVisible`. The column of `groupBy`
+does not need it: it is hidden while the table is grouped by it.
 -}
 hiddenByDefault : ColumnAttribute row msg
 hiddenByDefault =
@@ -2863,15 +2863,21 @@ Client mode only (without `server`); a table in server mode ignores it, and so
 does a table that has no column with this id: either way the rows are shown
 ungrouped, with no error. Works with `virtual`.
 
-**Hide the group column.** The group row already names the value, so give the
-column you group by `hiddenByDefault` and it is not repeated on every row. It still
-groups, filters and is searched; the user can show it again in the column chooser
-(`columnChooser`); and the CSV export (`exportCsv`) puts it first while it is hidden,
-since a file has no group rows. The grouping does not hide the column by itself.
+**The group column is hidden while grouped.** The group row already names the
+value, so the column you group by is left out of the header and the rows, as if it
+were `hiddenByDefault`, for as long as the table is grouped by it; when the grouping
+ends or moves to another column (a grouping the user switches: pass `groupBy` only
+for the chosen column), it comes back. It still groups, filters and is searched (its
+value is on the group rows). The user's own choice wins: ticking it in the column
+chooser (`columnChooser`, where it is unticked while hidden) or `setColumnVisible`
+shows it beside the group rows, and a column they hid stays hidden after the
+grouping ends. An `alwaysVisible` column is never hidden. The CSV export
+(`exportCsv`) puts it first while it is hidden, since a file has no group rows.
+Focus on the hidden column's header moves to the first header of the row.
 
     Table.view TableMsg
         [ Table.columns
-            [ Table.text (Table.columnId "status") "Status" .status [ Table.hiddenByDefault ]
+            [ Table.text (Table.columnId "status") "Status" .status []
             , Table.text (Table.columnId "id") "Order" .id []
             , Table.money (Table.columnId "total") "Total" .total [ Table.footerSum ]
             ]

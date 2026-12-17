@@ -18,7 +18,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Sortable.Machine as Machine
 import Klar.Table.Body exposing (retryClicked, viewBodies)
-import Klar.Table.ColumnLogic exposing (findColumn, isSortable, visibleColumns)
+import Klar.Table.ColumnLogic exposing (findColumn, groupColumn, isSortable, visibleColumns)
 import Klar.Table.Config exposing (configure, onRetry, settings)
 import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
@@ -64,7 +64,7 @@ view toMsg attributes (State stored) =
                 stored
 
         visible =
-            visibleColumns model allColumns
+            visibleColumns (groupColumn config.server config.groupBy allColumns) model allColumns
                 |> Order.applyPins model.pins
 
         pins =
