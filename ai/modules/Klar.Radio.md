@@ -17,6 +17,7 @@ view : List (Attribute value msg) -> Html msg
 type Option value  -- opaque: no constructors are exposed
 option : value -> String -> Option value
 withDescription : String -> Option value -> Option value
+withContent : List (Html Never) -> Option value -> Option value
 disabledOption : Option value -> Option value
 options : List (Option value) -> Attribute value msg
 
@@ -95,6 +96,14 @@ yours (the label, the options and their descriptions, the hint, the error and
 `optionalText`), and `required` is said by `aria-required` on the group, which screen
 readers read in their own language.
 
+**Radio cards.** For a choice where each option shows something of its own (a
+template with its preview, a plan with what it includes), give the options
+`withContent`: each becomes a bordered card with the radio button, the text and
+the content, and the chosen card is outlined. It is still one radio group, with
+the same keyboard and `selected`/`onChange`, so do not build it from
+[Klar.Card](Klar.Card.md)s with buttons of your own. Use `horizontal` to lay the
+cards out side by side.
+
 ## View
 
 ### `Attribute`
@@ -126,7 +135,7 @@ type Option value  -- opaque: no constructors are exposed
 ```
 
 One choice of the group: a value of your own and a text, with an optional
-description, and perhaps disabled. Make one with `option`.
+description and content of its own, and perhaps disabled. Make one with `option`.
 
 ### `option`
 
@@ -149,6 +158,31 @@ reads it together with the option (`aria-describedby`).
 
     Radio.option Express "Express"
         |> Radio.withDescription "Delivered the next working day."
+
+### `withContent`
+
+```elm
+withContent : List (Html Never) -> Option value -> Option value
+```
+
+Content of the option's own below its text, such as a preview of a template:
+the option is then drawn as a card (a border round the radio button, the text
+and the content; the chosen one outlined in the primary color), and a click
+anywhere on the card chooses it. The keyboard is that of the group: Tab to the
+chosen card, the arrow keys move and choose. An empty list is no content.
+
+The content is for the eyes: the accessible name of the option is its text alone
+(`aria-labelledby`), and the content is not part of it, so put what a screen
+reader must hear in the text or in `withDescription`. It is `Html Never`, since
+it sits inside the option's `label` element and cannot send messages. Put nothing
+in it that takes focus or acts on its own: no links, buttons or fields, and no
+`tabindex` (such as `Tooltip.focusable`), or the group gets extra tab stops and a
+click does something other than choose the option. Inline content (`span`, text,
+an image) is what HTML allows inside a `label`; browsers draw `div`s there too.
+
+    Radio.option Kanban "Kanban board"
+        |> Radio.withDescription "Columns for each status."
+        |> Radio.withContent [ templatePreview Kanban ]
 
 ### `disabledOption`
 

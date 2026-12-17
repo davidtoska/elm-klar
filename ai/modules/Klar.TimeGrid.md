@@ -239,6 +239,12 @@ The keyboard has two Tab stops, the events and the slots, each roving:
 Each step is said in the grid's live region, with the keys that go on ("Enter to
 drop, Escape to cancel").
 
+Space is read by its key value `" "` (a real keyboard gives that). A browser test that
+sends keys through the DevTools protocol must send Space as
+`Input.dispatchKeyEvent { type: 'keyDown', key: ' ', text: ' ', unmodifiedText: ' ' }`
+(then the `keyUp`) with no `code`: an event with `key: 'Space'`, or only a `code`, is
+not Space to the grid.
+
 An event moves to any day and resource, with the arrow keys or the pointer, also past
 the days shown. A held event that goes Left or Right past the first or last column
 shows the period before or after (the same step as PageUp and PageDown, so the

@@ -463,7 +463,8 @@ then on follows every keystroke: "a" is not an email address yet, and the user i
 not interrupted while typing it. A field that is answered at once (a choice, a
 switch, a checkbox, a picked date, a tag, a file) shows its problem when it is
 given. After `reveal`, `rejected` or `advance` every field shows its own; a
-problem the server gave shows at once and goes away when its field is edited.
+problem the server gave shows at once and goes away when its field is edited,
+or, for a field in a row, when any field of that row is edited (see `rejected`).
 Rows and fields added later start quiet again.
 
 **Kinds and controls.** Every value has its own kind, and the values are Klar's own
@@ -1012,7 +1013,8 @@ update : Form step fields values -> Msg -> State step -> ( State step, Cmd Msg )
 ```
 
 Handles a message of the form's controls. A change in a field clears the
-server problem of that field. It also answers the buttons that add and remove
+server problem of that field and, in a row, the server problems of the other
+fields of that row (see `rejected`). It also answers the buttons that add and remove
 rows, the stepper and the lines of the summary, which is why it needs the form.
 
     FormMsg inner ->
@@ -1080,7 +1082,8 @@ Field keys use `Spec.serverKey` (by
 default the label's local key); a handle's `domId` also addresses that field,
 and `group.position.field` (`lines.2.debit`, from 0) a field in a row.
 Unrecognized keys stay visible in the summary without a broken focus link.
-Success marks only the submitted values clean and starts the form over as
+A field's problem goes when that field, or another field of its row, is edited
+(as for `rejected`). Success marks only the submitted values clean and starts the form over as
 untried: no step is `attempted`, and the summary waits for the next try (a
 field left with a problem afterwards shows it at the field only). Older or duplicate replies are
 ignored within this state; the application still correlates record/editor sessions.
@@ -1233,7 +1236,15 @@ rejected : List (Problem step) -> Form step fields values -> State step -> ( Sta
 
 Gives the form the problems of a failed save. Each is shown at its field
 and in the summary until that field is edited, and counts as a problem
-(`problems`, `toValues`) for as long. Every problem of the form shows from now
+(`problems`, `toValues`) for as long. A problem of a field in a row also goes
+when any other field of the same row is edited: the server judged the row as a
+whole, so when the person changes a row's kind, the server's word about that
+row's value goes with it, and you need no second `rejected` to clear it. Only a
+change of a value counts; opening a list or leaving a field does not. A row
+inside a row clears only its own inner row. A problem of a field at the form's
+own level goes only with an edit of that field (the form cannot know which
+other fields the server read). The same holds for the problems `finish` gives.
+Every problem of the form shows from now
 on, the form moves to the step of the first problem (so that its field and its
 summary are the ones on screen), and the focus goes to the summary. This holds
 also when the save was made from a review step (the last step, when it has no
@@ -1476,17 +1487,46 @@ and the focus goes to the summary; without, the form moves on and the focus goes
 to the first field of the next step. On the last step it checks the whole form:
 with problems, they are all shown and the form goes to the review step (or, when
 the last step has fields, to the first step with a problem); without,
-`submit` is the record, ready to send. Sending it and keeping the
-`FormLayout.Status` stays with the application.
+`submit` is `Just` the record: the whole form is valid.
 
-    Submit ->
+A stepped form saves as a form without steps does: when `advance` gives `Just`,
+hand its `state` to `Form.submit`, send the `request` it gives with its ticket,
+and settle the reply with `finish`. The form then keeps the busy status
+(`Submission.status (Form.submission state)`, `Submitting` while the request
+runs, so a second press sends nothing), and a 422 given to `finish` moves the
+form to the step of the first problem with its message at the field. Keep no
+busy flag or second copy of the problems in the model.
+
+    Next ->
         let
             next =
                 Form.advance form model.form
         in
-        ( { model | form = next.state }
-        , Cmd.batch [ Cmd.map FormMsg next.cmd, Maybe.map send next.submit |> Maybe.withDefault Cmd.none ]
-        )
+        case next.submit of
+            Nothing ->
+                ( { model | form = next.state }, Cmd.map FormMsg next.cmd )
+
+            Just _ ->
+                let
+                    attempt =
+                        Form.submit locale form next.state
+                in
+                ( { model | form = attempt.state }
+                , Cmd.batch
+                    [ Cmd.map FormMsg attempt.cmd
+                    , attempt.request
+                        |> Maybe.map (\request -> send request.ticket request.values)
+                        |> Maybe.withDefault Cmd.none
+                    ]
+                )
+
+    Saved ticket result ->
+        Form.finish ticket result form model.form
+            |> Tuple.mapBoth (\state -> { model | form = state }) (Cmd.map FormMsg)
+
+Here `send : Submission.Ticket -> values -> Cmd Msg` is your request, whose
+reply comes back as `Saved ticket result` (see [Klar.Form.Submission](Klar.Form.Submission.md)
+for building the `Result Submission.Error String`).
 
 ### `back`
 
@@ -2138,8 +2178,12 @@ The button that adds a row to a group, with the group's problem under it
 first field gets the focus. Its fields start empty, or with the value declared
 with [`Spec.initial`](Klar.Form.Spec.md#initial) in the row's form (a minimum mark
 of 4, a quantity of 1), so a field the user need not change is not "Required" on
-the first save. The button's DOM id is the group's: it is where the
-summary and the focus after removing the last row lead. At the limit of
+the first save. The button's DOM id is always the group's, `Form.domId f.contacts`:
+it is where the summary, `focus` and the focus after removing the last row lead,
+so the form sets it last and a `Button.id` among the attributes is ignored (as
+are `Button.onClick` and `Button.disabled`, which the form also sets). To point
+at the button from elsewhere (`Modal.setInitialFocus`, a link of your own), use
+`Form.domId` on the group. At the limit of
 `Spec.atMost` the button is unavailable (it keeps its place and focus).
 
 It also carries the group's status line, out of sight: after each change a

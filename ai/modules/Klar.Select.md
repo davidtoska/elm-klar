@@ -292,6 +292,31 @@ of your own. `Nothing` when nothing is chosen, or when the value came from
     Select.chosenOption model.customer
         |> Maybe.map Select.optionLabel
 
+**A search field that adds rows.** To use a select as an "add a line" box, read
+`chosenOption` after every `Select.update`; when it is `Just`, add the row and
+`Select.clear` the state, so the box is empty for the next pick:
+
+    ProductMsg inner ->
+        let
+            ( product, cmd ) =
+                Select.update inner model.product
+        in
+        case Select.chosenOption product of
+            Just chosen ->
+                ( { model
+                    | rows = model.rows ++ [ { id = Select.optionValue chosen, title = Select.optionLabel chosen } ]
+                    , product = Select.clear product
+                  }
+                , Cmd.map ProductMsg cmd
+                )
+
+            Nothing ->
+                ( { model | product = product }, Cmd.map ProductMsg cmd )
+
+With `serverSearch`, fetch in the `Nothing` branch when `Select.query` changed (recipe 6
+in `website/RECIPES.md`). The full version, which also focuses the new row, is
+`Page/Lines.elm` of the harbor application.
+
 ### `clear`
 
 ```elm

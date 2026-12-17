@@ -369,7 +369,8 @@ nothing and the shell cancels such drops.
 buttons) follows the language of `settings`, English by default. The
 shell also puts the matching
 `lang` on its own root element, because the `lang` of the `html` element cannot
-change without JavaScript.
+change without JavaScript: `<html lang>` stays as `index.html` has it. To keep it in
+step with the language, see recipe 21 in `website/RECIPES.md` (one port, `setLang`).
 
 ## Wiring: one state, one message
 

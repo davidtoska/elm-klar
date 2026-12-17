@@ -171,7 +171,7 @@ forComponent component =
             , { name = "sunken", type_ = "Flag", description = "A light gray background instead of white, for less prominent content.", control = Choice [ "Enabled", "omit" ] }
             , { name = "raised", type_ = "Flag", description = "A subtle shadow, to lift the card off the page.", control = Choice [ "Enabled", "omit" ] }
             , { name = "accent", type_ = "Tone", description = "A colored strip along the left edge, to mark a status. `Neutral` is gray, `Primary` and `Info` are blue, and `Success`, `Warning` and `Danger` have colors of their own.", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
-            , { name = "id", type_ = "String", description = "The DOM id of the card. With a title, it also makes the card a named region, a landmark of the page: the title gets the id `<id>-title` and the card points at it with `aria-labelledby`. So give it only to the main cards of a page, the ones a person jumps between; a card does not need an id to be scrolled to or focused inside.", control = Text }
+            , { name = "id", type_ = "String", description = "The DOM id of the card. With a title, it also makes the card a named region, a landmark of the page: the title gets the id `<id>-title` and the card points at it with `aria-labelledby`. So give it only to the main cards of a page, the ones a person jumps between; a card does not need an id to be scrolled to or focused inside. A card without `id` (o", control = Text }
             ]
 
         "Button" ->
@@ -251,6 +251,7 @@ forComponent component =
             , { name = "disabled", type_ = "Bool", description = "Turns both parts off: they are dimmed, send nothing and cannot open the menu, and screen readers hear that they are unavailable (`aria-disabled=\"true\"`). Neither part has the HTML `disabled` attribute (as `Button.ariaDisabled`), so test it with `aria-disabled`, not `.disabled`. They stay in the tab order, so a split button that is disabled while th", control = Choice [ "True", "False" ] }
             , { name = "menuLabel", type_ = "String", description = "The accessible name of the arrow, which has no text. The default is \"More options for\" and the text of the main part (\"More options for Save\"), in the language of `settings`. Set it when the default does not fit, for example \"Save options\".", control = Text }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the accessible name of the arrow) and the keyboard that the shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧). The same language is used for the \"(o", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "htmlAttrs", type_ = "List (Html.Attribute msg)", description = "Raw HTML attributes for the main part, the same escape hatch as [`Button.htmlAttrs`](Klar-Button#htmlAttrs). Several `htmlAttrs` add up. The arrow keeps its own tooltip, its accessible name.", control = Text }
             ]
 
         "Link" ->
@@ -1747,6 +1748,7 @@ forComponent component =
             , { name = "json", type_ = "Flag", description = "Adds a \"Show JSON\" button to the toolbar. It opens the rule as JSON (`Rule.encode`, indented) with a \"Download\" button that saves it as `rule.json` (`regel.json` in Norwegian) through `File.Download`, so `update` returns the command that does it.", control = Choice [ "Enabled", "omit" ] }
             , { name = "importJson", type_ = "Flag", description = "Adds an \"Import JSON\" button to the toolbar: the user pastes a rule as JSON (the format of `Rule.decoder`) and applies it. Text that is not valid JSON, or not a rule, gives a message. So does a rule with more levels of groups than `maxDepth` allows: it is refused, never trimmed, because cutting groups off would change what the rule means. A valid r", control = Choice [ "Enabled", "omit" ] }
             , { name = "maxDepth", type_ = "Int", description = "How many levels of groups a rule may have, counting the outermost group. The default is 4, and values below 1 count as 1. Groups on the deepest level get no \"Add group\" button, and an imported rule that is deeper is refused. A rule that the application gives with `setRule` is shown as it is.", control = Number }
+            , { name = "noNegation", type_ = "Flag", description = "Leaves out the \"Not\" checkbox of the groups, for an application whose rules cannot be negated (its storage or its server has no \"not\"). By default every group has one. Everything else stays: \"All\" and \"Any\", nested groups, and the negative operators of a condition (\"is not\", \"is none of\").", control = Choice [ "Enabled", "omit" ] }
             , { name = "ariaLabel", type_ = "String", description = "The name of the builder for screen readers, when it has no visible `label`. The default is \"Rule builder\".", control = Text }
             , { name = "emptyText", type_ = "String", description = "The text of the empty state: what a rule with no complete condition lets through, in the words of your domain. It replaces the whole line of an empty builder, and the summary sentence shows the same text until a condition is complete (in place of \"All rows\"), so choose words that read well in both places, in the language of your `settings`. The def", control = Text }
             , { name = "label", type_ = "String", description = "A visible label above the builder, as a form field has; it also names the builder for screen readers. The default is no label.", control = Text }
@@ -1859,6 +1861,7 @@ forComponent component =
             [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "onTransition", type_ = "(event -> msg)", description = "Receive the event of an enabled transition (its `event`, never its label). The host validates and applies it, for example with `transition`.", control = Example }
             , { name = "notAllowed", type_ = "event -> String", description = "Mark the transition with this event as not allowed right now, with a short reason that is drawn under the button. The button looks disabled and stays focusable (`aria-disabled=\"true\"`, never the `disabled` attribute), the reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends no message. Several calls mark several events; t", control = Example }
+            , { name = "noCurrent", type_ = "Flag", description = "Draws the whole machine with no state as the current one, for a workflow editor or a preview of a template. The `current` of the `Machine` is ignored (give any state id, such as the first): no state is marked \"Current state\" or `aria-current`, the \"Current state: ...\" line (a live region) is empty, and every event button is drawn disabled, so `onTr", control = Choice [ "Enabled", "omit" ] }
             , { name = "id", type_ = "String", description = "The DOM id of the machine, unique on the page. With it the machine can take focus (`tabindex` -1, for `Klar.focus`) and every event button has an id of its own (`eventId`). The reasons of `notAllowed` build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at); `n` is the place of the transition in `transitions`, as in `<id>-eve", control = Text }
             ]
 
@@ -2339,6 +2342,7 @@ klarSplitButton config original =
             , Config.get config "SplitButton" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarSplitButton.disabled)
             , Config.get config "SplitButton" "menuLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarSplitButton.menuLabel)
             , Config.get config "SplitButton" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarSplitButton.settings)
+            , Config.get config "SplitButton" "htmlAttrs" |> Maybe.andThen (\value -> (Decode.decodeString (Decode.keyValuePairs Decode.string) value |> Result.toMaybe |> Maybe.map (List.map (\( key, item ) -> Html.Attributes.attribute key item))) |> Maybe.map KlarSplitButton.htmlAttrs)
             ]
 
 
@@ -6456,6 +6460,15 @@ klarRuleBuilder config original =
                             Nothing
                     )
             , Config.get config "RuleBuilder" "maxDepth" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarRuleBuilder.maxDepth)
+            , Config.get config "RuleBuilder" "noNegation"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarRuleBuilder.noNegation
+
+                        else
+                            Nothing
+                    )
             , Config.get config "RuleBuilder" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarRuleBuilder.ariaLabel)
             , Config.get config "RuleBuilder" "emptyText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarRuleBuilder.emptyText)
             , Config.get config "RuleBuilder" "label" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarRuleBuilder.label)
@@ -6642,6 +6655,15 @@ klarStateMachine config original =
     original
         ++ List.filterMap identity
             [ Config.get config "StateMachine" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarStateMachine.settings)
+            , Config.get config "StateMachine" "noCurrent"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarStateMachine.noCurrent
+
+                        else
+                            Nothing
+                    )
             , Config.get config "StateMachine" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarStateMachine.id)
             ]
 

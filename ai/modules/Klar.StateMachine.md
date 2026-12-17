@@ -22,6 +22,7 @@ view : List (Attribute event msg) -> Machine id event -> Html msg
 settings : Settings.Settings -> Attribute event msg
 onTransition : (event -> msg) -> Attribute event msg
 notAllowed : event -> String -> Attribute event msg
+noCurrent : Attribute event msg
 id : String -> Attribute event msg
 eventId : String -> event -> Machine id event -> String
 ```
@@ -78,6 +79,8 @@ it ignores the labels.
 `Machine`, `State` and `Transition` are a closed vocabulary that the application reads
 and writes, for example to store the machine with your own encoder. Adding a field is a
 major release.
+
+A diagram with no current state (an editor, a template preview): add `noCurrent`.
 
 Read-only: leave out `onTransition`. Every event button is then drawn disabled and
 nothing is sent. To block single events with a reason while the rest stay usable,
@@ -201,6 +204,23 @@ ignored. With two machines on one page, give each its own `id`.
         , Machine.notAllowed Approve "Needs an approver"
         ]
         (lifecycle (Settings.locale model.settings) model.status)
+
+### `noCurrent`
+
+```elm
+noCurrent : Attribute event msg
+```
+
+Draws the whole machine with no state as the current one, for a workflow
+editor or a preview of a template. The `current` of the `Machine` is ignored
+(give any state id, such as the first): no state is marked "Current state" or
+`aria-current`, the "Current state: ..." line (a live region) is empty, and every event button is
+drawn disabled, so `onTransition` and `notAllowed` have nothing to act on and there
+is no event to pass to `eventId`. Terminal
+states are still marked. By default the `current` state is marked.
+
+    Machine.view [ Machine.settings model.settings, Machine.noCurrent ]
+        (lifecycle (Settings.locale model.settings) "draft")
 
 ### `id`
 

@@ -36,6 +36,7 @@ type Attribute row msg  -- opaque: no constructors are exposed
 fields : List (Rule.Field row) -> Attribute row msg
 settings : Settings.Settings -> Attribute row msg
 maxDepth : Int -> Attribute row msg
+noNegation : Attribute row msg
 ariaLabel : String -> Attribute row msg
 emptyText : String -> Attribute row msg
 
@@ -206,8 +207,8 @@ and "All rows"; `emptyText` names what it lets through when it picks something o
 
     a group's controls:
     id-n<node>-toggle          the collapse button
-    id-n<node>-not             the "Not" checkbox
     id-n<node>-combinator      the "All" / "Any" switch
+    id-n<node>-not             the "Not" checkbox (with `noNegation` only on a negated group)
     id-n<node>-menu            the actions menu (move, duplicate, remove the group)
     id-n<node>-add-rule        the "Add condition" button
     id-n<node>-add-group       the "Add group" button
@@ -449,6 +450,29 @@ How many levels of groups a rule may have, counting the outermost group. The
 default is 4, and values below 1 count as 1. Groups on the deepest level get no
 "Add group" button, and an imported rule that is deeper is refused. A rule that
 the application gives with `setRule` is shown as it is.
+
+### `noNegation`
+
+```elm
+noNegation : Attribute row msg
+```
+
+Leaves out the "Not" checkbox of the groups, for an application whose rules
+cannot be negated (its storage or its server has no "not"). By default every group
+has one. Everything else stays: "All" and "Any", nested groups, and the negative
+operators of a condition ("is not", "is none of").
+
+The "Import JSON" panel (`importJson`) refuses a rule with a negated group, with a
+message, as it refuses one deeper than `maxDepth`. A negated rule that the application
+gives with `setRule` is shown as it is: each negated group keeps its box, checked, so
+the user sees it and can uncheck it; the box then goes away and the focus moves to
+the group's "All" / "Any" switch.
+
+    RuleBuilder.view RulesMsg
+        [ RuleBuilder.fields orderFields
+        , RuleBuilder.noNegation
+        ]
+        model.rules
 
 ### `ariaLabel`
 

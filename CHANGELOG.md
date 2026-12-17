@@ -74,9 +74,25 @@ gallery first used. If you built against a source checkout, change these before 
   columns fit (before, `columns` won and `minColumn` was ignored).
 - The `SavedView` record has a `params` field (`Nothing` for a view that keeps no page
   parameters): add `params = Nothing` where you build one literally.
+- Editing any field of a `Klar.Form` row clears the server problems (from `Form.rejected` or
+  `Form.finish`) of every field in that row, so a sibling that depends on a changed kind no
+  longer keeps a stale problem: drop a `Form.rejected []` written to clear it.
+- A visible `Chart.showTable` table is always a focusable region; without a title or label
+  it is named "Data table" ("Datatabell").
 
 ### Foundations and components
 
+- New in run 40: `SplitButton.htmlAttrs` (like `Button.htmlAttrs`, e.g. a Mod+S tooltip on
+  the main part), `Radio.withContent` (radio cards: an option with its own preview in one
+  native radio group), `RuleBuilder.noNegation` (no Not box; Import JSON refuses a negated
+  rule), `StateMachine.noCurrent` (the whole machine with no current state). `Card` never
+  renders `id=""`. A default view given to `ServerList.init` sets its kept parameters also
+  without `fromQueryString`. Docs: the stepped save with `Form.advance`, `submit` and
+  `finish`; a `Select` search that adds rows; `Klar.RemoteView` for loading/failed/loaded;
+  the `<html lang>` recipe from `AppShell` and `Settings.withLocale`; the `Chart.onSelect`
+  index; a value per chosen `MultiSelect` item. Test helper `scripts/lib/browser.mjs`: `click`
+  waits a frame between press and release (`{ hold }` for longer), `navigate` to a fragment
+  waits for its hashchange.
 - New in run 39: `Remote.isNotAsked` (and docs: never compare a `Remote` with `==`),
   `NumberInput.text` (the text that is not a number yet, so an invalid entry is told from an
   empty field), `CardList.href` (card titles as real links that can open in a new tab),

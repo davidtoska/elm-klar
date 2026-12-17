@@ -616,7 +616,9 @@
       "related": [
         "Klar.Button",
         "Klar.Menu",
-        "Klar.ButtonGroup"
+        "Klar.Shortcut",
+        "Klar.ButtonGroup",
+        "Klar.Tooltip"
       ],
       "keywords": [
         "split button",
@@ -1027,11 +1029,11 @@
       ],
       "related": [
         "Klar.Form.Spec",
+        "Klar.Form.Submission",
         "Klar.Autocomplete",
         "Klar.Date",
         "Klar.Drawer",
         "Klar.Form.Layout",
-        "Klar.Form.Submission",
         "Klar.InlineEdit",
         "Klar.MarkdownEditor"
       ],
@@ -1777,13 +1779,14 @@
         "view",
         "option",
         "withDescription",
+        "withContent",
         "disabledOption",
         "options",
         "selected",
-        "onChange",
-        "label"
+        "onChange"
       ],
       "related": [
+        "Klar.Card",
         "Klar.CheckboxGroup",
         "Klar.Field",
         "Klar.SegmentedControl",
@@ -6669,6 +6672,7 @@
         "settings",
         "onTransition",
         "notAllowed",
+        "noCurrent",
         "id",
         "eventId"
       ],
