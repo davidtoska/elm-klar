@@ -280,3 +280,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `Remote.fromResult` does not take an `Api.Failure`: pages use `Remote.settle` with `Api.failureProblem`.
 - `TestEveryRouteIsHit` needs each new write route in `f2WriteRoutes` (order_write_test.go).
 - J12 (orders browser file): the bulk dialog's options and the typed count were used without waiting for them; it now waits for each state (it passed 5/5 alone twice and with concurrency 2).
+
+## F27 Work orders (17 Dec 2026)
+
+- Done: server (5 Go tests), the Work orders tab, the order page with status actions, the form with `Spec.rows` lines and "Book workshop"; the workshop and in-progress tiles open the tab.
+- Deviation: the tab is a plain `Table` over the first 100 rows, not a `ServerList` (no paging, no address query); Main.elm is 595/600 so the screens live in `WorkOrderScreens.elm`, wired through `Reset.workOrdersStep`.
+- Scheduling uses the days stored on the order; the order page has no inline date entry (Edit sets them). Left: a `ServerList` tab, a Schedule drawer with dates, the vehicle page linking its work order numbers, the due plan row action in the vehicle's Maintenance tab.
+- A shared browser server means J10 finishes the seeded due plan; later cases create their own plan through the API.
+- Browser cases: `scripts/browser-workorders.test.mjs` (add to `browserTests` in apps.json).

@@ -21,6 +21,7 @@ import Copy.Plan as Plan
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
 import Copy.Vehicles as VehicleWords
+import Copy.WorkOrders as WorkOrderWords
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), (<?>), Parser)
@@ -104,6 +105,15 @@ title locale route =
         Maintenance ->
             MaintenanceWords.word locale "title"
 
+        WorkOrderShow _ ->
+            WorkOrderWords.word locale "title"
+
+        WorkOrderNew ->
+            WorkOrderWords.word locale "title"
+
+        WorkOrderEdit _ ->
+            WorkOrderWords.word locale "title"
+
         Vehicles ->
             VehicleWords.word locale "title"
 
@@ -160,6 +170,9 @@ type Route
     | DriverEdit Int
     | Schedule
     | Maintenance
+    | WorkOrderShow Int
+    | WorkOrderNew
+    | WorkOrderEdit Int
     | Vehicles
     | VehicleShow Int
     | VehicleNew
@@ -211,6 +224,9 @@ parser =
         , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
         , Parser.map Schedule (Parser.s "schedule")
         , Parser.map Maintenance (Parser.s "maintenance")
+        , Parser.map WorkOrderNew (Parser.s "work-orders" </> Parser.s "new")
+        , Parser.map WorkOrderEdit (Parser.s "work-orders" </> Parser.int </> Parser.s "edit")
+        , Parser.map WorkOrderShow (Parser.s "work-orders" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map VehicleNew (Parser.s "vehicles" </> Parser.s "new")
         , Parser.map VehicleEdit (Parser.s "vehicles" </> Parser.int </> Parser.s "edit")
@@ -297,6 +313,15 @@ toPath route =
 
         Maintenance ->
             "/maintenance"
+
+        WorkOrderShow id ->
+            "/work-orders/" ++ String.fromInt id
+
+        WorkOrderNew ->
+            "/work-orders/new"
+
+        WorkOrderEdit id ->
+            "/work-orders/" ++ String.fromInt id ++ "/edit"
 
         Vehicles ->
             "/vehicles"
@@ -405,6 +430,15 @@ key route =
 
         Maintenance ->
             "maintenance"
+
+        WorkOrderShow _ ->
+            "work-orders"
+
+        WorkOrderNew ->
+            "work-orders"
+
+        WorkOrderEdit _ ->
+            "work-orders"
 
         Vehicles ->
             "vehicles"

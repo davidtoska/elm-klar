@@ -1,4 +1,4 @@
-module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep)
+module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -22,8 +22,9 @@ import Page.Orders.Bulk as OrdersBulk
 import Route
 import RoutePages
 import Time
-import Types exposing (Model, Msg(..), customersEnv, driversEnv, vehiclesEnv)
+import Types exposing (Model, Msg(..), customersEnv, driversEnv, vehiclesEnv, workOrdersEnv)
 import VehicleScreens
+import WorkOrderScreens
 
 
 expireOnMaybe : Maybe Failure -> Model -> Model
@@ -145,6 +146,32 @@ vehiclesStep model step =
     )
 
 
+{-| A step of the work order screens: the guard follows the form, a saved order opens.
+-}
+workOrdersStep : Model -> WorkOrderScreens.Step -> ( Model, Cmd Msg )
+workOrdersStep model step =
+    let
+        landed =
+            { model | workOrders = step.model }
+
+        guarded =
+            case step.dirty of
+                Just flag ->
+                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
+
+                Nothing ->
+                    landed
+    in
+    ( expireOnMaybe step.expired guarded
+    , Cmd.batch [ Cmd.map WorkOrdersMsg step.cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )
+
+
+workOrdersUpdate : WorkOrderScreens.Msg -> Model -> ( Model, Cmd Msg )
+workOrdersUpdate inner model =
+    workOrdersStep model (WorkOrderScreens.update (workOrdersEnv model) (Types.context model) inner model.workOrders)
+
+
 {-| Opening the customer, driver and vehicle addresses, for a person who may read them.
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
@@ -157,6 +184,9 @@ enterScreens user model =
 
     else if Route.key model.route == "maintenance" && List.member "maintenance.read" user.permissions then
         Just (maintenanceStep model Maintenance.open)
+
+    else if Route.key model.route == "work-orders" && List.member "maintenance.read" user.permissions then
+        Just (workOrdersStep model (WorkOrderScreens.enter (workOrdersEnv model) model.route model.workOrders))
 
     else if Route.key model.route == "vehicles" && List.member "vehicle.read" user.permissions then
         Just (vehiclesStep model (VehicleScreens.enter (vehiclesEnv model) model.route model.vehicles))

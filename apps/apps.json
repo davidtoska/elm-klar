@@ -27,6 +27,7 @@
         "scripts/calendar-browser.test.mjs",
         "scripts/workplace-browser.test.mjs",
         "scripts/connections-browser.test.mjs",
+        "apps/calendar/scripts/browser-rooms.test.mjs",
         "apps/calendar/scripts/browser.test.mjs"
       ]
     },
@@ -81,6 +82,7 @@
         "apps/harbor/scripts/browser-portal.test.mjs",
         "apps/harbor/scripts/browser-stock.test.mjs",
         "apps/harbor/scripts/browser-receiving.test.mjs",
+        "apps/harbor/scripts/browser-delivery.test.mjs",
         "apps/harbor/scripts/browser-supply.test.mjs"
       ]
     },
@@ -109,6 +111,7 @@
         "apps/fleet/scripts/browser-drivers.test.mjs",
         "apps/fleet/scripts/browser-schedule.test.mjs",
         "apps/fleet/scripts/browser-vehicles.test.mjs",
+        "apps/fleet/scripts/browser-workorders.test.mjs",
         "apps/fleet/scripts/browser-maintenance.test.mjs"
       ]
     },
@@ -226,6 +229,7 @@
         "apps/helpdesk/scripts/browser-assistant.test.mjs", "apps/helpdesk/scripts/browser-merge.test.mjs",
         "apps/helpdesk/scripts/browser-notifications.test.mjs",
         "apps/helpdesk/scripts/browser-problems.test.mjs",
+        "apps/helpdesk/scripts/browser-kb.test.mjs",
         "apps/helpdesk/scripts/browser-macros.test.mjs"
       ]
     },
@@ -281,6 +285,7 @@
         "apps/campus/scripts/browser-sweeps.test.mjs",
         "apps/campus/scripts/browser-grades.test.mjs",
         "apps/campus/scripts/browser-followups.test.mjs",
+        "apps/campus/scripts/browser-cover.test.mjs",
         "apps/campus/scripts/browser-messages.test.mjs"
       ]
     },

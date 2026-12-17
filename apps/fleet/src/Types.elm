@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
+module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv, workOrdersEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
@@ -34,6 +34,7 @@ import Route exposing (Route)
 import RoutePages
 import Time
 import VehicleScreens
+import WorkOrderScreens
 
 
 type alias Model =
@@ -54,6 +55,7 @@ type alias Model =
     , ordersBulk : OrdersBulk.Model
     , vehicles : VehicleScreens.Model
     , maintenance : Maintenance.Model
+    , workOrders : WorkOrderScreens.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -91,6 +93,7 @@ type Msg
     | OrdersBulkMsg OrdersBulk.Msg
     | VehiclesMsg VehicleScreens.Msg
     | MaintenanceMsg Maintenance.Msg
+    | WorkOrdersMsg WorkOrderScreens.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg
@@ -145,6 +148,13 @@ driversEnv model =
 vehiclesEnv : Model -> VehicleScreens.Env
 vehiclesEnv model =
     { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Vehicles }
+
+
+{-| What the work order screens need from Main.
+-}
+workOrdersEnv : Model -> WorkOrderScreens.Env
+workOrdersEnv model =
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, query = model.query }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;

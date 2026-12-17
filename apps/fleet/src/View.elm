@@ -42,6 +42,7 @@ import Route
 import RoutePages
 import Types exposing (Model, Msg(..), context, navigation)
 import VehicleScreens
+import WorkOrderScreens
 
 
 view : Model -> Browser.Document Msg
@@ -209,8 +210,11 @@ pageView model user =
         vehicleScreen =
             only (List.member "vehicle.read" user.permissions) (VehicleScreens.view ctx user.permissions model.route model.vehicles |> Html.map VehiclesMsg)
 
+        workOrderScreen =
+            only (List.member "maintenance.read" user.permissions) (WorkOrderScreens.view ctx user.permissions model.route model.workOrders |> Html.map WorkOrdersMsg)
+
         maintenancePage =
-            only (List.member "maintenance.read" user.permissions) (PageMaintenance.view ctx model.maintenance |> Html.map MaintenanceMsg)
+            only (List.member "maintenance.read" user.permissions) (PageMaintenance.view ctx (List.member "maintenance.write" user.permissions) model.maintenance |> Html.map MaintenanceMsg)
 
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
@@ -221,6 +225,15 @@ pageView model user =
 
         Route.Maintenance ->
             maintenancePage
+
+        Route.WorkOrderShow _ ->
+            workOrderScreen
+
+        Route.WorkOrderNew ->
+            only (List.member "maintenance.write" user.permissions) workOrderScreen
+
+        Route.WorkOrderEdit _ ->
+            only (List.member "maintenance.write" user.permissions) workOrderScreen
 
         Route.Orders ->
             PageOrders.view

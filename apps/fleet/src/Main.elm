@@ -28,7 +28,7 @@ import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
-import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep)
+import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
@@ -37,6 +37,7 @@ import Types exposing (Model, Msg(..), context, customersEnv, driversEnv, naviga
 import Url exposing (Url)
 import VehicleScreens
 import View
+import WorkOrderScreens
 
 
 port savePreferences : String -> Cmd msg
@@ -84,6 +85,7 @@ init flags url key =
       , ordersBulk = OrdersBulk.init
       , vehicles = VehicleScreens.init
       , maintenance = Maintenance.init
+      , workOrders = WorkOrderScreens.init
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -294,6 +296,9 @@ update msg model =
                     Maintenance.update inner model.maintenance
             in
             ( expireOnMaybe (Maintenance.failure inner) { model | maintenance = page }, Cmd.map MaintenanceMsg cmd )
+
+        WorkOrdersMsg inner ->
+            workOrdersUpdate inner model
 
         VehiclesMsg inner ->
             vehiclesStep model (VehicleScreens.update (vehiclesEnv model) (context model) inner model.vehicles)
