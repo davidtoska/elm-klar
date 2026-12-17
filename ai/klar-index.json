@@ -1027,13 +1027,13 @@
       ],
       "related": [
         "Klar.Form.Spec",
+        "Klar.Autocomplete",
         "Klar.Date",
         "Klar.Drawer",
         "Klar.Form.Layout",
         "Klar.Form.Submission",
         "Klar.InlineEdit",
-        "Klar.MarkdownEditor",
-        "Klar.Modal"
+        "Klar.MarkdownEditor"
       ],
       "keywords": [
         "form",
@@ -1391,10 +1391,10 @@
         "init",
         "update",
         "value",
+        "text",
         "setValue",
         "setLimits",
-        "clear",
-        "isValid"
+        "clear"
       ],
       "related": [
         "Klar.Field",
@@ -2046,7 +2046,7 @@
       "group": "Inputs",
       "purpose": "A quantity with an application's own unit type, keeping exactly the number text entered until the application explicitly changes it.",
       "whenToUse": "a number must be entered together with a unit such as kg, m or percent.",
-      "whenNot": "the unit is fixed, use `Klar.NumberInput.suffixText`, or for currency use `Klar.MoneyInput`.",
+      "whenNot": "the unit is fixed (one unit, nothing to choose), use `Klar.NumberInput` with `suffixText`, which needs no `Ids` table or unit list; for currency use `Klar.MoneyInput`.",
       "state": [
         "State"
       ],
@@ -3316,11 +3316,13 @@
         "id",
         "selection",
         "onOpen",
+        "href",
         "actions",
-        "onLoadMore",
-        "onRetry"
+        "onLoadMore"
       ],
-      "related": [],
+      "related": [
+        "Klar.Link"
+      ],
       "keywords": [
         "card list",
         "cardlist",
@@ -3366,11 +3368,13 @@
       ],
       "related": [
         "Klar.ListItem",
+        "Klar.SavedViews",
         "Klar.Shortcut",
         "Klar.Avatar",
         "Klar.Badge",
-        "Klar.ShortcutHelp",
-        "Klar.Table"
+        "Klar.FilterBar",
+        "Klar.ServerList",
+        "Klar.ShortcutHelp"
       ],
       "keywords": [
         "work queue",
@@ -4101,15 +4105,16 @@
       ],
       "mainFunctions": [
         "view",
+        "links",
         "init",
         "active",
         "setActive",
         "reveal",
         "update",
-        "tab",
-        "withPanel"
+        "tab"
       ],
       "related": [
+        "Klar.Link",
         "Klar.PageHeader"
       ],
       "keywords": [
@@ -5615,8 +5620,8 @@
         "map3",
         "toMaybe",
         "withDefault",
-        "isLoading",
-        "isLoaded"
+        "isNotAsked",
+        "isLoading"
       ],
       "related": [
         "Klar.ErrorState",

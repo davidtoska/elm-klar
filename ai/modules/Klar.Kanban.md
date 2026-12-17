@@ -363,12 +363,14 @@ the WIP limit sees both. Apply it to a column that holds its cards (`column`, or
 `remoteColumn` once loaded); one without cards yet shows no count and cuts nothing.
 When the server sends a new page or a new total, build the column again and apply
 `withTotalCount` with the new total. If you build columns in your `view` from your
-own list and the server's total, change that total with each move you apply (one
-less in the source, one more in the target) or ask the server again.
+own list, store the unloaded count once per page load (the server's total less the
+cards of that page) and add it to the list length each time. The count then stays
+right after every move you apply, with no more bookkeeping.
 
-    -- model: packing : List Order, packingTotal : Int (both from one server page)
+    -- model: packing : List Order, packingUnloaded : Int
+    -- set on each page load: packingUnloaded = total - List.length page
     Kanban.column Packing "Packing" model.packing
-        |> Kanban.withTotalCount model.packingTotal
+        |> Kanban.withTotalCount (List.length model.packing + model.packingUnloaded)
 
 To show more, load more and give the longer list; the board has no "load more"
 button of its own. This is not the board's own "Show 50 more", which reveals cards

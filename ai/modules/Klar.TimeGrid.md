@@ -264,7 +264,9 @@ A held event is always drawn, even where the events of its period would put it b
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
 with eras, see `Klar.Settings.withZone`): `Time.here` has none, so a day the clock
-changes would be drawn with one offset. An era of `Time.customZone` applies from the
+changes would be drawn with one offset. The eras go newest first, and each era's
+`offset` applies from its `start` on (the first argument of `Time.customZone` is the
+offset before the oldest era). An era of `Time.customZone` applies from the
 minute _after_ its `start`, so give the minute of the change minus one; a `start` at
 the first minute of the new offset puts every change of the clock one minute late:
 
@@ -508,7 +510,17 @@ Focuses an event by its id, for after the application has saved a change.
 type alias Event id = TimeGrid.Core.Event id
 ```
 
-An event of the application, made with `event`.
+An event of the application, made with `event`. The type is opaque: there is no
+reader for its id, title or resource. To show only some events (the month view's
+"Final only", one room, one person), filter the application's own records first and
+only then turn what is left into events:
+
+    model.bookings
+        |> List.filter (\b -> not model.finalOnly || b.final)
+        |> List.map toEvent
+
+The records keep their id and resource, so a `Change` or a click is matched back to
+the record by the id the grid gives.
 
 ### `EventAttribute`
 

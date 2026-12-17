@@ -21,6 +21,7 @@ update : Msg -> State -> ( State, Cmd Msg )
 
 -- The number
 value : State -> Maybe Float
+text : State -> String
 setValue : Maybe Float -> State -> State
 setLimits : List (Attribute msg) -> State -> State
 clear : State -> State
@@ -290,6 +291,30 @@ value : State -> Maybe Float
 The number in the field, or `Nothing` when the field is empty or the text
 is not a number. A number outside `min` and `max` is returned as it was typed;
 `isValid` tells whether it is inside them.
+
+### `text`
+
+```elm
+text : State -> String
+```
+
+The text in the field that has not been replaced by the formatted number yet:
+text the user is still typing, or text that is not a number (it stays as typed
+when the field is left). `""` once the field has formatted its number, and for an
+empty field (or one holding only spaces). Together with `value` it tells an empty field from garbage:
+`value == Nothing && text /= ""` means the person typed something that is not a
+number, so send that text (not an empty string) to a server that checks it, and
+the person is not told the field is required. What to send for the field: the
+number, or the text that is not one:
+
+    quantityWire : NumberInput.State -> String
+    quantityWire quantity =
+        case NumberInput.value quantity of
+            Just number ->
+                String.fromFloat number
+
+            Nothing ->
+                NumberInput.text quantity
 
 ### `setValue`
 
@@ -590,7 +615,10 @@ suffixText : String -> Attribute msg
 
 A unit shown after the number, inside the field, such as `kg`, `pcs` or `%`.
 Screen readers read it with the number, and the range error repeats it ("Must be
-between 1 and 500 pcs").
+between 1 and 500 pcs"). This is the tool for a quantity in one fixed unit:
+`Klar.QuantityInput` is for a number together with a unit the person chooses,
+and needs a unit table even for one. A whole number of units is
+`[ NumberInput.decimals 0, NumberInput.min 0, NumberInput.suffixText "pcs" ]`.
 
     NumberInput.suffixText "kg"
 

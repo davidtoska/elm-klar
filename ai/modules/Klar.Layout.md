@@ -121,7 +121,8 @@ grid : List (Attribute msg) -> List (Html msg) -> Html msg
 
 Lays the children out in a CSS grid. Use `columns n` for a fixed number of
 equal columns or `minColumn px` for a responsive grid that adds and removes
-columns as the space changes.
+columns as the space changes. Give both for at most `n` columns that stack on a
+narrow screen, a `columnSpan` element included (see `columnSpan`).
 
     Layout.grid [ Layout.columns 3, Layout.gap 4 ] cards
 
@@ -375,8 +376,9 @@ columns : Int -> Attribute msg
 ```
 
 A `grid` with this many equal columns. There is always at least one column:
-0 and negative numbers count as 1. If a grid has both `columns` and `minColumn`,
-`columns` wins.
+0 and negative numbers count as 1. With `minColumn` as well, `columns` is the
+most columns the grid has: `columns 3, minColumn 320` has 3 columns where each
+gets at least 320 pixels, then 2, then 1 on a narrow screen (see `columnSpan`).
 
 ### `minColumn`
 
@@ -389,7 +391,8 @@ wide, sharing the free space between them. Columns that would be empty collapse
 (`auto-fit`), so two children in a wide grid share the whole row. On a screen narrower than one column
 there is a single column of full width. A grid with neither `columns` nor
 `minColumn` behaves like `minColumn 240`. The smallest width is 16 pixels:
-smaller numbers (and 0 and negative numbers) count as 16.
+smaller numbers (and 0 and negative numbers) count as 16. Together with `columns`
+it caps the count: see `columns`.
 
 ### `columnSpan`
 
@@ -400,8 +403,31 @@ columnSpan : Int -> Attribute msg
 How many columns the element takes in the `grid` it sits in: a chart over two
 columns next to two narrow tiles. It is at least 1 and never more than the columns of
 the grid, so `columnSpan 4` in a grid of `columns 3` takes the whole row. A responsive
-grid (`minColumn`) changes its number of columns with the width, so there every
-element takes one column. Give it to the layout that is the child of the grid, around
+grid with only `minColumn` has no fixed count, so there every element takes one column.
+
+For a span that stacks on a narrow screen, give the grid both `columns` and
+`minColumn`. The grid then has as many columns as fit (at most `columns`), and a
+spanned element takes at most the columns there are: in
+`columns 3, minColumn 320` a `columnSpan 2` element takes 2 of 3 columns on a
+wide screen, the whole row when only 2 fit, and on a phone, where 1 fits, every
+element stacks in one column of full width. No width or resize handling in the
+page is needed:
+
+    Layout.grid [ Layout.columns 3, Layout.minColumn 320 ]
+        [ Layout.stack [ Layout.columnSpan 2 ] [ detailsCard ]
+        , sidePanel
+        ]
+
+Such a grid counts its columns from its own width (it is a CSS size container), so
+it takes the full width of the place it is in, and inside a `row` it shares the row
+with the elements beside it. It has no width of its own: in a place that is only as
+wide as its content (a `Klar.Popover`, a dialog or table cell without a set width,
+an inline element) it shrinks to nothing. There use `columns` alone, or give the
+place a width. In a browser without CSS `round()` or container units (Chrome
+before 125, Firefox before 118, Safari before 16) a spanned element in such a grid
+takes the whole row at every width. A grid with both and a `columnSpan` of its own
+is drawn inside a `div` that carries the span.
+Give `columnSpan` to the layout that is the child of the grid, around
 a card if the cell is a card, or to a grid inside the grid (a block of tiles over two
 columns; its own `columns` are for what is inside it):
 

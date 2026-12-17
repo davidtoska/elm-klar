@@ -164,6 +164,10 @@ that are a bare character (`char '?'`, `sequence [ char 'g', char 'o' ]`) in
 their own list, and give `listen`, `subscription` and `update` the same
 combined list each time, built from the setting:
 
+    type Msg
+        = OpenPalette
+        | OpenHelp
+
     modifierShortcuts : List (Shortcut.Shortcut Msg)
     modifierShortcuts =
         [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Open the command palette" OpenPalette
@@ -174,9 +178,9 @@ combined list each time, built from the setting:
     characterKeys =
         [ Shortcut.shortcut (Shortcut.char '?') "Help" "Show the keyboard shortcuts" OpenHelp ]
 
-    shortcutsFor : Model -> List (Shortcut.Shortcut Msg)
-    shortcutsFor model =
-        if model.singleKeyShortcuts then
+    shortcutsFor : { settings | singleKeyShortcuts : Bool } -> List (Shortcut.Shortcut Msg)
+    shortcutsFor { singleKeyShortcuts } =
+        if singleKeyShortcuts then
             modifierShortcuts ++ characterKeys
 
         else

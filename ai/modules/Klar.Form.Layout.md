@@ -391,6 +391,13 @@ when there is no `onFocusField`), and the box itself can take focus
 (`role="alert"`). The focusable box is a `role="group"` named by the title of the
 alert inside it, so the focus announces "The form has 2 errors". Reads `id`, `labels`, `onFocusField` and `settings`.
 
+A line is the message exactly as given, after the field's label from `labels`
+when it has one ("Quantity: This field is required."). The summary never rewords
+a message: a line such as "Quantity is required." was written that way by the
+code that made the problem (a check of the application's own before the request,
+for example), not by the summary, and a 422 message reaches the summary as the
+server wrote it.
+
 ### `focusSummary`
 
 ```elm

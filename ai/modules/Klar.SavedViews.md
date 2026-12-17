@@ -29,6 +29,7 @@ type alias SavedView =
     , key : Maybe String
     , isLocked : Bool
     , layout : Maybe Table.Layout
+    , params : Maybe (List ( String, String ))
     }
 savedView : String -> Rule.Rule -> SavedView
 withNote : String -> SavedView -> SavedView
@@ -37,6 +38,7 @@ asShared : SavedView -> SavedView
 asLocked : SavedView -> SavedView
 withQuery : Table.Query -> SavedView -> SavedView
 withLayout : Table.Layout -> SavedView -> SavedView
+withParams : List ( String, String ) -> SavedView -> SavedView
 withKey : String -> SavedView -> SavedView
 
 -- A backend that keeps each view
@@ -63,6 +65,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 currentRule : Rule.Rule -> Attribute msg
 currentQuery : Table.Query -> Attribute msg
 currentLayout : Table.Layout -> Attribute msg
+currentParams : List ( String, String ) -> Attribute msg
 remote : Remote.Remote a -> Attribute msg
 onRetry : msg -> Attribute msg
 shareable : Attribute msg
@@ -161,6 +164,31 @@ saved view also holds which columns are shown, their widths and the density (a
 A layout never marks a view "modified" (dragging a column a little wider is not a
 change of what the view shows), and a view that holds no layout leaves the columns
 as they are.
+
+**The page's own parameters too**: a quick filter or a status that the page keeps outside
+the rule (with [Klar.ServerList](Klar.ServerList.md): `setParams`) is saved with the view when
+you give `currentParams`, marks the active view "modified" when it differs, and comes back
+in `.params` of `active`. `ServerList.viewSavedViews` gives it and applies it for you; with
+a `SavedViews` of your own, apply it beside the rule when `revision` changed, as in the
+example above (a view that holds no parameters, `Nothing`, leaves them as they are). A
+pair with an empty value is no parameter: it is dropped, so `[ ( "quick", "" ) ]` holds
+none and compares equal to `[]`.
+
+    -- after the user applied a view; `next` is the model with the new views
+    case SavedViews.active views |> Maybe.andThen .params of
+        Just pairs ->
+            { next | quick = quickOf pairs }
+
+        Nothing ->
+            next
+
+    quickOf : List ( String, String ) -> String
+    quickOf pairs =
+        pairs
+            |> List.filter (\( name, _ ) -> name == "quick")
+            |> List.head
+            |> Maybe.map Tuple.second
+            |> Maybe.withDefault ""
 
 **Open the save form from a command or a shortcut**: `startSave` opens the list
 with the "Save current view" form open and focus in its name field, so that a
@@ -290,6 +318,7 @@ type alias SavedView =
     , key : Maybe String
     , isLocked : Bool
     , layout : Maybe Table.Layout
+    , params : Maybe (List ( String, String ))
     }
 ```
 
@@ -298,7 +327,8 @@ case. The `note` is a short description shown under the name. `isDefault` marks
 the view that "Reset" returns to; at most one view is the default. `isShared`
 is set by the application, and the list shows a badge for it. `query` is the search,
 sort, filters and page size of the table, when the view holds them, and `layout` its
-columns and density. `key` is the id your
+columns and density. `params` are the page's own parameters (a quick filter kept outside
+the rule, `currentParams`), `Nothing` for a view that holds none. `key` is the id your
 backend gave the view (`withKey`), `Nothing` until it is stored; a rename keeps it, so
 `changes` can tell a rename from a new view.
 
@@ -374,6 +404,23 @@ Gives the view a table layout: which columns are shown, their widths and the
 density. Use it for views you make yourself; the ones the user saves get it from
 `currentLayout`.
 
+### `withParams`
+
+```elm
+withParams : List ( String, String ) -> SavedView -> SavedView
+```
+
+Gives the view the page's own parameters: name and value pairs such as a quick filter
+or a status kept outside the rule (with [Klar.ServerList](Klar.ServerList.md), what
+`ServerList.setParams` takes). Use it for views you make yourself; the ones the user saves
+get them from `currentParams` (`ServerList.viewSavedViews` gives it). `[]` is a view that
+holds "no parameters" and clears them when applied; a view without `withParams` leaves
+them as they are. The pairs are kept sorted, each once, and a pair with an empty value is
+dropped (it is no parameter).
+
+    SavedViews.savedView "Late orders" Rule.emptyGroup
+        |> SavedViews.withParams [ ( "quick", "late" ) ]
+
 ### `withKey`
 
 ```elm
@@ -397,7 +444,7 @@ What to send to a backend that keeps each view by its key:
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query, layout, default or sharing changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout, parameters, default or sharing changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
@@ -460,8 +507,9 @@ encode : SavedView -> Json.Encode.Value
 
 One view as JSON: the name, the rule (`Rule.encode`), the note, the flags (default,
 shared and locked, read back by `decoder`), the
-table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, and
-the key when it has one. It carries
+table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, the
+page's parameters (`"params": [["quick", "late"]]`) when it has them, and the key when it
+has one. It carries
 a version, `"v": 1`.
 
 ### `decoder`
@@ -475,7 +523,10 @@ the flags and the query may be missing, a field it does not know is ignored, and
 newer than 1 is refused. A query that is there but cannot be read (see
 `Table.queryDecoder`) fails the view: silently dropping it would apply the rule alone
 and show another table than the one that was saved. A layout that cannot be read is
-left out (`Nothing`): the view still shows the same rows. The rule is read as
+left out (`Nothing`): the view still shows the same rows. Parameters that are missing (a
+view stored before views held them) give `Nothing`, so applying it leaves the page's
+parameters alone; parameters that are there but cannot be read (each pair is a list of exactly two strings) fail the view, as a query
+does. The rule is read as
 `Rule.decoder` reads it.
 
     Decode.decodeString SavedViews.decoder text
@@ -617,6 +668,25 @@ currentLayout : Table.Layout -> Attribute msg
 The layout of the table next to the filters, `Table.layout model.table`. A view
 that is saved holds it, and "Update view" replaces it; it never marks the active view
 "modified". Without it views leave the columns alone.
+
+### `currentParams`
+
+```elm
+currentParams : List ( String, String ) -> Attribute msg
+```
+
+The page's own parameters now: name and value pairs that filter the list outside
+the rule (a quick filter, a status tab). A view that is saved holds them with the rule,
+"Update view" replaces them, and the active view is "modified" when the parameters it
+holds differ from these. Without it views hold no parameters. `ServerList.viewSavedViews`
+gives it for you when the list has parameters (`ServerList.setParamNames`); with a
+`SavedViews` of your own, apply `.params` of `active` yourself, as the rule.
+
+    SavedViews.view ViewsMsg
+        [ SavedViews.currentRule model.rule
+        , SavedViews.currentParams [ ( "quick", model.quick ) ]
+        ]
+        model.views
 
 ### `remote`
 

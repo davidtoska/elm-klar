@@ -11,6 +11,7 @@ Types: `Msg`, `Tab`, `State`, `Attribute`
 ```elm
 -- View
 view : (Msg key -> msg) -> List (Attribute key msg) -> State key -> Html msg
+links : List (Attribute key msg) -> { current : key, href : key -> Link.Target } -> Html msg
 
 -- State
 type State key  -- opaque: no constructors are exposed
@@ -117,6 +118,12 @@ skipped.
 The strip is a `tablist` of `tab` buttons and the panel a `tabpanel` named by its tab.
 Name the strip with `ariaLabel`. A strip wider than its container scrolls sideways.
 
+**Tabs that are pages.** When every tab is an address of its own (the overview,
+members and settings of a project, each a route), use `links` instead: the same
+strip drawn as a `nav` of real links, with no `State` and no `Msg`. The route says
+which tab is current, a tab opens in a new tab with Ctrl or Cmd and a middle click,
+and nothing has to be kept in step with the URL.
+
 ## View
 
 ### `view`
@@ -129,6 +136,47 @@ The tab list, and under it (beside it, with `vertical`) the panel of the active 
 when the tabs have panels. The first argument wraps the strip's `Msg` in your own message
 type. When the active key belongs to no enabled tab, the first enabled tab is shown as
 active, with its panel.
+
+### `links`
+
+```elm
+links : List (Attribute key msg) -> { current : key, href : key -> Link.Target } -> Html msg
+```
+
+Tabs that are pages: the strip of `view`, with the same look and the same
+`Tab` values, drawn as a navigation landmark (`<nav>`, named by `ariaLabel`) of
+real links (`<a href>`). Give the key of the page the user is on as `current`
+(from your route) and the address of each tab as `href`, a `Link.Target` made with
+`Link.internal` ([Klar.Link](Klar.Link.md)). There is no `State` and no `Msg`: in a
+`Browser.application` a click on a tab reaches `onUrlRequest` like any link, your
+route changes and the strip follows it.
+
+    type ProjectTab
+        = Overview
+        | Members
+        | Settings
+
+    Tabs.links
+        [ Tabs.ariaLabel "Project"
+        , Tabs.tabs
+            [ Tabs.tab Overview "Overview"
+            , Tabs.tab Members "Members" |> Tabs.withCount 8
+            , Tabs.tab Settings "Settings"
+            ]
+        ]
+        { current = model.tab
+        , href = \tab -> Link.internal (projectUrl project.id tab)
+        }
+
+The current tab is marked `aria-current="page"`, the pattern for navigation (not a
+`tablist`, which is for panels of one page), and drawn active; when `current`
+belongs to no tab, no tab is. Every link is a Tab stop and the arrow keys are left
+to the page; a link opens in a new tab with Ctrl or Cmd and a middle click. A
+`disabledTab` is a link that cannot be followed (no `href`, `aria-disabled`).
+`withIcon`, `withCount`, `withBadge`, `withTitle`, `boxed`, `small`, `fill`,
+`vertical` and `settings` work as in `view`; `withPanel` and `manual` have no
+effect (the page below the strip is the view of the route). A strip wider than
+its container scrolls sideways.
 
 ## State
 

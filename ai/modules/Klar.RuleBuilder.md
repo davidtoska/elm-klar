@@ -185,7 +185,7 @@ that appears. Groups can be collapsed to a one-line summary.
 it (collapsed groups, open pickers and menus, the JSON and import panels, the
 last change that can be undone). The built-in text (buttons, issue messages,
 the summary sentence) follows the language of `settings`, which is English by default; the labels
-of fields and choices come from the application. An empty rule reads "Every row is included."
+of fields and choices come from the application. An empty rule reads "No conditions yet. Every row is included."
 and "All rows"; `emptyText` names what it lets through when it picks something other than rows.
 
 **Ids and names** (for browser tests; `id` is the string given to `init`,

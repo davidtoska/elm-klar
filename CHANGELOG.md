@@ -63,8 +63,33 @@ gallery first used. If you built against a source checkout, change these before 
 - A `CommandPalette` option is the inner `.klar-palette__item` (its row is `role="none"`),
   so a click on the option, also a script's `click()`, always closes the palette.
 - A `SegmentedControl` segment's label has the id `<id>-option-<index>`.
+- `Table.groupBy` hides the column it groups by while grouped (the group rows name the
+  value); the user's column-chooser choice still wins, `alwaysVisible` columns stay, and the
+  column is still searched and exported first in CSV. Tick it or `setColumnVisible … True`
+  if you want it beside the group rows; `hiddenByDefault` on a group column is no longer needed.
+- `Form.rejected` moves to the step of the first problem also from a review step with no
+  fields (it used to stay there): drop a `goToProblem` written for that.
+- `Layout.grid` with both `columns n` and `minColumn px` has at most `n` columns of at least
+  `px` each, fewer as it narrows, and a `columnSpan` child stacks to the whole row when fewer
+  columns fit (before, `columns` won and `minColumn` was ignored).
+- The `SavedView` record has a `params` field (`Nothing` for a view that keeps no page
+  parameters): add `params = Nothing` where you build one literally.
 
 ### Foundations and components
+
+- New in run 39: `Remote.isNotAsked` (and docs: never compare a `Remote` with `==`),
+  `NumberInput.text` (the text that is not a number yet, so an invalid entry is told from an
+  empty field), `CardList.href` (card titles as real links that can open in a new tab),
+  `Tabs.links` (tabs that are pages: a nav of links with `aria-current`, no State),
+  `SavedViews.withParams`, `SavedViews.currentParams` and `ServerList.setViewParamNames`
+  (saved views carry the page parameters you name, such as a quick filter), `Menu.newTab`
+  (a `Menu.link` to a page of the app opens in a new tab, like `Link.newTab`). Docs: one fixed
+  unit is `NumberInput.suffixText`, not QuantityInput; `MultiSelect.creatable` for a
+  directory plus free values; free text with suggestions in a Klar.Form (Autocomplete beside
+  `Form.edit`); `FormLayout.errorSummary` never rewords a message; a ServerList summary with
+  a shape of its own; saved views beside a `WorkQueue`; filter your own records before
+  `TimeGrid` events. A visible chart table with no name is no longer a Tab stop. klar-lint's
+  `opener-without-id` accepts a literal `""` opener.
 
 - New in run 38: `Kanban.withTotalCount` (a column the server cut short shows the true
   count, ends with how many cards were not loaded, and counts them against the WIP limit),

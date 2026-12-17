@@ -1317,7 +1317,7 @@ isColumnVisible : ColumnId -> State id -> Maybe Bool
 
 Whether the user chose to show (`Just True`) or hide (`Just False`) the
 column with this id. `Nothing` means no choice yet: the column follows its
-default, shown unless it is `hiddenByDefault`. With `setColumnVisible` this lets
+default, shown unless it is `hiddenByDefault` or the column of `groupBy`. With `setColumnVisible` this lets
 you remember the user's column choices.
 
 ### `setColumnVisible`
@@ -2069,7 +2069,8 @@ exportCsv : String -> Attribute id row msg
 ```
 
 Adds an "Export" menu to the toolbar (and to the bar that shows while rows are
-selected) that downloads the visible columns as a CSV file. The `String` is the
+selected) that downloads the visible columns as a CSV file (and, first, the hidden
+column of `groupBy`). The `String` is the
 file name, used as given (`"orders.csv"`).
 
 The menu offers all matching rows (client mode), the selected rows and the
@@ -2078,7 +2079,8 @@ current page, the last two with a suffix in the file name (`orders-selected.csv`
 also in a `virtual` table that draws part of it), so the selected rows are
 offered only while every selected row is on the page; when some are selected on
 other pages the menu says how many and offers the page only. Build that file from
-your backend (read `selection`, which can be `AllMatching`). Hidden columns and
+your backend (read `selection`, which can be `AllMatching`). Hidden columns (except the column
+of `groupBy`, which is hidden while grouped and comes first) and
 `notExported` columns are left out, and so are `custom` and `actions` columns
 unless they have `exportAs`. Text that a spreadsheet could run as a formula is
 made safe. See `csvSeparator` for the field separator.
@@ -2225,15 +2227,22 @@ Client mode only (without `server`); a table in server mode ignores it, and so
 does a table that has no column with this id: either way the rows are shown
 ungrouped, with no error. Works with `virtual`.
 
-**Hide the group column.** The group row already names the value, so give the
-column you group by `hiddenByDefault` and it is not repeated on every row. It still
-groups, filters and is searched; the user can show it again in the column chooser
-(`columnChooser`); and the CSV export (`exportCsv`) puts it first while it is hidden,
-since a file has no group rows. The grouping does not hide the column by itself.
+**The group column is hidden while grouped.** The group row already names the
+value, so the column you group by is left out of the header and the rows, as if it
+were `hiddenByDefault`, for as long as the table is grouped by it; when the grouping
+ends or moves to another column (a grouping the user switches: pass `groupBy` only
+for the chosen column), it comes back. It still groups, filters and is searched (its
+value is on the group rows). The user's own choice wins: ticking it in the column
+chooser (`columnChooser`, where it is unticked while hidden) or `setColumnVisible`
+shows it beside the group rows, and a column they hid stays hidden after the
+grouping ends. An `alwaysVisible` column is never hidden. The CSV export
+(`exportCsv`) puts it first while it is hidden, since a file has no group rows.
+When the header that held the Tab stop is hidden, the Tab stop moves to the first
+header of the row (focus itself is not moved).
 
     Table.view TableMsg
         [ Table.columns
-            [ Table.text (Table.columnId "status") "Status" .status [ Table.hiddenByDefault ]
+            [ Table.text (Table.columnId "status") "Status" .status []
             , Table.text (Table.columnId "id") "Order" .id []
             , Table.money (Table.columnId "total") "Total" .total [ Table.footerSum ]
             ]
@@ -3101,8 +3110,8 @@ hiddenByDefault : ColumnAttribute row msg
 ```
 
 The column starts hidden. The user can show it in the column chooser (see
-`columnChooser`), and you can with `setColumnVisible`. Give it to the column of
-`groupBy`, whose value the group row already shows.
+`columnChooser`), and you can with `setColumnVisible`. The column of `groupBy`
+does not need it: it is hidden while the table is grouped by it.
 
 ### `alwaysVisible`
 
@@ -3237,7 +3246,9 @@ includeInSearch : ColumnAttribute row msg
 
 The search box looks in this column. Text, date, date and time, badge, status and yes / no
 columns are searched by default; number columns are not (searching "42" rarely
-means an item count). Only visible columns are searched.
+means an item count). Only visible columns are searched, except the column
+the table is grouped by (`groupBy`, client mode), which is hidden while grouped and
+still searched.
 
 ### `exportAs`
 

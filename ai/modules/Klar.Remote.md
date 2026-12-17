@@ -17,6 +17,7 @@ map2 : (a -> b -> c) -> Remote a -> Remote b -> Remote c
 map3 : (a -> b -> c -> d) -> Remote a -> Remote b -> Remote c -> Remote d
 toMaybe : Remote a -> Maybe a
 withDefault : a -> Remote a -> a
+isNotAsked : Remote a -> Bool
 isLoading : Remote a -> Bool
 isLoaded : Remote a -> Bool
 isFailed : Remote a -> Bool
@@ -120,6 +121,25 @@ Read the data with `toMaybe`, `withDefault` or `map`, which see refreshed data t
 and combine two with `map2` (three with `map3`). A `case` of your own on a `Remote` needs a branch for
 `Kept` (or `toMaybe`): a `case` that only knows `Loaded` shows a skeleton while the
 data is refreshed.
+
+**Do not compare a `Remote` with `==`.** `==` compares the data inside too: two
+`Loaded` (or `Kept`) values whose data holds a function make Elm throw at run time
+(an optimized build throws in `_Utils_eqHelp`), and for `Kept` it also compares the
+time and the refresh flag, which is not what you mean. Ask with a predicate or a
+`case`, which never throw:
+
+    if Remote.isNotAsked model.latest then
+        fetchLatest
+
+    else
+        Cmd.none
+
+    case model.latest of
+        NotAsked ->
+            fetchLatest
+
+        _ ->
+            Cmd.none
 
 A `Problem` says what went wrong in terms that decide what to tell the user: a
 `Kind` (whether trying again could help), an optional title, explanation and
@@ -261,6 +281,21 @@ withDefault : a -> Remote a -> a
 The data, or a fallback while it is not there.
 
     Remote.withDefault [] model.orders
+
+### `isNotAsked`
+
+```elm
+isNotAsked : Remote a -> Bool
+```
+
+Whether nothing has been asked for yet. Use it (or a `case`) rather than `==`,
+which is never the way to look at a `Remote` (see the module docs).
+
+    if Remote.isNotAsked model.orders then
+        ( { model | orders = Remote.refresh model.orders }, fetchOrders )
+
+    else
+        ( model, Cmd.none )
 
 ### `isLoading`
 

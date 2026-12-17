@@ -34,6 +34,7 @@ heading : String -> Item msg
 withIcon : Icon.Icon -> Item msg -> Item msg
 withShortcut : Shortcut.Keys -> Item msg -> Item msg
 withHint : String -> Item msg -> Item msg
+newTab : Item msg -> Item msg
 danger : Item msg -> Item msg
 disabledItem : Item msg -> Item msg
 
@@ -129,7 +130,8 @@ another site, in the language of `settings`.
 "Settings" in a user menu) is a `link` with a [Klar.Link](Klar.Link.md) `Target`:
 a real `<a href>`, so `Ctrl`+click, the middle button and `Ctrl+Enter` open it in
 a new tab, and in a `Browser.application` a plain click or `Enter` reaches your
-`onUrlRequest` like any other link. No message of your own is needed:
+`onUrlRequest` like any other link (one with `newTab` is left to the browser, which
+opens the tab). No message of your own is needed:
 
     Menu.items
         [ Menu.link "Settings" (Link.internal "/settings")
@@ -282,7 +284,7 @@ type alias Item msg = Menu.Popup.Item msg
 One entry of the menu: an action, a link, a submenu, a separator or a heading.
 Make them with `item` (or `checkItem`, `radioItem`), `link`, `submenu`, `separator`
 and `heading`, and refine an action or a link with `withIcon`, `withShortcut`,
-`withHint`, `danger` and `disabledItem`. Every component that takes menu items
+`withHint`, `danger` and `disabledItem` (a link also with `newTab`). Every component that takes menu items
 ([Klar.ContextMenu](Klar.ContextMenu.md), [Klar.Menubar](Klar.Menubar.md),
 [Klar.SplitButton](Klar.SplitButton.md), `Table.rowActions`, `CommentThread.menu`)
 draws a `link` the same way. It is opaque; a compiler message may call it `Klar.Menu.Popup.Item`, which is
@@ -319,7 +321,8 @@ tab ("Open", "Invoice"); use `item` for an action.
 
 A click, or `Enter` on the highlighted link, follows it as the browser follows
 any link, and closes the menu: in a `Browser.application` it reaches your
-`onUrlRequest`, like every other link (see [Klar.Link](Klar.Link.md)). `Ctrl` or
+`onUrlRequest`, like every other link (see [Klar.Link](Klar.Link.md)); a link with
+`newTab` is left to the browser, which opens it in a new tab. `Ctrl` or
 `Cmd` with a click or `Enter`, and the middle button, open it in a new tab (a
 click with `Ctrl` is a click, and closes the menu; the middle button makes no
 click, and the menu stays open). `Space`, which follows no link, does nothing on
@@ -331,7 +334,8 @@ work the same. The pointer highlights a link without moving focus to it (that
 would scroll a half-hidden row under the pointer): `Enter` then first moves focus
 to the link, and a second `Enter` follows it. As with `Klar.Link`, a link to another site opens in a new tab, with
 an arrow at the right and "(opens in a new tab)" for screen readers, in the
-language of `settings`, and a `download` target saves its file.
+language of `settings`, and a `download` target saves its file. A page of the
+application opens in a new tab with `newTab`.
 
 `withIcon`, `withShortcut`, `withHint`, `danger` and `disabledItem` work on it as on
 `item`; a disabled link has no `href`. A link item needs no message, and sends
@@ -452,6 +456,27 @@ withHint : String -> Item msg -> Item msg
 Right-aligned gray text after the label, for a short note that is not a
 shortcut ("3 left", "Beta"). It is part of the item's name for screen readers.
 Use `withShortcut` for a keyboard shortcut.
+
+### `newTab`
+
+```elm
+newTab : Item msg -> Item msg
+```
+
+Opens a `link` in a new tab (`target="_blank"` with `rel="noopener noreferrer"`),
+marked with the arrow at the right and "(opens in a new tab)" for screen readers,
+in the language of `settings`, as a link to another site always is. Use it for a
+page of your own application that the user should keep beside the one they work
+on, such as a print view. It is the same idea as `Link.newTab` and `Button.newTab`.
+It changes only a link to a page of the application or of the web: an action
+(`item`), a submenu, a disabled link, an email or telephone link and a file link
+(`Link.download`, `Link.serverFile`) stay as they are. The default is a link in
+the same tab.
+
+    Menu.items
+        [ Menu.link "Print" (Link.internal "/print/orders/10001") |> Menu.newTab
+        , Menu.item "Archive" (Archive "10001")
+        ]
 
 ### `danger`
 

@@ -285,7 +285,10 @@ Every segment also has an id of its own that never changes with the selection:
 (`period-option-0`, `period-option-1` ...). It is on the segment's `label`, so a test
 or a script clicks it to choose that segment. The radio input inside carries `<id>`
 itself while it is the chosen (or first choosable) segment and `<id>-<index>`
-otherwise; do not use those two for anything but focus.
+otherwise; do not use those two for anything but focus. So `id` is not on the group's
+element: the `radiogroup` element has `<id>-group` (and `<id>` itself only when no segment
+can take the focus). To find the group in a test use `<id>-group`; to read or choose a
+segment use `<id>-option-<index>`.
 
 ## Look and behavior
 

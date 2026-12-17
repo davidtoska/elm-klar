@@ -23,6 +23,7 @@ type Attribute record id msg  -- opaque: no constructors are exposed
 id : String -> Attribute record id msg
 selection : List id -> (List id -> msg) -> Attribute record id msg
 onOpen : (id -> msg) -> Attribute record id msg
+href : (record -> Link.Target) -> Attribute record id msg
 actions : (record -> List (Html msg)) -> Attribute record id msg
 onLoadMore : msg -> Attribute record id msg
 onRetry : msg -> Attribute record id msg
@@ -52,8 +53,10 @@ Do not use when: rows must be sorted, filtered or edited in columns; use `Klar.T
         }
 
 `selection` is controlled by the application. Selecting or clearing the loaded
-cards preserves selections on other pages. A card's title is a button only when
-`onOpen` is supplied; actions and checkboxes are never nested in that button.
+cards preserves selections on other pages. A card's title is plain text by default,
+a button with `onOpen` (open a drawer or panel of this page) and a link with
+`href` (go to the record's own page, which the browser can open in a new tab);
+actions and checkboxes are never nested in that button or link.
 Records and ids must be unique within the list. Ordering and paging belong to the
 application; this component never truncates the supplied records.
 
@@ -125,7 +128,31 @@ complete selection. Clearing loaded cards keeps ids from other pages.
 onOpen : (id -> msg) -> Attribute record id msg
 ```
 
-Turns each title into a button that sends its record's id. Absent by default.
+Turns each title into a button that sends its record's id: for a card that opens
+a drawer or a panel of the same page. To go to the record's own page use `href`,
+which the browser can open in a new tab. With both, the last one wins. Absent by
+default.
+
+### `href`
+
+```elm
+href : (record -> Link.Target) -> Attribute record id msg
+```
+
+Turns each title into a link (`<a href>`) to the record's page, a `Link.Target`
+made with `Link.internal` or `Link.external` ([Klar.Link](Klar.Link.md)), so an
+address from the data cannot lead somewhere else. A real link opens in a new tab
+with Ctrl or Cmd and a middle click, shows its address on hover and is announced as
+a link; in a `Browser.application` a plain click reaches `onUrlRequest`. It is drawn
+as `Link.view [ Link.standalone ]` draws it, in bold; a page on another site opens in
+a new tab with the arrow icon and "(opens in a new tab)" for screen readers, in
+the language of `settings`. With both `href` and `onOpen` the last one wins.
+Absent by default.
+
+    import Klar.CardList as CardList
+    import Klar.Link as Link
+
+    CardList.href (\product -> Link.internal ("/products/" ++ String.fromInt product.id))
 
 ### `actions`
 
