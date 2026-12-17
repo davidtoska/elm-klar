@@ -16,7 +16,9 @@ import Page.EmployeeEdit
 import Page.EmployeeHistory
 import Page.Home
 import Page.Inbox
+import Page.LeaveBalances
 import Page.LeaveForm
+import Page.LeavePolicies
 import Page.LeaveRequest
 import Page.LeaveRequests
 import Page.MyLeave
@@ -51,6 +53,8 @@ type Page
     | LeaveRequest Page.LeaveRequest.Model
     | LeaveRequests Page.LeaveRequests.Model
     | AbsenceCalendar Page.AbsenceCalendar.Model
+    | LeavePolicies Page.LeavePolicies.Model
+    | LeaveBalances Page.LeaveBalances.Model
     | Inbox Page.Inbox.Model
     | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
@@ -77,6 +81,8 @@ type Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
     | LeaveRequestsMsg Page.LeaveRequests.Msg
     | AbsenceCalendarMsg Page.AbsenceCalendar.Msg
+    | LeavePoliciesMsg Page.LeavePolicies.Msg
+    | LeaveBalancesMsg Page.LeaveBalances.Msg
     | InboxMsg Page.Inbox.Msg
     | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -123,6 +129,12 @@ requires route =
 
         Route.LeaveCalendar ->
             Just "calendar.view"
+
+        Route.LeavePolicies ->
+            Just "leave.manage"
+
+        Route.LeaveBalances ->
+            Just "leave.viewAll"
 
         Route.LeaveEdit _ ->
             Just "leave.request"
@@ -200,6 +212,16 @@ init ctx route query current =
 
             Route.LeaveCalendar ->
                 wrap AbsenceCalendar AbsenceCalendarMsg (Page.AbsenceCalendar.init ctx query)
+
+            Route.LeavePolicies ->
+                wrap LeavePolicies LeavePoliciesMsg (Page.LeavePolicies.init ctx)
+
+            Route.LeaveBalances ->
+                let
+                    ( pm, cmd, _ ) =
+                        Page.LeaveBalances.init ctx query
+                in
+                ( LeaveBalances pm, Cmd.map LeaveBalancesMsg cmd )
 
             Route.Inbox ->
                 wrap Inbox InboxMsg (Page.Inbox.init ctx)
@@ -337,6 +359,16 @@ update ctx msg page =
         ( AbsenceCalendarMsg inner, AbsenceCalendar pm ) ->
             step AbsenceCalendar AbsenceCalendarMsg (Page.AbsenceCalendar.update ctx inner pm)
 
+        ( LeavePoliciesMsg inner, LeavePolicies pm ) ->
+            step LeavePolicies LeavePoliciesMsg (Page.LeavePolicies.update ctx inner pm)
+
+        ( LeaveBalancesMsg inner, LeaveBalances pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.LeaveBalances.update ctx inner pm
+            in
+            ( LeaveBalances next, Cmd.map LeaveBalancesMsg cmd, outs )
+
         ( InboxMsg inner, Inbox pm ) ->
             let
                 ( next, cmd, outs ) =
@@ -453,6 +485,12 @@ draw ctx page =
 
         AbsenceCalendar pm ->
             Html.map AbsenceCalendarMsg (Page.AbsenceCalendar.view ctx pm)
+
+        LeavePolicies pm ->
+            Html.map LeavePoliciesMsg (Page.LeavePolicies.view ctx pm)
+
+        LeaveBalances pm ->
+            Html.map LeaveBalancesMsg (Page.LeaveBalances.view ctx pm)
 
         Inbox pm ->
             Html.map InboxMsg (Page.Inbox.view ctx pm)
@@ -589,6 +627,12 @@ overlays ctx page =
 
         AbsenceCalendar pm ->
             List.map (Overlay.map AbsenceCalendarMsg) (Page.AbsenceCalendar.overlays ctx pm)
+
+        LeavePolicies pm ->
+            List.map (Overlay.map LeavePoliciesMsg) (Page.LeavePolicies.overlays ctx pm)
+
+        LeaveBalances pm ->
+            List.map (Overlay.map LeaveBalancesMsg) (Page.LeaveBalances.overlays ctx pm)
 
         Inbox pm ->
             List.map (Overlay.map InboxMsg) (Page.Inbox.overlays ctx pm)

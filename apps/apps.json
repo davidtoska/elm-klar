@@ -124,7 +124,9 @@
         "apps/people/scripts/browser-calendar.test.mjs",
         "apps/people/scripts/browser-lang.test.mjs",
         "apps/people/scripts/browser-yearend.test.mjs",
-        "apps/people/scripts/browser-live.test.mjs", "apps/people/scripts/browser-hire.test.mjs", "apps/people/scripts/browser-directory.test.mjs"
+        "apps/people/scripts/browser-live.test.mjs", "apps/people/scripts/browser-hire.test.mjs", "apps/people/scripts/browser-directory.test.mjs",
+        "apps/people/scripts/browser-leaveadmin.test.mjs",
+        "apps/people/scripts/browser-j18.test.mjs"
       ]
     },
     {
@@ -171,7 +173,8 @@
         "apps/ledger/scripts/browser-narrow.test.mjs",
         "apps/ledger/scripts/browser-bank.test.mjs",
         "apps/ledger/scripts/browser-reconcile.test.mjs",
-        "apps/ledger/scripts/browser-parts.test.mjs", "apps/ledger/scripts/browser-dashboard.test.mjs", "apps/ledger/scripts/browser-statements.test.mjs", "apps/ledger/scripts/browser-vat.test.mjs"
+        "apps/ledger/scripts/browser-parts.test.mjs", "apps/ledger/scripts/browser-dashboard.test.mjs", "apps/ledger/scripts/browser-statements.test.mjs", "apps/ledger/scripts/browser-vat.test.mjs",
+        "apps/ledger/scripts/browser-close.test.mjs"
       ]
     },
     {

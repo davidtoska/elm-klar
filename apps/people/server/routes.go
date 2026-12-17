@@ -119,6 +119,13 @@ func (s *Server) routes() {
 	a.Route("GET /api/saved-views", "directory.view", h(s.listViews))
 	a.Route("PUT /api/saved-views", "directory.view", h(s.saveViews))
 	a.Route("GET /api/holidays", "calendar.view", h(s.holidayList))
+	a.Route("GET /api/leave/policies", "leave.manage", h(s.listPolicies))
+	a.Route("GET /api/leave/policies/{id}", "leave.manage", h(s.getPolicy))
+	a.Route("PUT /api/leave/policies/{id}", "leave.manage", h(s.updatePolicy))
+	a.Route("POST /api/holidays", "leave.manage", h(s.addHoliday))
+	a.Route("DELETE /api/holidays/{country}/{day}", "leave.manage", h(s.deleteHoliday))
+	a.Route("POST /api/leave/adjustments/bulk", "leave.manage", h(s.bulkAdjust))
+	a.Route("GET /api/leave/balances/export.csv", "leave.viewAll", h(s.exportBalances))
 
 	a.Route("GET /api/reviews", "reviews.participate", h(s.listReviews))
 	a.Route("POST /api/reviews", "reviews.participate", h(s.createReview))

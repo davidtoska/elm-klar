@@ -617,7 +617,8 @@ test('J8 Organisation: the tree opens to a person by keys, a department moves, c
   assert.deepEqual(await checkPage(page), []);
   // By reporting line: the same, down to a person's card.
   await page.evaluate('Array.from(document.querySelectorAll("label, button, [role=radio]")).find(e => e.textContent.trim() === "By reporting line").click()');
-  await page.wait('!!document.querySelector("[role=treeitem][aria-level=\\"1\\"]")', 'the top of the reporting line');
+  // The department tree stays until the switch has rendered: wait for its last department to be gone.
+  await page.wait('!Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.textContent.startsWith("Engineering"))', 'the department tree to go');
   await page.wait('document.querySelectorAll("[role=treeitem]").length > 1', 'the first reports');
   await page.evaluate('document.querySelector("[role=treeitem]").focus()');
   await page.key('ArrowDown');

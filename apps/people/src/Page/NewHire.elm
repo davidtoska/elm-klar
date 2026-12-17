@@ -319,17 +319,8 @@ update ctx msg model =
                                 |> Dict.toList
                                 |> List.map (\( field, message ) -> { field = field, label = "", message = message, step = Nothing })
 
-                        ( rejected, rejectedCmd ) =
-                            Form.rejected problems form model.form
-
-                        -- the review step has no fields: go to the first problem, as the summary's buttons do
                         ( state, cmd ) =
-                            case Form.problems (Ui.lang ctx) form rejected |> List.head of
-                                Just first ->
-                                    Form.goToProblem form first rejected
-
-                                Nothing ->
-                                    ( rejected, rejectedCmd )
+                            Form.rejected problems form model.form
                     in
                     ( { model
                         | form = state

@@ -79,7 +79,7 @@ func (s *Server) leaveAdjustment(q *req, db DB) (any, error) {
 	if in.Year == 0 {
 		fmt.Sscanf(q.today()[:4], "%d", &in.Year)
 	}
-	if err := q.audit(db, "adjust", "leave", e.ID, fmt.Sprintf("Adjusted the %s balance of %s by %s days", in.Type, e.Name, fmtDays(in.AmountC))); err != nil {
+	if err := q.audit(db, "adjust", "leave", e.ID, fmt.Sprintf("Adjusted the %s balance of %s by %s days: %s", in.Type, e.Name, fmtDays(in.AmountC), strings.TrimSpace(in.Note))); err != nil {
 		return nil, err
 	}
 	a, err := availableFor(db, e, in.Type, in.Year, s.today(), fmt.Sprintf("%04d-12-31", in.Year), 0)
@@ -107,6 +107,14 @@ func (s *Server) leaveBalances(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	l := balanceList(q, year)
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
+		return s.scanBalanceRow(db, rows, year)
+	})
+}
+
+// balanceList is the list of people behind /leave/balances and its CSV.
+func balanceList(q *req, year int) klar.List {
 	l := klar.List{
 		Columns: `e.id,e.number,e.first_name||' '||e.last_name,d.name`,
 		From:    `employees e JOIN departments d ON d.id=e.department_id`,
@@ -118,26 +126,28 @@ func (s *Server) leaveBalances(q *req, db DB) (any, error) {
 	if v := q.intParam("department", 0); v != 0 {
 		l.Where(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, v)
 	}
-	return q.Page(&l, func(rows *sql.Rows) (any, error) {
-		var r balanceRow
-		if err := rows.Scan(&r.ID, &r.Number, &r.Name, &r.Department); err != nil {
-			return nil, err
+	return l
+}
+
+func (s *Server) scanBalanceRow(db DB, rows *sql.Rows, year int) (balanceRow, error) {
+	var r balanceRow
+	if err := rows.Scan(&r.ID, &r.Number, &r.Name, &r.Department); err != nil {
+		return r, err
+	}
+	e, err := loadLeaveEmployee(db, r.ID)
+	if err != nil {
+		return r, err
+	}
+	cards, err := s.balancesOf(db, e, year)
+	if err != nil {
+		return r, err
+	}
+	for _, c := range cards {
+		if c.HasBalance {
+			r.Balances = append(r.Balances, c)
 		}
-		e, err := loadLeaveEmployee(db, r.ID)
-		if err != nil {
-			return nil, err
-		}
-		cards, err := s.balancesOf(db, e, year)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range cards {
-			if c.HasBalance {
-				r.Balances = append(r.Balances, c)
-			}
-		}
-		return r, nil
-	})
+	}
+	return r, nil
 }
 
 // ---- year-end preview ----

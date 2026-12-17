@@ -33,6 +33,8 @@ type Route
     | LeaveRequest Int
     | LeaveRequests
     | LeaveCalendar
+    | LeavePolicies
+    | LeaveBalances
     | Inbox
     | Org
     | Department Int
@@ -64,6 +66,8 @@ parser =
         , Parser.map LeaveRequest (s "leave" </> s "requests" </> Parser.int)
         , Parser.map LeaveRequests (s "leave" </> s "requests")
         , Parser.map LeaveCalendar (s "leave" </> s "calendar")
+        , Parser.map LeavePolicies (s "leave" </> s "policies")
+        , Parser.map LeaveBalances (s "leave" </> s "balances")
         , Parser.map Inbox (s "inbox")
         , Parser.map EmployeeJob (s "people" </> Parser.int </> s "job")
         , Parser.map EmployeeActivity (s "people" </> Parser.int </> s "activity")
@@ -162,6 +166,12 @@ href route =
 
         LeaveCalendar ->
             "/leave/calendar"
+
+        LeavePolicies ->
+            "/leave/policies"
+
+        LeaveBalances ->
+            "/leave/balances"
 
         Inbox ->
             "/inbox"
@@ -286,6 +296,12 @@ title locale route =
 
                 LeaveCalendar ->
                     pick "Fraværskalender" "Absence calendar"
+
+                LeavePolicies ->
+                    pick "Permisjonsregler" "Leave policies"
+
+                LeaveBalances ->
+                    pick "Saldo" "Leave balances"
 
                 Inbox ->
                     pick "Innboks" "Inbox"
