@@ -56,6 +56,16 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"availability", "sales.read", s.h(func(c *Ctx) (any, error) { return availabilityRoute(c.s.store.db, c.r.URL.Query(), c.a.Org) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
+		// Revisions only under the scoped prefix: /api/v1/{kind}/{id}/revisions/{n} would collide with
+		// /api/v1/scope/{org}/{actor}/preferences.
+		if p != "/api/v1/" {
+			app.Route("GET "+p+"{kind}/{id}/revisions", klar.SignedIn, s.h(readable(func(c *Ctx) (any, error) {
+				return c.s.revisions(c.a, c.params["kind"], c.params["id"], "")
+			})))
+			app.Route("GET "+p+"{kind}/{id}/revisions/{n}", klar.SignedIn, s.h(readable(func(c *Ctx) (any, error) {
+				return c.s.revisions(c.a, c.params["kind"], c.params["id"], c.kc.R.PathValue("n"))
+			})))
+		}
 		app.Route("GET "+p+"{kind}/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) {
 			if c.params["id"] == "export.csv" {
 				delete(c.params, "id")

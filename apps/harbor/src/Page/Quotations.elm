@@ -7,6 +7,8 @@ the model until H24 stores them per user.
 -}
 
 import Api exposing (Failure)
+import Api.Records exposing (Action)
+import Command
 import Context exposing (Context)
 import Copy
 import Copy.Quotation as Q
@@ -15,6 +17,8 @@ import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -38,18 +42,21 @@ type alias Row =
     , owner : String
     , date : String
     , amount : Money
+    , marginBp : Maybe Int
+    , lostReason : String
     }
 
 
 type alias Model =
     { list : ServerList.State String Row
     , asked : Bool
+    , create : Maybe Action
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
     | SetQuick String
     | ClearFilters
 
@@ -64,9 +71,11 @@ init =
     { list =
         (ServerList.init "quotations" startingViews).state
             |> ServerList.setParamNames [ "quick" ]
+            |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
     , asked = False
+    , create = Nothing
     }
 
 
@@ -94,26 +103,7 @@ update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update scope msg model =
     case msg of
         ListMsg inner ->
-            let
-                step =
-                    ServerList.update inner model.list
-
-                before =
-                    ServerList.activeView model.list |> Maybe.map .name
-
-                after =
-                    ServerList.activeView step.state |> Maybe.map .name
-            in
-            case ServerList.activeView step.state of
-                Just applied ->
-                    if before /= after && viewQuick applied /= quickOf (ServerList.params step.state) then
-                        follow scope model (ServerList.setParams [ ( "quick", viewQuick applied ) ] step.state)
-
-                    else
-                        follow scope model step
-
-                Nothing ->
-                    follow scope model step
+            follow scope model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -124,8 +114,8 @@ update scope msg model =
                     else
                         follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
-                Ok answer ->
-                    follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                Ok ( answer, create ) ->
+                    follow scope { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         SetQuick value ->
             follow scope model (ServerList.setParams [ ( "quick", value ) ] model.list)
@@ -151,33 +141,19 @@ follow scope model step =
     )
 
 
-{-| As on Orders: a view's rule carries the quick filter, which is a parameter of the list.
+{-| A view keeps the quick filter as a page parameter (`ServerList.setViewParamNames`).
 -}
-quickRule : String -> Rule.Rule
-quickRule quick =
-    if quick == "" then
-        Rule.emptyGroup
-
-    else
-        Rule.is "quick" quick
-
-
-quickField : Rule.Field ()
-quickField =
-    Rule.choiceField "quick" "Quick" (List.map (\q -> { value = q, label = q }) quickFilters) (\_ -> "")
-
-
-viewQuick : SavedViews.SavedView -> String
-viewQuick view_ =
-    Rule.valuesOf [ quickField ] "quick" view_.rule |> Maybe.andThen List.head |> Maybe.withDefault ""
+quickView : String -> String -> SavedViews.SavedView
+quickView name quick =
+    SavedViews.savedView name Rule.emptyGroup |> SavedViews.withParams [ ( "quick", quick ) ]
 
 
 startingViews : List SavedViews.SavedView
 startingViews =
-    [ SavedViews.savedView "Mine, in draft" (quickRule "mine-draft")
-    , SavedViews.savedView "Waiting for approval" (quickRule "review")
-    , SavedViews.savedView "Expiring this week" (quickRule "expiring")
-    , SavedViews.savedView "Lost" (quickRule "lost")
+    [ quickView "Mine, in draft" "mine-draft"
+    , quickView "Waiting for approval" "review"
+    , quickView "Expiring this week" "expiring"
+    , quickView "Lost" "lost"
     ]
 
 
@@ -196,16 +172,17 @@ requestPath request =
             Api.listUrl "quotations" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery [ Url.Builder.string "quick" quick ])
 
 
-answerDecoder : Decoder (ServerList.Answer Row)
+answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )
 answerDecoder =
-    D.map2 (\rows total -> { rows = rows, total = Just total })
+    D.map3 (\rows total create -> ( { rows = rows, total = Just total }, create ))
         (D.field "items" (D.list rowDecoder))
         (D.field "total" D.int)
+        (D.maybe (D.field "create" Api.Records.actionDecoder))
 
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map7 Row
+    D.map8 (\id number title status owner date amount margin -> Row id number title status owner date amount margin)
         (D.field "id" D.string)
         (D.field "number" D.string)
         (D.field "title" D.string)
@@ -213,9 +190,18 @@ rowDecoder =
         (D.oneOf [ D.field "owner" D.string, D.succeed "" ])
         (D.field "date" D.string)
         (D.field "amount" (Money.minorDecoder Money.nok))
+        (D.oneOf [ D.field "marginBp" (D.nullable D.int), D.succeed Nothing ])
+        |> D.map2 (|>) (D.oneOf [ D.field "lostReason" D.string, D.succeed "" ])
 
 
-view : Context -> { toMsg : Msg -> msg } -> Model -> Html msg
+{-| "30,0 %": the margin is null for a role without `margin.read` and a quotation without lines.
+-}
+marginText : Context -> Row -> String
+marginText ctx row =
+    Maybe.map (\bp -> Format.decimal ctx.locale 1 (toFloat bp / 100) ++ " %") row.marginBp |> Maybe.withDefault ""
+
+
+view : Context -> { toMsg : Msg -> msg, command : Command.Msg -> msg, editor : Html msg, blocked : Bool } -> Model -> Html msg
 view ctx config model =
     let
         locale =
@@ -231,18 +217,36 @@ view ctx config model =
             [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
             , Table.link (Table.columnId "title") (Q.quotationCustomer locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "quotations" r.id)) } [ Table.minWidth 240 ]
             , Table.money (Table.columnId "amount") (T.netTotal locale) .amount []
-            , Table.text (Table.columnId "date") (Q.validUntilColumn locale) .date [ Table.width 120 ]
-            , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 120 ]
-            , Table.text (Table.columnId "owner") (Q.preparer locale) .owner [ Table.width 110 ]
             ]
+                ++ (if ctx.can "margin.read" then
+                        [ Table.text (Table.columnId "margin") (Q.marginPercent locale) (marginText ctx) [ Table.width 100, Table.alignRight ] ]
+
+                    else
+                        []
+                   )
+                ++ [ Table.text (Table.columnId "date") (Q.validUntilColumn locale) .date [ Table.width 120 ]
+                   , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 120 ]
+                   , Table.text (Table.columnId "owner") (Q.preparer locale) .owner [ Table.width 110 ]
+                   , Table.text (Table.columnId "lostReason") (Q.lostReason locale) .lostReason [ Table.width 140 ]
+                   ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.kind locale "quotations")
             , PageHeader.subtitle (Q.quotationsIntro locale)
+            , PageHeader.actions
+                (case model.create of
+                    Just action ->
+                        -- The server's `create` (customer and title); the workspace adds the lines.
+                        [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "quotation-new", Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings settings ] (Q.newQuotation locale) ]
+
+                    Nothing ->
+                        []
+                )
             ]
+        , config.editor
         , Layout.row [ Layout.gap 3, Layout.wrap ]
-            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.currentRule (quickRule (quickOf (ServerList.params model.list))), SavedViews.settings settings ] model.list
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.settings settings ] model.list
             , SegmentedControl.view
                 [ SegmentedControl.id "quotations-quick"
                 , SegmentedControl.label (T.quickFilter locale)

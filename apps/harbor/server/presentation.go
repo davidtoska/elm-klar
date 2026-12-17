@@ -102,6 +102,10 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			for _, v := range []string{"correct", "discontinued", "wrong-total", "missing-citation", "outdated", "malformed", "hostile"} {
 				f.Options = append(f.Options, Option{v, v})
 			}
+		case "reasonCode":
+			for _, v := range lostReasonCodes {
+				f.Options = append(f.Options, Option{v, v})
+			}
 		case "disposition":
 			for _, v := range []string{"restock", "repair", "replace", "reject"} {
 				f.Options = append(f.Options, Option{v, v})

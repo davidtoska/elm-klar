@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, persistPreferences, quotationMsg, quotationsDid, scoped, settleReply)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, persistPreferences, quotationMsg, quotationsDid, scoped, settleReply, shortcutMsg, shortcuts)
 
 {-| Main's model, its messages and the small helpers every part of Main uses: the session, the
 scoped path, a reply for the current generation. Main keeps `init`, `update` and the port;
@@ -21,6 +21,7 @@ import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.Customer
@@ -32,6 +33,7 @@ import Page.Quotation
 import Page.Quotations as Quotations
 import Page.SignIn as SignIn
 import Route exposing (Route)
+import Task
 import Time
 
 
@@ -62,6 +64,7 @@ type alias Model =
     , order : Page.Order.Model
     , quotation : Page.Quotation.Model
     , quotations : Quotations.Model
+    , shortcuts : Shortcut.State
     }
 
 
@@ -98,6 +101,7 @@ type Msg
     | OrderMsg Page.Order.Msg
     | QuotationMsg Page.Quotation.Msg
     | QuotationsMsg Quotations.Msg
+    | ShortcutMsg Shortcut.Msg
     | NoOp
 
 
@@ -200,6 +204,32 @@ quotationDid model ( quotation, cmd, out ) =
 
         Page.Quotation.Stay ->
             ( { model | quotation = quotation }, Cmd.map QuotationMsg cmd )
+
+        Page.Quotation.Review submit ->
+            -- "Save and request review": the saved revision's own `submit` form opens.
+            ( { model | quotation = quotation }, Cmd.batch [ Cmd.map QuotationMsg cmd, Task.perform (\_ -> CommandMsg (Command.OpenAction submit)) (Task.succeed ()) ] )
+
+
+{-| The root list of keyboard shortcuts (Klar.Shortcut: one list at the root, built from the
+route): `Mod+S` saves the lines of the quotation workspace, also from inside a grid cell.
+-}
+shortcuts : Model -> List (Shortcut.Shortcut Msg)
+shortcuts model =
+    if Route.kind model.route == "quotations" && Route.record model.route /= "" then
+        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) "Quotation" "Save" (QuotationMsg Page.Quotation.save) |> Shortcut.inInputs ]
+
+    else
+        []
+
+
+shortcutMsg : Shortcut.Msg -> Model -> ( Model, Cmd Msg )
+shortcutMsg inner model =
+    case Shortcut.update (shortcuts model) inner model.shortcuts of
+        ( state, Just (QuotationMsg fired) ) ->
+            quotationMsg fired { model | shortcuts = state }
+
+        ( state, _ ) ->
+            ( { model | shortcuts = state }, Cmd.none )
 
 
 commandEnv : Model -> Command.Env

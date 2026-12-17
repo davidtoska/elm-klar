@@ -32,6 +32,7 @@ func contract() Object {
 			{"path": "/batches", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; stock.read"},
 			{"path": "/movements", "methods": []string{"GET"}, "get": "scrolling: {items,total,offset,limit,sum}; stock.read"},
 			{"path": "/audit", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; audit.read"},
+			{"path": "/{kind}/{id}/revisions", "methods": []string{"GET"}, "get": "{items:[{revision,actor,action,at,status}],current}; /revisions/{n}: {revision,record} projected for the actor"},
 			{"path": "/lookup/{kind}", "methods": []string{"GET"}, "get": "{items:[{id,label,description}]}; q or ids; 25 options"},
 			{"path": "/{list}/export.csv", "methods": []string{"GET"}, "get": "every row the list matches, streamed, audited as export.csv; orders, customers, invoices, requests, quotations, purchases, stock-levels, movements, audit"},
 			{"path": "/exports", "methods": []string{"GET"}, "get": "captured authorized query CSV, audited; kind query parameter required"},

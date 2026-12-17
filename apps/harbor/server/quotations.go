@@ -370,3 +370,59 @@ func quotationQuick(a Actor) func(*List, []string) error {
 		return nil
 	}
 }
+
+// quotationRow is a Quotations list row with the margin in basis points of the net (screen 6);
+// MarginBp is null for a role without margin.read and for a quotation without lines; LostReason is
+// the reason code of a rejected, declined or expired quotation (H14).
+type quotationRow struct {
+	Row
+	MarginBp   *int64 `json:"marginBp"`
+	LostReason string `json:"lostReason"`
+}
+
+func quotationRows(db DB, a Actor, page any) (any, error) {
+	items, ok := page.([]any)
+	if !ok {
+		return page, nil
+	}
+	out := make([]any, 0, len(items))
+	costs := map[string]int64{}
+	for _, item := range items {
+		row := quotationRow{Row: item.(Row)}
+		r, e := recordByID(db, a.Org, row.ID)
+		if e != nil {
+			return nil, e
+		}
+		if contains([]string{"rejected", "declined", "expired"}, r.Status) {
+			row.LostReason = str(r.Data, "lostReason")
+		}
+		if can(a, "margin.read") {
+			var net, cost int64
+			for _, l := range objects(r.Data, "lines") {
+				// As quotationView: lines of the request's `quote` carry neither net nor cost.
+				if _, ok := l["net"]; ok {
+					net += num(l, "net")
+				} else {
+					net += lineNet(num(l, "quantity"), num(l, "price"), num(l, "discount"))
+				}
+				unit, ok := l["cost"]
+				if !ok {
+					product := str(l, "product")
+					if _, known := costs[product]; !known {
+						if p, e := recordByID(db, a.Org, product); e == nil {
+							costs[product] = num(p.Data, "cost")
+						}
+					}
+					unit = costs[product]
+				}
+				cost += num(Object{"c": unit}, "c") * num(l, "quantity")
+			}
+			if net > 0 {
+				bp := roundHalfAway((net-cost)*10000, net)
+				row.MarginBp = &bp
+			}
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}

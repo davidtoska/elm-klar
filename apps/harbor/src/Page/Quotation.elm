@@ -1,4 +1,4 @@
-module Page.Quotation exposing (Config, Model, Msg, Out(..), init, load, update, view)
+module Page.Quotation exposing (Config, Model, Msg, Out(..), init, load, save, update, view)
 
 {-| Screen 7, Quotation workspace (H13, signature A): the header with the role's actions, the
 line part (`Page.Lines`: grid, error summary, totals), the availability summary of the saved
@@ -43,6 +43,7 @@ type alias QuoteView =
 type alias Model =
     { quote : Remote ( Detail, QuoteView )
     , lines : Lines.Model
+    , review : Bool
     }
 
 
@@ -54,11 +55,12 @@ type Msg
 type Out
     = Stay
     | SignedOut Failure
+    | Review Action
 
 
 init : Model
 init =
-    { quote = Remote.NotAsked, lines = Lines.init "quotation-lines" }
+    { quote = Remote.NotAsked, lines = Lines.init "quotation-lines", review = False }
 
 
 load : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
@@ -76,6 +78,7 @@ update ctx scope msg model =
                 sameRevision =
                     Remote.toMaybe model.quote |> Maybe.map (\( d, _ ) -> d.record.id == detail.record.id && d.record.revision == detail.record.revision) |> Maybe.withDefault False
             in
+            -- After "Save and request review" the reloaded revision opens the server's `submit` form.
             -- The workspace timer asks again: an unchanged revision keeps what is typed in the grid.
             ( { model
                 | quote = Remote.settle model.quote (Ok answer)
@@ -85,9 +88,15 @@ update ctx scope msg model =
 
                     else
                         Lines.setRows quote.lines model.lines
+                , review = False
               }
             , Cmd.none
-            , Stay
+            , case ( model.review, List.filter (\a -> a.id == "submit") detail.actions ) of
+                ( True, submit :: _ ) ->
+                    Review submit
+
+                _ ->
+                    Stay
             )
 
         Loaded (Err failure) ->
@@ -108,6 +117,9 @@ update ctx scope msg model =
                         Lines.Saved ->
                             load scope detail.record.id { model | lines = lines } |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map LinesMsg cmd, c ], Stay ))
 
+                        Lines.SavedForReview ->
+                            load scope detail.record.id { model | lines = lines, review = True } |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map LinesMsg cmd, c ], Stay ))
+
                         Lines.Unauthorized failure ->
                             ( { model | lines = lines }, Cmd.map LinesMsg cmd, SignedOut failure )
 
@@ -116,6 +128,13 @@ update ctx scope msg model =
 
                 Nothing ->
                     ( model, Cmd.none, Stay )
+
+
+{-| The `Mod+S` of the workspace: Save of the line part.
+-}
+save : Msg
+save =
+    LinesMsg Lines.save
 
 
 viewDecoder : Decoder QuoteView
@@ -203,6 +222,7 @@ body ctx config model ( detail, quote ) =
         , sites = quote.sites
         , currency = currencyOf quote
         , editable = quote.editable && not config.blocked
+        , canReview = List.any (\a -> a.id == "submit") detail.actions
         , saveLabel =
             if List.member quote.status [ "in review", "approved" ] then
                 Q.saveAndReturn locale

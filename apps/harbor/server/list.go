@@ -473,6 +473,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 			return nil, e
 		}
 	}
+	if kind == "quotations" {
+		if page.Items, e = quotationRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
 	var create *Action
 	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {
 		s.fillFields(a, Record{Org: a.Org, Kind: kind, Data: Object{}}, &action)

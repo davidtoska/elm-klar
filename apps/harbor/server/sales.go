@@ -125,9 +125,19 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Data["approvedBy"] = o.actor.ID
 		r.Data["approvedRevision"] = r.Revision
 		r.Data["approvedTotal"] = num(r.Data, "total")
-	case "reject":
-		r.Status = "rejected"
+	case "reject", "decline":
+		if !contains(lostReasonCodes, f["reasonCode"]) {
+			return r, invalid("reasonCode", "Choose a reason code.")
+		}
+		if f["reasonCode"] == "other" && strings.TrimSpace(f["reason"]) == "" {
+			return r, invalid("reason", "Describe the reason when the code is Other.")
+		}
+		if o.command.Action == "decline" && o.actor.Role == "customer" && r.Customer != o.actor.Scope {
+			return r, fail(403, "scope", "Only the customer's authorized contact may decline.")
+		}
+		r.Status = map[string]string{"reject": "rejected", "decline": "declined"}[o.command.Action]
 		r.Data["reviewReason"] = f["reason"]
+		r.Data["lostReason"] = f["reasonCode"]
 	case "send":
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
 			return r, fail(409, "reviewRequired", "The exact quotation needs independent approval.")

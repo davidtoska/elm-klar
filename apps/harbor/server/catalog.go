@@ -107,6 +107,11 @@ func action(id, label, description, roles, states string, fields ...Field) Actio
 	return Action{ID: id, Label: label, Description: description, Roles: strings.Fields(roles), States: strings.Split(states, "|"), Fields: append([]Field{}, fields...)}
 }
 
+// reasonCodeField is the lost reason of a rejected or declined quotation (H14), one of lostReasonCodes.
+var reasonCodeField = field("reasonCode", "Reason code", "Price, delivery date, chose competitor, no decision or other.").is("choice")
+
+var lostReasonCodes = []string{"price", "delivery date", "chose competitor", "no decision", "other"}
+
 var reasonField = multiline("reason", "Reason and evidence", "Explain the decision. This becomes part of the audit history.").is("multiline")
 var quantityField = field("quantity", "Quantity", "Whole units; no fractional kits.").is("quantity")
 var dateField = field("due", "Delivery date", "A calendar date; it does not shift with your time zone.").is("date")
@@ -142,7 +147,8 @@ func actionCatalog(kind string) []Action {
 			entry("new-revision", text("New revision", "Ny revisjon"), text("Copy this offer into a new draft; this revision stays as it was sent.", "Kopier tilbudet til et nytt utkast; denne revisjonen forblir slik den ble sendt."), "sales", "sent|rejected"),
 			action("submit", "Request independent review", "Validate every line and site contact, then submit the exact current content.", "sales", "draft|rejected"),
 			action("approve", "Approve quotation", "Approve only this revision. The preparer cannot approve their own quotation.", "commercial manager", "in review", reasonField),
-			action("reject", "Return for correction", "Retain this decision and request changes from the preparer.", "commercial manager", "in review", reasonField),
+			action("reject", "Return for correction", "Retain this decision and request changes from the preparer.", "commercial manager", "in review", reasonCodeField, reasonField),
+			entry("decline", text("Record decline", "Registrer avslag"), text("The customer declined this offer. Keep the reason code for the lost-quotation view.", "Kunden takket nei til tilbudet. Behold årsakskoden for visningen av tapte tilbud."), "sales customer", "sent", reasonCodeField, optional("reason", "Reason and evidence", "Required with the code Other.").is("multiline")),
 			action("send", "Share offer with customer", "Expose the approved revision in the customer portal. No real email is sent.", "sales commercial", "approved"),
 			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer", "sent", reasonField),
 		}

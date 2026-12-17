@@ -207,3 +207,83 @@ func TestAcceptedRevisionIsImmutable(t *testing.T) {
 		t.Fatalf("new revision: %s %s", next.ID, next.Status)
 	}
 }
+
+func TestQuotationListMarginOnlyWithMarginRead(t *testing.T) {
+	s, _ := testStore(t)
+	q := draftQuote(t, s)
+	rows, e := quotationRows(s.db, actor("morgan"), []any{Row{ID: q.ID}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	got := rows.([]any)[0].(quotationRow).MarginBp
+	// The flagship: 30,0 %, the same number the workspace shows.
+	if got == nil || *got != 3000 {
+		t.Fatalf("sales reads the flagship margin: %v", got)
+	}
+	rows, _ = quotationRows(s.db, actor("sam"), []any{Row{ID: q.ID}})
+	if rows.([]any)[0].(quotationRow).MarginBp != nil {
+		t.Fatal("a warehouse operator has no margin.read")
+	}
+}
+
+func TestRejectNeedsReasonCode(t *testing.T) {
+	s, _ := testStore(t)
+	q := command(t, s, "morgan", draftQuote(t, s), "submit", nil)
+	try := func(who string, r Record, action string, f map[string]string) error {
+		_, e := s.execute(actor(who), "quotations", r.ID, Command{ID: newID("test"), Action: action, Revision: r.Revision, Fields: f})
+		return e
+	}
+	mustError(t, try("noor", q, "reject", fields("reason", "Prices too low.")), "validation")
+	mustError(t, try("noor", q, "reject", fields("reasonCode", "weather", "reason", "Prices too low.")), "validation")
+	if p, ok := try("noor", q, "reject", fields("reasonCode", "other", "reason", " ")).(*Problem); !ok || p.Fields["reason"] == "" {
+		t.Fatalf("Other needs the text: %v", p)
+	}
+	rejected := command(t, s, "noor", q, "reject", fields("reasonCode", "price", "reason", "The discount is above the list."))
+	if rejected.Status != "rejected" || str(rejected.Data, "lostReason") != "price" {
+		t.Fatalf("rejected with its code: %s %v", rejected.Status, rejected.Data["lostReason"])
+	}
+	// Decline of a sent offer: the customer's contact (or sales) records it with a code.
+	q = command(t, s, "morgan", rejected, "submit", nil)
+	q = command(t, s, "noor", q, "approve", fields("reason", "Reviewed all twelve sites and exact price."))
+	q = command(t, s, "morgan", q, "send", nil)
+	mustError(t, try("riley", q, "decline", fields()), "validation")
+	declined := command(t, s, "riley", q, "decline", fields("reasonCode", "chose competitor"))
+	if declined.Status != "declined" || str(declined.Data, "lostReason") != "chose competitor" {
+		t.Fatalf("declined with its code: %s %v", declined.Status, declined.Data["lostReason"])
+	}
+}
+
+func TestQuotationListLostReason(t *testing.T) {
+	s, _ := testStore(t)
+	q := command(t, s, "morgan", draftQuote(t, s), "submit", nil)
+	q = command(t, s, "noor", q, "reject", fields("reasonCode", "delivery date", "reason", "Too late for the site."))
+	rows, e := quotationRows(s.db, actor("sam"), []any{Row{ID: q.ID}})
+	if e != nil || rows.([]any)[0].(quotationRow).LostReason != "delivery date" {
+		t.Fatalf("the lost reason of a rejected quotation: %v %v", rows, e)
+	}
+}
+
+func TestRevisionsListAndSnapshot(t *testing.T) {
+	s, _ := testStore(t)
+	srv := &Server{store: s}
+	q := draftQuote(t, s)
+	q = command(t, s, "morgan", q, "submit", nil)
+	list, e := srv.revisions(actor("noor"), "quotations", q.ID, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	items := list.(Object)["items"].([]RevisionEntry)
+	if len(items) < 2 || items[len(items)-1].Revision != q.Revision || items[len(items)-1].Actor != "morgan" || items[len(items)-1].Status != "in review" {
+		t.Fatalf("the revisions with actor and state: %+v", items)
+	}
+	one, e := srv.revisions(actor("noor"), "quotations", q.ID, fmt.Sprint(items[0].Revision))
+	if e != nil || one.(Object)["record"].(Record).Status != "draft" {
+		t.Fatalf("the first snapshot is the draft: %v %v", one, e)
+	}
+	if _, e := srv.revisions(actor("noor"), "quotations", q.ID, "999"); e == nil {
+		t.Fatal("an unknown revision is 404")
+	}
+	if _, e := srv.revisions(actor("noor"), "orders", q.ID, ""); e == nil {
+		t.Fatal("the kind must match")
+	}
+}

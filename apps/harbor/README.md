@@ -16,9 +16,9 @@ substantial connected paths, not a claim that every requirement in
 Quotations have their own list (`#/harbor/quotations?quick=`: mine in draft, waiting for approval,
 expiring this week, lost) and workspace (`#/harbor/quotations/{id}`). The line part
 (`src/Page/Lines.elm`, written to be reused by order entry in H27) is a `DataGrid` with
-"Add line", a pasted TSV block, the grid's own checks (quantity 1-100 000, required price), the
+"Add product" (`Select.serverSearch` over `P/lookup/products`; the price comes from the customer's list on Save), a pasted TSV block, the grid's own checks (quantity 1-100 000), the
 server's problems on their cells and in an error summary whose entries focus the cell, and Save as
-ONE `set-lines` command (two fast presses send one). Totals are computed in the client by
+ONE `set-lines` command (two fast presses send one), also by Mod+S; the Save `SplitButton` has "Save and request review" (saves, then opens the server's `submit` form). Each saved line's price source ("Public sector list, valid from ...") is a tooltip on its info button. The list has "New quotation" (the `create` action) and a margin % column for roles with `margin.read` (`marginBp` in the list rows). Totals are computed in the client by
 `src/Lines.elm` with the server's rules: a line's net rounds half away from zero, VAT is rounded once
 per rate group, gross = net + VAT (`tests/LinesTest.elm`: the flagship reads 228 000,00 net,
 57 000,00 VAT, 285 000,00 to pay, 30,0 % margin). Server (`server/quotations.go`): `resolvePrice`
@@ -29,7 +29,7 @@ is accepted and sets the fact `underFloor`), `edit-header`, `new-revision` (a se
 superseded by a draft copy), `create`, and the quotation `view` (lines, totals with VAT per rate,
 availability). Any change after review returns the quotation to draft, and the page says so before
 saving. A sent or accepted revision cannot change. Illustrative VAT rates, not tax advice.
-Not yet: "Add product" server search, approval panel and revisions (H14).
+Started H14: `reject` and `decline` take a reason code (price, delivery date, chose competitor, no decision, other with text) kept as `lostReason` and shown in a list column; `GET P/{kind}/{id}/revisions` (revision, state, actor, action, time) and `/revisions/{n}` (one snapshot, projected; scoped prefix only). Not yet: policies, approval steps and seats, the approval panel, the Revisions tab.
 
 ## Status (H12, orders)
 
@@ -102,12 +102,12 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
 
 | | Now | Bar |
 |---|---|---|
-| Go lines / test lines | 14 290 / 3 675 | 6 000+ / 2 000+ |
-| Go test functions | 87 | 60+ |
-| Elm lines | 8 944 in 38 modules (largest `Command.elm` 669, `Main.elm` 587) | 8 000+ |
-| Browser cases | 25 (`browser.test.mjs` 21, `browser-sales.test.mjs` 4) | 22+ |
+| Go lines / test lines | 14 539 / 3 755 | 6 000+ / 2 000+ |
+| Go test functions | 91 | 60+ |
+| Elm lines | 9 147 in 38 modules (largest `Command.elm` 669, `Main.elm` 592) | 8 000+ |
+| Browser cases | 26 (`browser.test.mjs` 21, `browser-sales.test.mjs` 5) | 22+ |
 | elm-test cases | 37 | 15+ |
-| `go test ./server -short` | 12.8 s under load | 20 s |
+| `go test ./server -short` | 19.8 s under load | 20 s |
 
 ## Status (K1, server on klar-go)
 

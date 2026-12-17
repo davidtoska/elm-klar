@@ -1,11 +1,15 @@
 module Copy.Quotation exposing
-    ( addLine
+    ( addProduct
     , allQuotations
     , discount
+    , lostReason
     , margin
+    , marginPercent
+    , newQuotation
     , noQuotations
     , preparer
     , priceSource
+    , priceSourceOf
     , problemLine
     , quantity
     , quickName
@@ -16,7 +20,9 @@ module Copy.Quotation exposing
     , returnsToDraft
     , returnsToDraftTitle
     , save
+    , saveAndRequestReview
     , saveAndReturn
+    , searchProducts
     , searchQuotations
     , source
     , unitPrice
@@ -87,11 +93,6 @@ quickName locale quick =
 
         _ ->
             pick locale "Lost" "Tapt"
-
-
-addLine : Locale -> String
-addLine locale =
-    pick locale "Add line" "Legg til linje"
 
 
 save : Locale -> String
@@ -178,3 +179,40 @@ margin locale =
 problemLine : Locale -> Int -> String -> String -> String
 problemLine locale line column message =
     pick locale "Line " "Linje " ++ String.fromInt line ++ ", " ++ column ++ ": " ++ message
+
+
+addProduct : Locale -> String
+addProduct locale =
+    pick locale "Add product" "Legg til produkt"
+
+
+searchProducts : Locale -> String
+searchProducts locale =
+    pick locale "Search by name or SKU" "Søk på navn eller varenummer"
+
+
+newQuotation : Locale -> String
+newQuotation locale =
+    pick locale "New quotation" "Nytt tilbud"
+
+
+saveAndRequestReview : Locale -> String
+saveAndRequestReview locale =
+    pick locale "Save and request review" "Lagre og be om kontroll"
+
+
+marginPercent : Locale -> String
+marginPercent locale =
+    pick locale "Margin %" "Margin %"
+
+
+{-| The text of a line's info button under the grid: "Line 2"; its tooltip says where the price came from.
+-}
+priceSourceOf : Locale -> Int -> String
+priceSourceOf locale line =
+    pick locale "Line " "Linje " ++ String.fromInt line
+
+
+lostReason : Locale -> String
+lostReason locale =
+    pick locale "Lost reason" "Tapsårsak"

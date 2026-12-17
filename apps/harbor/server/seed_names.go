@@ -101,7 +101,7 @@ var warehouseNames = []struct{ Name, Region, City string }{{"Oslo central", "Eas
 var supplierNames = []string{"Supplier North", "Supplier East", "Supplier West", "Nordvik Møbler", "Eikeland Industri", "Baltic Office Supply", "Hamar Stål og Tre", "Lund Elektronikk", "Rhein Büro GmbH", "Skåne Interiör", "Sunnmøre Trevare", "Dovre Lys", "Kjeller Kabel", "Tønsberg Plast", "Vestfold Tekstil", "Grenland Metall", "Oulu Furniture Oy", "Jutland Design", "Bratsberg Kontor"}
 var contactNames = []string{"Ada Hansen", "Bjørn Berg", "Camilla Dahl", "Dag Nilsen", "Eva Lund", "Frode Moe", "Gro Haugen", "Henrik Strand", "Ida Solberg", "Jonas Aas"}
 var siteNames = []string{"Head office", "Warehouse", "Branch", "Annex", "Floor", "Campus building", "Depot", "Clinic", "Studio", "Showroom", "Lab", "Library"}
-var lostReasons = []string{"price", "timing", "competitor", "project cancelled", "no response"}
+var lostReasons = []string{"price", "delivery date", "chose competitor", "no decision"} // the reason codes of reject and decline (H14), "other" left out: it needs a text
 
 // orgNumberFor gives a valid Norwegian organisation number (modulus 11) for an index.
 func orgNumberFor(i int) string {

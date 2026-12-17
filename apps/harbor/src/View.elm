@@ -5,7 +5,7 @@ Split out of Main in H10.
 -}
 
 import Api exposing (User)
-import App exposing (Model, Msg(..), context, currentUser, scoped)
+import App exposing (Model, Msg(..), context, currentUser, scoped, shortcuts)
 import Browser
 import Command
 import Context exposing (Context)
@@ -20,6 +20,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Page.Customer
@@ -96,6 +97,7 @@ shellView model user =
         , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
         , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx)
         , AppShell.onStrayDrop NoOp
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         ]
         [ Layout.stack [ Layout.gap 6 ]
             [ Ui.notice model.settings DismissNotice model.notice
@@ -158,7 +160,13 @@ screenView model ctx =
                 model.order
 
         ShowQuotations ->
-            Quotations.view ctx { toMsg = QuotationsMsg } model.quotations
+            Quotations.view ctx
+                { toMsg = QuotationsMsg
+                , command = CommandMsg
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.quotations
 
         ShowQuotation ->
             Page.Quotation.view ctx

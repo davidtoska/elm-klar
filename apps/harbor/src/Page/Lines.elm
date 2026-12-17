@@ -1,7 +1,7 @@
-module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, rowDecoder, setRows, update, view)
+module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, rowDecoder, save, setRows, update, view)
 
 {-| The line part of a sales document (signature A), written to be reused by order entry (H27):
-"Add line", the `DataGrid` of lines, the error summary of the server's problems (each entry
+"Add product" (a server search over `P/lookup/products`), the `DataGrid` of lines, the error summary of the server's problems (each entry
 focuses its cell), the totals computed by `Lines` from the rows with the typed changes applied,
 and Save as ONE `set-lines` command (two fast presses send one).
 
@@ -26,14 +26,20 @@ import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Date as Date
 import Klar.Form.Layout as FormLayout
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Menu as Menu
 import Klar.Money as Money
 import Klar.Remote as Remote
 import Klar.Select as Select
+import Klar.Shortcut as Shortcut
+import Klar.SplitButton as SplitButton
 import Klar.Stat as Stat
 import Klar.Theme as Theme
+import Klar.Tooltip as Tooltip
 import Lines
+import Url.Builder
 
 
 type alias Row =
@@ -62,13 +68,20 @@ type alias Model =
     , problems : List { field : String, message : String }
     , cells : List { field : String, row : String, column : Grid.ColumnId }
     , notice : Maybe String
+    , product : Select.State String
+    , found : Remote.Remote (List (Select.Option String))
+    , split : SplitButton.State
+    , review : Bool
     }
 
 
 type Msg
     = GridMsg Grid.Msg
-    | AddLine
+    | ProductMsg (Select.Msg String)
+    | Found String (Result Failure (List (Select.Option String)))
+    | SplitMsg SplitButton.Msg
     | Save
+    | SaveAndReview
     | SaveReply (Result Failure Api.Records.Outcome)
     | FocusCell String
     | NoOp
@@ -77,6 +90,7 @@ type Msg
 type Out
     = Idle
     | Saved
+    | SavedForReview
     | Unauthorized Failure
 
 
@@ -86,7 +100,14 @@ type alias Env =
 
 init : String -> Model
 init id =
-    { grid = Grid.init id, rows = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing }
+    { grid = Grid.init id, rows = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, split = SplitButton.init "lines-save", review = False }
+
+
+{-| What `Mod+S` sends (the workspace's shortcut list lives at the root, Klar.Shortcut).
+-}
+save : Msg
+save =
+    Save
 
 
 {-| The saved rows (after a load): forget the typed text and the server's problems.
@@ -166,12 +187,11 @@ attributes ctx sites currency model =
         [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = .productTitle } |> Grid.pinned
         , Grid.choice Ids.string siteColumn { header = T.site locale, options = List.map (\s -> Select.option s.id s.name) sites, get = .site, set = \v r -> { r | site = v } } |> Grid.required
         , Grid.number quantityColumn { header = Q.quantity locale, get = .quantity, set = \v r -> { r | quantity = v } } |> Grid.required |> Grid.whole |> Grid.range 1 100000 |> Grid.footerSum
-        , Grid.money currency priceColumn { header = Q.unitPrice locale, get = .price >> money, set = \v r -> { r | price = Maybe.map Money.toMinor v } } |> Grid.required
+        , Grid.money currency priceColumn { header = Q.unitPrice locale, get = .price >> money, set = \v r -> { r | price = Maybe.map Money.toMinor v } }
         , Grid.number discountColumn { header = Q.discount locale, get = .discount, set = \v r -> { r | discount = v } } |> Grid.range 0 100
         , Grid.date dueColumn { header = Q.wanted locale, get = .due, set = \v r -> { r | due = v } }
         , Grid.computed (Grid.columnId "net") { header = T.net locale, get = \r -> Maybe.map (Lines.net >> formatMoney ctx currency) (amounts r) |> Maybe.withDefault "" }
         , Grid.computed (Grid.columnId "availability") { header = T.availability locale, get = \r -> Maybe.map (Availability.label locale) r.availability |> Maybe.withDefault "" }
-        , Grid.computed (Grid.columnId "source") { header = Q.priceSource locale, get = \r -> Q.source locale r.priceList r.priceFrom }
         ]
     ]
 
@@ -224,23 +244,67 @@ update ctx sites currency env msg model =
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> ( { model | grid = grid }, Cmd.map GridMsg cmd, Idle ))
 
-        AddLine ->
-            case List.reverse model.rows of
-                last :: _ ->
+        ProductMsg inner ->
+            let
+                ( product, cmd ) =
+                    Select.update inner model.product
+            in
+            case Select.chosenOption product of
+                Just chosen ->
+                    -- A chosen product becomes a new row (price empty: the server resolves it from
+                    -- the customer's list on Save), and the select is emptied for the next one.
                     let
                         row =
-                            { last | id = "new-" ++ String.fromInt model.next, quantity = Nothing, price = Nothing, discount = Nothing, due = Nothing, priceList = "", priceFrom = "", availability = Nothing }
+                            { id = "new-" ++ String.fromInt model.next
+                            , product = Select.optionValue chosen
+                            , productTitle = Select.optionLabel chosen
+                            , site = List.reverse model.rows |> List.head |> Maybe.andThen .site |> orElse (List.head sites |> Maybe.map .id)
+                            , quantity = Nothing
+                            , price = Nothing
+                            , discount = Nothing
+                            , due = Nothing
+                            , priceList = ""
+                            , priceFrom = ""
+                            , cost = 0
+                            , vatBp = 0
+                            , availability = Nothing
+                            }
 
                         next =
-                            { model | rows = model.rows ++ [ row ], next = model.next + 1 }
+                            { model | rows = model.rows ++ [ row ], next = model.next + 1, product = Select.clear product }
 
-                        ( grid, cmd ) =
+                        ( grid, focus ) =
                             Grid.focusCell (attributes ctx sites currency next) row.id quantityColumn next.grid
                     in
-                    ( { next | grid = grid }, Cmd.map GridMsg cmd, Idle )
+                    ( { next | grid = grid }, Cmd.batch [ Cmd.map ProductMsg cmd, Cmd.map GridMsg focus ], Idle )
 
-                [] ->
-                    ( model, Cmd.none, Idle )
+                Nothing ->
+                    if Select.query product /= Select.query model.product then
+                        ( { model | product = product, found = Remote.refresh model.found }
+                        , Cmd.batch [ Cmd.map ProductMsg cmd, findProducts env (Select.query product) ]
+                        , Idle
+                        )
+
+                    else
+                        ( { model | product = product }, Cmd.map ProductMsg cmd, Idle )
+
+        Found query result ->
+            if query /= Select.query model.product then
+                ( model, Cmd.none, Idle )
+
+            else
+                case result of
+                    Ok options ->
+                        ( { model | found = Remote.settle model.found (Ok options) }, Cmd.none, Idle )
+
+                    Err failure ->
+                        ( { model | found = Remote.settle model.found (Err (Api.failureProblem failure)) }, Cmd.none, Idle )
+
+        SplitMsg inner ->
+            SplitButton.update inner model.split |> (\( split, cmd ) -> ( { model | split = split }, Cmd.map SplitMsg cmd, Idle ))
+
+        SaveAndReview ->
+            update ctx sites currency env Save { model | review = True } |> (\( m, c, o ) -> ( { m | review = m.saving }, c, o ))
 
         Save ->
             if model.saving || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
@@ -268,11 +332,18 @@ update ctx sites currency env msg model =
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, problems = [] }, Cmd.none, Saved )
+            ( { model | saving = False, problems = [], review = False }
+            , Cmd.none
+            , if model.review then
+                SavedForReview
+
+              else
+                Saved
+            )
 
         SaveReply (Err failure) ->
             if failure.status == 401 then
-                ( { model | saving = False }, Cmd.none, Unauthorized failure )
+                ( { model | saving = False, review = False }, Cmd.none, Unauthorized failure )
 
             else
                 let
@@ -285,7 +356,7 @@ update ctx sites currency env msg model =
                     summary =
                         List.map (\( row, column, problem ) -> { field = Grid.cellId Ids.string grid row.id column, message = Q.problemLine ctx.locale (position model.rows row) (columnLabel ctx column) problem }) found
                 in
-                ( { model | saving = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just failure.message }, Cmd.none, Idle )
+                ( { model | saving = False, review = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just failure.message }, Cmd.none, Idle )
 
         FocusCell id ->
             -- Grid.focusCell, not Klar.focus: the grid keeps its focus in the cell's text box, where a paste lands.
@@ -298,6 +369,26 @@ update ctx sites currency env msg model =
 
         NoOp ->
             ( model, Cmd.none, Idle )
+
+
+{-| `P/lookup/products?q=`: 25 hits with the SKU in the label and the state as description.
+The answer carries its query, so an answer to an older text is dropped.
+-}
+findProducts : Env -> String -> Cmd Msg
+findProducts env query =
+    Api.get (env.scope (Url.Builder.relative [ "lookup", "products" ] [ Url.Builder.string "q" query ]))
+        (D.field "items" (D.list (D.map3 (\id label description -> Select.option id label |> Select.withDescription description) (D.field "id" D.string) (D.field "label" D.string) (D.field "description" D.string))))
+        (Found query)
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback value =
+    case value of
+        Just _ ->
+            value
+
+        Nothing ->
+            fallback
 
 
 position : List Row -> Row -> Int
@@ -350,6 +441,7 @@ type alias Config msg =
     , sites : List { id : String, name : String }
     , currency : Money.Currency
     , editable : Bool
+    , canReview : Bool
     , saveLabel : String
     }
 
@@ -382,16 +474,31 @@ view ctx config model =
                 Html.text ""
         , if config.editable then
             Layout.row [ Layout.gap 3, Layout.wrap ]
-                [ Button.view [ Button.secondary, Button.id "lines-add", Button.onClick (config.toMsg AddLine), Button.settings ctx.settings ] (Q.addLine locale)
-                , Button.view
-                    [ Button.primary
-                    , Button.id "lines-save"
-                    , Button.loading model.saving
-                    , Button.disabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
-                    , Button.onClick (config.toMsg Save)
-                    , Button.settings ctx.settings
+                [ Select.view (ProductMsg >> config.toMsg)
+                    [ Select.label (Q.addProduct locale)
+                    , Select.serverSearch
+                    , Select.remote model.found
+                    , Select.searchPlaceholder (Q.searchProducts locale)
+                    , Select.placeholder (Q.searchProducts locale)
+                    , Select.settings ctx.settings
                     ]
-                    config.saveLabel
+                    model.product
+                , SplitButton.view (SplitMsg >> config.toMsg)
+                    [ SplitButton.primary
+                    , SplitButton.loading model.saving
+                    , SplitButton.disabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                    , SplitButton.settings ctx.settings
+                    ]
+                    { label = config.saveLabel
+                    , onClick = config.toMsg Save
+                    , items =
+                        if config.canReview then
+                            [ Menu.item (Q.saveAndRequestReview locale) (config.toMsg SaveAndReview) ]
+
+                        else
+                            []
+                    }
+                    model.split
                 ]
 
           else
@@ -404,6 +511,7 @@ view ctx config model =
                 readOnlyGrid ctx config.currency model
             )
             model.grid
+        , priceSources ctx rows
         , Stat.row
             ([ Stat.view [ Stat.id "lines-net", Stat.label (T.net locale), Stat.money (money totals.net), Stat.settings ctx.settings ] ]
                 ++ List.map (\g -> Stat.view [ Stat.id ("lines-vat-" ++ String.fromInt g.rate), Stat.label (Q.vatAt locale g.rate), Stat.money (money g.vat), Stat.settings ctx.settings ]) totals.vat
@@ -414,8 +522,31 @@ view ctx config model =
         ]
 
 
-{-| A sent or accepted revision: the same grid without `rowId`, so no cell is editable.
+{-| Under the grid, per saved line, where its price came from ("Public sector list, valid from
+2026-10-01") as the tooltip of the line's info button; `wrap` so screen readers hear it too.
 -}
+priceSources : Context -> List Row -> Html msg
+priceSources ctx rows =
+    let
+        saved =
+            List.indexedMap Tuple.pair rows |> List.filter (\( _, r ) -> not (String.startsWith "new-" r.id))
+    in
+    if List.isEmpty saved then
+        Html.text ""
+
+    else
+        Layout.row [ Layout.gap 2, Layout.wrap ]
+            (Html.text (Q.priceSource ctx.locale)
+                :: List.map
+                    (\( i, r ) ->
+                        Tooltip.wrap [ Tooltip.id ("price-source-tip-" ++ r.id), Tooltip.settings ctx.settings ]
+                            (Q.source ctx.locale r.priceList r.priceFrom)
+                            (\tip -> Button.view [ Button.ghost, Button.small, Button.icon Icon.info, Button.id ("price-source-" ++ r.id), Button.htmlAttrs tip, Button.settings ctx.settings ] (Q.priceSourceOf ctx.locale (i + 1)))
+                    )
+                    saved
+            )
+
+
 formatMoney : Context -> Money.Currency -> Int -> String
 formatMoney ctx currency minor =
     Money.fromMinor currency minor |> Maybe.map (Money.toAmountString ctx.locale) |> Maybe.withDefault ""

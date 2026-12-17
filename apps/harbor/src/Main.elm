@@ -17,6 +17,7 @@ import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.Customer
@@ -50,7 +51,7 @@ main =
         { init = init
         , update = update
         , view = View.view
-        , subscriptions = \_ -> Time.every 5000 Tick
+        , subscriptions = \model -> Sub.batch [ Time.every 5000 Tick, Shortcut.subscription ShortcutMsg (App.shortcuts model) model.shortcuts ]
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
@@ -88,6 +89,7 @@ init flags url key =
       , order = Page.Order.init
       , quotation = Page.Quotation.init
       , quotations = Quotations.init
+      , shortcuts = Shortcut.init
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -470,6 +472,9 @@ update msg model =
 
         QuotationMsg inner ->
             App.quotationMsg inner model
+
+        ShortcutMsg inner ->
+            App.shortcutMsg inner model
 
         CustomerMsg inner ->
             Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)

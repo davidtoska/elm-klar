@@ -65,6 +65,7 @@ init =
     { list =
         (ServerList.init "orders" startingViews).state
             |> ServerList.setParamNames [ "quick" ]
+            |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
     , asked = False
@@ -98,27 +99,7 @@ update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update scope msg model =
     case msg of
         ListMsg inner ->
-            let
-                step =
-                    ServerList.update inner model.list
-
-                before =
-                    ServerList.activeView model.list |> Maybe.map .name
-
-                after =
-                    ServerList.activeView step.state |> Maybe.map .name
-            in
-            case ServerList.activeView step.state of
-                Just applied ->
-                    -- a view was applied: its rule carries the quick filter, which is a parameter here
-                    if before /= after && viewQuick applied /= quickOf (ServerList.params step.state) then
-                        follow scope model (ServerList.setParams [ ( "quick", viewQuick applied ) ] step.state)
-
-                    else
-                        follow scope model step
-
-                Nothing ->
-                    follow scope model step
+            follow scope model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -156,31 +137,17 @@ follow scope model step =
     )
 
 
-{-| The quick filter travels in a saved view as a rule on one choice field; the list asks the server
-by the `quick` parameter, so a view that is applied sets that parameter.
+{-| A saved view keeps the quick filter as a page parameter (`ServerList.setViewParamNames`) and
+sets it when applied.
 -}
-quickRule : String -> Rule.Rule
-quickRule quick =
-    if quick == "" then
-        Rule.emptyGroup
-
-    else
-        Rule.is "quick" quick
-
-
-quickField : Rule.Field ()
-quickField =
-    Rule.choiceField "quick" "Quick" (List.map (\q -> { value = q, label = q }) quickFilters) (\_ -> "")
-
-
-viewQuick : SavedViews.SavedView -> String
-viewQuick view_ =
-    Rule.valuesOf [ quickField ] "quick" view_.rule |> Maybe.andThen List.head |> Maybe.withDefault ""
+quickView : String -> String -> SavedViews.SavedView
+quickView name quick =
+    SavedViews.savedView name Rule.emptyGroup |> SavedViews.withParams [ ( "quick", quick ) ]
 
 
 startingViews : List SavedViews.SavedView
 startingViews =
-    [ SavedViews.savedView "Late orders" (quickRule "late"), SavedViews.savedView "Shortages" (quickRule "shortage") ]
+    [ quickView "Late orders" "late", quickView "Shortages" "shortage" ]
 
 
 quickOf : List ( String, String ) -> String
@@ -295,7 +262,7 @@ view ctx config model =
             , PageHeader.actions exportButton
             ]
         , Layout.row [ Layout.gap 3, Layout.wrap ]
-            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.currentRule (quickRule (quickOf (ServerList.params model.list))), SavedViews.settings settings ] model.list
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.settings settings ] model.list
             , SegmentedControl.view
                 [ SegmentedControl.id "orders-quick"
                 , SegmentedControl.label (T.quickFilter locale)
