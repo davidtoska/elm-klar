@@ -171,7 +171,10 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
     await b.wait(`/Disposable/.test(document.querySelector(${q(summary)}) ? document.querySelector(${q(summary)}).innerText : '')`, 'the refusal in the summary');
     await frames(b);
     let s = await state(b);
-    assert.deepEqual(s.lines, ['Contact 2, Email (Contacts): Disposable email addresses are not accepted.'], JSON.stringify(s));
+    // Form.rejected moves from the review step to the step of the first problem (run 39),
+    // so the line no longer names another step.
+    assert.deepEqual(s.lines, ['Contact 2, Email: Disposable email addresses are not accepted.'], JSON.stringify(s));
+    assert.match(s.step.join(), /Contacts/, 'the refusal moved the form to the step of the field');
     assert.equal(s.focus.id, 'wizard--summary');
     await clickText(b, `${summary} button`);
     s = await state(b);
