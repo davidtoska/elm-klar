@@ -207,4 +207,10 @@ CREATE INDEX status_post_components_component ON status_post_components(componen
 CREATE TABLE status_updates(id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES status_posts(id) ON DELETE CASCADE,
   at TEXT NOT NULL, state TEXT NOT NULL, body_md TEXT NOT NULL, author_id INTEGER NOT NULL REFERENCES users(id));
 CREATE INDEX status_updates_post ON status_updates(post_id, at, id);`},
+	{Version: 10, Name: "slos", SQL: `
+CREATE TABLE slos(id INTEGER PRIMARY KEY, name TEXT NOT NULL, service_id INTEGER NOT NULL REFERENCES services(id),
+  sli TEXT NOT NULL CHECK(sli IN('availability','latency')), latency_ms INTEGER,
+  target_ppm INTEGER NOT NULL CHECK(target_ppm BETWEEN 900000 AND 999990),
+  window_days INTEGER NOT NULL CHECK(window_days IN(7,28,30)), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX slos_service ON slos(service_id);`},
 }
