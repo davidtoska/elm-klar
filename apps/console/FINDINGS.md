@@ -173,3 +173,8 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - The notes are a route with a link on the tenant overview, not a tab: the tenant sub-navigation is the side navigation here and a tab row would be a second one.
 - `PermissionMatrix` with only locked roles works read-only without `onChange`; the locked reason text shows per role.
 - The seeded seller number 923 456 789 failed the mod 11 check of `MaskedInput.norwegianOrganisationNumber`; the seed now holds 923 456 783.
+
+## E5 (plan editor)
+
+- KLAR GAP: the six currency rows of a price version are plain text inputs in dictionaries, not `Spec.rows` with `Spec.money`: `Spec.money` takes one fixed currency per spec and a row cannot start with a different currency per row (`Spec.initial` is the same for every row). A request would be a money field whose currency is another field of the row, or `Spec.rows` with seeded initial rows. Marked in `Page/PlanEdit.elm`.
+- The "new plan" screen is not built (the endpoint `POST /api/plans` is); features are not editable on the client (the server takes them).

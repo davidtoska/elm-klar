@@ -1,4 +1,4 @@
-module Api.Plans exposing (Limit, Plan, Preview, Price, Version, decoder, listDecoder, previewBody, previewDecoder, tiersOf, unitPriceText)
+module Api.Plans exposing (Limit, Plan, Preview, Price, Tier, Version, decoder, listDecoder, previewBody, previewDecoder, tiersOf, unitPriceText)
 
 {-| The plans (`GET /api/plans`) with their prices, limits, usage tiers, included features and
 price history, and the price preview (`POST /api/plans/price-preview`).
@@ -36,6 +36,7 @@ type alias Version =
     { version : Int
     , effectiveFrom : String
     , current : Bool
+    , subscriptions : Int
     , prices : List Price
     }
 
@@ -51,6 +52,9 @@ type alias Plan =
     , features : List String
     , history : List Version
     , tenants : Int
+    , version : Int
+    , featureKeys : List String
+    , archived : Bool
     }
 
 
@@ -90,10 +94,11 @@ tierDecoder =
 
 versionDecoder : Decoder Version
 versionDecoder =
-    Decode.map4 Version
+    Decode.map5 Version
         (Decode.field "version" Decode.int)
         (Decode.field "effectiveFrom" Decode.string)
         (Decode.field "current" Decode.bool)
+        (Decode.field "subscriptions" Decode.int)
         (Decode.field "prices" (Decode.list priceDecoder))
 
 
@@ -101,7 +106,7 @@ decoder : Decoder Plan
 decoder =
     Decode.map8
         (\id key name description prices limits tiers features ->
-            \history tenants -> Plan id key name description prices limits tiers features history tenants
+            \history tenants version featureKeys archived -> Plan id key name description prices limits tiers features history tenants version featureKeys archived
         )
         (Decode.field "id" Decode.int)
         (Decode.field "key" Decode.string)
@@ -113,9 +118,12 @@ decoder =
         (Decode.field "featureNames" (Decode.list (Decode.field "name" Decode.string)))
         |> Decode.andThen
             (\partial ->
-                Decode.map2 partial
+                Decode.map5 partial
                     (Decode.field "history" (Decode.list versionDecoder))
                     (Decode.field "tenants" Decode.int)
+                    (Decode.field "version" Decode.int)
+                    (Decode.field "features" (Decode.list Decode.string))
+                    (Decode.field "archivedAt" (Decode.nullable Decode.int) |> Decode.map (\a -> a /= Nothing))
             )
 
 

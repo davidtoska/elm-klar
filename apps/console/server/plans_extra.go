@@ -25,6 +25,7 @@ type planVersion struct {
 	Version       int         `json:"version"`
 	EffectiveFrom string      `json:"effectiveFrom"`
 	Current       bool        `json:"current"`
+	Subscriptions int         `json:"subscriptions"`
 	Prices        []planPrice `json:"prices"`
 }
 
@@ -79,6 +80,11 @@ ORDER BY metric,currency,up_to IS NULL,up_to`, p.ID, today)
 	}
 	if err := hist.Err(); err != nil {
 		return err
+	}
+	for i := range p.History {
+		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE plan_id=? AND price_version=? AND status<>'cancelled'`, p.ID, p.History[i].Version).Scan(&p.History[i].Subscriptions); err != nil {
+			return err
+		}
 	}
 	// the version in effect is the first one (highest) whose date has passed
 	for i := range p.History {

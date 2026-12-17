@@ -246,6 +246,9 @@ shownOpen context route =
         Route.Plans ->
             PlansOf
 
+        Route.PlanEdit _ ->
+            staffOnly context "plan.manage" PlansOf
+
         Route.Invoices ->
             staffOnly context "invoice.read" BillingOf
 

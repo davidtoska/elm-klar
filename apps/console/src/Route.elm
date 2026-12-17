@@ -12,6 +12,7 @@ import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
 import Copy.Invoices as InvoiceTexts
+import Copy.PlanEdit as PlanTexts
 import Copy.Reports as ReportTexts
 import Copy.Requests as RequestTexts
 import Copy.Rollouts as RolloutTexts
@@ -43,6 +44,7 @@ type Route
     | TenantDelivery Int String
     | Deliveries
     | Plans
+    | PlanEdit Int
     | Invoices
     | Invoice Int
     | TenantInvoice Int Int
@@ -130,6 +132,9 @@ toString route =
 
         Plans ->
             "plans"
+
+        PlanEdit id ->
+            "plans/" ++ String.fromInt id ++ "/edit"
 
         Invoices ->
             "invoices"
@@ -267,6 +272,7 @@ parser =
         , Parser.map TenantDelivery (Parser.s "tenants" </> Parser.int </> Parser.s "deliveries" </> Parser.string)
         , Parser.map Deliveries (Parser.s "deliveries")
         , Parser.map Plans (Parser.s "plans")
+        , Parser.map PlanEdit (Parser.s "plans" </> Parser.int </> Parser.s "edit")
         , Parser.map Invoices (Parser.s "invoices")
         , Parser.map Invoice (Parser.s "invoices" </> Parser.int)
         , Parser.map TenantInvoice (Parser.s "tenants" </> Parser.int </> Parser.s "invoices" </> Parser.int)
@@ -360,6 +366,9 @@ title locale route =
 
         Plans ->
             BillingTexts.plansTitle locale
+
+        PlanEdit _ ->
+            PlanTexts.editTitle locale
 
         Invoices ->
             InvoiceTexts.title locale

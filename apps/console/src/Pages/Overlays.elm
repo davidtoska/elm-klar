@@ -91,6 +91,9 @@ overlays context route model =
         Tenants ->
             List.map (Overlay.map TenantsMsg) (Page.Tenants.overlays context model.tenants)
 
+        PlansOf ->
+            List.map (Overlay.map PlansMsg) (Page.PlansArea.overlays context route model.plans)
+
         BillingOf ->
             List.map (Overlay.map BillingMsg) (Page.BillingArea.overlays context route model.billing)
 

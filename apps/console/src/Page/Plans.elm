@@ -9,6 +9,7 @@ import Api
 import Api.Plans as Plans exposing (Plan, Preview)
 import Context exposing (Context, Out(..))
 import Copy.Billing as Texts
+import Copy.PlanEdit as PlanTexts
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
@@ -18,6 +19,7 @@ import Klar.CardList as CardList
 import Klar.Compare as Compare
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
@@ -29,6 +31,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Pricing
+import Route
 import Ui
 import Url.Builder
 
@@ -359,6 +362,12 @@ planCards context model plans =
             , field (Texts.features locale) (featuresText locale)
             , field "" (\p -> Texts.tenantsOn locale p.tenants)
             ]
+                ++ (if Context.can context "plan.manage" then
+                        [ CardList.field "" (\p -> Link.view [ Link.id ("plan-edit-" ++ p.key), Link.settings context.settings ] (Link.internal (Route.href (Route.PlanEdit p.id))) (PlanTexts.editButton locale)) ]
+
+                    else
+                        []
+                   )
         }
 
 
