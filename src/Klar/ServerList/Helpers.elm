@@ -81,19 +81,7 @@ loadActiveView inner =
     in
     { inner
         | filterBar = FilterBar.setRule newRule inner.filterBar
-
-        -- a view saved with the page's parameters sets those a view keeps; one without
-        -- leaves them, and the other parameters (the scope of the page) always stay
-        , params =
-            case active |> Maybe.andThen .params of
-                Just pairs ->
-                    ownParams inner.paramNames
-                        (List.filter (\( name, _ ) -> not (List.member name inner.viewParamNames)) inner.params
-                            ++ viewParams inner pairs
-                        )
-
-                Nothing ->
-                    inner.params
+        , params = activeViewParams inner
         , table =
             (case active |> Maybe.andThen .query of
                 Just q ->
@@ -110,6 +98,48 @@ loadActiveView inner =
                             identity
                    )
     }
+
+
+{-| The parameters with the active view applied: a view saved with the page's parameters
+sets those a view keeps; one without leaves them, and the other parameters (the scope of
+the page) always stay.
+-}
+activeViewParams : Inner id row -> List ( String, String )
+activeViewParams inner =
+    case SavedViews.active inner.views |> Maybe.andThen .params of
+        Just pairs ->
+            ownParams inner.paramNames
+                (List.filter (\( name, _ ) -> not (List.member name inner.viewParamNames)) inner.params
+                    ++ viewParams inner pairs
+                )
+
+        Nothing ->
+            inner.params
+
+
+{-| On the state of `init` (before `update` ran), the default view that `init` applied
+before the names were known (`setParamNames`, `setViewParamNames`) sets its parameters now,
+unless a parameter a view keeps is already set (a default view never replaces one).
+-}
+reapplyDefaultParams : Inner id row -> Inner id row
+reapplyDefaultParams inner =
+    let
+        activeName =
+            SavedViews.active inner.views |> Maybe.map .name
+
+        defaultName =
+            SavedViews.defaultView inner.views |> Maybe.map .name
+    in
+    if
+        inner.fresh
+            && (activeName /= Nothing)
+            && (activeName == defaultName)
+            && List.isEmpty (viewParams inner inner.params)
+    then
+        { inner | params = activeViewParams inner }
+
+    else
+        inner
 
 
 {-| The pairs of `pairs` whose name a saved view keeps (`setViewParamNames`).

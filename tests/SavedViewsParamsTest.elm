@@ -328,6 +328,25 @@ suite =
                         |> .state
                         |> ServerList.params
                         |> Expect.equal [ ( "customer", "7" ), ( "quick", "late" ) ]
+            , test "a default view given to init sets its parameters without fromQueryString" <|
+                \_ ->
+                    (ServerList.init "orders" [ SavedViews.asDefault late, plain ]).state
+                        |> ServerList.setParamNames [ "quick", "customer" ]
+                        |> ServerList.setViewParamNames [ "quick" ]
+                        |> Expect.all
+                            [ \state -> Expect.equal (ServerList.params state) [ ( "quick", "late" ) ]
+                            , \state -> Expect.equal (ServerList.activeView state |> Maybe.map .name) (Just "Late")
+                            , \state -> Expect.equal (ServerList.refresh state |> lastParams) (Just [ ( "quick", "late" ) ])
+                            ]
+            , test "a default view given to init keeps a scope set before its names" <|
+                \_ ->
+                    (ServerList.init "orders" [ SavedViews.asDefault late ]).state
+                        |> ServerList.setParamNames [ "quick", "customer" ]
+                        |> ServerList.setParams [ ( "customer", "7" ) ]
+                        |> .state
+                        |> ServerList.setViewParamNames [ "quick" ]
+                        |> ServerList.params
+                        |> Expect.equal [ ( "customer", "7" ), ( "quick", "late" ) ]
             , test "saving the current view keeps only the parameters views keep" <|
                 \_ ->
                     saveAs "Shortages" list

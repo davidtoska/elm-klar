@@ -355,21 +355,37 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
        * A URL with a fragment (`#/orders`) settles when the page's fragment is that fragment or
        * continues it (`#/orders?size=25`), also when only the fragment changed and no new
        * document loaded, so an app that rewrites its fragment query at once does not hang it.
+       * When only the fragment changes, it also waits for the page's `hashchange` and two
+       * frames, so a fragment that already continued the target (`#/orders?size=25` to
+       * `#/orders`) never settles on the screen from before.
        */
       async navigate(url, { exact = false, until } = {}) {
-        // A mark on the page being left, so a looser match never passes on the old document.
-        await evaluate('window.__klarLeaving = true').catch(() => {});
-        await send('Page.navigate', { url });
-        await send('Page.bringToFront');
         const target = new URL(url);
         const fragment = !until && !exact && target.hash.length > 1 ? target.hash : null;
+        // A mark on the page being left, so a looser match never passes on the old document.
+        // In the same document a new fragment must first be seen (`__klarHash` turns true on
+        // `hashchange`); a new document has no mark, the same fragment changes nothing.
+        await evaluate(`(() => {
+          window.__klarLeaving = true;
+          const sameDocument = location.href.split('#')[0] === ${JSON.stringify(target.href.split('#')[0])};
+          if (sameDocument && location.hash !== ${JSON.stringify(target.hash)}) {
+            window.__klarHash = false;
+            addEventListener('hashchange', () => { window.__klarHash = true; }, { once: true });
+          } else {
+            delete window.__klarHash;
+          }
+        })()`).catch(() => {});
+        await send('Page.navigate', { url });
+        await send('Page.bringToFront');
         const at = until ? `(${until})`
           : fragment ? `(location.origin + location.pathname === ${JSON.stringify(target.origin + target.pathname)} && (location.hash === ${JSON.stringify(fragment)} || /^[?\\/]/.test(location.hash.slice(${fragment.length})) && location.hash.startsWith(${JSON.stringify(fragment)})))`
           : exact ? `location.href === ${JSON.stringify(target.href)}`
           : `location.origin + location.pathname === ${JSON.stringify(target.origin + target.pathname)}`;
-        // A fragment change in the same document keeps the mark, so `at` alone decides there.
-        const left = fragment ? 'true' : `(window.__klarLeaving !== true || location.href === ${JSON.stringify(target.href)})`;
+        // A fragment change in the same document keeps `__klarLeaving`; `__klarHash` decides there.
+        const left = fragment ? 'window.__klarHash !== false' : `(window.__klarLeaving !== true || location.href === ${JSON.stringify(target.href)})`;
         await wait(`${left} && ${at} && document.readyState === "complete"`);
+        // the app's `onUrlChange` and its render run after the fragment changed
+        if (fragment) await nextFrames();
       },
     };
   } catch (error) { await close(); throw error; }

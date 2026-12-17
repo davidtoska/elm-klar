@@ -19,6 +19,7 @@ import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
@@ -409,20 +410,23 @@ dataTable config headers rows =
     -- push the page sideways on a phone. `showTable` swaps the wrapper's class
     -- for a visible one: the same single table, so it is read once.
     -- Visible: the wrapper scrolls sideways, so it is a focusable labelled
-    -- region (keyboard users can scroll it), and the caption stays for screen
-    -- readers only when the chart already shows its title.
+    -- region (keyboard users can scroll it; Safari does not make a scroller
+    -- focusable on its own), named by the chart or, without a name, by the
+    -- localized "Data table", so it is never an unnamed keyboard stop. The
+    -- caption stays for screen readers only when the chart already shows its title.
     Html.div
         (if config.showTable then
-            if String.trim name == "" then
-                -- no name to give: a plain box, not an unnamed keyboard stop or landmark
-                [ Internal.cls [ "klar-chart__table" ] ]
+            [ Internal.cls [ "klar-chart__table" ]
+            , Attr.tabindex 0
+            , Attr.attribute "role" "region"
+            , Attr.attribute "aria-label"
+                (if String.trim name == "" then
+                    Locale.pick config.locale { en = "Data table", nb = "Datatabell" }
 
-            else
-                [ Internal.cls [ "klar-chart__table" ]
-                , Attr.tabindex 0
-                , Attr.attribute "role" "region"
-                , Attr.attribute "aria-label" name
-                ]
+                 else
+                    name
+                )
+            ]
 
          else
             [ Internal.cls [ "klar-sr-only" ] ]

@@ -1606,7 +1606,7 @@ setParamNames names (State inner) =
         declared =
             List.filter (\name -> name /= "" && not (List.member name reservedParams)) names
     in
-    State { inner | paramNames = declared, params = ownParams declared inner.params }
+    State (reapplyDefaultParams { inner | paramNames = declared, params = ownParams declared inner.params })
 
 
 {-| Names the page's parameters (of `setParamNames`) that a saved view keeps, once, on the
@@ -1620,10 +1620,16 @@ A name that is not declared with `setParamNames` is ignored. A pair of a view wi
 the list does not keep (from `SavedViews.withParams` or stored data) is ignored too: applying
 does not set it and it never marks the view "modified". A default view that comes later
 (`setViews`) does not replace a kept parameter the user already set, as it does not
-replace a rule.
+replace a rule. A default view given to `init` sets its parameters once these names are
+known, also on a list that never reads an address (in a drawer, on a dashboard).
 
-    -- in init: the address (or "Reset", an empty one) then applies the default view
-    (ServerList.init "orders" [ SavedViews.savedView "Late" Rule.emptyGroup |> SavedViews.withParams [ ( "quick", "late" ) ] ]).state
+    -- in init: the default view sets quick=late; an address may then say otherwise
+    (ServerList.init "orders"
+        [ SavedViews.savedView "Late" Rule.emptyGroup
+            |> SavedViews.withParams [ ( "quick", "late" ) ]
+            |> SavedViews.asDefault
+        ]
+    ).state
         |> ServerList.setParamNames [ "quick", "customer" ]
         |> ServerList.setViewParamNames [ "quick" ]
         |> ServerList.fromQueryString (Maybe.withDefault "" url.query)
@@ -1634,7 +1640,7 @@ parameters; an address that `toQueryString` wrote keeps the parameters it says.
 -}
 setViewParamNames : List String -> State id row -> State id row
 setViewParamNames names (State inner) =
-    State { inner | viewParamNames = names }
+    State (reapplyDefaultParams { inner | viewParamNames = names })
 
 
 {-| The page's own filters as `setParams` (or an address) gave them, sorted by name, with
