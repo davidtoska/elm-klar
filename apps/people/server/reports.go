@@ -326,6 +326,53 @@ func possibleDays(workDays, hire, term, from, to string) int {
 	return n
 }
 
+// possibleByMonth is, per month, the sum over people of possibleDays*100. The weekday counts
+// of each month are made once; a person employed for the whole month takes them by pattern,
+// and only the people hired or leaving inside a month are counted day by day.
+func possibleByMonth(emps []reportEmp, months []month) []int {
+	out := make([]int, len(months))
+	counts := make([][8]int, len(months))
+	for i, m := range months {
+		a, err1 := time.Parse("2006-01-02", m.First)
+		b, err2 := time.Parse("2006-01-02", m.Last)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		for d := a; !d.After(b); d = d.AddDate(0, 0, 1) {
+			wd := int(d.Weekday())
+			if wd == 0 {
+				wd = 7
+			}
+			counts[i][wd]++
+		}
+	}
+	// patterns repeat a lot: sum the weekday counts once per distinct pattern and month
+	byPattern := map[string][]int{}
+	for k := range emps {
+		e := &emps[k]
+		pat, ok := byPattern[e.workDays]
+		if !ok {
+			pat = make([]int, len(months))
+			for i := range months {
+				for wd := 1; wd <= 7; wd++ {
+					if strings.ContainsRune(e.workDays, rune('0'+wd)) {
+						pat[i] += counts[i][wd]
+					}
+				}
+			}
+			byPattern[e.workDays] = pat
+		}
+		for i, m := range months {
+			if e.hire <= m.First && (e.term == "" || e.term >= m.Last) {
+				out[i] += pat[i] * 100
+			} else {
+				out[i] += possibleDays(e.workDays, e.hire, e.term, m.First, m.Last) * 100
+			}
+		}
+	}
+	return out
+}
+
 func (s *Server) absenceReport(q *req, db DB) (any, error) {
 	from, to, months, err := s.reportRange(q)
 	if err != nil {
@@ -337,41 +384,37 @@ func (s *Server) absenceReport(q *req, db DB) (any, error) {
 	}
 	index := map[string]int{}
 	out := make([]absenceMonth, len(months))
+	possible := possibleByMonth(emps, months)
 	for i, m := range months {
 		index[m.Key] = i
 		out[i].Month = m.Key
-		for k := range emps {
-			e := &emps[k]
-			out[i].PossibleC += possibleDays(e.workDays, e.hire, e.term, m.First, m.Last) * 100
-		}
+		out[i].PossibleC = possible[i]
 	}
 	heat := make([]heatRow, 7)
 	for i := range heat {
 		heat[i] = heatRow{Weekday: i + 1, SickC: make([]int, len(months))}
 	}
-	rows, err := db.Query(`SELECT day,part_c FROM leave_days WHERE type_code='sick' AND day>=? AND day<=?`, from, to)
+	// the database sums by month and weekday (strftime %w: 0 = Sunday)
+	rows, err := db.Query(`SELECT substr(day,1,7),CAST(strftime('%w',day) AS INTEGER),SUM(part_c) FROM leave_days WHERE type_code='sick' AND day>=? AND day<=? GROUP BY 1,2`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var day string
-		var part int
-		if err := rows.Scan(&day, &part); err != nil {
+		var key string
+		var wd, part int
+		if err := rows.Scan(&key, &wd, &part); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		i, ok := index[day[:7]]
+		i, ok := index[key]
 		if !ok {
 			continue
 		}
 		out[i].SickC += part
-		if t, err := time.Parse("2006-01-02", day); err == nil {
-			wd := int(t.Weekday())
-			if wd == 0 {
-				wd = 7
-			}
-			heat[wd-1].SickC[i] += part
+		if wd == 0 {
+			wd = 7
 		}
+		heat[wd-1].SickC[i] += part
 	}
 	rows.Close()
 	sickC, possibleC := 0, 0

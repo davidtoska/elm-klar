@@ -235,15 +235,44 @@ shared request view (`Ui/Leave`, with the approval flow and override rows); the 
 
 ## Speed and deploy (S25)
 
-Budgets: COMMON 2.6. Measured by the orchestrator with `node scripts/perf.mjs` (full seed, idle
-machine): **to be measured by the orchestrator**; the table and the date go here. The lane ran the
+Budgets: COMMON 2.6. Measured by the orchestrator with `node scripts/perf.mjs --no-fail` on 2026-12-17
+(full seed, quiet machine), median ms (worst of the runs), before the fix of the absence report:
+
+| ms (worst) | budget | what |
+|---|---|---|
+| 168 | 2000 | server start on an existing database (first start with seeding: 27.6 s) |
+| 270 | 1500 | sign-in request |
+| 7 (8) / 17 (20) / 7 (9) | 100 / 250 / 250 | employees: page 1 (3650 rows) / last page / q=lund |
+| 15 (16) / 236 (274) / 29 (61) | 100 / 250 / 250 | leave requests: page 1 (21253 rows) / last page / q=lund |
+| 54 (105) / 28 (36) / 58 (76) | 100 / 250 / 250 | leave balances: page 1 (3076 rows) / last page / q=lund |
+| 2-3 (4) | 100 / 250 | audit log (4 rows), all three |
+| 6 (10) / 7 (13) / 4 (6) | 100 / 250 / 250 | checklists (243 rows) |
+| 6 (6) / 6 (6) / 7 (9) | 100 / 250 / 250 | departments (46 rows) |
+| 3 (4) / 3 (4) / 2 (3) | 100 / 250 / 250 | users (9 rows) |
+| 54 (60) | 300 | leave balances for 2025 |
+| 30 (49) | 300 | leave calendar, one month |
+| **522 (539)** | 300 | absence report, 24 months: OVER, closed below |
+| 255 (318) | 300 | workforce report, 24 months |
+| 11 (14) / 25 (28) | 300 | department tree / as of 2026-01-01 |
+| 3 / 26 / 57 / 2 / 12 / 2 | 300 | home blocks me / company / headcountByMonth / hiresAndLeavers / byDepartment / activity |
+| 264 (276) | 300 | home block team (manager) |
+| 16 (20) / 33 (40) / 2 (2) | 300 / 300 / 100 | inbox / search "lund" / changes poll |
+
+The absence report was over budget because `possibleDays` walked every day of every month for every person
+(3 650 people x 24 months) and the sick days were read row by row and parsed in Go. Now the weekday counts of
+each month are made once and summed per distinct work pattern (only people hired or leaving inside a month are
+counted day by day, `possibleByMonth`), and the database sums the sick days by month and weekday. The numbers
+are unchanged (`TestPossibleByMonthMatchesPerDayCount` compares with the day-by-day count, including partial
+first and last months; `TestAbsenceRateDefinition` is unchanged and green). Full-seed Go test
+(`TestListBudgets`, loaded machine): 333 ms before the SQL step, 208 ms after (budget 300). `perf.mjs` itself
+could not be re-run by the lane: its server start timed out (300 s) on the loaded machine while seeding.
+The lane ran the
 three full-seed Go tests once (`go test ./server -run "TestFullSeedNumbers|TestListBudgets|TestDefaultListsUseIndexes" -count=1`,
 skipped by `-short`; they share one database built in a temporary directory), on a loaded shared machine:
 the full seed has 3 650 employees, 21 267 leave requests, 111 760 leave days and 16 598 history rows, seeds
 in about 23 s and the server starts on the finished file in 55 to 85 ms (budget 2 s). Every list answers
 page 1, last page and a search within the test's 500 ms; the slowest were `/leave/requests` last page
-(about 180 ms), `/reports/absence` over 24 months (about 400 ms, over the 300 ms budget: the loop of
-`possibleDays` over all people and months in Go is what is left) and `/me/home/team` (about 180 ms).
+(about 180 ms), `/reports/absence` over 24 months (about 400 ms then, fixed above) and `/me/home/team` (about 180 ms).
 
 Migration 11 (`performance`) adds three indexes: `leave_requests(employee_id, kind, status, start_date)`
 (the planner used `leave_status` and read every approved request from the cut-off on: the balance cards cost

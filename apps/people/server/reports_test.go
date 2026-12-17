@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func reportClients(t *testing.T) (*Server, *client, *client) {
@@ -93,6 +94,34 @@ func TestPossibleDaysFollowThePattern(t *testing.T) {
 	// hired on the Thursday of the first week, left on the Tuesday of the second
 	if n := possibleDays("12345", "2025-12-04", "2025-12-09", "2025-12-01", "2025-12-14"); n != 4 {
 		t.Fatalf("hired and left inside the period: %d", n)
+	}
+}
+
+func TestPossibleByMonthMatchesPerDayCount(t *testing.T) {
+	s, _, _ := reportClients(t)
+	emps, err := s.loadReportEmps(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	months := []month{}
+	for i := 0; i < 24; i++ {
+		f := time.Date(2025, time.Month(1+i), 1, 0, 0, 0, 0, time.UTC)
+		last := f.AddDate(0, 1, -1)
+		months = append(months, month{f.Format("2006-01"), f.Format("2006-01-02"), last.Format("2006-01-02")})
+	}
+	// a partial first and last month, as `from` and `to` inside months give
+	months[0].First = "2025-01-15"
+	months[23].Last = "2026-12-10"
+	got := possibleByMonth(emps, months)
+	for i, m := range months {
+		want := 0
+		for k := range emps {
+			e := &emps[k]
+			want += possibleDays(e.workDays, e.hire, e.term, m.First, m.Last) * 100
+		}
+		if got[i] != want {
+			t.Fatalf("%s: %d, per day %d", m.Key, got[i], want)
+		}
 	}
 }
 
