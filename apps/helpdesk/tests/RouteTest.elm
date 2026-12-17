@@ -29,6 +29,7 @@ routes =
     , Tickets ""
     , Tickets "status=open&page=2"
     , Ticket 12
+    , TicketAssist 12
     , NewTicket
     , Customers ""
     , Customers "q=ada"
@@ -56,6 +57,8 @@ suite =
             \_ -> parse "/" |> Expect.equal Dashboard
         , test "a ticket address is a path, not a fragment" <|
             \_ -> Route.href (Ticket 12) |> Expect.equal "/tickets/12"
+        , test "the assistant's deep link is the ticket's address plus /assist" <|
+            \_ -> Expect.equal ( parse "/tickets/12/assist", Route.href (TicketAssist 12), Route.key (TicketAssist 12) ) ( TicketAssist 12, "/tickets/12/assist", Tickets "" )
         , test "the query of the list is kept" <|
             \_ -> parse "/tickets?status=open&sort=due" |> Expect.equal (Tickets "status=open&sort=due")
         , test "tickets/new is the new-ticket form, not a ticket" <|

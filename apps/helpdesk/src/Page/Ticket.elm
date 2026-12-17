@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, open, openAssistant, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -15,16 +15,11 @@ import Copy
 import Copy.Conversation
 import Copy.Properties
 import Copy.Session as Copy
-import Copy.Sla
-import Copy.Topic
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.Button as Button
-import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -34,10 +29,12 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Ticket.Assistant as Assistant
 import Page.Ticket.Banner as Banner
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
 import Page.Ticket.Facts as Facts
+import Page.Ticket.Header as Header
 import Page.Ticket.Properties as Properties
 import Page.TicketSla
 import Route exposing (Route(..))
@@ -60,6 +57,7 @@ type alias State =
     , composer : Composer.State
     , tabs : Tabs.State Tab
     , properties : Properties.State
+    , assistant : Assistant.State
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
     , presence : List Api.Presence
@@ -82,6 +80,7 @@ type Msg
     | TabsMsg (Tabs.Msg Tab)
     | Resized
     | PropertiesMsg Properties.Msg
+    | AssistantMsg Assistant.Msg
     | PollPresence
     | GotPresence Int (Result Api.Failure (List Api.Presence))
     | DemoReply
@@ -100,6 +99,7 @@ init l =
     , composer = Composer.init 0
     , tabs = Tabs.init "ticket-tabs" ConversationTab
     , properties = Properties.init l
+    , assistant = Assistant.init
     , notice = Nothing
     , writes = 0
     , presence = []
@@ -114,6 +114,9 @@ open context id state =
 
         ( properties, propertiesCmd ) =
             Properties.open l state.properties
+
+        ( assistant, assistantCmd ) =
+            Assistant.open context id state.assistant
 
         same =
             id == state.id
@@ -140,6 +143,7 @@ open context id state =
             else
                 Conversation.init
         , properties = properties
+        , assistant = assistant
         , notice = Nothing
         , presence =
             if same then
@@ -148,8 +152,15 @@ open context id state =
             else
                 []
       }
-    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map PropertiesMsg propertiesCmd ]
+    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map PropertiesMsg propertiesCmd, Cmd.map AssistantMsg assistantCmd ]
     )
+
+
+{-| The deep link `/tickets/:id/assist`: the ticket with the Assistant tab in front.
+-}
+openAssistant : Context -> Int -> State -> ( State, Cmd Msg )
+openAssistant context id state =
+    open context id state |> Tuple.mapFirst (\s -> { s | assistant = Assistant.show s.assistant })
 
 
 {-| Tell the server this person has the ticket open (`mode` viewing or replying) and
@@ -501,6 +512,27 @@ step context msg state =
         Demoed _ (Err error) ->
             stay { state | notice = Just ( Theme.Danger, error.message ) }
 
+        AssistantMsg inner ->
+            let
+                ( assistant, cmd, out ) =
+                    Assistant.update context inner state.assistant
+
+                next =
+                    { state | assistant = assistant }
+            in
+            case out of
+                Assistant.Stay ->
+                    ( next, Cmd.map AssistantMsg cmd, Nothing )
+
+                Assistant.Expired ->
+                    ( next, Cmd.map AssistantMsg cmd, Just SessionEnded )
+
+                Assistant.Refetch ->
+                    ( next, Cmd.batch [ Cmd.map AssistantMsg cmd, fetch l state.id ], Nothing )
+
+                Assistant.To route ->
+                    ( next, Cmd.map AssistantMsg cmd, Just (Go route) )
+
         PropertiesMsg inner ->
             let
                 ( properties, cmd, out ) =
@@ -608,7 +640,7 @@ view context route listQuery state =
              ]
                 ++ (case Remote.toMaybe state.detail of
                         Just detail ->
-                            [ PageHeader.badges (Banner.badges context.settings detail.ticket), PageHeader.actions (actions context detail) ]
+                            [ PageHeader.badges (Banner.badges context.settings detail.ticket), PageHeader.actions (Header.actions context { assign = AssignToMe, pending = SetPending, status = SetStatus } detail) ]
 
                         Nothing ->
                             []
@@ -625,86 +657,6 @@ view context route listQuery state =
                 (content context state)
             )
         ]
-
-
-{-| Why this person may not change the ticket, or Nothing: the server's `allowed.update`.
--}
-blockedReason : Api.Detail -> Maybe String
-blockedReason detail =
-    case Dict.get "update" detail.allowed of
-        Just allow ->
-            if allow.ok then
-                Nothing
-
-            else
-                Just allow.reason
-
-        Nothing ->
-            Just ""
-
-
-actions : Context -> Api.Detail -> List (Html Msg)
-actions context detail =
-    let
-        settings =
-            context.settings
-
-        l =
-            Settings.locale settings
-
-        ticket =
-            detail.ticket
-
-        mine =
-            Just context.user.id == ticket.assigneeId
-
-        finished =
-            ticket.status == "solved" || ticket.status == "closed"
-
-        reason =
-            blockedReason detail
-
-        locked =
-            case reason of
-                Just text ->
-                    [ Button.disabled True, Button.title text ]
-
-                Nothing ->
-                    []
-    in
-    [ Link.view [ Link.id "print-link", Link.newTab, Link.settings settings ] (Link.internal (Route.href (Print ticket.id))) (Copy.p l "Skriv ut" "Print")
-    , if mine || finished then
-        Html.text ""
-
-      else
-        Button.view ([ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick AssignToMe, Button.settings settings ] ++ locked) (Copy.assignToMe l)
-    , if finished then
-        Html.text ""
-
-      else if ticket.status == "pending" then
-        Button.view ([ Button.secondary, Button.id "back-to-open", Button.onClick (SetStatus "open"), Button.settings settings ] ++ locked) (Copy.Sla.backToOpen l)
-
-      else
-        Layout.row [ Layout.gap 2 ]
-            [ Button.view ([ Button.secondary, Button.id "pending-customer", Button.onClick (SetPending "customer"), Button.settings settings ] ++ locked) (Copy.Sla.pendingCustomer l)
-            , Button.view ([ Button.secondary, Button.id "pending-vendor", Button.onClick (SetPending "vendor"), Button.settings settings ] ++ locked) (Copy.Sla.pendingVendor l)
-            ]
-    , if finished then
-        Button.view ([ Button.secondary, Button.id "reopen", Button.onClick (SetStatus "open"), Button.settings settings ] ++ locked) (Copy.reopen l)
-
-      else
-        Button.view
-            ([ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (SetStatus "solved"), Button.settings settings ]
-                ++ (if reason == Nothing && ticket.topicId == Nothing then
-                        -- S11: a ticket needs a contact reason to be solved; the edit form below sets it.
-                        [ Button.disabled True, Button.title (Copy.Topic.chooseBeforeSolving l) ]
-
-                    else
-                        locked
-                   )
-            )
-            (Copy.solve l)
-    ]
 
 
 content : Context -> State -> Api.Detail -> List (Html Msg)
@@ -741,7 +693,8 @@ content context state detail =
                 ]
                 state.tabs
             ]
-        , Layout.stack [ Layout.gap 4, Layout.width 340 ] [ Properties.sidebar settings (blockedReason detail) state.properties detail |> Html.map PropertiesMsg ]
+        , Layout.stack [ Layout.gap 4, Layout.width 340 ]
+            [ Assistant.side { settings = settings, allowed = context.can "assist.use", toMsg = AssistantMsg, detail = detail, details = Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg } state.assistant ]
         ]
     ]
 
@@ -762,7 +715,8 @@ pane context state =
             [ Layout.row [ Layout.gap 2, Layout.wrap ] (Banner.badges settings detail.ticket)
             , Conversation.view settings ConversationMsg state.conversation
             , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
-            , Properties.sidebar settings (blockedReason detail) state.properties detail |> Html.map PropertiesMsg
+            , Assistant.hint settings detail.ticket state.assistant |> Html.map AssistantMsg
+            , Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg
             ]
     in
     Layout.stack [ Layout.gap 4 ]

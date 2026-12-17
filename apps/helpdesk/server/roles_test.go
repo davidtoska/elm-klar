@@ -88,7 +88,19 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 			t.Fatalf("%s reads the restricted ticket: %d %.200s", name, status, body)
 		}
 	}
+	// The assistant offers solved tickets of the same reason as sources: Jonas, a member of the
+	// restricted queue, makes proposals whose sources include 7731; nobody outside reads it.
+	if _, err := e.store.db.Exec(`UPDATE tickets SET status='solved',topic_id=7,resolved_at=? WHERE id=7731`, stamp(testNow)); err != nil {
+		t.Fatal(err)
+	}
+	assistID := e.chargedTwice()
+	if got := generate(t, jonas, assistID); !strings.Contains(fmt.Sprint(got.Items[0].Sources), "ZZ-RESTRICTED") {
+		t.Fatalf("a member's proposals have the restricted ticket as a source: %+v", got.Items[0].Sources)
+	}
 	for who, c := range map[string]*client{"agent": e.agent(), "lead": e.lead(), "observer": e.observer(), "editor": e.editor()} {
+		if _, body := c.do("GET", fmt.Sprintf("/api/tickets/%d/suggestions", assistID), nil, ""); leak.Match(body) {
+			t.Fatalf("%s sees the restricted ticket as an assistant source: %.300s", who, body)
+		}
 		for _, rt := range e.s.app.Routes() {
 			if rt.Method != "GET" || rt.Permission == klar.Public {
 				continue

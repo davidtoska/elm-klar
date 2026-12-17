@@ -14,6 +14,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Page.Inbox as Inbox
 import Page.Ticket
+import Page.Ticket.Assistant as Assistant
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Properties as Properties
 import Route exposing (Route(..))
@@ -97,21 +98,37 @@ routeKeys l route composing =
 
         triage c label msg =
             Shortcut.shortcut (key c) inboxGroup label (InboxMsg msg)
+
+        -- Shift+. is the character '>' on a US keyboard, and `shift` does not count for symbols.
+        assist =
+            [ Shortcut.shortcut (key '.') assistGroup (Copy.p l "Åpne assistenten" "Open the assistant") (TicketMsg (Page.Ticket.AssistantMsg Assistant.openMsg))
+            , Shortcut.shortcut (key '>') assistGroup (Copy.p l "Godkjenn alle forslag fra assistenten" "Approve all the assistant's proposals") (TicketMsg (Page.Ticket.AssistantMsg Assistant.approveAll))
+            ]
+
+        assistGroup =
+            Copy.p l "Assistent" "Assistant"
+
+        ticketKeys =
+            [ send
+            , Shortcut.shortcut (key 'a') inboxGroup (Copy.p l "Tildel meg" "Assign to me") (TicketMsg Page.Ticket.AssignToMe)
+            , Shortcut.shortcut (key 'u') inboxGroup (Copy.p l "Fjern tildeling" "Unassign") (TicketMsg Page.Ticket.Unassign)
+            , Shortcut.shortcut (key 'p') inboxGroup (Copy.p l "Sett på vent" "Set pending") (TicketMsg (Page.Ticket.SetPending "customer"))
+            , Shortcut.shortcut (key 's') inboxGroup (Copy.p l "Løs" "Solve") (TicketMsg (Page.Ticket.SetStatus "solved"))
+            , Shortcut.shortcut (key 'z') inboxGroup (Copy.p l "Utsett ett døgn" "Snooze for a day") (TicketMsg Page.Ticket.SnoozeDay)
+            , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
+            , tags
+            , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
+            , macro
+            ]
+                ++ assist
     in
     global
         ++ (case route of
                 Ticket _ ->
-                    [ send
-                    , Shortcut.shortcut (key 'a') inboxGroup (Copy.p l "Tildel meg" "Assign to me") (TicketMsg Page.Ticket.AssignToMe)
-                    , Shortcut.shortcut (key 'u') inboxGroup (Copy.p l "Fjern tildeling" "Unassign") (TicketMsg Page.Ticket.Unassign)
-                    , Shortcut.shortcut (key 'p') inboxGroup (Copy.p l "Sett på vent" "Set pending") (TicketMsg (Page.Ticket.SetPending "customer"))
-                    , Shortcut.shortcut (key 's') inboxGroup (Copy.p l "Løs" "Solve") (TicketMsg (Page.Ticket.SetStatus "solved"))
-                    , Shortcut.shortcut (key 'z') inboxGroup (Copy.p l "Utsett ett døgn" "Snooze for a day") (TicketMsg Page.Ticket.SnoozeDay)
-                    , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
-                    , tags
-                    , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
-                    , macro
-                    ]
+                    ticketKeys
+
+                TicketAssist _ ->
+                    ticketKeys
 
                 Inbox _ _ ->
                     [ triage 'j' (Copy.p l "Neste sak" "Next ticket") (Inbox.Move 1)
@@ -128,6 +145,7 @@ routeKeys l route composing =
                     , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
                     , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Tilbake til køen" "Back to the queue") (InboxMsg Inbox.FocusQueue) |> Shortcut.inInputs
                     ]
+                        ++ assist
                         ++ (if composing then
                                 [ send ]
 

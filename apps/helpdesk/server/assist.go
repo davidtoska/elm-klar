@@ -1,0 +1,356 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strconv"
+	"strings"
+)
+
+// The simulated assistant (plan F6, slice S35). It is a rule-based classifier that runs on
+// this server and calls nothing outside it: the same ticket at the same version always gets
+// the same proposals. It matches the subject and the last customer message against the
+// keywords of the contact reasons in topics.go (English and Norwegian) and proposes queue,
+// priority, contact reason, tags and a reply from the reason's macro. Each proposal carries
+// a rationale and its sources: the three newest solved tickets of the same reason (only
+// those the reader may see) and the macro. Applying decisions is in assist_apply.go.
+
+// topicMacro names the seeded macro that answers each contact reason; any other reason
+// is answered with "Acknowledge".
+var topicMacro = map[string]string{
+	"Charged twice": "Refund issued", "Refund request": "Refund issued", "Invoice missing VAT number": "Invoice copy",
+	"SSO login loop": "Known issue", "Password reset not arriving": "Password reset help", "Two-factor lockout": "Security follow-up",
+	"Webhook deliveries delayed": "Known issue", "Signature check fails": "Request logs", "API key rotation": "Security follow-up",
+	"Export download fails": "Request logs", "App crashes on login": "Request logs", "Receipt scan fails": "Ask for details",
+}
+
+var urgentWords = []string{"urgent", "asap", "emergency", "immediately", "outage", "haster", "umiddelbart", "kritisk", "nedetid", "akutt"}
+
+// guess is what the classifier found: a contact reason (an index into topicDefs, -1 for
+// none) and the keywords that matched.
+type guess struct {
+	topic int
+	hits  []string
+	text  string // the subject and the last customer message, as read
+}
+
+// classify picks the reason with the most matching keywords; a tie goes to the longer
+// matched text, then to the lower index, so the answer never depends on map order.
+func classify(text string) guess {
+	text = strings.ToLower(text)
+	best, bestHits, bestLen := -1, []string(nil), 0
+	for i, t := range topicDefs {
+		var hits []string
+		n := 0
+		for _, k := range append(append([]string{}, t.Keywords...), t.KeywordsNb...) {
+			if strings.Contains(text, strings.ToLower(k)) {
+				hits = append(hits, k)
+				n += len(k)
+			}
+		}
+		if len(hits) > len(bestHits) || len(hits) == len(bestHits) && len(hits) > 0 && n > bestLen {
+			best, bestHits, bestLen = i, hits, n
+		}
+	}
+	return guess{best, bestHits, ""}
+}
+
+// topicIndex is the position in topicDefs of a contact reason's database id, or -1.
+func topicAt(id int64) int {
+	i := int(id) - len(topicAreas) - 1
+	if i < 0 || i >= len(topicDefs) {
+		return -1
+	}
+	return i
+}
+
+type assistSource struct {
+	Kind    string `json:"kind"` // "ticket" or "macro"
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Excerpt string `json:"excerpt"`
+}
+
+type suggestionRow struct {
+	ID        int64          `json:"id"`
+	TicketID  int64          `json:"ticketId"`
+	Revision  int            `json:"revision"`
+	Kind      string         `json:"kind"`
+	Before    string         `json:"before"`
+	After     string         `json:"after"`
+	Value     string         `json:"value"`
+	Rationale string         `json:"rationale"`
+	Sources   []assistSource `json:"sources"`
+	CreatedAt moment         `json:"createdAt"`
+	DecidedBy *string        `json:"decidedBy"`
+	Approved  *bool          `json:"approved"`
+	Reason    string         `json:"reason"`
+}
+
+// proposal is one proposed change before it is stored.
+type proposal struct {
+	kind, before, after, value, rationale string
+	macro                                 int64
+}
+
+// suggestionsAnswer is what the three routes return: the ticket's version now (a proposal
+// made at another version is stale), the proposals, and a one-line hint for the inbox.
+type suggestionsAnswer struct {
+	Revision int             `json:"revision"`
+	Items    []suggestionRow `json:"items"`
+	Hint     string          `json:"hint"`
+}
+
+// reasonOf finds the contact reason the assistant works from: the best keyword match in the
+// subject and the last customer message, else the ticket's own reason.
+func (c *Ctx) reasonOf(t Ticket) guess {
+	var last string
+	_ = c.DB.QueryRow(`SELECT body FROM messages WHERE ticket_id=? AND author_kind='customer' ORDER BY id DESC LIMIT 1`, t.ID).Scan(&last)
+	g := classify(t.Subject + "\n" + last)
+	g.text = strings.ToLower(t.Subject + "\n" + last)
+	if g.topic < 0 && t.TopicID != nil {
+		g.topic = topicAt(*t.TopicID)
+	}
+	return g
+}
+
+// priorityFor raises the reason's usual priority to urgent for an urgent word, and to high
+// for an enterprise organisation.
+func (c *Ctx) priorityFor(t Ticket, base, text string) string {
+	for _, w := range urgentWords {
+		if strings.Contains(text, w) {
+			return "urgent"
+		}
+	}
+	var plan string
+	_ = c.DB.QueryRow(`SELECT plan FROM organisations WHERE id=?`, t.OrgID).Scan(&plan)
+	if plan == "enterprise" && (base == "low" || base == "normal") {
+		return "high"
+	}
+	return base
+}
+
+// similar is the three newest solved tickets of a contact reason that the reader may see.
+func (c *Ctx) similar(topicID, except int64) ([]assistSource, error) {
+	rows, err := c.DB.Query(`SELECT t.id,t.subject,t.status FROM tickets t WHERE t.topic_id=? AND t.status IN ('solved','closed') AND t.id<>? AND `+c.visibleTickets()+
+		` ORDER BY t.resolved_at DESC, t.id DESC LIMIT 3`, topicID, except)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []assistSource{}
+	for rows.Next() {
+		var s assistSource
+		var status string
+		if err = rows.Scan(&s.ID, &s.Title, &status); err != nil {
+			return nil, err
+		}
+		s.Kind, s.Excerpt = "ticket", status
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// propose builds the proposals of one ticket and the sources they share.
+func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
+	g := c.reasonOf(t)
+	if g.topic < 0 {
+		return nil, nil, nil
+	}
+	def := topicDefs[g.topic]
+	topicID := int64(topicID(g.topic))
+	reason := c.Say(def.Name, def.NameNb)
+	sources, err := c.similar(topicID, t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var queueName string
+	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, def.Queue).Scan(&queueName)
+	matched := c.Say("Kept the contact reason already set: "+reason+".", "Beholdt kontaktårsaken som allerede er satt: "+reason+".")
+	if len(g.hits) > 0 {
+		quoted := "'" + strings.Join(g.hits, "', '") + "'"
+		matched = c.Say("Matched "+quoted+": "+reason+".", "Traff "+quoted+": "+reason+".")
+	}
+	if len(sources) > 0 {
+		n := strconv.Itoa(len(sources))
+		matched += c.Say(" "+n+" similar tickets were solved.", " "+n+" lignende saker er løst.")
+	}
+	var out []proposal
+	if int64(def.Queue) != t.QueueID && c.queueVisible(int64(def.Queue)) {
+		out = append(out, proposal{kind: "queue", before: t.Queue, after: queueName, value: strconv.Itoa(def.Queue), rationale: matched + c.Say(" The queue that usually handles it is "+queueName+".", " Køen som vanligvis tar den er "+queueName+".")})
+	}
+	if p := c.priorityFor(t, def.Priority, g.text); p != t.Priority {
+		out = append(out, proposal{kind: "priority", before: t.Priority, after: p, value: p, rationale: matched + c.Say(" The usual priority is "+def.Priority+"; urgent words or an enterprise plan raise it.", " Vanlig prioritet er "+def.Priority+"; hastende ord eller en enterprise-plan hever den.")})
+	}
+	if t.TopicID == nil || *t.TopicID != topicID {
+		out = append(out, proposal{kind: "topic", before: t.Topic, after: reason, value: strconv.FormatInt(topicID, 10), rationale: matched})
+	}
+	if p, ok := c.tagProposal(t, def, matched); ok {
+		out = append(out, p)
+	}
+	if t.Status != "closed" && t.Status != "solved" {
+		if p, ok, err := c.replyProposal(t, def, matched); err != nil {
+			return nil, nil, err
+		} else if ok {
+			out = append(out, p)
+			sources = append(sources, assistSource{Kind: "macro", ID: p.macro, Title: macroNameOf(def)})
+		}
+	}
+	return out, sources, nil
+}
+
+func macroNameOf(def topicDef) string {
+	if n, ok := topicMacro[def.Name]; ok {
+		return n
+	}
+	return "Acknowledge"
+}
+
+func (c *Ctx) tagProposal(t Ticket, def topicDef, matched string) (proposal, bool) {
+	have := map[int64]bool{}
+	var before []string
+	for _, g := range t.Tags {
+		have[g.ID] = true
+		before = append(before, g.Name)
+	}
+	var add, names []string
+	for _, g := range def.Tags {
+		id := int64(g + 1)
+		var name string
+		if have[id] || c.DB.QueryRow(`SELECT name FROM tags WHERE id=? AND archived=0`, id).Scan(&name) != nil {
+			continue
+		}
+		add, names = append(add, strconv.FormatInt(id, 10)), append(names, name)
+	}
+	if len(add) == 0 {
+		return proposal{}, false
+	}
+	return proposal{kind: "tags", before: strings.Join(before, ", "), after: strings.Join(append(before, names...), ", "), value: strings.Join(add, ","), rationale: matched + c.Say(" Tickets of this reason carry: "+strings.Join(names, ", ")+".", " Saker med denne årsaken har: "+strings.Join(names, ", ")+".")}, true
+}
+
+// replyProposal renders the reason's macro for this ticket in the customer's language.
+func (c *Ctx) replyProposal(t Ticket, def topicDef, matched string) (proposal, bool, error) {
+	name := macroNameOf(def)
+	var id int64
+	if err := c.DB.QueryRow(`SELECT id FROM macros WHERE name=? AND active=1`, name).Scan(&id); err != nil {
+		if err == sql.ErrNoRows {
+			return proposal{}, false, nil
+		}
+		return proposal{}, false, err
+	}
+	m, err := c.macro(id)
+	if err != nil {
+		return proposal{}, false, err
+	}
+	body, _, _ := c.macroBody(t, m)
+	return proposal{kind: "reply", after: body, value: body, macro: id, rationale: matched + c.Say(" The reply is the macro '"+name+"', filled in for this customer. Approving it sends it.", " Svaret er makroen '"+name+"', fylt ut for denne kunden. Godkjenner du det, sendes det.")}, true, nil
+}
+
+// hint is the one line of the inbox: what the assistant would propose, with no write.
+func (c *Ctx) hint(t Ticket) string {
+	g := c.reasonOf(t)
+	if g.topic < 0 {
+		return ""
+	}
+	def := topicDefs[g.topic]
+	var q string
+	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, def.Queue).Scan(&q)
+	return c.Say(def.Name, def.NameNb) + " · " + q + " · " + c.priorityFor(t, def.Priority, g.text)
+}
+
+// suggestionsOf reads the ticket's proposals, newest batch last. Ticket sources the reader
+// may not see are dropped here, whoever generated the proposals.
+func (c *Ctx) suggestionsOf(t Ticket) (suggestionsAnswer, error) {
+	ans := suggestionsAnswer{Revision: t.Version, Items: []suggestionRow{}, Hint: c.hint(t)}
+	rows, err := c.DB.Query(`SELECT s.id,s.ticket_id,s.revision,s.kind,s.before,s.after,s.value,s.rationale,s.sources,s.created_at,u.name,s.approved,s.reason
+	  FROM suggestions s LEFT JOIN users u ON u.id=s.decided_by WHERE s.ticket_id=? ORDER BY s.id DESC LIMIT 30`, t.ID)
+	if err != nil {
+		return ans, err
+	}
+	var raw []string
+	for rows.Next() {
+		var r suggestionRow
+		var sources string
+		var by sql.NullString
+		var approved sql.NullInt64
+		if err = rows.Scan(&r.ID, &r.TicketID, &r.Revision, &r.Kind, &r.Before, &r.After, &r.Value, &r.Rationale, &sources, &r.CreatedAt, &by, &approved, &r.Reason); err != nil {
+			rows.Close()
+			return ans, err
+		}
+		if by.Valid {
+			r.DecidedBy = &by.String
+		}
+		if approved.Valid {
+			ok := approved.Int64 == 1
+			r.Approved = &ok
+		}
+		raw = append(raw, sources)
+		ans.Items = append(ans.Items, r)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return ans, err
+	}
+	for i := range ans.Items {
+		ans.Items[i].Sources = c.visibleSources(raw[i])
+	}
+	// Oldest first, so a batch reads in the order it was made.
+	for a, b := 0, len(ans.Items)-1; a < b; a, b = a+1, b-1 {
+		ans.Items[a], ans.Items[b] = ans.Items[b], ans.Items[a]
+	}
+	return ans, nil
+}
+
+func (c *Ctx) visibleSources(raw string) []assistSource {
+	var all []assistSource
+	_ = json.Unmarshal([]byte(raw), &all)
+	out := []assistSource{}
+	for _, s := range all {
+		if s.Kind == "ticket" && !exists(c.DB, `SELECT COUNT(*) FROM tickets t WHERE t.id=? AND `+c.visibleTickets(), s.ID) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func listSuggestions(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
+	if err != nil {
+		return nil, err
+	}
+	t, err := c.ticket(id)
+	if err != nil {
+		return nil, err
+	}
+	return c.suggestionsOf(t)
+}
+
+// generateSuggestions replaces the ticket's undecided proposals with fresh ones made at the
+// ticket's version now.
+func generateSuggestions(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
+	if err != nil {
+		return nil, err
+	}
+	t, err := c.ticket(id)
+	if err != nil {
+		return nil, err
+	}
+	props, sources, err := c.propose(t)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = c.DB.Exec(`DELETE FROM suggestions WHERE ticket_id=? AND decided_by IS NULL`, id); err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(append([]assistSource{}, sources...))
+	for _, p := range props {
+		if _, err = c.DB.Exec(`INSERT INTO suggestions(ticket_id,revision,kind,before,after,value,rationale,sources,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			id, t.Version, p.kind, p.before, p.after, p.value, p.rationale, string(raw), stamp(c.Now())); err != nil {
+			return nil, err
+		}
+	}
+	c.Status = 201
+	return c.suggestionsOf(t)
+}

@@ -309,6 +309,9 @@ shellView model user =
                         Ticket _ ->
                             Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
 
+                        TicketAssist _ ->
+                            Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
+
                         Inbox _ _ ->
                             (Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg))
                                 ++ (Page.Inbox.overlays model.settings model.inbox |> List.map (Overlay.map InboxMsg))
@@ -355,13 +358,19 @@ demoMenu model user =
         jonas =
             List.filter (\d -> d.email == "agent2@helpdesk.test" && d.email /= user.email) model.demoUsers
 
+        ticketItems id =
+            [ Menu.item (Copy.Collision.demoCustomerReply l) (TicketMsg Page.Ticket.demoCustomerReply)
+            , Menu.item (Copy.Live.demoCsat l) (LiveMsg (Live.demoCsat id))
+            ]
+                ++ List.map (\d -> Menu.item (Copy.Collision.demoPresence l d.name) (TicketMsg (Page.Ticket.demoPresence d.id))) jonas
+
         onTicket =
             case model.route of
                 Ticket id ->
-                    [ Menu.item (Copy.Collision.demoCustomerReply l) (TicketMsg Page.Ticket.demoCustomerReply)
-                    , Menu.item (Copy.Live.demoCsat l) (LiveMsg (Live.demoCsat id))
-                    ]
-                        ++ List.map (\d -> Menu.item (Copy.Collision.demoPresence l d.name) (TicketMsg (Page.Ticket.demoPresence d.id))) jonas
+                    ticketItems id
+
+                TicketAssist id ->
+                    ticketItems id
 
                 _ ->
                     []
@@ -460,6 +469,9 @@ allowedPage model user =
             Page.Tickets.view (context model user) model.tickets |> Html.map TicketsMsg
 
         Ticket _ ->
+            Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
+
+        TicketAssist _ ->
             Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
 
         Settings ->

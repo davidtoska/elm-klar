@@ -358,6 +358,9 @@ ticketSection l env =
                 Ticket _ ->
                     True
 
+                TicketAssist _ ->
+                    True
+
                 Inbox _ (Just _) ->
                     True
 

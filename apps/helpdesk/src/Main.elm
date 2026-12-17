@@ -578,6 +578,9 @@ subscriptions model =
             Ticket _ ->
                 ticketSubscriptions
 
+            TicketAssist _ ->
+                ticketSubscriptions
+
             Inbox _ (Just _) ->
                 ticketSubscriptions
 

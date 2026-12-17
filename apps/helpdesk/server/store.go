@@ -266,6 +266,15 @@ var migrations = []klar.Migration{
 	-- An archived tag stays on the tickets that carry it but is not offered for new work (S30).
 	ALTER TABLE tags ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE tags ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
+	{Version: 18, Name: "assistant proposals", SQL: `
+	-- One row per proposal of the simulated assistant (S35). revision is the ticket's version
+	-- when it was made; value is what applying it writes (a queue id, a priority, a reason
+	-- id, tag ids or the reply text); sources is a JSON list of tickets and the macro.
+	CREATE TABLE suggestions(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id), revision INTEGER NOT NULL,
+	  kind TEXT NOT NULL CHECK(kind IN ('queue','priority','topic','tags','reply')), before TEXT NOT NULL DEFAULT '', after TEXT NOT NULL DEFAULT '',
+	  value TEXT NOT NULL DEFAULT '', rationale TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
+	  decided_by INTEGER REFERENCES users(id), approved INTEGER, reason TEXT NOT NULL DEFAULT '', decided_at TEXT NOT NULL DEFAULT '');
+	CREATE INDEX suggestions_ticket ON suggestions(ticket_id, id);`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

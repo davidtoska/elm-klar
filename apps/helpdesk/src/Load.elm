@@ -190,6 +190,13 @@ loadAllowed user model =
             in
             ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
 
+        TicketAssist id ->
+            let
+                ( ticket, cmd ) =
+                    Page.Ticket.openAssistant ctx id model.ticket
+            in
+            ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
+
         NewTicket ->
             let
                 ( newTicket, cmd ) =
@@ -246,6 +253,9 @@ refreshed entities cmd model =
         ( SignedIn user, True ) ->
             case model.route of
                 Ticket _ ->
+                    ( model, Cmd.batch [ cmd, Cmd.map TicketMsg (Page.Ticket.refresh (context model user) model.ticket) ] )
+
+                TicketAssist _ ->
                     ( model, Cmd.batch [ cmd, Cmd.map TicketMsg (Page.Ticket.refresh (context model user) model.ticket) ] )
 
                 Dashboard ->

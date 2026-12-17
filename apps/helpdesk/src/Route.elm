@@ -31,6 +31,7 @@ type Route
     | Tags
     | Tickets String
     | Ticket Int
+    | TicketAssist Int
     | NewTicket
     | Customers String
     | Customer Int
@@ -131,6 +132,9 @@ fromUrl url =
 
         [ "tickets", id ] ->
             String.toInt id |> Maybe.map Ticket |> Maybe.withDefault NotFound
+
+        [ "tickets", id, "assist" ] ->
+            String.toInt id |> Maybe.map TicketAssist |> Maybe.withDefault NotFound
 
         [ "customers" ] ->
             Customers query
@@ -314,6 +318,9 @@ href route =
         Ticket id ->
             "/tickets/" ++ String.fromInt id
 
+        TicketAssist id ->
+            "/tickets/" ++ String.fromInt id ++ "/assist"
+
         NewTicket ->
             "/tickets/new"
 
@@ -440,6 +447,9 @@ key route =
         Ticket _ ->
             Tickets ""
 
+        TicketAssist _ ->
+            Tickets ""
+
         NewTicket ->
             Tickets ""
 
@@ -556,6 +566,9 @@ title locale route =
             Locale.pick locale { nb = "Saker", en = "Tickets" }
 
         Ticket id ->
+            Locale.pick locale { nb = "Sak #", en = "Ticket #" } ++ String.fromInt id
+
+        TicketAssist id ->
             Locale.pick locale { nb = "Sak #", en = "Ticket #" } ++ String.fromInt id
 
         NewTicket ->
