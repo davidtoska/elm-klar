@@ -11,6 +11,7 @@ module Klar.Menu.Popup exposing
     , heading
     , item
     , link
+    , newTab
     , radioItem
     , separator
     , submenu
@@ -406,7 +407,7 @@ joinPath path =
 
 {-| One entry of the menu (see `Klar.Menu.Item`): an action (`item`, `checkItem`,
 `radioItem`), a link (`link`), a submenu, a separator or a heading; `withIcon`,
-`withShortcut`, `withHint`, `danger` and `disabledItem` refine an action or a link.
+`withShortcut`, `withHint`, `newTab`, `danger` and `disabledItem` refine an action or a link.
 -}
 type Item msg
     = Action (ActionConfig msg)
@@ -434,6 +435,7 @@ type alias ActionConfig msg =
     , hint : Maybe String
     , danger : Bool
     , disabled : Bool
+    , newTab : Bool
     , mark : Mark
     }
 
@@ -465,7 +467,7 @@ item text msg =
 
 actionItem : String -> Does msg -> Item msg
 actionItem text does =
-    Action { label = text, does = does, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False, mark = Plain }
+    Action { label = text, does = does, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False, newTab = False, mark = Plain }
 
 
 {-| See `Klar.Menu.link`.
@@ -611,6 +613,13 @@ disabledItem entry =
 
         _ ->
             mapAction (\action -> { action | disabled = True }) entry
+
+
+{-| See `Klar.Menu.newTab`.
+-}
+newTab : Item msg -> Item msg
+newTab =
+    mapAction (\action -> { action | newTab = True })
 
 
 mapAction : (ActionConfig msg -> ActionConfig msg) -> Item msg -> Item msg
@@ -1198,11 +1207,12 @@ viewEntry context ( index, entry ) =
 
         Action action ->
             let
-                -- a link to another site opens in a new tab, as `Klar.Link` does
-                newTab =
+                -- a link to another site opens in a new tab, as `Klar.Link` does, and so
+                -- does a page of the application that asks for it (`newTab`)
+                opensTab =
                     case action.does of
                         Follow target ->
-                            Destination.opensInNewTab target && not action.disabled
+                            (action.newTab || Destination.opensInNewTab target) && Destination.canOpenInNewTab target && not action.disabled
 
                         Send _ ->
                             False
@@ -1221,7 +1231,8 @@ viewEntry context ( index, entry ) =
 
                         -- The click is the browser's (Ctrl and the middle button open
                         -- a new tab, `Browser.application` reports it to
-                        -- `onUrlRequest`); it bubbles to the layer, which closes the
+                        -- `onUrlRequest`, except a link with a target, which the
+                        -- browser opens itself); it bubbles to the layer, which closes the
                         -- menu. `tabindex="-1"`: the link takes focus from the menu
                         -- (see `followFocus`) but is not a stop of `Tab`.
                         Follow target ->
@@ -1234,8 +1245,8 @@ viewEntry context ( index, entry ) =
                               else
                                 [ Destination.hrefAttribute target
                                 , Attr.tabindex -1
-                                , Internal.attrIf newTab (Attr.attribute "target" "_blank")
-                                , Internal.attrIf newTab (Attr.attribute "rel" "noopener noreferrer")
+                                , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+                                , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
                                 , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
                                 ]
                             )
@@ -1316,7 +1327,7 @@ viewEntry context ( index, entry ) =
                     ]
                 , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length action.label > 28) (Attr.title action.label) ]
                     [ Html.text action.label
-                    , Internal.viewIf newTab
+                    , Internal.viewIf opensTab
                         (Html.span [ Internal.cls [ "klar-sr-only" ] ]
                             [ Html.text (" " ++ Locale.pick (Settings.locale context.settings) Destination.opensInNewTabText) ]
                         )
@@ -1333,7 +1344,7 @@ viewEntry context ( index, entry ) =
                     action.shortcut
 
                 -- the arrow of a link to another site, as on a `Klar.Link`
-                , Internal.viewIf newTab
+                , Internal.viewIf opensTab
                     (Html.span [ Internal.cls [ "klar-menu__external" ], Attr.attribute "aria-hidden" "true" ] [ Icon.sized Icon.Small Icon.externalLink ])
                 ]
 

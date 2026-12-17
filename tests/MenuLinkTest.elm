@@ -167,8 +167,63 @@ suite : Test
 suite =
     describe "Klar.Menu.link"
         [ markupTests
+        , newTabTests
         , keyTests
         , reuseTests
+        ]
+
+
+{-| "Print" 0 (a page of the application, `newTab`), "Archive" 1 (an action,
+`newTab`), "Export" 2 (a file, `newTab`), "Invoice" 3 (a disabled link, `newTab`).
+-}
+newTabEntries : List (Menu.Item Msg)
+newTabEntries =
+    [ Menu.link "Print" (Link.internal "/print/orders/10001") |> Menu.newTab
+    , Menu.item "Archive" (Picked "archive") |> Menu.newTab
+    , Menu.link "Export" (Link.download { fileName = "order-10001.csv", mimeType = "text/csv", content = "id\n10001" }) |> Menu.newTab
+    , Menu.link "Invoice" (Link.internal "/orders/10001/invoice") |> Menu.newTab |> Menu.disabledItem
+    ]
+
+
+findNewTab : List (Menu.Attribute Msg) -> Int -> Query.Single Msg
+findNewTab attributes index =
+    Menu.view MenuMsg (Menu.label "Actions" :: Menu.items newTabEntries :: attributes) opened
+        |> Query.fromHtml
+        |> Query.find (row index)
+
+
+newTabTests : Test
+newTabTests =
+    describe "newTab"
+        [ test "a page of the application opens in a new tab, says so to screen readers and is marked with an arrow" <|
+            \_ ->
+                findNewTab [] 0
+                    |> Expect.all
+                        [ Query.has [ Selector.tag "a", attr "href" "/print/orders/10001", attr "target" "_blank", attr "rel" "noopener noreferrer" ]
+                        , Query.find [ Selector.class "klar-sr-only" ] >> Query.has [ Selector.text "(opens in a new tab)" ]
+                        , Query.find [ Selector.class "klar-menu__external" ] >> Query.has [ attr "aria-hidden" "true" ]
+                        ]
+        , test "the text for screen readers follows the language of settings" <|
+            \_ ->
+                findNewTab [ Menu.settings (Settings.withLocale Locale.nb Settings.default) ] 0
+                    |> Query.find [ Selector.class "klar-sr-only" ]
+                    |> Query.has [ Selector.text "(åpnes i en ny fane)" ]
+        , test "an action, a file link and a disabled link stay as they are" <|
+            \_ ->
+                Expect.all
+                    (List.map
+                        (\index ->
+                            \_ ->
+                                findNewTab [] index
+                                    |> Expect.all
+                                        [ Query.hasNot [ attr "target" "_blank" ]
+                                        , Query.findAll [ Selector.class "klar-sr-only" ] >> Query.count (Expect.equal 0)
+                                        , Query.findAll [ Selector.class "klar-menu__external" ] >> Query.count (Expect.equal 0)
+                                        ]
+                        )
+                        [ 1, 2, 3 ]
+                    )
+                    ()
         ]
 
 
