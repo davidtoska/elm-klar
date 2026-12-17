@@ -119,7 +119,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 38 | any | Not found, No access, Organisation closed | S2, S20 | built: Not found and No access (S2); Organisation closed (S20, 17 Dec): Main shows `Page.OrgClosed` in place of every page when the session says `tenantClosed`: the closing date, when the data is removed, three CSV downloads (`org.update`) and Restore organisation (`billing.cancel`) |
 | 39 | `/reports/revenue` | Revenue report | E1 | built (DateRangePicker snapped to months, ToggleGroup NOK or per currency, stacked bar, Table with footerSum on Net, per-currency tables and rates, CSV; No access for a member) |
 | 40 | `/reports/usage` | Usage report | E1 | built (metric and month Selects, bar chooses the month, ServerList with plan and over-quota filters, CSV; query in the address) |
-| 41-47 | security, outbox, administration, rollouts, plan editor, event log, single sign-on | | E2-E7 | planned, optional |
+| 41 | `/tenants/{id}/security`, second-factor page (shown by Main) | Security | E2 | built (four sections saved separately, impact line, domains with the TXT record in a `CodeBlock`, live sessions; the enrolment page with `PinInput`; a change-password card on Profile). Domains and sessions are plain rows, not a `Table`; the Support access page stays its own nav item |
+| 42-47 | outbox, administration, rollouts, plan editor, event log, single sign-on | | E3-E7 | planned, optional |
 
 ## Data model (migration 1, built in S1)
 

@@ -253,4 +253,18 @@ CREATE TABLE mrr_monthly(
   month TEXT NOT NULL, tenant_id INTEGER NOT NULL REFERENCES tenants(id), currency TEXT NOT NULL, plan_key TEXT NOT NULL,
   mrr_minor INTEGER NOT NULL, PRIMARY KEY(month, tenant_id)) WITHOUT ROWID;
 `},
+	{Version: 11, Name: "security", SQL: `
+CREATE TABLE security_policies(
+  tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id), min_password_length INTEGER NOT NULL DEFAULT 10,
+  require_mfa INTEGER NOT NULL DEFAULT 0, mfa_grace_days INTEGER NOT NULL DEFAULT 0, mfa_since TEXT,
+  session_hours INTEGER NOT NULL DEFAULT 12, idle_minutes INTEGER NOT NULL DEFAULT 480, allowed_ips TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE domains(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), name TEXT NOT NULL UNIQUE, token TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','verified','failed')), checked_at TEXT);
+CREATE INDEX domains_tenant ON domains(tenant_id);
+CREATE TABLE simulated_dns(name TEXT PRIMARY KEY, txt TEXT NOT NULL) WITHOUT ROWID;
+ALTER TABLE users ADD COLUMN totp_secret TEXT;
+ALTER TABLE session_info ADD COLUMN mfa TEXT NOT NULL DEFAULT '';
+`},
 }

@@ -18,6 +18,7 @@ import Page.Invitations
 import Page.InviteMembers
 import Page.Member
 import Page.Members
+import Page.MfaEnrol
 import Page.NoAccess
 import Page.NotFound
 import Page.OrgHome
@@ -28,6 +29,7 @@ import Page.ReportUsage
 import Page.Role
 import Page.Roles
 import Page.Search
+import Page.Security
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -57,6 +59,8 @@ type alias Model =
     , roles : Page.Roles.Model
     , role : Page.Role.Model
     , support : Page.SupportAccess.Model
+    , security : Page.Security.Model
+    , mfa : Page.MfaEnrol.Model
     , sessions : Page.Impersonations.Model
     , audit : Page.Audit.Model
     , reportRevenue : Page.ReportRevenue.Model
@@ -91,6 +95,8 @@ type Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
     | SupportMsg Page.SupportAccess.Msg
+    | SecurityMsg Page.Security.Msg
+    | MfaMsg Page.MfaEnrol.Msg
     | SessionsMsg Page.Impersonations.Msg
     | AuditMsg Page.Audit.Msg
     | ReportRevenueMsg Page.ReportRevenue.Msg
@@ -124,6 +130,8 @@ init =
     , roles = Page.Roles.init
     , role = Page.Role.init
     , support = Page.SupportAccess.init
+    , security = Page.Security.init
+    , mfa = Page.MfaEnrol.init
     , sessions = Page.Impersonations.init
     , audit = Page.Audit.init
     , reportRevenue = Page.ReportRevenue.init

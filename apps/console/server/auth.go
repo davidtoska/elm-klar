@@ -195,6 +195,9 @@ func (s *Server) tenant(c *klar.Ctx[*User], asked int64) (int64, *User, error) {
 	if ck, err := c.R.Cookie(sessionCookie); err == nil && ck.Value != "" {
 		u.tokenHash = tokenHash(ck.Value)
 	}
+	if err := s.policyGate(c, u); err != nil {
+		return 0, nil, err
+	}
 	impID, err := s.touchSession(c, u, u.tokenHash)
 	if err != nil {
 		return 0, nil, err
@@ -255,8 +258,22 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 		if _, err := c.DB.Exec(`DELETE FROM session_info WHERE token_hash NOT IN (SELECT token_hash FROM klar_sessions)`); err != nil {
 			return nil, err
 		}
-		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`,
-			tokenHash(ck.Value), stamp(now), ipOf(c.R), deviceOf(c.R)); err != nil {
+		c.User.tokenHash = tokenHash(ck.Value)
+		first := ""
+		if c.User.Kind == "member" {
+			p, err := loadPolicy(c.DB, c.User.TenantID)
+			if err != nil {
+				return nil, err
+			}
+			if !policyIPAllowed(p.AllowedIPs, ipOf(c.R)) {
+				return nil, c.Fail(403, "ipNotAllowed", "Your organisation only allows sign-in from certain addresses.", "Organisasjonen din tillater bare innlogging fra bestemte adresser.")
+			}
+			if p.RequireMfa && c.User.MFA == "totp" {
+				first = "pending"
+			}
+		}
+		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO session_info(token_hash,last_seen_at,ip,user_agent,mfa) VALUES(?,?,?,?,?)`,
+			c.User.tokenHash, stamp(now), ipOf(c.R), deviceOf(c.R), first); err != nil {
 			return nil, err
 		}
 		if _, err := c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), c.User.ID); err != nil {
@@ -265,6 +282,11 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 		// The sign-in row klar wrote for this request gets its address and device.
 		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO audit_context(audit_id,actor_kind,ip,user_agent)
 SELECT MAX(id), ?, ?, ? FROM klar_audit WHERE user_id=?`, actorKindOf(c.User), ipOf(c.R), deviceOf(c.R), c.User.ID); err != nil {
+			return nil, err
+		}
+	}
+	if c.R.Method == http.MethodGet {
+		if err := s.policyGate(c.Ctx, c.User); err != nil {
 			return nil, err
 		}
 	}
@@ -334,7 +356,12 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 	} else {
 		staffRole = u.StaffRole
 	}
+	second, err := s.secondFactor(db, u)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]any{
+		"secondFactor": second,
 		"user": map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "kind": u.Kind, "staffRole": staffRole,
 			"tenantId": tenantID, "roleId": nullable(u.RoleID), "roleName": roleName, "mfa": u.MFA},
 		"scope": u.scope(), "tenantId": tenantID, "permissions": u.permissionList(),

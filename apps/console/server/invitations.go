@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"net/mail"
 	"strconv"
 	"strings"
@@ -382,7 +383,12 @@ func acceptInfo(c *Ctx) (any, error) {
 	if inv.State != "valid" {
 		return map[string]any{"state": inv.State, "inviterName": inv.Inviter}, nil
 	}
-	return map[string]any{"state": "valid", "tenantName": inv.TenantName, "roleName": inv.RoleName, "inviterName": inv.Inviter, "email": inv.Email}, nil
+	pol, err := loadPolicy(c.DB, inv.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	minLen := pol.MinPasswordLength
+	return map[string]any{"state": "valid", "tenantName": inv.TenantName, "roleName": inv.RoleName, "inviterName": inv.Inviter, "email": inv.Email, "minPasswordLength": minLen}, nil
 }
 
 // acceptInvitation: POST /api/invitations/accept/{token} (open, no Idempotency-Key). One
@@ -415,8 +421,12 @@ func acceptInvitation(c *Ctx) (any, error) {
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 120 {
 		v.Add("name", "Enter a name of 1 to 120 characters.", "Skriv inn et navn på 1 til 120 tegn.")
 	}
-	if utf8.RuneCountInString(in.Password) < 10 {
-		v.Add("password", "Use at least 10 characters.", "Bruk minst 10 tegn.")
+	pol, err := loadPolicy(c.DB, inv.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if utf8.RuneCountInString(in.Password) < pol.MinPasswordLength {
+		v.Add("password", fmt.Sprintf("Use at least %d characters.", pol.MinPasswordLength), fmt.Sprintf("Bruk minst %d tegn.", pol.MinPasswordLength))
 	}
 	if err := v.Err(); err != nil {
 		return nil, err

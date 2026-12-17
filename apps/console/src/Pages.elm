@@ -23,6 +23,7 @@ import Page.Invitations
 import Page.InviteMembers
 import Page.Member
 import Page.Members
+import Page.MfaEnrol
 import Page.NoAccess
 import Page.NotFound
 import Page.OrgHome
@@ -33,6 +34,7 @@ import Page.ReportUsage
 import Page.Role
 import Page.Roles
 import Page.Search
+import Page.Security
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -186,6 +188,13 @@ enter context route query model =
             Page.SupportAccess.enter context id model.support
                 |> (\( next, cmd, out ) -> ( { model | support = next }, Cmd.map SupportMsg cmd, out ))
 
+        SecurityOf 0 ->
+            ( model, Cmd.none, [] )
+
+        SecurityOf id ->
+            Page.Security.enter context id model.security
+                |> (\( next, cmd, out ) -> ( { model | security = next }, Cmd.map SecurityMsg cmd, out ))
+
         Sessions ->
             Page.Impersonations.enter context query model.sessions
                 |> (\( next, cmd, out ) -> ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out ))
@@ -305,6 +314,14 @@ update context msg model =
             Page.Role.update context inner model.role
                 |> (\( next, cmd, out ) -> ( { model | role = next }, Cmd.map RoleMsg cmd, out ))
 
+        SecurityMsg inner ->
+            Page.Security.update context inner model.security
+                |> (\( next, cmd, out ) -> ( { model | security = next }, Cmd.map SecurityMsg cmd, out ))
+
+        MfaMsg inner ->
+            Page.MfaEnrol.update context context.secondFactor inner model.mfa
+                |> (\( next, cmd, out ) -> ( { model | mfa = next }, Cmd.map MfaMsg cmd, out ))
+
         SupportMsg inner ->
             Page.SupportAccess.update context inner model.support
                 |> (\( next, cmd, out ) -> ( { model | support = next }, Cmd.map SupportMsg cmd, out ))
@@ -413,6 +430,12 @@ view context route model =
 
         SupportOf _ ->
             wrap SupportMsg (Page.SupportAccess.view context model.support)
+
+        SecurityOf 0 ->
+            wrap MfaMsg (Page.MfaEnrol.view context context.secondFactor model.mfa)
+
+        SecurityOf _ ->
+            wrap SecurityMsg (Page.Security.view context model.security)
 
         Sessions ->
             wrap SessionsMsg (Page.Impersonations.view context model.sessions)

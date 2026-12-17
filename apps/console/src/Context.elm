@@ -20,6 +20,7 @@ type alias Context =
     , tenantId : Maybe Int
     , viewing : Bool
     , closed : Bool
+    , secondFactor : String
     }
 
 
@@ -86,6 +87,7 @@ fromSession settings origin keySeed zoneKey session =
     , keySeed = keySeed
     , viewing = session.impersonation /= Nothing
     , closed = session.tenantClosed
+    , secondFactor = session.secondFactor
     }
 
 

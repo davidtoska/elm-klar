@@ -22,6 +22,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.PasswordCard
 import Ui
 
 
@@ -32,6 +33,7 @@ type alias Model =
     , keys : Api.Keys
     , sessions : Remote (List OwnSession)
     , table : Table.State String
+    , password : Page.PasswordCard.Model
     }
 
 
@@ -44,6 +46,7 @@ type Msg
     | RevokeClicked String
     | Revoked (Result Api.Failure ())
     | TableMsg Table.Msg
+    | PasswordMsg Page.PasswordCard.Msg
 
 
 init : Model
@@ -54,6 +57,7 @@ init =
     , keys = Api.initKeys "seed"
     , sessions = Remote.NotAsked
     , table = Table.init "own-sessions"
+    , password = Page.PasswordCard.init
     }
 
 
@@ -181,6 +185,10 @@ update context msg model =
                     else
                         ( { model | keys = keys }, Cmd.none, [ Notify Theme.Danger (Texts.revokeFailed locale) ] )
 
+        PasswordMsg inner ->
+            Page.PasswordCard.update context inner model.password
+                |> (\( next, cmd, out ) -> ( { model | password = next }, Cmd.map PasswordMsg cmd, out ))
+
         TableMsg inner ->
             let
                 ( table, cmd ) =
@@ -248,6 +256,7 @@ view context model =
                         (Texts.save locale)
                     ]
                 ]
+            , Html.map PasswordMsg (Page.PasswordCard.view context model.password)
             , Card.view [ Card.title (Texts.sessionsTitle locale) ]
                 [ Table.view TableMsg
                     [ Table.ariaLabel (Texts.sessionsLabel locale)

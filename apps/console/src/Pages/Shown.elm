@@ -28,6 +28,7 @@ type Shown
     | RolesOf Int
     | RoleOf Int Int
     | SupportOf Int
+    | SecurityOf Int
     | Sessions
     | AuditOf
     | ReportRevenueOf
@@ -108,7 +109,10 @@ staffOnly context permission page =
 -}
 shown : Context -> Route -> Shown
 shown context route =
-    if context.closed then
+    if context.secondFactor /= "none" then
+        SecurityOf 0
+
+    else if context.closed then
         BillingOf
 
     else
@@ -190,6 +194,9 @@ shownOpen context route =
 
         Route.TenantSupport id ->
             tenantPage context id "security.read" SupportOf
+
+        Route.TenantSecurity id ->
+            tenantPage context id "security.read" SecurityOf
 
         Route.Audit ->
             staffOnly context "audit.read" AuditOf

@@ -215,6 +215,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		return nil, err
 	}
 	version := bk.versionAt(planID, in.Currency, dayOf(subStart))
+	if _, err := c.DB.Exec(`INSERT INTO security_policies(tenant_id) VALUES(?)`, id); err != nil {
+		return nil, err
+	}
 	if _, err := c.DB.Exec(`INSERT INTO subscriptions(tenant_id,plan_id,price_version,interval,currency,seats,status,period_start,period_end,payment_method) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		id, planID, version, in.Interval, in.Currency, in.Seats, subStatus, dayOf(subStart), dayOf(subEnd), method); err != nil {
 		return nil, err

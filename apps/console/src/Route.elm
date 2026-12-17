@@ -13,6 +13,7 @@ import Copy.Flags as FlagTexts
 import Copy.Invoices as InvoiceTexts
 import Copy.Reports as ReportTexts
 import Copy.Requests as RequestTexts
+import Copy.Security as SecurityTexts
 import Copy.Shell as Shell
 import Copy.Webhooks as WebhookTexts
 import Klar.Ids as Ids exposing (Ids)
@@ -51,6 +52,7 @@ type Route
     | TenantRoles Int
     | TenantRole Int Int
     | TenantSupport Int
+    | TenantSecurity Int
     | Impersonations
     | Audit
     | ReportRevenue
@@ -157,6 +159,9 @@ toString route =
         TenantSupport id ->
             "tenants/" ++ String.fromInt id ++ "/support-access"
 
+        TenantSecurity id ->
+            "tenants/" ++ String.fromInt id ++ "/security"
+
         Impersonations ->
             "impersonations"
 
@@ -248,6 +253,7 @@ parser =
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
         , Parser.map TenantRole (Parser.s "tenants" </> Parser.int </> Parser.s "roles" </> Parser.int)
         , Parser.map TenantSupport (Parser.s "tenants" </> Parser.int </> Parser.s "support-access")
+        , Parser.map TenantSecurity (Parser.s "tenants" </> Parser.int </> Parser.s "security")
         , Parser.map TenantAudit (Parser.s "tenants" </> Parser.int </> Parser.s "audit")
         , Parser.map Impersonations (Parser.s "impersonations")
         , Parser.map Audit (Parser.s "audit")
@@ -358,6 +364,9 @@ title locale route =
 
         TenantSupport _ ->
             Copy.supportAccess locale
+
+        TenantSecurity _ ->
+            SecurityTexts.navSecurity locale
 
         Impersonations ->
             Copy.supportSessions locale

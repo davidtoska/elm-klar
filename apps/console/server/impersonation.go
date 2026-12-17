@@ -169,7 +169,7 @@ var blockedWhileImpersonating = map[string]bool{
 
 var blockedImpersonationRoutes = map[string]bool{
 	"PUT /api/preferences": true, "PUT /api/profile": true, "GET /api/profile/sessions": true,
-	"DELETE /api/profile/sessions/{id}": true, "POST /api/notifications/read": true, "PUT /api/saved-views/{list}": true,
+	"DELETE /api/profile/sessions/{id}": true, "POST /api/profile/password": true, "POST /api/mfa/enrol": true, "POST /api/notifications/read": true, "PUT /api/saved-views/{list}": true,
 }
 
 // impersonationGate applies the rules of a running session before the route's own scope: the
