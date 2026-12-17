@@ -28,7 +28,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 ## Task to module (each is `Klar.<Name>`)
 
 - Page frame, navigation, language and zone: `AppShell`, `SideNav`, `PageHeader`, `Settings`, `Locale`
-- A list of records: `Table` (group with `Table.groupBy`; millions of server rows by scrolling: `Table.serverScroll`); server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid`; a percentage or a series per row: `Table.progress`, `Table.trend`
+- A list of records: `Table` (group with `Table.groupBy`; millions of server rows by scrolling: `Table.serverScroll`); server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid` (removable rows: `DataGrid.onRemove`); a percentage or a series per row: `Table.progress`, `Table.trend`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
 - Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`

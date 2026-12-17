@@ -267,6 +267,19 @@ CSS is not seen.
 A held event is always drawn, even where the events of its period would put it behind
 "+n" or in the collapsed all-day lanes (the row then opens), so it keeps the focus.
 
+Overlapping timed events go side by side in columns, every one drawn, up to a number
+of columns per overlapping group: 6 with one day column, 5 with up to 3, 4 with up to
+7 (a week), else 3. A group that needs more draws one column fewer and puts a "+n"
+button in the last (its accessible name says "n more events" and the time, such as
+"2 more events, Tuesday 15 December 10:00–11:05"). It is a stop of the events' arrow
+keys (Down from the last event of the group), and Enter, Space or a click opens a list
+of the hidden events, where a pick opens one (`onOpen`). No event is dropped: each is
+drawn or listed there. The event with the focus is never put behind "+n": one just
+dropped (by keyboard or pointer) into a full group is drawn in the group's last drawn
+column, and the event that was there goes into the list, so the focus stays on the
+moved event. A browser test that looks for a hidden event looks in the "+n" list (the
+button's text is "+2", not "+2 more").
+
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
 with eras, see `Klar.Settings.withZone`): `Time.here` has none, so a day the clock

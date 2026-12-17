@@ -79,9 +79,23 @@ gallery first used. If you built against a source checkout, change these before 
   longer keeps a stale problem: drop a `Form.rejected []` written to clear it.
 - A visible `Chart.showTable` table is always a focusable region; without a title or label
   it is named "Data table" ("Datatabell").
+- `AiReview` starts every proposal as "Decide later" and `AiReview.decisions` returns the
+  decided ones (Save says how many); before, every shown proposal had to be decided.
+- `Popover.trigger [ Button.id "x" ]` keeps the given id (before, it became `<id>-trigger`),
+  and focus returns to that button when the panel closes.
 
 ### Foundations and components
 
+- New in run 41: `DataGrid.onRemove` (a keyboard-reachable Remove column; Enter or a click
+  sends the row id, use `focusAfterRemoval`), `Form.setCurrency` (a money field's currency at
+  run time: one row per currency in a `Spec.rows` group), `MarkdownEditor.previewWith` (the
+  preview shows sample values for template variables). `Shortcut.shift` with a symbol or
+  digit matches the key by its place, so `shift (char '.')` works on any keyboard layout (also
+  in WorkQueue, Table and History keys). `AiReview` sources whose url is a path are links. A
+  form summary names two fields of one level that share a `Spec.serverKey`. An event dropped
+  into a full `TimeGrid` overlap group stays drawn and keeps the focus. The website start
+  page no longer stalls re-preparing a rule for every sample row (`Rule.matches` docs say
+  how to prepare a rule once).
 - New in run 40: `SplitButton.htmlAttrs` (like `Button.htmlAttrs`, e.g. a Mod+S tooltip on
   the main part), `Radio.withContent` (radio cards: an option with its own preview in one
   native radio group), `RuleBuilder.noNegation` (no Not box; Import JSON refuses a negated

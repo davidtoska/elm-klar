@@ -73,7 +73,9 @@ Quick path: `proposal`, `init`, `update`, `view`, `onSubmit`
 Every decision remembers the complete displayed proposal, including sources. A
 changed revision, explanation, source or value requires a new decision. Duplicate
 ids block submission. Empty, loading, failed, refreshing and stale data cannot be
-submitted. Rejection requires a nonblank reason; approval may include one.
+submitted. Rejection requires a nonblank reason; approval may include one. Each
+proposal starts at "Decide later", and Save sends only the proposals approved or
+rejected (`decisions`), so a person can approve two of five and leave the rest open.
 
 The application sends decisions to its own server, which must authorize the user,
 compare each revision with the current proposal and target-record revision, and
@@ -138,7 +140,14 @@ empty `before`. Include assumptions and limitations in `rationale`.
 source : { label : String, url : String, excerpt : String } -> Source
 ```
 
-Creates evidence. Unsafe URLs remain visible text without a link.
+Creates evidence. The `url` becomes a link when it is an `http`, `https`,
+`mailto` or `tel` address ([Klar.Link](Klar.Link.md) `external`, opening in a new tab)
+or a page of the application: a path that begins with one `/` (`"/tickets/12"`)
+or a fragment route (`"#/tickets/12"`), as `Link.internal`. Anything else (a
+`javascript:` address, `//host`, a bare word) stays visible text without a link.
+An empty `url` shows the label alone, and an empty `excerpt` shows no quote.
+
+    Review.source { label = "Ticket 12", url = "/tickets/12", excerpt = "The parcel arrived damaged." }
 
 ## Local review
 
@@ -199,8 +208,14 @@ must validate the revision and permissions before applying an approved proposal.
 decisions : Ids.Ids id -> Remote.Remote (List (Proposal id)) -> State -> Maybe (List (Decision id))
 ```
 
-Complete, nonempty decisions, or `Nothing` for missing/invalid decisions,
-duplicate ids or unavailable/stale/refreshing proposals. Rejections need a reason.
+The decisions to save, in the order shown: one for every proposal the person
+approved or rejected, and none for a proposal left at "Decide later", which stays
+open for the next review. Save the subset: the server applies the approved ones
+and leaves the rest as they were.
+
+`Nothing` (and the save button disabled) while nothing is decided, while a
+rejection has no reason (a blank note), for duplicate ids, and for proposals that
+are not loaded, empty, refreshing or stale.
 
 ## Attributes
 
@@ -218,7 +233,9 @@ Review behaviour; no submit action or discussion by default.
 onSubmit : (List (Decision id) -> msg) -> Attribute id msg
 ```
 
-Adds the explicit save action, receiving all decisions, including rejections.
+Adds the explicit save action. It receives the `decisions`: every proposal
+approved or rejected, rejections included, and none left at "Decide later". The
+button says how many of the shown proposals it saves ("2 of 5").
 
 ### `saving`
 

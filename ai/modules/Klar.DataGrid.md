@@ -117,6 +117,9 @@ rejected :
 saves : (id -> Remote.Remote ()) -> Attribute id row msg
 onRetrySave : (id -> msg) -> Attribute id row msg
 
+-- Removing rows
+onRemove : (id -> msg) -> Attribute id row msg
+
 -- Focus
 cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
 inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
@@ -1271,6 +1274,46 @@ onRetrySave : (id -> msg) -> Attribute id row msg
 
 The message of "Try again" on a row that was not saved (see `saves`), with the
 row's id. Without it a failed row shows its problem and no button.
+
+## Removing rows
+
+The rows are the application's: `onRemove` draws a Remove button in each row, the
+application takes the row out of its rows and moves the focus with `focusAfterRemoval`.
+
+### `onRemove`
+
+```elm
+onRemove : (id -> msg) -> Attribute id row msg
+```
+
+A Remove button at the end of each row, which sends this message with the row's
+id. The grid removes nothing: take the row out of your rows and give the focus back to
+the grid with `focusAfterRemoval`, in the same `update`.
+
+    RemoveLine id ->
+        ( { model | lines = List.filter (\line -> line.id /= id) model.lines }
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id model.lines) id)
+        )
+
+    -- in gridAttributes:
+    , Grid.onRemove RemoveLine
+
+The buttons are a last column of the grid, after the columns you give, with no header
+text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). Each is named for
+its row by the text of the first column: "Remove row: Hammer". The column is in the
+grid's arrow path: the button is focused as a cell is (the Tab stop when its cell has
+it), and Enter or Space on it removes the row, as a click does. With a range of cells
+selected, Enter moves inside the range as on any cell. Delete keeps its meaning
+everywhere: it empties a cell (Delete on the button's cell removes nothing, and the
+status line says "Enter removes the row"). The column is read-only: a paste or a fill
+skips it, and a copy of a range leaves it out. After a removal `focusAfterRemoval`
+puts the focus on the Remove button of the next row (else the row before it), so
+pressing Enter again removes the next row, as in a list.
+
+What was typed in a removed row is no longer in `changes`, `problems` or `canSave`
+(they read the rows you give); keep the removed ids yourself when the server must
+hear of them. The grid has no undo for a removal. Without `rowId` the grid is read-only
+and draws no Remove buttons.
 
 ## Focus
 

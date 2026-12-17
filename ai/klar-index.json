@@ -1023,9 +1023,9 @@
         "set",
         "setOption",
         "setOptions",
+        "setCurrency",
         "chosenOption",
-        "get",
-        "query"
+        "get"
       ],
       "related": [
         "Klar.Form.Spec",
@@ -6355,7 +6355,8 @@
         "onSubmit"
       ],
       "related": [
-        "Klar.CommentThread"
+        "Klar.CommentThread",
+        "Klar.Link"
       ],
       "keywords": [
         "ai review",

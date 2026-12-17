@@ -46,6 +46,7 @@ onCtrlEnter : msg -> Attribute msg
 tabbed : Attribute msg
 sideBySide : Attribute msg
 preview : List (Markdown.Attribute msg) -> Attribute msg
+previewWith : (String -> String) -> Attribute msg
 syntaxHelp : Attribute msg
 settings : Settings.Settings -> Attribute msg
 
@@ -535,6 +536,29 @@ the list once (a constant) and the preview is not redrawn while the text waits f
 pause.
 
     MarkdownEditor.preview [ Markdown.imagesFrom hosts ]
+
+### `previewWith`
+
+```elm
+previewWith : (String -> String) -> Attribute msg
+```
+
+Changes the text before the preview shows it, so that the preview can show what
+the text will become: the `{{tenant}}` of a mail template as a sample name. Only the
+preview changes; `value` and the text area keep what the user typed. The function
+gets the whole text and is applied again when the text changes, so keep it cheap and
+pure, and define it once (a top-level function, not a lambda in `view`) so that the
+preview is not parsed again on every redraw. The preview then follows each key press
+at once, also for a long text (the pause for texts of more than 8,000 characters is
+skipped).
+
+    sample : String -> String
+    sample text =
+        text
+            |> String.replace "{{tenant}}" "Acme Ltd"
+            |> String.replace "{{amount}}" "1,200.00"
+
+    MarkdownEditor.view TemplateMsg [ MarkdownEditor.label "Mail", MarkdownEditor.previewWith sample ] model.template
 
 ### `syntaxHelp`
 

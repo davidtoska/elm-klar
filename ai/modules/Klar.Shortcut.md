@@ -87,9 +87,10 @@ symbol (`char '?'`, `char '/'`, `char '+'`), and the named keys are `escape`,
 `enter`, `tab`, `space`, `backspace`, `delete`, `home`, `end`, `pageUp`,
 `pageDown`, the arrows `up`, `down`, `left` and `right`, and `function 2` for F2.
 `mod` is Ctrl (or Cmd on a Mac) and is put around keys: `mod (char 'k')`,
-`shift enter`, `alt up`, `mod (shift (char 'n'))`. `shift` counts for letters and
-named keys but not for symbols: the key for a question mark is simply
-`char '?'`. A **sequence** is several keys one after the other:
+`shift enter`, `alt up`, `mod (shift (char 'n'))`. A symbol is written as it is
+typed: the key for a question mark is simply `char '?'`. `shift` with a symbol or
+a digit names a key by its place instead: `shift (char '.')` is Shift and the
+period key, whatever it types (`>` on a US keyboard, `:` on a Norwegian one); see `shift`. A **sequence** is several keys one after the other:
 `sequence [ char 'g', char 'o' ]` means `g`, then `o`, each within 1.2 seconds of
 the one before. A key that is a shortcut by itself cannot also start a sequence.
 
@@ -355,7 +356,8 @@ char : Char -> Keys
 ```
 
 A letter, a digit or a symbol: `char 'k'`, `char '?'`, `char '/'`. Letters are
-not case sensitive (`char 'K'` is `char 'k'`); use `shift` for the shifted key.
+not case sensitive (`char 'K'` is `char 'k'`); use `shift` for the shifted key
+(`shift (char 'k')`, `shift (char '.')`).
 
 ### `function`
 
@@ -503,8 +505,19 @@ Option with a symbol types another character on a Mac.
 shift : Keys -> Keys
 ```
 
-Shift held with the keys: `shift enter`, `mod (shift (char 'n'))`. It counts for
-letters and named keys, not for symbols.
+Shift held with the keys: `shift enter`, `mod (shift (char 'n'))`.
+
+With a symbol or a digit it names the key by its place, as the symbol printed on
+it without Shift on a US keyboard: `shift (char '.')` fires for Shift and the
+period key, whether that types `>` (US) or `:` (Norwegian, German), and
+`shift (char '1')` for Shift and the 1 key. Keys that are in the same place on
+most layouts (`.`, `,` and the digits) are the safe choice; `/`, `;`, `[` and
+the like sit elsewhere outside the US. A symbol written without `shift`
+(`char '?'`, `char '>'`) still fires for whatever key types it.
+
+    approveAllKeys : Shortcut.Keys
+    approveAllKeys =
+        Shortcut.shift (Shortcut.char '.')
 
 ### `sequence`
 

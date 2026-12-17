@@ -26,6 +26,7 @@ init : Form step fields values -> State step
 set : Field c -> c -> State step -> State step
 setOption : Field (Maybe id) -> Select.Option id -> State step -> State step
 setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
+setCurrency : Field (Maybe Money.Money) -> Money.Currency -> State step -> State step
 chosenOption : Field (Maybe id) -> State step -> Maybe (Select.Option id)
 get : Field c -> State step -> c
 query : Field c -> State step -> String
@@ -744,6 +745,51 @@ always keeps these labels.
         |> Form.setOptions fields.dependsOn
             (List.map (\service -> Select.option service.id service.name) saved.dependsOn)
         |> Form.markClean
+
+### `setCurrency`
+
+```elm
+setCurrency : Field (Maybe Money.Money) -> Money.Currency -> State step -> State step
+```
+
+Gives a `Spec.money` field another currency than its declaration's, for a
+field whose currency is known only at run time: one row per currency in a
+`Spec.rows` group (a price list in NOK, EUR and USD), or a currency chosen in
+another field. What the user types is read in that currency, and an empty field
+keeps it, so a row with no price yet still shows its own currency. An amount
+already in the field keeps its number and is read again in the new currency
+(as `MoneyInput.setCurrency`); an amount put in with `set` brings its own
+currency. It does nothing to a field of another kind.
+
+The currency is not part of the value: changing it on an empty field does not
+make the form dirty, and it stays with the field through `markClean` and
+`revert`. Every row `fillRows` fills and every row `addRow` adds starts in the
+currency of the declaration: give it its currency in the `fill` of `fillRows`,
+or in the update that added the row (as a run-time default under
+`Spec.initial`). A `Spec.minMoney` or `Spec.maxMoney` in another currency does
+not apply to the field. An amount it moves is a change, like `set`; call
+`markClean` after a load.
+
+The row carries its currency code in a field the view never draws, so the
+values say which currency each row is:
+
+    type alias Price =
+        { currency : Money.Currency, monthly : Maybe Money.Money }
+
+    type alias PriceRow =
+        { code : Form.Field String, monthly : Form.Field (Maybe Money.Money) }
+
+    loaded : Form.Form () fields values -> Form.Field (Form.Rows PriceRow) -> List Price -> Form.State ()
+    loaded form rows prices =
+        Form.init form
+            |> Form.fillRows rows
+                (\price row ->
+                    Form.set row.code (Money.currencyCode price.currency)
+                        >> Form.setCurrency row.monthly price.currency
+                        >> Form.set row.monthly price.monthly
+                )
+                prices
+            |> Form.markClean
 
 ### `chosenOption`
 

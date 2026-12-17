@@ -724,7 +724,9 @@ An amount of money in one currency, drawn by `Form.moneyInput`. The value is
 an exact [`Money`](Klar.Money.md), never a `Float`. Empty is `Nothing`; add
 `required`, `minMoney` or `maxMoney`. Text that is not an amount is the problem
 "Must be an amount", and a negative amount is refused unless `minMoney` is below
-zero (as in `MoneyInput`).
+zero (as in `MoneyInput`). The currency given here is the one the field starts
+with; a field whose currency is known only at run time (one row per currency in
+a `rows` group) gets its own with `Form.setCurrency`.
 
     Spec.money Money.nok "Credit limit"
         |> Spec.required
@@ -924,6 +926,10 @@ the hits by the search text and draw each row with the hits for its own
 
 **A value every new row starts with** (a quantity of 1, a minimum mark) is
 declared on the row's field with `initial`.
+
+**Rows that differ in currency** (a price in NOK, one in EUR, one in USD): declare
+one `money` field in the row, load one row per currency with `fillRows`, and give
+each row its currency with `Form.setCurrency` in the `fill` (example there).
 
 ## Rules
 
@@ -1151,6 +1157,14 @@ key, without the form prefix (`Email` becomes `email`). It changes no DOM id.
 Use it when the backend calls a field something else, such as `email_address`.
 `Form.finish` and `Form.rejected` match only an unambiguous key; unknown or
 ambiguous keys remain in the summary as problems of the whole form, with both.
+
+**One server key per field of a level.** Two fields of the form's own level, or
+two fields of one row, must not have the same server key (also not one field's
+default key, `email`, given to another with `serverKey "email"`): a problem the
+server gives on it names no field, so it stays in the summary as a problem of the
+whole form and the form does not move to its step. The form says so: whenever
+its summary is drawn, it has a line that names the fields and the key, in the
+view's language, until the declaration is fixed.
 
 A name from the server is tried in this order: a handle's `Form.domId`; a server
 key that only one field of the form's own level has (a key with dots, such as

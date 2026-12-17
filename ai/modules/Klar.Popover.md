@@ -261,10 +261,11 @@ Style the button: `Popover.trigger [ Button.ghost, Button.small ]`. The
 attributes add up when you use it more than once. It has no effect with
 `customTrigger`.
 
-The id of the button is always `<id>-trigger`, where `<id>` is the one given to
-`Popover.init`: `aria-controls` and the return of focus to the button when the
-panel closes depend on it. A `Button.id` in the list is replaced by it, so find
-the button with `Klar.focus "<id>-trigger"` instead.
+The id of the button is `<id>-trigger`, where `<id>` is the one given to
+`Popover.init`, unless the list has a `Button.id`: then the button keeps that id
+(`Popover.trigger [ Button.id "bell-button" ]`) and focus returns to it when the
+panel closes. The popover learns that id from the first click or `ArrowDown` on
+the button, so a panel opened first with `open` returns focus to the page start.
 
 ### `customTrigger`
 
