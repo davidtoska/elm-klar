@@ -57,6 +57,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedFlags(store, today, size); err != nil {
 		return err
 	}
+	if err := seedRollouts(store, today, size); err != nil {
+		return err
+	}
 	if err := seedWebhooks(store, today, size); err != nil {
 		return err
 	}

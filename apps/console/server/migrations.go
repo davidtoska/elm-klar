@@ -278,4 +278,14 @@ CREATE TABLE tenant_notes(
   author_id INTEGER NOT NULL REFERENCES users(id), body_md TEXT NOT NULL, at TEXT NOT NULL, edited_at TEXT, resolved INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX tenant_notes_tenant ON tenant_notes(tenant_id, at, id);
 `},
+	{Version: 13, Name: "rollouts", SQL: `
+CREATE TABLE rollouts(
+  id INTEGER PRIMARY KEY, flag_id INTEGER NOT NULL REFERENCES flags(id), env TEXT NOT NULL CHECK(env IN ('production','staging')),
+  variation TEXT NOT NULL, stages TEXT NOT NULL, stage INTEGER NOT NULL DEFAULT -1, stage_started_at TEXT NOT NULL,
+  min_soak_hours INTEGER NOT NULL DEFAULT 24,
+  status TEXT NOT NULL CHECK(status IN ('draft','running','paused','completed','rolledBack')),
+  paused_by_guard INTEGER NOT NULL DEFAULT 0, guard_checked_at TEXT, created_at TEXT NOT NULL, ended_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX rollouts_flag ON rollouts(flag_id, env);
+`},
 }

@@ -195,6 +195,14 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{id}/notes", scope: "platform", permission: "tenant.read", handler: listNotes},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/notes", scope: "platform", permission: "tenant.update", handler: createNote},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/notes/resolve", scope: "platform", permission: "tenant.update", handler: resolveNote},
+		{kind: "read", method: "GET", pattern: "/api/rollouts", scope: "platform", permission: "flag.read", handler: listRollouts},
+		{kind: "write", method: "POST", pattern: "/api/rollouts", scope: "platform", permission: "flag.write", handler: createRollout},
+		{kind: "read", method: "GET", pattern: "/api/rollouts/{id}", scope: "platform", permission: "flag.read", handler: getRollout},
+		{kind: "write", method: "POST", pattern: "/api/rollouts/{id}/advance", scope: "platform", permission: "flag.write", handler: advanceRollout},
+		{kind: "write", method: "POST", pattern: "/api/rollouts/{id}/complete", scope: "platform", permission: "flag.write", handler: completeRollout},
+		{kind: "write", method: "POST", pattern: "/api/rollouts/{id}/pause", scope: "platform", permission: "flag.write", handler: pauseRollout},
+		{kind: "write", method: "POST", pattern: "/api/rollouts/{id}/resume", scope: "platform", permission: "flag.write", handler: resumeRollout},
+		{kind: "write", method: "POST", pattern: "/api/rollouts/{id}/rollback", scope: "platform", permission: "flag.write", handler: rollbackRollout},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

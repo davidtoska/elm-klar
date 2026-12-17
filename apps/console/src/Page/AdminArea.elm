@@ -10,6 +10,7 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Outbox
 import Page.PlatformSettings
+import Page.Rollouts
 import Page.Staff
 import Page.TenantNotes
 import Route exposing (Route)
@@ -20,6 +21,7 @@ type alias Model =
     , staff : Page.Staff.Model
     , settings : Page.PlatformSettings.Model
     , notes : Page.TenantNotes.Model
+    , rollouts : Page.Rollouts.Model
     }
 
 
@@ -28,6 +30,7 @@ type Msg
     | StaffMsg Page.Staff.Msg
     | SettingsMsg Page.PlatformSettings.Msg
     | NotesMsg Page.TenantNotes.Msg
+    | RolloutsMsg Page.Rollouts.Msg
 
 
 init : Model
@@ -36,6 +39,7 @@ init =
     , staff = Page.Staff.init
     , settings = Page.PlatformSettings.init
     , notes = Page.TenantNotes.init
+    , rollouts = Page.Rollouts.init
     }
 
 
@@ -63,6 +67,10 @@ enter context route query model =
             Page.TenantNotes.enter context id model.notes
                 |> (\( next, cmd, out ) -> ( { model | notes = next }, Cmd.map NotesMsg cmd, out ))
 
+        Route.Rollouts ->
+            Page.Rollouts.enter context model.rollouts
+                |> (\( next, cmd, out ) -> ( { model | rollouts = next }, Cmd.map RolloutsMsg cmd, out ))
+
         _ ->
             Page.Outbox.enter context Nothing query model.outbox
                 |> (\( next, cmd, out ) -> ( { model | outbox = next }, Cmd.map OutboxMsg cmd, out ))
@@ -87,6 +95,10 @@ update context msg model =
             Page.TenantNotes.update context inner model.notes
                 |> (\( next, cmd, out ) -> ( { model | notes = next }, Cmd.map NotesMsg cmd, out ))
 
+        RolloutsMsg inner ->
+            Page.Rollouts.update context inner model.rollouts
+                |> (\( next, cmd, out ) -> ( { model | rollouts = next }, Cmd.map RolloutsMsg cmd, out ))
+
 
 overlays : Context -> Route -> Model -> List (Overlay Msg)
 overlays context route model =
@@ -99,6 +111,9 @@ overlays context route model =
 
         Route.TenantNotes _ ->
             []
+
+        Route.Rollouts ->
+            List.map (Overlay.map RolloutsMsg) (Page.Rollouts.overlays context model.rollouts)
 
         _ ->
             List.map (Overlay.map OutboxMsg) (Page.Outbox.overlays context model.outbox)
@@ -119,6 +134,9 @@ view context route model =
 
         Route.TenantNotes _ ->
             wrap NotesMsg (Page.TenantNotes.view context model.notes)
+
+        Route.Rollouts ->
+            wrap RolloutsMsg (Page.Rollouts.view context model.rollouts)
 
         _ ->
             wrap OutboxMsg (Page.Outbox.view context model.outbox)

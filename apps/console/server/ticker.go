@@ -27,6 +27,7 @@ var steps = []step{
 	{name: "apikeys.expiring", always: true, fn: stepKeyExpiring},
 	{name: "webhook.deliver", always: true, fn: stepDeliverDue},
 	{name: "webhook.oldSecrets", always: true, fn: stepOldSecrets},
+	{name: "rollouts.guard", always: true, fn: stepRolloutGuard},
 	{name: "billing.trials", always: true, fn: stepTrials},
 	{name: "billing.periodEnd", always: true, fn: stepPeriodEnd},
 	{name: "billing.dunning", always: true, fn: stepDunning},

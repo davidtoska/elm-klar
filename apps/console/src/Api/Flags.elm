@@ -72,6 +72,7 @@ type alias Env =
     , total : Int
     , overrides : Int
     , last : Last
+    , rollout : Maybe Int
     }
 
 
@@ -195,7 +196,7 @@ envDecoder =
         (Decode.field "updatedAt" Json.momentOr)
         (Decode.field "percent" Decode.int)
         (Decode.field "total" Decode.int)
-        |> Decode.andThen (\partial -> Decode.map2 partial (Decode.field "overrides" Decode.int) (Decode.field "last" lastDecoder))
+        |> Decode.andThen (\partial -> Decode.map3 partial (Decode.field "overrides" Decode.int) (Decode.field "last" lastDecoder) (Decode.field "rollout" (Decode.nullable (Decode.field "id" Decode.int))))
 
 
 lastDecoder : Decoder Last

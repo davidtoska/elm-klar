@@ -103,6 +103,9 @@ notificationTitle locale kind staff =
         "quotaReached" ->
             Billing.quotaReachedTitle locale
 
+        "rolloutPausedByGuard" ->
+            Locale.pick locale { nb = "Utrulling satt på pause av vakten", en = "A rollout was paused by the guard" }
+
         _ ->
             if String.isEmpty staff then
                 kind
@@ -146,6 +149,12 @@ notificationBody locale kind staff reason name =
 
         "quotaReached" ->
             Billing.quotaReachedBody locale name reason
+
+        "rolloutPausedByGuard" ->
+            Locale.pick locale
+                { nb = "Utrullingen av " ++ name ++ " ble satt på pause: høyere feilandel hos de som har den (" ++ reason ++ ")."
+                , en = "The rollout of " ++ name ++ " was paused: a higher error share where it is exposed (" ++ reason ++ ")."
+                }
 
         "endpointDisabled" ->
             Locale.pick locale

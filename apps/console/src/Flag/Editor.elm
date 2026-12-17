@@ -83,6 +83,7 @@ type alias Model =
     , toggleComment : String
     , toggleProblem : Bool
     , tags : List String
+    , rollout : Maybe Int
     }
 
 
@@ -147,6 +148,7 @@ init config env =
         , version = env.version
         , enabled = env.enabled
         , last = env.last
+        , rollout = env.rollout
         , history = History.init { offVariation = "", fallthrough = One "", rules = [] }
         , builders = Dict.empty
         , counts = Dict.empty
@@ -200,6 +202,7 @@ load env model =
         , version = env.version
         , enabled = env.enabled
         , last = env.last
+        , rollout = env.rollout
         , history = History.reset draft model.history |> History.clear
         , builders = builders
         , counts = Dict.fromList (List.map (\( key, row ) -> ( key, Remote.Loaded row.matchCount )) keyed)

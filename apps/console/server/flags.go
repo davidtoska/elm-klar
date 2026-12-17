@@ -225,6 +225,13 @@ type envAnswer struct {
 	Total     int          `json:"total"`
 	Overrides int          `json:"overrides"`
 	Last      lastChange   `json:"last"`
+	Rollout   *rolloutRef  `json:"rollout"`
+}
+
+// rolloutRef is the rollout that owns the fallthrough of an environment (E4), null when none does.
+type rolloutRef struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
 }
 
 // lastChange is the newest flag_versions row of an environment: who saved it, when, and why.
@@ -255,6 +262,9 @@ func (c *Ctx) envAnswer(f *flagRow, env string) (*envAnswer, error) {
 		return nil, err
 	}
 	out.Last.At = moment(at)
+	if id, status := activeRolloutOf(c.DB, f.ID, env); id != 0 {
+		out.Rollout = &rolloutRef{ID: id, Status: status}
+	}
 	for _, r := range e.Rules {
 		sqlText, args, err := translateRule(r.Rule, c.Now())
 		if err != nil {

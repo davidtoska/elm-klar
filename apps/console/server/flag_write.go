@@ -203,7 +203,7 @@ func putFlagEnv(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	_, version, _, err := loadEnv(c.DB, f.ID, env)
+	stored, version, _, err := loadEnv(c.DB, f.ID, env)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +214,9 @@ func putFlagEnv(c *Ctx) (any, error) {
 	e := c.draftEnv(f, in, v)
 	comment := checkComment(env, in.Comment, v)
 	if err := v.Err(); err != nil {
+		return nil, err
+	}
+	if err := c.rolloutOwns(f.ID, env, stored.Fallthrough, e.Fallthrough); err != nil {
 		return nil, err
 	}
 	return c.storeEnv(f, env, e, version, comment, "flag.targeting", c.User.Name+" changed the targeting of "+f.Key+" in "+env)

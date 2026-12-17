@@ -99,6 +99,11 @@ func revertVersion(c *Ctx) (any, error) {
 	if err := v.Err(); err != nil {
 		return nil, err
 	}
+	if stored, _, _, err := loadEnv(c.DB, f.ID, env); err != nil {
+		return nil, err
+	} else if err := c.rolloutOwns(f.ID, env, stored.Fallthrough, e.Fallthrough); err != nil {
+		return nil, err
+	}
 	if comment == "" {
 		comment = "Reverted to version " + strconv.FormatInt(n, 10)
 	}

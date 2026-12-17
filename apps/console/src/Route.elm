@@ -14,6 +14,7 @@ import Copy.Flags as FlagTexts
 import Copy.Invoices as InvoiceTexts
 import Copy.Reports as ReportTexts
 import Copy.Requests as RequestTexts
+import Copy.Rollouts as RolloutTexts
 import Copy.Security as SecurityTexts
 import Copy.Shell as Shell
 import Copy.Webhooks as WebhookTexts
@@ -66,6 +67,7 @@ type Route
     | Staff
     | PlatformSettings
     | TenantNotes Int
+    | Rollouts
     | Search
     | Invite String
     | Profile
@@ -204,6 +206,9 @@ toString route =
         TenantNotes id ->
             "tenants/" ++ String.fromInt id ++ "/notes"
 
+        Rollouts ->
+            "rollouts"
+
         Search ->
             "search"
 
@@ -287,6 +292,7 @@ parser =
         , Parser.map Staff (Parser.s "staff")
         , Parser.map PlatformSettings (Parser.s "settings" </> Parser.s "platform")
         , Parser.map TenantNotes (Parser.s "tenants" </> Parser.int </> Parser.s "notes")
+        , Parser.map Rollouts (Parser.s "rollouts")
         , Parser.map Search (Parser.s "search")
         , Parser.map Invite (Parser.s "invite" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
@@ -429,6 +435,9 @@ title locale route =
 
         TenantNotes _ ->
             AdminTexts.notesTitle locale
+
+        Rollouts ->
+            RolloutTexts.rolloutsTitle locale
 
         Search ->
             Shell.searchTitle locale

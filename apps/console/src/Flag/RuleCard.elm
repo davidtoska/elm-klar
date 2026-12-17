@@ -15,6 +15,7 @@ import Api
 import Api.Flags as Flags
 import Context exposing (Context)
 import Copy.FlagEditor as Texts
+import Copy.Rollouts as RolloutTexts
 import Dict
 import Flag.Draft as Draft exposing (Serve(..), Target(..))
 import Flag.Editor as Editor exposing (Model, Msg(..))
@@ -28,6 +29,7 @@ import Klar.Diff as Diff
 import Klar.History as History
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
 import Klar.Progress as Progress
 import Klar.Remote as Remote
@@ -41,6 +43,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Route
 import Split
 
 
@@ -420,7 +423,16 @@ view context model =
                     (List.indexedMap (\i r -> Sortable.item Ids.int r.key (Texts.ruleItem locale (i + 1) r.name) (ruleCard context model i r)) draft.rules)
             ]
         , Card.view [ Card.title (Texts.fallthroughTitle locale), Card.headingLevel 2, Card.subtitle (Texts.fallthroughHint locale) ]
-            [ serveEditor context model { id = "flag-" ++ model.env ++ "-fallthrough", target = Fallthrough, serve = draft.fallthrough } ]
+            [ case model.rollout of
+                Just _ ->
+                    Layout.stack [ Layout.gap 2 ]
+                        [ Alert.view [ Alert.tone Theme.Info, Alert.id ("flag-" ++ model.env ++ "-managed"), Alert.settings context.settings ] (RolloutTexts.managedBy locale)
+                        , Link.view [ Link.id ("flag-" ++ model.env ++ "-rollout-link"), Link.settings context.settings ] (Link.internal (Route.href Route.Rollouts)) (RolloutTexts.rolloutsTitle locale)
+                        ]
+
+                Nothing ->
+                    serveEditor context model { id = "flag-" ++ model.env ++ "-fallthrough", target = Fallthrough, serve = draft.fallthrough }
+            ]
         , SegmentedControl.view
             [ SegmentedControl.label (Texts.offLabel locale)
             , SegmentedControl.id ("flag-" ++ model.env ++ "-off")

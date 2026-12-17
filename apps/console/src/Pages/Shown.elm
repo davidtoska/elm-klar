@@ -279,6 +279,9 @@ shownOpen context route =
         Route.TenantNotes _ ->
             staffOnly context "tenant.read" AdminOf
 
+        Route.Rollouts ->
+            staffOnly context "flag.read" AdminOf
+
         Route.Flags ->
             staffOnly context "flag.read" FlagsOf
 

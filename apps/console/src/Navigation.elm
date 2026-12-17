@@ -70,6 +70,9 @@ current maybeSession route =
         ( Just _, Route.TenantNotes id ) ->
             Route.Tenants
 
+        ( Just session, Route.Rollouts ) ->
+            staffOr session Route.Flags Route.Rollouts
+
         ( Just session, Route.TenantEndpoint id _ ) ->
             staffOr session Route.Tenants (Route.TenantWebhooks id)
 
@@ -156,7 +159,7 @@ entries settings maybeSession =
                                             []
                                        )
                                     ++ (if allowed "flag.read" session then
-                                            [ item Route.Flags Icon.flag ]
+                                            [ item Route.Flags Icon.flag, item Route.Rollouts Icon.layers ]
 
                                         else
                                             []
