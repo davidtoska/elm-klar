@@ -55,15 +55,16 @@ func newServer(database string, cfg config) (*Server, error) {
 	}
 	s := &Server{now: cfg.clock(), random: rand.Reader, demo: cfg.demo, fault: cfg.fault, pollMs: cfg.pollMs, closedOK: map[string]bool{}, byRoute: map[string]route{}}
 	app, err := klar.Open(klar.Config[*User]{
-		Name:        "console",
-		Database:    database,
-		Migrations:  migrations,
-		Files:       files,
-		Now:         func() time.Time { return s.now() },
-		LoadUser:    loadUser,
-		Credentials: credentials,
-		Session:     func(c *klar.Ctx[*User]) (any, error) { return s.sessionBody(&Ctx{c, s}) },
-		Tenant:      s.tenant,
+		Name:          "console",
+		Database:      database,
+		Migrations:    migrations,
+		Files:         files,
+		Now:           func() time.Time { return s.now() },
+		LoadUser:      loadUser,
+		Credentials:   credentials,
+		Session:       func(c *klar.Ctx[*User]) (any, error) { return s.sessionBody(&Ctx{c, s}) },
+		Tenant:        s.tenant,
+		SessionPolicy: s.sessionPolicy,
 	})
 	if err != nil {
 		return nil, err

@@ -85,50 +85,29 @@ var mfaOpen = map[string]bool{
 	"POST /api/invitations/accept/{token}": true,
 }
 
-// signInRoutes make a session: the policy is looked at once the new session exists.
-var signInRoutes = map[string]bool{
-	"POST /api/session": true, "POST /api/session/switch": true, "POST /api/invitations/accept/{token}": true,
-}
-
-// policyGate enforces a member's tenant policy on the session of the request: lifetime, idle
-// time, allowed addresses, then the second factor. Staff and a support view are not asked.
-func (s *Server) policyGate(c *klar.Ctx[*User], u *User) error {
-	if u.Kind != "member" || u.actor != nil || u.tokenHash == "" || signInRoutes[c.R.Pattern] {
+// sessionPolicy is Config.SessionPolicy: a member's tenant policy on the session of the
+// request, in order: lifetime, idle time, allowed addresses, the second factor. Staff and a
+// support view are not asked.
+func (s *Server) sessionPolicy(c *klar.Ctx[*User]) error {
+	u := c.User
+	if u.Kind != "member" {
 		return nil
 	}
 	p, err := loadPolicy(c.DB, u.TenantID)
 	if err != nil {
 		return err
 	}
-	var created string
-	var seen, mfa sql.NullString
-	err = c.DB.QueryRow(`SELECT s.created_at,i.last_seen_at,i.mfa FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash
-WHERE s.token_hash=? AND s.user_id=?`, u.tokenHash, u.ID).Scan(&created, &seen, &mfa)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	now, ses := c.Now(), c.Session()
+	if !now.Before(ses.Started.Add(time.Duration(p.SessionHours)*time.Hour)) || !now.Before(ses.LastSeen.Add(time.Duration(p.IdleMinutes)*time.Minute)) {
+		return sql.ErrNoRows
 	}
-	if err != nil {
-		return err
-	}
-	return s.judge(c, u, p, created, seen.String, mfa.String)
-}
-
-func (s *Server) judge(c *klar.Ctx[*User], u *User, p policy, created, seen, mfa string) error {
-	now := c.Now()
-	ended := c.Fail(401, "unauthenticated", "Your session has ended. Sign in again.", "Økten er avsluttet. Logg inn på nytt.")
-	if t, err := time.Parse(time.RFC3339, created); err == nil && !now.Before(t.Add(time.Duration(p.SessionHours)*time.Hour)) {
-		return ended
-	}
-	if t, err := time.Parse(time.RFC3339, seen); err == nil && !now.Before(t.Add(time.Duration(p.IdleMinutes)*time.Minute)) {
-		return ended
-	}
-	if !policyIPAllowed(p.AllowedIPs, ipOf(c.R)) {
+	if !policyIPAllowed(p.AllowedIPs, ses.Address) {
 		return c.Fail(403, "ipNotAllowed", "Your organisation only allows sign-in from certain addresses.", "Organisasjonen din tillater bare innlogging fra bestemte adresser.")
 	}
 	if !p.RequireMfa || mfaOpen[c.R.Pattern] {
 		return nil
 	}
-	if mfa == "pending" {
+	if u.MFA == "totp" && ses.SecondFactor.IsZero() {
 		return &klar.Problem{Status: 403, Code: "mfaRequired", Fields: map[string]string{}, Current: map[string]any{"state": "code"},
 			Message: c.Say("Enter your two-step code to continue.", "Skriv inn tostegskoden for å fortsette.")}
 	}
@@ -141,23 +120,17 @@ func (s *Server) judge(c *klar.Ctx[*User], u *User, p policy, created, seen, mfa
 
 // secondFactor is the state the session answer reports: none, code (asked after the password)
 // or enrol (the policy requires it and the grace has passed), and when the grace ends.
-func (s *Server) secondFactor(db DB, u *User) (map[string]any, error) {
+func (s *Server) secondFactor(c *klar.Ctx[*User], u *User) (map[string]any, error) {
 	out := map[string]any{"state": "none", "dueAt": nil}
 	if u.Kind != "member" || u.actor != nil {
 		return out, nil
 	}
-	p, err := loadPolicy(db, u.TenantID)
+	p, err := loadPolicy(c.DB, u.TenantID)
 	if err != nil || !p.RequireMfa {
 		return out, err
 	}
-	var mfa sql.NullString
-	if u.tokenHash != "" {
-		if err := db.QueryRow(`SELECT mfa FROM session_info WHERE token_hash=?`, u.tokenHash).Scan(&mfa); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-	}
 	switch {
-	case mfa.String == "pending":
+	case u.MFA == "totp" && c.Session().SecondFactor.IsZero():
 		out["state"] = "code"
 	case u.MFA != "totp" && p.graceOver(s.now()):
 		out["state"] = "enrol"

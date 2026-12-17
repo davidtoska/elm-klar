@@ -155,36 +155,26 @@ func deviceOf(r *http.Request) string {
 	return ua
 }
 
-// KLAR-GO GAP: klar_sessions holds no last seen moment, address, device or support view.
-// session_info keeps them per token; touchSession keeps it up to date on every request.
-// It answers the impersonation the session carries (0 for none). A session the cookie does
-// not name for this user (a sign-in under another user's cookie) has none.
+// touchSession answers the impersonation the session carries (0 for none), kept in
+// session_info beside the device. A session the cookie does not name for this user (a
+// sign-in under another user's cookie) has none. The last use is klar's (klar_sessions).
 func (s *Server) touchSession(c *klar.Ctx[*User], u *User, hash string) (int64, error) {
 	if hash == "" {
 		return 0, nil
 	}
-	var seen sql.NullString
 	var imp sql.NullInt64
-	err := c.DB.QueryRow(`SELECT i.last_seen_at, i.impersonation_id FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash
-WHERE s.token_hash=? AND s.user_id=?`, hash, u.ID).Scan(&seen, &imp)
+	err := c.DB.QueryRow(`SELECT i.impersonation_id FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash
+WHERE s.token_hash=? AND s.user_id=?`, hash, u.ID).Scan(&imp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	now := c.Now()
-	if !seen.Valid {
-		_, err = c.DB.Exec(`INSERT OR IGNORE INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`, hash, stamp(now), ipOf(c.R), deviceOf(c.R))
-		return imp.Int64, err
+	if _, err = c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<?)`, stamp(c.Now()), u.ID, stamp(c.Now().Add(-time.Minute))); err != nil {
+		return 0, err
 	}
-	if t, e := time.Parse(time.RFC3339, seen.String); e != nil || now.Sub(t) >= time.Minute {
-		if _, err = c.DB.Exec(`UPDATE session_info SET last_seen_at=? WHERE token_hash=?`, stamp(now), hash); err != nil {
-			return 0, err
-		}
-		_, err = c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID)
-	}
-	return imp.Int64, err
+	return imp.Int64, nil
 }
 
 // tenant is Config.Tenant: it settles the session's support view, then the tenant of the
@@ -194,9 +184,6 @@ func (s *Server) tenant(c *klar.Ctx[*User], asked int64) (int64, *User, error) {
 	u := c.User
 	if ck, err := c.R.Cookie(sessionCookie); err == nil && ck.Value != "" {
 		u.tokenHash = tokenHash(ck.Value)
-	}
-	if err := s.policyGate(c, u); err != nil {
-		return 0, nil, err
 	}
 	impID, err := s.touchSession(c, u, u.tokenHash)
 	if err != nil {
@@ -259,21 +246,8 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 			return nil, err
 		}
 		c.User.tokenHash = tokenHash(ck.Value)
-		first := ""
-		if c.User.Kind == "member" {
-			p, err := loadPolicy(c.DB, c.User.TenantID)
-			if err != nil {
-				return nil, err
-			}
-			if !policyIPAllowed(p.AllowedIPs, ipOf(c.R)) {
-				return nil, c.Fail(403, "ipNotAllowed", "Your organisation only allows sign-in from certain addresses.", "Organisasjonen din tillater bare innlogging fra bestemte adresser.")
-			}
-			if p.RequireMfa && c.User.MFA == "totp" {
-				first = "pending"
-			}
-		}
-		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO session_info(token_hash,last_seen_at,ip,user_agent,mfa) VALUES(?,?,?,?,?)`,
-			c.User.tokenHash, stamp(now), ipOf(c.R), deviceOf(c.R), first); err != nil {
+		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`,
+			c.User.tokenHash, stamp(now), ipOf(c.R), deviceOf(c.R)); err != nil {
 			return nil, err
 		}
 		if _, err := c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), c.User.ID); err != nil {
@@ -285,12 +259,7 @@ SELECT MAX(id), ?, ?, ? FROM klar_audit WHERE user_id=?`, actorKindOf(c.User), i
 			return nil, err
 		}
 	}
-	if c.R.Method == http.MethodGet {
-		if err := s.policyGate(c.Ctx, c.User); err != nil {
-			return nil, err
-		}
-	}
-	return s.sessionAnswer(c.DB, c.User)
+	return s.sessionAnswer(c.Ctx, c.User)
 }
 
 func actorKindOf(u *User) string {
@@ -316,7 +285,8 @@ func (u *User) permissionList() []string {
 }
 
 // sessionAnswer is the body of GET /api/session and of a successful sign-in.
-func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
+func (s *Server) sessionAnswer(c *klar.Ctx[*User], u *User) (any, error) {
+	db := c.DB
 	roleName := ""
 	if u.Kind == "member" {
 		if err := db.QueryRow(`SELECT name FROM roles WHERE id=?`, u.RoleID).Scan(&roleName); err != nil {
@@ -356,7 +326,7 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 	} else {
 		staffRole = u.StaffRole
 	}
-	second, err := s.secondFactor(db, u)
+	second, err := s.secondFactor(c, u)
 	if err != nil {
 		return nil, err
 	}

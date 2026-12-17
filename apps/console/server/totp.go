@@ -61,12 +61,6 @@ func (c *Ctx) secretOf() (string, error) {
 	return s.String, err
 }
 
-// markSession notes on the session of the request that the second factor is done.
-func (c *Ctx) markSession(state string) error {
-	_, err := c.DB.Exec(`UPDATE session_info SET mfa=? WHERE token_hash=?`, state, c.User.tokenHash)
-	return err
-}
-
 // getEnrol: GET /api/mfa/enrol. Whether the member has a second factor and whether the policy asks.
 func getEnrol(c *Ctx) (any, error) {
 	req := false
@@ -122,7 +116,7 @@ func postEnrol(c *Ctx) (any, error) {
 	if _, err := c.DB.Exec(`UPDATE users SET mfa='totp',version=version+1 WHERE id=?`, c.User.ID); err != nil {
 		return nil, err
 	}
-	if err := c.markSession("ok"); err != nil {
+	if err := c.ConfirmSecondFactor(); err != nil {
 		return nil, err
 	}
 	if err := c.audit("mfa.enrol", "user", c.User.ID, c.User.Name+" set up two-step sign-in", nil); err != nil {
@@ -130,7 +124,7 @@ func postEnrol(c *Ctx) (any, error) {
 	}
 	u := *c.User
 	u.MFA = "totp"
-	return c.s.sessionAnswer(c.DB, &u)
+	return c.s.sessionAnswer(c.Ctx, &u)
 }
 
 // postSessionMfa: POST /api/session/mfa. The code asked after the password.
@@ -149,13 +143,13 @@ func postSessionMfa(c *Ctx) (any, error) {
 		return nil, &Problem{Status: 422, Code: "wrongCode", Fields: map[string]string{"code": c.Say("That code is not right.", "Koden stemmer ikke.")},
 			Message: c.Say("That code is not right.", "Koden stemmer ikke.")}
 	}
-	if err := c.markSession("ok"); err != nil {
+	if err := c.ConfirmSecondFactor(); err != nil {
 		return nil, err
 	}
 	if err := c.audit("mfa.verify", "user", c.User.ID, c.User.Name+" passed two-step sign-in", nil); err != nil {
 		return nil, err
 	}
-	return c.s.sessionAnswer(c.DB, c.User)
+	return c.s.sessionAnswer(c.Ctx, c.User)
 }
 
 // postPassword: POST /api/profile/password. The own password changes; a member's organisation

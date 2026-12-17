@@ -294,4 +294,10 @@ CREATE INDEX events_type_created ON events(type, created_at, id);
 CREATE INDEX events_tenant_created ON events(tenant_id, created_at, id);
 CREATE INDEX deliveries_event ON deliveries(event_id);
 `},
+	{Version: 15, Name: "session use in klar_sessions", SQL: `
+UPDATE klar_sessions SET
+  last_seen_at=COALESCE(last_seen_at,(SELECT i.last_seen_at FROM session_info i WHERE i.token_hash=klar_sessions.token_hash)),
+  address=CASE WHEN address='' THEN COALESCE((SELECT i.ip FROM session_info i WHERE i.token_hash=klar_sessions.token_hash),'') ELSE address END
+WHERE last_seen_at IS NULL OR address='';
+`},
 }

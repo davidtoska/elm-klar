@@ -155,9 +155,9 @@ func verifyDomain(c *Ctx) (any, error) {
 
 // listTenantSessions: GET T/sessions (security.read). Every live session of the organisation's members.
 func listTenantSessions(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),u.id,u.name,u.email,s.created_at,COALESCE(i.last_seen_at,s.created_at),s.expires_at,COALESCE(i.ip,''),COALESCE(i.user_agent,'')
+	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),u.id,u.name,u.email,s.created_at,COALESCE(s.last_seen_at,s.created_at),s.expires_at,s.address,COALESCE(i.user_agent,'')
 FROM klar_sessions s JOIN users u ON u.id=s.user_id LEFT JOIN session_info i ON i.token_hash=s.token_hash
-WHERE u.tenant_id=? AND s.expires_at > ? ORDER BY COALESCE(i.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 200`, c.Tenant(), stamp(c.Now()))
+WHERE u.tenant_id=? AND s.expires_at > ? ORDER BY COALESCE(s.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 200`, c.Tenant(), stamp(c.Now()))
 	if err != nil {
 		return nil, err
 	}

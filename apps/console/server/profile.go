@@ -36,14 +36,14 @@ func putProfile(c *Ctx) (any, error) {
 	}
 	u := *c.User
 	u.Name = name
-	return c.s.sessionAnswer(c.DB, &u)
+	return c.s.sessionAnswer(c.Ctx, &u)
 }
 
 // listOwnSessions: GET /api/profile/sessions. The current session is marked.
 func listOwnSessions(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.token_hash,s.created_at,COALESCE(i.last_seen_at,s.created_at),s.expires_at,COALESCE(i.ip,''),COALESCE(i.user_agent,'')
+	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.token_hash,s.created_at,COALESCE(s.last_seen_at,s.created_at),s.expires_at,s.address,COALESCE(i.user_agent,'')
 FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash WHERE s.user_id=? AND s.expires_at > ?
-ORDER BY COALESCE(i.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, c.User.ID, stamp(c.Now()))
+ORDER BY COALESCE(s.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, c.User.ID, stamp(c.Now()))
 	if err != nil {
 		return nil, err
 	}

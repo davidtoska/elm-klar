@@ -138,7 +138,7 @@ const sessionLifetime = 12 * time.Hour
 // insertSessions writes the sessions: each demo user has three; the rest belong to active users.
 // Their tokens are not known, so none of them can be used to sign in.
 func insertSessions(tx *sql.Tx, g *gen, size seedSize, ps *peopleSet) error {
-	st, err := tx.Prepare(`INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)`)
+	st, err := tx.Prepare(`INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at,last_seen_at,address) VALUES(?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -177,10 +177,11 @@ func insertSessions(tx *sql.Tx, g *gen, size seedSize, ps *peopleSet) error {
 		if (i%5 != 4 || i < 24) && expires.Before(g.today.Add(13*time.Hour)) {
 			expires = g.today.Add(13 * time.Hour) // the recent sessions are still listed during the seed's day
 		}
-		if _, err := st.Exec(seedToken("session", i), p.id, stamp(created), stamp(expires)); err != nil {
+		ip := seedIP(g)
+		if _, err := st.Exec(seedToken("session", i), p.id, stamp(created), stamp(expires), stamp(seen), ip); err != nil {
 			return err
 		}
-		if _, err := info.Exec(seedToken("session", i), stamp(seen), seedIP(g), userAgents[g.rng.IntN(len(userAgents))]); err != nil {
+		if _, err := info.Exec(seedToken("session", i), stamp(seen), ip, userAgents[g.rng.IntN(len(userAgents))]); err != nil {
 			return err
 		}
 	}

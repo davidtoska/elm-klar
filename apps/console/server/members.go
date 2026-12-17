@@ -84,7 +84,7 @@ func getMember(c *Ctx) (any, error) {
 		return nil, err
 	}
 	sessions := []map[string]any{}
-	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.created_at,COALESCE(i.last_seen_at,s.created_at),s.expires_at,COALESCE(i.ip,''),COALESCE(i.user_agent,'') FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash WHERE s.user_id=? ORDER BY COALESCE(i.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, id)
+	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.created_at,COALESCE(s.last_seen_at,s.created_at),s.expires_at,s.address,COALESCE(i.user_agent,'') FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash WHERE s.user_id=? ORDER BY COALESCE(s.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, id)
 	if err != nil {
 		return nil, err
 	}
