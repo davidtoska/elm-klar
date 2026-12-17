@@ -1,6 +1,6 @@
 module Klar.Budget exposing
-    ( view, Attribute, title, totalLabel, readOnly, settings
-    , State, Msg, init, update, setColumns, setFormula, setRows, rows
+    ( view, Attribute, title, totalLabel, addLabel, readOnly, settings
+    , State, Msg, init, update, setColumns, setFormula, setRows, rows, rejected
     , Column, textColumn, numberColumn, moneyColumn, Row, row, cellValue
     , Formula, amount, multiply, add, lineTotal, total, Problem, problemText
     )
@@ -9,7 +9,7 @@ module Klar.Budget exposing
 an exact grand total. The final column is always the calculated amount.
 
 Use when: people enter cost descriptions, quantities and prices to build a budget.
-Do not use when: displaying or sorting existing records, use `Klar.Table`.
+Do not use when: displaying or sorting existing records, use `Klar.Table`; editing records the application already has (an account per line, amounts per quarter) with read-only cells or a sum under each column, use `Klar.DataGrid`.
 Quick path: `init`, `setRows`, `update`, `view`, `total`
 
     import Klar.Budget as Budget
@@ -56,15 +56,23 @@ network, subscriptions or application-specific record types are required. The
 currency is fixed at initialization, so changing currencies requires an explicit
 new budget. Native inputs support Tab, Shift+Tab, selection, copy and paste.
 
+Every column is editable and only the calculated column has a total. A sheet whose
+lines are the application's records (an account that may not change, amounts per
+quarter with a sum under each) is a [Klar.DataGrid](Klar-DataGrid): `readOnly` and
+`readOnlyWhen` columns, `footerSum`, `DataGrid.rejected` per cell, `changes` to save.
+When the server refuses lines of a saved budget, give the refusals to
+`Budget.rejected`, by line and column: they show on the line itself, not in a separate
+list. `addLabel` names the add button for lines that are not costs (an income sheet).
+
 
 # View
 
-@docs view, Attribute, title, totalLabel, readOnly, settings
+@docs view, Attribute, title, totalLabel, addLabel, readOnly, settings
 
 
 # State
 
-@docs State, Msg, init, update, setColumns, setFormula, setRows, rows
+@docs State, Msg, init, update, setColumns, setFormula, setRows, rows, rejected
 
 
 # Columns and rows
@@ -101,6 +109,10 @@ type State
         , formula : Formula
         , entries : List ( Int, Row )
         , nextId : Int
+
+        -- refusals by the entry id they were given to, so a removed or added line
+        -- cannot move them to another line
+        , refused : Dict Int (List { column : String, problem : String })
         }
 
 
@@ -209,6 +221,7 @@ init id currency =
         , formula = multiply "quantity" (amount "price")
         , entries = []
         , nextId = 0
+        , refused = Dict.empty
         }
 
 
@@ -240,6 +253,7 @@ setFormula formula (State state) =
 
 {-| Replace the lines, preserving all their raw field values. Use to load or reset
 a budget. Row identities are renewed to avoid reusing a focused input for new data.
+The problems given to `rejected` are forgotten.
 -}
 setRows : List Row -> State -> State
 setRows values (State state) =
@@ -247,6 +261,7 @@ setRows values (State state) =
         { state
             | entries = List.indexedMap (\index value -> ( state.nextId + index, value )) values
             , nextId = state.nextId + List.length values
+            , refused = Dict.empty
         }
 
 
@@ -255,6 +270,49 @@ setRows values (State state) =
 rows : State -> List Row
 rows (State state) =
     List.map Tuple.second state.entries
+
+
+{-| The problems the server found when it refused a save, as `Klar.DataGrid.rejected`
+does for a grid: `line` is the position in `rows` (from 0) when you call this,
+`column` the field key and `problem` the text to show (your own, in your language).
+
+The text is written under the line's amount, and the column's input is marked
+invalid (`aria-invalid`, described by the text); a `column` that is not a visible
+column shows the text under the line without marking a field. The footer's status
+line says how many lines need attention (a polite live region). The problems do not
+block the grand total.
+
+The problems stay with their line, also when other lines are added or removed. The
+problems of the lines named replace what those lines had; other lines keep theirs. A
+problem is forgotten when its line is removed or its field is edited, and all of
+them by `setRows` (load the saved budget with `setRows` after a successful save). A
+`line` outside the rows is skipped.
+
+    -- after a save refused with `lines.2.price: "The price list is closed"`
+    { model | budget = Budget.rejected [ { line = 2, column = "price", problem = "The price list is closed" } ] model.budget }
+
+-}
+rejected : List { line : Int, column : String, problem : String } -> State -> State
+rejected found (State state) =
+    let
+        idAt line =
+            if line < 0 then
+                Nothing
+
+            else
+                state.entries |> List.drop line |> List.head |> Maybe.map Tuple.first
+
+        collect given named =
+            case idAt given.line of
+                Just entryId ->
+                    Dict.update entryId
+                        (\before -> Just (Maybe.withDefault [] before ++ [ { column = given.column, problem = given.problem } ]))
+                        named
+
+                Nothing ->
+                    named
+    in
+    State { state | refused = Dict.union (List.foldl collect Dict.empty found) state.refused }
 
 
 {-| A missing value, invalid number or failed exact-money calculation.
@@ -419,6 +477,19 @@ update msg ((State state) as budget) =
                                 )
                             )
                             state.entries
+                    , refused =
+                        Dict.update id
+                            (Maybe.map (List.filter (\found -> found.column /= key))
+                                >> Maybe.andThen
+                                    (\left ->
+                                        if List.isEmpty left then
+                                            Nothing
+
+                                        else
+                                            Just left
+                                    )
+                            )
+                            state.refused
                 }
             , Cmd.none
             )
@@ -446,7 +517,7 @@ update msg ((State state) as budget) =
             )
 
         Remove id ->
-            ( State { state | entries = List.filter (Tuple.first >> (/=) id) state.entries }
+            ( State { state | entries = List.filter (Tuple.first >> (/=) id) state.entries, refused = Dict.remove id state.refused }
             , Internal.focus (state.id ++ "-add") NoOp
             )
 
@@ -461,7 +532,12 @@ type Attribute msg
 
 
 type alias Config =
-    { title : Maybe String, totalLabel : Maybe String, readOnly : Bool, locale : Locale }
+    { title : Maybe String
+    , totalLabel : Maybe String
+    , addLabel : Maybe String
+    , readOnly : Bool
+    , locale : Locale
+    }
 
 
 {-| Heading for the sheet. Defaults to the localized word "Budget".
@@ -476,6 +552,21 @@ title value =
 totalLabel : String -> Attribute msg
 totalLabel value =
     Attribute (\config -> { config | totalLabel = Just value })
+
+
+{-| The text of the button that adds a line. Defaults to "Add cost" ("Legg til
+kostnad"); give your own when the lines are not costs.
+
+    Budget.view BudgetMsg
+        [ Budget.title "Income"
+        , Budget.addLabel "Add income line"
+        ]
+        model.income
+
+-}
+addLabel : String -> Attribute msg
+addLabel value =
+    Attribute (\config -> { config | addLabel = Just value })
 
 
 {-| Show values and calculations without inputs or add/remove actions.
@@ -505,6 +596,22 @@ columnsIn language (State state) =
         state.columns
 
 
+problemField : Result Problem Money -> Maybe String
+problemField result =
+    case result of
+        Err (Missing field) ->
+            Just field
+
+        Err (InvalidQuantity field) ->
+            Just field
+
+        Err (MoneyProblem field _) ->
+            Just field
+
+        Ok _ ->
+            Nothing
+
+
 inputId : String -> Int -> Int -> String
 inputId base rowId column =
     base ++ "-r" ++ String.fromInt rowId ++ "-c" ++ String.fromInt column
@@ -519,7 +626,7 @@ view toMsg attributes ((State state) as budget) =
     let
         config =
             List.foldl (\(Attribute apply) -> apply)
-                { title = Nothing, totalLabel = Nothing, readOnly = False, locale = Locale.default }
+                { title = Nothing, totalLabel = Nothing, addLabel = Nothing, readOnly = False, locale = Locale.default }
                 attributes
 
         pick en nb =
@@ -571,6 +678,18 @@ view toMsg attributes ((State state) as budget) =
                 errorId =
                     state.id ++ "-error-" ++ String.fromInt id
 
+                -- each refusal has an id of its own, so only its field is described by it
+                refusals =
+                    Dict.get id state.refused
+                        |> Maybe.withDefault []
+                        |> List.indexedMap (\n found -> { id = errorId ++ "-refused-" ++ String.fromInt n, column = found.column, problem = found.problem })
+
+                refusalsOf key =
+                    List.filter (\found -> found.column == key) refusals
+
+                isInvalid key =
+                    not (List.isEmpty (refusalsOf key)) || problemField result == Just key
+
                 viewCell columnIndex (Column key columnLabel kind) =
                     Html.td [ Attr.class "klar-budget__cell" ]
                         [ if config.readOnly then
@@ -590,32 +709,13 @@ view toMsg attributes ((State state) as budget) =
                                         "decimal"
                                     )
                                 , Attr.attribute "aria-label" (columnLabel ++ ", " ++ pick "line " "linje " ++ String.fromInt (index + 1))
-                                , Attr.attribute "aria-describedby" errorId
+                                , Attr.attribute "aria-describedby" (String.join " " (errorId :: List.map .id (refusalsOf key)))
                                 , Attr.attribute "aria-invalid"
-                                    (case result of
-                                        Err (Missing field) ->
-                                            if field == key then
-                                                "true"
+                                    (if isInvalid key then
+                                        "true"
 
-                                            else
-                                                "false"
-
-                                        Err (InvalidQuantity field) ->
-                                            if field == key then
-                                                "true"
-
-                                            else
-                                                "false"
-
-                                        Err (MoneyProblem field _) ->
-                                            if field == key then
-                                                "true"
-
-                                            else
-                                                "false"
-
-                                        Ok _ ->
-                                            "false"
+                                     else
+                                        "false"
                                     )
                                 , Attr.value (cellValue key values)
                                 , Events.onInput (Edit id key >> toMsg)
@@ -626,7 +726,7 @@ view toMsg attributes ((State state) as budget) =
             Html.tr [ Attr.class "klar-budget__line" ]
                 (List.indexedMap viewCell columns
                     ++ [ Html.td [ Attr.class "klar-budget__result" ]
-                            [ Html.div [ Attr.class "klar-budget__amount" ]
+                            ([ Html.div [ Attr.class "klar-budget__amount" ]
                                 [ Html.strong [] [ Html.text (displayTotal result) ]
                                 , if config.readOnly then
                                     Html.text ""
@@ -640,7 +740,7 @@ view toMsg attributes ((State state) as budget) =
                                         ]
                                         [ Icon.view Icon.trash ]
                                 ]
-                            , Html.div [ Attr.id errorId, Attr.class "klar-budget__error" ]
+                             , Html.div [ Attr.id errorId, Attr.class "klar-budget__error" ]
                                 [ Html.text
                                     (case result of
                                         Ok _ ->
@@ -650,12 +750,18 @@ view toMsg attributes ((State state) as budget) =
                                             problemText config.locale (localizedProblem problem)
                                     )
                                 ]
-                            ]
+                             ]
+                                ++ List.map (\found -> Html.div [ Attr.id found.id, Attr.class "klar-budget__error" ] [ Html.text found.problem ]) refusals
+                            )
                        ]
                 )
 
         grandResult =
             totalIn config.locale budget
+
+        -- the lines that still show a refusal (the state drops removed lines)
+        refusedLines =
+            Dict.size state.refused
     in
     Html.section [ Attr.id state.id, Attr.class "klar-budget", Attr.attribute "aria-labelledby" (state.id ++ "-title") ]
         [ Html.div [ Attr.class "klar-budget__header" ]
@@ -673,7 +779,7 @@ view toMsg attributes ((State state) as budget) =
                 , Keyed.node "tbody"
                     []
                     (if List.isEmpty state.entries then
-                        [ ( "empty", Html.tr [] [ Html.td [ Attr.colspan (List.length columns + 1), Attr.class "klar-budget__empty" ] [ Html.text (pick "Add your first cost to start the budget." "Legg til den første kostnaden for å starte budsjettet.") ] ] ) ]
+                        [ ( "empty", Html.tr [] [ Html.td [ Attr.colspan (List.length columns + 1), Attr.class "klar-budget__empty" ] [ Html.text (pick "Add the first line to start the budget." "Legg til den første linjen for å starte budsjettet.") ] ] ) ]
 
                      else
                         List.indexedMap (\index entry -> ( String.fromInt (Tuple.first entry), viewLine index entry )) state.entries
@@ -696,15 +802,25 @@ view toMsg attributes ((State state) as budget) =
 
               else
                 Html.button [ Attr.id (state.id ++ "-add"), Attr.type_ "button", Attr.class "klar-budget__add", Events.onClick (toMsg Append) ]
-                    [ Icon.view Icon.plus, Html.text (pick "Add cost" "Legg til kostnad") ]
-            , Html.span [ Attr.class "klar-budget__note" ]
+                    [ Icon.view Icon.plus, Html.text (Maybe.withDefault (pick "Add cost" "Legg til kostnad") config.addLabel) ]
+            , Html.span [ Attr.class "klar-budget__note", Attr.attribute "role" "status" ]
                 [ Html.text
-                    (case grandResult of
-                        Ok _ ->
-                            String.fromInt (List.length state.entries) ++ pick " cost lines · calculated automatically" " kostnadslinjer · beregnes automatisk"
+                    (case ( refusedLines, grandResult ) of
+                        ( 0, Ok _ ) ->
+                            if List.length state.entries == 1 then
+                                pick "1 line · calculated automatically" "1 linje · beregnes automatisk"
 
-                        Err _ ->
+                            else
+                                String.fromInt (List.length state.entries) ++ pick " lines · calculated automatically" " linjer · beregnes automatisk"
+
+                        ( 0, Err _ ) ->
                             pick "Complete or correct the marked lines to calculate the total." "Fyll ut eller rett linjene med feil for å beregne totalen."
+
+                        ( 1, _ ) ->
+                            pick "1 line needs attention" "1 linje må rettes"
+
+                        _ ->
+                            String.fromInt refusedLines ++ pick " lines need attention" " linjer må rettes"
                     )
                 ]
             ]

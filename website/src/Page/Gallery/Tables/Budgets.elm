@@ -7,7 +7,7 @@ import Html exposing (Html)
 import Klar.Budget as Budget
 import Klar.Button as Button
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Settings as Settings
 import Klar.Switch as Switch
@@ -140,7 +140,7 @@ view playground locale model =
                            , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset example"
                            ]
                     )
-                , Budget.view BudgetMsg (Options.klarBudget playground (List.concat [ Config.keep playground "Budget" "title" (Budget.title "Website project"), Config.keep playground "Budget" "settings" (Budget.settings (Settings.withLocale locale Settings.default)), Config.keep playground "Budget" "readOnly" (Budget.readOnly model.readOnly) ])) model.budget
+                , Budget.view BudgetMsg (Options.klarBudget playground (List.concat [ Config.keep playground "Budget" "title" (Budget.title "Website project"), Config.keep playground "Budget" "settings" (Budget.settings (Settings.withLocale locale Settings.default)), Config.keep playground "Budget" "readOnly" (Budget.readOnly model.readOnly), Config.keep playground "Budget" "addLabel" (Budget.addLabel (Locale.pick locale { en = "Add line", nb = "Legg til linje" })) ])) model.budget
                 ]
             )
         ]

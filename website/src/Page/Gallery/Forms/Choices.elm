@@ -1013,7 +1013,7 @@ SegmentedControl.view
                                     [ SegmentedControl.option "day" "Day"
                                     , SegmentedControl.option "week" "Week"
                                     , SegmentedControl.option "month" "Month"
-                                    , SegmentedControl.option "year" "Year" |> SegmentedControl.disabledOption
+                                    , SegmentedControl.option "year" "Year" |> SegmentedControl.withDescription (Locale.pick lang { en = "Not available for this report", nb = "Ikke tilgjengelig for denne rapporten" }) |> SegmentedControl.disabledOption
                                     ]
                                 )
                             , Config.keep playground "SegmentedControl" "selected" (SegmentedControl.selected (segmentOf "seg-period" model))

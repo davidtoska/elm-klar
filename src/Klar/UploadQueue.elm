@@ -86,7 +86,9 @@ chosen, dropped or pasted go straight to `onAdd` when the whole batch is accepte
 and the add button is hidden while staging is empty. Your `onAdd` handler is the
 same: keep the files, add `upload` values, `clear` the staging (required: it also
 ends the drop zone's drag highlight, because the drop went to `onAdd`, not to
-staging) and, if you like, start the transfers there. Also return
+staging) and, if you like, start the transfers there. As without the attribute, take each
+file's name, size and type from the `File` that `onAdd` receives, not from `files`
+(see `view`). Also return
 `Klar.focus "<init id>-choose" NoOp`, the file chooser: after a press of "Add
 files to queue" that button goes away, and focus must not fall to the page. A
 batch with a rejected file stays in staging, shown with its reasons as without
@@ -257,6 +259,7 @@ update msg (State state) =
 
 
 {-| Metadata of accepted staged files, in selection order. Rejected files are excluded.
+It describes the staging, not the files an `onAdd` carries (see `view`).
 -}
 files : State -> List FileInfo
 files (State state) =
@@ -513,20 +516,32 @@ press of "Add files to queue" that button is gone. While this is on, the queue's
 live region ends with how many files the queue holds ("3 files in the queue"),
 also after a failure it says, so the arrival of every file is heard.
 
+Files that go straight to `onAdd` never enter staging, so `files` does not
+describe them: build each `FileInfo` from the `File` values `onAdd` receives
+(`File.name`, `File.size`, `File.mime`; see `view`), as below.
+
+    import File exposing (File)
+
     UploadQueue.addImmediately
 
+    -- model: { uploads : List (UploadQueue.Upload Int), sources : Dict Int File, nextId : Int, ... }
     -- update:
     AddAndStart chosen ->
         let
-            added =
-                List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = UploadQueue.pending }) chosen
+            numbered =
+                List.indexedMap (\i file -> ( model.nextId + i, file )) chosen
+
+            -- from the File, not from UploadQueue.files (the staging)
+            info file =
+                { name = File.name file, size = File.size file, mime = File.mime file }
         in
         ( { model
-            | uploads = model.uploads ++ added
+            | uploads = model.uploads ++ List.map (\( id, file ) -> UploadQueue.upload { id = id, file = info file }) numbered
+            , sources = Dict.union model.sources (Dict.fromList numbered)
             , nextId = model.nextId + List.length chosen
             , uploadPicker = UploadQueue.clear model.uploadPicker
           }
-        , Cmd.batch (Klar.focus "delivery-photos-choose" NoOp :: List.map startRequest added)
+        , Cmd.batch (Klar.focus "delivery-photos-choose" NoOp :: List.map startRequest numbered)
         )
 
 -}
@@ -601,6 +616,12 @@ settings given =
 `ids` writes unique application ids; `onAdd` receives actual accepted files only
 after an explicit click, or as soon as they are chosen with `addImmediately`. It
 does not also clear staging or start a request.
+
+In both modes, make each `upload`'s `FileInfo` from the `File` values that `onAdd`
+receives: `{ name = File.name file, size = File.size file, mime = File.mime file }`.
+Do not read `files` in that handler: it is the staging before this choice, not the
+files `onAdd` carries (with `addImmediately` it is usually empty).
+
 -}
 view :
     (Msg -> msg)

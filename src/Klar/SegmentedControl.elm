@@ -1,6 +1,6 @@
 module Klar.SegmentedControl exposing
     ( view, Attribute
-    , Option, option, iconOption, withIcon, disabledOption, options
+    , Option, option, iconOption, withIcon, disabledOption, withDescription, options
     , selected, onChange
     , label, labelHidden, hint, error, errorMaybe, required, optionalText, id
     , size, fullWidth, disabled, readOnly, settings
@@ -62,7 +62,7 @@ every other component; its height follows the density of the page.
 
 # Options
 
-@docs Option, option, iconOption, withIcon, disabledOption, options
+@docs Option, option, iconOption, withIcon, disabledOption, withDescription, options
 
 
 # Selection
@@ -113,6 +113,7 @@ type Option value
         , label : String
         , content : Content
         , disabled : Bool
+        , description : Maybe String
         }
 
 
@@ -170,7 +171,7 @@ should differ from each other.
 -}
 option : value -> String -> Option value
 option optionValue optionLabel =
-    Option { value = optionValue, label = optionLabel, content = TextOnly, disabled = False }
+    Option { value = optionValue, label = optionLabel, content = TextOnly, disabled = False, description = Nothing }
 
 
 {-| A segment with only an icon. The text is not shown, but it is the accessible
@@ -179,7 +180,7 @@ name and the native tooltip, so it must say what the segment is:
 -}
 iconOption : value -> Icon -> String -> Option value
 iconOption optionValue icon optionLabel =
-    Option { value = optionValue, label = optionLabel, content = IconOnly icon, disabled = False }
+    Option { value = optionValue, label = optionLabel, content = IconOnly icon, disabled = False, description = Nothing }
 
 
 {-| An icon before the text of the segment (see [Klar.Icon](Klar-Icon)). The icon
@@ -202,11 +203,32 @@ withIcon icon (Option o) =
         }
 
 
-{-| Visible but not selectable: dimmed, and the arrow keys skip it.
+{-| Visible but not selectable: dimmed, and the arrow keys skip it. Say why with
+`withDescription`, as for `Klar.Radio` and `Klar.Select`.
 -}
 disabledOption : Option value -> Option value
 disabledOption (Option o) =
     Option { o | disabled = True }
+
+
+{-| A short explanation of the segment, most often why a disabled one cannot be
+chosen. Unlike `Radio.withDescription` the text is **not shown**: a segment has no
+room for a line under it. It is the native tooltip of the segment (after its
+label, on mouse hover only) and, for screen readers, the description of its radio
+button (`aria-describedby`, a hidden element `<option id>-description`). A disabled
+segment never takes the focus, so its description is also added to the group's
+`aria-describedby` (after the hint and the error), which is read when the focus
+enters the control. A reason that everyone, also on a touch screen, must see
+belongs in `hint`. Default: none.
+
+    SegmentedControl.option Budget "Budget"
+        |> SegmentedControl.withDescription "Needs whole months"
+        |> SegmentedControl.disabledOption
+
+-}
+withDescription : String -> Option value -> Option value
+withDescription text (Option o) =
+    Option { o | description = Just text }
 
 
 
@@ -475,9 +497,23 @@ view attributes =
                             ( Nothing, _ ) ->
                                 Internal.noAttr
                        , Internal.attrIf (isReadOnly && not config.disabled) (Attr.attribute "aria-readonly" "true")
+
+                       -- A disabled segment never takes the focus, so its reason
+                       -- is also read with the group, after the hint and error.
+                       , case List.concat (List.indexedMap (disabledDescriptionIds config field) config.options) of
+                            [] ->
+                                Internal.noAttr
+
+                            reasons ->
+                                Attr.attribute "aria-describedby" (String.join " " (Field.describedByIds field ++ reasons))
                        ]
                 )
-                (List.indexedMap (viewOption config isReadOnly field mainIndex) config.options)
+                (List.indexedMap (viewOption config isReadOnly field mainIndex) config.options
+                    -- Outside the segments' labels, so a description is not part
+                    -- of the radio button's name; hidden, it is read only
+                    -- through aria-describedby.
+                    ++ List.concat (List.indexedMap (viewDescription field) config.options)
+                )
             ]
         )
 
@@ -549,6 +585,15 @@ viewOption config isReadOnly field mainIndex index (Option o) =
 
                 IconOnly i ->
                     Just i
+
+        -- the native tooltip: the label (it may be cut short), then the description
+        tip =
+            case o.description of
+                Just text ->
+                    o.label ++ ": " ++ text
+
+                Nothing ->
+                    o.label
     in
     Html.label
         [ Attr.id (optionId (FieldConfig.id field) index)
@@ -583,6 +628,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
             , Attr.value (String.fromInt index)
             , Attr.checked isChosen
             , Attr.disabled (isDisabled || lockedByReadOnly)
+            , Internal.attrIf (o.description /= Nothing) (Attr.attribute "aria-describedby" (descriptionId (FieldConfig.id field) index))
             , if isReadOnly then
                 Internal.noAttr
 
@@ -599,7 +645,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                   else
                     ""
                 ]
-            , Internal.attrIf iconOnly (Attr.title o.label)
+            , Internal.attrIf iconOnly (Attr.title tip)
             ]
             [ Internal.viewMaybe Icon.view icon
             , Html.span
@@ -613,11 +659,37 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                     ]
 
                 -- a label cut short with an ellipsis can still be read
-                , Internal.attrIf (not iconOnly) (Attr.title o.label)
+                , Internal.attrIf (not iconOnly) (Attr.title tip)
                 ]
                 [ Html.text o.label ]
             ]
         ]
+
+
+{-| The hidden text of a segment's `withDescription`, `<id>-option-<index>-description`.
+-}
+viewDescription : Field.Config -> Int -> Option value -> List (Html msg)
+viewDescription field index (Option o) =
+    case o.description of
+        Just text ->
+            [ Html.span [ Attr.id (descriptionId (FieldConfig.id field) index), Attr.hidden True ] [ Html.text text ] ]
+
+        Nothing ->
+            []
+
+
+disabledDescriptionIds : Config value msg -> Field.Config -> Int -> Option value -> List String
+disabledDescriptionIds config field index (Option o) =
+    if (config.disabled || o.disabled) && o.description /= Nothing then
+        [ descriptionId (FieldConfig.id field) index ]
+
+    else
+        []
+
+
+descriptionId : String -> Int -> String
+descriptionId groupId index =
+    optionId groupId index ++ "-description"
 
 
 {-| The stable id of the segment at a position: `<id>-option-<index>`, on its `label`.
