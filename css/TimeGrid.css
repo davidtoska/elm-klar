@@ -25,6 +25,7 @@
 }/* resources over more than one day: a row of days over a row of resources */
 .klar-time-grid--split-head { --klar-time-grid-head-h: calc(2 * var(--klar-time-grid-lane-h) + var(--klar-space-3)); }
 .klar-time-grid__help { margin: 0; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); line-height: var(--klar-leading); }
+.klar-time-grid__menu-keys { display: contents; }
 .klar-time-grid__warning { margin: 0; padding: var(--klar-space-2) var(--klar-space-3); border: 1px solid var(--klar-warning-border); border-radius: var(--klar-radius); background: var(--klar-warning-subtle); color: var(--klar-amber-700); font-size: var(--klar-text-xs); }
 .klar-time-grid__frame { display: flex; flex-direction: column; gap: var(--klar-space-2); min-inline-size: 0; }
 .klar-time-grid__status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }

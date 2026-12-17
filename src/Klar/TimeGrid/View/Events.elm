@@ -671,11 +671,22 @@ menuItems config p =
 
 
 {-| What opens the actions menu of an event that has items, unless an event is held
-or dragged: Shift+F10 (`keys`, bound with the event's other keys), and a
-`contextmenu` event (`attrs`): a right click, the context menu key, and Shift+F10
-where the browser sends that too (the second open is dropped, `Core.MenuOpen`). Not a finger: a long press on an event picks it up
-(`Klar.TimeGrid.Drag`), and the body keeps the browser's menu from it; not a right
-click with Shift held, which keeps the browser's menu (as `Klar.ContextMenu`).
+or dragged: the context menu key and Shift+F10 on `keydown` (`keys`, bound with the
+event's other keys), and a `contextmenu` event (`attrs`): a right click, and the keys
+in a browser that sends one for them.
+
+Browsers send that `contextmenu` at different times: Chrome on Linux and macOS right
+after the key's `keydown`, Chrome on Windows after the context menu key's `keyup`,
+Safari not at all. The `keydown` binding opens the menu everywhere and takes the key
+(its default is prevented), so no `contextmenu` follows it; the `keyup` that Windows
+answers with one is taken by `viewMenu`, which has the focus by then. A `contextmenu`
+that still reaches the event while its menu is on its way is dropped
+(`Core.MenuOpen`), so one press opens one menu.
+
+Not a finger: a long press on an event picks it up (`Klar.TimeGrid.Drag`), and the body
+keeps the browser's menu from it; not a right click with Shift held, which keeps the
+browser's menu (as `Klar.ContextMenu`).
+
 -}
 menuOpeners : (Msg -> msg) -> Core.Config id msg -> Core.Model -> Prepared id -> { keys : List ( String, msg ), attrs : List (Html.Attribute msg) }
 menuOpeners toMsg config model p =
@@ -684,10 +695,7 @@ menuOpeners toMsg config model p =
             open =
                 toMsg (Core.MenuOpen p.key)
         in
-        { -- the context menu key is not bound: the browser sends its `contextmenu`
-          -- event when the key comes up, by which time a menu opened on keydown has
-          -- the focus, and that event would close it (`ContextMenu.view`)
-          keys = [ ( "Shift+F10", open ) ]
+        { keys = [ ( "Shift+F10", open ), ( "ContextMenu", open ) ]
         , attrs =
             [ Event.custom "contextmenu"
                 (Decode.map3
@@ -727,24 +735,57 @@ viewMenu toMsg config model t events =
         ( Just key, Just itemsOf, Just given ) ->
             case Ids.fromKey given.ids key of
                 Just id ->
-                    ContextMenu.view (toMsg << Core.MenuMsg)
-                        (ContextMenu.settings config.settings
-                            :: (case Dict.get key events of
-                                    Just p ->
-                                        [ ContextMenu.ariaLabel (t.eventActions p.title) ]
+                    menuKeys toMsg <|
+                        ContextMenu.view (toMsg << Core.MenuMsg)
+                            (ContextMenu.settings config.settings
+                                :: (case Dict.get key events of
+                                        Just p ->
+                                            [ ContextMenu.ariaLabel (t.eventActions p.title) ]
 
-                                    Nothing ->
-                                        []
-                               )
-                        )
-                        (\_ -> itemsOf id)
-                        model.menu
+                                        Nothing ->
+                                            []
+                                   )
+                            )
+                            (\_ -> itemsOf id)
+                            model.menu
 
                 Nothing ->
                     Html.text ""
 
         _ ->
             Html.text ""
+
+
+{-| Around the open menu (a box of `display: contents`): the menu keys pressed in it
+change nothing. Their `keydown` (Linux, macOS) and the context menu key's `keyup`
+(Windows) are taken, so the browser sends no `contextmenu`, which would close the menu
+(`ContextMenu.view`): a press of the key that opened the menu, its `keyup` included,
+leaves that menu open, the same on every system. Escape closes it.
+-}
+menuKeys : (Msg -> msg) -> Html msg -> Html msg
+menuKeys toMsg menu =
+    let
+        taken bindings =
+            Internal.keyEvent
+                |> Decode.andThen
+                    (\e ->
+                        case Internal.binding e bindings of
+                            Just m ->
+                                Decode.succeed ( m, True )
+
+                            Nothing ->
+                                Decode.fail "another key"
+                    )
+
+        nothing =
+            toMsg Core.NoOp
+    in
+    Html.div
+        [ Internal.cls [ "klar-time-grid__menu-keys" ]
+        , Event.preventDefaultOn "keydown" (taken [ ( "ContextMenu", nothing ), ( "Shift+F10", nothing ) ])
+        , Event.preventDefaultOn "keyup" (taken [ ( "ContextMenu", nothing ) ])
+        ]
+        [ menu ]
 
 
 {-| Where the keyboard holds an event (its first piece only): its place and the index

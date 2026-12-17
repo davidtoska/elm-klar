@@ -101,10 +101,17 @@ async function settle(b) {
 
 const shift = 8;
 const codes = { ' ': 32, Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, PageDown: 34, PageUp: 33, F10: 121, ContextMenu: 93 };
+const places = { ' ': 'Space' };
+// A key as a real keyboard sends it: a key that types nothing goes down as a
+// `rawKeyDown` (CDP's `keyDown` is the legacy keydown-with-keypress, which a keyboard
+// never sends). It matters for the context menu key and Shift+F10: Chrome answers
+// them with a `contextmenu` event after a raw keydown on Linux and macOS (and Shift+F10
+// on Windows), and after the context menu key's keyup on Windows.
 async function press(b, key, modifiers = 0) {
   const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined;
-  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0, ...(text ? { text, unmodifiedText: text } : {}) });
-  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers, windowsVirtualKeyCode: codes[key] || 0 });
+  const common = { key, code: places[key] || key, modifiers, windowsVirtualKeyCode: codes[key] || 0 };
+  await b.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...common, ...(text ? { text, unmodifiedText: text } : {}) });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
   await frames(b);
 }
 async function focus(b, selector) {
@@ -260,6 +267,20 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     assert.equal(await read(b), 'menu: Duplicate b1', 'Enter picks the first item');
     assert.equal(await count(b, '#timegrid-week .klar-context'), 0, 'and closes the menu');
     assert.equal((await active(b)).id, 'timegrid-week-event-b1', 'the focus is back on the event after a pick');
+
+    // a browser that answers the key with its own `contextmenu` (no pointer, button 0)
+    // and none of its keydown opens the menu too, once
+    await b.evaluate(`document.getElementById("timegrid-week-event-b1").dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, cancelable: true, pointerType: "", button: 0 }))`);
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'a contextmenu event from the keyboard opens it');
+    // the key pressed again in the open menu (keydown, and keyup where Windows answers it) leaves it open
+    await press(b, 'ContextMenu');
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'the context menu key in the menu leaves one menu');
+    assert.ok((await inMenu()).menu, 'and the focus in it');
+    await press(b, 'Escape');
+    await settle(b);
+    assert.equal((await active(b)).id, 'timegrid-week-event-b1', 'Escape gives the focus back');
 
     const at = await center(b, '#timegrid-week-event-b1');
     await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none', buttons: 0 });

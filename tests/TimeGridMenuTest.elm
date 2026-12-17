@@ -9,6 +9,7 @@ the help line says so in the language of the settings. The same in a month.
 import Expect
 import Html.Attributes as Attr
 import Json.Encode as Encode
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids
 import Klar.Locale as Locale
@@ -37,12 +38,34 @@ suite =
                 eventButton "e1" (render [ withMenu ] week)
                     |> Event.simulate (contextmenu "" False 0)
                     |> Event.expect (GridMsg (Core.MenuOpen "e1"))
-        , test "the context menu key's keydown is left to the browser, which sends contextmenu on its keyup" <|
+        , test "the context menu key's keydown opens its menu (Safari sends no contextmenu, Chrome on Windows only on keyup)" <|
             \_ ->
                 eventButton "e1" (render [ withMenu ] week)
                     |> Event.simulate (keydown False "ContextMenu")
-                    |> Event.toResult
-                    |> Expect.err
+                    |> Event.expect (GridMsg (Core.MenuOpen "e1"))
+        , test "the context menu key's keyup in the open menu is taken, so Windows sends no contextmenu that would close it" <|
+            \_ ->
+                menuKeys (render [ withMenu ] opened)
+                    |> Event.simulate (keyup "ContextMenu")
+                    |> Event.expect (GridMsg Core.NoOp)
+        , test "the menu keys pressed in the open menu are taken: no contextmenu closes it" <|
+            \_ ->
+                Expect.all
+                    [ \q -> q |> Event.simulate (keydown False "ContextMenu") |> Event.expect (GridMsg Core.NoOp)
+                    , \q -> q |> Event.simulate (keydown True "F10") |> Event.expect (GridMsg Core.NoOp)
+                    ]
+                    (menuKeys (render [ withMenu ] opened))
+        , test "other keys in the open menu are the menu's" <|
+            \_ ->
+                Expect.all
+                    [ \q -> q |> Event.simulate (keydown False "Escape") |> Event.toResult |> Expect.err
+                    , \q -> q |> Event.simulate (keyup "Enter") |> Event.toResult |> Expect.err
+                    ]
+                    (menuKeys (render [ withMenu ] opened))
+        , test "the open menu is drawn inside the box that takes its keys" <|
+            \_ ->
+                menuKeys (render [ withMenu ] opened)
+                    |> Query.has [ S.containing [ S.class "klar-context" ] ]
         , test "Shift+F10 on an event opens its menu" <|
             \_ ->
                 eventButton "e1" (render [ withMenu ] week)
@@ -180,6 +203,40 @@ week =
     TimeGrid.init "bookings" |> TimeGrid.showDate tuesday
 
 
+{-| The menu of e1 open: `MenuOpen`, then the answer of its `openFor` (an `OpenAt`,
+which the test makes the one way it can: a `contextmenu` on a `ContextMenu.area`).
+-}
+opened : TimeGrid.State
+opened =
+    let
+        asked =
+            TimeGrid.update (Core.MenuOpen "e1") week |> Tuple.first
+
+        answer =
+            ContextMenu.area identity (ContextMenu.init "x") { id = "bookings-event-e1", target = "e1" } []
+                |> Query.fromHtml
+                |> Event.simulate
+                    (Event.custom "contextmenu"
+                        (Encode.object
+                            [ ( "pointerType", Encode.string "" )
+                            , ( "button", Encode.int 0 )
+                            , ( "clientX", Encode.float 40 )
+                            , ( "clientY", Encode.float 20 )
+                            , ( "view", Encode.object [ ( "innerWidth", Encode.int 800 ), ( "innerHeight", Encode.int 600 ) ] )
+                            , ( "currentTarget", Encode.object [ ( "id", Encode.string "bookings-event-e1" ) ] )
+                            ]
+                        )
+                    )
+                |> Event.toResult
+    in
+    case answer of
+        Ok m ->
+            TimeGrid.update (Core.MenuMsg m) asked |> Tuple.first
+
+        Err _ ->
+            asked
+
+
 month : TimeGrid.State
 month =
     week |> TimeGrid.setSpan (TimeGrid.month Time.Mon)
@@ -226,6 +283,24 @@ renderIn given extra current =
 eventButton : String -> Query.Single Msg -> Query.Single Msg
 eventButton key =
     Query.find [ S.id ("bookings-event-" ++ key) ]
+
+
+menuKeys : Query.Single Msg -> Query.Single Msg
+menuKeys =
+    Query.find [ S.class "klar-time-grid__menu-keys" ]
+
+
+keyup : String -> ( String, Encode.Value )
+keyup key =
+    Event.custom "keyup"
+        (Encode.object
+            [ ( "key", Encode.string key )
+            , ( "ctrlKey", Encode.bool False )
+            , ( "metaKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool False )
+            , ( "altKey", Encode.bool False )
+            ]
+        )
 
 
 step : Query.Single Msg -> ( String, Encode.Value ) -> TimeGrid.State -> TimeGrid.State
