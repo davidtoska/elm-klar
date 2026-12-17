@@ -16,10 +16,12 @@ import Html exposing (Html)
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SplitButton as SplitButton
+import Klar.Tooltip as Tooltip
 import Process
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -109,6 +111,43 @@ section playground locale model =
                     , Menu.item "Save as draft" (Did "Save as draft") |> Menu.withIcon Icon.fileText
                     , Menu.separator
                     , Menu.item "Discard changes" (Did "Discard changes") |> Menu.withIcon Icon.trash |> Menu.danger
+                    ]
+                }
+            )
+        , Doc.configuredExample playground
+            [ "SplitButton" ]
+            { title = "A tooltip with a shortcut"
+            , description = Just "htmlAttrs puts attributes on the main part, so Tooltip.attrs gives it a tooltip with the shortcut (Mod+S: Ctrl+S on a PC, Cmd+S on a Mac). The arrow keeps its own name. The shortcut itself is listened to with Klar.Shortcut; the tooltip only shows and announces it."
+            , code = Just """SplitButton.view SaveSplitMsg
+    [ SplitButton.primary
+    , SplitButton.htmlAttrs
+        (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's')) ] "Save the order")
+    ]
+    { label = "Save", onClick = Save, items = [ Menu.item "Save as draft" SaveDraft ] }
+    model.saveSplit"""
+            }
+            (split "actions-split-tooltip"
+                (Options.klarSplitButton playground
+                    (List.concat
+                        [ Config.keep playground "SplitButton" "primary" SplitButton.primary
+                        , Config.keep playground
+                            "SplitButton"
+                            "htmlAttrs"
+                            (SplitButton.htmlAttrs
+                                (Tooltip.attrs
+                                    [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's'))
+                                    , Tooltip.settings (Settings.withLocale locale Settings.default)
+                                    ]
+                                    (tr locale "Save the order" "Lagre ordren")
+                                )
+                            )
+                        ]
+                    )
+                )
+                { label = tr locale "Save" "Lagre"
+                , onClick = Did "Save (tooltip example)"
+                , items =
+                    [ Menu.item (tr locale "Save as draft" "Lagre som utkast") (Did "Save as draft")
                     ]
                 }
             )
@@ -262,3 +301,12 @@ SplitButton.view ReloadMsg [ SplitButton.ghost, SplitButton.small ] { ... } mode
 
 SplitButton.view DeleteMsg [ SplitButton.danger ] { ... } model.delete
 """
+
+
+tr : Locale -> String -> String -> String
+tr locale en nb =
+    if locale == Locale.nb then
+        nb
+
+    else
+        en

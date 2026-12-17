@@ -56,6 +56,8 @@ type alias Model =
     , invalid : RuleBuilder.State
     , narrow : RuleBuilder.State
     , narrowCount : Int
+    , plain : RuleBuilder.State
+    , plainCount : Int
     , quick : FilterBar.State
     , quickCount : Int
     , noViews : SavedViews.State
@@ -94,6 +96,7 @@ type Msg
     | CheckInvalid
     | HideInvalid
     | NarrowMsg RuleBuilder.Msg
+    | PlainMsg RuleBuilder.Msg
     | QuickMsg FilterBar.Msg
     | NoViewsMsg SavedViews.Msg
     | DialogOpened
@@ -131,6 +134,8 @@ init =
       , invalid = RuleBuilder.init "rules-invalid" |> RuleBuilder.setRule invalidRule |> RuleBuilder.showIssues
       , narrow = RuleBuilder.init "rules-narrow" |> RuleBuilder.setRule narrowRule
       , narrowCount = countMatches narrowRule
+      , plain = RuleBuilder.init "rules-plain" |> RuleBuilder.setRule narrowRule
+      , plainCount = countMatches narrowRule
       , quick = FilterBar.init "rules-quick"
       , quickCount = List.length Sample.orders
       , noViews = SavedViews.init "rules-no-views"
@@ -733,6 +738,23 @@ update msg model =
             , Cmd.map NarrowMsg cmd
             )
 
+        PlainMsg inner ->
+            let
+                ( state, cmd ) =
+                    RuleBuilder.update inner model.plain
+            in
+            ( { model
+                | plain = state
+                , plainCount =
+                    if RuleBuilder.rule state /= RuleBuilder.rule model.plain then
+                        countMatches (RuleBuilder.rule state)
+
+                    else
+                        model.plainCount
+              }
+            , Cmd.map PlainMsg cmd
+            )
+
         QuickMsg inner ->
             let
                 ( state, cmd ) =
@@ -1280,6 +1302,24 @@ ruleBuilders playground locale model =
                 ]
             )
         , Doc.configuredExample playground
+            [ "RuleBuilder", "Rule" ]
+            { title = "Without negation"
+            , description = Just "noNegation leaves out the \"Not\" checkbox of the groups, for an application whose rules cannot be negated (its storage or its server has no \"not\"). \"All\" and \"Any\", nested groups and the negative operators of a condition (\"is not\", \"is none of\") stay."
+            , code = Just plainCode
+            }
+            (RuleBuilder.view PlainMsg
+                (Options.klarRuleBuilder playground
+                    (List.concat
+                        [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
+                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale locale Sample.settings))
+                        , Config.keep playground "RuleBuilder" "noNegation" RuleBuilder.noNegation
+                        , Config.keep playground "RuleBuilder" "matchCount" (RuleBuilder.matchCount (Config.remote playground "RuleBuilder" "matchCount" (Remote.Loaded model.plainCount)))
+                        ]
+                    )
+                )
+                model.plain
+            )
+        , Doc.configuredExample playground
             [ "Rule" ]
             { title = "In a dialog that scrolls"
             , description = Just "The rule is edited on a copy and taken into use with “Apply rule”; if it is not valid, all issues are shown instead. The pickers open above the scrolling body of the dialog and are not cut off by it, and Escape in a picker closes only the picker."
@@ -1347,6 +1387,15 @@ narrowCode =
 
 -- the rule as a sentence, such as: City is any of Rotterdam, Hamburg, ...
 Rule.describe locale orderFields (RuleBuilder.rule model.narrow)"""
+
+
+plainCode : String
+plainCode =
+    """RuleBuilder.view PlainMsg
+    [ RuleBuilder.fields orderFields
+    , RuleBuilder.noNegation
+    ]
+    model.plain"""
 
 
 dialogCode : String

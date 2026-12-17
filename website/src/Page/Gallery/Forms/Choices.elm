@@ -6,13 +6,14 @@ groups, switches, segmented controls and sliders.
 
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
 import Klar.CheckboxGroup as CheckboxGroup
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Radio as Radio
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings
@@ -420,6 +421,53 @@ Radio.view
                             , Config.keep playground "Radio" "options" (Radio.options [ Radio.option "call" "Phone call", Radio.option "letter" "Letter" ])
                             , Config.keep playground "Radio" "selected" (Radio.selected (pickOf "radio-noid-b" model))
                             , Config.keep playground "Radio" "onChange" (Radio.onChange (PickChanged "radio-noid-b"))
+                            ]
+                        )
+                    )
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "Radio" ]
+            { title = "Radio cards with content"
+            , description = Just "withContent draws each option as a card with a small preview under its text. The chosen card is outlined in the primary color and a click anywhere on it chooses it. The keyboard is that of the group: Tab to the chosen card, the arrow keys move and choose. The content is for the eyes only; the accessible name is the option's text."
+            , code = Just """Radio.view
+    [ Radio.label "Layout template"
+    , Radio.id "radio-template"
+    , Radio.options
+        [ Radio.option Kanban "Kanban board"
+            |> Radio.withDescription "Columns for each status."
+            |> Radio.withContent [ templatePreview Kanban ]
+        , Radio.option Table "Table"
+            |> Radio.withContent [ templatePreview Table ]
+        , Radio.option Timeline "Timeline"
+            |> Radio.withContent [ templatePreview Timeline ]
+        ]
+    , Radio.selected model.template
+    , Radio.onChange TemplateChanged
+    ]"""
+            }
+            (grid playground
+                420
+                [ Radio.view
+                    (Options.klarRadio playground
+                        (List.concat
+                            [ Config.keep playground "Radio" "label" (Radio.label (tr lang "Layout template" "Oppsettmal"))
+                            , Config.keep playground "Radio" "id" (Radio.id "radio-template")
+                            , Config.keep playground
+                                "Radio"
+                                "options"
+                                (Radio.options
+                                    [ Radio.option "kanban" (tr lang "Kanban board" "Kanban-tavle")
+                                        |> Radio.withDescription (tr lang "Columns for each status." "Kolonner for hver status.")
+                                        |> Radio.withContent [ templatePreview "kanban" ]
+                                    , Radio.option "table" (tr lang "Table" "Tabell")
+                                        |> Radio.withContent [ templatePreview "table" ]
+                                    , Radio.option "timeline" (tr lang "Timeline" "Tidslinje")
+                                        |> Radio.withContent [ templatePreview "timeline" ]
+                                    ]
+                                )
+                            , Config.keep playground "Radio" "selected" (Radio.selected (pickOf "radio-template" model))
+                            , Config.keep playground "Radio" "onChange" (Radio.onChange (PickChanged "radio-template"))
                             ]
                         )
                     )
@@ -1340,3 +1388,44 @@ sliders playground lang model =
                 ]
             )
         ]
+
+
+tr : Locale -> String -> String -> String
+tr lang en nb =
+    if lang == Locale.nb then
+        nb
+
+    else
+        en
+
+
+{-| A small wireframe of a layout template for the radio cards. Inline
+elements only, since it sits inside the option's label.
+-}
+templatePreview : String -> Html Never
+templatePreview kind =
+    let
+        block width height =
+            Html.span
+                [ Attr.style "display" "inline-block"
+                , Attr.style "width" width
+                , Attr.style "height" height
+                , Attr.style "margin" "2px"
+                , Attr.style "border-radius" "2px"
+                , Attr.style "background" "currentColor"
+                , Attr.style "opacity" "0.25"
+                , Attr.style "vertical-align" "top"
+                ]
+                []
+    in
+    Html.span [ Attr.attribute "aria-hidden" "true" ]
+        (case kind of
+            "kanban" ->
+                [ block "28%" "44px", block "28%" "32px", block "28%" "52px" ]
+
+            "table" ->
+                [ block "92%" "8px", block "92%" "8px", block "92%" "8px", block "92%" "8px" ]
+
+            _ ->
+                [ block "40%" "8px", block "60%" "8px", block "20%" "8px", block "78%" "8px" ]
+        )

@@ -133,7 +133,10 @@ view config _ locale model =
             [ "StateMachine" ]
             "State machine"
             "Only valid events advance the state."
-            [ Machine.view (Options.klarStateMachine config [ Machine.id "gallery-state-machine", Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) (Samples.lifecycle locale model.status) ]
+            [ Machine.view (Options.klarStateMachine config [ Machine.id "gallery-state-machine", Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) (Samples.lifecycle locale model.status)
+            , Text.secondary "With noCurrent no state is the current one and every event is disabled: a preview of the whole workflow, as in an editor or a template."
+            , Machine.view (Options.klarStateMachine config [ Machine.id "gallery-state-machine-preview", Machine.settings (Settings.withLocale locale Settings.default), Machine.noCurrent ]) (Samples.lifecycle locale model.status)
+            ]
         ]
 
 
