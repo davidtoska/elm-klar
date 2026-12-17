@@ -2,6 +2,7 @@
 // the pointer moves from the element across the gap onto the tip itself, and goes when the
 // pointer leaves both. Headless Chrome over CDP; the only process started is the browser
 // (closed by the test) and a static server (closed too).
+// KLAR_WEBSITE_MAIN (a path) serves another main.js than website/main.js.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -16,8 +17,10 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 function serve() {
   const server = http.createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-    const file = path.join(site, name === '/' ? 'index.html' : name);
-    if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { response.writeHead(404); response.end(); return; }
+    const file = name === '/main.js' && process.env.KLAR_WEBSITE_MAIN
+      ? path.resolve(process.env.KLAR_WEBSITE_MAIN)
+      : path.join(site, name === '/' ? 'index.html' : name);
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory() || (!file.startsWith(site) && file !== path.resolve(process.env.KLAR_WEBSITE_MAIN || '-'))) { response.writeHead(404); response.end(); return; }
     response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     response.end(fs.readFileSync(file));
   });
@@ -32,7 +35,8 @@ async function open(b, base, page, ready) {
     await b.navigate('about:blank');
     // Not b.navigate for the page: it waits for the exact URL, which the site may rewrite.
     await b.send('Page.navigate', { url: `${base}/#/components/${page}` });
-    try { await b.wait(`document.body.innerText.length > 50 && ${ready}`, 'the page to render'); break; } catch (error) { if (attempt === 2) throw error; }
+    // `document.body` is null while a slow machine still parses the new document.
+    try { await b.wait(`!!document.body && document.body.innerText.length > 50 && ${ready}`, 'the page to render'); break; } catch (error) { if (attempt === 2) throw error; }
   }
   await frames(b);
 }
@@ -43,6 +47,15 @@ test('a wrapped tooltip stays while the pointer moves from the element onto the 
   const base = `http://127.0.0.1:${server.address().port}`;
   const b = await browser({ waitMs: 45000 });
   t.after(() => b.close());
+
+  // The tip shows on hover only where the primary pointer can hover (`@media (hover: hover)`).
+  // Headless Chrome on a Linux runner without a mouse (GitHub CI) reports `hover: none`, a
+  // touch screen: there is no hover to test (`--blink-settings=primaryHoverType=2,...` at the
+  // launch gives it one).
+  if (!(await b.evaluate('matchMedia("(hover: hover)").matches'))) {
+    t.skip('the browser reports (hover: none): no mouse to hover with');
+    return;
+  }
 
   await open(b, base, 'overlays', '!!document.querySelector(".klar-tip-wrap")');
   const wrap = '(document.querySelector(".klar-tip-wrap"))';

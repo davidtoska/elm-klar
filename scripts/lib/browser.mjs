@@ -88,6 +88,11 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
     '--disable-backgrounding-occluded-windows',
     '--no-default-browser-check', `--lang=${language}`, `--accept-lang=${language}`, '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    // A desktop with a mouse everywhere: headless Chrome on a machine with no pointing
+    // device (GitHub's Linux runners) reports `(hover: none)` like a touch screen, so
+    // hover-only CSS never applied there. Touch tests still switch with
+    // Emulation.setTouchEmulationEnabled.
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     // Ubuntu 24.04 (GitHub's runners) forbids the unprivileged user namespaces that
     // Chromium's sandbox needs, so there it would exit at once.
     ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
