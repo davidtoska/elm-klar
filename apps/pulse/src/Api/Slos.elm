@@ -9,6 +9,7 @@ module Api.Slos exposing
     , delete
     , detailDecoder
     , loadDetail
+    , rowsOf
     , update
     )
 
@@ -126,6 +127,13 @@ detailDecoder =
         (D.field "burn" (D.list pointDecoder))
         (D.field "burnDown" (D.list pointDecoder))
         (D.field "incidents" (D.list incidentDecoder))
+
+
+{-| The rows of a list answer.
+-}
+rowsOf : D.Decoder { a | rows : List b } -> D.Decoder (List b)
+rowsOf =
+    D.map .rows
 
 
 loadDetail : Locale -> Int -> (Result Api.Failure Detail -> msg) -> Cmd msg

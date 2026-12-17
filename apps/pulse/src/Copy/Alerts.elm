@@ -324,6 +324,12 @@ metricName l metric =
         "saturation" ->
             pick l "Saturation" "Metning"
 
+        "burn_rate_1h" ->
+            pick l "SLO burn rate, 1 h" "Forbrenningstakt for tjenestemål, 1 t"
+
+        "burn_rate_6h" ->
+            pick l "SLO burn rate, 6 h" "Forbrenningstakt for tjenestemål, 6 t"
+
         other ->
             other
 

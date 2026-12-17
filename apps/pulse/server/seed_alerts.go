@@ -212,6 +212,22 @@ func buildSeedRules(svcs []ruleSeedService, teams map[string]string) []seedRule 
 			agg:  "avg", window: 5, forMin: 5, rec: 5, noData: "ok", level: "warning", act: "notify", disabled: true,
 		})
 	}
+	// X12: the two burn-rate rules of the multiwindow recipe. They read the availability SLO of each service
+	// (a service without one has no data, and no_data is ok). Not in the small seed.
+	out = append(out,
+		seedRule{
+			name: "SLO fast burn", team: "platform", scope: ruleNodeJSON(groupNode("all", condNode("kind", "is", "service"))),
+			cond: ruleNodeJSON(groupNode("all", condNode("burn_rate_1h", "gt", "14.4"))),
+			agg:  "avg", window: 5, forMin: 5, rec: 5, noData: "ok", level: "critical", act: "page", severity: "sev2",
+			runbook: "The error budget is being spent 14 times faster than planned. Open the SLO, then the newest deploys of the service.",
+		},
+		seedRule{
+			name: "SLO slow burn", team: "platform", scope: ruleNodeJSON(groupNode("all", condNode("kind", "is", "service"))),
+			cond: ruleNodeJSON(groupNode("all", condNode("burn_rate_6h", "gt", "6"))),
+			agg:  "avg", window: 5, forMin: 15, rec: 5, noData: "ok", level: "warning", act: "notify",
+			runbook: "The error budget is being spent 6 times faster than planned. Look at the burn rate chart of the SLO.",
+		},
+	)
 	long := "Payment-card scope: requests of every tier 1 and tier 2 service that touches card data stay between the agreed bounds (PCI)"
 	for len([]rune(long)) < 120 {
 		long += "."
@@ -367,7 +383,7 @@ func replayAlerts(db DB, now time.Time, size seedSize) error {
 	if err != nil {
 		return err
 	}
-	pts, err := loadPointCache(db, nowMin-span-60, nowMin)
+	pts, err := loadPointCache(db, nowMin-span-burnLookback, nowMin)
 	if err != nil {
 		return err
 	}

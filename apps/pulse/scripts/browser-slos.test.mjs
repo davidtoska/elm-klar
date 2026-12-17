@@ -72,3 +72,21 @@ test('J17 SLOs: the list shows budgets and burn rates, a row opens its meter and
   await page.wait('Array.from(document.querySelectorAll("tbody tr")).some(r => r.textContent.includes("J17 checkout availability"))', 'the new row');
   assert.equal(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
 });
+
+test('J17b SLO: Create burn-rate alert opens the rule editor with the service and the burn-rate condition, and the service page has an SLOs tab', { timeout: 120000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/slos');
+  await page.wait('document.querySelectorAll("tbody tr").length > 3', 'the SLO rows');
+  await page.click('tbody a');
+  await page.wait('!!document.getElementById("slo-alert")', 'the alert button');
+  await page.click('#slo-alert');
+  await page.wait('location.pathname === "/alert-rules/new" && /burn=1h/.test(location.search)', 'the rule editor');
+  await see('SLO burn rate, 1 h');
+  const text = await page.evaluate('document.body.innerText + " " + Array.from(document.querySelectorAll("input")).map(i => i.value).join(" ")');
+  assert.match(text, /fast burn/, 'the name is filled');
+  assert.match(text, /14\.4/, 'the threshold is filled');
+  await open('/services/payments?tab=slos');
+  await see('availability');
+  await page.wait('!!document.getElementById("service-slos") && document.querySelector("#service-slos, [id=service-slos]").innerText.length > 0', 'the SLO list of the service');
+  assert.equal(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
+});

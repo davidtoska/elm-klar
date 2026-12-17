@@ -242,11 +242,9 @@ headerActions ctx d =
         l =
             Settings.locale ctx.settings
     in
-    -- KLAR GAP: the server has no burn_rate_1h / burn_rate_6h rule fields yet (X12 server left), so the rule
-    -- editor cannot be prefilled with the condition; the link opens a new rule for the service only.
     Button.view
         [ Button.id "slo-alert"
-        , Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?service=" ++ d.slo.serviceKey))
+        , Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?service=" ++ d.slo.serviceKey ++ "&burn=1h"))
         , Button.settings ctx.settings
         ]
         (Copy.createAlert l)

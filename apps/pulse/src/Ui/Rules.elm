@@ -18,7 +18,7 @@ conditionFields l =
             Rule.numberField metric (Alerts.metricName l metric) (\_ -> Nothing)
                 |> Rule.withOperators [ Rule.LessThan, Rule.LessOrEqual, Rule.GreaterThan, Rule.GreaterOrEqual, Rule.Between ]
         )
-        [ "error_rate", "latency_p50", "latency_p95", "requests", "cpu", "memory", "saturation" ]
+        [ "error_rate", "latency_p50", "latency_p95", "requests", "cpu", "memory", "saturation", "burn_rate_1h", "burn_rate_6h" ]
 
 
 scopeFields : Locale -> List { key : String, name : String } -> List (Rule.Field ())
