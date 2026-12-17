@@ -2,7 +2,7 @@ module Klar.TimeGrid.Layout exposing
     ( Hours, hours, fullDay
     , Timed, Piece, Edge(..), pieces
     , Placed, layout, layoutDay
-    , More, limit
+    , More, limit, limitKeeping
     , Bar, Laned, lanes, laneCount
     )
 
@@ -20,7 +20,7 @@ right over the columns that are free for its whole height. No cascading offsets.
 @docs Hours, hours, fullDay
 @docs Timed, Piece, Edge, pieces
 @docs Placed, layout, layoutDay
-@docs More, limit
+@docs More, limit, limitKeeping
 @docs Bar, Laned, lanes, laneCount
 
 -}
@@ -320,9 +320,21 @@ type alias More =
 {-| At most `most` columns per cluster (at least 2). A cluster that needs more keeps
 its first `most - 1` columns (events that spanned further are cut to them) and gives
 the last column to a `More` of the events it hides. Marks at the edges pass through.
+Nothing is dropped: every piece is either in `shown` or in the `keys` of a `More`.
 -}
 limit : Int -> List Placed -> { shown : List Placed, more : List More }
-limit most placed =
+limit =
+    limitKeeping Nothing
+
+
+{-| `limit`, but the piece of the event `keep` (the one with the focus, such as an
+event just dropped into a full cluster) is never hidden: when the cap would hide it,
+it takes the last drawn column (`most - 2`) over its own time, and the events there
+that overlap it go behind the "+n" in its place (events that spanned over that column
+are cut before it). The others keep their places, so nothing else moves.
+-}
+limitKeeping : Maybe String -> Int -> List Placed -> { shown : List Placed, more : List More }
+limitKeeping keep most placed =
     let
         cap =
             max 2 most
@@ -344,8 +356,10 @@ limit most placed =
                         let
                             ( kept, hidden ) =
                                 List.partition (\pl -> pl.column < cap - 1) cluster
+                                    |> Tuple.mapFirst (List.map (\pl -> { pl | span = min pl.span (cap - 1 - pl.column), columns = cap }))
+                                    |> keepFocused keep cap
                         in
-                        ( List.map (\pl -> { pl | span = min pl.span (cap - 1 - pl.column), columns = cap }) kept
+                        ( kept
                         , [ { day = first.piece.day
                             , top = List.foldl (\pl m -> min m pl.piece.top) 1440 hidden
                             , bottom = List.foldl (\pl m -> max m pl.piece.bottom) 0 hidden
@@ -374,6 +388,41 @@ limit most placed =
     { shown = List.concatMap Tuple.first results ++ marks
     , more = List.concatMap Tuple.second results
     }
+
+
+{-| Brings the piece of `keep` out of the hidden ones of a capped cluster: it goes to
+the last drawn column (`cap - 2`), one column wide; a drawn piece in that column that
+overlaps it is hidden instead, and one that spanned over that column is cut before it.
+Some piece is always bumped: the focused piece was put past the drawn columns because
+each of them was taken at its start.
+-}
+keepFocused : Maybe String -> Int -> ( List Placed, List Placed ) -> ( List Placed, List Placed )
+keepFocused keep cap ( kept, hidden ) =
+    case keep |> Maybe.andThen (\k -> List.head (List.filter (\pl -> pl.piece.key == k) hidden)) of
+        Just focused ->
+            let
+                target =
+                    cap - 2
+
+                overlaps pl =
+                    pl.piece.top < focused.piece.bottom && focused.piece.top < pl.piece.bottom
+
+                ( bumped, stay ) =
+                    List.partition (\pl -> pl.column == target && overlaps pl) kept
+
+                cut pl =
+                    if overlaps pl && pl.column < target && pl.column + pl.span > target then
+                        { pl | span = target - pl.column }
+
+                    else
+                        pl
+            in
+            ( List.map cut stay ++ [ { focused | column = target, span = 1, columns = cap } ]
+            , List.filter (\pl -> pl.piece.key /= focused.piece.key) hidden ++ bumped
+            )
+
+        Nothing ->
+            ( kept, hidden )
 
 
 {-| The placed pieces of one day in their clusters (runs of transitively overlapping

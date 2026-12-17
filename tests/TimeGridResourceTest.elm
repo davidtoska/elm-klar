@@ -13,6 +13,7 @@ import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid as TimeGrid
+import Klar.TimeGrid.Core as Core
 import Klar.TimeGrid.Layout as Layout
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -30,6 +31,7 @@ suite : Test
 suite =
     describe "Klar.TimeGrid crowded"
         [ limitTests
+        , keepTests
         , overflowTests
         , allDayTests
         ]
@@ -213,6 +215,176 @@ limitTests =
                     |> .more
                     |> List.map .column
                     |> Expect.equal [ 1 ]
+        ]
+
+
+
+-- NOTHING IS DROPPED (HANDOFF-B B27, Northstar N10)
+
+
+{-| `n` bookings from 10:00 on Tuesday, each 5 minutes longer than the one before,
+then `mover` from 10:00 to 10:30 (the shortest, so the layout puts it last).
+-}
+crowdWith : Int -> List (TimeGrid.Event String)
+crowdWith n =
+    List.take n crowd
+        ++ [ TimeGrid.event "mover" { title = "Mover", when = TimeGrid.Timed { start = utc tuesday 10 0, end = utc tuesday 10 30 } } [] ]
+
+
+keyPress : String -> ( String, Encode.Value )
+keyPress key =
+    Event.custom "keydown"
+        (Encode.object
+            [ ( "key", Encode.string key )
+            , ( "ctrlKey", Encode.bool False )
+            , ( "metaKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool False )
+            , ( "altKey", Encode.bool False )
+            ]
+        )
+
+
+keepTests : Test
+keepTests =
+    describe "every overlapping event is drawn or listed under +n"
+        [ test "four overlapping events in a week are all drawn, with no +n" <|
+            \_ ->
+                render (crowdWith 3) state
+                    |> Expect.all
+                        [ Query.findAll [ timedButtons ] >> Query.count (Expect.equal 4)
+                        , Query.findAll [ cls "klar-time-grid__more-button" ] >> Query.count (Expect.equal 0)
+                        , Query.has [ S.id "bookings-event-mover" ]
+                        ]
+        , test "in one day, six overlapping events are all drawn" <|
+            \_ ->
+                render (crowdWith 5) (TimeGrid.setSpan TimeGrid.day state)
+                    |> Expect.all
+                        [ Query.findAll [ timedButtons ] >> Query.count (Expect.equal 6)
+                        , Query.findAll [ cls "klar-time-grid__more-button" ] >> Query.count (Expect.equal 0)
+                        ]
+        , test "past the cap, the drawn events and the +n count add up to all of them" <|
+            \_ ->
+                render (crowdWith 4) state
+                    |> Expect.all
+                        [ Query.findAll [ timedButtons ] >> Query.count (Expect.equal 3)
+                        , Query.find [ cls "klar-time-grid__more-button" ] >> Query.has [ S.text "+2", attr "aria-label" "2 more events, Tuesday 15 December 10:00–11:05" ]
+                        ]
+        , test "without the focus, the shortest event of a full cluster is behind +n" <|
+            \_ ->
+                render (crowdWith 4) state
+                    |> Query.findAll [ S.id "bookings-event-mover" ]
+                    |> Query.count (Expect.equal 0)
+        , test "the event with the focus (one just dropped there) is drawn, and another goes behind +n" <|
+            \_ ->
+                let
+                    focused =
+                        TimeGrid.update (Core.GrabMsg (Core.EventFocus "mover")) state |> Tuple.first
+                in
+                render (crowdWith 4) focused
+                    |> Expect.all
+                        [ Query.has [ S.id "bookings-event-mover" ]
+                        , Query.findAll [ timedButtons ] >> Query.count (Expect.equal 3)
+                        , Query.find [ cls "klar-time-grid__more-button" ] >> Query.has [ S.text "+2" ]
+                        ]
+        , test "Layout.limitKeeping draws the kept piece in the last drawn column and hides the one there" <|
+            \_ ->
+                let
+                    result =
+                        List.range 1 6
+                            |> List.map (\i -> piece ("e" ++ String.fromInt i) 600 (660 + i))
+                            |> Layout.layoutDay
+                            |> Layout.limitKeeping (Just "e1") 4
+                in
+                Expect.all
+                    [ \r -> List.map (\pl -> ( pl.piece.key, pl.column, pl.span )) r.shown |> Expect.equal [ ( "e6", 0, 1 ), ( "e5", 1, 1 ), ( "e1", 2, 1 ) ]
+                    , \r -> List.concatMap .keys r.more |> Expect.equal [ "e4", "e3", "e2" ]
+                    , \r -> List.map .column r.more |> Expect.equal [ 3 ]
+                    ]
+                    result
+        , test "Layout.limitKeeping cuts an event that spanned over the kept piece's column" <|
+            \_ ->
+                let
+                    result =
+                        [ piece "long" 600 720, piece "s1" 600 630, piece "s2" 600 630, piece "s3" 600 630, piece "wide" 630 700, piece "late" 640 650 ]
+                            |> Layout.layoutDay
+                            |> Layout.limitKeeping (Just "late") 3
+                in
+                Expect.all
+                    [ \r -> List.filter (\pl -> pl.piece.key == "late") r.shown |> List.map (\pl -> ( pl.column, pl.span )) |> Expect.equal [ ( 1, 1 ) ]
+                    , \r -> List.all (\pl -> pl.column + pl.span <= 2) r.shown |> Expect.equal True
+                    , \r -> List.member "late" (List.concatMap .keys r.more) |> Expect.equal False
+                    ]
+                    result
+        , test "Layout.limitKeeping loses no event, for any key kept" <|
+            \_ ->
+                let
+                    all =
+                        List.range 1 7 |> List.map (\i -> piece ("e" ++ String.fromInt i) (600 + i * 7) (650 + i * 11))
+
+                    keys =
+                        List.map .key all |> List.sort
+
+                    accounted keep =
+                        Layout.layoutDay all
+                            |> Layout.limitKeeping keep 3
+                            |> (\r -> List.map (\pl -> pl.piece.key) r.shown ++ List.concatMap .keys r.more)
+                            |> List.sort
+                in
+                (Nothing :: List.map Just keys)
+                    |> List.map accounted
+                    |> Expect.equal (List.repeat 8 keys)
+        , test "an event moved with the keyboard into a full cluster stays drawn after the drop" <|
+            \_ ->
+                let
+                    atNoon =
+                        List.take 4 crowd
+                            ++ [ TimeGrid.event "mover" { title = "Mover", when = TimeGrid.Timed { start = utc tuesday 12 0, end = utc tuesday 12 30 } } [] ]
+
+                    mover current =
+                        render atNoon current |> Query.find [ S.id "bookings-event-mover" ]
+
+                    press key current =
+                        step (mover current) (keyPress key) current
+
+                    held =
+                        state
+                            |> (\s -> step (mover s) Event.focus s)
+                            |> press " "
+                            |> press "ArrowUp"
+                            |> press "ArrowUp"
+                            |> press "ArrowUp"
+                            |> press "ArrowUp"
+
+                    dropped =
+                        press "Enter" held
+                in
+                Expect.all
+                    [ \_ ->
+                        TimeGrid.change Ids.string held dropped
+                            |> Maybe.map TimeGrid.changeWhen
+                            |> Expect.equal (Just (TimeGrid.Timed { start = utc tuesday 10 0, end = utc tuesday 10 30 }))
+
+                    -- the application saves the move: the data now has it at 10:00
+                    , \_ ->
+                        render (crowdWith 4) dropped
+                            |> Expect.all
+                                [ Query.has [ S.id "bookings-event-mover" ]
+                                , Query.find [ cls "klar-time-grid__more-button" ] >> Query.has [ S.text "+2" ]
+                                ]
+                    ]
+                    ()
+        , test "an event moved out of a full cluster is laid out again from the data: all drawn, no +n" <|
+            \_ ->
+                let
+                    away =
+                        List.take 4 crowd
+                            ++ [ TimeGrid.event "mover" { title = "Mover", when = TimeGrid.Timed { start = utc tuesday 12 0, end = utc tuesday 12 30 } } [] ]
+                in
+                render away state
+                    |> Expect.all
+                        [ Query.findAll [ timedButtons ] >> Query.count (Expect.equal 5)
+                        , Query.findAll [ cls "klar-time-grid__more-button" ] >> Query.count (Expect.equal 0)
+                        ]
         ]
 
 

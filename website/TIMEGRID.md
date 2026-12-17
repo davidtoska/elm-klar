@@ -420,6 +420,26 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
   arrow-key order, so they are not grabbed with the keyboard from the grid; they are opened
   from the list. Not `Klar.Popover` itself: its trigger and state are its own, and the
   list must live inside the grid's state (`overflow`).
+- **The focused event is never behind "+n" (run 41, HANDOFF-B B27 Northstar N10).** The
+  cap is intended (FullCalendar's `eventMaxStack` with its "+more" link is the model; Google
+  Calendar draws every column ever narrower, which at 4+ columns in a week leaves no room
+  for a title), and nothing is dropped: every event of a capped cluster is either drawn or
+  in the "+n" list (`Layout.limit` puts each piece in `shown` or in a `More`'s `keys`;
+  tested for every key). The N10 report was two things: (1) the button's text is "+n" (its
+  name "n more events, <day> <from>–<to>"), so a test looking for "+1 more" text finds
+  nothing; (2) the real bug: the layout sorts a cluster by (start, longer first, key), so
+  a short event dropped into a full cluster landed past the cap and went behind "+n" right
+  after the drop, and the focus that a drop gives back to the moved event had no element
+  to go to. Now `View` lays out with `Layout.limitKeeping model.event`: the event with
+  the roving focus (the one just dropped, by keyboard or pointer, or focused by the person)
+  that the cap would hide takes the cluster's last drawn column (`n - 2`) over its time,
+  one column wide; the event in that column that overlaps it goes into the "+n" list, and
+  events that spanned over that column are cut before it. Nothing else moves. A held event
+  keeps its own rule (laid out on its own over the cluster, drawn where it would land).
+  The layout is computed from the data at every view, so a moved event is laid out again
+  wherever the application's data puts it (also out of a full cluster: then all fit and
+  "+n" goes away). Tests: `tests/TimeGridResourceTest.elm` "every overlapping event is
+  drawn or listed under +n".
 - **All-day "+n more".** More than 3 lanes: the first 3 are drawn and a "+n more" button
   (n = hidden bars) takes a lane of its own over all columns; pressed, every lane is drawn
   and it says "Show fewer" (`aria-expanded`). It is the all-day group's first child, so it
