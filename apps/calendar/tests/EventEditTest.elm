@@ -14,6 +14,7 @@ import Page.EventEdit as EventEdit
 import Route
 import Test exposing (Test, describe, test)
 import Url
+import WriteKey
 
 
 day : Int -> Date
@@ -24,16 +25,22 @@ day d =
 sample : EventEdit.Values
 sample =
     { title = "Planning"
+    , allDay = False
     , startDate = day 10
-    , startTime = { hour = 9, minute = 30 }
+    , startTime = Just { hour = 9, minute = 30 }
     , endDate = day 11
-    , endTime = { hour = 10, minute = 15 }
+    , endTime = Just { hour = 10, minute = 15 }
     , zone = "America/New_York"
     , guests = [ "bob@example.com", "team:Platform" ]
     , location = Just "Galdhøpiggen"
     , visibility = "private"
     , description = Just "The **agenda**"
     }
+
+
+allDay : EventEdit.Values
+allDay =
+    { sample | allDay = True, startTime = Nothing, endTime = Nothing }
 
 
 fill : EventEdit.Values -> Form.State () -> Form.State ()
@@ -44,10 +51,11 @@ fill v state =
     in
     state
         |> Form.set f.title v.title
+        |> Form.set f.allDay v.allDay
         |> Form.set f.startDate (Just v.startDate)
-        |> Form.set f.startTime (Just v.startTime)
+        |> Form.set f.startTime v.startTime
         |> Form.set f.endDate (Just v.endDate)
-        |> Form.set f.endTime (Just v.endTime)
+        |> Form.set f.endTime v.endTime
         |> Form.set f.zone (Just v.zone)
         |> Form.set f.guests v.guests
         |> Form.set f.location (Maybe.withDefault "" v.location)
@@ -73,9 +81,33 @@ suite =
                     |> EventEdit.encode
                     |> Encode.encode 0
                     |> Expect.equal
-                        ("{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"start\":\"2027-03-10T09:30\",\"end\":\"2027-03-11T10:15\",\"zone\":\"America/New_York\",\"rrule\":\"\""
+                        ("{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"allDay\":false,\"start\":\"2027-03-10T09:30\",\"end\":\"2027-03-11T10:15\",\"zone\":\"America/New_York\",\"rrule\":\"\""
                             ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"description\":\"The **agenda**\"}"
                         )
+        , test "an all-day event survives the form without times" <|
+            \_ -> Check.roundTrip EventEdit.form fill allDay |> Expect.equal (Ok allDay)
+        , test "an all-day event sends its inclusive dates and no wall clock" <|
+            \_ ->
+                EventEdit.toBody Nothing "ada@example.com" allDay
+                    |> EventEdit.encode
+                    |> Encode.encode 0
+                    |> String.left 120
+                    |> Expect.equal "{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"allDay\":true,\"from\":\"2027-03-10\",\"to\":\"2027-03-11\",\"zone\":\"America/N"
+        , test "a draft given up keeps counting its write keys, so the next create sends a new key" <|
+            \_ ->
+                let
+                    written =
+                        WriteKey.for "api/events" (Encode.string "first") (WriteKey.start 1000 EventEdit.init.keys) |> Tuple.first |> WriteKey.confirm
+
+                    again =
+                        EventEdit.giveUp { init | keys = written }
+
+                    init =
+                        EventEdit.init
+                in
+                WriteKey.for "api/events" (Encode.string "second") (WriteKey.start 1000 again.keys)
+                    |> Tuple.second
+                    |> Expect.equal "event-editor-1000-2"
         , test "the new and the edit address read back" <|
             \_ ->
                 [ route "/event/new", route "/event/ada%40example.com/e1/edit" ]

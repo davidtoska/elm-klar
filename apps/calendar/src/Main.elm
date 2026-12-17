@@ -171,7 +171,7 @@ update msg model =
             case decision of
                 Just answer ->
                     -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.init }
+                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 

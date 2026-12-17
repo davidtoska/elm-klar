@@ -7,6 +7,7 @@ module Api.EventEdit exposing
     , get
     , people
     , save
+    , sites
     , zones
     )
 
@@ -31,6 +32,8 @@ type alias Editor =
     , allDay : Bool
     , start : String
     , end : String
+    , from : String
+    , to : String
     , zone : String
     , rrule : String
     , location : String
@@ -45,8 +48,11 @@ type alias Editor =
 type alias Body =
     { calendarId : String
     , title : String
+    , allDay : Bool
     , start : String
     , end : String
+    , from : String
+    , to : String
     , zone : String
     , rrule : String
     , guests : List String
@@ -73,6 +79,8 @@ decoder =
         |> field "allDay" Decode.bool
         |> field "start" Decode.string
         |> field "end" Decode.string
+        |> field "from" Decode.string
+        |> field "to" Decode.string
         |> field "zone" Decode.string
         |> field "rrule" Decode.string
         |> field "location" Decode.string
@@ -93,7 +101,8 @@ savedDecoder =
         (Decode.field "warnings" (Decode.list (Decode.field "message" Decode.string)))
 
 
-{-| A guest is an address, or a group written `team:<name>` or `department:<name>`.
+{-| A guest is an address, or a group written `team:<name>` or `department:<name>`. An
+all-day event sends its inclusive dates as `from` and `to`, a timed one its wall clock.
 -}
 encode : Body -> Encode.Value
 encode body =
@@ -108,15 +117,21 @@ encode body =
     Encode.object
         ([ ( "calendarId", Encode.string body.calendarId )
          , ( "title", Encode.string body.title )
-         , ( "start", Encode.string body.start )
-         , ( "end", Encode.string body.end )
-         , ( "zone", Encode.string body.zone )
-         , ( "rrule", Encode.string body.rrule )
-         , ( "guests", Encode.list guest body.guests )
-         , ( "location", Encode.string body.location )
-         , ( "visibility", Encode.string body.visibility )
-         , ( "description", Encode.string body.description )
+         , ( "allDay", Encode.bool body.allDay )
          ]
+            ++ (if body.allDay then
+                    [ ( "from", Encode.string body.from ), ( "to", Encode.string body.to ) ]
+
+                else
+                    [ ( "start", Encode.string body.start ), ( "end", Encode.string body.end ) ]
+               )
+            ++ [ ( "zone", Encode.string body.zone )
+               , ( "rrule", Encode.string body.rrule )
+               , ( "guests", Encode.list guest body.guests )
+               , ( "location", Encode.string body.location )
+               , ( "visibility", Encode.string body.visibility )
+               , ( "description", Encode.string body.description )
+               ]
             ++ (case body.version of
                     Just v ->
                         [ ( "version", Encode.int v ) ]
@@ -152,6 +167,23 @@ save target key value =
 
         Just t ->
             Api.call { method = "PATCH", path = eventPath t.calendarId t.eventId, key = Just key, body = Just value } savedDecoder
+
+
+{-| The company's sites as suggestions for the location: the name, with the address and the
+city as description.
+-}
+sites : (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+sites =
+    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
+        (Decode.field "items"
+            (Decode.list
+                (Decode.map3 (\name address city -> Select.option name name |> Select.withDescription (address ++ ", " ++ city))
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "address" Decode.string)
+                    (Decode.field "city" Decode.string)
+                )
+            )
+        )
 
 
 {-| The zones the server knows, by name.

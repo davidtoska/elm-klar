@@ -1,6 +1,6 @@
 module Page.EventEdit exposing
     ( Model, Msg, Target, Fields, Values
-    , init, enter, update, view, isDirty
+    , init, giveUp, enter, update, view, isDirty
     , form, fields, fill, toBody
     )
 
@@ -10,7 +10,7 @@ on the fields through `Spec.serverKey`, a 409 opens `ConflictResolver` with the 
 version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
 
 @docs Model, Msg, Target, Fields, Values
-@docs init, enter, update, view, isDirty
+@docs init, giveUp, enter, update, view, isDirty
 @docs form, fields, fill, toBody
 
 -}
@@ -19,7 +19,10 @@ import Api exposing (Failure)
 import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
+import Html.Events
+import Json.Decode as Decode
 import Klar.Alert as Alert
+import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date exposing (Date)
@@ -42,6 +45,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
+import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, startOf, timeOf, timedText, wallOf)
 import Route
 import Time
 import Url
@@ -63,6 +67,7 @@ type alias Target =
 
 type alias Fields =
     { title : Form.Field String
+    , allDay : Form.Field Bool
     , startDate : Form.Field (Maybe Date)
     , startTime : Form.Field (Maybe TimePicker.Time)
     , endDate : Form.Field (Maybe Date)
@@ -77,10 +82,11 @@ type alias Fields =
 
 type alias Values =
     { title : String
+    , allDay : Bool
     , startDate : Date
-    , startTime : TimePicker.Time
+    , startTime : Maybe TimePicker.Time
     , endDate : Date
-    , endTime : TimePicker.Time
+    , endTime : Maybe TimePicker.Time
     , zone : String
     , guests : List String
     , location : Maybe String
@@ -107,6 +113,8 @@ type alias Model =
     , keys : WriteKey.State
     , zones : Remote (List String)
     , found : Remote (List (Select.Option String))
+    , location : Autocomplete.State String
+    , sites : Remote (List (Select.Option String))
     , repeat : RecurrencePicker.State
     , repeatEdited : Bool
     , warnings : List String
@@ -122,6 +130,8 @@ type Msg
     | GotZones (Result Failure (List String))
     | GotGuests String (Result Failure (List (Select.Option String)))
     | RetryGuests
+    | LocationMsg (Autocomplete.Msg String)
+    | GotSites (Result Failure (List (Select.Option String)))
     | RepeatMsg RecurrencePicker.Msg
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
@@ -132,16 +142,28 @@ form : Form.Form () Fields Values
 form =
     Spec.define "event-editor" Fields Values
         |> Spec.with (Spec.text "Title" |> Spec.required |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "title")
-        |> Spec.with (Spec.date "Starts on" |> Spec.required)
-        |> Spec.with (Spec.time "Start time" |> Spec.required |> Spec.serverKey "start")
-        |> Spec.with (Spec.date "Ends on" |> Spec.required)
-        |> Spec.with (Spec.time "End time" |> Spec.required |> Spec.serverKey "end")
+        |> Spec.with (Spec.toggle "All day" |> Spec.serverKey "allDay")
+        |> Spec.with (Spec.date "Starts on" |> Spec.required |> Spec.serverKey "from")
+        |> Spec.with (Spec.time "Start time" |> Spec.serverKey "start")
+        |> Spec.with (Spec.date "Ends on" |> Spec.required |> Spec.serverKey "to")
+        |> Spec.with (Spec.time "End time" |> Spec.serverKey "end")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.required |> Spec.serverKey "zone")
-        |> Spec.with (Spec.choices Ids.string "Guests" |> Spec.serverKey "guests" |> Spec.hint "Search a person by name or address, or a whole team or department.")
+        |> Spec.with (Spec.choices Ids.string "Guests" |> Spec.serverKey "guests" |> Spec.hint "Search a person by name or address, or a whole team or department; an outside address is added as typed.")
         |> Spec.with (Spec.text "Location" |> Spec.serverKey "location")
         |> Spec.with (Spec.choice Ids.string "Visibility" |> Spec.required |> Spec.serverKey "visibility" |> Spec.initial (Just "default"))
         |> Spec.with (Spec.text "Description" |> Spec.serverKey "description")
+        |> Spec.shownWhen timed .startTime
+        |> Spec.requiredWhen timed .startTime
+        |> Spec.shownWhen timed .endTime
+        |> Spec.requiredWhen timed .endTime
         |> Spec.build
+
+
+{-| An all-day event has dates only: the times are hidden and not sent.
+-}
+timed : Fields -> Form.State () -> Bool
+timed handles state =
+    not (Form.get handles.allDay state)
 
 
 fields : Fields
@@ -159,10 +181,21 @@ init =
     , keys = WriteKey.init "event-editor"
     , zones = Remote.Loading
     , found = Remote.NotAsked
+    , location = Autocomplete.init (Form.domId fields.location)
+    , sites = Remote.NotAsked
     , repeat = RecurrencePicker.init "event-repeat" (Date.fromEpochDay 0)
     , repeatEdited = False
     , warnings = []
     }
+
+
+{-| The draft given up (Leave): the form starts again, but the write keys go on counting, so
+the next create, made within the same clock minute, does not send a key the server already
+holds for another request.
+-}
+giveUp : Model -> Model
+giveUp model =
+    { init | keys = model.keys, zones = model.zones, sites = model.sites }
 
 
 {-| The page opened on an address: a new event starts at the next full hour in the person's
@@ -172,14 +205,28 @@ enter : Context -> String -> Target -> Model -> ( Model, Cmd Msg )
 enter ctx query target model =
     let
         fresh =
-            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones }
+            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow }
 
-        zonesCmd =
-            if Remote.isLoaded model.zones then
-                Cmd.none
+        sitesNow =
+            if Remote.isLoaded model.sites then
+                model.sites
 
             else
-                EventEdit.zones GotZones
+                Remote.Loading
+
+        zonesCmd =
+            Cmd.batch
+                [ if Remote.isLoaded model.zones then
+                    Cmd.none
+
+                  else
+                    EventEdit.zones GotZones
+                , if Remote.isLoaded model.sites then
+                    Cmd.none
+
+                  else
+                    EventEdit.sites GotSites
+                ]
     in
     case target of
         Nothing ->
@@ -247,42 +294,24 @@ newForm ctx =
         |> Form.markClean
 
 
-{-| The form filled from a stored event, clean.
+{-| The form filled from a stored event, clean. An all-day event keeps 09:00 to 10:00 behind
+its hidden times, so turning "All day" off gives an hour.
 -}
 fill : Editor -> Form.State () -> Form.State ()
 fill e state =
     state
         |> Form.set fields.title e.title
-        |> Form.set fields.startDate (dateOf e.start)
-        |> Form.set fields.startTime (timeOf e.start)
-        |> Form.set fields.endDate (dateOf e.end)
-        |> Form.set fields.endTime (timeOf e.end)
+        |> Form.set fields.allDay e.allDay
+        |> Form.set fields.startDate (dateOf (startOf e))
+        |> Form.set fields.startTime (orHour 9 (timeOf e.start))
+        |> Form.set fields.endDate (dateOf (endOf e))
+        |> Form.set fields.endTime (orHour 10 (timeOf e.end))
         |> Form.set fields.zone (Just e.zone)
         |> Form.setOptions fields.guests (List.map (\g -> Select.option g g) e.guests)
         |> Form.set fields.location e.location
         |> Form.set fields.visibility (Just e.visibility)
         |> Form.set fields.description e.description
         |> Form.markClean
-
-
-dateOf : String -> Maybe Date
-dateOf wall =
-    Date.fromIso (String.left 10 wall)
-
-
-timeOf : String -> Maybe TimePicker.Time
-timeOf wall =
-    case String.split ":" (String.dropLeft 11 wall) of
-        [ h, m ] ->
-            Maybe.map2 (\hour minute -> { hour = hour, minute = minute }) (String.toInt h) (String.toInt m)
-
-        _ ->
-            Nothing
-
-
-wallOf : Date -> TimePicker.Time -> String
-wallOf date time =
-    Date.toIso date ++ "T" ++ TimePicker.toString time
 
 
 {-| The body of a save: the stored rule and calendar are kept, the version is the one the
@@ -292,8 +321,11 @@ toBody : Maybe Editor -> String -> Values -> EventEdit.Body
 toBody base ownCalendar v =
     { calendarId = base |> Maybe.map .calendarId |> Maybe.withDefault ownCalendar
     , title = v.title
-    , start = wallOf v.startDate v.startTime
-    , end = wallOf v.endDate v.endTime
+    , allDay = v.allDay
+    , start = timedText v.allDay v.startDate v.startTime
+    , end = timedText v.allDay v.endDate v.endTime
+    , from = Date.toIso v.startDate
+    , to = Date.toIso v.endDate
     , zone = v.zone
     , rrule = base |> Maybe.map .rrule |> Maybe.withDefault ""
     , guests = v.guests
@@ -302,19 +334,6 @@ toBody base ownCalendar v =
     , description = Maybe.withDefault "" v.description
     , version = base |> Maybe.map .version
     }
-
-
-{-| Whether the stored version was asked for after a 409 (no `==` on a `Remote`: it may hold
-values Elm cannot compare).
--}
-asked : Remote a -> Bool
-asked remote =
-    case remote of
-        Remote.NotAsked ->
-            False
-
-        _ ->
-            True
 
 
 saving : Model -> Bool
@@ -349,6 +368,24 @@ update ctx msg model =
                     Maybe.map Recurrence.toRRule (RecurrencePicker.value picker) /= Maybe.map Recurrence.toRRule (RecurrencePicker.value model.repeat)
             in
             ( synced (Settings.locale ctx.settings) { model | repeat = picker, repeatEdited = model.repeatEdited || changed }, Cmd.map RepeatMsg cmd, [] )
+
+        LocationMsg inner ->
+            -- Free text with suggestions (Form.autocomplete docs): the text is the field's value.
+            let
+                ( location, cmd ) =
+                    Autocomplete.update inner model.location
+
+                ( state, formCmd ) =
+                    if Autocomplete.text location == Autocomplete.text model.location then
+                        ( model.form, Cmd.none )
+
+                    else
+                        Form.update form (Form.edit fields.location (Autocomplete.text location)) model.form
+            in
+            ( { model | location = location, form = state }, Cmd.batch [ Cmd.map LocationMsg cmd, Cmd.map FormMsg formCmd ], [] )
+
+        GotSites result ->
+            ( { model | sites = Remote.settle model.sites (Result.mapError Api.toProblem result) }, Cmd.none, [] )
 
         RetryGuests ->
             searchGuests (Form.query fields.guests model.form) model |> (\( m, c ) -> ( m, c, [] ))
@@ -450,12 +487,13 @@ update ctx msg model =
         Merged pairs ->
             case Remote.toMaybe model.latest of
                 Just theirs ->
-                    ( { model
-                        | form = List.foldl applyMerged model.form pairs
-                        , base = Remote.Loaded theirs
-                        , latest = Remote.NotAsked
-                        , conflict = ConflictResolver.reset model.conflict
-                      }
+                    ( synced (Settings.locale ctx.settings)
+                        { model
+                            | form = List.foldl applyMerged model.form pairs
+                            , base = Remote.Loaded theirs
+                            , latest = Remote.NotAsked
+                            , conflict = ConflictResolver.reset model.conflict
+                        }
                     , Cmd.none
                     , []
                     )
@@ -489,14 +527,26 @@ synced locale model =
                 Nothing ->
                     []
     in
-    { model | repeat = picker, form = Form.outside form problems model.form }
+    { model | repeat = picker, form = Form.outside form problems model.form, location = shownLocation model }
+
+
+{-| The location field shows the form's text when it was set from outside (a stored event, the
+quick dialog, a merge); while the user types, the two are already the same.
+-}
+shownLocation : Model -> Autocomplete.State String
+shownLocation model =
+    if Autocomplete.text model.location == Form.get fields.location model.form then
+        model.location
+
+    else
+        Autocomplete.setText (Form.get fields.location model.form) model.location
 
 
 repeatFor : Editor -> RecurrencePicker.State
 repeatFor stored =
     let
         start =
-            dateOf stored.start |> Maybe.withDefault (Date.fromEpochDay 0)
+            dateOf (startOf stored) |> Maybe.withDefault (Date.fromEpochDay 0)
     in
     RecurrencePicker.init "event-repeat" start
         |> RecurrencePicker.setValue
@@ -565,10 +615,10 @@ applyMerged ( id, value ) state =
             Form.set fields.title text state
 
         StartField ->
-            state |> Form.set fields.startDate (dateOf text) |> Form.set fields.startTime (timeOf text)
+            state |> Form.set fields.startDate (dateOf text) |> Form.set fields.startTime (orTime (timeOf text) (Form.get fields.startTime state))
 
         EndField ->
-            state |> Form.set fields.endDate (dateOf text) |> Form.set fields.endTime (timeOf text)
+            state |> Form.set fields.endDate (dateOf text) |> Form.set fields.endTime (orTime (timeOf text) (Form.get fields.endTime state))
 
         ZoneField ->
             Form.set fields.zone (Just text) state
@@ -614,14 +664,18 @@ conflictFields model theirs =
             Remote.toMaybe model.base
 
         wall date time =
-            Maybe.map2 wallOf (Form.get date model.form) (Form.get time model.form)
+            if Form.get fields.allDay model.form then
+                Maybe.map Date.toIso (Form.get date model.form)
+
+            else
+                Maybe.map2 wallOf (Form.get date model.form) (Form.get time model.form)
 
         one id label get yours =
             ConflictResolver.field id label { base = Maybe.map get base, yours = yours, theirs = Just (get theirs) }
     in
     [ one TitleField "Title" .title (Just (Form.get fields.title model.form))
-    , one StartField "Starts" .start (wall fields.startDate fields.startTime)
-    , one EndField "Ends" .end (wall fields.endDate fields.endTime)
+    , one StartField "Starts" startOf (wall fields.startDate fields.startTime)
+    , one EndField "Ends" endOf (wall fields.endDate fields.endTime)
     , one ZoneField "Time zone" .zone (Form.get fields.zone model.form)
     , one LocationField "Location" .location (Just (Form.get fields.location model.form))
     , one DescriptionField "Description" .description (Just (Form.get fields.description model.form))
@@ -679,7 +733,7 @@ editor ctx locale model =
 
           else
             Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (String.join " " model.warnings)
-        , if not (asked model.latest) then
+        , if Remote.isNotAsked model.latest then
             Html.text ""
 
           else
@@ -693,6 +747,7 @@ editor ctx locale model =
         , FormLayout.view [ FormLayout.id "event-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings ctx.settings ]
             [ Form.summary bound
             , Form.textInput bound fields.title []
+            , Form.switch bound fields.allDay []
             , FormLayout.grid 2
                 [ Form.datePicker bound fields.startDate []
                 , Form.timePicker bound fields.startTime []
@@ -700,8 +755,16 @@ editor ctx locale model =
                 , Form.timePicker bound fields.endTime []
                 ]
             , Form.select bound fields.zone zoneOptions []
-            , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests ]
-            , Form.textInput bound fields.location []
+            , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity ]
+            , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
+                [ Autocomplete.view LocationMsg
+                    [ Autocomplete.label "Location"
+                    , Autocomplete.remote model.sites
+                    , Autocomplete.errorMaybe (Form.problemText bound fields.location)
+                    , Autocomplete.settings ctx.settings
+                    ]
+                    model.location
+                ]
             , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Locale.pick locale { en = "Repeats", nb = "Gjentas" }), RecurrencePicker.settings ctx.settings ] model.repeat
             , Form.select bound fields.visibility visibilities []
             , Form.textArea bound fields.description [ TextArea.rows 4 ]

@@ -695,10 +695,7 @@ test('C5 event editor: an empty form names its field, a server-only rule lands o
   forgetEditorErrors();
 });
 
-// SKIPPED (B25, orchestrator's rule): in the last full run every step of C6 and C7 passed, but the
-// save after the resolved 409 went on to the event page and an editor message reached
-// Page.Event.update through EventMsg (Html.map) and threw. AppView now draws the editor in a keyed node, which
-// should stop that; the fix has had no browser run yet. Unskip and run this case first in the next slice.
+// C6 and C7 (unskipped in B25 L24: AppView draws the editor in a keyed node, so an editor message no longer reaches Page.Event).
 test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fast saves make one event', { timeout: 240000 }, async () => {
   await beAda();
   const day = await dayOfShownWeek(3);
@@ -770,6 +767,83 @@ test('C13 and the leave guard: an address change asks, and a draft survives a lo
   await saveForm();
   await page.wait(onEventPage('N9 After sign-in'), 'saved after signing in');
   assert.equal(await countTitled('N9 After sign-in'), 1, 'one event');
+  forgetEditorErrors();
+});
+
+// N9 rest: the location is free text with the sites as suggestions, a guest may be an outside
+// address, a weekly all-day event is saved through the form, and the event page offers Edit for it.
+async function chooseWeekly() {
+  const kind = await page.evaluate(`(() => { const e = document.getElementById('event-repeat'); return e ? [e.tagName, e.getAttribute('role') || '', e.type || ''].join('|') : 'none'; })()`);
+  if (/^SELECT/.test(kind)) {
+    await page.evaluate(`(() => { const s = document.getElementById('event-repeat'); const o = [...s.options].find(o => o.textContent.trim() === 'Weekly'); s.value = o.value; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  } else if (/combobox|BUTTON/.test(kind)) {
+    await page.click('#event-repeat');
+    await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.trim() === 'Weekly')`, 'the frequencies');
+    await page.click('[role=option]', 'Weekly');
+  } else {
+    const done = await page.evaluate(`(() => {
+      const radio = [...document.querySelectorAll('input[type=radio],[role=radio]')].find(r => (r.labels?.[0]?.textContent || r.textContent || '').trim() === 'Weekly');
+      if (!radio) return false;
+      radio.click();
+      return true;
+    })()`);
+    assert.ok(done, `the choice Weekly (the frequency control is ${kind})`);
+  }
+  await page.wait(`/weekly|every week/i.test(document.querySelector('#event-form')?.closest('main')?.innerText || document.body.innerText)`, 'the rule in words');
+}
+const allDaySwitch = `document.querySelector('#event-form [role=switch]')`;
+const switchOn = `((s) => s && (s.type === 'checkbox' ? s.checked : s.getAttribute('aria-checked') === 'true'))(${allDaySwitch})`;
+
+test('N9 a weekly all-day event with a suggested location and an outside guest is saved through the form, then edited', { timeout: 240000 }, async () => {
+  await beAda();
+  await openEditor('#/event/new');
+  await typeInto('Title', 'N9 Weekly review');
+  await page.evaluate(`${allDaySwitch}.click()`);
+  await page.wait(`${switchOn} && !(${fieldOf('Start time')})`, 'all day on, the times hidden');
+  // The location: typing shows the sites; a suggestion is picked, and free text stays possible.
+  const where = await page.evaluate(`(${fieldOf('Location')})?.id`);
+  assert.ok(where, 'the location field');
+  await page.click(`[id="${where}"]`);
+  await page.send('Input.insertText', { text: 'Oslo' });
+  await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Oslo head office'))`, 'the site as a suggestion');
+  // The option also shows the address, so it is picked by keyboard (the first hit).
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  await page.wait(`(${fieldOf('Location')}).value === 'Oslo head office'`, 'the picked site in the field');
+  // An outside address is a guest as typed.
+  const guests = await page.evaluate(`(${fieldOf('Guests')})?.id`);
+  await page.click(`[id="${guests}"]`);
+  await page.send('Input.insertText', { text: 'dana@partner.example' });
+  await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => /dana@partner\\.example/.test(o.textContent) && /Create|Opprett/.test(o.textContent))`, 'the row that adds the address');
+  await page.key('Enter');
+  await page.key('Escape');
+  await page.wait(`document.querySelector('#event-form').innerText.includes('dana@partner.example')`, 'the address is a chip');
+  await chooseWeekly();
+  await saveForm();
+  await page.wait(onEventPage('N9 Weekly review'), 'the event page after the save');
+  const [cal, id] = (await page.evaluate('location.hash')).replace(/^#\/event\//, '').split(/[?]/)[0].split('/').map(decodeURIComponent);
+  const editShape = () => page.evaluate(`fetch('api/events/${encodeURIComponent(cal)}/${encodeURIComponent(id)}/edit').then(r => r.json())`);
+  const stored = await editShape();
+  assert.equal(stored.allDay, true, 'stored all-day');
+  assert.match(stored.rrule, /FREQ=WEEKLY/, 'stored weekly');
+  assert.equal(stored.location, 'Oslo head office');
+  assert.ok(stored.guests.some(g => g.email === 'dana@partner.example'), 'the outside guest is invited');
+  // All-day Edit: the page offers Edit, the form opens with dates only and the rule, and saves.
+  await page.wait('!!document.querySelector("#event-edit")', 'Edit on the page of an all-day event');
+  await page.evaluate('document.querySelector("#event-edit").click()');
+  await page.wait(`!!document.querySelector('#event-form') && (${fieldOf('Title')})?.value === 'N9 Weekly review'`, 'the stored event in the form');
+  assert.equal(await page.evaluate(switchOn), true, 'All day is on');
+  assert.equal(await page.evaluate(`!!(${fieldOf('Start time')})`), false, 'no times');
+  assert.equal(await page.evaluate(`(${fieldOf('Location')}).value`), 'Oslo head office', 'the location in its field');
+  await typeInto('Title', 'N9 Weekly review (edited)');
+  await saveForm();
+  await page.wait(onEventPage('N9 Weekly review (edited)'), 'saved after the edit');
+  const edited = await editShape();
+  assert.equal(edited.allDay, true);
+  assert.equal(edited.rrule, stored.rrule, 'the rule is kept');
+  assert.equal(edited.from, stored.from);
+  assert.equal(edited.version, stored.version + 1);
+  assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
   forgetEditorErrors();
 });
 

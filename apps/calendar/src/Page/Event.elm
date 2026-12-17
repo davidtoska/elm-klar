@@ -263,11 +263,11 @@ inCalendar ctx o =
         (Copy.goToCalendar (Context.locale ctx))
 
 
-{-| Edit, for a writer of a timed event (an all-day event is edited in the quick dialog).
+{-| Edit, for a writer of the event, timed or all-day.
 -}
 editButton : Context -> Occurrence -> List (Html msg)
 editButton ctx o =
-    if (o.role == "writer" || o.role == "owner") && not o.allDay then
+    if o.role == "writer" || o.role == "owner" then
         [ Button.view
             [ Button.settings ctx.settings
             , Button.id "event-edit"
