@@ -191,6 +191,7 @@
         "apps/ledger/scripts/browser-close.test.mjs",
         "apps/ledger/scripts/browser-admin.test.mjs",
         "apps/ledger/scripts/browser-live.test.mjs",
+        "apps/ledger/scripts/browser-shell.test.mjs",
         "apps/ledger/scripts/browser-journal.test.mjs",
         "apps/ledger/scripts/browser-demo.test.mjs"
       ]

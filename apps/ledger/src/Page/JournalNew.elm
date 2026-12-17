@@ -1,4 +1,4 @@
-module Page.JournalNew exposing (Model, Msg, init, isDirty, listen, subscriptions, update, view)
+module Page.JournalNew exposing (Model, Msg, init, isDirty, shortcuts, update, view)
 
 {-| A new journal entry (screen 8): a header (date, memo, currency, rate) and the lines in a
 `DataGrid`. The grid never adds rows, so the page keeps eight and adds four when the last is
@@ -61,7 +61,6 @@ type alias Model =
     , sent : List Row
     , keys : Api.Keys
     , example : Popover.State
-    , shortcuts : Shortcut.State
     }
 
 
@@ -80,7 +79,6 @@ type Msg
     | Saved Submission.Ticket Bool (List Row) (Result Api.Failure Api.Journal.Entry)
     | FocusCell Int String
     | PopoverMsg Popover.Msg
-    | ShortcutMsg Shortcut.Msg
     | NoOp
 
 
@@ -123,7 +121,6 @@ init seed settings query =
       , sent = []
       , keys = Api.initKeys seed
       , example = Popover.init "paste-example"
-      , shortcuts = Shortcut.init
       }
     , Cmd.batch
         [ loadMeta
@@ -474,18 +471,6 @@ update settings msg model =
             in
             ( { model | example = example }, Cmd.map PopoverMsg cmd, NoEffect )
 
-        ShortcutMsg inner ->
-            let
-                ( state, fired ) =
-                    Shortcut.update (shortcuts settings) inner model.shortcuts
-            in
-            case fired of
-                Just action ->
-                    update settings action { model | shortcuts = state }
-
-                Nothing ->
-                    ( { model | shortcuts = state }, Cmd.none, NoEffect )
-
 
 unauthorized : Api.Failure -> Effect
 unauthorized failure =
@@ -651,8 +636,8 @@ saved settings ticket again sent result model =
 {-| Only keys with Mod: a printable key on a focused cell starts editing it, so `?`, `/`, `n` and
 `g` reach the grid (plan section 7).
 -}
-shortcuts : Settings -> List (Shortcut.Shortcut Msg)
-shortcuts settings =
+shortcuts : (Msg -> msg) -> Settings -> List (Shortcut.Shortcut msg)
+shortcuts wrap settings =
     let
         locale =
             Settings.locale settings
@@ -660,20 +645,10 @@ shortcuts settings =
         group =
             Text_.groupName locale
     in
-    [ Shortcut.shortcut (Shortcut.mod Shortcut.enter) group (Text_.shortcutPost locale) (Save False) |> Shortcut.inInputs
-    , Shortcut.shortcut (Shortcut.mod (Shortcut.shift Shortcut.enter)) group (Text_.shortcutPostAndNew locale) (Save True) |> Shortcut.inInputs
-    , Shortcut.shortcut (Shortcut.mod (Shortcut.shift (Shortcut.char 'l'))) group (Text_.shortcutAdd locale) AddLines |> Shortcut.inInputs
+    [ Shortcut.shortcut (Shortcut.mod Shortcut.enter) group (Text_.shortcutPost locale) (wrap (Save False)) |> Shortcut.inInputs
+    , Shortcut.shortcut (Shortcut.mod (Shortcut.shift Shortcut.enter)) group (Text_.shortcutPostAndNew locale) (wrap (Save True)) |> Shortcut.inInputs
+    , Shortcut.shortcut (Shortcut.mod (Shortcut.shift (Shortcut.char 'l'))) group (Text_.shortcutAdd locale) (wrap AddLines) |> Shortcut.inInputs
     ]
-
-
-listen : Settings -> Model -> Html.Attribute Msg
-listen settings model =
-    Shortcut.listen ShortcutMsg (shortcuts settings) model.shortcuts
-
-
-subscriptions : Settings -> Model -> Sub Msg
-subscriptions settings model =
-    Shortcut.subscription ShortcutMsg (shortcuts settings) model.shortcuts
 
 
 

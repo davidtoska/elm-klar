@@ -19,9 +19,12 @@ module Copy.Shell exposing
     , noAccessText
     , norwegian
     , notFoundText
+    , notifications
     , password
     , permissions
     , role
+    , search
+    , sessionEnded
     , signIn
     , signInFailed
     , signInIntro
@@ -190,3 +193,18 @@ needs locale permission =
 goToStart : Locale -> String
 goToStart locale =
     Locale.pick locale { nb = "Gå til startsiden", en = "Go to the start page" }
+
+
+search : Locale -> String
+search locale =
+    Locale.pick locale { nb = "Søk", en = "Search" }
+
+
+notifications : Locale -> String
+notifications locale =
+    Locale.pick locale { nb = "Varsler", en = "Notifications" }
+
+
+sessionEnded : Locale -> String
+sessionEnded locale =
+    Locale.pick locale { nb = "Økten din er utløpt. Logg inn igjen: arbeidet ditt er beholdt.", en = "Your session ended. Sign in again: your work is kept." }

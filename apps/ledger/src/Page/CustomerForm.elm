@@ -439,7 +439,8 @@ update settings msg model =
 
                 Err failure ->
                     if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
+                        -- the draft stays; the form is no longer busy when the same person signs in again
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Unauthorized )
 
                     else if failure.status == 409 then
                         case Api.current Api.Customers.customerDecoder failure of

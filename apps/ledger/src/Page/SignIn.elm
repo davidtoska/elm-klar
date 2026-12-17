@@ -1,4 +1,4 @@
-module Page.SignIn exposing (Model, Msg, init, update, view)
+module Page.SignIn exposing (Model, Msg, expired, init, update, view)
 
 {-| The sign-in page: one card with email and password, and the demo users as a list that
 fills the email. It is drawn without the shell and has no `Context`: nobody is signed in yet.
@@ -30,6 +30,7 @@ type alias Model =
     , submitting : Bool
     , failure : Maybe Api.Failure
     , attempts : Int
+    , ended : Bool
     }
 
 
@@ -44,7 +45,14 @@ type Msg
 
 init : Model
 init =
-    { email = "", password = PasswordInput.init "sign-in-password", submitting = False, failure = Nothing, attempts = 0 }
+    { email = "", password = PasswordInput.init "sign-in-password", submitting = False, failure = Nothing, attempts = 0, ended = False }
+
+
+{-| The sign-in page after the session ended under the person's hands (C13): it says so.
+-}
+expired : Model
+expired =
+    { init | ended = True }
 
 
 {-| The seed names the page's Idempotency-Keys. A signed-in session comes out as the third part.
@@ -135,6 +143,11 @@ view settings model =
             , Card.view [ Card.title (Shell.signIn locale), Card.id "sign-in" ]
                 [ Layout.stack [ Layout.gap 3 ]
                     [ Text.secondary (Shell.signInIntro locale)
+                    , if model.ended then
+                        Alert.view [ Alert.tone Theme.Warning, Alert.id "session-ended", Alert.settings settings ] (Shell.sessionEnded locale)
+
+                      else
+                        Html.text ""
                     , case model.failure of
                         Just failure ->
                             if Dict.isEmpty failure.fields then

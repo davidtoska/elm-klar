@@ -1,4 +1,4 @@
-module Page.Reconcile exposing (Model, Msg, init, listen, overlays, subscriptions, update, view)
+module Page.Reconcile exposing (Model, Msg, init, overlays, shortcuts, update, view)
 
 {-| The reconciliation workbench (screen 17): the open lines of one bank account on the left,
 oldest first, and on the right the selected line with its scored suggestions. Keys: `j` `k` move,
@@ -89,7 +89,6 @@ init seed account =
             , split = Splitter.init "reconcile-split" [ Splitter.percent 46, Splitter.percent 54 ]
             , toasts = Toast.init "reconcile-toasts"
             , confirm = ConfirmDialog.init "reconcile-exact-dialog"
-            , shortcuts = Shortcut.init
             , keys = Api.initKeys seed
             , busy = False
             , failure = Nothing
@@ -491,22 +490,6 @@ update settings msg model =
             in
             ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
 
-        ShortcutMsg inner ->
-            let
-                ( pressed, fired ) =
-                    Shortcut.update (shortcuts settings) inner model.shortcuts
-            in
-            case fired of
-                Just next ->
-                    let
-                        ( stepped, cmd, effect ) =
-                            update settings next { model | shortcuts = pressed }
-                    in
-                    ( stepped, cmd, effect )
-
-                Nothing ->
-                    ( { model | shortcuts = pressed }, Cmd.none, NoEffect )
-
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
@@ -681,8 +664,8 @@ acted locale kind id result model0 =
 -- KEYS
 
 
-shortcuts : Settings -> List (Shortcut.Shortcut Msg)
-shortcuts settings =
+shortcuts : (Msg -> msg) -> Settings -> List (Shortcut.Shortcut msg)
+shortcuts wrap settings =
     let
         locale =
             Settings.locale settings
@@ -691,7 +674,7 @@ shortcuts settings =
             T.groupName locale
 
         key c label msg =
-            Shortcut.shortcut (Shortcut.char c) group label msg
+            Shortcut.shortcut (Shortcut.char c) group label (wrap msg)
     in
     [ key 'j' (T.shortcutNext locale) (Move 1)
     , key 'k' (T.shortcutPrevious locale) (Move -1)
@@ -707,13 +690,3 @@ shortcuts settings =
     , key 'i' (T.shortcutIgnore locale) IgnoreSelected
     , key 'u' (T.shortcutUndo locale) UndoLast
     ]
-
-
-listen : Settings -> Model -> Html.Attribute Msg
-listen settings model =
-    Shortcut.listen ShortcutMsg (shortcuts settings) model.shortcuts
-
-
-subscriptions : Settings -> Model -> Sub Msg
-subscriptions settings model =
-    Shortcut.subscription ShortcutMsg (shortcuts settings) model.shortcuts

@@ -31,7 +31,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Shortcut as Shortcut
 import Klar.Splitter as Splitter
 import Klar.Stat as Stat
 import Klar.Text as Text
@@ -57,7 +56,6 @@ type alias Model =
     , split : Splitter.State
     , toasts : Toast.State Msg
     , confirm : ConfirmDialog.State
-    , shortcuts : Shortcut.State
     , keys : Api.Keys
     , busy : Bool
     , failure : Maybe Api.Failure
@@ -104,7 +102,6 @@ type Msg
     | SplitMsg Splitter.Msg
     | ToastMsg Toast.Msg
     | ConfirmMsg ConfirmDialog.Msg
-    | ShortcutMsg Shortcut.Msg
     | Dismiss
     | NoOp
 

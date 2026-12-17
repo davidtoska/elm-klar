@@ -1,4 +1,4 @@
-module Page.Settings exposing (Msg, update, view)
+module Page.Settings exposing (Msg(..), update, view)
 
 {-| The settings page: language, mode and density (stored by Main through the `savePreferences`
 port and `PUT /api/preferences`), and who is signed in. `update` changes the settings; Main saves them.

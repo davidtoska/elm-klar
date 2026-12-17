@@ -14,6 +14,7 @@ import Copy
 import Copy.Shell as Shell
 import Demo
 import Flags
+import Frame
 import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as Decode
@@ -24,15 +25,16 @@ import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
+import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Ledger.Chrome as Chrome exposing (Auth(..))
 import Navigation
-import Page.NoAccess
-import Page.NotFound
 import Page.Settings
 import Page.SignIn
 import Pages
@@ -64,12 +66,6 @@ type Source
     = CustomerFormSource
 
 
-type Auth
-    = Checking
-    | SignedOut
-    | SignedIn Api.Session.Session
-
-
 type alias Model =
     { route : Route
     , settings : Settings
@@ -84,6 +80,8 @@ type alias Model =
     , demoUsers : List Demo.User
     , pages : Pages.Model
     , guard : LeaveGuard.Guard Source Route
+    , frame : Frame.Model
+    , resume : Maybe Int
     }
 
 
@@ -101,6 +99,7 @@ type Msg
     | GotSignOut (Result Api.Failure ())
     | SavedPreferences (Result Api.Failure ())
     | PagesMsg Pages.Msg
+    | FrameMsg Frame.Msg
     | SettingsMsg Page.Settings.Msg
     | GotTime ( Time.Zone, Time.Posix )
 
@@ -119,7 +118,23 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.map PagesMsg (Pages.subscriptions model.settings model.pages)
+    Sub.batch
+        [ Sub.map PagesMsg (Pages.subscriptions model.settings model.pages)
+        , Shortcut.subscription (Frame.KeysMsg >> FrameMsg) (keyList model) model.frame.keys
+        ]
+
+
+{-| Every key the open screen listens to: the frame's and the page's. Nobody signed in, none.
+-}
+keyList : Model -> List (Shortcut.Shortcut Msg)
+keyList model =
+    case model.auth of
+        SignedIn session ->
+            Frame.shortcuts FrameMsg model.settings model.route session.permissions
+                ++ Pages.shortcuts PagesMsg model.settings model.pages
+
+        _ ->
+            []
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -144,6 +159,8 @@ init raw url key =
       , demoUsers = []
       , pages = Pages.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
+      , frame = Frame.init
+      , resume = Nothing
       }
     , Cmd.batch
         [ Api.request
@@ -319,11 +336,36 @@ update msg model =
             let
                 ( pages, cmd, effect ) =
                     Pages.update model.settings inner model.pages
+
+                ( frame, frameCmd ) =
+                    Frame.syncLive (Pages.liveUnread pages) model.frame
             in
             apply effect
-                ( { model | pages = pages, guard = LeaveGuard.setDirty CustomerFormSource (Pages.isDirty pages) model.guard }
-                , Cmd.map PagesMsg cmd
+                ( { model | pages = pages, frame = frame, guard = LeaveGuard.setDirty CustomerFormSource (Pages.isDirty pages) model.guard }
+                , Cmd.batch [ Cmd.map PagesMsg cmd, Cmd.map FrameMsg frameCmd ]
                 )
+
+        FrameMsg (Frame.KeysMsg inner) ->
+            let
+                ( keys, fired ) =
+                    Shortcut.update (keyList model) inner model.frame.keys
+
+                next =
+                    { model | frame = Frame.withKeys keys model.frame }
+            in
+            case fired of
+                Just action ->
+                    update action next
+
+                Nothing ->
+                    ( next, Cmd.none )
+
+        FrameMsg inner ->
+            let
+                ( frame, cmd, out ) =
+                    Frame.update model.settings model.seed inner model.frame
+            in
+            frameOut out ( { model | frame = frame }, Cmd.map FrameMsg cmd )
 
         SettingsMsg inner ->
             let
@@ -356,6 +398,35 @@ update msg model =
             ( model, Cmd.none )
 
 
+{-| What the frame asked of the application: an address, the other language or mode, the pause of
+the polling, or the end of the session.
+-}
+frameOut : Frame.Out -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+frameOut out ( model, cmd ) =
+    let
+        also message =
+            update message model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+    in
+    case out of
+        Frame.Stay ->
+            ( model, cmd )
+
+        Frame.Go url ->
+            ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
+
+        Frame.Language code ->
+            also (SettingsMsg (Page.Settings.LanguageChosen code))
+
+        Frame.Mode mode ->
+            also (SettingsMsg (Page.Settings.ModeChosen mode))
+
+        Frame.PauseLive paused ->
+            also (PagesMsg (Pages.pauseLive paused))
+
+        Frame.EndSession ->
+            ( sessionEnded model, cmd )
+
+
 followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 followLink request model =
     let
@@ -382,7 +453,7 @@ apply effect ( model, cmd ) =
             ( model, cmd )
 
         Unauthorized ->
-            ( signedOut model, cmd )
+            ( sessionEnded model, cmd )
 
         GoTo url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
@@ -399,6 +470,16 @@ and, in a demo, fetch the demo users for the user menu.
 -}
 signedIn : Api.Session.Session -> Model -> ( Model, Cmd Msg )
 signedIn session model =
+    if model.resume == Just session.user.id then
+        -- the same person after a session that ended: the page and its draft stay as they were (C13)
+        ( { model | auth = SignedIn session, resume = Nothing, signIn = Page.SignIn.init }, Cmd.none )
+
+    else
+        signedInFresh session model
+
+
+signedInFresh : Api.Session.Session -> Model -> ( Model, Cmd Msg )
+signedInFresh session model =
     let
         settings =
             session.preferences
@@ -423,7 +504,20 @@ person comes back to the page they were on.
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init, guard = LeaveGuard.setDirty CustomerFormSource False model.guard }
+    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init, frame = Frame.init, resume = Nothing, guard = LeaveGuard.setDirty CustomerFormSource False model.guard }
+
+
+{-| The server ended the session while the person worked: the sign-in page says so, and the open
+page and its draft are kept for the same person (C13).
+-}
+sessionEnded : Model -> Model
+sessionEnded model =
+    case model.auth of
+        SignedIn session ->
+            { model | auth = SignedOut, signIn = Page.SignIn.expired, resume = Just session.user.id }
+
+        _ ->
+            signedOut model
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -458,8 +552,11 @@ start session model =
 
         ( pages, cmd, effect ) =
             Pages.enter session.permissions (model.seed ++ "-" ++ String.fromInt model.counter) model.settings model.query model.route model.pages
+
+        ( frame, frameCmd ) =
+            Frame.enter model.route model.frame
     in
-    apply effect ( { shelled | pages = pages }, Cmd.map PagesMsg cmd )
+    apply effect ( { shelled | pages = pages, frame = frame }, Cmd.batch [ Cmd.map PagesMsg cmd, Cmd.map FrameMsg frameCmd ] )
 
 
 
@@ -468,131 +565,26 @@ start session model =
 
 view : Model -> Browser.Document Msg
 view model =
-    let
-        locale =
-            Settings.locale model.settings
-    in
-    { title =
-        (case model.auth of
-            SignedIn _ ->
-                title model
-
-            _ ->
-                Shell.signIn locale
-        )
-            ++ " - "
-            ++ Copy.appName locale
-    , body =
-        [ Klar.stylesheetFor
-            (if isPrint model.route then
-                Settings.withMode Theme.Light model.settings
-
-             else
-                model.settings
-            )
-        , case model.auth of
-            Checking ->
-                Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]
-                    [ Text.title (Copy.appName locale)
-                    , Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings model.settings ] (Shell.checkingSession locale)
-                    ]
-
-            SignedOut ->
-                Html.map SignInMsg (Page.SignIn.view model.settings model.signIn)
-
-            SignedIn session ->
-                if isPrint model.route && Navigation.mayOpen session.permissions model.route then
-                    -- a document to print: no navigation, light mode (COMMON 1.19)
-                    Html.map PagesMsg (Pages.view (Context.fromSession model.settings model.seed session) session.permissions session.user.name model.route model.pages)
-
-                else
-                    viewShell model session
-        ]
-    }
-
-
-isPrint : Route -> Bool
-isPrint route =
-    case route of
-        Route.PrintInvoice _ ->
-            True
-
-        Route.PrintTrialBalance ->
-            True
-
-        Route.PrintVat _ ->
-            True
-
-        _ ->
-            False
-
-
-viewShell : Model -> Api.Session.Session -> Html Msg
-viewShell model session =
-    let
-        locale =
-            Settings.locale model.settings
-    in
-    AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand
-            (AppShell.brandLink
-                { name = Copy.appName locale
-                , href = Route.href Route.Dashboard
-                , logo = Just (Icon.sized Icon.Large Icon.layers)
-                }
-            )
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries model.settings session.permissions), SideNav.settings model.settings ] model.shell)
-        , AppShell.userName session.user.name
-        , AppShell.userRole (Copy.roleName locale session.user.role)
-        , AppShell.userMenu
-            (Menu.view UserMenuMsg
-                [ Menu.kebab (Copy.settings locale)
-                , Menu.alignEnd
-                , Menu.settings model.settings
-                , Menu.items (Demo.menuItem locale SwitchDemoUser session.user.email model.demoUsers ++ [ Menu.item (Shell.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ])
-                ]
-                model.userMenu
-            )
-        , AppShell.shortcuts (Html.Attributes.map PagesMsg (Pages.listen model.settings model.pages))
-        , AppShell.pageTitle (title model)
-        , AppShell.contentMaxWidth 1400
-        , AppShell.overlays
-            (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
-                :: List.map (Overlay.map PagesMsg) (Pages.overlays model.settings model.pages)
-            )
-        ]
-        [ viewPage model session ]
-
-
-viewPage : Model -> Api.Session.Session -> Html Msg
-viewPage model session =
-    let
-        context : Context
-        context =
-            Context.fromSession model.settings model.seed session
-    in
-    case Navigation.requires model.route |> Maybe.andThen (\permission -> ifMissing permission session.permissions) of
-        Just needed ->
-            Page.NoAccess.view context needed
-
-        Nothing ->
-            case model.route of
-                Route.Settings ->
-                    Html.map SettingsMsg (Page.Settings.view context)
-
-                Route.NotFound ->
-                    Page.NotFound.view context
-
-                _ ->
-                    Html.map PagesMsg (Pages.view context session.permissions session.user.name model.route model.pages)
-
-
-ifMissing : String -> List String -> Maybe String
-ifMissing permission held =
-    if List.member permission held then
-        Nothing
-
-    else
-        Just permission
+    Chrome.view
+        { shell = ShellMsg
+        , userMenu = UserMenuMsg
+        , signIn = SignInMsg
+        , pages = PagesMsg
+        , frame = FrameMsg
+        , settings = { settings = SettingsMsg, pages = PagesMsg, frame = FrameMsg }
+        , switchDemoUser = SwitchDemoUser
+        , signOut = SignOutClicked
+        }
+        { auth = model.auth
+        , settings = model.settings
+        , seed = model.seed
+        , route = model.route
+        , shell = model.shell
+        , userMenu = model.userMenu
+        , demoUsers = model.demoUsers
+        , signIn = model.signIn
+        , pages = model.pages
+        , frame = model.frame
+        , keys = keyList model
+        , leave = LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+        }

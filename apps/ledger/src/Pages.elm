@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, close, enter, init, isDirty, listen, overlays, subscriptions, update, view)
+module Pages exposing (Model, Msg, close, enter, init, isDirty, liveUnread, overlays, pauseLive, shortcuts, subscriptions, update, view)
 
 {-| Every screen of the application except the shell, the sign-in and the settings: the four
 list pages, which keep their state while the person moves around, and the one detail or form
@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Overlay as Overlay
 import Klar.Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Ledger.Live as Live
 import Page.AccountForm
 import Page.AccountLedger
@@ -37,6 +38,7 @@ import Page.Profile
 import Page.ProfitLoss
 import Page.Reconcile
 import Page.Roles
+import Page.Search
 import Page.TrialBalance
 import Page.Users
 import Page.VatReturn
@@ -68,6 +70,7 @@ type Page
     | BankPage Page.Bank.Model
     | BankImportPage Page.BankImport.Model
     | ReconcilePage Page.Reconcile.Model
+    | SearchPage Page.Search.Model
     | TrialBalancePage Page.TrialBalance.Model
     | VatTermsPage Page.VatTerms.Model
     | VatReturnPage Page.VatReturn.Model
@@ -111,6 +114,7 @@ type Msg
     | BankMsg Page.Bank.Msg
     | BankImportMsg Page.BankImport.Msg
     | ReconcileMsg Page.Reconcile.Msg
+    | SearchMsg Page.Search.Msg
     | TrialBalanceMsg Page.TrialBalance.Msg
     | VatTermsMsg Page.VatTerms.Msg
     | VatReturnMsg Page.VatReturn.Msg
@@ -151,20 +155,34 @@ isDirty model =
             False
 
 
-{-| The keys of the open page, as the attribute of the shell's shortcut element. Only the journal
-grid has any; every other page gets an attribute that does nothing.
+{-| The keys of the open page, in the message of the application (`wrap`): the journal grid's
+and the reconciliation workbench's. Every other page has none of its own.
 -}
-listen : Settings -> Model -> Html.Attribute Msg
-listen settings model =
+shortcuts : (Msg -> msg) -> Settings -> Model -> List (Shortcut.Shortcut msg)
+shortcuts wrap settings model =
     case model.page of
-        EntryNewPage page ->
-            Attributes.map EntryNewMsg (Page.JournalNew.listen settings page)
+        EntryNewPage _ ->
+            Page.JournalNew.shortcuts (EntryNewMsg >> wrap) settings
 
-        ReconcilePage page ->
-            Attributes.map ReconcileMsg (Page.Reconcile.listen settings page)
+        ReconcilePage _ ->
+            Page.Reconcile.shortcuts (ReconcileMsg >> wrap) settings
 
         _ ->
-            Attributes.classList []
+            []
+
+
+{-| How many notifications the last poll counted as unread.
+-}
+liveUnread : Model -> Int
+liveUnread model =
+    Live.unread model.live
+
+
+{-| The Live mark's pause.
+-}
+pauseLive : Bool -> Msg
+pauseLive paused =
+    LiveMsg (Live.pause paused)
 
 
 subscriptions : Settings -> Model -> Sub Msg
@@ -175,14 +193,8 @@ subscriptions settings model =
 pageSubscriptions : Settings -> Model -> Sub Msg
 pageSubscriptions settings model =
     case model.page of
-        EntryNewPage page ->
-            Sub.map EntryNewMsg (Page.JournalNew.subscriptions settings page)
-
         BankImportPage page ->
             Sub.map BankImportMsg (Page.BankImport.subscriptions page)
-
-        ReconcilePage page ->
-            Sub.map ReconcileMsg (Page.Reconcile.subscriptions settings page)
 
         _ ->
             Sub.none
@@ -262,6 +274,9 @@ update settings msg model =
 
         ( BankMsg inner, BankPage page ) ->
             embed BankPage BankMsg (Page.Bank.update inner page) model
+
+        ( SearchMsg inner, SearchPage page ) ->
+            embed SearchPage SearchMsg (Page.Search.update inner page) model
 
         ( ReconcileMsg inner, ReconcilePage page ) ->
             embed ReconcilePage ReconcileMsg (Page.Reconcile.update settings inner page) model
@@ -478,6 +493,17 @@ openRoute permissions seed settings query route model =
         Route.BankImport ->
             Page.BankImport.init seed |> open BankImportPage BankImportMsg
 
+        Route.Search ->
+            (case model.page of
+                SearchPage page ->
+                    page
+
+                _ ->
+                    Page.Search.init
+            )
+                |> Page.Search.enter query
+                |> open SearchPage SearchMsg
+
         Route.Reconcile account ->
             Page.Reconcile.init seed account |> open ReconcilePage ReconcileMsg
 
@@ -494,6 +520,9 @@ openRoute permissions seed settings query route model =
             Page.Invoices.enter seed query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
 
         Route.Settings ->
+            ( fresh, Cmd.none, NoEffect )
+
+        Route.Notifications ->
             ( fresh, Cmd.none, NoEffect )
 
         Route.NotFound ->
@@ -592,6 +621,9 @@ view context allowed userName route model =
 
         ( _, BankPage page ) ->
             Html.map BankMsg (Page.Bank.view context page)
+
+        ( _, SearchPage page ) ->
+            Html.map SearchMsg (Page.Search.view context page)
 
         ( _, ReconcilePage page ) ->
             Html.map ReconcileMsg (Page.Reconcile.view context page)

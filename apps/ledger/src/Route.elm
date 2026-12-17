@@ -10,6 +10,7 @@ import Copy
 import Copy.Admin as A
 import Copy.Bank as Bank
 import Copy.Reconcile as Reconcile
+import Copy.Shell as Shell
 import Copy.Statements as Statements
 import Copy.Vat as Vat
 import Klar.Ids as Ids exposing (Ids)
@@ -53,6 +54,8 @@ type Route
     | Roles
     | Settings
     | Profile
+    | Search
+    | Notifications
     | NotFound
 
 
@@ -233,6 +236,12 @@ toString route =
         Profile ->
             "settings/profile"
 
+        Search ->
+            "search"
+
+        Notifications ->
+            "notifications"
+
         Settings ->
             "settings"
 
@@ -296,6 +305,8 @@ parser =
         , Parser.map Roles (Parser.s "admin" </> Parser.s "roles")
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Settings (Parser.s "settings")
+        , Parser.map Search (Parser.s "search")
+        , Parser.map Notifications (Parser.s "notifications")
         ]
 
 
@@ -407,6 +418,12 @@ title locale route =
 
         Profile ->
             A.profile locale
+
+        Search ->
+            Shell.search locale
+
+        Notifications ->
+            Shell.notifications locale
 
         Settings ->
             Copy.settings locale

@@ -1,10 +1,9 @@
-module Ledger.Live exposing (Model, Msg, init, start, subscriptions, update)
+module Ledger.Live exposing (Model, Msg, init, isPaused, pause, start, subscriptions, unread, update)
 
 {-| Polling for changes made by others (COMMON 1.17, plan S23). While a person is signed in and
 the tab is visible, `GET /api/changes?since=<audit id>` is asked every ten seconds. The first
 answer only fixes the starting point; each later answer names the entities somebody else wrote,
-and `update` hands them to the caller, who refreshes the pages that show them. Nothing here
-draws anything yet (the Live mark and its pause come with S24).
+and `update` hands them to the caller, who refreshes the pages that show them. The Live mark and its pause are drawn by `Frame`.
 -}
 
 import Api
@@ -19,6 +18,8 @@ type alias Model =
     , visible : Bool
     , asking : Bool
     , latest : Maybe Int
+    , paused : Bool
+    , unread : Int
     }
 
 
@@ -26,17 +27,19 @@ type Msg
     = Tick
     | VisibilityChanged Browser.Events.Visibility
     | Got (Result Api.Failure Changes)
+    | Pause Bool
 
 
 type alias Changes =
     { latest : Int
     , entities : List String
+    , unread : Int
     }
 
 
 init : Model
 init =
-    { active = False, visible = True, asking = False, latest = Nothing }
+    { active = False, visible = True, asking = False, latest = Nothing, paused = False, unread = 0 }
 
 
 {-| A person is signed in: begin to poll, and fix the starting point at once.
@@ -55,7 +58,7 @@ subscriptions model =
     if model.active then
         Sub.batch
             [ Browser.Events.onVisibilityChange VisibilityChanged
-            , if model.visible then
+            , if model.visible && not model.paused then
                 Time.every 10000 (always Tick)
 
               else
@@ -66,13 +69,32 @@ subscriptions model =
         Sub.none
 
 
+{-| Stop or resume the polling (the Live mark of the top bar).
+-}
+pause : Bool -> Msg
+pause =
+    Pause
+
+
+isPaused : Model -> Bool
+isPaused model =
+    model.paused
+
+
+{-| The unread notifications the last answer named.
+-}
+unread : Model -> Int
+unread model =
+    model.unread
+
+
 {-| The entities changed by someone else since the last answer come back as the last part.
 -}
 update : Msg -> Model -> ( Model, Cmd Msg, List String )
 update msg model =
     case msg of
         Tick ->
-            if model.active && model.visible && not model.asking then
+            if model.active && model.visible && not model.paused && not model.asking then
                 ( { model | asking = True }, ask model.latest, [] )
 
             else
@@ -82,7 +104,7 @@ update msg model =
             ( { model | visible = visibility == Browser.Events.Visible }, Cmd.none, [] )
 
         Got (Ok changes) ->
-            ( { model | asking = False, latest = Just changes.latest }
+            ( { model | asking = False, latest = Just changes.latest, unread = changes.unread }
             , Cmd.none
             , if model.latest == Nothing then
                 []
@@ -90,6 +112,9 @@ update msg model =
               else
                 changes.entities
             )
+
+        Pause paused ->
+            ( { model | paused = paused }, Cmd.none, [] )
 
         Got (Err _) ->
             ( { model | asking = False }, Cmd.none, [] )
@@ -102,6 +127,7 @@ ask latest =
 
 decoder : Decoder Changes
 decoder =
-    Decode.map2 Changes
+    Decode.map3 Changes
         (Decode.field "latest" Decode.int)
         (Decode.field "entities" (Decode.list Decode.string))
+        (Decode.oneOf [ Decode.field "unread" Decode.int, Decode.succeed 0 ])

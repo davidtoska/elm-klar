@@ -2,10 +2,11 @@ package main
 
 // SearchHit is one result of the global search.
 type SearchHit struct {
-	Kind     string `json:"kind"`
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Subtitle string `json:"subtitle"`
+	Kind      string `json:"kind"`
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	Subtitle  string `json:"subtitle"`
+	AccountID int64  `json:"accountId,omitempty"`
 }
 
 const searchPerKind = 10
@@ -34,7 +35,7 @@ func search(c *Ctx) (any, error) {
 	invoiceArgs := []any{like, like}
 	journalSQL := `SELECT id,number,memo FROM journal_entries WHERE (number LIKE ? ESCAPE '\' OR memo LIKE ? ESCAPE '\'`
 	journalArgs := []any{like, like}
-	bankSQL := `SELECT id,description,counterparty FROM bank_transactions WHERE (description LIKE ? ESCAPE '\' OR counterparty LIKE ? ESCAPE '\' OR reference LIKE ? ESCAPE '\' OR kid LIKE ? ESCAPE '\'`
+	bankSQL := `SELECT id,description,counterparty,bank_account_id FROM bank_transactions WHERE (description LIKE ? ESCAPE '\' OR counterparty LIKE ? ESCAPE '\' OR reference LIKE ? ESCAPE '\' OR kid LIKE ? ESCAPE '\'`
 	bankArgs := []any{like, like, like, like}
 	if isAmount {
 		invoiceSQL += ` OR i.gross=? OR i.gross-i.paid_amount=?`
@@ -59,7 +60,13 @@ func search(c *Ctx) (any, error) {
 		}
 		for rows.Next() {
 			h := SearchHit{Kind: s.kind}
-			if err := rows.Scan(&h.ID, &h.Title, &h.Subtitle); err != nil {
+			var scanErr error
+			if s.kind == "bank" {
+				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle, &h.AccountID)
+			} else {
+				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle)
+			}
+			if err := scanErr; err != nil {
 				rows.Close()
 				return nil, err
 			}
