@@ -187,3 +187,24 @@ func TestSuggestionSourcesHideRestrictedTickets(t *testing.T) {
 		t.Fatalf("Ada reads proposals Jonas made: %d %+v", status, a)
 	}
 }
+
+func TestSuggestionSourcesIncludeArticle(t *testing.T) {
+	e := newEnv(t)
+	id := e.chargedTwice()
+	var articleID int64
+	var title string
+	if err := e.store.db.QueryRow(`SELECT id,title FROM kb_articles WHERE topic_id=7 AND status='published' AND locale='en' ORDER BY published_at DESC, id DESC LIMIT 1`).Scan(&articleID, &title); err != nil {
+		t.Fatalf("a published article of the reason: %v", err)
+	}
+	k := byKind(generate(t, e.agent(), id))
+	found := false
+	for _, s := range k["reply"].Sources {
+		found = found || s.Kind == "article" && s.ID == articleID && s.Excerpt != ""
+	}
+	if !found {
+		t.Fatalf("the article %d is not among the sources: %+v", articleID, k["reply"].Sources)
+	}
+	if !strings.Contains(k["reply"].After, title) || !strings.Contains(k["reply"].After, fmt.Sprintf("/kb/%d", articleID)) {
+		t.Fatalf("the reply does not link the article: %q", k["reply"].After)
+	}
+}

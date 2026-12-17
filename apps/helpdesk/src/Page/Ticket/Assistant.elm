@@ -417,6 +417,9 @@ toSource l s =
     if s.kind == "macro" then
         Review.source { label = Copy.macroSource l s.title, url = "", excerpt = "" }
 
+    else if s.kind == "article" then
+        Review.source { label = Copy.articleSource l s.title, url = Route.href (KbArticle s.id), excerpt = s.excerpt }
+
     else
         Review.source { label = Copy.ticketSource l s.id s.title, url = "", excerpt = s.excerpt }
 

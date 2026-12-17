@@ -115,6 +115,11 @@ macroSource l name =
     p l ("Makro: " ++ name) ("Macro: " ++ name)
 
 
+articleSource : Locale -> String -> String
+articleSource l title =
+    p l ("Artikkel: " ++ title) ("Article: " ++ title)
+
+
 ticketSource : Locale -> Int -> String -> String
 ticketSource l id subject =
     p l ("Sak #" ++ String.fromInt id ++ " " ++ subject) ("Ticket #" ++ String.fromInt id ++ " " ++ subject)
