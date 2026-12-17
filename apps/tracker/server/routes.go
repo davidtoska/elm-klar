@@ -91,6 +91,9 @@ func (s *Server) routes() {
 	route("DELETE /api/views/{id}", "view.save", s.deleteView)
 
 	route("GET /api/dashboard", reports, s.dashboard)
+	route("GET /api/dashboard/{tile}", readIssues, s.dashboardTile)
+	route("GET /api/reports/velocity", reports, s.velocityReport)
+	route("GET /api/reports/velocity/export.csv", reports, s.velocityCSV)
 	route("GET /api/sprints/{id}/burndown", reports, s.burndown)
 	route("GET /api/board", readIssues, s.board)
 	route("POST /api/board/move", "board.move", s.moveCard)

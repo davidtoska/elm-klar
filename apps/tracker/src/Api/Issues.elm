@@ -238,6 +238,7 @@ ruleParams today fields rule =
         ++ emptyOn "sprint"
         ++ flag "blocked"
         ++ flag "overdue"
+        ++ flag "triaged"
         ++ categoryParam all
         ++ List.concatMap (dueParams today) (List.filter (\c -> c.field == "due") all)
 

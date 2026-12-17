@@ -33,7 +33,7 @@ import Klar.ShortcutHelp as ShortcutHelp
 import Navigation exposing (Entry)
 import Page.Backlog as Backlog
 import Page.Board as Board
-import Page.Dashboard as Dashboard
+import Page.Home as Home
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
@@ -41,6 +41,7 @@ import Page.Issues.Types as IssuesT
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
@@ -118,7 +119,8 @@ type Msg
     | SprintsMsg SprintsT.Msg
     | BoardMsg Board.Msg
     | BacklogMsg Backlog.Msg
-    | DashboardMsg Dashboard.Msg
+    | DashboardMsg Home.Msg
+    | VelocityMsg ReportVelocity.Msg
     | LogsMsg Logs.Msg
     | SettingsMsg PageSettings.Msg
     | PreferencesSaved (Result Failure D.Value)

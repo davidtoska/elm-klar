@@ -153,6 +153,8 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 			return id("id", sprint), true
 		case strings.Contains(pattern, "/issues/{id}"):
 			return id("id", issue), true
+		case strings.Contains(pattern, "{tile}"):
+			return strings.Replace(pattern, "{tile}", "untriaged", 1), false
 		case strings.Contains(pattern, "{key}"):
 			return strings.Replace(pattern, "{key}", "LAB-1", 1), true
 		}

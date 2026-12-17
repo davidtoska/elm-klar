@@ -19,7 +19,12 @@ func (s *Server) burndown(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = requireSprintVisible(c, id); err != nil {
+	return burndownOf(c, id)
+}
+
+// burndownOf is the burn-down of one sprint; the Home tile uses it for the current project's sprint.
+func burndownOf(c *Ctx, id int64) (map[string]any, error) {
+	if err := requireSprintVisible(c, id); err != nil {
 		return nil, err
 	}
 	sp, err := sprintByID(c.DB, id)

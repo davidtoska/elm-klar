@@ -1,10 +1,12 @@
 module Route exposing
-    ( MyTab(..)
+    ( Condition
+    , MyTab(..)
     , ProjectTab(..)
     , ProjectsTarget(..)
     , Route(..)
     , SprintsTarget(..)
     , href
+    , issuesRule
     , issuesWhere
     , myCode
     , parse
@@ -63,6 +65,7 @@ type Route
     | MyRoute MyTab
     | ViewsRoute
     | DashboardRoute
+    | VelocityRoute
     | BoardRoute
     | AuditRoute
     | ActivityRoute
@@ -94,7 +97,7 @@ myCode tab =
 parser : Parser (Route -> a) a
 parser =
     Parser.oneOf
-        [ Parser.map BacklogRoute Parser.top
+        [ Parser.map DashboardRoute Parser.top
         , Parser.map BacklogRoute (Parser.s "issues")
         , Parser.map ProjectBacklogRoute (Parser.s "backlog")
         , Parser.map (MyRoute MyAssigned) (Parser.s "my")
@@ -102,6 +105,7 @@ parser =
         , Parser.map (MyRoute MyWatching) (Parser.s "my" </> Parser.s "watching")
         , Parser.map ViewsRoute (Parser.s "views")
         , Parser.map DashboardRoute (Parser.s "dashboard")
+        , Parser.map VelocityRoute (Parser.s "reports" </> Parser.s "velocity")
         , Parser.map BoardRoute (Parser.s "board")
         , Parser.map AuditRoute (Parser.s "audit")
         , Parser.map ActivityRoute (Parser.s "activity")
@@ -164,7 +168,10 @@ href route =
             "/views"
 
         DashboardRoute ->
-            "/dashboard"
+            "/"
+
+        VelocityRoute ->
+            "/reports/velocity"
 
         BoardRoute ->
             "/board"
@@ -232,13 +239,27 @@ href route =
 -}
 issuesWhere : List ( String, String ) -> String
 issuesWhere conditions =
+    issuesRule (List.map (\( field, value ) -> { field = field, operator = "is", values = [ value ] }) conditions)
+
+
+{-| One condition of the issue list's filter rule, in the rule's own words (`is`, `anyOf`,
+`true`, `false`, `between`).
+-}
+type alias Condition =
+    { field : String, operator : String, values : List String }
+
+
+{-| The address of All issues with these conditions.
+-}
+issuesRule : List Condition -> String
+issuesRule conditions =
     let
-        condition ( field, value ) =
+        condition c =
             E.object
                 [ ( "type", E.string "condition" )
-                , ( "field", E.string field )
-                , ( "operator", E.string "is" )
-                , ( "values", E.list E.string [ value ] )
+                , ( "field", E.string c.field )
+                , ( "operator", E.string c.operator )
+                , ( "values", E.list E.string c.values )
                 ]
 
         rule =
@@ -286,6 +307,9 @@ title l route =
 
         DashboardRoute ->
             CopyReports.dashboardTitle l
+
+        VelocityRoute ->
+            CopyReports.velocityTitle l
 
         BoardRoute ->
             CopyReports.boardTitle l

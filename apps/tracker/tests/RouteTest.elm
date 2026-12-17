@@ -12,7 +12,9 @@ marker lines for its route sweep (C3), so the test and the sweep use one list.
 routes : List ( String, Route )
 routes =
     -- ROUTES-BEGIN
-    [ ( "/issues", BacklogRoute )
+    [ ( "/", DashboardRoute )
+    , ( "/reports/velocity", VelocityRoute )
+    , ( "/issues", BacklogRoute )
     , ( "/backlog", ProjectBacklogRoute )
     , ( "/my", MyRoute MyAssigned )
     , ( "/my/reported", MyRoute MyReported )
@@ -81,7 +83,7 @@ suite =
                 )
                 routes
             )
-        , test "the root is the backlog" <| \_ -> Expect.equal BacklogRoute (parse "/")
+        , test "the root is Home, and /dashboard is its old address" <| \_ -> Expect.equal [ DashboardRoute, DashboardRoute ] [ parse "/", parse "/dashboard" ]
         , test "an unknown address is not found" <| \_ -> Expect.equal NotFoundRoute (parse "/nowhere")
         , test "the sprint form is a modal, not a route" <| \_ -> Expect.equal [ NotFoundRoute, NotFoundRoute ] [ parse "/sprints/new", parse "/sprints/3/edit" ]
         , test "a project address is its key, never a number or lower case" <| \_ -> Expect.equal [ NotFoundRoute, NotFoundRoute, NotFoundRoute ] [ parse "/projects/web", parse "/projects/1", parse "/projects/1/edit" ]

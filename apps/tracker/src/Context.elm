@@ -33,6 +33,7 @@ type Out
     | SessionEnded
     | ReplaceQuery String
     | ReplaceAddress String
+    | PushAddress String
     | KeepDraft E.Value
     | RefreshViews
 

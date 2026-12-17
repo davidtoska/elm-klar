@@ -7,12 +7,13 @@ another page or another person stays.
 
 import Page.Backlog as Backlog
 import Page.Board as Board
-import Page.Dashboard as Dashboard
+import Page.Home as Home
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues.Types as IssuesT
 import Page.Logs as Logs
 import Page.Projects as Projects
+import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Sprints.Types as SprintsT
 import Page.Views as Views
@@ -28,7 +29,8 @@ type alias Pages =
     , sprints : Maybe SprintsT.Model
     , board : Maybe Board.Model
     , backlog : Maybe Backlog.Model
-    , dashboard : Maybe Dashboard.Model
+    , dashboard : Maybe Home.Model
+    , velocity : Maybe ReportVelocity.Model
     , logs : Maybe Logs.Model
     , search : Maybe Search.Model
     }
@@ -46,6 +48,7 @@ none =
     , board = Nothing
     , backlog = Nothing
     , dashboard = Nothing
+    , velocity = Nothing
     , logs = Nothing
     , search = Nothing
     }

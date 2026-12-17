@@ -23,13 +23,14 @@ import Klar.ShortcutHelp as ShortcutHelp
 import Navigation exposing (Entry)
 import Page.Backlog as Backlog
 import Page.Board as Board
-import Page.Dashboard as Dashboard
+import Page.Home as Home
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
@@ -409,7 +410,10 @@ update msg model =
             step .backlog (\p s -> { s | backlog = Just p }) BacklogMsg (\ctx i p -> Events.outs Backlog.update ctx i p Events.expiredOuts) inner model
 
         DashboardMsg inner ->
-            step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Dashboard.update) ctx i p Events.expiredOuts) inner model
+            step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Home.update) ctx i p Events.homeOuts) inner model
+
+        VelocityMsg inner ->
+            step .velocity (\p s -> { s | velocity = Just p }) VelocityMsg (\ctx i p -> Events.outs (\_ -> ReportVelocity.update) ctx i p Events.expiredOuts) inner model
 
         LogsMsg inner ->
             step .logs (\p s -> { s | logs = Just p }) LogsMsg (\ctx i p -> Events.outs (\_ -> Logs.update) ctx i p Events.expiredOuts) inner model
@@ -471,8 +475,19 @@ enterAddress url model shell shellCmd =
 
 
 signedIn : Session -> Model -> ( Model, Cmd Msg )
-signedIn session model =
+signedIn session model0 =
     let
+        -- Home is the landing page of everyone but a guest, who lands on their requests.
+        homeless =
+            model0.route == DashboardRoute && not (Navigation.routeAllowed session DashboardRoute)
+
+        model =
+            if homeless then
+                { model0 | route = Navigation.home session }
+
+            else
+                model0
+
         ( entered, enterCmd ) =
             enterRoute
                 (withNav
@@ -487,7 +502,20 @@ signedIn session model =
                 )
     in
     -- An address opened directly (an issue of API) makes its project current, as a link inside the app does.
-    trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ enterCmd, c, loadViews ])
+    trackProject entered
+        |> Tuple.mapSecond
+            (\c ->
+                Cmd.batch
+                    [ enterCmd
+                    , c
+                    , loadViews
+                    , if homeless then
+                        Nav.replaceUrl model.key (Route.href model.route)
+
+                      else
+                        Cmd.none
+                    ]
+            )
 
 
 savePrefs : Model -> ( Model, Cmd Msg )

@@ -145,7 +145,7 @@ export async function checkPage(page) {
     for (const e of document.querySelectorAll('img')) if (!e.hasAttribute('alt')) found.push('img without alt');
     const ids = new Map();
     for (const e of document.querySelectorAll('[id]')) ids.set(e.id, (ids.get(e.id) || 0) + 1);
-    for (const [id, n] of ids) if (n > 1) found.push('duplicate id ' + id);
+    for (const [id, n] of ids) if (n > 1) found.push('duplicate id ' + id + ' ' + Array.from(document.querySelectorAll('[id]')).filter(e => e.id === id).map(e => e.outerHTML.slice(0, 120)).join(' | '));
     for (const e of document.querySelectorAll('input:not([type=hidden]), select, textarea')) {
       if (!visible(e)) continue;
       const labelled = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || (e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]')) || e.closest('label');

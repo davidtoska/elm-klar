@@ -184,6 +184,8 @@ test('C9 Norwegian: the switch reaches navigation, headings and messages, and su
   await signInAgain(people.ada);
   await page.wait('!document.querySelector("#login-email")', 'the app');
   await see(page, 'Sprinter');
+  await see(page, 'Hjem'); // the landing page is Home since S23
+  await goto(page, server.url + '/issues');
   await see(page, 'Oppdatert');
   assert.deepEqual(problems(page, expectedRefusals), []);
 

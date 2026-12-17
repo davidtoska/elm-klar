@@ -25,8 +25,20 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
 ## Screens (target: 14)
 
 1. Sign in
-2. Dashboard: counts by status, type and priority; created versus closed per week; sprint
-   burn-down; workload by assignee (charts)
+2. Home (`/`, built S23, 17 Dec 2026; `/dashboard` is the old address): four tiles (my open issues,
+   due this week, blocked, untriaged in my projects), each its own request with its own retry and a
+   link to the list it counts (the numbers equal the totals of those lists; a lead's blocked tile
+   counts the projects they lead); Assigned to me (eight rows by priority then due date); the
+   burn-down of the current project's active sprint (no card without one); created against closed
+   for 12 weeks; open issues by status category (a segment opens the list); a lead's My projects
+   with health, days left and remaining against ideal. Server: `GET /api/dashboard/{tile}`
+   (`mine`, `due`, `blocked`, `untriaged`, `burndown`, `created-closed`, `by-status`,
+   `my-projects`). The old workload and by-type/priority charts of the first dashboard are gone
+   (`GET /api/dashboard` stays).
+2b. Velocity (`/reports/velocity`, built S23, `report.read`): project and period (at most 24
+   months), committed against completed points per closed sprint, a line of the rolling
+   three-sprint velocity, the same rows in a table, server CSV (`GET /api/reports/velocity`,
+   `/export.csv`).
 3. All issues (`/issues`): `ServerList` with filter bar (project, type, priority, assignee,
    status category, due date, blocked, overdue; status, sprint and label for one project), pills
    Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row

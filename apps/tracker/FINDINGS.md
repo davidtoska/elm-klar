@@ -282,3 +282,10 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - A wizard field has no id of its own (`Form.domId` is generated), so the browser case finds the key field by its label text.
 - `Form.radio` with `Select.withDescription` gives the template cards their description; the preview is drawn below the radio group, not inside each card (`Radio` options take no content). LIBRARY, low: an option with its own content (a radio card).
 - The editor keeps the transitions of a status as a checkbox per target with a name field beside each checked one: a `MultiSelect` of targets cannot carry a name per chosen target.
+
+## S23 Home and the velocity report
+
+- The issue list's filter bar had no "triaged" field, so the untriaged tile could not open a list whose total equals its number; the app added a `triaged` boolean field (`Page/IssueFields.elm`, `Api/Issues.elm`). No library change needed.
+- `Chart.donutRemote` with `onSelect` sends the segment's index only, so `Page/Home.elm` keeps the segments in the model and looks the category up. Low.
+- A chart draws its values as a hidden data table (`Chart.showTable` behaviour), which the browser case reads to prove the chart and the velocity table agree.
+- Fixed: the unused `Klar.Toast` import in `Page/WorkflowEdit.elm` (left from S22).

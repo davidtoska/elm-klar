@@ -1,6 +1,7 @@
 module Events exposing
     ( boardOuts
     , expiredOuts
+    , homeOuts
     , issueFormOuts
     , outs
     , projectsOuts
@@ -18,6 +19,7 @@ import Copy
 import Copy.IssueForm as CopyForm
 import Klar.Locale exposing (Locale)
 import Page.Board as Board
+import Page.Home as Home
 import Page.IssueForm as IssueForm
 import Page.Projects.Event as ProjectsEvent
 import Page.QuickCreate as QuickCreate
@@ -117,7 +119,22 @@ boardOuts event =
             []
 
 
-{-| Dashboard and the logs have one event: the session ended.
+{-| Home opens a list or the session ended.
+-}
+homeOuts : Maybe Home.Event -> List Out
+homeOuts event =
+    case event of
+        Just Home.Expired ->
+            [ SessionEnded ]
+
+        Just (Home.Open address) ->
+            [ PushAddress address ]
+
+        Nothing ->
+            []
+
+
+{-| The logs have one event: the session ended.
 -}
 expiredOuts : Maybe a -> List Out
 expiredOuts event =

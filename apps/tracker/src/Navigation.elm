@@ -21,6 +21,7 @@ type Entry
     = EntryDashboard
     | EntryBoard
     | EntryActivity
+    | EntryVelocity
     | EntryAudit
     | EntryBacklog
     | EntryProjectBacklog
@@ -49,6 +50,9 @@ entryOf route =
 
         DashboardRoute ->
             Just EntryDashboard
+
+        VelocityRoute ->
+            Just EntryVelocity
 
         BoardRoute ->
             Just EntryBoard
@@ -91,7 +95,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryAudit, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -130,6 +134,9 @@ keyOf entry =
         EntryActivity ->
             "activity"
 
+        EntryVelocity ->
+            "velocity"
+
         EntryAudit ->
             "audit"
 
@@ -149,7 +156,7 @@ entries : Locale -> Session -> List Api.Views.Record -> List (SideNav.Entry Entr
 entries l session views =
     [ SideNav.section "Tracker"
         (List.filterMap identity
-            [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/dashboard" Icon.list)
+            [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/" Icon.list)
             , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.list)
             , Just
                 (item EntryBacklog
@@ -167,6 +174,7 @@ entries l session views =
             , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.list)
             , whenTeam session (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.list)
+            , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.list)
             , whenCan "audit.read" session (item EntryAudit (CopyReports.auditTitle l) "/audit" Icon.list)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]
@@ -244,6 +252,9 @@ routeAllowed session route =
             Api.can "audit.read" session
 
         ActivityRoute ->
+            Api.can "report.read" session
+
+        VelocityRoute ->
             Api.can "report.read" session
 
         NewIssueRoute ->

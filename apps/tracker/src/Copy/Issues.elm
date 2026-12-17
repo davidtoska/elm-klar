@@ -20,6 +20,7 @@ module Copy.Issues exposing
     , sprint
     , sprintActive
     , summaryLine
+    , triaged
     , unsupportedRule
     )
 
@@ -70,6 +71,11 @@ blocked l =
 overdue : Locale -> String
 overdue l =
     pick l "Overdue" "Forfalt"
+
+
+triaged : Locale -> String
+triaged l =
+    pick l "Triaged" "Triagert"
 
 
 label : Locale -> String

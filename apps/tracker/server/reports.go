@@ -82,37 +82,8 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	}
 	out["byPriority"] = pr
 
-	// Twelve weeks ending at the data clock.
-	end, _ := parseDate(asOf)
-	start := end.AddDate(0, 0, -(12*7 - 1))
-	weeks := make([]Week, 12)
-	for i := range weeks {
-		weeks[i].Start = start.AddDate(0, 0, 7*i).Format("2006-01-02")
-	}
-	startText := start.Format("2006-01-02")
-	bucket := func(query string, set func(i, n int), args ...any) error {
-		rows, err := c.DB.Query(query, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var idx, n int
-			if err = rows.Scan(&idx, &n); err != nil {
-				return err
-			}
-			if idx >= 0 && idx < 12 {
-				set(idx, n)
-			}
-		}
-		return rows.Err()
-	}
-	create := `SELECT CAST((julianday(substr(i.created_at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM issues i` + andWhere(scope, `i.created_at>=?`) + ` GROUP BY 1`
-	if err = bucket(create, func(i, n int) { weeks[i].Created = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
-		return nil, err
-	}
-	closed := `SELECT CAST((julianday(substr(a.at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM activity a JOIN issues i ON i.id=a.issue JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=a.new_value` + andWhere(scope, `a.field='status' AND ws.category='done' AND a.at>=?`) + ` GROUP BY 1`
-	if err = bucket(closed, func(i, n int) { weeks[i].Closed = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
+	weeks, err := weeklyCounts(c, w, asOf)
+	if err != nil {
 		return nil, err
 	}
 	out["weekly"] = weeks
@@ -153,6 +124,47 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	}
 	out["activeSprints"] = sprints
 	return out, nil
+}
+
+// weeklyCounts counts the issues created and closed in each of the twelve weeks ending at the data
+// clock, inside the conditions of w (which holds the issue scope).
+func weeklyCounts(c *Ctx, w *where, asOf string) ([]Week, error) {
+	scope := w.sql()
+	var err error
+	// Twelve weeks ending at the data clock.
+	end, _ := parseDate(asOf)
+	start := end.AddDate(0, 0, -(12*7 - 1))
+	weeks := make([]Week, 12)
+	for i := range weeks {
+		weeks[i].Start = start.AddDate(0, 0, 7*i).Format("2006-01-02")
+	}
+	startText := start.Format("2006-01-02")
+	bucket := func(query string, set func(i, n int), args ...any) error {
+		rows, err := c.DB.Query(query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var idx, n int
+			if err = rows.Scan(&idx, &n); err != nil {
+				return err
+			}
+			if idx >= 0 && idx < 12 {
+				set(idx, n)
+			}
+		}
+		return rows.Err()
+	}
+	create := `SELECT CAST((julianday(substr(i.created_at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM issues i` + andWhere(scope, `i.created_at>=?`) + ` GROUP BY 1`
+	if err = bucket(create, func(i, n int) { weeks[i].Created = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
+		return nil, err
+	}
+	closed := `SELECT CAST((julianday(substr(a.at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM activity a JOIN issues i ON i.id=a.issue JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=a.new_value` + andWhere(scope, `a.field='status' AND ws.category='done' AND a.at>=?`) + ` GROUP BY 1`
+	if err = bucket(closed, func(i, n int) { weeks[i].Closed = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
+		return nil, err
+	}
+	return weeks, nil
 }
 
 type EpicRow struct {

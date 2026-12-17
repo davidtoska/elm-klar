@@ -46,6 +46,7 @@ module CopyReports exposing
     , totalIssuesLabel
     , unassignedLabel
     , userLabel
+    , velocityTitle
     , weeklyTitle
     , whenLabel
     , workloadTitle
@@ -120,7 +121,7 @@ sprintAny l =
 
 dashboardTitle : Locale -> String
 dashboardTitle l =
-    pick l "Dashboard" "Oversikt"
+    pick l "Home" "Hjem"
 
 
 dashboardHint : Locale -> String
@@ -351,3 +352,8 @@ adminOnlyTitle l =
 adminOnlyHint : Locale -> String
 adminOnlyHint l =
     pick l "The audit log is open to administrators. Ask one if you need an entry." "Revisjonsloggen er åpen for administratorer. Spør en av dem hvis du trenger en post."
+
+
+velocityTitle : Locale -> String
+velocityTitle l =
+    pick l "Velocity" "Fart"

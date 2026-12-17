@@ -30,6 +30,7 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
+- **S23 (17 Dec 2026)**: Home is the landing page at `/` for everyone but a guest (`/dashboard` still parses to it): four count tiles with their own retry, Assigned to me, the current project's burn-down, created against closed, a donut of open issues by status category that opens the list, a lead's My projects; the velocity report at `/reports/velocity` with a project and a period, bar and line charts, a table and a server CSV; `scripts/browser-home.test.mjs` (J14).
 - **S18 (16 Dec 2026)**: the board is rebuilt on `POST /board/move` (see SPEC 6): WIP limits with the member path (the component refuses) and the lead path (a reason dialog, audited), the scope switch, the assignee filter, the issue drawer with `ShowMore`, `scripts/browser-board.test.mjs` (J7 as Mia and Ivar, the issue page's override, the filters).
 - **Slice 4** (the first board, now replaced by S18 above): the board (`/board`, Klar.Kanban by workflow status for one project, sprint
   filter; moving a card is `PUT /issues/{id}` with the card's version and an Idempotency-Key, shown
@@ -56,7 +57,7 @@ shows sign-in on the same address so signing in returns there.
 | Go test functions | 60+ | 122 |
 | elm-test cases | 15+ | 93 |
 | Browser cases | 22+ | 38 in six files (`browser.test.mjs` 14, `browser-journeys.test.mjs` 12 or more, `browser-board.test.mjs`, `browser-bulk.test.mjs`, `browser-views.test.mjs`, `browser-sprints.test.mjs`: J8 and the print half of C15) |
-| Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, dashboard, audit and activity, settings, sign-in |
+| Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, Home, velocity report, audit and activity, settings, sign-in |
 | Largest Elm module | 800 | `Page/Issue.elm` 752, `Page/IssueForm.elm` 787, `Page/Board.elm` 751; `Page/Sprints/Report.elm` about 560 |
 | Largest Go file | 600 | 712 (`seed_issues.go`) |
 | klar-lint | 0 and 0 | 0 errors, 0 warnings |
@@ -147,6 +148,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | `sprint.manage` (a lead: own projects) |
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |
 | `GET/POST /api/views`, `PUT /api/views/{id}`, `PUT /api/views/order`, `DELETE /api/views/{id}` | Saved views (scope `issues` or `my`), own and shared; the stored `json` is `SavedViews.encode` (seeded views hold flat list parameters) |
+| `GET /dashboard/{tile}` (Home: `mine`, `due`, `blocked`, `untriaged`, `burndown`, `created-closed`, `by-status`, `my-projects`), `GET /reports/velocity` and `/reports/velocity/export.csv` (`report.read`; `project`, `from`, `to`, at most 24 months) | each count tile answers `total` and the `conditions` of the list it opens |
 | `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/roadmap`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
 | `POST /board/move` | `board.move`; `override` with a reason needs `board.override` (a lead: own projects); 409 `wipLimitReached` |
 | `POST /issues/{id}/rank` | `issue.rank`; `{ before }` or `{ after }` an issue of the same project |

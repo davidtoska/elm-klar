@@ -63,6 +63,7 @@ fieldsFor ctx data =
                 |> Rule.withOperators [ OnOrAfter, OnOrBefore, Between, InLastDays, InNextDays ]
             , Rule.bareField "blocked" (Text.blocked l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
             , Rule.bareField "overdue" (Text.overdue l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
+            , Rule.bareField "triaged" (Text.triaged l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
             ]
     in
     List.filter (\f -> not (List.member (Rule.fieldId f) data.hidden)) <|

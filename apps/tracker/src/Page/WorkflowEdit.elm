@@ -47,7 +47,6 @@ import Klar.Sortable as Sortable
 import Klar.StateMachine as Machine
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Klar.Toast as Toast
 import Page.Projects.Event as Event exposing (Event)
 import Page.Projects.Nav as Nav
 import Route exposing (ProjectsTarget(..))

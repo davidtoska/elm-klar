@@ -25,7 +25,7 @@ import Klar.Theme as Theme
 import Navigation
 import Page.Backlog as Backlog
 import Page.Board as Board
-import Page.Dashboard as Dashboard
+import Page.Home as Home
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
@@ -34,6 +34,7 @@ import Page.MyIssues as MyIssues
 import Page.NotFound as NotFound
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
@@ -150,7 +151,10 @@ pageView ctx model =
             pageOr pages.backlog (Backlog.view ctx >> Html.map BacklogMsg)
 
         DashboardRoute ->
-            pageOr pages.dashboard (Dashboard.view ctx.settings >> Html.map DashboardMsg)
+            pageOr pages.dashboard (Home.view ctx.settings >> Html.map DashboardMsg)
+
+        VelocityRoute ->
+            pageOr pages.velocity (ReportVelocity.view ctx.settings >> Html.map VelocityMsg)
 
         AuditRoute ->
             logs

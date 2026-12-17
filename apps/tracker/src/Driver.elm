@@ -31,13 +31,14 @@ import Klar.LeaveGuard as LeaveGuard
 import Navigation exposing (Entry(..))
 import Page.Backlog as Backlog
 import Page.Board as Board
-import Page.Dashboard as Dashboard
+import Page.Home as Home
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.MyIssues as MyIssues
 import Page.Projects as Projects
+import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
@@ -142,7 +143,10 @@ enterRoute model0 =
             into BacklogMsg (\p s -> { s | backlog = Just p }) model (Backlog.init ctx)
 
         DashboardRoute ->
-            into DashboardMsg (\p s -> { s | dashboard = Just p }) model Dashboard.init
+            into DashboardMsg (\p s -> { s | dashboard = Just p }) model Home.init
+
+        VelocityRoute ->
+            into VelocityMsg (\p s -> { s | velocity = Just p }) model (ReportVelocity.init ctx)
 
         BoardRoute ->
             into BoardMsg (\p s -> { s | board = Just p }) model (Board.init ctx.keySeed ctx.currentProject)
@@ -228,6 +232,9 @@ carryOut requests model =
 
                 SessionEnded ->
                     ( endSession m, cmd )
+
+                PushAddress address ->
+                    ( m, Cmd.batch [ cmd, Nav.pushUrl m.key address ] )
 
                 ReplaceAddress address ->
                     ( m, Cmd.batch [ cmd, Nav.replaceUrl m.key address ] )
