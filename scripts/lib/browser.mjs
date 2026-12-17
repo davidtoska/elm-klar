@@ -323,6 +323,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
        * address once it starts (a list that writes its query: `/journal` becomes
        * `/journal?size=25`), so by default only the path must match; `{ exact: true }`
        * waits for the whole address, and `{ until }` for a page expression instead.
+       * A URL with a fragment (`#/orders`) settles when the page's fragment is that fragment or
+       * continues it (`#/orders?size=25`), also when only the fragment changed and no new
+       * document loaded, so an app that rewrites its fragment query at once does not hang it.
        */
       async navigate(url, { exact = false, until } = {}) {
         // A mark on the page being left, so a looser match never passes on the old document.
@@ -330,10 +333,13 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         await send('Page.navigate', { url });
         await send('Page.bringToFront');
         const target = new URL(url);
+        const fragment = !until && !exact && target.hash.length > 1 ? target.hash : null;
         const at = until ? `(${until})`
+          : fragment ? `(location.origin + location.pathname === ${JSON.stringify(target.origin + target.pathname)} && (location.hash === ${JSON.stringify(fragment)} || /^[?\\/]/.test(location.hash.slice(${fragment.length})) && location.hash.startsWith(${JSON.stringify(fragment)})))`
           : exact ? `location.href === ${JSON.stringify(target.href)}`
           : `location.origin + location.pathname === ${JSON.stringify(target.origin + target.pathname)}`;
-        const left = `(window.__klarLeaving !== true || location.href === ${JSON.stringify(target.href)})`;
+        // A fragment change in the same document keeps the mark, so `at` alone decides there.
+        const left = fragment ? 'true' : `(window.__klarLeaving !== true || location.href === ${JSON.stringify(target.href)})`;
         await wait(`${left} && ${at} && document.readyState === "complete"`);
       },
     };
