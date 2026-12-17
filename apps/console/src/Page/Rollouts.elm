@@ -649,7 +649,7 @@ overlays context model =
                 , TextInput.settings context.settings
                 ]
             , Select.view EnvMsg
-                [ Select.options [ Select.option "staging" "staging", Select.option "production" "production" ]
+                [ Select.options [ Select.option "staging" (Texts.envName locale "staging"), Select.option "production" (Texts.envName locale "production") ]
                 , Select.label (Texts.envLabel locale)
                 , Select.settings context.settings
                 ]

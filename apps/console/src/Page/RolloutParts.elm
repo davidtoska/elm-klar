@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Progress as Progress
 import Klar.Remote exposing (Remote)
@@ -27,7 +28,7 @@ cardContent context rollout =
             Settings.locale context.settings
     in
     Layout.stack [ Layout.gap 1 ]
-        ([ Text.caption (rollout.flagKey ++ " / " ++ rollout.env) ]
+        ([ Text.caption (rollout.flagKey ++ " / " ++ Texts.envName locale rollout.env) ]
             ++ (if rollout.status == "paused" then
                     [ Badge.status Theme.Warning
                         (if rollout.pausedByGuard then
@@ -57,9 +58,9 @@ healthRows context health =
             Settings.locale context.settings
 
         percent share =
-            String.fromFloat (toFloat (round (share * 1000)) / 10) ++ " %"
+            Format.percent locale 1 share
     in
-    [ DescriptionList.text (Texts.tenantsLabel locale) (String.fromInt health.tenants)
+    [ DescriptionList.text (Texts.tenantsLabel locale) (Format.int locale health.tenants)
     , DescriptionList.text (Texts.errorShare locale) (percent health.errorShare ++ " (" ++ String.fromInt health.errors ++ "/" ++ String.fromInt health.requests ++ ")")
     , DescriptionList.text (Texts.failureShare locale) (percent health.failureShare ++ " (" ++ String.fromInt health.failures ++ "/" ++ String.fromInt health.deliveries ++ ")")
     ]
@@ -73,9 +74,9 @@ drawerBody context remote rollout =
     in
     [ Layout.stack [ Layout.gap 4 ]
         [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings context.settings ]
-            ([ DescriptionList.text "Flag" (rollout.flagName ++ " (" ++ rollout.flagKey ++ ")")
-             , DescriptionList.text (Texts.envLabel locale) rollout.env
-             , DescriptionList.html "Status" (Badge.status Theme.Neutral (Texts.statusName locale rollout.status))
+            ([ DescriptionList.text (Texts.flagHeading locale) (rollout.flagName ++ " (" ++ rollout.flagKey ++ ")")
+             , DescriptionList.text (Texts.envLabel locale) (Texts.envName locale rollout.env)
+             , DescriptionList.html (Texts.statusHeading locale) (Badge.status Theme.Neutral (Texts.statusName locale rollout.status))
              , DescriptionList.text (Texts.soakLabel locale rollout.minSoakHours) ""
              ]
                 ++ (case rollout.availableAt of

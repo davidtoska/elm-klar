@@ -10,6 +10,7 @@ import Api
 import Api.FlagExtras as Extras exposing (Feature, StaffRow)
 import Context exposing (Context, Out(..))
 import Copy.FlagExtras as Texts
+import Copy.Flags as Flags
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -377,7 +378,7 @@ staffView context model rows =
     Layout.stack [ Layout.gap 3 ]
         [ Text.paragraph (Texts.staffIntro locale)
         , Select.view EnvMsg
-            [ Select.options [ Select.option "production" "Production", Select.option "staging" "Staging" ]
+            [ Select.options [ Select.option "production" (Flags.envName locale "production"), Select.option "staging" (Flags.envName locale "staging") ]
             , Select.label (Texts.staffEnvLabel locale)
             , Select.settings context.settings
             ]

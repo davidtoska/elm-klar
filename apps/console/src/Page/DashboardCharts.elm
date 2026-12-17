@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Card as Card
 import Klar.Chart as Chart
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
@@ -46,7 +47,7 @@ mrrChart settings retry remote =
                 , Chart.stacked
                 , Chart.legend
                 , Chart.showTable
-                , Chart.valueFormat (\v -> String.fromInt (round v))
+                , Chart.valueFormat (\v -> Format.int locale (round v))
                 ]
                 (List.map (\s -> Chart.series s.name (List.map (\v -> toFloat v / 100) s.values)) data.series)
             ]

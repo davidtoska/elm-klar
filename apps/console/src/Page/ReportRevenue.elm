@@ -19,6 +19,7 @@ import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -363,7 +364,7 @@ chart context revenue =
             , Chart.stacked
             , Chart.legend
             , Chart.showTable
-            , Chart.valueFormat (\v -> String.fromInt (round v))
+            , Chart.valueFormat (\v -> Format.int locale (round v))
             ]
             [ series (Texts.colNew locale) Theme.Success .new
             , series (Texts.colExpansion locale) Theme.Info .expansion

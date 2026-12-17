@@ -121,7 +121,7 @@ test('the home of an Owner shows the meters, the next invoice and the rows to ac
   const cookie = await sessionCookie(app.url, KARI);
   const home = (await api(app.url, cookie, 'GET', `/api/tenants/${session.tenantId}/home`)).body;
   const calls = home.usage.meters.find(m => m.metric === 'api_calls');
-  assert.match(await textOf('#usage-text-api_calls'), new RegExp(String(Math.floor(calls.percent))), 'the API call meter agrees');
+  assert.match(await textOf('#usage-text-api_calls'), new RegExp(`^(${Math.floor(calls.percent)}|${Math.round(calls.percent)})\\s?%`), 'the API call meter agrees');
   const upcoming = (await api(app.url, cookie, 'GET', `/api/tenants/${session.tenantId}/billing/upcoming`)).body;
   assert.equal(home.upcoming.totalMinor, upcoming.totalMinor, 'the API agrees with itself');
   const shown = await textOf('#home-next-invoice');

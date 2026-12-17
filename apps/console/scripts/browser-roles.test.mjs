@@ -168,11 +168,13 @@ test('a role in use cannot be deleted: the dialog says how many; a new role can'
   await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.textContent.includes('Emma Dahl'))`, 'Emma in the list');
   await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes('Emma Dahl')).click()`);
   await frames(page);
-  await press('Give the role');
-  if (!(await page.evaluate(`document.body.innerText.includes('members got the role')`))) {
-    await frames(page); // the first click only closed the open list
-    await press('Give the role');
-  }
+  // One click on the save button once Emma is chosen. A pointer press while the option list is open
+  // only closes the list, and a retry decided by reading the page at once raced the save under load
+  // (the drawer had closed by the second press, which then waited its 40 s for a button that was gone).
+  // A plain click event does not pass through the list's outside-press handling, so it saves once.
+  await page.wait(`(() => { const b = document.getElementById('role-add-save'); return !!b && !b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`, 'the Give the role button enabled');
+  await page.evaluate(`document.getElementById('role-add-save').click()`);
+  await frames(page);
   await see(page, '1 members got the role.');
   await page.wait(`document.getElementById('role-members-list') || document.body.innerText.includes('emma@nordlys.example')`, 'Emma in the list of members');
   const emma = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members?q=emma`)).body.items[0];

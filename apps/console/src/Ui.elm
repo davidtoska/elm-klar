@@ -49,6 +49,10 @@ pageHeader config =
                     []
 
                 else
+                    -- KLAR GAP: PageHeader.actions moves below the title when narrow, but the
+                    -- row of actions does not wrap: at 390 px the third button of Billing and of
+                    -- the tenant overview runs past the right edge (clipped, no page scroll). A
+                    -- Layout.row with wrap (and fill) inside the actions did not help; no fallback.
                     [ PageHeader.actions config.actions ]
                )
         )

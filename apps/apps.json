@@ -80,6 +80,7 @@
         "apps/harbor/scripts/browser-approval.test.mjs",
         "apps/harbor/scripts/browser-portal.test.mjs",
         "apps/harbor/scripts/browser-stock.test.mjs",
+        "apps/harbor/scripts/browser-receiving.test.mjs",
         "apps/harbor/scripts/browser-supply.test.mjs"
       ]
     },
@@ -137,6 +138,7 @@
         "apps/people/scripts/browser-leaveadmin.test.mjs",
         "apps/people/scripts/browser-j18.test.mjs",
         "apps/people/scripts/browser-checklists.test.mjs",
+        "apps/people/scripts/browser-calibration.test.mjs",
         "apps/people/scripts/browser-reviews.test.mjs"
       ]
     },
@@ -221,6 +223,7 @@
         "apps/helpdesk/scripts/browser-queues.test.mjs",
         "apps/helpdesk/scripts/browser-assistant.test.mjs", "apps/helpdesk/scripts/browser-merge.test.mjs",
         "apps/helpdesk/scripts/browser-notifications.test.mjs",
+        "apps/helpdesk/scripts/browser-problems.test.mjs",
         "apps/helpdesk/scripts/browser-macros.test.mjs"
       ]
     },
@@ -275,6 +278,7 @@
         "apps/campus/scripts/browser-teaching.test.mjs",
         "apps/campus/scripts/browser-sweeps.test.mjs",
         "apps/campus/scripts/browser-grades.test.mjs",
+        "apps/campus/scripts/browser-followups.test.mjs",
         "apps/campus/scripts/browser-messages.test.mjs"
       ]
     },
@@ -313,6 +317,7 @@
         "apps/console/scripts/browser-plans.test.mjs", "apps/console/scripts/browser-billing.test.mjs", "apps/console/scripts/browser-billing-change.test.mjs", "apps/console/scripts/browser-billing-pay.test.mjs",
         "apps/console/scripts/browser-dashboard.test.mjs",
         "apps/console/scripts/browser-reports.test.mjs",
+        "apps/console/scripts/browser-language.test.mjs",
         "apps/console/scripts/browser-security.test.mjs"
       ]
     }

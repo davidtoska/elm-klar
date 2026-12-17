@@ -239,6 +239,8 @@ func TestServerMessagesNorwegian(t *testing.T) {
 	astrid := ts.as("astrid@fjordbase.example")
 	astrid.lang = "nb"
 	id := ts.tenantID("nordlys")
+	ola := ts.one(`SELECT id FROM users WHERE email='ola@nordlys.example'`)
+	invoice := ts.one(`SELECT id FROM invoices WHERE status='void' OR status='paid' ORDER BY id LIMIT 1`)
 	cases := []struct {
 		name, method, path string
 		body               any
@@ -252,6 +254,32 @@ func TestServerMessagesNorwegian(t *testing.T) {
 		{"impersonation", "POST", "/api/impersonations", map[string]any{"reason": "x"}, "Oppgi en grunn på minst 10 tegn"},
 		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"own": []any{strings.Repeat("x", 70<<10)}}, "Høyst 64 KiB"},
 		{"notifications", "POST", "/api/notifications/read", map[string]any{}, "Oppgi ids eller all"},
+		// S23: one failing request per remaining area file.
+		{"members", "PUT", fmt.Sprintf("/api/tenants/%d/members/%d", id, ola), map[string]any{"version": 1, "name": ""}, "Skriv inn et navn på 1 til 120 tegn"},
+		{"roles matrix", "PUT", fmt.Sprintf("/api/tenants/%d/roles/matrix", id), map[string]any{"changes": []any{}}, "Velg minst én endring"},
+		{"roles", "POST", fmt.Sprintf("/api/tenants/%d/roles", id), map[string]any{"name": ""}, "Skriv inn et navn på 1 til 60 tegn"},
+		{"api keys", "POST", fmt.Sprintf("/api/tenants/%d/api-keys", id), map[string]any{"name": "", "env": "live", "scopes": []string{"documents.read"}}, "Skriv inn et navn på 1 til 80 tegn"},
+		{"api requests", "GET", fmt.Sprintf("/api/tenants/%d/api-requests?sort=nope", id), nil, "Ukjent sorteringsnøkkel"},
+		{"webhooks", "POST", fmt.Sprintf("/api/tenants/%d/webhooks", id), map[string]any{"url": "ftp://example.com"}, "Adressen må starte med https://"},
+		{"deliveries", "GET", "/api/deliveries?codeClass=4xx", nil, "Velg også en status"},
+		{"events", "GET", "/api/events?sort=nope", nil, "Ukjent sorteringsnøkkel"},
+		{"flags", "POST", "/api/flags", map[string]any{"key": "s23-test", "name": ""}, "Skriv inn et navn på 2 til 120 tegn"},
+		{"rollouts", "POST", "/api/rollouts", map[string]any{"env": ""}, "Velg et miljø"},
+		{"plans", "POST", "/api/plans", map[string]any{"name": ""}, "Navnet er 2 til 60 tegn"},
+		{"subscription", "POST", fmt.Sprintf("/api/tenants/%d/subscription/change", id), map[string]any{"planKey": "nope"}, "Velg en plan fra listen"},
+		{"payments", "POST", fmt.Sprintf("/api/invoices/%d/pay", invoice), map[string]any{"amountMinor": 0}, "Fakturaen kan ikke motta betalinger"},
+		{"usage", "GET", fmt.Sprintf("/api/tenants/%d/usage/summary?period=nope", id), nil, "Velg denne måneden"},
+		{"reports", "GET", "/api/reports/revenue?from=2001-03&to=2001-02", nil, "Velg måneder til og med inneværende måned"},
+		{"audit", "GET", "/api/audit?sort=nope", nil, "Ukjent sorteringsnøkkel"},
+		{"domains", "POST", fmt.Sprintf("/api/tenants/%d/domains", id), map[string]any{"name": "nope"}, "Skriv inn et domene som example.com"},
+		{"platform settings", "PUT", "/api/platform-settings", map[string]any{"sellerName": ""}, "Skriv inn et navn på 2 til 120 tegn"},
+		{"preferences", "PUT", "/api/preferences", map[string]any{"bogus": 1}, "Ukjent innstilling"},
+		{"profile", "PUT", "/api/profile", map[string]any{"name": ""}, "Skriv inn et navn på 1 til 120 tegn"},
+		{"notes", "POST", fmt.Sprintf("/api/tenants/%d/notes", id), map[string]any{"body": ""}, "Skriv et notat på 1 til 4000 tegn"},
+		{"staff", "POST", "/api/staff", map[string]any{"name": ""}, "Skriv inn et navn på 1 til 120 tegn"},
+		{"tenant create", "POST", "/api/tenants", map[string]any{"name": "Prøve AS", "slug": "A"}, "Bruk 3 til 40 tegn"},
+		{"closure", "POST", fmt.Sprintf("/api/tenants/%d/restore", id), map[string]any{}, "Bare en stengt organisasjon kan gjenopprettes"},
+		{"two-step", "POST", "/api/mfa/enrol", map[string]any{}, "Ansattkontoer bruker ikke denne siden"},
 	}
 	for _, c := range cases {
 		r := astrid.send(c.method, c.path, c.body)

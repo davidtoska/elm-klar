@@ -16,6 +16,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Date as Date
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -174,17 +175,9 @@ update context msg model =
 -- VIEW
 
 
-number : Int -> String
-number n =
-    let
-        group digits =
-            if String.length digits <= 3 then
-                digits
-
-            else
-                group (String.dropRight 3 digits) ++ "\u{00A0}" ++ String.right 3 digits
-    in
-    group (String.fromInt n)
+number : Locale -> Int -> String
+number =
+    Format.int
 
 
 unitOf : String -> String
@@ -222,9 +215,9 @@ meterView context meter =
                 (min 120 meter.percent)
             , Html.p [ Attr.id ("usage-text-" ++ meter.metric) ]
                 [ Html.text
-                    (String.fromFloat meter.percent
-                        ++ " %. "
-                        ++ Texts.projection locale (number meter.used ++ unitOf meter.metric) (number meter.projected ++ unitOf meter.metric) (number meter.included ++ unitOf meter.metric)
+                    (Format.percent locale 0 (meter.percent / 100)
+                        ++ ". "
+                        ++ Texts.projection locale (number locale meter.used ++ unitOf meter.metric) (number locale meter.projected ++ unitOf meter.metric) (number locale meter.included ++ unitOf meter.metric)
                     )
                 ]
             ]

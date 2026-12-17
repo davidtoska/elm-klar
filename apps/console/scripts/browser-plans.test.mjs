@@ -89,7 +89,7 @@ test('Usage: Nordlys meter at 83 %, last month a daily line, last 12 months bars
   await open(`/tenants/${nordlys}/usage`);
   await settled('Usage');
   await page.wait(`!!document.getElementById('usage-text-api_calls')`, 'the meter text');
-  assert.match(await page.evaluate(`document.getElementById('usage-text-api_calls').innerText`), /^83 %/);
+  assert.match(await page.evaluate(`document.getElementById('usage-text-api_calls').innerText`), /^83\s?%/);
   assert.deepEqual(await checkPage(page), []);
   await press('Last month');
   await page.wait(`!!document.getElementById('usage-chart-api_calls')`, 'the line chart');

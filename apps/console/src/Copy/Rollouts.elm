@@ -10,9 +10,11 @@ module Copy.Rollouts exposing
     , createTitle
     , drawerLabel
     , envLabel
+    , envName
     , errorShare
     , exposedHeading
     , failureShare
+    , flagHeading
     , flagKeyLabel
     , guardNote
     , guardWould
@@ -32,6 +34,7 @@ module Copy.Rollouts exposing
     , rollbackQuestion
     , rolloutsTitle
     , soakLabel
+    , statusHeading
     , statusName
     , tenantsLabel
     , unexposedHeading
@@ -131,6 +134,28 @@ statusName locale status =
 envLabel : Locale -> String
 envLabel locale =
     pick locale "Miljø" "Environment"
+
+
+{-| The name of an environment code, as the flag pages write it.
+-}
+envName : Locale -> String -> String
+envName locale env =
+    case env of
+        "staging" ->
+            pick locale "Staging" "Staging"
+
+        _ ->
+            pick locale "Produksjon" "Production"
+
+
+flagHeading : Locale -> String
+flagHeading locale =
+    pick locale "Flagg" "Flag"
+
+
+statusHeading : Locale -> String
+statusHeading locale =
+    pick locale "Status" "Status"
 
 
 variationLabel : Locale -> String
