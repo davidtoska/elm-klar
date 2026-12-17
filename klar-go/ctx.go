@@ -16,7 +16,7 @@ import (
 
 const maxBody = 1 << 20
 
-// Ctx is one request.
+// Ctx is one request, or one App.Run (a Job).
 type Ctx[U Account] struct {
 	// W is the response. A handler that writes it itself (a streamed answer) gets nothing
 	// more written after it returns: its answer and Status are then ignored.
@@ -25,7 +25,8 @@ type Ctx[U Account] struct {
 	// DB is the transaction of the request in a change, and the database otherwise.
 	DB DB
 	// User is the signed-in user. It is the zero value on a Public route, and on an Anyone
-	// route that came without a good session.
+	// route that came without a good session, and in an App.Run (never read it there, nor
+	// call c.User.Can: Require already answers nil for the system).
 	User U
 	// Status is the HTTP status of the answer: 200 unless the handler sets it (201 for
 	// something created, 204 with a nil answer).
@@ -34,6 +35,7 @@ type Ctx[U Account] struct {
 	app           *App[U]
 	userID        int64
 	signedIn      bool
+	system        string  // the Job.Actor of a Run; "" in a request
 	anyone        bool    // the route's permission is Anyone
 	byHeader      bool    // the session came in the Authorization header (Config.SessionHeader)
 	token         string  // the session token, for SessionToken
@@ -102,9 +104,9 @@ func (c *Ctx[U]) NotFound() *Problem {
 
 // Require returns nil when the user holds the permission, and the 403 that names it
 // otherwise. A route's own permission is already checked; this is for a rule that depends
-// on the request.
+// on the request. In a Run (the system acting) it is always nil.
 func (c *Ctx[U]) Require(permission string) error {
-	if c.signedIn && c.User.Can(permission) {
+	if c.system != "" || (c.signedIn && c.User.Can(permission)) {
 		return nil
 	}
 	return c.Fail(403, "forbidden", "Your role may not do this. It needs "+permission+".", "Rollen din har ikke lov til dette. Det krever "+permission+".")

@@ -213,6 +213,9 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 // not sign in, and no session is made; a Problem from Config.SessionPolicy refuses it too.
 // On an Anyone change, each live session it ends gets the audit row auth.logout.
 func (c *Ctx[U]) SignIn(userID int64) error {
+	if c.system != "" {
+		return errors.New("klar: SignIn in a Run; a job has no session")
+	}
 	u, err := c.app.cfg.LoadUser(c.DB, userID)
 	if err != nil {
 		return err
@@ -392,6 +395,9 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 //		return map[string]bool{"signedOut": true}, c.SignOut()
 //	})
 func (c *Ctx[U]) SignOut() error {
+	if c.system != "" {
+		return errors.New("klar: SignOut in a Run; a job has no session")
+	}
 	if !c.changing {
 		return errors.New("klar: SignOut is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
 	}

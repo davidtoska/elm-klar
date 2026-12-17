@@ -68,7 +68,7 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	if c.key != "" {
 		var old stored
 		var oldHash string
-		err = tx.QueryRow(`SELECT body_hash,status,body FROM klar_idempotency WHERE user_id=? AND key=?`, c.userID, c.key).Scan(&oldHash, &old.status, &old.body)
+		err = tx.QueryRow(`SELECT body_hash,status,body FROM klar_idempotency WHERE user_id=? AND key=?`, c.userID, c.storeKey()).Scan(&oldHash, &old.status, &old.body)
 		if err == nil {
 			if oldHash != hash {
 				p := c.Fail(422, "idempotencyKeyReused", "This Idempotency-Key was used for a different request.", "Denne Idempotency-Key er brukt for en annen forespørsel.")
@@ -113,7 +113,7 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			}
 		}
 		if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
-			c.userID, c.key, c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {
+			c.userID, c.storeKey(), c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {
 			return nil, err
 		}
 	}
@@ -206,4 +206,15 @@ func (a *App[U]) pruneKeys(now time.Time) {
 	if due {
 		_, _ = a.db.Exec(`DELETE FROM klar_idempotency WHERE at<?`, stamp(now.Add(-keyLifetime)))
 	}
+}
+
+// storeKey is the key of the change in klar_idempotency: the Idempotency-Key in a request,
+// and in a Run one made of the actor, the tenant and Job.Key, so two jobs that share a Key
+// never answer for each other.
+func (c *Ctx[U]) storeKey() string {
+	if c.system == "" {
+		return c.key
+	}
+	sum := sha256.Sum256([]byte(c.system + "\x00" + strconv.FormatInt(c.tenant, 10) + "\x00" + c.key))
+	return "job:" + hex.EncodeToString(sum[:])
 }

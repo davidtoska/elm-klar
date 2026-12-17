@@ -129,6 +129,22 @@
 // change route that checks a code calls [Ctx.ConfirmSecondFactor]. Without SessionPolicy
 // nothing of this runs.
 //
+// # Jobs
+//
+// A change the system makes by itself (a demo ticker's step, a scheduled job, an import
+// running in the background) is [App.Run] with a [Job]: the handler gets a Ctx as on a
+// route and runs as a change does, in one transaction with its audit rows (user_id NULL,
+// user_name Job.Actor), rolled back on an error, with Ctx.OnRefusal and an optional
+// Job.Key (it holds about a day). Never write klar_audit or open a transaction by hand for
+// one: a step that keeps the same rules as a route calls the route's own helpers with c.DB.
+// A run holds the write lock until it ends, so a step is short and a long import is many
+// Runs.
+//
+//	err := app.Run(klar.Job{Actor: "System"}, func(c *klar.Ctx[*User]) (any, error) {
+//		... // the step's writes, with c.DB
+//		return nil, c.Audit("order.ship", "order", id, "Order shipped", nil)
+//	})
+//
 // # Lists
 //
 // A [List] is the server side of a table: its columns, joins, conditions and sort keys.
@@ -240,8 +256,8 @@
 // text that is the plain decimal form of an int64 ("12") is stored as that number, ""
 // as 0, and a text that reads as a number in any other form ("007", "1e3", " 12") is
 // refused, so what is stored is what was given.
-// In a request, write to it only with [Ctx.Audit]. Outside one (a seed, a scheduled job)
-// the application inserts the row itself, with the same shape:
+// Write to it only with [Ctx.Audit], in a request or an [App.Run]. A seed, which runs
+// before the server, may insert the rows itself, with the same shape:
 //
 //	INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary)
 //	VALUES('2026-12-15T09:00:00Z', NULL, 'system', 'order.import', 'order', 42, 'Order imported')

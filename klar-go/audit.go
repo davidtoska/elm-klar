@@ -30,13 +30,15 @@ type Change struct {
 // database would change it on the way in; so is any other type, and an unsigned value
 // above the int64 range.
 //
-// The row carries the request's tenant (Ctx.Tenant) in tenant_id, NULL when it is 0.
+// The row carries the request's tenant (Ctx.Tenant) in tenant_id, NULL when it is 0. In a
+// Run the row names Job.Actor, with user_id NULL.
 //
-// A change whose handler never calls Audit still gets one row, "request.write".
+// A change whose handler never calls Audit still gets one row, "request.write" (in a Run,
+// "system.write", and only when it changed rows).
 func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any) error {
 	c.audited = true
 	var userID any
-	name := ""
+	name := c.system // a Run: user_id NULL
 	if c.signedIn {
 		userID, name = c.userID, c.User.AuditName()
 	}
