@@ -10,7 +10,9 @@
 //      Next; during the press the problem is drawn but hidden and Next has not moved; after the
 //      release it shows and takes its room;
 //   2. the submit button ("Save", Button.submit in FormLayout.actions) does the same;
-//   3. a problem that was already shown stays shown and in place during a later press.
+//   3. a problem that was already shown stays shown and in place during a later press;
+//   4. a masked field's "Required" goes on the keystroke that completes the number, not on the
+//      blur, so a press on Save right after typing lands (Harbor H10).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,17 +37,20 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Locale as Locale
+import Klar.MaskedInput as MaskedInput
 
 
 type alias Fields =
     { name : Form.Field String
     , email : Form.Field String
+    , orgNumber : Form.Field (Maybe String)
     }
 
 
 type alias Values =
     { name : String
     , email : String
+    , orgNumber : String
     }
 
 
@@ -54,6 +59,7 @@ form =
     Spec.define "order" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.required)
         |> Spec.with (Spec.text "Email" |> Spec.required)
+        |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.required)
         |> Spec.build
 
 
@@ -109,6 +115,7 @@ view model =
         , FormLayout.view [ FormLayout.id "order", FormLayout.onSubmit Save ]
             [ Form.textInput v fields.name []
             , Form.textInput v fields.email []
+            , Form.maskedInput v fields.orgNumber []
             , Button.view [ Button.onClick Next, Button.id "fixture-next" ] "Next"
             , FormLayout.actions [ Button.view [ Button.primary, Button.submit, Button.id "fixture-save" ] "Save" ]
             ]
@@ -229,6 +236,40 @@ test('Form: a press below a focused empty required field is not lost to its prob
       },
     });
     assert.equal(await count(b, 'fixture-nexts'), 2, 'Next ran again');
+    assert.deepEqual(b.errors, []);
+  });
+
+  // Harbor H10: "Required" under a masked field (an organisation number), then the number is
+  // typed and Save pressed at once. The message follows the keystrokes (no blur needed): it
+  // goes on the last digit, while the field still has focus, so Save is already in its new
+  // place before the press, and the blur of the press changes nothing. (Elm draws on the next
+  // animation frame: a script that measures Save in the same frame as the keystroke sees the
+  // old place, which a person cannot do; wait a frame after typing before measuring.)
+  await t.test('4. a masked field typed right after its "Required": the message goes while typing; one press on Save runs it', async () => {
+    const id = await b.evaluate(`[...document.querySelectorAll('label')].find(l => l.textContent.trim().startsWith('Organisation number')).htmlFor`);
+    await focusField(b, id);
+    await focusField(b, 'order-name');
+    assert.deepEqual(await problem(b, id), { text: 'Required', shown: true }, 'the empty number shows Required');
+    const withMessage = await rect(b, '#fixture-save');
+    await focusField(b, id);
+    await b.send('Input.insertText', { text: '97476067' });
+    await frames(b);
+    assert.deepEqual(await problem(b, id), { text: 'Too short: 8 of 9 digits', shown: true }, 'an unfinished number says so while typing');
+    await b.send('Input.insertText', { text: '3' });
+    await frames(b);
+    assert.equal(await b.evaluate('document.activeElement.id'), id, 'still typing in the field');
+    assert.equal((await problem(b, id)).text, '', 'the complete number clears the message on input, before any blur');
+    const before = await rect(b, '#fixture-save');
+    assert.ok(before.top < withMessage.top, 'Save took the freed room while the person was typing');
+    const saves = await count(b, 'fixture-saves');
+    await slowClickAt(b, before, {
+      holdMs: 100,
+      during: async () => {
+        assert.equal((await rect(b, '#fixture-save')).top, before.top, 'the blur of the press moves nothing');
+      },
+    });
+    assert.equal(await count(b, 'fixture-saves'), saves + 1, 'Save ran on the first press');
+    assert.equal((await problem(b, id)).text, '', 'no message after leaving the field');
     assert.deepEqual(b.errors, []);
   });
 });

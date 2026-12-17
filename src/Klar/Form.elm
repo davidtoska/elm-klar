@@ -736,9 +736,10 @@ text changes: compare it before and after `update`. It follows the box after a
 pause of 300 ms in the typing, so write no debounce of your own, and send the
 text with the request so that a late answer to an old text can be dropped. There
 is no "query changed" message and no stored previous text: the comparison above
-is the pattern. `query` is `""` as soon as the list closes, also after the user
-chose an option, so an option that needs the typed text (a "Create bolt" row)
-must read it while the list is open and keep it in your model.
+is the pattern. For a `select` or `multiSelect`, `query` is `""` as soon as the
+list closes, also after the user chose an option, so an option that needs the
+typed text (a "Create bolt" row) must read it while the list is open and keep it
+in your model.
 
     FormMsg inner ->
         let
@@ -1086,10 +1087,14 @@ problemInRow =
 {-| Gives the form the problems of a failed save. Each is shown at its field
 and in the summary until that field is edited, and counts as a problem
 (`problems`, `toValues`) for as long. Every problem of the form shows from now
-on, the form moves to the step of the first problem (so that its summary is the
-one on screen), and the focus goes to the summary. On the review step (the last
-step, when it has no fields) the form stays: its summary lists every problem of
-every step, each with a button that goes there. A problem the form cannot place
+on, the form moves to the step of the first problem (so that its field and its
+summary are the ones on screen), and the focus goes to the summary. This holds
+also when the save was made from a review step (the last step, when it has no
+fields): a 422 about step 1's email brings the person back to step 1, to the
+email with its message under it; you do not need `goToProblem` for it. Back on
+the review step, its summary lists every problem of every step, each with a
+button that goes there. A problem only of the whole form (below) moves nothing.
+A problem the form cannot place
 on a field (a row the user has since removed, or a form-level key such as `"_"`
 that no field has) is never dropped: the summary lists it for the whole form,
 on every step, with its own `label` and `message`. It is a message, not a
@@ -1510,6 +1515,42 @@ options nor a `setOption` shows "Unknown value".
 For thousands of records it is the same wiring as a `select` that searches the
 server: add `Autocomplete.serverSearch`, fetch when `query` changes, and load a
 saved value with `setOption` so its label shows before the first search.
+
+**Free text with suggestions** (an event location, a city: any text is a value
+and the suggestions only help) is not this control, whose value is a picked
+suggestion. Declare the field as `Spec.text` and draw
+[Klar.Autocomplete](Klar-Autocomplete) yourself, as under "Your own control":
+its `State` in your model, made with the field's `domId`; each change of its
+text goes to the form with `edit`; leaving it sends `left`; its message comes
+from `problemText`. The form then checks, saves and reverts it as any text field.
+
+    -- init: Autocomplete.init (Form.domId fields.location)
+    --       |> Autocomplete.setText (Form.get fields.location model.form)
+    LocationMsg inner ->
+        let
+            ( location, cmd ) =
+                Autocomplete.update inner model.location
+
+            ( formState, formCmd ) =
+                if Autocomplete.text location == Autocomplete.text model.location then
+                    ( model.form, Cmd.none )
+
+                else
+                    Form.update form (Form.edit fields.location (Autocomplete.text location)) model.form
+        in
+        ( { model | location = location, form = formState }
+        , Cmd.batch [ Cmd.map LocationMsg cmd, Cmd.map FormMsg formCmd ]
+        )
+
+    -- view
+    Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
+        [ Autocomplete.view LocationMsg
+            [ Autocomplete.label "Location"
+            , Autocomplete.options places
+            , Autocomplete.errorMaybe (Form.problemText v fields.location)
+            ]
+            model.location
+        ]
 
 -}
 autocomplete : View msg -> Field (Maybe id) -> Remote (List (Select.Option id)) -> List (Autocomplete.Attribute String msg) -> Html msg

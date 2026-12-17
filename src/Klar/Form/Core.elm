@@ -2573,21 +2573,12 @@ rejected found ((Form form) as declared) (State data) =
         first =
             standing (diagnose Locale.default declared withServer defs) defs |> List.head
 
-        last =
-            max 0 (List.length form.steps - 1)
-
-        onReview =
-            data.current == last && isEmptyStep last defs
-
         landed =
             case ( first, form.steps ) of
                 ( Just d, _ :: _ ) ->
-                    -- the review step lists every problem of every step: stay there
-                    if onReview then
-                        withServer
-
-                    else
-                        { withServer | current = d.step }
+                    -- also from the review step: the field of the first problem is then on
+                    -- screen, with its message under it, and the summary there names it
+                    { withServer | current = d.step }
 
                 _ ->
                     withServer

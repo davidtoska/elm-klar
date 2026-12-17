@@ -782,7 +782,7 @@ stepProblems =
                 , advanced typed |> Tuple.first |> stepOf
                 )
                     |> Expect.equal ( Just Company, Just Contacts )
-        , test "a rejected save on the review step stays there and lists every problem with a way to go to it" <|
+        , test "a rejected save on the review step goes to the step of the first problem, which holds the way back until it is fixed" <|
             \_ ->
                 let
                     onReview =
@@ -791,25 +791,23 @@ stepProblems =
                     ( state, _ ) =
                         Form.rejected [ Form.problem f.name "Taken." ] form onReview
 
-                    goToIt =
-                        Form.problems Locale.en form state
-                            |> List.head
-                            |> Maybe.map (\p -> Form.goToProblem form p state |> Tuple.first)
-                            |> Maybe.withDefault state
+                    backOnReview =
+                        Form.goTo form Review state |> Tuple.first
                 in
                 Expect.all
-                    [ \_ -> stepOf state |> Expect.equal (Just Review)
-                    , \_ -> Form.summary (bound state) |> showsText "Name (Company): Taken."
+                    [ \_ -> stepOf state |> Expect.equal (Just Company)
+                    , \_ -> Form.summary (bound state) |> showsText "Name: Taken."
+                    , \_ -> Form.textInput (bound state) f.name [] |> showsText "Taken."
                     , \_ ->
                         Form.stepper (bound state) []
                             |> Query.fromHtml
                             |> Query.find [ Selector.class "klar-stepper__step--failed" ]
                             |> Query.has [ Selector.text "Company" ]
                     , \_ -> Form.hasProblems form state |> Expect.equal True
-                    , \_ -> stepOf goToIt |> Expect.equal (Just Company)
+                    , \_ -> stepOf backOnReview |> Expect.equal (Just Company)
                     ]
                     ()
-        , test "a rejected save on the review step stays there also when the problem is in a later step's row" <|
+        , test "a rejected save on the review step goes to the step of a row's problem" <|
             \_ ->
                 let
                     row =
@@ -824,8 +822,8 @@ stepProblems =
                                 ( filled, Cmd.none )
                 in
                 Expect.all
-                    [ \_ -> stepOf state |> Expect.equal (Just Review)
-                    , \_ -> Form.summary (bound state) |> showsText "Contact 2, Email (Contacts): This domain is blocked."
+                    [ \_ -> stepOf state |> Expect.equal (Just Contacts)
+                    , \_ -> Form.summary (bound state) |> showsText "Contact 2, Email: This domain is blocked."
                     ]
                     ()
         ]

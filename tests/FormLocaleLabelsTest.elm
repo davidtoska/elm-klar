@@ -276,7 +276,7 @@ suite =
                         |> Form.problems Locale.nb form
                         |> List.map .label
                         |> Expect.equal [ "Line 1, Debet" ]
-            , test "the review step lists the problem under the label in the language" <|
+            , test "a rejected save from the review step lists the problem under the label in the language, on its step" <|
                 \_ ->
                     Form.init steppedFormReal
                         |> Form.set (Form.fields steppedFormReal).name "Acme"
@@ -286,7 +286,7 @@ suite =
                         |> Tuple.first
                         |> (\state -> Form.summary (Form.bind Locale.nb identity steppedFormReal state))
                         |> Query.fromHtml
-                        |> Query.has [ Selector.text "Kundenavn (Customer): Taken" ]
+                        |> Query.has [ Selector.text "Kundenavn: Taken" ]
             , test "label before required and withMessage, or after them, gives the same" <|
                 \_ ->
                     Form.problems Locale.nb codeForm (Form.init codeForm)
