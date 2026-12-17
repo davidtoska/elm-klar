@@ -5,11 +5,13 @@ import (
 	"errors"
 	klar "github.com/davidtoska/elm-klar/klar-go"
 	"net/http"
-	"strconv"
 	"strings"
 )
 
 func listUsers(c *Ctx) (any, error) {
+	if c.User.Can("user.manage") && c.Param("page") != "" {
+		return pagedUsers(c)
+	}
 	rows, err := c.DB.Query(`SELECT id,email,name,role_name,active,version FROM users ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -35,6 +37,10 @@ type userInput struct {
 	Password string `json:"password"`
 	Active   *bool  `json:"active"`
 	Version  int    `json:"version"`
+
+	Availability *string  `json:"availability"`
+	Capacity     *int     `json:"capacity"`
+	Queues       *[]int64 `json:"queues"`
 }
 
 func createUser(c *Ctx) (any, error) {
@@ -59,6 +65,9 @@ func createUser(c *Ctx) (any, error) {
 	if len(in.Password) < 10 {
 		f.Add("password", "Use at least 10 characters.", "Bruk minst 10 tegn.")
 	}
+	if in.Capacity != nil && (*in.Capacity < 1 || *in.Capacity > 200) {
+		f.Add("capacity", "Use 1 to 200 tickets.", "Bruk 1 til 200 saker.")
+	}
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
@@ -68,11 +77,24 @@ func createUser(c *Ctx) (any, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	if in.Capacity != nil {
+		if _, err = c.DB.Exec(`UPDATE users SET capacity=? WHERE id=?`, *in.Capacity, id); err != nil {
+			return nil, err
+		}
+	}
+	if in.Queues != nil {
+		if err = setQueues(c, f, id, *in.Queues); err != nil {
+			return nil, err
+		}
+		if err = f.Err(); err != nil {
+			return nil, err
+		}
+	}
 	if err = c.Audit("user.create", "user", id, in.Email+" "+in.Role, nil); err != nil {
 		return nil, err
 	}
 	c.Status = http.StatusCreated
-	return User{ID: id, Email: in.Email, Name: in.Name, Role: in.Role, Active: true, Version: 1}, nil
+	return scanUserRow(c.DB.QueryRow(`SELECT `+userColumns+` FROM users u WHERE u.id=?`, id))
 }
 
 func updateUser(c *Ctx) (any, error) {
@@ -112,45 +134,59 @@ func updateUser(c *Ctx) (any, error) {
 	if id == c.User.ID && (!want || in.Role != cur.Role) {
 		f.Add("role", "You cannot change your own role or deactivate yourself.", "Du kan ikke endre din egen rolle eller deaktivere deg selv.")
 	}
+	var availability string
+	var capacity int
+	if in.Availability != nil && !contains([]string{"online", "away", "offline"}, *in.Availability) {
+		f.Add("availability", "Choose online, away or offline.", "Velg online, away eller offline.")
+	}
+	if in.Capacity != nil && (*in.Capacity < 1 || *in.Capacity > 200) {
+		f.Add("capacity", "Use 1 to 200 tickets.", "Bruk 1 til 200 saker.")
+	}
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE users SET name=?,role_name=?,active=?,version=version+1 WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
 		return nil, err
 	}
-	if !want {
+	if in.Availability != nil {
+		availability = *in.Availability
+		if _, err = c.DB.Exec(`UPDATE users SET availability=? WHERE id=?`, availability, id); err != nil {
+			return nil, err
+		}
+	}
+	if in.Capacity != nil {
+		capacity = *in.Capacity
+		if _, err = c.DB.Exec(`UPDATE users SET capacity=? WHERE id=?`, capacity, id); err != nil {
+			return nil, err
+		}
+	}
+	if in.Queues != nil {
+		if err = setQueues(c, f, id, *in.Queues); err != nil {
+			return nil, err
+		}
+		if err = f.Err(); err != nil {
+			return nil, err
+		}
+	}
+	unassigned := 0
+	if !want && active == 1 {
 		// A deactivated user loses the session and the open work goes back to the queue.
-		if _, err = c.DB.Exec(`DELETE FROM klar_sessions WHERE user_id=?`, id); err != nil {
+		if unassigned, err = deactivateUser(c, id, cur.Name); err != nil {
 			return nil, err
-		}
-		freed, err := c.DB.Query(`SELECT id FROM tickets WHERE assignee_id=? AND status IN ('new','open','pending')`, id)
-		if err != nil {
-			return nil, err
-		}
-		var ticketIDs []int64
-		for freed.Next() {
-			var tid int64
-			if err = freed.Scan(&tid); err != nil {
-				freed.Close()
-				return nil, err
-			}
-			ticketIDs = append(ticketIDs, tid)
-		}
-		freed.Close()
-		if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=NULL,version=version+1 WHERE assignee_id=? AND status IN ('new','open','pending')`, id); err != nil {
-			return nil, err
-		}
-		for _, tid := range ticketIDs {
-			if err = c.event(tid, "assignee", strconv.FormatInt(id, 10), "none"); err != nil {
-				return nil, err
-			}
 		}
 	}
 	if err = c.Audit("user.update", "user", id, in.Role, nil); err != nil {
 		return nil, err
 	}
 	cur.Name, cur.Role, cur.Active, cur.Version = in.Name, in.Role, want, cur.Version+1
-	return cur, nil
+	row, err := scanUserRow(c.DB.QueryRow(`SELECT `+userColumns+` FROM users u WHERE u.id=?`, id))
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		UserRow
+		Unassigned int `json:"unassigned"`
+	}{row, unassigned}, nil
 }
 
 // ---- queues and tags ----

@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -23,6 +23,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Live
 import Load exposing (enter, refreshed)
+import Page.Admin
 import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
@@ -108,6 +109,7 @@ init flags url key =
       , sla = Page.Sla.init
       , views = Page.Views.init
       , audit = Page.Audit.init
+      , admin = Page.Admin.init Locale.en
       , print = Page.Print.init
       , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
@@ -395,6 +397,9 @@ update msg model =
 
         PrintMsg inner ->
             fromPrint (printPage ()) (Page.Print.update inner model.print) model
+
+        AdminMsg inner ->
+            fromAdmin (Page.Admin.update l (seed model) inner model.admin) model
 
         AuditMsg inner ->
             fromAudit (Page.Audit.update l inner model.audit) model

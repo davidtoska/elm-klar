@@ -17,6 +17,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Live
+import Page.Admin
 import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
@@ -90,6 +91,7 @@ type alias Model =
     , sla : Page.Sla.State
     , views : Page.Views.State
     , audit : Page.Audit.State
+    , admin : Page.Admin.State
     , print : Page.Print.State
     , automationRuns : Page.AutomationRuns.State
     , search : Page.Search.State
@@ -134,6 +136,7 @@ type Msg
     | SlaMsg Page.Sla.Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
+    | AdminMsg Page.Admin.Msg
     | PrintMsg Page.Print.Msg
     | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg

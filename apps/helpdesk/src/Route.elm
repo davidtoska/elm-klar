@@ -19,6 +19,9 @@ type Route
     | Audit
     | Print Int
     | AutomationRuns
+    | Users
+    | UserEdit Int
+    | Roles
     | Tickets String
     | Ticket Int
     | NewTicket
@@ -81,6 +84,15 @@ fromUrl url =
 
         [ "automations", "runs" ] ->
             AutomationRuns
+
+        [ "admin", "users" ] ->
+            Users
+
+        [ "admin", "users", id ] ->
+            String.toInt id |> Maybe.map UserEdit |> Maybe.withDefault NotFound
+
+        [ "admin", "roles" ] ->
+            Roles
 
         [ "tickets" ] ->
             Tickets query
@@ -146,6 +158,15 @@ permission route =
         AutomationRuns ->
             Just "automation.read"
 
+        Users ->
+            Just "user.manage"
+
+        UserEdit _ ->
+            Just "user.manage"
+
+        Roles ->
+            Just "user.manage"
+
         NewTicket ->
             Just "ticket.create"
 
@@ -200,6 +221,15 @@ href route =
 
         AutomationRuns ->
             "/automations/runs"
+
+        Users ->
+            "/admin/users"
+
+        UserEdit id ->
+            "/admin/users/" ++ String.fromInt id
+
+        Roles ->
+            "/admin/roles"
 
         Tickets "" ->
             "/tickets"
@@ -354,6 +384,9 @@ key route =
         Organisation _ ->
             Organisations ""
 
+        UserEdit _ ->
+            Users
+
         Inbox _ _ ->
             Inbox "needsReply" Nothing
 
@@ -396,6 +429,15 @@ title locale route =
 
         AutomationRuns ->
             Locale.pick locale { nb = "Automatiseringer", en = "Automations" }
+
+        Users ->
+            Locale.pick locale { nb = "Brukere", en = "Users" }
+
+        UserEdit id ->
+            Locale.pick locale { nb = "Bruker #", en = "User #" } ++ String.fromInt id
+
+        Roles ->
+            Locale.pick locale { nb = "Roller", en = "Roles" }
 
         Tickets _ ->
             Locale.pick locale { nb = "Saker", en = "Tickets" }

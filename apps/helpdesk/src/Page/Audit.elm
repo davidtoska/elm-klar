@@ -34,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Time
+import Url.Builder as Builder
 
 
 type Out
@@ -58,6 +59,7 @@ type alias State =
     , drawer : Drawer.State
     , selected : Maybe Entry
     , lastUrl : String
+    , people : List Api.User
     }
 
 
@@ -66,12 +68,13 @@ type Msg
     | OpenEntry Entry
     | DrawerMsg Drawer.Msg
     | CloseDrawer
+    | GotUsers (Result Api.Failure (List Api.User))
     | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Entry))
 
 
 init : State
 init =
-    { list = (ServerList.init "audit" []).state, drawer = Drawer.init "audit-drawer", selected = Nothing, lastUrl = "" }
+    { list = (ServerList.init "audit" []).state, drawer = Drawer.init "audit-drawer", selected = Nothing, lastUrl = "", people = [] }
 
 
 entry : Decoder Entry
@@ -105,28 +108,35 @@ changesDecoder =
 
 open : Locale -> State -> ( State, Cmd Msg, Out )
 open l state =
-    follow l (ServerList.refresh state.list) state
+    let
+        ( next, cmd, out ) =
+            follow l (ServerList.refresh state.list) state
+    in
+    ( next, Cmd.batch [ cmd, Api.get l "/api/users" Api.users GotUsers ], out )
 
 
 follow : Locale -> ServerList.Step Int Entry -> State -> ( State, Cmd Msg, Out )
 follow l plan state =
-    ( { state | list = plan.state, lastUrl = List.reverse plan.requests |> List.head |> Maybe.map (url l) |> Maybe.withDefault state.lastUrl }
-    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
+    ( { state | list = plan.state, lastUrl = List.reverse plan.requests |> List.head |> Maybe.map (url l state.people) |> Maybe.withDefault state.lastUrl }
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l state.people) plan.requests)
     , Stay
     )
 
 
 filterIds : List String
 filterIds =
-    [ "entity", "action" ]
+    [ "entity", "action", "user" ]
 
 
-fields : Locale -> List (Rule.Field Entry)
-fields l =
+fields : Locale -> List Api.User -> List (Rule.Field Entry)
+fields l people =
     [ Rule.choiceField "entity" (Copy.p l "Objekt" "Entity") (List.map (\value -> { value = value, label = value }) [ "automation", "customer", "macro", "sla", "tag", "ticket", "user", "view" ]) .entity
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.choiceField "action" (Copy.p l "Handling" "Action") (List.map (\value -> { value = value, label = value }) actions) .action
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.choiceField "user" (Copy.p l "Hvem" "Actor") (List.map (\u -> { value = String.fromInt u.id, label = u.name }) people) (always "")
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.dateField "at" (Copy.p l "Tidsrom" "Period") (always Nothing) |> Rule.withOperators [ Rule.Between ]
     ]
 
 
@@ -135,9 +145,21 @@ actions =
     [ "auth.switch", "automation.create", "automation.update", "customer.create", "customer.update", "macro.delete", "sla.update", "tag.create", "ticket.bulk", "ticket.create", "ticket.followers", "ticket.macro", "ticket.snooze", "ticket.takeNext", "ticket.update", "user.create", "user.preferences", "user.profile", "user.update", "view.create", "view.delete", "view.update" ]
 
 
-url : Locale -> ServerList.Request -> String
-url l request =
-    Api.listUrl "audit" (fields l) filterIds [] request
+url : Locale -> List Api.User -> ServerList.Request -> String
+url l people request =
+    let
+        fs =
+            fields l people
+
+        period =
+            case List.map .values (Rule.conditionsOn fs "at" request.rule) of
+                [ from, to ] :: _ ->
+                    [ Builder.string "from" from, Builder.string "to" to ]
+
+                _ ->
+                    []
+    in
+    Api.listUrl "audit" fs filterIds period request
 
 
 {-| The list's address without its page and page size: the file holds every row.
@@ -154,10 +176,10 @@ exportAddress lastUrl =
             ""
 
 
-fetch : Locale -> ServerList.Request -> Cmd Msg
-fetch l request =
+fetch : Locale -> List Api.User -> ServerList.Request -> Cmd Msg
+fetch l people request =
     Api.get l
-        (url l request)
+        (url l people request)
         (D.map2 ServerList.Answer (D.field "items" (D.list entry)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -188,6 +210,19 @@ update l msg state =
                     Drawer.close state.drawer
             in
             ( { state | drawer = drawer }, Cmd.map DrawerMsg cmd, Stay )
+
+        GotUsers (Ok people) ->
+            ( { state | people = people }, Cmd.none, Stay )
+
+        GotUsers (Err error) ->
+            ( state
+            , Cmd.none
+            , if Remote.kind error.problem == Remote.unauthorized then
+                Expired
+
+              else
+                Stay
+            )
 
         GotList request (Ok answer) ->
             follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
@@ -235,7 +270,7 @@ view settings user state =
                     ]
                 ]
             , ServerList.viewFilterBar ListMsg
-                [ FilterBar.fields (fields l), FilterBar.settings settings, FilterBar.ariaLabel (Copy.p l "Filtrer revisjonsloggen" "Filter the audit log") ]
+                [ FilterBar.fields (fields l state.people), FilterBar.settings settings, FilterBar.ariaLabel (Copy.p l "Filtrer revisjonsloggen" "Filter the audit log") ]
                 state.list
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)

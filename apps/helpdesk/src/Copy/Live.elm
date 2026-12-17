@@ -104,6 +104,9 @@ notificationLine l kind body =
         "badRating" ->
             p l ("Dårlig vurdering: " ++ body ++ " av 5") ("Bad rating: " ++ body ++ " of 5")
 
+        "unassigned" ->
+            p l (body ++ " ble deaktivert, saken er tilbake i køen") (body ++ " was deactivated, the ticket is back in the queue")
+
         "automation" ->
             p l ("Automatisering: " ++ body) ("Automation: " ++ body)
 

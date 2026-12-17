@@ -1,6 +1,7 @@
 module Answer exposing
     ( followLink
     , following
+    , fromAdmin
     , fromAudit
     , fromAutomationRuns
     , fromCustomer
@@ -47,6 +48,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Live
+import Page.Admin
 import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
@@ -177,6 +179,11 @@ setSingleKeys on model =
 fromSla : ( Page.Sla.State, Cmd Page.Sla.Msg, Page.Sla.Out ) -> Model -> ( Model, Cmd Msg )
 fromSla ( state, cmd, out ) model =
     staying (out == Page.Sla.Expired) (Cmd.map SlaMsg cmd) { model | sla = state }
+
+
+fromAdmin : ( Page.Admin.State, Cmd Page.Admin.Msg, Page.Admin.Out ) -> Model -> ( Model, Cmd Msg )
+fromAdmin ( state, cmd, out ) model =
+    staying (out == Page.Admin.Expired) (Cmd.map AdminMsg cmd) { model | admin = state }
 
 
 fromAudit : ( Page.Audit.State, Cmd Page.Audit.Msg, Page.Audit.Out ) -> Model -> ( Model, Cmd Msg )
@@ -338,6 +345,7 @@ resetSession notice model =
         , sla = Page.Sla.init
         , views = Page.Views.init
         , audit = Page.Audit.init
+        , admin = Page.Admin.init (locale model)
         , print = Page.Print.init
         , automationRuns = Page.AutomationRuns.init
         , search = Page.Search.init

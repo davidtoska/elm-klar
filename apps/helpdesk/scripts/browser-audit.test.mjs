@@ -115,6 +115,58 @@ test('Settings profile: name, signature and availability are saved with the Prof
   }
 });
 
+// S24 left: the actor and period filters of the audit bar, driven through the bar's editor.
+const mark = (finder) => page.wait(`(() => { document.querySelectorAll("[data-t]").forEach(e => e.removeAttribute("data-t")); const e = ${finder}; if (e) e.setAttribute("data-t", "1"); return !!e; })()`, 'the element');
+const optionNamed = (name) => `Array.from(document.querySelectorAll("[role=option]")).find(o => o.textContent.trim().startsWith(${JSON.stringify(name)}))`;
+
+test('Audit user filter: Add filter, Actor is a person, narrows the rows to the API total and the export keeps it', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const me = (await api(server.url, cookie, 'GET', '/api/session')).body.user;
+  const all = (await api(server.url, cookie, 'GET', '/api/audit?pageSize=1')).body.total;
+  await asLead('/audit');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'audit rows');
+  const mine = (await api(server.url, cookie, 'GET', `/api/audit?pageSize=1&user=${me.id}`)).body.total;
+  assert.ok(mine > 0 && mine < all, 'the lead has some of the entries, not all');
+  await mark('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Add filter")');
+  await page.click('[data-t="1"]');
+  await mark('document.querySelector(\'[role=dialog] button[id*="-draft-n"][id$="-field"]\')');
+  await page.click('[data-t="1"]');
+  await mark(optionNamed('Actor'));
+  await page.click('[data-t="1"]');
+  await mark('document.querySelector(\'[role=dialog] button[id*="-draft-n"][id$="-v0"]\')');
+  if (!(await page.evaluate('!!(' + optionNamed(me.name) + ')'))) await page.click('[data-t="1"]');
+  await mark(optionNamed(me.name));
+  await page.click('[data-t="1"]');
+  if (await page.evaluate('!!Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Add" && b.closest("[role=dialog]"))')) {
+    await mark('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Add" && b.closest("[role=dialog]"))');
+    await page.click('[data-t="1"]');
+  }
+  await page.wait(`/\\bof\\s+${mine}\\b/.test(document.body.innerText)`, `the footer to say of ${mine}`);
+  const href = await page.evaluate('document.querySelector("#export-audit").getAttribute("href") || ""');
+  assert.ok(href.includes(`user=${me.id}`), `the export link carries the user: ${href}`);
+});
+
+test('Audit period filter: Period between two days narrows the rows to the API total', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  await asLead('/audit');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'audit rows');
+  await mark('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Add filter")');
+  await page.click('[data-t="1"]');
+  await mark('document.querySelector(\'[role=dialog] button[id*="-draft-n"][id$="-field"]\')');
+  await page.click('[data-t="1"]');
+  await mark(optionNamed('Period'));
+  await page.click('[data-t="1"]');
+  await page.text('#audit-filters-draft-n1-v0', '2026-12-08');
+  await page.text('#audit-filters-draft-n1-v1', '2026-12-08');
+  await mark('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Add" && b.closest("[role=dialog]"))');
+  await page.click('[data-t="1"]');
+  const day = (await api(server.url, cookie, 'GET', '/api/audit?pageSize=1&from=2026-12-08&to=2026-12-08')).body.total;
+  const all = (await api(server.url, cookie, 'GET', '/api/audit?pageSize=1')).body.total;
+  assert.ok(day > 0 && day < all, 'the day has some entries');
+  await page.wait(`/\\bof\\s+${day}\\b/.test(document.body.innerText)`, `the footer to say of ${day}`);
+  assert.ok((await page.evaluate('document.querySelector("#export-audit").getAttribute("href") || ""')).includes('from=2026-12-08'), 'the export keeps the period');
+});
+
 test('Audit filters and D1 last step: the filter bar narrows the log, the export keeps the filter; Norwegian and dark, and the print is still light', { timeout: 120000 }, async () => {
   const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
   await asLead('/audit');
@@ -139,3 +191,4 @@ test('Audit filters and D1 last step: the filter bar narrows the log, the export
   const bright = await page.evaluate(`(() => { const m = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(document.body).backgroundColor); return !m || (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000 > 200; })()`);
   assert.ok(bright, 'the print page stays light in dark mode');
 });
+

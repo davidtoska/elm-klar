@@ -165,6 +165,7 @@ var routeTests = map[string]string{
 	"GET /api/organisations/{id}":           "TestCustomerAndOrganisationScreens",
 	"GET /api/users":                        "TestPermissionsByRole",
 	"POST /api/users":                       "TestPermissionsByRole",
+	"GET /api/users/{id}":                   "TestUsersListAndDetail",
 	"PUT /api/users/{id}":                   "TestUserVersionConflict",
 	"GET /api/queues":                       "TestTicketListPagingSortingFiltering",
 	"GET /api/tags":                         "TestTicketUpdate",
