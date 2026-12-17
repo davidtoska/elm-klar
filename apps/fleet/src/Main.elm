@@ -28,7 +28,8 @@ import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
-import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep, workOrdersUpdate)
+import ReportScreens
+import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
@@ -86,6 +87,7 @@ init flags url key =
       , vehicles = VehicleScreens.init
       , maintenance = Maintenance.init
       , workOrders = WorkOrderScreens.init
+      , reports = ReportScreens.init
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -291,14 +293,14 @@ update msg model =
             ( next, Cmd.batch [ Cmd.map OrdersBulkMsg cmd, more ] )
 
         MaintenanceMsg inner ->
-            let
-                ( page, cmd ) =
-                    Maintenance.update inner model.maintenance
-            in
-            ( expireOnMaybe (Maintenance.failure inner) { model | maintenance = page }, Cmd.map MaintenanceMsg cmd )
+            Maintenance.update inner model.maintenance
+                |> (\( page, cmd ) -> ( expireOnMaybe (Maintenance.failure inner) { model | maintenance = page }, Cmd.map MaintenanceMsg cmd ))
 
         WorkOrdersMsg inner ->
             workOrdersUpdate inner model
+
+        ReportsMsg inner ->
+            reportsUpdate inner model
 
         VehiclesMsg inner ->
             vehiclesStep model (VehicleScreens.update (vehiclesEnv model) (context model) inner model.vehicles)

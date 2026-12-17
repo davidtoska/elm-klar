@@ -1,8 +1,8 @@
-module Page.WorkOrder exposing (Model, Msg, failure, open, update, view)
+module Page.WorkOrder exposing (Model, Msg, failure, open, overlays, update, view)
 
 {-| One work order (plan screen 24): the facts, the lines with their totals, and the status
-actions the server allows from the current status. Scheduling uses the days stored on the order
-(the server answers 422 on the field when there are none); finishing asks for the odometer, which
+actions the server allows from the current status. "Schedule" opens a drawer with the two days in the
+workshop (DatePickers, filled from the order; the server's refusal lands on the field); finishing asks for the odometer, which
 the server refuses below the vehicle's. A scheduled order that hits a published route says which
 exceptions it opened.
 -}
@@ -11,18 +11,23 @@ import Api exposing (Failure)
 import Api.WorkOrders as WorkOrders exposing (Detail)
 import Context exposing (Context)
 import Copy.WorkOrders as Words
+import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.Date as Date
+import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
+import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Table as Table
@@ -36,6 +41,10 @@ type alias Model =
     , detail : Remote Detail
     , lines : Table.State Int
     , odometer : NumberInput.State
+    , drawer : Drawer.State
+    , from : DatePicker.State
+    , to : DatePicker.State
+    , saving : Bool
     , asking : Bool
     , problem : Maybe Failure
     , attempt : Ui.Attempt
@@ -52,6 +61,12 @@ type Msg
     | OdometerMsg NumberInput.Msg
     | Act String
     | AskDone
+    | AskSchedule
+    | SaveSchedule
+    | CancelSchedule
+    | DrawerMsg Drawer.Msg
+    | FromMsg DatePicker.Msg
+    | ToMsg DatePicker.Msg
     | Acted (Result Failure Detail)
 
 
@@ -61,6 +76,10 @@ open seed flash id =
       , detail = Remote.Loading
       , lines = Table.init "workorder-lines"
       , odometer = NumberInput.init "workorder-odometer"
+      , drawer = Drawer.init "workorder-schedule"
+      , from = DatePicker.init "workorder-from"
+      , to = DatePicker.init "workorder-to"
+      , saving = False
       , asking = False
       , problem = Nothing
       , attempt = Nothing
@@ -109,6 +128,59 @@ update ctx msg model =
         OdometerMsg inner ->
             NumberInput.update inner model.odometer |> Tuple.mapBoth (\s -> { model | odometer = s }) (Cmd.map OdometerMsg)
 
+        DrawerMsg inner ->
+            Drawer.update inner model.drawer |> Tuple.mapBoth (\d -> { model | drawer = d }) (Cmd.map DrawerMsg)
+
+        FromMsg inner ->
+            DatePicker.update inner model.from |> Tuple.mapBoth (\d -> { model | from = d }) (Cmd.map FromMsg)
+
+        ToMsg inner ->
+            DatePicker.update inner model.to |> Tuple.mapBoth (\d -> { model | to = d }) (Cmd.map ToMsg)
+
+        AskSchedule ->
+            case Remote.toMaybe model.detail of
+                Just d ->
+                    let
+                        day =
+                            Maybe.andThen Date.fromIso
+
+                        ( drawer, cmd ) =
+                            Drawer.open "workorder-scheduled" (Drawer.setInitialFocus [ "workorder-from" ] model.drawer)
+                    in
+                    ( { model
+                        | drawer = drawer
+                        , from = DatePicker.setValue (day d.row.fromOn) model.from
+                        , to = DatePicker.setValue (day d.row.toOn) model.to
+                        , problem = Nothing
+                      }
+                    , Cmd.map DrawerMsg cmd
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        CancelSchedule ->
+            Drawer.close model.drawer |> Tuple.mapBoth (\d -> { model | drawer = d, problem = Nothing }) (Cmd.map DrawerMsg)
+
+        SaveSchedule ->
+            case Remote.toMaybe model.detail of
+                Just d ->
+                    if model.saving then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            iso =
+                                DatePicker.value >> Maybe.map Date.toIso >> Maybe.withDefault ""
+
+                            ( next, cmd ) =
+                                send model d [ ( "status", E.string "scheduled" ), ( "fromOn", E.string (iso model.from) ), ( "toOn", E.string (iso model.to) ) ]
+                        in
+                        ( { next | saving = True }, cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         AskDone ->
             case Remote.toMaybe model.detail of
                 Just d ->
@@ -135,8 +207,14 @@ update ctx msg model =
                     ( model, Cmd.none )
 
         Acted (Ok d) ->
+            let
+                ( drawer, closing ) =
+                    Drawer.close model.drawer
+            in
             ( { model
                 | detail = Remote.Loaded d
+                , drawer = drawer
+                , saving = False
                 , asking = False
                 , problem = Nothing
                 , attempt = Nothing
@@ -147,11 +225,11 @@ update ctx msg model =
                     else
                         Just (Words.opened ctx.locale d.opened)
               }
-            , Cmd.none
+            , Cmd.map DrawerMsg closing
             )
 
         Acted (Err f) ->
-            ( { model | problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+            ( { model | saving = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
 
 
 send : Model -> Detail -> List ( String, E.Value ) -> ( Model, Cmd Msg )
@@ -261,11 +339,59 @@ actionButton ctx model status =
         "done" ->
             Button.view (Button.primary :: Button.onClick AskDone :: base) (Words.word ctx.locale "done")
 
+        "scheduled" ->
+            Button.view [ Button.primary, Button.onClick AskSchedule, Button.id "workorder-scheduled", Button.settings ctx.settings ] (Words.word ctx.locale status)
+
         "cancelled" ->
             Button.view (Button.danger :: Button.onClick (Act status) :: base) (Words.word ctx.locale "cancelled")
 
         _ ->
             Button.view (Button.primary :: Button.onClick (Act status) :: base) (Words.word ctx.locale status)
+
+
+{-| The drawer that asks for the days in the workshop.
+-}
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays ctx model =
+    let
+        word =
+            Words.word ctx.locale
+
+        fieldError name =
+            model.problem |> Maybe.andThen (\f -> Dict.get name f.fields)
+
+        general =
+            case model.problem of
+                Just f ->
+                    if Dict.isEmpty f.fields then
+                        [ Ui.failureAlert ctx.settings f ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    [ Drawer.view DrawerMsg
+        [ Drawer.medium
+        , Drawer.busy model.saving
+        , Drawer.onRequestClose CancelSchedule
+        , Drawer.footer
+            [ Button.view [ Button.secondary, Button.id "workorder-schedule-cancel", Button.onClick CancelSchedule, Button.settings ctx.settings ] (word "cancel")
+            , Button.view [ Button.primary, Button.id "workorder-schedule-save", Button.onClick SaveSchedule, Button.loading model.saving, Button.settings ctx.settings ] (word "scheduled")
+            ]
+        , Drawer.settings ctx.settings
+        ]
+        model.drawer
+        (word "scheduleTitle")
+        (general
+            ++ [ Layout.stack [ Layout.gap 4 ]
+                    [ DatePicker.view FromMsg [ DatePicker.label (word "fromOn"), DatePicker.errorMaybe (fieldError "fromOn"), DatePicker.required, DatePicker.settings ctx.settings ] model.from
+                    , DatePicker.view ToMsg [ DatePicker.label (word "toOn"), DatePicker.errorMaybe (fieldError "toOn"), DatePicker.required, DatePicker.settings ctx.settings ] model.to
+                    ]
+               ]
+        )
+    ]
 
 
 pageBody : Context -> Model -> Detail -> List (Html Msg)

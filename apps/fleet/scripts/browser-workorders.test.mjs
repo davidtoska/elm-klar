@@ -67,7 +67,10 @@ test('F27 J10 book the workshop from a due plan, schedule, start and finish; the
   assert.equal(sched.status, 200);
   await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
   await page.click('#workorder-scheduled');
+  await page.wait(`!!document.querySelector('#workorder-schedule-save') && document.querySelector('#workorder-from').value !== ''`, 'the schedule drawer with the stored days');
+  await page.click('#workorder-schedule-save');
   await see(page, 'Scheduled');
+  await page.wait(`!document.querySelector('#workorder-schedule-save')`, 'the drawer closed');
   await page.click('#workorder-in_progress');
   await see(page, 'In progress');
   await page.click('#workorder-done');
@@ -101,5 +104,55 @@ test('F27 the form round trip: book from a plan, one line, save, the order opens
   await page.wait(`/^\\/work-orders\\/\\d+$/.test(location.pathname)`, 'the new order');
   await see(page, 'F27 round trip');
   await see(page, 'Labour, service');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('F27 the schedule drawer names a missing day on its field; a scheduled visit over a published route opens vehicleUnavailable; the vehicle tabs link to the order and book the workshop', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const routes = (await api(server.url, cookie, 'GET', '/api/routes?q=OSL-261213-08&window=all&pageSize=5')).body.items;
+  const detail = (await api(server.url, cookie, 'GET', '/api/routes/' + routes[0].id)).body;
+  assert.equal(detail.status, 'published');
+  const vehicle = detail.vehicleId;
+  assert.ok(vehicle, 'the published route has a vehicle: ' + JSON.stringify(Object.keys(detail)));
+  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicle, kind: 'repair', title: 'F27 unavailable', dueOn: '2026-12-20', lines: [] });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const before = (await api(server.url, cookie, 'GET', '/api/exceptions?kind=vehicleUnavailable&pageSize=100')).body.total;
+  await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
+  await page.click('#workorder-scheduled');
+  await page.wait(`!!document.querySelector('#workorder-schedule-save')`, 'the drawer');
+  // no days yet: the server's refusal lands on the first field and the drawer stays open
+  await page.click('#workorder-schedule-save');
+  await page.wait(`document.querySelector('[role=dialog]') && /first day/i.test(document.querySelector('[role=dialog]').innerText)`, 'the message on the first day');
+  // type the day of the published route into both pickers
+  await page.text('#workorder-from', '2026-12-13');
+  await page.text('#workorder-to', '2026-12-13');
+  await page.click('#workorder-schedule-save');
+  await see(page, 'Scheduled');
+  await see(page, 'EX-');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/exceptions?kind=vehicleUnavailable&pageSize=100')).body.total, before + 1);
+  // the vehicle's Work orders tab has the number as a link, its Maintenance tab books the workshop
+  await signIn(page, server.url, people.mona, `/vehicles/${vehicle}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => /Work orders|Arbeidsordrer/.test(t.textContent)).click()`);
+  await page.wait(`Array.from(document.querySelectorAll('tbody tr a')).some(a => a.getAttribute('href') === '/work-orders/${made.body.id}')`, 'the order number as a link');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => /Maintenance|Vedlikehold/.test(t.textContent)).click()`);
+  await page.wait(`Array.from(document.querySelectorAll('tbody tr a')).some(a => /^\\/work-orders\\/new\\?vehicle=${vehicle}&plan=\\d+/.test(a.getAttribute('href')))`, 'Book workshop on a plan');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /status of 40[13]|status of 422|Failed to load resource/), []);
+});
+
+test('F27 the Work orders tab pages, sorts and searches on the server', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mona);
+  for (let n = 0; n < 27; n++) {
+    const vehicles = (await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=1')).body.items;
+    const r = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicles[0].id, kind: 'inspection', title: 'F27 paging ' + n, dueOn: '2026-12-22', lines: [] });
+    assert.equal(r.status, 201);
+  }
+  const total = (await api(server.url, cookie, 'GET', '/api/work-orders?filter=all&pageSize=25')).body.total;
+  await signIn(page, server.url, people.mona, '/maintenance');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => /Work orders|Arbeidsordrer/.test(t.textContent)).click()`);
+  await page.wait(`!!document.querySelector('#orders-filter-all')`, 'the Work orders tab');
+  await page.click('#orders-filter-all');
+  await page.wait(`!!document.querySelector('#orders-filter-all') && document.querySelectorAll('tbody tr').length === 25`, 'the first page of 25');
+  await see(page, String(total));
   assert.deepEqual(await checkPage(page), []);
 });

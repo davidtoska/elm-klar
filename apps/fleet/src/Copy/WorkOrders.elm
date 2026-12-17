@@ -130,6 +130,9 @@ word locale key =
         "cancelled" ->
             pick locale "Avlys" "Cancel order"
 
+        "scheduleTitle" ->
+            pick locale "Planlegg verkstedopphold" "Schedule the workshop visit"
+
         "needsDays" ->
             pick locale "Legg inn dagene på verksted (Rediger) før du planlegger." "Enter the days in the workshop (Edit) before scheduling."
 

@@ -18,6 +18,7 @@ import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
+import Copy.Reports as ReportWords
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
 import Copy.Vehicles as VehicleWords
@@ -105,6 +106,12 @@ title locale route =
         Maintenance ->
             MaintenanceWords.word locale "title"
 
+        ReportOnTime ->
+            ReportWords.word locale "onTimeTitle"
+
+        ReportFailures ->
+            ReportWords.word locale "failuresTitle"
+
         WorkOrderShow _ ->
             WorkOrderWords.word locale "title"
 
@@ -170,6 +177,8 @@ type Route
     | DriverEdit Int
     | Schedule
     | Maintenance
+    | ReportOnTime
+    | ReportFailures
     | WorkOrderShow Int
     | WorkOrderNew
     | WorkOrderEdit Int
@@ -224,6 +233,8 @@ parser =
         , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
         , Parser.map Schedule (Parser.s "schedule")
         , Parser.map Maintenance (Parser.s "maintenance")
+        , Parser.map ReportOnTime (Parser.s "reports" </> Parser.s "on-time")
+        , Parser.map ReportFailures (Parser.s "reports" </> Parser.s "failures")
         , Parser.map WorkOrderNew (Parser.s "work-orders" </> Parser.s "new")
         , Parser.map WorkOrderEdit (Parser.s "work-orders" </> Parser.int </> Parser.s "edit")
         , Parser.map WorkOrderShow (Parser.s "work-orders" </> Parser.int)
@@ -313,6 +324,12 @@ toPath route =
 
         Maintenance ->
             "/maintenance"
+
+        ReportOnTime ->
+            "/reports/on-time"
+
+        ReportFailures ->
+            "/reports/failures"
 
         WorkOrderShow id ->
             "/work-orders/" ++ String.fromInt id
@@ -430,6 +447,12 @@ key route =
 
         Maintenance ->
             "maintenance"
+
+        ReportOnTime ->
+            "reports-on-time"
+
+        ReportFailures ->
+            "reports-failures"
 
         WorkOrderShow _ ->
             "work-orders"

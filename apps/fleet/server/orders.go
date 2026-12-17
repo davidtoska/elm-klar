@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"regexp"
+	"strconv"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -142,6 +143,13 @@ func (s *Server) orderSpec(c *Ctx) (l *klar.List, cut bool, from string, err err
 		if err := c.idFilter(l, f[0], f[1]); err != nil {
 			return nil, false, "", err
 		}
+	}
+	if raw := v.Get("area"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 1 {
+			return nil, false, "", fieldProblem("area", "Must be a record id.", "Må være en post-id.")
+		}
+		l.Where("o.postal_code BETWEEN (SELECT postal_from FROM areas WHERE id=?) AND (SELECT postal_to FROM areas WHERE id=?)", id, id)
 	}
 	if err := c.yesNo(l, "planned", "o.status IN ('planned','dispatched','out')", "o.status NOT IN ('planned','dispatched','out')"); err != nil {
 		return nil, false, "", err

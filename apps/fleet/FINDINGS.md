@@ -288,3 +288,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Scheduling uses the days stored on the order; the order page has no inline date entry (Edit sets them). Left: a `ServerList` tab, a Schedule drawer with dates, the vehicle page linking its work order numbers, the due plan row action in the vehicle's Maintenance tab.
 - A shared browser server means J10 finishes the seeded due plan; later cases create their own plan through the API.
 - Browser cases: `scripts/browser-workorders.test.mjs` (add to `browserTests` in apps.json).
+- F27 rest (17 Dec 2026): the Work orders tab is now a `ServerList` (own `Page.Maintenance` wiring with `Lists.follow`-free steps; the list's query is not in the address because the tab shares the page with the Due tab); the schedule `Drawer` with two `DatePicker`s replaces "edit the days first"; the vehicle tabs link to orders and book the workshop; a browser case schedules a visit over the published route OSL-261213-08 and sees `vehicleUnavailable` open. Fixed here: Page.WorkOrder's "scheduled" action needs a literal button id for klar-lint's opener rule.
+
+## F28 Reports (17 Dec 2026)
+
+- Done: both reports with their servers, exports, tests (4 Go, 2 browser J13, 3 elm-test). The headline always comes from the period (`daily_stats`), the rows from the grouping, and a Go test proves they add up for every grouping.
+- Design: a control writes a new address (`Step.go`) and the page reads the query when it is entered (`Ui/ReportFrame`); no state is kept twice.
+- KLAR note: `DateRangePicker` has no change message; the page compares its value before and after each message to know a period was chosen.
+- Heat map weekdays are Monday to Saturday (Sunday has no deliveries in the seed and is left out).

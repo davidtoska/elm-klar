@@ -40,6 +40,12 @@ suite =
             \_ ->
                 Expect.equal ( [ MyRoute, MyStop 31, NotFound ], [ "my-route", "my-route" ] )
                     ( [ parse "/my-route", parse "/my-route/stops/31", parse "/my-route/stops/x" ], List.map Route.key [ MyRoute, MyStop 31 ] )
+        , test "the two reports have their own paths and navigation keys, and their query does not change the route" <|
+            \_ ->
+                Expect.equal ( [ ReportOnTime, ReportFailures, ReportOnTime ], [ "reports-on-time", "reports-failures" ] )
+                    ( [ parse "/reports/on-time", parse "/reports/failures?group=area", parse (Route.toPath ReportOnTime ++ "?from=2026-12-01&to=2026-12-12&group=week") ]
+                    , List.map Route.key [ ReportOnTime, ReportFailures ]
+                    )
         , test "the leave guard's target keeps the query" <|
             \_ ->
                 Url.fromString "http://localhost:8803/orders?status=failed"

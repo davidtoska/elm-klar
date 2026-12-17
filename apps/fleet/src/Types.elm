@@ -30,6 +30,7 @@ import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
+import ReportScreens
 import Route exposing (Route)
 import RoutePages
 import Time
@@ -56,6 +57,7 @@ type alias Model =
     , vehicles : VehicleScreens.Model
     , maintenance : Maintenance.Model
     , workOrders : WorkOrderScreens.Model
+    , reports : ReportScreens.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -94,6 +96,7 @@ type Msg
     | VehiclesMsg VehicleScreens.Msg
     | MaintenanceMsg Maintenance.Msg
     | WorkOrdersMsg WorkOrderScreens.Msg
+    | ReportsMsg ReportScreens.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg

@@ -24,7 +24,7 @@ test('F26 the mechanic lands on maintenance: EL 10001 is first and overdue 12 da
   await signIn(page, server.url, people.mona, '/');
   await page.wait(`location.pathname === '/maintenance'`, 'the maintenance screen');
   await see(page, 'Maintenance');
-  await page.wait(`document.querySelectorAll('tbody tr').length > 0`, 'the due plans');
+  await page.wait(`!!document.querySelector('tbody tr') && /[A-Z]{2} \\d/.test(document.querySelector('tbody tr').innerText)`, 'the due plans drawn, not the skeleton rows');
   const first = await page.evaluate(`document.querySelector('tbody tr').innerText`);
   assert.match(first, /EL 10001/, 'the most overdue plan is first: ' + first);
   assert.match(first, /Overdue 12 days/, 'it says how late: ' + first);
