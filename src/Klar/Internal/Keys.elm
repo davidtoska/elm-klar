@@ -6,6 +6,7 @@ module Klar.Internal.Keys exposing
     , onMac
     , physical
     , pressed
+    , shiftedSymbol
     , steps
     , typedAsText
     , words
@@ -18,7 +19,7 @@ is an alias of this type, so the application never sees the text inside.
 The text is the notation of the keys: `"mod+k"`, `"g o"` (a sequence), `"shift+enter"`,
 `"mod++"` (the plus key with Ctrl), always normalized by `normalizeStep`.
 
-It is also the one matcher from a key press to that notation (`canonical`, `physical`),
+It is also the one matcher from a key press to that notation (`canonical`, `physical`, `shiftedSymbol`),
 shared by `Klar.Shortcut` and the components that take `Keys` of the application
 (`Klar.WorkQueue`), so the same `Keys` fire the same way everywhere.
 
@@ -229,19 +230,90 @@ type alias Press a =
 
 
 {-| The steps a key press outside a text field stands for, as `steps` writes them:
-its canonical name, and with Ctrl, Alt or Cmd held the place of its key. A binding
-of one step matches the press when its step is one of these.
+its canonical name, with Ctrl, Alt or Cmd held the place of its key, and for a
+symbol with Shift the place of its key (`shiftedSymbol`). A binding of one step
+matches the press when its step is one of these.
 -}
 pressed : Press a -> List String
 pressed info =
     canonical False info
-        :: (case physical False info of
-                Just step ->
-                    [ step ]
+        :: List.filterMap identity [ physical False info, shiftedSymbol False info ]
 
-                Nothing ->
-                    []
-           )
+
+{-| A symbol or a digit typed with Shift, named by the place of its key
+(`KeyboardEvent.code`) as the symbol on that key without Shift on a US keyboard,
+with the modifiers of `canonical`: Shift and the period key is `shift+.` whether
+it types `>` (US) or `:` (Norwegian), Ctrl, Shift and 1 is `mod+shift+1`. A
+symbol typed with AltGr or Option is text and has no place here; letters and
+named keys already count Shift in `canonical`.
+-}
+shiftedSymbol : Bool -> Press a -> Maybe String
+shiftedSymbol typing info =
+    let
+        symbol =
+            case String.toList info.key of
+                [ c ] ->
+                    not (Char.isAlphaNum c) && c /= ' '
+
+                _ ->
+                    False
+    in
+    if info.shift && symbol && not (typedAsText info) then
+        symbolPlace info.code
+            |> Maybe.map
+                (\key ->
+                    -- the canonical name ends with the one-character key
+                    String.dropRight 1 (canonical typing info) ++ "shift+" ++ key
+                )
+
+    else
+        Nothing
+
+
+{-| `"Period"` is `.`, `"Digit1"` is `1`: the unshifted US symbol of a key.
+-}
+symbolPlace : String -> Maybe String
+symbolPlace code =
+    case code of
+        "Period" ->
+            Just "."
+
+        "Comma" ->
+            Just ","
+
+        "Slash" ->
+            Just "/"
+
+        "Semicolon" ->
+            Just ";"
+
+        "Quote" ->
+            Just "'"
+
+        "BracketLeft" ->
+            Just "["
+
+        "BracketRight" ->
+            Just "]"
+
+        "Backslash" ->
+            Just "\\"
+
+        "Minus" ->
+            Just "-"
+
+        "Equal" ->
+            Just "="
+
+        "Backquote" ->
+            Just "`"
+
+        _ ->
+            if String.length code == 6 && String.startsWith "Digit" code then
+                Just (String.dropLeft 5 code)
+
+            else
+                Nothing
 
 
 {-| Is the keyboard a Mac's? Read from the window the event belongs to; an event

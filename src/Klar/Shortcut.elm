@@ -1151,13 +1151,10 @@ context wrapped info =
     -- `shift+.` whether it types `>` (US) or `:` (Norwegian).
     , presses =
         let
-            canonical =
-                Notation.canonical typing info
-
             modified =
                 (info.ctrl || info.meta || info.alt) && not text
         in
-        { step = canonical, modified = modified }
+        { step = Notation.canonical typing info, modified = modified }
             :: (case Notation.physical typing info of
                     Just step ->
                         [ { step = step, modified = True } ]
@@ -1165,10 +1162,9 @@ context wrapped info =
                     Nothing ->
                         []
                )
-            ++ (case shiftedSymbol info of
-                    Just key ->
-                        -- the canonical name ends with the one-character key
-                        [ { step = String.dropRight 1 canonical ++ "shift+" ++ key, modified = modified } ]
+            ++ (case Notation.shiftedSymbol typing info of
+                    Just step ->
+                        [ { step = step, modified = modified } ]
 
                     Nothing ->
                         []
@@ -1176,73 +1172,6 @@ context wrapped info =
     , allowed = allowed
     , typing = typing
     }
-
-
-{-| The key of a symbol typed with Shift, by its place (`KeyboardEvent.code`),
-written as the symbol on that key without Shift on a US keyboard: `Period` is
-`.`, `Digit1` is `1`. A symbol typed with AltGr or Option is text and has no
-place here. Letters and named keys already count Shift in `Notation.canonical`.
--}
-shiftedSymbol : KeyInfo -> Maybe String
-shiftedSymbol info =
-    let
-        symbol =
-            case String.toList info.key of
-                [ c ] ->
-                    not (Char.isAlphaNum c) && c /= ' '
-
-                _ ->
-                    False
-    in
-    if info.shift && symbol && not (Notation.typedAsText info) then
-        symbolPlace info.code
-
-    else
-        Nothing
-
-
-symbolPlace : String -> Maybe String
-symbolPlace code =
-    case code of
-        "Period" ->
-            Just "."
-
-        "Comma" ->
-            Just ","
-
-        "Slash" ->
-            Just "/"
-
-        "Semicolon" ->
-            Just ";"
-
-        "Quote" ->
-            Just "'"
-
-        "BracketLeft" ->
-            Just "["
-
-        "BracketRight" ->
-            Just "]"
-
-        "Backslash" ->
-            Just "\\"
-
-        "Minus" ->
-            Just "-"
-
-        "Equal" ->
-            Just "="
-
-        "Backquote" ->
-            Just "`"
-
-        _ ->
-            if String.length code == 6 && String.startsWith "Digit" code then
-                Just (String.dropLeft 5 code)
-
-            else
-                Nothing
 
 
 firstJust : (a -> Maybe b) -> List a -> Maybe b
