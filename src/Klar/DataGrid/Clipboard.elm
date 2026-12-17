@@ -18,7 +18,8 @@ rangeTsv : Config id row msg -> StateData -> Range -> String
 rangeTsv config s r =
     let
         cols =
-            config.columns |> List.drop r.start |> List.take (r.end - r.start + 1)
+            -- the column of Remove buttons (`onRemove`) has nothing to copy
+            config.columns |> List.drop r.start |> List.take (r.end - r.start + 1) |> List.filter (\c -> not c.removes)
     in
     keyed config
         |> List.drop r.top

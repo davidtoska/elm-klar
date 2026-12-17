@@ -435,6 +435,42 @@
 .klar-data-grid__table--pinned .klar-data-grid__total.klar-data-grid__cell--pinned {
   background: var(--klar-surface-subtle);
 }
+/* The column of Remove buttons (DataGrid.onRemove): the grid's last column, narrow (as wide as a row is high, and a little), after the columns of data, which share the rest as they do without it (--klar-data-grid-free: how many there are beside the pinned ones). Its header has no visible text. */
+.klar-data-grid__table--removable {
+  --klar-data-grid-remove-w: calc(var(--klar-row) + var(--klar-space-2));
+}
+.klar-data-grid__table--removable .klar-data-grid__row {
+  grid-template-columns: repeat(var(--klar-data-grid-free, 1), minmax(8rem, 1fr)) var(--klar-data-grid-remove-w);
+}
+.klar-data-grid__table--pinned.klar-data-grid__table--removable .klar-data-grid__row {
+  grid-template-columns: repeat(var(--klar-data-grid-pins, 1), var(--klar-data-grid-pin-w)) repeat(var(--klar-data-grid-free, 1), minmax(8rem, 1fr)) var(--klar-data-grid-remove-w);
+}
+.klar-data-grid__cell--remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}/* an icon button: muted until pointed at, red then (with the trash shape, not colour alone); the cell around it shows the focus ring, as for the clipboard box */
+.klar-data-grid__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--klar-space-1);
+  border: 0;
+  border-radius: var(--klar-radius-sm);
+  background: transparent;
+  color: var(--klar-text-muted);
+  cursor: pointer;
+  outline: none;
+}
+.klar-data-grid__remove:hover {
+  background: var(--klar-danger-subtle);
+  color: var(--klar-danger);
+}
+.klar-data-grid__cell:has(> .klar-data-grid__remove:focus) {
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: -2px;
+}
 @container klar-data-grid (max-width: 480px) {
   .klar-data-grid__table--pinned :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned),
   .klar-data-grid__table--pinned .klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
@@ -458,8 +494,12 @@
     border-block-start-color: CanvasText;
   }
   .klar-data-grid__cell:focus-visible,
-  .klar-data-grid__cell:has(> .klar-data-grid__clipboard:focus) {
+  .klar-data-grid__cell:has(> .klar-data-grid__clipboard:focus),
+  .klar-data-grid__cell:has(> .klar-data-grid__remove:focus) {
     outline-color: Highlight;
+  }
+  .klar-data-grid__remove:hover {
+    color: CanvasText;
   }
   .klar-data-grid__cell--selected {
     background: Highlight;

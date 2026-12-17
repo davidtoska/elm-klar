@@ -13,12 +13,14 @@ import Klar.DataGrid.DomIds exposing (footDomId, gridDomId)
 import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
+import Klar.DataGrid.Texts exposing (rowNameOf)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
 import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Locale as Locale
 
 
 {-| Whether a column has a total, so the grid draws a footer row.
@@ -51,6 +53,23 @@ viewTable env config rows layout rowCount colCount =
 
         pins =
             pinCount config
+
+        -- the Remove button of a row (`onRemove`): its message and its name
+        removing =
+            case ( config.onRemove, config.toId ) of
+                ( Just toMsg, Just toId ) ->
+                    \key row -> Just { msg = toMsg (toId row), label = Locale.pick config.locale { en = "Remove row: ", nb = "Fjern rad: " } ++ rowNameOf config key row }
+
+                _ ->
+                    \_ _ -> Nothing
+
+        -- the columns that share the room left beside the pinned ones and the narrow
+        -- column of Remove buttons
+        free =
+            List.length (List.filter (\c -> not c.removes) config.columns) - pins
+
+        removable =
+            List.any .removes config.columns && free > 0
     in
     Html.div
         [ Internal.cls
@@ -80,8 +99,32 @@ viewTable env config rows layout rowCount colCount =
 
               else
                 ""
+            , if removable then
+                "klar-data-grid__table--removable"
+
+              else
+                ""
             ]
-        , Internal.attrIf (pins > 0) (Internal.styleVars [ ( "--klar-data-grid-pins", String.fromInt pins ) ])
+        , Internal.attrIf (pins > 0 || removable)
+            (Internal.styleVars
+                (List.filter (\( _, value ) -> value /= "")
+                    [ ( "--klar-data-grid-pins"
+                      , if pins > 0 then
+                            String.fromInt pins
+
+                        else
+                            ""
+                      )
+                    , ( "--klar-data-grid-free"
+                      , if removable then
+                            String.fromInt free
+
+                        else
+                            ""
+                      )
+                    ]
+                )
+            )
 
         -- a drag ends where the button is let go (outside the grid: at the next cell the
         -- pointer enters, which sees no button held); a fill drag fills there (a touch's
@@ -166,7 +209,11 @@ viewTable env config rows layout rowCount colCount =
                             -- a grid with no cell keeps a Tab stop on its first header
                             , Internal.attrIf (env.stop == Nothing && ci == 0) (Attr.tabindex 0)
                             ]
-                            (if c.editable then
+                            (if c.removes then
+                                -- the column of Remove buttons: its name is said, not shown
+                                [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text c.header ] ]
+
+                             else if c.editable then
                                 [ Html.text c.header ]
 
                              else
@@ -233,6 +280,7 @@ viewTable env config rows layout rowCount colCount =
                                                 row
                                             )
                                             (shownSave config (not (List.isEmpty (editedCells config env.state key row))) row |> Maybe.map Tuple.second)
+                                            (removing key row)
                                         )
                                         config.columns
                                     )

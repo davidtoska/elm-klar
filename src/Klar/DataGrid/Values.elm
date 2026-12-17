@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
+module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, removeColumnId, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -74,8 +74,18 @@ pinCount config =
                     { open = True, count = 0 }
                 |> .count
     in
-    min run (List.length config.columns - 1)
+    -- the grid's own column of Remove buttons (`onRemove`) is not one that scrolls
+    min run (List.length (List.filter (\c -> not c.removes) config.columns) - 1)
         |> max 0
+
+
+{-| The id of the grid's own last column of Remove buttons (`onRemove`), with a
+colon so that it is not a field name an application would give `columnId` (the cells'
+DOM ids escape it).
+-}
+removeColumnId : String
+removeColumnId =
+    "klar:remove"
 
 
 {-| The row as it is being edited: the valid typed values of its cells written in (what

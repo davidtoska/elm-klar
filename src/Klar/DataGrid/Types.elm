@@ -307,6 +307,9 @@ type alias Config id row msg =
     , virtual : Bool
     , saves : Maybe (id -> Remote ())
     , onRetrySave : Maybe (id -> msg)
+
+    -- a last column with a Remove button in each row (`onRemove`)
+    , onRemove : Maybe (id -> msg)
     }
 
 
@@ -336,6 +339,9 @@ type alias ColumnData row =
 
     -- a `computed` column: drawn from the row with its valid typed values written in
     , live : Bool
+
+    -- the grid's own last column of Remove buttons (`onRemove`): read-only, never copied
+    , removes : Bool
     }
 
 

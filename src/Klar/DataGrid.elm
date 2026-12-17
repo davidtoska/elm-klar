@@ -11,6 +11,7 @@ module Klar.DataGrid exposing
     , setCells
     , rejected
     , saves, onRetrySave
+    , onRemove
     , cellId, inputId, focus, focusCell, focusAfterRemoval
     )
 
@@ -323,6 +324,14 @@ focus is not lost when the line goes away after the save succeeds.
 @docs saves, onRetrySave
 
 
+# Removing rows
+
+The rows are the application's: `onRemove` draws a Remove button in each row, the
+application takes the row out of its rows and moves the focus with `focusAfterRemoval`.
+
+@docs onRemove
+
+
 # Focus
 
 @docs cellId, inputId, focus, focusCell, focusAfterRemoval
@@ -473,7 +482,7 @@ import Klar.DataGrid.Selection exposing (farCorner, selectedRange, targetAt)
 import Klar.DataGrid.Series as Series
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Kind(..), Known, Outcome(..), RowSave(..), Scope(..), Search, StateData, Total(..), Write(..))
 import Klar.DataGrid.Update as Update
-import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
+import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, removeColumnId, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 import Klar.Date as Date exposing (Date)
@@ -746,6 +755,7 @@ defaults =
     , remote = Remote.Loading
     , saves = Nothing
     , onRetrySave = Nothing
+    , onRemove = Nothing
     , onRetry = Nothing
     , columns = []
     , ariaLabel = ""
@@ -764,12 +774,38 @@ configure attributes =
     in
     case config.toId of
         Just _ ->
-            config
+            case config.onRemove of
+                Just _ ->
+                    { config | columns = config.columns ++ [ removeColumn config ] }
+
+                Nothing ->
+                    config
 
         Nothing ->
             -- Without row ids no edit could be read back by changes, and typed text
             -- would stay at its place when rows move: every column is read-only.
             { config | columns = List.map (\c -> { c | editable = False }) config.columns }
+
+
+{-| The grid's own last column of Remove buttons (`onRemove`): read-only, with nothing to
+copy, sort or total; its header is said, not shown.
+-}
+removeColumn : Config id row msg -> ColumnData row
+removeColumn config =
+    { id = removeColumnId
+    , header = Locale.pick config.locale { en = "Remove row", nb = "Fjern rad" }
+    , kind = TextKind { get = \_ -> "", set = \_ row -> row }
+    , editable = False
+    , required = False
+    , range = Nothing
+    , whole = False
+    , lockedWhen = Nothing
+    , total = Nothing
+    , pinned = False
+    , search = Nothing
+    , live = False
+    , removes = True
+    }
 
 
 {-| The attributes read with the state: each cell of a `serverChoice` column gets its
@@ -1133,7 +1169,7 @@ columnName (ColumnId name) =
 
 plain : ColumnId -> String -> Kind row -> Column row
 plain (ColumnId id) header kind =
-    Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False, lockedWhen = Nothing, total = Nothing, pinned = False, search = Nothing, live = False }
+    Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False, lockedWhen = Nothing, total = Nothing, pinned = False, search = Nothing, live = False, removes = False }
 
 
 {-| A text column: what the cell shows (`get`) and how a typed text goes into a
@@ -2049,6 +2085,41 @@ row's id. Without it a failed row shows its problem and no button.
 onRetrySave : (id -> msg) -> Attribute id row msg
 onRetrySave toMsg =
     Attribute (\config -> { config | onRetrySave = Just toMsg })
+
+
+{-| A Remove button at the end of each row, which sends this message with the row's
+id. The grid removes nothing: take the row out of your rows and give the focus back to
+the grid with `focusAfterRemoval`, in the same `update`.
+
+    RemoveLine id ->
+        ( { model | lines = List.filter (\line -> line.id /= id) model.lines }
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id model.lines) id)
+        )
+
+    -- in gridAttributes:
+    , Grid.onRemove RemoveLine
+
+The buttons are a last column of the grid, after the columns you give, with no header
+text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). Each is named for
+its row by the text of the first column: "Remove row: Hammer". The column is in the
+grid's arrow path: the button is focused as a cell is (the Tab stop when its cell has
+it), and Enter or Space on it removes the row, as a click does. With a range of cells
+selected, Enter moves inside the range as on any cell. Delete keeps its meaning
+everywhere: it empties a cell (Delete on the button's cell removes nothing, and the
+status line says "Enter removes the row"). The column is read-only: a paste or a fill
+skips it, and a copy of a range leaves it out. After a removal `focusAfterRemoval`
+puts the focus on the Remove button of the next row (else the row before it), so
+pressing Enter again removes the next row, as in a list.
+
+What was typed in a removed row is no longer in `changes`, `problems` or `canSave`
+(they read the rows you give); keep the removed ids yourself when the server must
+hear of them. The grid has no undo for a removal. Without `rowId` the grid is read-only
+and draws no Remove buttons.
+
+-}
+onRemove : (id -> msg) -> Attribute id row msg
+onRemove toMsg =
+    Attribute (\config -> { config | onRemove = Just toMsg })
 
 
 {-| The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a

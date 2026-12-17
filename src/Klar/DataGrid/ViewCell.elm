@@ -11,7 +11,7 @@ import Json.Encode as Encode
 import Klar.DataGrid.Clipboard exposing (boxText, cellTsv, clearing, clipping, copyLimit, proxyInput)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId, saveDomId)
 import Klar.DataGrid.Fill exposing (fillHandle, fillOver, fillReleaseAt)
-import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, pressing, shiftClick)
+import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick)
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
@@ -29,8 +29,146 @@ anyRowFrom j last ok =
     j <= last && (ok j || anyRowFrom (j + 1) last ok)
 
 
-viewCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
-viewCell env ri key row draft shownRowSave ci column =
+{-| A cell of a row: a cell of data, or the cell of the row's Remove button (`onRemove`,
+with its message and name).
+-}
+viewCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Maybe { msg : msg, label : String } -> Int -> ColumnData row -> Html msg
+viewCell env ri key row draft shownRowSave remove ci column =
+    case ( column.removes, remove ) of
+        ( True, Just removing ) ->
+            viewRemoveCell env ri key removing ci column
+
+        _ ->
+            viewDataCell env ri key row draft shownRowSave ci column
+
+
+{-| The cell of a row's Remove button (`onRemove`): a read-only gridcell in the arrow path
+whose button holds the focus when the cell has it, in place of the clipboard box (the
+button has the box's DOM id then, so every move, `focus` and the Tab stop land on it).
+Enter on it sends the message (its default, a click, is prevented, so it is sent once);
+Space is left to the button, whose click sends it; with a range Enter moves inside the
+range, as on any cell. Every other key is the cell's (`cellKeys`): a key that would
+edit says "Enter removes the row". A click with Shift extends the range and removes
+nothing.
+-}
+viewRemoveCell : Env msg -> Int -> String -> { msg : msg, label : String } -> Int -> ColumnData row -> Html msg
+viewRemoveCell env ri key removing ci c =
+    let
+        s =
+            env.state
+
+        here =
+            env.stop == Just ( key, c.id )
+
+        selected =
+            case env.range of
+                Just r ->
+                    ri >= r.top && ri <= r.bottom && ci >= r.start && ci <= r.end
+
+                Nothing ->
+                    False
+
+        edge name on =
+            if selected && on then
+                "klar-data-grid__cell--selected-" ++ name
+
+            else
+                ""
+
+        removeKeys =
+            Internal.keyEvent
+                |> Decode.andThen
+                    (\event ->
+                        if env.range /= Nothing then
+                            Decode.fail "with a range Enter moves inside it"
+
+                        else
+                            case keyName event of
+                                Just "Enter" ->
+                                    Decode.succeed { message = removing.msg, stopPropagation = False, preventDefault = True }
+
+                                Just " " ->
+                                    Decode.succeed { message = env.toMsg NoOp, stopPropagation = False, preventDefault = False }
+
+                                _ ->
+                                    Decode.fail "a key of the cell"
+                    )
+    in
+    Html.div
+        [ Internal.cls
+            ([ "klar-data-grid__cell"
+             , "klar-data-grid__cell--remove"
+             , if selected then
+                "klar-data-grid__cell--selected"
+
+               else
+                ""
+             , edge "top" (Maybe.map .top env.range == Just ri)
+             , edge "bottom" (Maybe.map .bottom env.range == Just ri)
+             , edge "start" (Maybe.map .start env.range == Just ci)
+             , edge "end" (Maybe.map .end env.range == Just ci)
+             ]
+                ++ pinClasses env.pins ci
+            )
+        , pinOffset env.pins ci
+        , Attr.id (cellDomId s.id key c.id)
+        , Attr.attribute "role" "gridcell"
+        , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+        , Attr.attribute "aria-selected"
+            (if selected then
+                "true"
+
+             else
+                "false"
+            )
+        , Attr.tabindex -1
+        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+        , Event.preventDefaultOn "mousedown" (shiftClick env ri ci key Nothing)
+        , Event.on "pointerdown" (pressing env ri ci key here)
+        , if s.fill /= Nothing then
+            Event.on "pointerenter" (fillOver env ri ci)
+
+          else
+            Internal.attrIf (s.drag /= Nothing) (Event.on "pointerenter" (dragOver env ri ci))
+        , Internal.attrIf (s.fill /= Nothing)
+            (Event.stopPropagationOn "pointerup" (Decode.map (\message -> ( message, True )) (fillReleaseAt env { row = key, column = c.id })))
+        , Event.custom "keydown" (Decode.oneOf [ removeKeys, cellKeys env ri ci key False { shown = "", own = "" } ])
+        ]
+        [ Html.button
+            [ Internal.cls [ "klar-data-grid__remove" ]
+            , Attr.type_ "button"
+            , if here then
+                Attr.id (proxyDomId s.id)
+
+              else
+                Internal.noAttr
+            , Attr.tabindex
+                (if here then
+                    0
+
+                 else
+                    -1
+                )
+            , Attr.attribute "aria-label" removing.label
+            , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+            , Event.on "click"
+                (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ]
+                    |> Decode.andThen
+                        (\shift ->
+                            if shift then
+                                Decode.fail "Shift+click extends the range"
+
+                            else
+                                Decode.succeed removing.msg
+                        )
+                )
+            ]
+            [ Icon.view Icon.trash ]
+        ]
+
+
+viewDataCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
+viewDataCell env ri key row draft shownRowSave ci column =
     let
         -- a cell of a row that `readOnlyWhen` locks is drawn as a cell of a read-only column
         c =

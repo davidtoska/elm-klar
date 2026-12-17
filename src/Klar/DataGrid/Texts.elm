@@ -5,7 +5,7 @@ module Klar.DataGrid.Texts exposing (cellCount, headerOf, rowNameOf, saidText, s
 
 import Klar.DataGrid.Clipboard exposing (copyLimit)
 import Klar.DataGrid.Types exposing (Cell, Config, Said, Saying(..), Scope(..), Write(..))
-import Klar.DataGrid.Values exposing (keyed, shownOf)
+import Klar.DataGrid.Values exposing (keyed, removeColumnId, shownOf)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 
@@ -84,7 +84,12 @@ saidText config said =
                         }
 
                 SaidReadOnly column ->
-                    headerOf config column ++ Locale.pick config.locale { en = " is read-only", nb = " er skrivebeskyttet" }
+                    if column == removeColumnId then
+                        -- a key that would edit the cell of a Remove button (`onRemove`)
+                        Locale.pick config.locale { en = "Enter removes the row", nb = "Enter fjerner raden" }
+
+                    else
+                        headerOf config column ++ Locale.pick config.locale { en = " is read-only", nb = " er skrivebeskyttet" }
 
                 SaidSelected count ->
                     cellCount config.locale count ++ Locale.pick config.locale { en = " selected", nb = " valgt" }
