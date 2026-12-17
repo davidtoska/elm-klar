@@ -197,7 +197,7 @@ table {
 @keyframes klar-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
-}/* Reduced motion: the one list for every animation of the library. - Entrances and exits (popups, dialogs, drawers, toasts, tips, bars that fade in) and every transition run on the duration tokens, which are 0ms under reduced motion (Tokens), so they appear at once. Only what has a duration of its own is named here. - Busy indicators (spinners, an indeterminate bar or ring) keep moving, more slowly: a spinner that stands still looks like a program that hangs. - Decoration that moves while something loads (the shimmer of a skeleton, the stripes of a bar) stops, and a sweeping progress line becomes a still line. - Not motion, and left alone: the focus guard of a dialog (`klar-focus-lost`, whose start is a message) and the scroll shadows of a table, which follow the scroll position and not the clock. `!important`, because these rules come early in the stylesheet and must win over the rules of every component, whatever their specificity. A new animation with a duration of its own gets a line here. */
+}/* Reduced motion: the one list for every animation of the library. - Entrances and exits (popups, dialogs, drawers, toasts, tips, bars that fade in) and every transition run on the duration tokens, which are 0ms under reduced motion (Tokens), so they appear at once. Only what has a duration of its own is named here. - Busy indicators (spinners, an indeterminate bar or ring) keep moving, more slowly: a spinner that stands still looks like a program that hangs. - Decoration that moves while something loads (the shimmer of a skeleton, the stripes of a bar) stops, and a sweeping progress line becomes a still line. - Not motion, and left alone: the focus guards of a dialog and of the app shell after a new page (`klar-focus-lost` on `.klar-modal__guard` and `.klar-app-shell__focus-guard`, whose start is a message) and the scroll shadows of a table, which follow the scroll position and not the clock. `!important`, because these rules come early in the stylesheet and must win over the rules of every component, whatever their specificity. A new animation with a duration of its own gets a line here. */
 @media (prefers-reduced-motion: reduce) {
   .klar-modal__dialog--nudge-a,
   .klar-modal__dialog--nudge-b,
@@ -357,7 +357,7 @@ table {
   width: 1px;
   align-self: stretch;
   background: var(--klar-border);
-}/* ---- Print ----------------------------------------------------------- Icons, color dots, check marks, progress bars and the lines of a chart are a background color, most of them shaped by a mask, and a browser leaves backgrounds out of a print unless told: without `print-color-adjust: exact` they print as nothing. What only works on a screen stays off the paper: the click-away layers and their popups, toasts, tooltips, the moving line of a refresh, and the tab stops that keep focus inside a dialog. */
+}/* ---- Print ----------------------------------------------------------- Icons, color dots, check marks, progress bars and the lines of a chart are a background color, most of them shaped by a mask, and a browser leaves backgrounds out of a print unless told: without `print-color-adjust: exact` they print as nothing. What only works on a screen stays off the paper: the click-away layers and their popups, toasts, tooltips, the moving line of a refresh, the tab stops that keep focus inside a dialog, and open dialogs, drawers and the command palette (fixed boxes a browser would print over every page; the page under them prints, and its scroll lock is lifted so it prints whole). A table prints all of its rows: its scroll area loses its height limit (`Table.maxHeight` is an inline style, hence `!important`) and a `fillHeight` table grows with its rows. A `virtual` table draws only the rows near its scroll position, so it still prints only those. */
 @media print {
   [class*="klar-"] {
     -webkit-print-color-adjust: exact;
@@ -367,11 +367,26 @@ table {
   .klar-popup,
   .klar-toasts,
   .klar-tip-bubble,
+  .klar-modal,
+  .klar-palette,
   .klar-modal__guard,
   .klar-modal__sentinel {
     display: none !important;
   }
+  body:has(.klar-modal-lock) {
+    overflow: visible;
+  }
   .klar-refreshing::after {
     content: none;
+  }
+  .klar-table .klar-table__scroll {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .klar-table--fill,
+  .klar-table--fill .klar-table__frame,
+  .klar-table--fill .klar-table__scroll {
+    height: auto;
+    flex: none;
   }
 }

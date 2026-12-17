@@ -792,8 +792,11 @@ percentages and other units. When it is set, `unit` is not added.
 
     Chart.valueFormat (\amount -> "$" ++ String.fromFloat amount)
 
-The default writes numbers with the separators of the language of `settings`, with as many
-decimals as the number needs, and shortens large axis values ("2.5M").
+The default writes numbers with the separators of the language of `settings` and a real
+minus sign (U+2212), with as many decimals as the number needs, and shortens large axis
+values ("2.5M"): the ticks of an axis read "−10,000" and "30,000" in English. A
+`valueFormat` replaces that on the axis too, so give it a grouping format such as
+`Format.int` from [Klar.Format](Klar-Format) for large numbers rather than a bare `String.fromFloat`.
 
 -}
 valueFormat : (Float -> String) -> Attribute msg
@@ -973,6 +976,14 @@ rest are left out evenly (every second, third ... label is shown), and the label
 of the last category is always there. The default is 12 for a line chart and a
 vertical bar chart; a horizontal bar chart names every bar that has a row of at
 least 14 pixels. The value is kept between 2 and 60.
+
+On a narrow plot the categories of a line, vertical bar or combo chart thin out
+further by themselves, so that labels never run into each other or get cut short:
+twelve months ("2026-01") are all named on a wide plot and every third one under a
+240 px plot (a phone). The chart does this with container queries on the width of
+its plot, from the length of the longest label, so it needs no state. The data
+table and the tooltips keep every category.
+
 -}
 maxLabels : Int -> Attribute msg
 maxLabels arg1 =

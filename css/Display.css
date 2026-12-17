@@ -409,6 +409,36 @@
 .klar-chart__x { container-type: inline-size; }
 @container (max-width: 250px) {
   .klar-chart__xtick:nth-child(even):not(:last-child) { display: none; }
+}
+/* Category labels thin out with the width of the plot instead of being cut to "20...".
+   Klar.Chart.Shared.categoryAxis works out, per bucket of plot width (under 240, 360, 480,
+   640, 900 px and wider), which labels have room: the others carry --off-<bucket>, and
+   --klar-room-<bucket> is the width each shown label may use. A label sits at its centre
+   --klar-x, moved inward just enough to keep its box inside the plot (the first and last
+   labels would stick out and scroll the page). Keep the widths in step with
+   Shared.plotBuckets. The wrapper takes no box, so the labels sit in .klar-chart__x. */
+.klar-chart__xlabels { display: contents; }
+.klar-chart__xlabels > .klar-chart__xlabel { width: var(--klar-room-5); left: clamp(calc(var(--klar-room-5) / 2), var(--klar-x), calc(100% - var(--klar-room-5) / 2)); }
+.klar-chart__xlabels > .klar-chart__xlabel--off-5 { display: none; }
+@container (max-width: 899.98px) {
+  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-4); left: clamp(calc(var(--klar-room-4) / 2), var(--klar-x), calc(100% - var(--klar-room-4) / 2)); }
+  .klar-chart__xlabels > .klar-chart__xlabel--off-4 { display: none; }
+}
+@container (max-width: 639.98px) {
+  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-3); left: clamp(calc(var(--klar-room-3) / 2), var(--klar-x), calc(100% - var(--klar-room-3) / 2)); }
+  .klar-chart__xlabels > .klar-chart__xlabel--off-3 { display: none; }
+}
+@container (max-width: 479.98px) {
+  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-2); left: clamp(calc(var(--klar-room-2) / 2), var(--klar-x), calc(100% - var(--klar-room-2) / 2)); }
+  .klar-chart__xlabels > .klar-chart__xlabel--off-2 { display: none; }
+}
+@container (max-width: 359.98px) {
+  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-1); left: clamp(calc(var(--klar-room-1) / 2), var(--klar-x), calc(100% - var(--klar-room-1) / 2)); }
+  .klar-chart__xlabels > .klar-chart__xlabel--off-1 { display: none; }
+}
+@container (max-width: 239.98px) {
+  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-0); left: clamp(calc(var(--klar-room-0) / 2), var(--klar-x), calc(100% - var(--klar-room-0) / 2)); }
+  .klar-chart__xlabels > .klar-chart__xlabel--off-0 { display: none; }
 }/* Gridlines and the baseline: one hairline each, never dashed. */
 .klar-chart__grid,
 .klar-chart__axis {

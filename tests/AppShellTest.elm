@@ -100,12 +100,28 @@ suite =
                         |> Address.arrive (url "https://acme.test/#/customers")
                         |> Tuple.second
                         |> Expect.equal [ ResetScroll, FocusContent ]
-            , test "an address the application pushed itself keeps focus where it is (route tabs, a row)" <|
+            , test "an address the application pushed itself keeps focus where it is (route tabs, a row), and watches for focus on nothing" <|
                 \_ ->
                     nav "https://acme.test/#/orders/10482"
                         |> Address.arrive (url "https://acme.test/#/orders/10482/items")
                         |> Tuple.second
-                        |> Expect.equal [ ResetScroll ]
+                        |> Expect.equal [ ResetScroll, WatchFocus ]
+            , test "a shortcut's pushUrl to another page (g a) watches for focus on the body" <|
+                \_ ->
+                    nav "https://acme.test/#/orders"
+                        |> Address.arrive (url "https://acme.test/#/audit")
+                        |> Tuple.second
+                        |> List.member WatchFocus
+                        |> Expect.equal True
+            , test "a page that is sent focus to the content needs no watch" <|
+                \_ ->
+                    nav "https://acme.test/#/orders"
+                        |> Address.followLink (Browser.Internal (url "https://acme.test/#/customers"))
+                        |> Tuple.first
+                        |> Address.arrive (url "https://acme.test/#/customers")
+                        |> Tuple.second
+                        |> List.member WatchFocus
+                        |> Expect.equal False
             , test "Enter on a link of the side menu keeps focus on that link" <|
                 \_ ->
                     (nav "https://acme.test/#/orders" |> withEnterOn "https://acme.test/#/customers")
@@ -113,7 +129,7 @@ suite =
                         |> Tuple.first
                         |> Address.arrive (url "https://acme.test/#/customers")
                         |> Tuple.second
-                        |> Expect.equal [ ResetScroll ]
+                        |> Expect.equal [ ResetScroll, WatchFocus ]
             , test "Enter on another link counts for that link only" <|
                 \_ ->
                     (nav "https://acme.test/#/orders" |> withEnterOn "https://acme.test/#/reports")
@@ -177,7 +193,7 @@ suite =
                         |> Tuple.first
                         |> Address.arrive (url "https://acme.test/#/reports")
                         |> Tuple.second
-                        |> Expect.equal [ ResetScroll ]
+                        |> Expect.equal [ ResetScroll, WatchFocus ]
             ]
         , describe "pageKey (the keys themselves are not visible to Query)"
             (List.map

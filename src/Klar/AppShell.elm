@@ -120,6 +120,20 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     that link. An address that only changes the query (filters, the sort, a tab kept in
     the address with `replaceUrl`) keeps the scroll position, the drawer and the focus; it
     is still reported to you.
+  - **Focus after a new page.** Whatever brought the new page (a link, a `pushUrl` of
+    yours from a `Klar.Shortcut` such as `g o`, the Back button), focus never stays on
+    nothing: when nothing has focus once the new page is drawn (focus was on the body
+    already, as before anything was clicked or after a click on empty space, or the
+    focused element went with the old page), the shell moves it to the content area
+    (`<main tabindex="-1">`, as the skip link does), so the next Tab starts in the new
+    page and a screen reader is in it. A control that is still there keeps focus (route
+    tabs, a row that opened its detail beside the list, the side menu link chosen with
+    Enter). The shell watches for one second after the new page, so a page that waits a
+    moment for its data before it replaces the old one is covered. Focus on the shell
+    itself (with `AppShell.shortcuts`, a click on empty space in the top bar) counts as
+    nothing. Moving focus to the content may scroll the window to it when the shell is
+    framed inside a longer page (plain Elm cannot ask for `preventScroll`). This needs
+    `AppShell.state`; a shell wired by hand calls `focusContent` itself.
   - The sidebar toggle, the drawer, the skip link and the focus that goes with each (the
     current link when the drawer opens, the menu button when it closes) are done for you.
 
@@ -203,7 +217,9 @@ the control that has it usually stays: the next arrow key still works in the tab
 the control that pushed goes with the page (a Save button that opens the new order, a
 command of the palette), send focus to the content in the same update with
 `AppShell.goToContent`, as you do for a command that replaces the page without a new
-address. A shortcut that hides the sidebar is `AppShell.toggleSidebar`.
+address. (Focus that is left on nothing after a new page goes to the content by itself,
+see "Focus after a new page" above; `goToContent` does it at once and also for a page
+replaced without a new address.) A shortcut that hides the sidebar is `AppShell.toggleSidebar`.
 
 **Links that must ask first.** When a click on a link must be held back (a
 [Klar.LeaveGuard](Klar-LeaveGuard) asks about unsaved changes), give `Browser.application`
@@ -388,6 +404,7 @@ import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
+import Process
 import Task
 import Url exposing (Url)
 
@@ -889,6 +906,8 @@ init options =
         , enterOn = Nothing
         , landing = Address.Stay
         , tipsHidden = False
+        , focusWatch = Nothing
+        , focusWatches = 0
         }
 
 
@@ -925,6 +944,8 @@ type Msg
     | SkipToContent
     | WidthKnown Float
     | TipsHidden Bool
+    | FocusLost
+    | FocusWatchEnd Int
     | NoOp
 
 
@@ -935,7 +956,9 @@ content, and a link is followed (see the module docs for the rules). A new page 
 the drawer and scrolls the content to the top. Focus goes to the content after a link
 the shell followed (unless the user chose it with Enter in the side menu) and when the
 open drawer closes; an address the application pushed itself and the Back and Forward
-buttons leave focus where it is. A new query on the same page changes none of that.
+buttons leave focus where it is, unless nothing has focus once the new page is drawn
+(see "Focus after a new page" in the module docs). A new query on the same page changes none
+of that.
 
 The third part is the one place where the application learns that the route changed:
 it is the address, once, after the browser has changed it (a link, the Back button, a
@@ -972,8 +995,42 @@ update msg (State inner) =
             let
                 ( nav, effects ) =
                     Address.arrive url (navOf inner)
+
+                arrived =
+                    withNav nav inner
             in
-            ( State (withNav nav inner), run inner effects, Just url )
+            if List.member Address.WatchFocus effects then
+                let
+                    watch =
+                        inner.focusWatches + 1
+                in
+                ( State { arrived | focusWatch = Just watch, focusWatches = watch }
+                , Cmd.batch
+                    [ run inner effects
+                    , Process.sleep focusWatchMs |> Task.perform (\_ -> FocusWatchEnd watch)
+                    ]
+                , Just url
+                )
+
+            else
+                -- a watch that runs goes on (a page that puts its default query in the
+                -- address with `replaceUrl` right away)
+                ( State arrived, run inner effects, Just url )
+
+        FocusLost ->
+            case inner.focusWatch of
+                Just _ ->
+                    ( State { inner | focusWatch = Nothing }, focusContent inner.id NoOp, Nothing )
+
+                Nothing ->
+                    ( State inner, Cmd.none, Nothing )
+
+        FocusWatchEnd watch ->
+            if inner.focusWatch == Just watch then
+                ( State { inner | focusWatch = Nothing }, Cmd.none, Nothing )
+
+            else
+                ( State inner, Cmd.none, Nothing )
 
         SideNavMsg m ->
             let
@@ -1052,6 +1109,8 @@ state toMsg (State inner) =
                         , onSidebarLinkKey = \href -> toMsg (SidebarLinkKey href)
                         , tipsHidden = inner.tipsHidden
                         , onTipsHidden = \hidden -> toMsg (TipsHidden hidden)
+                        , watchingFocus = isJust inner.focusWatch
+                        , onFocusLost = toMsg FocusLost
                         }
             }
         )
@@ -1126,6 +1185,10 @@ run inner effects =
 
                     Address.ShowElement target ->
                         showElement inner.id target
+
+                    Address.WatchFocus ->
+                        -- the watch is state: see `update`
+                        Cmd.none
             )
             effects
         )
@@ -1417,6 +1480,14 @@ view attributes content =
                     , viewBackdrop config
                     , viewContent config content
                     ]
+
+                -- last, so that it comes and goes without moving the parts before it
+                , case config.fromState of
+                    Just parts ->
+                        Internal.viewIf parts.watchingFocus (focusGuard config.id parts.onFocusLost)
+
+                    Nothing ->
+                        Html.text ""
                 ]
 
             -- Always in the page, so that a new title is a change a screen reader
@@ -1431,6 +1502,63 @@ view attributes content =
             , Html.div [ Internal.cls [ "klar-app-shell__overlays" ] ] layer.overlays
             ]
         )
+
+
+{-| Drawn for a moment after a new page arrived with focus left where it was
+(`Address.WatchFocus`). The stylesheet animates it while nothing on the page but the
+shell root has focus (`:root:not(:has(:focus:not(.klar-app-shell)))`, after 60ms, in
+`css/Navigation.css`); its `animationstart` is the only sign plain Elm gets that focus is
+on the body, as with the guard of a `Klar.Modal`. `:focus` also stops matching while the
+window has no focus (another window, DevTools, the parent of an iframe) with the control
+still the active element, so the message is sent only when `document.activeElement` is
+really nothing: `null`, the body or the shell root.
+-}
+focusGuard : String -> msg -> Html msg
+focusGuard shellId lost =
+    Html.span
+        [ Internal.cls [ "klar-app-shell__focus-guard" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "animationstart"
+            (Decode.field "animationName" Decode.string
+                |> Decode.andThen
+                    (\name ->
+                        if name == "klar-focus-lost" then
+                            Decode.at [ "target", "ownerDocument", "activeElement" ]
+                                (Decode.nullable
+                                    (Decode.map2 Tuple.pair
+                                        (Decode.field "tagName" Decode.string)
+                                        (Decode.oneOf [ Decode.field "id" Decode.string, Decode.succeed "" ])
+                                    )
+                                )
+                                |> Decode.andThen
+                                    (\active ->
+                                        case active of
+                                            Nothing ->
+                                                Decode.succeed lost
+
+                                            Just ( tag, id_ ) ->
+                                                if tag == "BODY" || id_ == shellId then
+                                                    Decode.succeed lost
+
+                                                else
+                                                    Decode.fail "a control still has focus"
+                                    )
+
+                        else
+                            Decode.fail "another animation"
+                    )
+            )
+        ]
+        []
+
+
+{-| How long after a new page the shell watches for focus on the body: long enough for
+the application to draw the new page (also one that waits a moment for its data before
+it replaces the old one), short enough that a later click on empty space is left alone.
+-}
+focusWatchMs : Float
+focusWatchMs =
+    1000
 
 
 {-| An unused Escape hides the tooltips of the page (WCAG 1.4.13: a tip can be

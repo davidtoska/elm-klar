@@ -69,6 +69,8 @@ css =
         , ".klar-popup--wide{min-width: max(anchor-size(width),320px)}}.klar-hairline{border: 1px solid var(--klar-border)}"
         , ".klar-divider-v{width: 1px;align-self: stretch;background: var(--klar-border)}"
         , "@media print{[class*=\"klar-\"]{-webkit-print-color-adjust: exact;print-color-adjust: exact}"
-        , ".klar-layer,.klar-popup,.klar-toasts,.klar-tip-bubble,.klar-modal__guard,.klar-modal__sentinel{display: none !important}"
-        , ".klar-refreshing::after{content: none}}"
+        , ".klar-layer,.klar-popup,.klar-toasts,.klar-tip-bubble,.klar-modal,.klar-palette,.klar-modal__guard,.klar-modal__sentinel"
+        , "{display: none !important}body:has(.klar-modal-lock){overflow: visible}.klar-refreshing::after{content: none}"
+        , ".klar-table .klar-table__scroll{max-height: none !important;overflow: visible !important}"
+        , ".klar-table--fill,.klar-table--fill .klar-table__frame,.klar-table--fill .klar-table__scroll{height: auto;flex: none}}"
         ]

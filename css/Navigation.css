@@ -33,6 +33,29 @@
   min-height: 0;
 }
 .klar-app-shell__overlays { display: contents; }
+/* Focus after a new page: AppShell draws this guard for a second after a page change that
+   left focus where it was. It animates (klar-focus-lost, css/Overlay.css) only while
+   nothing on the page but the shell root (tabindex -1 with AppShell.shortcuts) has focus -
+   the body has it, because nothing was focused or the focused element went with the old
+   page - and its animationstart sends focus to the content. :focus also stops matching
+   while the window has no focus, so the decoder checks document.activeElement itself. The 60ms delay lets the new page be drawn and focus a field of its own first. */
+.klar-app-shell__focus-guard {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+:root:not(:has(:focus:not(.klar-app-shell))) .klar-app-shell__focus-guard {
+  animation: klar-focus-lost 1ms 60ms;
+}
+/* Print: the page only, at its full length, without the frame around it. */
+@media print {
+  .klar-app-shell { display: block; height: auto; max-width: none; overflow: visible; border: 0; border-radius: 0; }
+  .klar-app-shell__chrome, .klar-app-shell__body { display: block; }
+  .klar-app-shell__skip, .klar-app-shell__banner, .klar-app-shell__bar, .klar-app-shell__sidebar, .klar-app-shell__backdrop { display: none !important; }
+  .klar-app-shell .klar-app-shell__content { --klar-content-pad: 0px; padding: 0; overflow: visible; }
+  .klar-app-shell__page:has(> .klar-fill-rest) { display: block; height: auto; }
+}
 .klar-app-shell__banner { flex: none; }
 /* an empty banner (given an empty text) takes no room */
 .klar-app-shell__banner:empty { display: none; }
@@ -739,13 +762,19 @@
 }
 .klar-page-header__meta-label { color: var(--klar-text-secondary); }
 .klar-page-header__meta-value { color: var(--klar-text); font-weight: var(--klar-weight-medium); }
+/* The actions may shrink to the width of the header and wrap onto more lines (they move
+   below the title first, when the row has no room for both); a lone action wider than the
+   header is kept inside it. */
 .klar-page-header__actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--klar-space-2);
+  min-width: 0;
+  max-width: 100%;
 }
+.klar-page-header__actions > * { max-width: 100%; }
 .klar-page-header__tabs { margin-top: var(--klar-space-1); }
 .klar-page-header--has-tabs { padding-bottom: 0; }/* a full-width band: cancels the padding of the shell content area */
 .klar-page-header--band {
@@ -764,6 +793,11 @@
   position: sticky;
   top: calc(var(--klar-content-pad, 0px) * -1);
   z-index: var(--klar-z-sticky);
+}
+/* Print: no actions, back link or tabs on paper, and a sticky band is an ordinary block. */
+@media print {
+  .klar-page-header__actions, .klar-page-header__back, .klar-page-header__tabs { display: none !important; }
+  .klar-page-header--sticky { position: static; }
 }/* ---- Breadcrumbs ----------------------------------------------------------- */
 .klar-breadcrumbs { min-width: 0; }
 .klar-breadcrumbs__list {

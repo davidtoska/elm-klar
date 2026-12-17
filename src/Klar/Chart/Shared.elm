@@ -543,6 +543,106 @@ xLabel center room full text =
         [ Html.text text ]
 
 
+{-| The category labels under a line, bar or combo chart, thinned to the width of the plot
+without any measuring: a chart has no state and no JavaScript, so Elm cannot know the width.
+
+Elm estimates how wide the longest label is (7px a character and 8px between labels, at
+the 11px axis text) and works out, for each of `plotBuckets` (the widths of the plot from
+which a bucket starts), how many categories one label must cover there so that no two
+labels meet: `every` (the `maxLabels` thinning) or more. A label is drawn when it is shown
+in at least one bucket, and carries `klar-chart__xlabel--off-<b>` for each bucket that
+leaves it out; the container queries in `css/Display.css` (on `.klar-chart__x`, the plot's
+width) hide those and give the shown ones the room `--klar-room-<b>` of their bucket. So a
+year of months under a 240px plot names every third month instead of cutting each to
+"20...". The labels are `aria-hidden`; the data table keeps every category.
+
+-}
+categoryAxis : Int -> Int -> (Int -> String) -> (Int -> String) -> List (Html msg)
+categoryAxis n every fullAt shortAt =
+    if n < 1 then
+        []
+
+    else
+        categoryAxisOf n every fullAt shortAt
+
+
+{-| `categoryAxis` for one category or more. Each label gets its centre as `--klar-x`;
+the stylesheet places it there but keeps its box (the room of its bucket) inside the
+plot (`left: clamp(...)`), so the first and last labels neither run into the value axis
+nor stick out on the right and make the page scroll: near an edge a label moves inward
+instead of being cut.
+-}
+categoryAxisOf : Int -> Int -> (Int -> String) -> (Int -> String) -> List (Html msg)
+categoryAxisOf n every fullAt shortAt =
+    let
+        slot =
+            100 / toFloat n
+
+        steps =
+            axisSteps n every (List.foldl (\i most -> max most (String.length (shortAt i))) 1 (List.range 0 (n - 1)))
+
+        shownAt k i =
+            labelShown n k i
+
+        offClasses i =
+            List.indexedMap
+                (\b k ->
+                    if shownAt k i then
+                        ""
+
+                    else
+                        "klar-chart__xlabel--off-" ++ String.fromInt b
+                )
+                steps
+    in
+    [ Html.div
+        [ Internal.cls [ "klar-chart__xlabels" ]
+        , Internal.styleVars (List.indexedMap (\b k -> ( "--klar-room-" ++ String.fromInt b, pct (slot * toFloat (min n k)) )) steps)
+        ]
+        (List.range 0 (n - 1)
+            |> List.filter (\i -> List.any (\k -> shownAt k i) steps)
+            |> List.map
+                (\i ->
+                    Html.span
+                        [ Internal.cls ("klar-chart__xlabel" :: "klar-tabular" :: offClasses i)
+                        , Internal.styleVars [ ( "--klar-x", pct ((toFloat i + 0.5) * slot) ) ]
+                        , Attr.title (fullAt i)
+                        ]
+                        [ Html.text (shortAt i) ]
+                )
+        )
+    ]
+
+
+{-| The plot widths (px) at which the buckets of `categoryAxis` start; the first bucket
+(under 240px) is counted as 160px wide. Keep in step with the container queries of
+`.klar-chart__xlabels` in `css/Display.css`.
+-}
+plotBuckets : List Float
+plotBuckets =
+    [ 160, 240, 360, 480, 640, 900 ]
+
+
+{-| For each of `plotBuckets`, how many categories one label covers: `every` or more, so
+that `n` labels of `widest` characters do not meet.
+-}
+axisSteps : Int -> Int -> Int -> List Int
+axisSteps n every widest =
+    let
+        labelPx =
+            clamp 16 160 (toFloat widest * 7 + 8)
+    in
+    List.map (\plotPx -> max (max 1 every) (ceiling (toFloat n * labelPx / plotPx))) plotBuckets
+
+
+{-| Whether category `i` of `n` has a label when one label covers `k` categories: the
+first, every `k`-th after it and always the last (as `Preparation.labelledIndexes`).
+-}
+labelShown : Int -> Int -> Int -> Bool
+labelShown n k i =
+    i == n - 1 || (modBy (max 1 k) i == 0 && n - 1 - i >= k)
+
+
 {-| A tick on the horizontal value axis: as wide as its text.
 -}
 xTick : Float -> String -> Html msg

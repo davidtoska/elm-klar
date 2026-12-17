@@ -25,8 +25,8 @@ import Klar.Chart.Config exposing (configure, heightOf, referenceValues, selecta
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
-import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, labelledIndexes, placement, prepare, runs, shortAt, spanAtIndex, tickRoom, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, trendNote, withState, xLabel, yLabel)
+import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, placement, prepare, runs, shortAt, spanAtIndex, tickRoom, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, trendNote, withState, xLabel, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -202,9 +202,6 @@ comboBody config roles prepared =
         every =
             max 1 (ceiling (toFloat n / toFloat (Maybe.withDefault 12 config.maxLabels)))
 
-        slotWidth =
-            100 / toFloat n
-
         -- `times`, and `dates` that are not evenly spaced, sit at their place in time
         placed =
             placement config prepared
@@ -215,11 +212,7 @@ comboBody config roles prepared =
                     List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
 
                 Nothing ->
-                    labelledIndexes n every
-                        |> List.map
-                            (\i ->
-                                xLabel ((toFloat i + 0.5) * slotWidth) (slotWidth * toFloat every) (categoryAt prepared i) (shortAt prepared i)
-                            )
+                    categoryAxis n every (categoryAt prepared) (shortAt prepared)
 
         tipOf i =
             entries

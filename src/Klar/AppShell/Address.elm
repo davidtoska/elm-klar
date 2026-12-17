@@ -126,7 +126,8 @@ type alias Nav =
 
   - `Stay`: no link of the shell is on its way. The new address is the Back or Forward
     button, or a `pushUrl` of the application, which comes from a control that may well
-    keep focus (route tabs, a row of a list, a step): focus stays where it is.
+    keep focus (route tabs, a row of a list, a step): focus stays where it is, unless
+    nothing has focus once the new page is drawn (`WatchFocus`).
   - `ToContent`: the shell followed a link, whose element goes with the old page: focus
     goes to the content.
   - `OnLink`: the user chose the page with Enter on a link of the side menu, which stays:
@@ -140,6 +141,13 @@ type Landing
 
 
 {-| What the shell does, as data.
+
+`WatchFocus`: a new page arrived and focus was left where it was. For a moment the shell
+watches whether anything has focus; when nothing has (focus was on the body already, as
+before anything was clicked, or the focused element went with the old page), focus goes
+to the content, as after a page load with a skip link. A control that stays (route tabs,
+the link of the side menu chosen with Enter) keeps it.
+
 -}
 type Effect
     = PushUrl String
@@ -148,6 +156,7 @@ type Effect
     | FocusContent
     | ResetScroll
     | ShowElement String
+    | WatchFocus
 
 
 {-| A click on a link, as `AppShell.follow` handles it. A link chosen in the open drawer
@@ -194,7 +203,8 @@ followLink request nav =
 {-| A new address, from a link, the Back or Forward button or a `pushUrl` of the
 application. A new page closes the drawer and scrolls the content to the top; focus goes
 to the content when the shell followed a link to it (see `Landing`) or when the drawer
-that held focus closes. The same page with another query changes none of that.
+that held focus closes, and otherwise when nothing has focus once the new page is drawn
+(`WatchFocus`). The same page with another query changes none of that.
 -}
 arrive : Url -> Nav -> ( Nav, List Effect )
 arrive url nav =
@@ -216,7 +226,7 @@ arrive url nav =
             [ ResetScroll, FocusContent ]
 
           else
-            [ ResetScroll ]
+            [ ResetScroll, WatchFocus ]
         )
 
     else

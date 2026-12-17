@@ -13,7 +13,7 @@ import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, c
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, tickRoom, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
@@ -114,20 +114,20 @@ barBody config seriesList prepared =
                     List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
 
                 Nothing ->
-                    labelledIndexes n every
-                        |> List.map
-                            (\i ->
-                                if config.horizontal then
+                    if config.horizontal then
+                        labelledIndexes n every
+                            |> List.map
+                                (\i ->
                                     Html.span
                                         [ Internal.cls [ "klar-chart__ylabel" ]
                                         , Internal.styleVars [ ( "top", pct ((toFloat i + 0.5) * slotSize) ) ]
                                         , Attr.title (categoryAt prepared i)
                                         ]
                                         [ Html.text (categoryAt prepared i) ]
+                                )
 
-                                else
-                                    xLabel ((toFloat i + 0.5) * slotSize) (slotSize * toFloat every) (categoryAt prepared i) (shortAt prepared i)
-                            )
+                    else
+                        categoryAxis n every (categoryAt prepared) (shortAt prepared)
 
         tickLabels =
             List.map

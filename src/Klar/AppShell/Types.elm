@@ -30,6 +30,8 @@ type alias StateParts msg =
     , onSidebarLinkKey : String -> msg
     , tipsHidden : Bool
     , onTipsHidden : Bool -> msg
+    , watchingFocus : Bool
+    , onFocusLost : msg
     }
 
 
@@ -145,4 +147,11 @@ type alias Inner page =
 
     -- Escape hid the tooltips (WCAG 1.4.13): until the pointer moves or focus moves.
     , tipsHidden : Bool
+
+    -- A new page arrived and focus was left where it was (Address.WatchFocus): while
+    -- this is `Just n`, the shell draws its focus guard, and focus that is on the body
+    -- (nothing focused, or the focused element went with the old page) goes to the
+    -- content. `n` tells the timer that ends this watch from an older one.
+    , focusWatch : Maybe Int
+    , focusWatches : Int
     }
