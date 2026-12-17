@@ -75,7 +75,6 @@ init prefix =
 open : Context -> Model -> ( Model, Cmd Msg )
 open ctx model =
     let
-        -- klar-lint: verified a keyboard shortcut has no button as its opener; "" returns focus to the element that had it
         ( dialog, cmd ) =
             Modal.open "" model.dialog
     in

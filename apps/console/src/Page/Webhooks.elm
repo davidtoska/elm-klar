@@ -249,7 +249,6 @@ openForm editing model =
                     Drawer.open "webhooks-new" model.drawer
 
                 Just _ ->
-                    -- klar-lint: verified opened from a row menu item (Edit); the row keeps the focus
                     Drawer.open "" model.drawer
 
         everything =
@@ -406,7 +405,6 @@ update context msg model =
                             closeForm settled
 
                         ( opened, openCmd ) =
-                            -- klar-lint: verified opened by the save of the form; the drawer's own return takes the focus
                             Modal.open "" closed.secretDialog
 
                         ( listed, listCmd ) =
@@ -450,7 +448,6 @@ update context msg model =
                     refresh settled |> (\( next, cmd ) -> ( next, cmd, [ Notify Theme.Success (Texts.statusChanged locale endpoint.host endpoint.status) ] ))
 
         Ask endpoint ->
-            -- klar-lint: verified opened from a row menu item (Delete); the row keeps the focus
             ConfirmDialog.open "" model.dialog
                 |> (\( dialog, cmd ) -> ( { model | dialog = dialog, deleting = Just endpoint }, Cmd.map DialogMsg cmd, [] ))
 

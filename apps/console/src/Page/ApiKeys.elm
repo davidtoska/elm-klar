@@ -227,7 +227,6 @@ update context msg model =
                 Ok made ->
                     let
                         ( opened, cmd ) =
-                            -- klar-lint: verified opened from a row menu item (Rotate); the row keeps the focus
                             Modal.open "" settled.secretDialog
                     in
                     ( { settled | secret = Just made, secretDialog = opened, listing = Remote.refresh settled.listing }
@@ -241,7 +240,6 @@ update context msg model =
         Ask key ->
             let
                 ( dialog, cmd ) =
-                    -- klar-lint: verified opened from a row menu item (Revoke); the row keeps the focus
                     ConfirmDialog.open "" model.dialog
             in
             ( { model | dialog = dialog, revoking = Just key }, Cmd.map DialogMsg cmd, [] )

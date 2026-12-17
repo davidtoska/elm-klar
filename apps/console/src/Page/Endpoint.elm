@@ -287,7 +287,6 @@ update context msg model =
                         select =
                             model.typeSelect |> Select.setValue (List.head types)
 
-                        -- klar-lint: verified opened from the Send test event button; the dialog returns the focus to it
                         ( modal, cmd ) =
                             Modal.open "" model.testModal
                     in
@@ -371,7 +370,6 @@ update context msg model =
                     )
 
         AskRoll ->
-            -- klar-lint: verified opened from the Roll secret button; the dialog returns the focus to it
             ConfirmDialog.open "" model.rollDialog
                 |> (\( dialog, cmd ) -> ( { model | rollDialog = dialog, keepOld = False }, Cmd.map RollDialogMsg cmd, [] ))
 
@@ -425,7 +423,6 @@ update context msg model =
 
                 Ok made ->
                     let
-                        -- klar-lint: verified opened by the confirmed roll; the secret is shown once
                         ( modal, cmd ) =
                             Modal.open "" settled.secretModal
                     in

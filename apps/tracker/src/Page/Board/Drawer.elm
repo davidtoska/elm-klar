@@ -87,7 +87,6 @@ open id model =
         generation =
             model.generation + 1
 
-        -- klar-lint: verified a card has no opener element of its own; focus returns to the board's card button through Kanban
         ( drawer, cmd ) =
             Drawer.open "" model.drawer
     in

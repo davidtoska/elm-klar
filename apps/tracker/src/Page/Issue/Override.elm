@@ -33,7 +33,6 @@ ask ctx change failure model =
         question =
             T.moveAnywayQuestion l (Dict.get "status" failure.fields |> Maybe.withDefault failure.message)
 
-        -- klar-lint: verified the status control is a Select whose button has no stable id for a Modal opener
         ( modal, cmd ) =
             Modal.open "" model.wipModal
     in

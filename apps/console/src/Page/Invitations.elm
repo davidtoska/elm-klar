@@ -151,7 +151,6 @@ update context msg model =
         ShowLink invitation ->
             let
                 ( dialog, cmd ) =
-                    -- klar-lint: verified a table row menu item opens it; the row has the focus (Table.onRowClick docs)
                     Modal.open "" model.dialog
             in
             ( { model | dialog = dialog, linkFor = Just invitation }, Cmd.map DialogMsg cmd, [] )
@@ -192,7 +191,6 @@ update context msg model =
                             { settled | links = Maybe.map (\link -> Dict.insert invitation.id link settled.links) invitation.acceptLink |> Maybe.withDefault settled.links }
 
                         ( opened, cmd ) =
-                            -- klar-lint: verified opened from a row menu item (Resend); the row keeps the focus
                             Modal.open "" withLink.dialog
 
                         ( refreshed, listCmd, out ) =

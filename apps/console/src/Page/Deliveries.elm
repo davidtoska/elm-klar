@@ -328,7 +328,6 @@ update context msg model =
 
 openDialog : Model -> Deliveries.Target -> Int -> ( Model, Cmd Msg, List Out )
 openDialog model target count =
-    -- klar-lint: verified opened from the bulk bar's Resend button; the dialog returns the focus to the table
     ConfirmDialog.open "" model.dialog
         |> (\( dialog, cmd ) -> ( { model | dialog = dialog, target = Just target, count = count }, Cmd.map DialogMsg cmd, [] ))
 

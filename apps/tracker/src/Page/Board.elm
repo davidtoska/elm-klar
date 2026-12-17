@@ -468,7 +468,6 @@ update ctx msg model =
                             case model.last of
                                 Just req ->
                                     let
-                                        -- klar-lint: verified a column has no opener element of its own; the board keeps focus on its card
                                         ( modal, cmd ) =
                                             Modal.open "" model.askModal
                                     in
