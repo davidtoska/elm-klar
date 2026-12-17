@@ -35,6 +35,8 @@ type Screen
     | ShowLedger
     | ShowReplenishment
     | ShowReceiving
+    | ShowDeliveryBoard
+    | ShowPrint
     | ShowPurchases
     | ShowPurchase
 
@@ -75,6 +77,9 @@ allowedScreen user route =
         Route.Reports ->
             ShowHome
 
+        Route.Print _ _ ->
+            ShowPrint
+
         Route.Settings ->
             ShowSettings
 
@@ -105,6 +110,9 @@ allowedScreen user route =
 
         Route.Kind "receiving" ->
             ShowReceiving
+
+        Route.Kind "delivery-board" ->
+            ShowDeliveryBoard
 
         Route.Kind "purchases" ->
             ShowPurchases

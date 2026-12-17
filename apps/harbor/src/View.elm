@@ -20,6 +20,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Money as Money
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
+import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -37,6 +38,7 @@ import Page.Orders as Orders
 import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
+import Page.Print
 import Page.Purchase
 import Page.PurchaseLines
 import Page.Purchases
@@ -48,6 +50,7 @@ import Page.Replenishment
 import Page.Request
 import Page.Requests as Requests
 import Page.Settings
+import Page.ShipmentBoard
 import Page.SignIn as SignIn
 import Page.StockLevels
 import Route
@@ -81,8 +84,19 @@ view model =
 
         Just user ->
             { title = pageTitle model user ++ " - " ++ Shell.appName
-            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
+            , body =
+                if screenOf user model.route == ShowPrint then
+                    [ Klar.stylesheetFor model.settings, printView model ]
+
+                else
+                    [ Klar.stylesheetFor model.settings, shellView model user ]
             }
+
+
+printView : Model -> Html.Html Msg
+printView model =
+    RemoteView.view [ RemoteView.id "print-data", RemoteView.settings model.settings ] model.pages.note (\note -> [ Page.Print.view note ])
+        |> Html.div []
 
 
 shellView : Model -> User -> Html.Html Msg
@@ -128,6 +142,9 @@ orderOverlays model ctx =
 
         ShowReceiving ->
             Page.Receiving.overlays ctx (ReceivingMsg >> PagesMsg) model.pages.receiving
+
+        ShowDeliveryBoard ->
+            Page.ShipmentBoard.overlays ctx (DeliveryBoardMsg >> PagesMsg) model.pages.deliveryBoard
 
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
@@ -251,6 +268,9 @@ screenView model ctx =
         ShowReceiving ->
             Page.Receiving.view ctx { toMsg = ReceivingMsg >> PagesMsg } model.pages.receiving
 
+        ShowDeliveryBoard ->
+            Page.ShipmentBoard.view ctx { toMsg = DeliveryBoardMsg >> PagesMsg } model.pages.deliveryBoard
+
         ShowReplenishment ->
             Page.Replenishment.view ctx { toMsg = ReplenishmentMsg >> PagesMsg } model.pages.replenishment
 
@@ -304,6 +324,9 @@ screenView model ctx =
 
                 Nothing ->
                     Html.text ""
+
+        ShowPrint ->
+            Html.text ""
 
         ShowRecords ->
             Page.Record.view ctx

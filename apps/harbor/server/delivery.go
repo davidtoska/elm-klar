@@ -28,12 +28,20 @@ func (o Operation) shipment(r Record) (Record, error) {
 		return r, e
 	}
 	switch o.command.Action {
+	case "start-pick":
+		return o.startPick(r)
 	case "pack", "dispatch":
-		items, total, e := o.eligibleReservations(order.ID, str(r.Data, "product"))
+		if o.command.Action == "pack" && f["picks"] != "" {
+			return o.packPicks(r, order)
+		}
+		items, total, e := o.shipmentPicks(r, order)
 		if e != nil {
 			return r, e
 		}
 		if total < q {
+			if o.heldReserved(r) {
+				return r, fail(409, "heldBatch", "A reserved batch is on hold. Resolve the hold before this delivery moves.")
+			}
 			return r, fail(409, "stockUnavailable", "Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.")
 		}
 		if o.command.Action == "pack" {

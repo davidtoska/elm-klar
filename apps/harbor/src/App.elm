@@ -6,6 +6,7 @@ scoped path, a reply for the current generation. Main keeps `init`, `update` and
 -}
 
 import Api exposing (Actor, DemoUser, Failure, User)
+import Api.Delivery
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
 import Api.Supply
@@ -47,6 +48,7 @@ import Page.Receiving
 import Page.Replenishment
 import Page.Request
 import Page.Requests
+import Page.ShipmentBoard
 import Page.SignIn as SignIn
 import Page.StockLevels
 import Route exposing (Route)
@@ -138,6 +140,8 @@ type alias Pages =
     , batch : Remote Api.Stock.Batch
     , replenishment : Page.Replenishment.Model
     , receiving : Page.Receiving.Model
+    , deliveryBoard : Page.ShipmentBoard.Model
+    , note : Remote Api.Delivery.Note
     , purchases : Page.Purchases.Model
     , purchase : Remote Api.Supply.Purchase
     , purchaseLines : Page.PurchaseLines.Model
@@ -156,6 +160,8 @@ type PagesMsg
     | BatchReply Int (Result Failure Api.Stock.Batch)
     | ReplenishmentMsg Page.Replenishment.Msg
     | ReceivingMsg Page.Receiving.Msg
+    | DeliveryBoardMsg Page.ShipmentBoard.Msg
+    | NoteReply (Result Failure Api.Delivery.Note)
     | PurchasesMsg Page.Purchases.Msg
     | PurchaseReply Int (Result Failure Api.Supply.Purchase)
     | PurchaseLinesMsg Page.PurchaseLines.Msg
@@ -164,7 +170,7 @@ type PagesMsg
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, deliveryBoard = Page.ShipmentBoard.init, note = Remote.NotAsked, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
 
 
 currentUser : Model -> Maybe User
@@ -542,6 +548,32 @@ pagesMsg inner model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        NoteReply (Ok note) ->
+            let
+                pages =
+                    model.pages
+            in
+            ( { model | pages = { pages | note = Remote.Loaded note } }, Cmd.none )
+
+        NoteReply (Err failure) ->
+            let
+                pages =
+                    model.pages
+            in
+            if failure.status == 401 then
+                ( authenticationFailure failure model, Cmd.none )
+
+            else
+                ( { model | pages = { pages | note = Remote.Failed (Api.failureProblem failure) } }, Cmd.none )
+
+        DeliveryBoardMsg msg ->
+            case currentUser model of
+                Just user ->
+                    Page.ShipmentBoard.update (context model user) (scoped model) msg model.pages.deliveryBoard |> deliveryBoardDid model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         PurchasesMsg msg ->
             Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
 
@@ -552,6 +584,26 @@ pagesMsg inner model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+deliveryBoardDid : Model -> ( Page.ShipmentBoard.Model, Cmd Page.ShipmentBoard.Msg, Page.ShipmentBoard.Out ) -> ( Model, Cmd Msg )
+deliveryBoardDid model ( board, cmd, out ) =
+    let
+        pages =
+            model.pages
+
+        next =
+            { model | pages = { pages | deliveryBoard = board } }
+
+        mapped =
+            Cmd.map (DeliveryBoardMsg >> PagesMsg) cmd
+    in
+    case out of
+        Page.ShipmentBoard.Stay ->
+            ( next, mapped )
+
+        Page.ShipmentBoard.SignedOut failure ->
+            ( authenticationFailure failure next, mapped )
 
 
 receivingDid : Model -> ( Page.Receiving.Model, Cmd Page.Receiving.Msg, Page.Receiving.Out ) -> ( Model, Cmd Msg )
@@ -685,6 +737,12 @@ refreshPages screen base workspaceCmd =
 
         Just ShowReceiving ->
             Page.Receiving.enter (scoped base) pages.receiving |> (\( m, cmd ) -> ( { base | pages = { pages | receiving = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReceivingMsg >> PagesMsg) cmd ] ))
+
+        Just ShowPrint ->
+            ( { base | pages = { pages | note = Remote.Loading } }, Api.get (scoped base ("deliveries/" ++ id)) Api.Delivery.noteDecoder (NoteReply >> PagesMsg) )
+
+        Just ShowDeliveryBoard ->
+            Page.ShipmentBoard.enter (scoped base) pages.deliveryBoard |> (\( m, cmd ) -> ( { base | pages = { pages | deliveryBoard = m } }, Cmd.batch [ workspaceCmd, Cmd.map (DeliveryBoardMsg >> PagesMsg) cmd ] ))
 
         Just ShowReplenishment ->
             Page.Replenishment.enter (scoped base) base.query pages.replenishment |> (\( m, cmd ) -> ( { base | pages = { pages | replenishment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd ] ))

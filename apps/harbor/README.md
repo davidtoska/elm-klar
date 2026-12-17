@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H19, picking and the delivery board: partly)
+
+Server (done, `server/picking.go`): order action `release` ("Release to warehouse": a planned shipment for every fully reserved line that has none; shipments of one order, site and day share `data.delivery`, a `DEL-` number); shipment `start-pick` (planned to picking, keeps the pick lines: reserved batches oldest first, with bin); `pack` from planned or picking with optional `picks` [{batch, quantity}] and `short=backorder` (below the quantity: 409 `shortPick`; with backorder the shipment keeps the picked sum, a new planned shipment holds the rest and the order flag `short` is set); a held reserved batch refuses `pack` with 409 `heldBatch`. Routes: `GET P/shipments/board?warehouse=&date=`, `GET P/shipments/pick?warehouse=&date=`, `GET P/deliveries/{number}` (delivery note: batch numbers, customer language), `POST P/deliveries/{number}/commands` (all or nothing; a shipment without a number is its own group, named by its id). Tests: `-run 'TestRelease|TestPick|TestShortPick|TestDeliveryGroup|TestHeldBatch|TestDeliveryNote'`.
+Client (partly): `#/harbor/shipments/board` (`Page/ShipmentBoard.elm`, `Api/Delivery.elm`, `Copy/Delivery.elm`: Kanban with the next-step Move to, pick list below), `#/harbor/print/delivery-note/{number}` (`Page/Print.elm`, `PrintText.elm`, elm-test `PrintTextTest`), browser `scripts/browser-delivery.test.mjs` (J7 first half). Left: bulk plan `release-to-warehouse` and the Orders bulk bar (the order page offers `release` through its generic action form), Deliveries list (screen 17), Shipment page with pick grid, scan and short-pick dialog (19), quotation and pick-list prints, a Print button, `DatePicker`, warehouse `Select` and `ContextMenu` on the board.
+
 ## Status (H18, the receiving desk)
 
 `#/harbor/receiving` (screen 16): left, the purchases and transfers expected in the next two weeks for the person's warehouses, late ones first

@@ -64,3 +64,9 @@ need a domain-distinct second composition and matched evaluation as specified.
 - `UploadQueue` with `addImmediately`: inside `onAdd` the staging is already empty (`UploadQueue.files` gives `[]`), so the file info comes from `File.name`, `File.size`, `File.mime`. Worth a sentence in the module docs.
 - `P/scan` is not used by the client (it matches the codes of the lines it already holds, so a scan needs no round trip); the route exists for other callers. Harbor products carry no EAN, so `eanOf(sku)` derives one.
 - No library gap blocked the slice.
+
+## H19 notes (picking, board, print)
+
+- Library request: no way to call `window.print` without a port (COMMON 3.8 forbids new ports), so the delivery note has no Print button; the person uses the browser's print command. A `Klar.Print` helper (or a documented print trigger) would close it.
+- Seeded open shipments have no `delivery` number; the board treats a shipment without one as its own group named by its id.
+- `Kanban.validateMove` refuses non-adjacent moves with a reason; there is no ContextMenu on the card yet.

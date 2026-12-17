@@ -47,6 +47,7 @@ type Page
     | Settings
     | Audit
     | Portal
+    | Print String String
     | PortalOffer String
     | PortalOrder String
     | Kind String
@@ -64,7 +65,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "delivery-board", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
 
 
 work : String -> Route
@@ -153,6 +154,9 @@ pageOf segments =
         [ "portal" ] ->
             Portal
 
+        [ "print", doc, id ] ->
+            Print doc id
+
         [ "portal", "offers", id ] ->
             PortalOffer id
 
@@ -164,6 +168,12 @@ pageOf segments =
 
         [ "stock", "movements" ] ->
             Kind "movements"
+
+        [ "shipments", "board" ] ->
+            Kind "delivery-board"
+
+        [ "shipments", "pick" ] ->
+            Kind "delivery-board"
 
         [ name ] ->
             if List.member name kinds then
@@ -206,6 +216,9 @@ href route =
                 Portal ->
                     "/portal"
 
+                Print doc id ->
+                    "/print/" ++ doc ++ "/" ++ id
+
                 PortalOffer id ->
                     "/portal/offers/" ++ id
 
@@ -247,6 +260,9 @@ kind route =
         Portal ->
             "portal"
 
+        Print _ _ ->
+            "print"
+
         PortalOffer _ ->
             "quotations"
 
@@ -283,6 +299,9 @@ record route =
         PortalOrder id ->
             id
 
+        Print _ id ->
+            id
+
         _ ->
             ""
 
@@ -306,6 +325,9 @@ title locale route =
 
         Portal ->
             Copy.kind locale "portal"
+
+        Print _ _ ->
+            Copy.kind locale "delivery-board"
 
         PortalOffer _ ->
             Copy.kind locale "portal"
@@ -338,6 +360,9 @@ permission route =
         Audit ->
             Just "audit.read"
 
+        Print _ _ ->
+            Just "delivery.read"
+
         Kind name ->
             areaPermission name
 
@@ -362,7 +387,7 @@ areaPermission name =
     else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers" ] then
         Just "stock.read"
 
-    else if List.member name [ "shipments", "work-items", "projects", "bookings" ] then
+    else if List.member name [ "shipments", "delivery-board", "work-items", "projects", "bookings" ] then
         Just "delivery.read"
 
     else if List.member name [ "invoices", "credits", "payments" ] then

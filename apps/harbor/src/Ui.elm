@@ -61,7 +61,7 @@ navigation ctx =
             [ section "work" [ "work", "notifications", "reports" ]
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "credits", "payments" ]
             , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
-            , section "delivery" [ "projects", "work-items", "bookings", "shipments", "incidents", "returns" ]
+            , section "delivery" [ "projects", "work-items", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
             , section "admin" [ "imports", "bulk-jobs", "memberships", "connectors", "outbox" ]
             ]
@@ -95,6 +95,9 @@ kindIcon kind =
             Icon.history
 
         "shipments" ->
+            Icon.truck
+
+        "delivery-board" ->
             Icon.truck
 
         "documents" ->
