@@ -191,6 +191,20 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     that link. An address that only changes the query (filters, the sort, a tab kept in
     the address with `replaceUrl`) keeps the scroll position, the drawer and the focus; it
     is still reported to you.
+  - **Focus after a new page.** Whatever brought the new page (a link, a `pushUrl` of
+    yours from a `Klar.Shortcut` such as `g o`, the Back button), focus never stays on
+    nothing: when nothing has focus once the new page is drawn (focus was on the body
+    already, as before anything was clicked or after a click on empty space, or the
+    focused element went with the old page), the shell moves it to the content area
+    (`<main tabindex="-1">`, as the skip link does), so the next Tab starts in the new
+    page and a screen reader is in it. A control that is still there keeps focus (route
+    tabs, a row that opened its detail beside the list, the side menu link chosen with
+    Enter). The shell watches for one second after the new page, so a page that waits a
+    moment for its data before it replaces the old one is covered. Focus on the shell
+    itself (with `AppShell.shortcuts`, a click on empty space in the top bar) counts as
+    nothing. Moving focus to the content may scroll the window to it when the shell is
+    framed inside a longer page (plain Elm cannot ask for `preventScroll`). This needs
+    `AppShell.state`; a shell wired by hand calls `focusContent` itself.
   - The sidebar toggle, the drawer, the skip link and the focus that goes with each (the
     current link when the drawer opens, the menu button when it closes) are done for you.
 
@@ -274,7 +288,9 @@ the control that has it usually stays: the next arrow key still works in the tab
 the control that pushed goes with the page (a Save button that opens the new order, a
 command of the palette), send focus to the content in the same update with
 `AppShell.goToContent`, as you do for a command that replaces the page without a new
-address. A shortcut that hides the sidebar is `AppShell.toggleSidebar`.
+address. (Focus that is left on nothing after a new page goes to the content by itself,
+see "Focus after a new page" above; `goToContent` does it at once and also for a page
+replaced without a new address.) A shortcut that hides the sidebar is `AppShell.toggleSidebar`.
 
 **Links that must ask first.** When a click on a link must be held back (a
 [Klar.LeaveGuard](Klar.LeaveGuard.md) asks about unsaved changes), give `Browser.application`
@@ -439,7 +455,9 @@ content, and a link is followed (see the module docs for the rules). A new page 
 the drawer and scrolls the content to the top. Focus goes to the content after a link
 the shell followed (unless the user chose it with Enter in the side menu) and when the
 open drawer closes; an address the application pushed itself and the Back and Forward
-buttons leave focus where it is. A new query on the same page changes none of that.
+buttons leave focus where it is, unless nothing has focus once the new page is drawn
+(see "Focus after a new page" in the module docs). A new query on the same page changes none
+of that.
 
 The third part is the one place where the application learns that the route changed:
 it is the address, once, after the browser has changed it (a link, the Back button, a

@@ -95,7 +95,9 @@ The header is an ordinary block inside the page. `band` turns it into a
 full-width white band with a line underneath, which cancels the padding of the
 content area of [Klar.AppShell](Klar.AppShell.md), and `sticky` keeps that band at
 the top of the scrolling area while the page scrolls. The actions move below the
-title when there is no room beside it.
+title when there is no room beside it, and wrap onto a second line when one line
+is too narrow for all of them (three buttons on a 390 px phone), so none is cut
+off. Pass the buttons themselves to `actions`; they need no `Klar.Layout` row.
 
 ## View
 
@@ -215,7 +217,8 @@ actions : List (Html msg) -> Attribute msg
 
 Buttons and menus at the right end of the header, level with the title. Put
 the primary action first. They move below the title when there is no room beside
-it.
+it, and wrap onto more lines when the header is too narrow for one line of them.
+Give the buttons directly, not wrapped in a row of your own.
 
 ### `tabs`
 

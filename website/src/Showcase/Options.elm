@@ -870,6 +870,7 @@ forComponent component =
             , { name = "visibleRows", type_ = "Int", description = "How many rows the open popup shows before it scrolls. The default is 8; numbers below 3 or above 20 are brought into that range.", control = Number }
             , { name = "maxVisibleChips", type_ = "Int", description = "How many chosen nodes a multiple field writes out as chips. The default is 3. When more nodes are chosen, the field shows one chip \"40 selected\" instead, which has the remove button of the whole choice, so that the field does not grow with the choice. The most is 20.", control = Number }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\", for the top level (`remote`) and for lazy nodes, and the language of the built-in text (the placeholders, the search box, the counts, the loading and error states and the labels for screen readers; English by default, see [Klar.Locale](Klar-Locale", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "leavesOnly", type_ = "Flag", description = "Only the nodes without children are choices; the branches group them. A branch still opens and closes (a click on it, Enter or Space, ArrowRight and ArrowLeft) and is walked through with the keyboard and found by the search, but it is never chosen: it has no `aria-selected` (single) or `aria-checked` and no check box (multiple), so a screen reader ", control = Choice [ "Enabled", "omit" ] }
             ]
 
         "Cascader" ->
@@ -1126,6 +1127,7 @@ forComponent component =
         "Budget" ->
             [ { name = "title", type_ = "String", description = "Heading for the sheet. Defaults to the localized word \"Budget\".", control = Text }
             , { name = "totalLabel", type_ = "String", description = "Label for the grand total. Defaults to \"Total budget\".", control = Text }
+            , { name = "addLabel", type_ = "String", description = "The text of the button that adds a line. Defaults to \"Add cost\" (\"Legg til kostnad\"); give your own when the lines are not costs.", control = Text }
             , { name = "readOnly", type_ = "Bool", description = "Show values and calculations without inputs or add/remove actions.", control = Choice [ "True", "False" ] }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language and the price parsing conventions; English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
@@ -1351,7 +1353,7 @@ forComponent component =
             , { name = "backLink", type_ = "{ href : String, label : String }", description = "A link with a left arrow back to the list the page came from, above the title. `href` is where it goes (`#/path` for navigation inside a single page application) and `label` its text.", control = Example }
             , { name = "badges", type_ = "List (Html msg)", description = "Status badges on the same line as the title, after it (they wrap below the title when there is no room). Pass [Klar.Badge](Klar-Badge) views.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
             , { name = "meta", type_ = "List (Html msg)", description = "A row of small facts under the subtitle, such as an identifier or the time of the last change. Make each fact with `metaItem`.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
-            , { name = "actions", type_ = "List (Html msg)", description = "Buttons and menus at the right end of the header, level with the title. Put the primary action first. They move below the title when there is no room beside it.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
+            , { name = "actions", type_ = "List (Html msg)", description = "Buttons and menus at the right end of the header, level with the title. Put the primary action first. They move below the title when there is no room beside it, and wrap onto more lines when the header is too narrow for one line of them. Give the buttons directly, not wrapped in a row of your own.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
             , { name = "tabs", type_ = "Html msg", description = "A row of tabs along the bottom edge of the header. Pass the tab strip made by `Tabs.view` from [Klar.Tabs](Klar-Tabs), with tabs that have no `Tabs.withPanel`: the tabs choose a route (or a view of the page), and the body of the page below the header shows it, for instance with a `case` on `Tabs.active`.", control = Text }
             , { name = "band", type_ = "Flag", description = "A white band across the full width with a line underneath, instead of a plain block. Inside [Klar.AppShell](Klar-AppShell) it cancels the padding of the content area so that the band touches the edges, so use it for the first element of a page. Anywhere else it is a white block with padding and a line under it.", control = Choice [ "Enabled", "omit" ] }
             , { name = "sticky", type_ = "Flag", description = "Keeps the header at the top of the scrolling area while the page scrolls. Implies `band`.", control = Choice [ "Enabled", "omit" ] }
@@ -4131,6 +4133,15 @@ klarTreeSelect config original =
             , Config.get config "TreeSelect" "visibleRows" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarTreeSelect.visibleRows)
             , Config.get config "TreeSelect" "maxVisibleChips" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarTreeSelect.maxVisibleChips)
             , Config.get config "TreeSelect" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarTreeSelect.settings)
+            , Config.get config "TreeSelect" "leavesOnly"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarTreeSelect.leavesOnly
+
+                        else
+                            Nothing
+                    )
             ]
 
 
@@ -4857,6 +4868,7 @@ klarBudget config original =
         ++ List.filterMap identity
             [ Config.get config "Budget" "title" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBudget.title)
             , Config.get config "Budget" "totalLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBudget.totalLabel)
+            , Config.get config "Budget" "addLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBudget.addLabel)
             , Config.get config "Budget" "readOnly" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarBudget.readOnly)
             , Config.get config "Budget" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarBudget.settings)
             ]

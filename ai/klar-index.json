@@ -1879,9 +1879,9 @@
         "iconOption",
         "withIcon",
         "disabledOption",
+        "withDescription",
         "options",
-        "selected",
-        "onChange"
+        "selected"
       ],
       "related": [
         "Klar.Field",
@@ -2446,8 +2446,8 @@
         "setNode"
       ],
       "related": [
-        "Klar.Locale",
         "Klar.Cascader",
+        "Klar.Locale",
         "Klar.MultiSelect",
         "Klar.Picking",
         "Klar.Remote",
@@ -3137,7 +3137,7 @@
       "group": "Tables and lists",
       "purpose": "An editable budget sheet with up to six columns, calculated line amounts and an exact grand total.",
       "whenToUse": "people enter cost descriptions, quantities and prices to build a budget.",
-      "whenNot": "displaying or sorting existing records, use `Klar.Table`.",
+      "whenNot": "displaying or sorting existing records, use `Klar.Table`; editing records the application already has (an account per line, amounts per quarter) with read-only cells or a sum under each column, use `Klar.DataGrid`.",
       "state": [
         "State"
       ],
@@ -3161,9 +3161,11 @@
         "setFormula",
         "setRows",
         "rows",
-        "textColumn"
+        "rejected"
       ],
-      "related": [],
+      "related": [
+        "Klar.DataGrid"
+      ],
       "keywords": [
         "budget",
         "tables and lists",
@@ -5115,10 +5117,10 @@
         "Klar.Table",
         "Klar.Theme",
         "Klar.Color",
+        "Klar.Format",
         "Klar.Icon",
         "Klar.Locale",
-        "Klar.Progress",
-        "Klar.Remote"
+        "Klar.Progress"
       ],
       "keywords": [
         "chart",

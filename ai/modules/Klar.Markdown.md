@@ -109,7 +109,8 @@ closed; when a blank line follows it, it is finished, and an unclosed `**` is te
 
 **Headings** get an `id` made from their text, unique in the document (`intro`,
 `intro-1`) and preceded by `md-` (`md-intro`), for a table of contents (see
-`headings`). The prefix keeps text that someone else wrote from making an element
+`headings`), and `tabindex="-1"`, so that focus can be moved to them (`Browser.Dom.focus`)
+but Tab passes them by. The prefix keeps text that someone else wrote from making an element
 with an id of the page, such as `main` or `app`, or one that a form field points at;
 `idPrefix` chooses another. A link in the text to one of its own headings, as a table of
 contents in the text writes it (`[Pricing](#pricing)`), gets the prefix
@@ -164,6 +165,8 @@ more than once (or to read the headings), use `parse` and `viewDocument`:
         [ tableOfContents (Markdown.headings [] document)
         , Markdown.viewDocument [] document
         ]
+
+(`tableOfContents` is a few lines of your own; see `headings`.)
 
 For a text that the user writes, [Klar.MarkdownEditor](Klar.MarkdownEditor.md) puts a
 text area and this view side by side.
@@ -253,6 +256,38 @@ the ids in the page. Use it to build a table of contents.
     Markdown.headings [] (Markdown.parse "# Orders\n\n## Open\n\n## Open")
         |> List.map Markdown.headingId
     -- [ "md-orders", "md-open", "md-open-1" ]
+
+There is no contents component: a table of contents is a list of buttons, one per
+heading, indented by its level, that scroll to the id of the heading. A button and
+not a link, so it works the same in a `Browser.element` and in a
+`Browser.application` (where every link is a `UrlRequest`):
+
+    tableOfContents : List Markdown.Heading -> Html Msg
+    tableOfContents list =
+        Html.nav [ Attr.attribute "aria-label" "Contents" ]
+            (List.map
+                (\heading ->
+                    Html.div [ Attr.style "padding-left" (String.fromInt (Markdown.headingLevel heading - 1) ++ "em") ]
+                        [ Button.view
+                            [ Button.link, Button.small, Button.onClick (ScrollTo (Markdown.headingId heading)) ]
+                            (Markdown.headingText heading)
+                        ]
+                )
+                list
+            )
+
+    -- update: move the page to the heading and focus to it, so that a keyboard
+    -- or screen reader user goes on reading there (for a box that scrolls, use
+    -- Browser.Dom.getViewportOf and setViewportOf with the id of the box)
+    ScrollTo id ->
+        ( model
+        , Browser.Dom.getElement id
+            |> Task.andThen (\heading -> Browser.Dom.setViewport 0 heading.element.y)
+            |> Task.andThen (\_ -> Browser.Dom.focus id)
+            |> Task.attempt (\_ -> NoOp)
+        )
+
+The headings have `tabindex="-1"` for that `focus`.
 
 ### `headingLevel`
 

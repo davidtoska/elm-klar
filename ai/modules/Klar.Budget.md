@@ -14,6 +14,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 view : (Msg -> msg) -> List (Attribute msg) -> State -> Html msg
 title : String -> Attribute msg
 totalLabel : String -> Attribute msg
+addLabel : String -> Attribute msg
 readOnly : Bool -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 
@@ -26,6 +27,7 @@ setColumns : List Column -> State -> State
 setFormula : Formula -> State -> State
 setRows : List Row -> State -> State
 rows : State -> List Row
+rejected : List { line : Int, column : String, problem : String } -> State -> State
 
 -- Columns and rows
 type Column  -- opaque: no constructors are exposed
@@ -53,7 +55,7 @@ An editable budget sheet with up to six columns, calculated line amounts and
 an exact grand total. The final column is always the calculated amount.
 
 Use when: people enter cost descriptions, quantities and prices to build a budget.
-Do not use when: displaying or sorting existing records, use `Klar.Table`.
+Do not use when: displaying or sorting existing records, use `Klar.Table`; editing records the application already has (an account per line, amounts per quarter) with read-only cells or a sum under each column, use `Klar.DataGrid`.
 Quick path: `init`, `setRows`, `update`, `view`, `total`
 
     import Klar.Budget as Budget
@@ -99,6 +101,14 @@ network, subscriptions or application-specific record types are required. The
 currency is fixed at initialization, so changing currencies requires an explicit
 new budget. Native inputs support Tab, Shift+Tab, selection, copy and paste.
 
+Every column is editable and only the calculated column has a total. A sheet whose
+lines are the application's records (an account that may not change, amounts per
+quarter with a sum under each) is a [Klar.DataGrid](Klar.DataGrid.md): `readOnly` and
+`readOnlyWhen` columns, `footerSum`, `DataGrid.rejected` per cell, `changes` to save.
+When the server refuses lines of a saved budget, give the refusals to
+`Budget.rejected`, by line and column: they show on the line itself, not in a separate
+list. `addLabel` names the add button for lines that are not costs (an income sheet).
+
 ## View
 
 ### `Attribute`
@@ -134,6 +144,21 @@ totalLabel : String -> Attribute msg
 ```
 
 Label for the grand total. Defaults to "Total budget".
+
+### `addLabel`
+
+```elm
+addLabel : String -> Attribute msg
+```
+
+The text of the button that adds a line. Defaults to "Add cost" ("Legg til
+kostnad"); give your own when the lines are not costs.
+
+    Budget.view BudgetMsg
+        [ Budget.title "Income"
+        , Budget.addLabel "Add income line"
+        ]
+        model.income
 
 ### `readOnly`
 
@@ -216,6 +241,7 @@ setRows : List Row -> State -> State
 
 Replace the lines, preserving all their raw field values. Use to load or reset
 a budget. Row identities are renewed to avoid reusing a focused input for new data.
+The problems given to `rejected` are forgotten.
 
 ### `rows`
 
@@ -224,6 +250,31 @@ rows : State -> List Row
 ```
 
 All lines in their displayed order, including incomplete ones.
+
+### `rejected`
+
+```elm
+rejected : List { line : Int, column : String, problem : String } -> State -> State
+```
+
+The problems the server found when it refused a save, as `Klar.DataGrid.rejected`
+does for a grid: `line` is the position in `rows` (from 0) when you call this,
+`column` the field key and `problem` the text to show (your own, in your language).
+
+The text is written under the line's amount, and the column's input is marked
+invalid (`aria-invalid`, described by the text); a `column` that is not a visible
+column shows the text under the line without marking a field. The footer's status
+line says how many lines need attention (a polite live region). The problems do not
+block the grand total.
+
+The problems stay with their line, also when other lines are added or removed. The
+problems of the lines named replace what those lines had; other lines keep theirs. A
+problem is forgotten when its line is removed or its field is edited, and all of
+them by `setRows` (load the saved budget with `setRows` after a successful save). A
+`line` outside the rows is skipped.
+
+    -- after a save refused with `lines.2.price: "The price list is closed"`
+    { model | budget = Budget.rejected [ { line = 2, column = "price", problem = "The price list is closed" } ] model.budget }
 
 ## Columns and rows
 

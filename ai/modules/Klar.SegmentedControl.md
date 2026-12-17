@@ -19,6 +19,7 @@ option : value -> String -> Option value
 iconOption : value -> Icon.Icon -> String -> Option value
 withIcon : Icon.Icon -> Option value -> Option value
 disabledOption : Option value -> Option value
+withDescription : String -> Option value -> Option value
 options : List (Option value) -> Attribute value msg
 
 -- Selection
@@ -163,7 +164,28 @@ is decoration. On a segment made with `iconOption` it replaces the icon.
 disabledOption : Option value -> Option value
 ```
 
-Visible but not selectable: dimmed, and the arrow keys skip it.
+Visible but not selectable: dimmed, and the arrow keys skip it. Say why with
+`withDescription`, as for `Klar.Radio` and `Klar.Select`.
+
+### `withDescription`
+
+```elm
+withDescription : String -> Option value -> Option value
+```
+
+A short explanation of the segment, most often why a disabled one cannot be
+chosen. Unlike `Radio.withDescription` the text is **not shown**: a segment has no
+room for a line under it. It is the native tooltip of the segment (after its
+label, on mouse hover only) and, for screen readers, the description of its radio
+button (`aria-describedby`, a hidden element `<option id>-description`). A disabled
+segment never takes the focus, so its description is also added to the group's
+`aria-describedby` (after the hint and the error), which is read when the focus
+enters the control. A reason that everyone, also on a touch screen, must see
+belongs in `hint`. Default: none.
+
+    SegmentedControl.option Budget "Budget"
+        |> SegmentedControl.withDescription "Needs whole months"
+        |> SegmentedControl.disabledOption
 
 ### `options`
 

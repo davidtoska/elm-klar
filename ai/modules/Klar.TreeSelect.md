@@ -67,6 +67,7 @@ size : Theme.Size -> Attribute id msg
 visibleRows : Int -> Attribute id msg
 maxVisibleChips : Int -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
+leavesOnly : Attribute id msg
 ```
 
 ## Documentation
@@ -138,6 +139,15 @@ That promise has one price: with a `disabled` node somewhere under "Europe", che
 one id for each part of Europe that has nothing disabled inside it, which can be
 many. Without disabled nodes below it, a checked branch is always one id.
 
+**Only the leaves are choices** (`leavesOnly`). When the branches only group the
+choices (a site and a floor around the rooms), give `leavesOnly`: a branch still
+opens, closes and is walked through with the keyboard, but it is not a choice, in a
+single and in a multiple field, and none of the above applies to it. Do not mark
+the branches `disabled` for that: a disabled node is dimmed and says it cannot be
+had, a group says nothing. It is the opposite default of
+[Klar.Cascader](Klar.Cascader.md), where only leaves are choices unless you give
+`Cascader.anyNode`.
+
 Typing in the search box filters the tree: it keeps the nodes that contain every
 word, with the nodes above them, opened and with the matching text highlighted.
 When the text is cleared the tree is as the user left it. Only nodes that are in
@@ -164,7 +174,8 @@ move the highlight). ArrowRight opens a closed node and then moves into it, Arro
 closes an open node and then moves to its parent; in a text they move the caret
 instead, until it is at the end (right) or the start (left). Enter chooses the
 highlighted node (in a multiple field it checks or unchecks it and the popup stays
-open), and Space does the same while the search box is empty. `*` opens all nodes
+open), and Space does the same while the search box is empty; with `leavesOnly`,
+Enter and Space on a branch open or close it. `*` opens all nodes
 on the highlighted level while the search box is empty. Escape closes the popup and
 returns to the field, and Tab closes it and moves on. Typing letters searches
 instead of jumping to the next node whose name starts with them: the search is the
@@ -180,7 +191,7 @@ Accessibility: the field is a button with `role="combobox"` and
 `aria-haspopup="tree"`. The open popup is a `tree` of `treeitem` rows with
 `aria-level`, `aria-setsize`, `aria-posinset` and `aria-expanded`, and
 `aria-selected` (single) or `aria-checked` (multiple, with `mixed` for the dash, and
-`aria-multiselectable` on the tree). The counts under the tree are announced politely. The built-in text follows
+`aria-multiselectable` on the tree), except on the branches of a `leavesOnly` field. The counts under the tree are announced politely. The built-in text follows
 the language of `settings` and is English by default (see [Klar.Locale](Klar.Locale.md)).
 
 Limits: a node must have a unique id in the whole tree, ids are compared through
@@ -352,7 +363,8 @@ values : State Multiple id -> List id
 ```
 
 The chosen nodes of a multiple field, in the order they were chosen. A node
-that stands for a branch is one id: see "What a checked box means" above. Ids set
+that stands for a branch is one id: see "What a checked box means" above. With
+`leavesOnly` they are always leaves (once the field has seen the nodes). Ids set
 with `setValues` are returned at once, also while the nodes are still loading.
 
 ### `setValues`
@@ -709,3 +721,45 @@ loading and error states and the labels for screen readers; English by default, 
 [Klar.Locale](Klar.Locale.md)). Without it the time is written in UTC and ends in "UTC".
 
     TreeSelect.settings model.settings
+
+### `leavesOnly`
+
+```elm
+leavesOnly : Attribute id msg
+```
+
+Only the nodes without children are choices; the branches group them. A
+branch still opens and closes (a click on it, Enter or Space, ArrowRight and
+ArrowLeft) and is walked through with the keyboard and found by the search, but it
+is never chosen: it has no `aria-selected` (single) or `aria-checked` and no check
+box (multiple), so a screen reader does not offer it as a choice. A lazy node counts
+as a branch while its children are not loaded, loading or failed; one whose children
+load empty (and a `Picking.branch` with no children) is a leaf and a choice, as in
+[Klar.Cascader](Klar.Cascader.md). The value is leaves: in a multiple field checking
+every room of a floor gives the rooms, not the floor. The default is that any node
+that is not `disabled` can be chosen (in `Klar.Cascader` it is the other way round:
+only leaves, unless `Cascader.anyNode`).
+The counts under the tree ("5 matches") count the branches too.
+
+    -- a site > floor > room picker: only the rooms are choices
+    TreeSelect.view RoomMsg
+        [ TreeSelect.label "Room"
+        , TreeSelect.nodes
+            [ Picking.branch roomIds
+                oslo
+                "Oslo office"
+                [ Picking.branch roomIds
+                    osloFloor2
+                    "Floor 2"
+                    [ Picking.leaf roomIds fjord "Fjord", Picking.leaf roomIds lake "Lake" ]
+                ]
+            ]
+        , TreeSelect.leavesOnly
+        ]
+        model.room
+
+In a multiple field without it, a checked branch stands for everything below it,
+and `leaves` writes the value out as leaves; give `leavesOnly` when a branch should
+not be checkable at all. Ids you set with `setValues` are taken as they are until
+the field has seen the nodes; then a branch among them is written out as its leaves.
+`setValue` of a single field takes the id as it is, so give a leaf there.

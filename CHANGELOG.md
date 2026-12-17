@@ -86,6 +86,21 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Foundations and components
 
+- New in run 42: `TreeSelect.leavesOnly` (only nodes without children are choices;
+  branches open, close and are walked through but never chosen, and a multiple value is
+  always leaves), `Budget.rejected` (a refused save's problems in the State on their line
+  and column, with a "needs attention" count) and `Budget.addLabel`,
+  `SegmentedControl.withDescription` (a segment's reason, e.g. why it is disabled: tooltip
+  and `aria-describedby`). `PageHeader.actions` wrap instead of being cut off on a narrow
+  screen; line, bar and combo chart category labels thin out with the plot's width instead
+  of being cut; after a page change that leaves focus on nothing, `AppShell` moves it to the
+  content. Markdown headings take focus (`tabindex="-1"`) for a table of contents. The
+  context menu key opens a `TimeGrid` event's menu on every OS. Printing: an AppShell page
+  prints without its bar, sidebar, page-header actions, dialogs or palette, and a
+  `maxHeight`/`fillHeight` table prints every row (no print trigger exists in pure Elm;
+  recipe 15 shows the alternative). Docs: `UploadQueue` file info in `onAdd`, recipes for a
+  Markdown table of contents and `Tree.fromFlat` parent totals. DataGrid's Remove column
+  stays pinned at the end of a wide grid; a range ending in it keeps its fill handle on data.
 - New in run 41: `DataGrid.onRemove` (a keyboard-reachable Remove column; Enter or a click
   sends the row id, use `focusAfterRemoval`), `Form.setCurrency` (a money field's currency at
   run time: one row per currency in a `Spec.rows` group), `MarkdownEditor.previewWith` (the

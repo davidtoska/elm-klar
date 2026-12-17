@@ -456,6 +456,60 @@ It takes time in proportion to n log n for n rows and works for a hierarchy of
 any depth, so build the nodes once when the data arrives (see `Node`). For
 children that come from the server a level at a time, use `lazy`.
 
+`decorate` sees one row, and the tree adds nothing up: `withCount` and `withAmount`
+show what you give them. For a parent that shows the total of everything below it
+(the products of a category and of every category below it), add the rows up first
+and look the total up in `decorate`. It assumes rows without circles of parents and
+without repeated ids (`fromFlat` would mend those, the sums do not follow it):
+
+    import Dict exposing (Dict)
+    import Klar.Ids as Ids
+    import Klar.Tree as Tree
+    import Set
+
+    totals : List Category -> Dict String Int
+    totals rows =
+        let
+            parents =
+                Dict.fromList (List.map (\row -> ( row.id, row.parentId )) rows)
+
+            -- adds n to the category and to each one above it
+            addUp seen id n sums =
+                if Set.member id seen then
+                    -- a circle of parents: stop instead of looping
+                    sums
+
+                else
+                    let
+                        added =
+                            Dict.update id (\total -> Just (Maybe.withDefault 0 total + n)) sums
+                    in
+                    case Dict.get id parents |> Maybe.andThen identity of
+                        Just parent ->
+                            addUp (Set.insert id seen) parent n added
+
+                        Nothing ->
+                            added
+        in
+        List.foldl (\row sums -> addUp Set.empty row.id row.products sums) Dict.empty rows
+
+    categoryNodes : List Category -> List (Tree.Node String)
+    categoryNodes rows =
+        let
+            sums =
+                totals rows
+        in
+        Tree.fromFlat Ids.string
+            { id = .id
+            , parent = .parentId
+            , label = .name
+            , decorate = \row node -> Tree.withCount (Dict.get row.id sums |> Maybe.withDefault 0) node
+            }
+            rows
+
+For amounts, add them up the same way and write the total with `Klar.Format` in
+`withAmount`.
+
 ### `withIcon`
 
 ```elm
