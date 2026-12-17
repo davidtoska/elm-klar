@@ -23,10 +23,10 @@
 // - submission-without-summary    `Submission.view` in a module with no `errorSummary` and no
 //                             `Form.summary`.
 // - opener-without-id         `Modal/Drawer/ConfirmDialog/CommandPalette.open "<literal>"` where
-//                             the literal is empty or no element gets it as an id. `""` passes
-//                             in the `case` branch of a message given to `Table.onRowClick` (in
-//                             any module; the row gets focus back) and for `CommandPalette.open`,
-//                             as their docs prescribe.
+//                             no element gets the literal as an id. A literal `""` always passes: an
+//                             overlay with no opener (a row click, a shortcut, a server answer such
+//                             as `GotX (Ok _) -> ... Modal.open ""`) is valid, as the docs say. An
+//                             opener held in the model is not a literal and is not checked.
 // - oneOf-handler             `Html.Events.on`/`preventDefaultOn`/`stopPropagationOn`/`custom` whose
 //                             decoder holds `Decode.oneOf` without `Decode.andThen (\_ -> ...)`
 //                             around it (elm/json treats two oneOf decoders as equal, so Elm keeps
@@ -391,32 +391,12 @@ function openerWithoutId(files) {
       }
     }
   }
-  // The messages given to `Table.onRowClick` in any module (`Table.onRowClick OpenOrder` or
-  // `Table.onRowClick (\order -> OpenOrder order.id)`).
-  const rowMessages = new Set();
-  for (const src of files) {
-    for (const site of uses(src, 'Klar.Table', ['onRowClick'])) {
-      const m = src.text.slice(site.end, site.end + 200).match(/^\s*\(?\s*(?:\\[^-]*->\s*)?([A-Z]\w*)/);
-      if (m) rowMessages.add(m[1]);
-    }
-  }
-  // The constructor of the `case` branch an index sits in (`OpenOrder id ->`), or null.
-  const branchOf = (src, index) => {
-    const lines = src.text.slice(0, index).split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const m = lines[i].match(/^\s+(?:[A-Z]\w*\.)*([A-Z]\w*)\b[^=]*->\s*$/);
-      if (m) return m[1];
-      if (/^\S/.test(lines[i])) return null;
-    }
-    return null;
-  };
   for (const open of opens) {
     const line = lineOf(open.src, open.index);
-    // `""` is the documented opener of a dialog opened from a table row (in the branch of the
-    // message given to `Table.onRowClick`: the row has focus and gets it back) and of the
-    // command palette (opened by a shortcut).
-    if (open.literal === '' && (open.module === 'Klar.CommandPalette' || rowMessages.has(branchOf(open.src, open.index)))) continue;
-    const found = open.literal !== '' && files.some((src) => {
+    // `""` is a valid opener: an overlay with no opener element (opened from a table row, a
+    // shortcut or a server answer) returns focus to the body or the element that had it.
+    if (open.literal === '') continue;
+    const found = files.some((src) => {
       const needle = `"${open.literal}${open.prefix ? '' : '"'}`;
       return src.text.split('\n').some((text, i) => (src !== open.src || i + 1 !== line) && text.includes(needle) && /\bid\b/.test(text));
     });
@@ -425,7 +405,7 @@ function openerWithoutId(files) {
         src: open.src,
         index: open.index,
         rule: 'opener-without-id',
-        message: open.literal === '' ? 'opened with an empty opener id, so focus cannot return' : `opened from "${open.literal}", but no element is given that id`,
+        message: `opened from "${open.literal}", but no element is given that id`,
         fix: 'AI.md "Requests, forms and overlays": an opener needs an id (Button.id; from a Table.rowActions item, Table.rowActionsId) passed to open so focus can return',
       });
     }
