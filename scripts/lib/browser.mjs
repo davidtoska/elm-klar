@@ -32,6 +32,13 @@ function sweepOldProfiles() {
 // purpose: on a machine whose Windows region is Norway, a fresh headless profile switched
 // navigator.language from en-GB to nb a few seconds after start in about 2 of 3 starts, so a
 // page that takes its language from the browser turned Norwegian in the middle of a test.
+//
+// page.click(selector, text?, { hold }?): waits for the target, then for Elm's next render,
+// measures it, presses, WAITS TWO ANIMATION FRAMES (or `hold` ms when given, e.g.
+// `page.click(sel, undefined, { hold: 120 })`), releases, and waits a render again. The wait
+// between press and release is what lets a component that installs its mouse-up listener
+// after mousedown (Elm subscriptions, as TimeGrid's slot gesture does) see the release;
+// a press and release in one frame made no gesture there. The wait is capped at 250 ms.
 export async function browser(options = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     // Chrome before Edge: on 16 Dec headless Edge's launcher exited at once and left a real
@@ -229,7 +236,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
     async function nextFrames() {
       await Promise.race([evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))').catch(() => {}), delay(250)]);
     }
-    async function click(selector, text) {
+    async function click(selector, text, { hold } = {}) {
       const target = text === undefined
         ? `document.querySelector(${JSON.stringify(selector)})`
         : `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => e.textContent.trim() === ${JSON.stringify(text)})`;
@@ -244,6 +251,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
       })()`);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+      // Between press and release: two frames (or `hold` ms), so Elm has rendered and installed
+      // any listener it adds on mousedown (a TimeGrid slot gesture) before the mouse comes up.
+      if (hold > 0) await delay(hold); else await nextFrames();
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
       await nextFrames();
     }
