@@ -546,11 +546,10 @@ previewWith : (String -> String) -> Attribute msg
 Changes the text before the preview shows it, so that the preview can show what
 the text will become: the `{{tenant}}` of a mail template as a sample name. Only the
 preview changes; `value` and the text area keep what the user typed. The function
-gets the whole text and is applied again when the text changes, so keep it cheap and
+gets the whole text and is applied when the preview reads the text (at once for a
+short text, after the pause for a long one, as without it), so keep it cheap and
 pure, and define it once (a top-level function, not a lambda in `view`) so that the
-preview is not parsed again on every redraw. The preview then follows each key press
-at once, also for a long text (the pause for texts of more than 8,000 characters is
-skipped).
+preview is not parsed again on every redraw.
 
     sample : String -> String
     sample text =
