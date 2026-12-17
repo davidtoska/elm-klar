@@ -29,6 +29,7 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -52,6 +53,8 @@ type alias Model =
 type Msg
     = ListMsg (ServerList.Msg Feed)
     | GotDeploys ServerList.Request (Result Api.Failure (ServerList.Answer Feed))
+    | GotViews (Result Api.Failure (List SavedViews.SavedView))
+    | SavedViewsDone (Result Api.Failure ())
     | Open Feed
     | DrawerMsg Drawer.Msg
     | GotImpact Int (Result Api.Failure Impact)
@@ -79,16 +82,20 @@ init ctx query =
             else
                 asked
     in
-    follow ctx
-        { list = base
-        , drawer = Drawer.init "deploy-drawer"
-        , confirm = ConfirmDialog.init "deploy-rollback"
-        , shown = Nothing
-        , impact = Remote.NotAsked
-        , onlyDifferences = False
-        , counter = 0
-        }
-        step
+    let
+        ( model, cmd, outs ) =
+            follow ctx
+                { list = base
+                , drawer = Drawer.init "deploy-drawer"
+                , confirm = ConfirmDialog.init "deploy-rollback"
+                , shown = Nothing
+                , impact = Remote.NotAsked
+                , onlyDifferences = False
+                , counter = 0
+                }
+                step
+    in
+    ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -100,10 +107,41 @@ urlChanged ctx query model =
         follow ctx model (ServerList.fromQueryString query model.list)
 
 
+loadViews : Context -> Cmd Msg
+loadViews ctx =
+    Api.get (Settings.locale ctx.settings)
+        "/saved-views/deploys"
+        (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity))
+        GotViews
+
+
+saveViews : Context -> Model -> List SavedViews.SavedView -> ( Model, Cmd Msg )
+saveViews ctx model views =
+    ( { model | counter = model.counter + 1 }
+    , Api.send (Settings.locale ctx.settings)
+        "PUT"
+        "/saved-views/deploys"
+        (ctx.keySeed ++ "-deploy-views-" ++ String.fromInt model.counter)
+        -- the shared, locked views are the server's: they are not sent back
+        (Just (E.list SavedViews.encode (List.filter (.isLocked >> not) views)))
+        (D.succeed ())
+        SavedViewsDone
+    )
+
+
 follow : Context -> Model -> ServerList.Step Int Feed -> ( Model, Cmd Msg, List Out )
 follow ctx model step =
-    ( { model | list = step.state }
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
+    let
+        ( kept, saveCmd ) =
+            case step.save of
+                Just views ->
+                    saveViews ctx { model | list = step.state } views
+
+                Nothing ->
+                    ( { model | list = step.state }, Cmd.none )
+    in
+    ( kept
+    , Cmd.batch (saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -144,6 +182,26 @@ update ctx msg model =
 
         GotDeploys request (Ok answer) ->
             follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+
+        GotViews (Ok views) ->
+            follow ctx model (ServerList.setViews views model.list)
+
+        GotViews (Err failure) ->
+            ( model, Cmd.none, endIf (Api.endsSession failure) )
+
+        SavedViewsDone (Err failure) ->
+            ( model
+            , Cmd.none
+            , [ if Api.endsSession failure then
+                    SessionEnded
+
+                else
+                    Notify Theme.Danger failure.message
+              ]
+            )
+
+        SavedViewsDone (Ok _) ->
+            ( model, Cmd.none, [] )
 
         Open row ->
             let
@@ -305,9 +363,12 @@ view ctx model =
             ]
     , body =
         Layout.stack [ Layout.gap 3 ]
-            [ ServerList.viewFilterBar ListMsg
-                [ FilterBar.fields (fields l ctx), FilterBar.ariaLabel (Copy.deploysAria l), FilterBar.settings ctx.settings ]
-                model.list
+            [ Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
+                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                , ServerList.viewFilterBar ListMsg
+                    [ FilterBar.fields (fields l ctx), FilterBar.ariaLabel (Copy.deploysAria l), FilterBar.settings ctx.settings ]
+                    model.list
+                ]
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns ctx)
                 , Table.rowId Ids.int .id

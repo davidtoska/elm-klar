@@ -34,6 +34,7 @@ module Copy.Deploys exposing
     , statusColumn
     , timeColumn
     , versionColumn
+    , viewsLabel
     )
 
 import Klar.Locale as Locale exposing (Locale)
@@ -52,6 +53,11 @@ deploysTitle l =
 deploysLead : Locale -> String
 deploysLead l =
     pick l "What changed, anywhere. Open a deploy to see the 30 minutes before and after it." "Hva som endret seg, hvor som helst. Åpne en utrulling for å se de 30 minuttene før og etter."
+
+
+viewsLabel : Locale -> String
+viewsLabel l =
+    pick l "Views" "Visninger"
 
 
 deploysAria : Locale -> String

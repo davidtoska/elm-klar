@@ -83,3 +83,14 @@ test('the dependency tree loads children lazily and the blast radius of orders-d
   await page.wait('Array.from(document.querySelectorAll("[role=treeitem]")).some(e => e.getAttribute("aria-level") === "2")', 'the users of orders');
   assert.equal(page.errors.filter(e => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
 });
+
+test('the deploys list has the seeded shared view Rolled back, and applying it keeps only rolled back rows', { timeout: 90000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/deploys');
+  await see('Views');
+  await page.wait('!!document.getElementById("deploys-views-trigger")', 'the views button');
+  await page.click('#deploys-views-trigger');
+  await page.wait('Array.from(document.querySelectorAll("[id^=deploys-views-item-]")).some(e => e.textContent.includes("Rolled back"))', 'the shared view in the menu');
+  await clickWhere('[id^=deploys-views-item-]', 'e => e.textContent.includes("Rolled back")');
+  await page.wait('!!document.querySelector("tbody tr") && Array.from(document.querySelectorAll("tbody tr")).every(r => r.textContent.includes("Rolled back"))', 'only rolled back rows');
+});
