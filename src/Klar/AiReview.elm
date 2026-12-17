@@ -32,7 +32,9 @@ Quick path: `proposal`, `init`, `update`, `view`, `onSubmit`
 Every decision remembers the complete displayed proposal, including sources. A
 changed revision, explanation, source or value requires a new decision. Duplicate
 ids block submission. Empty, loading, failed, refreshing and stale data cannot be
-submitted. Rejection requires a nonblank reason; approval may include one.
+submitted. Rejection requires a nonblank reason; approval may include one. Each
+proposal starts at "Decide later", and Save sends only the proposals approved or
+rejected (`decisions`), so a person can approve two of five and leave the rest open.
 
 The application sends decisions to its own server, which must authorize the user,
 compare each revision with the current proposal and target-record revision, and
@@ -96,11 +98,46 @@ type Source
     = Source { label : String, url : String, excerpt : String }
 
 
-{-| Creates evidence. Unsafe URLs remain visible text without a link.
+{-| Creates evidence. The `url` becomes a link when it is an `http`, `https`,
+`mailto` or `tel` address ([Klar.Link](Klar-Link) `external`, opening in a new tab)
+or a page of the application: a path that begins with one `/` (`"/tickets/12"`)
+or a fragment route (`"#/tickets/12"`), as `Link.internal`. Anything else (a
+`javascript:` address, `//host`, a bare word) stays visible text without a link.
+An empty `url` shows the label alone, and an empty `excerpt` shows no quote.
+
+    Review.source { label = "Ticket 12", url = "/tickets/12", excerpt = "The parcel arrived damaged." }
+
 -}
 source : { label : String, url : String, excerpt : String } -> Source
 source =
     Source
+
+
+{-| Another site through `Link.external`; a path with one leading `/` or a
+fragment route through `Link.internal`, which keeps it in the application.
+`//host` and `/\host` are refused here rather than turned into a path that was
+not meant.
+-}
+sourceTarget : String -> Maybe Link.Target
+sourceTarget raw =
+    let
+        url =
+            String.trim raw
+
+        inApplication =
+            (String.startsWith "/" url && not (String.startsWith "//" url || String.startsWith "/\\" url))
+                || String.startsWith "#" url
+    in
+    case Link.external url of
+        Just target ->
+            Just target
+
+        Nothing ->
+            if inApplication && not (String.any (\ch -> ch == ' ' || Char.toCode ch < 32 || Char.toCode ch == 127) url) then
+                Just (Link.internal url)
+
+            else
+                Nothing
 
 
 type alias Snapshot =
@@ -148,7 +185,7 @@ reset (State state) =
 {-| Internal choices and raw review notes. Route through `update`.
 -}
 type Msg
-    = Choose String Snapshot Bool
+    = Choose String Snapshot (Maybe Bool)
     | Reason String Snapshot String
 
 
@@ -162,7 +199,7 @@ update msg (State state) =
     in
     ( case msg of
         Choose key snapshot approved ->
-            change key snapshot (\c -> { c | approved = Just approved })
+            change key snapshot (\c -> { c | approved = approved })
 
         Reason key snapshot reason ->
             change key snapshot (\c -> { c | reason = reason })
@@ -191,8 +228,15 @@ type alias Decision id =
     { id : id, revision : String, approved : Bool, reason : String }
 
 
-{-| Complete, nonempty decisions, or `Nothing` for missing/invalid decisions,
-duplicate ids or unavailable/stale/refreshing proposals. Rejections need a reason.
+{-| The decisions to save, in the order shown: one for every proposal the person
+approved or rejected, and none for a proposal left at "Decide later", which stays
+open for the next review. Save the subset: the server applies the approved ones
+and leaves the rest as they were.
+
+`Nothing` (and the save button disabled) while nothing is decided, while a
+rejection has no reason (a blank note), for duplicate ids, and for proposals that
+are not loaded, empty, refreshing or stale.
+
 -}
 decisions : Ids id -> Remote (List (Proposal id)) -> State -> Maybe (List (Decision id))
 decisions ids remote state =
@@ -207,29 +251,25 @@ decisions ids remote state =
                         keys =
                             List.map (\(Proposal id _) -> Ids.toKey ids id) items
 
-                        read (Proposal id snapshot) =
-                            let
-                                c =
-                                    choice (Ids.toKey ids id) snapshot state
-                            in
-                            c.approved
-                                |> Maybe.andThen
-                                    (\approved ->
-                                        if not approved && String.trim c.reason == "" then
-                                            Nothing
+                        decided =
+                            List.filterMap
+                                (\(Proposal id snapshot) ->
+                                    let
+                                        c =
+                                            choice (Ids.toKey ids id) snapshot state
+                                    in
+                                    Maybe.map (\approved -> { id = id, revision = snapshot.revision, approved = approved, reason = c.reason }) c.approved
+                                )
+                                items
 
-                                        else
-                                            Just { id = id, revision = snapshot.revision, approved = approved, reason = c.reason }
-                                    )
-
-                        results =
-                            List.filterMap read items
+                        unexplained =
+                            List.any (\d -> not d.approved && String.trim d.reason == "") decided
                     in
-                    if List.isEmpty items || Set.size (Set.fromList keys) /= List.length items || List.length results /= List.length items then
+                    if List.isEmpty decided || unexplained || Set.size (Set.fromList keys) /= List.length items then
                         Nothing
 
                     else
-                        Just results
+                        Just decided
                 )
 
 
@@ -243,7 +283,9 @@ type alias Config id msg =
     { onSubmit : Maybe (List (Decision id) -> msg), saving : Bool, error : Maybe String, discussion : Maybe (id -> String -> Html msg), onRetry : Maybe msg, locale : Locale, settings : Settings }
 
 
-{-| Adds the explicit save action, receiving all decisions, including rejections.
+{-| Adds the explicit save action. It receives the `decisions`: every proposal
+approved or rejected, rejections included, and none left at "Decide later". The
+button says how many of the shown proposals it saves ("2 of 5").
 -}
 onSubmit : (List (Decision id) -> msg) -> Attribute id msg
 onSubmit f =
@@ -307,13 +349,25 @@ view toMsg attributes data state =
 
         evidence (Source s) =
             Html.li []
-                [ case Link.external s.url of
+                [ case sourceTarget s.url of
                     Just target ->
                         Link.view [ Link.settings (Settings.default |> Settings.withLocale c.locale) ] target s.label
 
                     Nothing ->
-                        Html.span [] [ Html.text (s.label ++ " · " ++ s.url) ]
-                , Html.blockquote [] [ Html.text s.excerpt ]
+                        Html.span []
+                            [ Html.text
+                                (if String.trim s.url == "" then
+                                    s.label
+
+                                 else
+                                    s.label ++ " · " ++ s.url
+                                )
+                            ]
+                , if s.excerpt == "" then
+                    Html.text ""
+
+                  else
+                    Html.blockquote [] [ Html.text s.excerpt ]
                 ]
 
         row duplicate index (Proposal id p) =
@@ -336,7 +390,7 @@ view toMsg attributes data state =
 
                 option approved label =
                     Html.label []
-                        [ Html.input [ Attr.type_ "radio", Attr.name (domId ++ "-decision"), Attr.checked (selected.approved == Just approved), Attr.disabled locked, Events.onCheck (\_ -> toMsg (Choose key p approved)) ] []
+                        [ Html.input [ Attr.type_ "radio", Attr.name (domId ++ "-decision"), Attr.checked (selected.approved == approved), Attr.disabled locked, Events.onCheck (\_ -> toMsg (Choose key p approved)) ] []
                         , Html.text label
                         ]
 
@@ -362,8 +416,9 @@ view toMsg attributes data state =
                     Html.ul [] (List.map evidence p.sources)
                 , Html.fieldset [ Attr.disabled locked, Internal.cls [ "klar-ai-review__decision" ] ]
                     [ Html.legend [] [ Html.text (pick "Your decision" "Din vurdering") ]
-                    , option True (pick "Approve" "Godkjenn")
-                    , option False (pick "Reject" "Avvis")
+                    , option (Just True) (pick "Approve" "Godkjenn")
+                    , option (Just False) (pick "Reject" "Avvis")
+                    , option Nothing (pick "Decide later" "Vurder senere")
                     , TextArea.view [ TextArea.id (domId ++ "-reason"), TextArea.label (pick "Review note (required for rejection)" "Vurdering (påkrevd ved avvisning)"), TextArea.value selected.reason, TextArea.onInput (Reason key p >> toMsg), TextArea.disabled locked ]
                     ]
                 , Maybe.map (\renderDiscussion -> renderDiscussion id p.revision) c.discussion |> Maybe.withDefault (Html.text "")
@@ -381,7 +436,7 @@ view toMsg attributes data state =
                         pick "Duplicate proposal ids. Review cannot be saved." "Dupliserte forslags-ID-er. Vurderingen kan ikke lagres."
 
                      else
-                        pick "Review every proposal before saving. Nothing is applied automatically." "Vurder alle forslag før lagring. Ingenting utføres automatisk."
+                        pick "Approve or reject the proposals you have reviewed; the others stay open. Nothing is applied automatically." "Godkjenn eller avvis forslagene du har vurdert; de andre forblir åpne. Ingenting utføres automatisk."
                     )
                 ]
             , Keyed.node "div" [] (List.indexedMap (row duplicate) items)
@@ -419,8 +474,17 @@ view toMsg attributes data state =
                         let
                             ready =
                                 decisions data.ids data.proposals state
+
+                            -- "2 of 5": a save of some of the proposals says so
+                            count =
+                                case ( ready, Remote.toMaybe data.proposals ) of
+                                    ( Just decided, Just items ) ->
+                                        " (" ++ String.fromInt (List.length decided) ++ pick " of " " av " ++ String.fromInt (List.length items) ++ ")"
+
+                                    _ ->
+                                        ""
                         in
-                        Button.view ([ Button.primary, Button.loading c.saving, Button.disabled (locked || ready == Nothing) ] ++ (Maybe.map (submit >> Button.onClick >> List.singleton) ready |> Maybe.withDefault [])) (pick "Save review decisions" "Lagre vurderinger")
+                        Button.view ([ Button.primary, Button.loading c.saving, Button.disabled (locked || ready == Nothing) ] ++ (Maybe.map (submit >> Button.onClick >> List.singleton) ready |> Maybe.withDefault [])) (pick "Save review decisions" "Lagre vurderinger" ++ count)
 
                     Nothing ->
                         Html.text ""

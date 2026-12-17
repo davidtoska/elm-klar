@@ -38,9 +38,10 @@ symbol (`char '?'`, `char '/'`, `char '+'`), and the named keys are `escape`,
 `enter`, `tab`, `space`, `backspace`, `delete`, `home`, `end`, `pageUp`,
 `pageDown`, the arrows `up`, `down`, `left` and `right`, and `function 2` for F2.
 `mod` is Ctrl (or Cmd on a Mac) and is put around keys: `mod (char 'k')`,
-`shift enter`, `alt up`, `mod (shift (char 'n'))`. `shift` counts for letters and
-named keys but not for symbols: the key for a question mark is simply
-`char '?'`. A **sequence** is several keys one after the other:
+`shift enter`, `alt up`, `mod (shift (char 'n'))`. A symbol is written as it is
+typed: the key for a question mark is simply `char '?'`. `shift` with a symbol or
+a digit names a key by its place instead: `shift (char '.')` is Shift and the
+period key, whatever it types (`>` on a US keyboard, `:` on a Norwegian one); see `shift`. A **sequence** is several keys one after the other:
 `sequence [ char 'g', char 'o' ]` means `g`, then `o`, each within 1.2 seconds of
 the one before. A key that is a shortcut by itself cannot also start a sequence.
 
@@ -366,7 +367,8 @@ type alias Keys =
 
 
 {-| A letter, a digit or a symbol: `char 'k'`, `char '?'`, `char '/'`. Letters are
-not case sensitive (`char 'K'` is `char 'k'`); use `shift` for the shifted key.
+not case sensitive (`char 'K'` is `char 'k'`); use `shift` for the shifted key
+(`shift (char 'k')`, `shift (char '.')`).
 -}
 char : Char -> Keys
 char c =
@@ -501,8 +503,20 @@ alt =
     withModifier "alt"
 
 
-{-| Shift held with the keys: `shift enter`, `mod (shift (char 'n'))`. It counts for
-letters and named keys, not for symbols.
+{-| Shift held with the keys: `shift enter`, `mod (shift (char 'n'))`.
+
+With a symbol or a digit it names the key by its place, as the symbol printed on
+it without Shift on a US keyboard: `shift (char '.')` fires for Shift and the
+period key, whether that types `>` (US) or `:` (Norwegian, German), and
+`shift (char '1')` for Shift and the 1 key. Keys that are in the same place on
+most layouts (`.`, `,` and the digits) are the safe choice; `/`, `;`, `[` and
+the like sit elsewhere outside the US. A symbol written without `shift`
+(`char '?'`, `char '>'`) still fires for whatever key types it.
+
+    approveAllKeys : Shortcut.Keys
+    approveAllKeys =
+        Shortcut.shift (Shortcut.char '.')
+
 -}
 shift : Keys -> Keys
 shift =
@@ -1132,9 +1146,18 @@ context wrapped info =
 
     -- The press as its key names it, and then, with Ctrl, Alt or Cmd
     -- held, by the place of the key: Ctrl and the K key is `mod+k` on a
-    -- Russian layout too, Option and A is `alt+a` on a Mac.
+    -- Russian layout too, Option and A is `alt+a` on a Mac. A symbol with
+    -- Shift is also named by its key: Shift and the period key is
+    -- `shift+.` whether it types `>` (US) or `:` (Norwegian).
     , presses =
-        { step = Notation.canonical typing info, modified = (info.ctrl || info.meta || info.alt) && not text }
+        let
+            canonical =
+                Notation.canonical typing info
+
+            modified =
+                (info.ctrl || info.meta || info.alt) && not text
+        in
+        { step = canonical, modified = modified }
             :: (case Notation.physical typing info of
                     Just step ->
                         [ { step = step, modified = True } ]
@@ -1142,9 +1165,84 @@ context wrapped info =
                     Nothing ->
                         []
                )
+            ++ (case shiftedSymbol info of
+                    Just key ->
+                        -- the canonical name ends with the one-character key
+                        [ { step = String.dropRight 1 canonical ++ "shift+" ++ key, modified = modified } ]
+
+                    Nothing ->
+                        []
+               )
     , allowed = allowed
     , typing = typing
     }
+
+
+{-| The key of a symbol typed with Shift, by its place (`KeyboardEvent.code`),
+written as the symbol on that key without Shift on a US keyboard: `Period` is
+`.`, `Digit1` is `1`. A symbol typed with AltGr or Option is text and has no
+place here. Letters and named keys already count Shift in `Notation.canonical`.
+-}
+shiftedSymbol : KeyInfo -> Maybe String
+shiftedSymbol info =
+    let
+        symbol =
+            case String.toList info.key of
+                [ c ] ->
+                    not (Char.isAlphaNum c) && c /= ' '
+
+                _ ->
+                    False
+    in
+    if info.shift && symbol && not (Notation.typedAsText info) then
+        symbolPlace info.code
+
+    else
+        Nothing
+
+
+symbolPlace : String -> Maybe String
+symbolPlace code =
+    case code of
+        "Period" ->
+            Just "."
+
+        "Comma" ->
+            Just ","
+
+        "Slash" ->
+            Just "/"
+
+        "Semicolon" ->
+            Just ";"
+
+        "Quote" ->
+            Just "'"
+
+        "BracketLeft" ->
+            Just "["
+
+        "BracketRight" ->
+            Just "]"
+
+        "Backslash" ->
+            Just "\\"
+
+        "Minus" ->
+            Just "-"
+
+        "Equal" ->
+            Just "="
+
+        "Backquote" ->
+            Just "`"
+
+        _ ->
+            if String.length code == 6 && String.startsWith "Digit" code then
+                Just (String.dropLeft 5 code)
+
+            else
+                Nothing
 
 
 firstJust : (a -> Maybe b) -> List a -> Maybe b

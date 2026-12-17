@@ -2,6 +2,7 @@ module AiReviewTest exposing (suite)
 
 import Expect
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.AiReview as Review
 import Klar.Ids as Ids
 import Klar.Locale as Locale
@@ -52,6 +53,24 @@ choose index state =
 note : String -> Review.State -> Result String Review.State
 note text state =
     widget [] remote state |> Query.fromHtml |> Query.find [ S.tag "textarea" ] |> Event.simulate (Event.input text) |> Event.toResult |> Result.andThen (local state)
+
+
+two : Remote (List (Review.Proposal String))
+two =
+    Remote.Loaded [ Review.proposal data, Review.proposal { data | id = "price", title = "Price" } ]
+
+
+withSources : List ( String, String ) -> Remote (List (Review.Proposal String))
+withSources pairs =
+    Remote.Loaded [ Review.proposal { data | sources = List.map (\( label, url ) -> Review.source { label = label, url = url, excerpt = "" }) pairs } ]
+
+
+{-| Checks the radio button at this index: three for each proposal (approve,
+reject, decide later).
+-}
+chooseIn : Remote (List (Review.Proposal String)) -> Int -> Review.State -> Result String Review.State
+chooseIn proposals index state =
+    widget [] proposals state |> Query.fromHtml |> Query.findAll [ S.tag "input" ] |> Query.index index |> Event.simulate (Event.check True) |> Event.toResult |> Result.andThen (local state)
 
 
 approvedState : Result String Review.State
@@ -127,10 +146,56 @@ suite =
                         Expect.fail error
         , test "unsafe evidence markup is inert" <|
             \_ ->
-                widget [] remote (Review.init "review") |> Query.fromHtml |> Query.hasNot [ S.tag "script" ]
+                widget [] remote (Review.init "review") |> Query.fromHtml |> Query.findAll [ S.tag "script" ] |> Query.count (Expect.equal 0)
         , test "unsafe evidence never becomes a link" <|
             \_ ->
-                widget [] remote (Review.init "review") |> Query.fromHtml |> Query.hasNot [ S.tag "a" ]
+                widget [] remote (Review.init "review") |> Query.fromHtml |> Query.findAll [ S.tag "a" ] |> Query.count (Expect.equal 0)
+        , test "a decided subset is saved; undecided proposals are left out" <|
+            \_ ->
+                chooseIn two 0 (Review.init "review")
+                    |> Result.map (Review.decisions Ids.string two)
+                    |> Expect.equal (Ok (Just [ { id = "delivery", revision = "v1", approved = True, reason = "" } ]))
+        , test "the save button says how many of the shown proposals it saves" <|
+            \_ ->
+                case chooseIn two 0 (Review.init "review") of
+                    Ok state ->
+                        widget [] two state |> saveButton |> Query.has [ S.containing [ S.text "Save review decisions (1 of 2)" ], S.disabled False ]
+
+                    Err error ->
+                        Expect.fail error
+        , test "Decide later takes a decision back" <|
+            \_ ->
+                approvedState |> Result.andThen (chooseIn remote 2) |> Result.map (Review.decisions Ids.string remote) |> Expect.equal (Ok Nothing)
+        , test "a rejection without a reason blocks the save of the others" <|
+            \_ ->
+                chooseIn two 0 (Review.init "review")
+                    |> Result.andThen (chooseIn two 4)
+                    |> Result.map (Review.decisions Ids.string two)
+                    |> Expect.equal (Ok Nothing)
+        , test "an application path and a fragment route become links" <|
+            \_ ->
+                let
+                    html =
+                        widget [] (withSources [ ( "Ticket 12", "/tickets/12" ), ( "Ticket 13", "#/tickets/13" ) ]) (Review.init "review") |> Query.fromHtml
+                in
+                html
+                    |> Expect.all
+                        [ Query.findAll [ S.tag "a" ] >> Query.count (Expect.equal 2)
+                        , Query.find [ S.tag "a", S.attribute (Attr.href "/tickets/12") ] >> Query.has [ S.containing [ S.text "Ticket 12" ] ]
+                        , Query.find [ S.tag "a", S.attribute (Attr.href "#/tickets/13") ] >> Query.has [ S.containing [ S.text "Ticket 13" ] ]
+                        ]
+        , test "a protocol-relative address stays text" <|
+            \_ ->
+                widget [] (withSources [ ( "Elsewhere", "//evil.example" ), ( "Also", "/\\evil.example" ) ]) (Review.init "review") |> Query.fromHtml |> Query.findAll [ S.tag "a" ] |> Query.count (Expect.equal 0)
+        , test "an empty url shows the label alone and an empty excerpt no quote" <|
+            \_ ->
+                widget [] (withSources [ ( "Macro: refund", "" ) ]) (Review.init "review")
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ S.tag "li" ] >> Query.has [ S.containing [ S.text "Macro: refund" ] ]
+                        , Query.find [ S.tag "li" ] >> Query.hasNot [ S.containing [ S.text "·" ] ]
+                        , Query.findAll [ S.tag "blockquote" ] >> Query.count (Expect.equal 0)
+                        ]
         , test "Norwegian loading text remains inside the retry focus target" <|
             \_ ->
                 widget [ Review.settings (Settings.withLocale Locale.nb Settings.default) ] Remote.Loading (Review.init "review") |> Query.fromHtml |> Query.has [ S.id "review", S.containing [ S.text "Laster AI-forslag" ] ]

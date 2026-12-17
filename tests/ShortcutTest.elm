@@ -96,7 +96,22 @@ layoutTests =
         , check "the key itself wins over its place: AZERTY Ctrl and A" (Just SelectAllRows) (alone (press "a" |> ctrl |> onKey "KeyQ"))
         , check "AltGr and 8 on a German keyboard is still the symbol [" (Just OpenBracket) (firesAmong [ Shortcut.shortcut (Shortcut.char '[') "View" "Sidebar" OpenBracket ] (press "[" |> ctrl |> alt |> onKey "Digit8"))
         , check "a symbol typed with AltGr in a field is still text, also by its place" Nothing (firesInFields "mod+alt+8" (press "[" |> ctrl |> alt |> onKey "Digit8" |> inField))
+        , check "shift and the period key on a US keyboard (the key gives >)" (Just Save) (firesAmong [ shiftPeriod ] (press ">" |> shift |> onKey "Period"))
+        , check "shift and the period key on a Norwegian keyboard (the key gives :)" (Just Save) (firesAmong [ shiftPeriod ] (press ":" |> shift |> onKey "Period"))
+        , check "the period key without shift is not shift+." Nothing (firesAmong [ shiftPeriod ] (press "." |> onKey "Period"))
+        , check "a colon from another key is not shift+." Nothing (firesAmong [ shiftPeriod ] (press ":" |> shift |> onKey "Semicolon"))
+        , check "shift and the 1 key (the key gives !)" (Just Save) (firesAmong [ Shortcut.shortcut (Shortcut.shift (Shortcut.char '1')) "Group" "Label" Save ] (press "!" |> shift |> onKey "Digit1"))
+        , check "Ctrl, Shift and the period key" (Just Save) (firesAmong [ Shortcut.shortcut (Shortcut.mod (Shortcut.shift (Shortcut.char '.'))) "Group" "Label" Save ] (press ">" |> ctrl |> shift |> onKey "Period"))
+        , check "the symbol itself still fires whatever key types it" (Just Save) (firesAmong [ Shortcut.shortcut (Shortcut.char '>') "Group" "Label" Save ] (press ">" |> shift |> onKey "Period"))
+        , check "a question mark by its place is not shift+? and still fires char '?'" (Just Help) (alone (press "?" |> shift |> onKey "Slash"))
+        , check "shift+. typed in a field is text" Nothing (firesAmong [ shiftPeriod ] (press ":" |> shift |> onKey "Period" |> inField))
+        , check "Option, Shift and the period key on a Mac types a character" Nothing (firesAmong [ shiftPeriod ] (press "˘" |> alt |> shift |> onMac |> onKey "Period"))
         ]
+
+
+shiftPeriod : Shortcut Msg
+shiftPeriod =
+    Shortcut.shortcut (Shortcut.shift (Shortcut.char '.')) "Group" "Label" Save
 
 
 macTests : Test
