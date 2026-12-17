@@ -154,6 +154,9 @@ requires route =
         Route.ReviewCycleEdit _ ->
             Just "reviews.manage"
 
+        Route.Calibration _ ->
+            Just "reviews.manage"
+
         _ ->
             Nothing
 
@@ -303,6 +306,9 @@ init ctx route query current =
                 wrap Review ReviewMsg (Page.Review.init ctx route)
 
             Route.ReviewCycleEdit _ ->
+                wrap Review ReviewMsg (Page.Review.init ctx route)
+
+            Route.Calibration _ ->
                 wrap Review ReviewMsg (Page.Review.init ctx route)
 
             Route.ReviewForm _ ->

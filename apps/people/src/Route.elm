@@ -45,6 +45,7 @@ type Route
     | ReviewCycleNew
     | ReviewCycle Int
     | ReviewCycleEdit Int
+    | Calibration Int
     | ReviewForm Int
     | Audit
     | ReportWorkforce
@@ -89,6 +90,7 @@ parser =
         , Parser.map Reviews (s "reviews")
         , Parser.map ReviewCycleNew (s "reviews" </> s "cycles" </> s "new")
         , Parser.map ReviewCycleEdit (s "reviews" </> s "cycles" </> Parser.int </> s "edit")
+        , Parser.map Calibration (s "reviews" </> s "cycles" </> Parser.int </> s "calibration")
         , Parser.map ReviewCycle (s "reviews" </> s "cycles" </> Parser.int)
         , Parser.map ReviewForm (s "reviews" </> s "forms" </> Parser.int)
         , Parser.map Audit (s "audit")
@@ -216,6 +218,9 @@ href route =
 
         ReviewCycleEdit id ->
             "/reviews/cycles/" ++ String.fromInt id ++ "/edit"
+
+        Calibration id ->
+            "/reviews/cycles/" ++ String.fromInt id ++ "/calibration"
 
         ReviewForm id ->
             "/reviews/forms/" ++ String.fromInt id
@@ -367,6 +372,9 @@ title locale route =
 
                 ReviewCycleEdit _ ->
                     pick "Endre vurderingssyklus" "Edit review cycle"
+
+                Calibration _ ->
+                    pick "Kalibrering" "Calibration"
 
                 ReviewForm _ ->
                     pick "Vurderingsskjema" "Review form"

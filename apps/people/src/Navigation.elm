@@ -53,6 +53,9 @@ pageOf route =
         Route.ReviewCycleEdit _ ->
             Reviews
 
+        Route.Calibration _ ->
+            Reviews
+
         Route.ReviewForm _ ->
             Reviews
 

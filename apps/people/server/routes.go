@@ -138,6 +138,8 @@ func (s *Server) routes() {
 	a.Route("PUT /api/review-cycles/{id}", "reviews.manage", h(s.updateCycle))
 	a.Route("GET /api/review-cycles/{id}/participants", "reviews.manage", h(s.cycleParticipants))
 	a.Route("POST /api/review-cycles/{id}/advance", "reviews.manage", h(s.advanceCycle))
+	a.Route("GET /api/review-cycles/{id}/calibration", "reviews.manage", h(s.getCalibration))
+	a.Route("PUT /api/review-cycles/{id}/calibration", "reviews.manage", h(s.putCalibration))
 	a.Route("GET /api/review-forms/{id}", "reviews.participate", h(s.getForm))
 	a.Route("PUT /api/review-forms/{id}", "reviews.participate", h(s.updateForm))
 	a.Route("POST /api/review-forms/{id}/submit", "reviews.participate", h(s.submitForm))

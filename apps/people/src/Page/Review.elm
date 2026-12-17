@@ -7,6 +7,7 @@ its form, and a review form (20). One module keeps `Pages` small.
 import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.Calibration
 import Page.ReviewCycle
 import Page.ReviewCycleForm
 import Page.ReviewForm
@@ -19,6 +20,7 @@ type Model
     | Cycle Page.ReviewCycle.Model
     | CycleForm Page.ReviewCycleForm.Model
     | Form Page.ReviewForm.Model
+    | Calibrate Page.Calibration.Model
 
 
 type Msg
@@ -26,6 +28,7 @@ type Msg
     | CycleMsg Page.ReviewCycle.Msg
     | CycleFormMsg Page.ReviewCycleForm.Msg
     | FormMsg Page.ReviewForm.Msg
+    | CalibrateMsg Page.Calibration.Msg
 
 
 init : Context -> Route -> ( Model, Cmd Msg )
@@ -39,6 +42,9 @@ init ctx route =
 
         Route.ReviewCycleEdit id ->
             wrap CycleForm CycleFormMsg (Page.ReviewCycleForm.init ctx (Just id))
+
+        Route.Calibration id ->
+            wrap Calibrate CalibrateMsg (Page.Calibration.init ctx id)
 
         Route.ReviewForm id ->
             wrap Form FormMsg (Page.ReviewForm.init ctx id)
@@ -72,6 +78,9 @@ update ctx msg model =
         ( FormMsg inner, Form m ) ->
             step Form FormMsg (Page.ReviewForm.update ctx inner m)
 
+        ( CalibrateMsg inner, Calibrate m ) ->
+            step Calibrate CalibrateMsg (Page.Calibration.update ctx inner m)
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -90,6 +99,9 @@ view ctx model =
 
         Form m ->
             Html.map FormMsg (Page.ReviewForm.view ctx m)
+
+        Calibrate m ->
+            Html.map CalibrateMsg (Page.Calibration.view ctx m)
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -112,6 +124,9 @@ isDirty model =
 
         Form m ->
             Page.ReviewForm.isDirty m
+
+        Calibrate m ->
+            Page.Calibration.isDirty m
 
         _ ->
             False

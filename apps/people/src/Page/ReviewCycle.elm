@@ -277,12 +277,18 @@ headerActions ctx model =
                     Ui.pick ctx
             in
             [ PageHeader.actions
-                ((if d.cycle.status == "draft" then
-                    [ Button.view [ Button.secondary, Button.id "edit-cycle", Button.href (Link.internal (Route.href (Route.ReviewCycleEdit d.cycle.id))), Button.settings ctx.settings ] (t "Endre" "Edit") ]
+                ((if List.member d.cycle.status [ "calibration", "shared", "closed" ] then
+                    [ Button.view [ Button.secondary, Button.id "open-calibration", Button.href (Link.internal (Route.href (Route.Calibration d.cycle.id))), Button.settings ctx.settings ] (t "Kalibrering" "Calibration") ]
 
                   else
                     []
                  )
+                    ++ (if d.cycle.status == "draft" then
+                            [ Button.view [ Button.secondary, Button.id "edit-cycle", Button.href (Link.internal (Route.href (Route.ReviewCycleEdit d.cycle.id))), Button.settings ctx.settings ] (t "Endre" "Edit") ]
+
+                        else
+                            []
+                       )
                     ++ (case Review.nextPhase d.cycle.status of
                             Just next ->
                                 [ Button.view [ Button.primary, Button.id "advance-cycle", Button.onClick OpenAdvance, Button.settings ctx.settings ]
