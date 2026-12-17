@@ -39,6 +39,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.GuardianColumns as GuardianColumns
+import Page.MessagesTab as MessagesTab
 import Page.StudentAttendance as Attendance
 import Page.StudentGrades as Grades
 import Page.StudentParts exposing (address, dash, identityItems)
@@ -64,6 +65,7 @@ type alias Model =
     , week : WeekPlan.Model
     , attendance : Attendance.Model
     , grades : Grades.Model
+    , messages : MessagesTab.Model
     }
 
 
@@ -72,6 +74,7 @@ type Tab
     | EnrolmentTab
     | AttendanceTab
     | GradesTab
+    | MessagesPanel
     | HistoryTab
 
 
@@ -102,6 +105,7 @@ type Msg
     | WeekMsg WeekPlan.Msg
     | AttendanceMsg Attendance.Msg
     | GradesMsg Grades.Msg
+    | MessagesMsg MessagesTab.Msg
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -126,6 +130,7 @@ init context nonce id =
       , week = week
       , attendance = Attendance.init context id
       , grades = Grades.init id
+      , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
       }
     , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
     )
@@ -214,10 +219,20 @@ update context msg model =
         GradesMsg inner ->
             Grades.update context inner model.grades |> (\( grades, cmd, effect ) -> ( { model | grades = grades }, Cmd.map GradesMsg cmd, effect ))
 
+        MessagesMsg inner ->
+            MessagesTab.update context inner model.messages |> (\( messages, cmd, effect ) -> ( { model | messages = messages }, Cmd.map MessagesMsg cmd, effect ))
+
         TabsMsg inner ->
             let
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
+
+                ( messages, messagesAsked ) =
+                    if Tabs.active tabs == MessagesPanel then
+                        MessagesTab.activate context model.messages
+
+                    else
+                        ( model.messages, Cmd.none )
 
                 ( attendance, asked ) =
                     if Tabs.active tabs == AttendanceTab then
@@ -233,7 +248,7 @@ update context msg model =
                     else
                         ( model.grades, Cmd.none )
             in
-            ( { model | tabs = tabs, attendance = attendance, grades = grades }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked, Cmd.map GradesMsg gradesAsked ], NoEffect )
+            ( { model | tabs = tabs, attendance = attendance, grades = grades, messages = messages }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked, Cmd.map GradesMsg gradesAsked, Cmd.map MessagesMsg messagesAsked ], NoEffect )
 
         GotEnrolments result ->
             let
@@ -463,6 +478,12 @@ view context model =
                             )
                                 ++ (if Context.can context "gradebook.read" then
                                         [ Tabs.tab GradesTab (say "Karakterer" "Grades" locale) |> Tabs.withPanel (\() -> Html.map GradesMsg (Grades.view context model.grades)) ]
+
+                                    else
+                                        []
+                                   )
+                                ++ (if Context.can context "message.read" then
+                                        [ Tabs.tab MessagesPanel (say "Meldinger" "Messages" locale) |> Tabs.withPanel (\() -> Html.map MessagesMsg (MessagesTab.view context model.messages)) ]
 
                                     else
                                         []

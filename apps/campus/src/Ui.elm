@@ -41,6 +41,7 @@ type Effect
     | GoToNotice String String
     | GoToAnnounce String String String
     | Notice String String
+    | ClearNotices
 
 
 date : Settings -> String -> String

@@ -39,6 +39,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.GuardianSpec as Spec
 import Page.ListKit as ListKit
+import Page.MessagesTab as MessagesTab
 import Route
 import Ui exposing (Effect(..))
 
@@ -48,6 +49,7 @@ type alias Model =
     , guardian : Remote Guardian
     , tabs : Tabs.State Tab
     , children : Table.State Int
+    , messages : MessagesTab.Model
     , drawer : Drawer.State
     , form : Form.State ()
     , base : Maybe Guardian
@@ -59,6 +61,7 @@ type alias Model =
 
 type Tab
     = OverviewTab
+    | MessagesPanel
     | HistoryTab
 
 
@@ -67,6 +70,7 @@ type Msg
     | Reload
     | TabsMsg (Tabs.Msg Tab)
     | ChildrenMsg Table.Msg
+    | MessagesMsg MessagesTab.Msg
     | OpenEdit
     | CloseEdit
     | DrawerMsg Drawer.Msg
@@ -86,6 +90,7 @@ init context nonce id =
       , guardian = Remote.Loading
       , tabs = Tabs.init "guardian-tabs" OverviewTab
       , children = Table.init "guardian-children"
+      , messages = MessagesTab.init ("/api/guardians/" ++ String.fromInt id ++ "/messages") "guardian-messages"
       , drawer = Drawer.init "guardian-drawer"
       , form = Form.init Spec.form |> Form.markClean
       , base = Nothing
@@ -124,12 +129,22 @@ update context msg model =
         Reload ->
             ( { model | guardian = Remote.refresh model.guardian }, load context model.id Got, NoEffect )
 
+        MessagesMsg inner ->
+            MessagesTab.update context inner model.messages |> (\( messages, cmd, effect ) -> ( { model | messages = messages }, Cmd.map MessagesMsg cmd, effect ))
+
         TabsMsg inner ->
             let
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
+
+                ( messages, asked ) =
+                    if Tabs.active tabs == MessagesPanel then
+                        MessagesTab.activate context model.messages
+
+                    else
+                        ( model.messages, Cmd.none )
             in
-            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, NoEffect )
+            ( { model | tabs = tabs, messages = messages }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map MessagesMsg asked ], NoEffect )
 
         ChildrenMsg inner ->
             let
@@ -418,9 +433,15 @@ view context model =
             [ Tabs.ariaLabel (Copy.guardian locale)
             , Tabs.settings settings
             , Tabs.tabs
-                [ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
-                , Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model)
-                ]
+                ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model) ]
+                    ++ (if Context.can context "message.read" then
+                            [ Tabs.tab MessagesPanel (text locale "Meldinger" "Messages") |> Tabs.withPanel (\() -> Html.map MessagesMsg (MessagesTab.view context model.messages)) ]
+
+                        else
+                            []
+                       )
+                    ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model) ]
+                )
             ]
             model.tabs
         ]

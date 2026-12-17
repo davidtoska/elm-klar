@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, announce, bell, focusShell, forPerson, init, listen, notify, overlays, saved, start, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, bell, clearToasts, focusShell, forPerson, init, listen, notify, overlays, saved, start, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -211,6 +211,13 @@ saveShortcut : Locale -> Shortcut.Shortcut Msg
 saveShortcut locale =
     Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.groupForms locale) (Copy.saveForm locale) Save
         |> Shortcut.inInputs
+
+
+{-| Takes away the toasts still showing, when a page starts a new save: an old "saved" must not read as the new one.
+-}
+clearToasts : State -> State
+clearToasts state =
+    { state | toasts = Toast.dismissAll state.toasts }
 
 
 {-| A toast for something the person did on a page (a student saved).

@@ -51,6 +51,10 @@ type Route
     | Portal
     | PortalChild Int
     | PortalAbsence
+    | PortalMessages
+    | Messages
+    | MessageNew
+    | MessageDetail Int
     | AdminUsers
     | AdminRoles
     | AuditLog
@@ -63,7 +67,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -196,6 +200,18 @@ permission route =
         PortalAbsence ->
             Just "portal.reportAbsence"
 
+        PortalMessages ->
+            Just "portal.read"
+
+        Messages ->
+            Just "message.read"
+
+        MessageNew ->
+            Just "message.send"
+
+        MessageDetail _ ->
+            Just "message.read"
+
         AdminUsers ->
             Just "user.admin"
 
@@ -291,6 +307,12 @@ section route =
 
         PortalChild _ ->
             Portal
+
+        MessageNew ->
+            Messages
+
+        MessageDetail _ ->
+            Messages
 
         other ->
             other
@@ -415,6 +437,18 @@ toString route =
         PortalAbsence ->
             "portal/absence"
 
+        PortalMessages ->
+            "portal/messages"
+
+        Messages ->
+            "messages"
+
+        MessageNew ->
+            "messages/new"
+
+        MessageDetail id ->
+            "messages/" ++ String.fromInt id
+
         AdminUsers ->
             "admin/users"
 
@@ -494,6 +528,10 @@ parser =
         , Parser.map Portal (Parser.s "portal")
         , Parser.map PortalChild (Parser.s "portal" </> Parser.s "children" </> Parser.int)
         , Parser.map PortalAbsence (Parser.s "portal" </> Parser.s "absence")
+        , Parser.map PortalMessages (Parser.s "portal" </> Parser.s "messages")
+        , Parser.map Messages (Parser.s "messages")
+        , Parser.map MessageNew (Parser.s "messages" </> Parser.s "new")
+        , Parser.map MessageDetail (Parser.s "messages" </> Parser.int)
         , Parser.map AdminUsers (Parser.s "admin" </> Parser.s "users")
         , Parser.map AdminRoles (Parser.s "admin" </> Parser.s "roles")
         , Parser.map AdminSchool (Parser.s "admin" </> Parser.s "school")
@@ -644,6 +682,18 @@ title locale route =
 
         PortalAbsence ->
             Locale.pick locale { nb = "Meld fravær", en = "Report absence" }
+
+        PortalMessages ->
+            Locale.pick locale { nb = "Meldinger", en = "Messages" }
+
+        Messages ->
+            Locale.pick locale { nb = "Meldinger til foresatte", en = "Messages to guardians" }
+
+        MessageNew ->
+            Locale.pick locale { nb = "Ny melding", en = "New message" }
+
+        MessageDetail _ ->
+            Locale.pick locale { nb = "Melding", en = "Message" }
 
         AdminUsers ->
             Locale.pick locale { nb = "Brukere", en = "Users" }

@@ -37,6 +37,7 @@ import Page.Gradebooks
 import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
+import Page.Messages
 import Page.Notices
 import Page.Portal
 import Page.PrintReportCard
@@ -487,6 +488,9 @@ update msg model =
                     in
                     apply effect ( { model | page = SearchPage next }, Cmd.map SearchMsg cmd )
                 )
+
+        ( MessagesMsg inner, MessagesPage page ) ->
+            withContext model (\context -> embed MessagesPage MessagesMsg (Page.Messages.update context inner page) model)
 
         ( PortalMsg inner, PortalPage page ) ->
             withContext model (\context -> embed PortalPage PortalMsg (Page.Portal.update context inner page) model)

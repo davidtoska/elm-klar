@@ -34,6 +34,7 @@ import Page.Gradebooks
 import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
+import Page.Messages
 import Page.NoAccess
 import Page.NotFound
 import Page.Notices
@@ -177,6 +178,9 @@ viewShell model session =
                         AbsenceLogPage page ->
                             List.map (Overlay.map AbsenceLogMsg) (Page.AbsenceLog.overlays model.settings page)
 
+                        MessagesPage page ->
+                            List.map (Overlay.map MessagesMsg) (Page.Messages.overlays (Context.fromSession model.settings model.seed session) page)
+
                         NoticesPage page ->
                             List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -319,6 +323,9 @@ viewOpen model context =
 
         ( _, SearchPage page ) ->
             Html.map SearchMsg (Page.Search.view context page)
+
+        ( _, MessagesPage page ) ->
+            Html.map MessagesMsg (Page.Messages.view context page)
 
         ( _, PortalPage page ) ->
             Html.map PortalMsg (Page.Portal.view context page)

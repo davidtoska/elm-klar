@@ -29,6 +29,7 @@ import Page.Gradebooks
 import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
+import Page.Messages
 import Page.Notices
 import Page.Portal
 import Page.PrintReportCard
@@ -66,6 +67,7 @@ type Page
     | StudentPage Page.Student.Model
     | StudentFormPage Page.StudentForm.Model
     | PortalPage Page.Portal.Model
+    | MessagesPage Page.Messages.Model
     | GuardiansPage Page.Guardians.Model
     | GuardianPage Page.Guardian.Model
     | CoursesPage Page.Courses.Model
@@ -139,6 +141,7 @@ type Msg
     | StudentsMsg Page.Students.Msg
     | StudentMsg Page.Student.Msg
     | PortalMsg Page.Portal.Msg
+    | MessagesMsg Page.Messages.Msg
     | GuardiansMsg Page.Guardians.Msg
     | GuardianMsg Page.Guardian.Msg
     | CoursesMsg Page.Courses.Msg

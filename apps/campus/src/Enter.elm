@@ -31,6 +31,7 @@ import Page.Gradebooks
 import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
+import Page.Messages
 import Page.Notices
 import Page.Portal
 import Page.PrintReportCard
@@ -114,6 +115,9 @@ apply effect ( model, cmd ) =
                     Chrome.announce title body model.chrome
             in
             ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice ] )
+
+        ClearNotices ->
+            ( { model | chrome = Chrome.clearToasts model.chrome }, cmd )
 
         ReplaceUrl url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
@@ -235,6 +239,21 @@ enter model =
                             Page.Admin.enter context nonce model.route model.query kept
                     in
                     apply effect ( { shelled | page = AdminPage next }, Cmd.map AdminMsg cmd )
+
+                messagesPage =
+                    let
+                        kept =
+                            case model.page of
+                                MessagesPage page ->
+                                    Just page
+
+                                _ ->
+                                    Nothing
+
+                        ( next, cmd, effect ) =
+                            Page.Messages.enter context nonce model.route model.query kept
+                    in
+                    apply effect ( { shelled | page = MessagesPage next }, Cmd.map MessagesMsg cmd )
             in
             if model.route == Route.Start && session.guardianId /= Nothing then
                 -- a guardian has no start page: the portal is the home
@@ -445,6 +464,18 @@ enter model =
 
                     Route.PortalAbsence ->
                         Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+
+                    Route.PortalMessages ->
+                        messagesPage
+
+                    Route.Messages ->
+                        messagesPage
+
+                    Route.MessageNew ->
+                        messagesPage
+
+                    Route.MessageDetail _ ->
+                        messagesPage
 
                     Route.AdminUsers ->
                         adminPage

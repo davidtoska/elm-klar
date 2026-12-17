@@ -30,7 +30,7 @@ entries settings permissions =
     in
     [ SideNav.section (Shell.navigation locale)
         ((if portal then
-            [ item Route.Portal Icon.home, item Route.PortalAbsence Icon.fileText ]
+            [ item Route.Portal Icon.home, item Route.PortalAbsence Icon.fileText, item Route.PortalMessages Icon.mail ]
 
           else
             [ item Route.Start Icon.home ]
@@ -61,6 +61,12 @@ entries settings permissions =
                )
             ++ (if List.member "attendance.read" permissions then
                     [ item Route.Registers Icon.check, item Route.Notices Icon.fileText, item Route.AbsenceLog Icon.list ]
+
+                else
+                    []
+               )
+            ++ (if List.member "message.read" permissions then
+                    [ item Route.Messages Icon.mail ]
 
                 else
                     []

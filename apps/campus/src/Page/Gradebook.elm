@@ -86,7 +86,7 @@ startSave context model =
             , decoder = Scores.bookDecoder
             , toMsg = Saved
             }
-        , NoEffect
+        , ClearNotices
         )
 
     else

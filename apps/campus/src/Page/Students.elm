@@ -95,6 +95,7 @@ type Msg
     | GotCount String Action Target (Result Api.Failure Int)
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmedBulk
+    | BulkMessage
     | CancelBulk
     | BulkDone (Result Api.Failure Int)
 
@@ -287,6 +288,14 @@ update context msg model =
                     , Api.Views.bulkCount (Context.language context.settings) (targetFields target |> Encode.object) (GotCount opener action target)
                     , NoEffect
                     )
+
+        BulkMessage ->
+            case ServerList.target Ids.int model.list of
+                Just (ServerList.Picked ids) ->
+                    ( model, Cmd.none, GoTo (Route.href Route.MessageNew ++ "?students=" ++ String.join "," (List.map String.fromInt ids)) )
+
+                _ ->
+                    ( model, Cmd.none, Notice (Copy.students (Settings.locale context.settings)) (Locale.pick (Settings.locale context.settings) { nb = "Velg elevene i listen først.", en = "Select the students in the list first." }) )
 
         GotCount opener action target (Ok count) ->
             askConfirm context opener action target count model
@@ -550,7 +559,7 @@ bulkButtons context model =
             Select.value model.bulkGroup
     in
     [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignEnd ]
-        [ Select.view BulkGroupMsg
+        ([ Select.view BulkGroupMsg
             [ Select.label (People.bulkGroupLabel locale)
             , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
             , Select.clearable
@@ -558,7 +567,7 @@ bulkButtons context model =
             , Select.settings settings
             ]
             model.bulkGroup
-        , Button.view
+         , Button.view
             [ Button.small
             , Button.id "bulk-move"
             , Button.disabled (group == Nothing)
@@ -566,9 +575,16 @@ bulkButtons context model =
             , Button.settings settings
             ]
             (People.bulkMove locale)
-        , Button.view [ Button.small, Button.id "bulk-leave", Button.onClick (BulkAsk "bulk-leave" (SetStatus "leave")), Button.settings settings ] (People.bulkSetLeave locale)
-        , Button.view [ Button.small, Button.id "bulk-active", Button.onClick (BulkAsk "bulk-active" (SetStatus "active")), Button.settings settings ] (People.bulkSetActive locale)
-        ]
+         , Button.view [ Button.small, Button.id "bulk-leave", Button.onClick (BulkAsk "bulk-leave" (SetStatus "leave")), Button.settings settings ] (People.bulkSetLeave locale)
+         , Button.view [ Button.small, Button.id "bulk-active", Button.onClick (BulkAsk "bulk-active" (SetStatus "active")), Button.settings settings ] (People.bulkSetActive locale)
+         ]
+            ++ (if Context.can context "message.send" then
+                    [ Button.view [ Button.small, Button.id "bulk-message", Button.onClick BulkMessage, Button.settings settings ] (Locale.pick locale { nb = "Send melding til foresatte", en = "Message guardians" }) ]
+
+                else
+                    []
+               )
+        )
     ]
 
 
