@@ -34,11 +34,12 @@ function sweepOldProfiles() {
 // page that takes its language from the browser turned Norwegian in the middle of a test.
 //
 // page.click(selector, text?, { hold }?): waits for the target, then for Elm's next render,
-// measures it, presses, WAITS TWO ANIMATION FRAMES (or `hold` ms when given, e.g.
-// `page.click(sel, undefined, { hold: 120 })`), releases, and waits a render again. The wait
-// between press and release is what lets a component that installs its mouse-up listener
-// after mousedown (Elm subscriptions, as TimeGrid's slot gesture does) see the release;
-// a press and release in one frame made no gesture there. The wait is capped at 250 ms.
+// measures it, presses, releases, and waits a render again. Pass `hold` (ms) to keep the
+// button down that long between press and release, e.g. `page.click(sel, undefined,
+// { hold: 120 })`: a component that installs its mouse-up listener after mousedown (Elm
+// subscriptions, as TimeGrid's slot gesture does) needs it to see the release. It is not the
+// default: a wait between press and release broke clicks whose mousedown redraws the page
+// (run 40: Campus "switch demo user" and Pulse S8 failed with a two-frame wait).
 export async function browser(options = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     // Chrome before Edge: on 16 Dec headless Edge's launcher exited at once and left a real
@@ -251,9 +252,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
       })()`);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
-      // Between press and release: two frames (or `hold` ms), so Elm has rendered and installed
-      // any listener it adds on mousedown (a TimeGrid slot gesture) before the mouse comes up.
-      if (hold > 0) await delay(hold); else await nextFrames();
+      // `hold` ms between press and release, so Elm has rendered and installed any listener
+      // it adds on mousedown (a TimeGrid slot gesture) before the mouse comes up.
+      if (hold > 0) await delay(hold);
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
       await nextFrames();
     }

@@ -91,7 +91,7 @@ gallery first used. If you built against a source checkout, change these before 
   `finish`; a `Select` search that adds rows; `Klar.RemoteView` for loading/failed/loaded;
   the `<html lang>` recipe from `AppShell` and `Settings.withLocale`; the `Chart.onSelect`
   index; a value per chosen `MultiSelect` item. Test helper `scripts/lib/browser.mjs`: `click`
-  waits a frame between press and release (`{ hold }` for longer), `navigate` to a fragment
+  takes `{ hold }` (ms between press and release), `navigate` to a fragment
   waits for its hashchange.
 - New in run 39: `Remote.isNotAsked` (and docs: never compare a `Remote` with `==`),
   `NumberInput.text` (the text that is not a number yet, so an invalid entry is told from an
