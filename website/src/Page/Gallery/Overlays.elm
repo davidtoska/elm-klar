@@ -827,7 +827,6 @@ update playground msg model =
         AskCancel ->
             -- No opener: the dialog gives focus back to the button that was
             -- pressed, which is inside the drawer.
-            -- klar-lint: verified the button is inside the drawer, which takes focus back by itself
             ConfirmDialog.open "" model.cancel
                 |> andMap CancelMsg (\state -> { model | cancel = state, cancelAck = False })
 
