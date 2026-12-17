@@ -306,7 +306,7 @@ title locale route =
             pick "Edit alert rule" "Endre varselregel"
 
         Silences ->
-            pick "Silences" "Stanser"
+            pick "Silences" "Dempinger"
 
         Incidents ->
             pick "Incidents" "Hendelser"

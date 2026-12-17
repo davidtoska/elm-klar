@@ -121,7 +121,7 @@ navRules l =
 
 navSilences : Locale -> String
 navSilences l =
-    pick l "Silences" "Stanser"
+    pick l "Silences" "Dempinger"
 
 
 alertsTab : Locale -> String

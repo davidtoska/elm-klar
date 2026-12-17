@@ -232,7 +232,7 @@ group model ( name, components ) =
             Layout.row [ Layout.gap 3, Layout.justifyBetween, Layout.wrap, Layout.alignCenter ]
                 [ Layout.stack [ Layout.gap 1 ]
                     [ Html.strong [] [ Html.text c.name ]
-                    , Html.small [] [ Html.text (Copy.uptime l (formatPercent c.uptime)) ]
+                    , Html.small [] [ Html.text (Copy.uptime l (formatPercent l c.uptime)) ]
                     ]
                 , Badge.view [ Badge.tone (tone c.status), Badge.dot, Badge.settings model.settings ] (Copy.statusName l c.status)
                 ]
@@ -240,8 +240,8 @@ group model ( name, components ) =
     Card.view [ Card.title name, Card.headingLevel 2 ] [ Layout.stack [ Layout.gap 3 ] (List.map row components) ]
 
 
-formatPercent : Float -> String
-formatPercent value =
+formatPercent : Locale.Locale -> Float -> String
+formatPercent l value =
     let
         cents =
             round (value * 100)
@@ -252,7 +252,7 @@ formatPercent value =
         rest =
             modBy 100 cents
     in
-    String.fromInt whole ++ "." ++ String.padLeft 2 '0' (String.fromInt rest)
+    String.fromInt whole ++ Locale.pick l { en = ".", nb = "," } ++ String.padLeft 2 '0' (String.fromInt rest)
 
 
 days : Model -> Page -> Html Msg

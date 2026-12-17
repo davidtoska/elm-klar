@@ -490,7 +490,7 @@ func (s *Server) getIncidentEvents(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, e)
+		items = append(items, c.localEvent(e))
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
@@ -511,7 +511,8 @@ func (s *Server) getIncidentEvents(c *Ctx) (any, error) {
 }
 
 func (c *Ctx) eventByID(id int64) (eventOut, error) {
-	return scanEvent(c.DB.QueryRow(`SELECT `+eventColumns+` FROM incident_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.id=?`, id))
+	e, err := scanEvent(c.DB.QueryRow(`SELECT `+eventColumns+` FROM incident_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.id=?`, id))
+	return c.localEvent(e), err
 }
 
 func incidentLabel(n int64) string { return fmt.Sprintf("INC-%d", n) }

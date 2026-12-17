@@ -208,7 +208,7 @@ ackedColumn l =
 
 mitigatedColumn : Locale -> String
 mitigatedColumn l =
-    pick l "Mitigated" "Dempet"
+    pick l "Mitigated" "Begrenset"
 
 
 resolvedColumn : Locale -> String
@@ -231,7 +231,7 @@ statusName l status =
             pick l "Acknowledged" "Bekreftet"
 
         "mitigated" ->
-            pick l "Mitigated" "Dempet"
+            pick l "Mitigated" "Begrenset"
 
         "resolved" ->
             pick l "Resolved" "Løst"

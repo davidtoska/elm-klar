@@ -9,13 +9,13 @@ import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context, Out(..))
 import Copy
+import Frame
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
-import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
@@ -337,12 +337,7 @@ nextKey model =
 
 context : Session -> Model -> Context
 context session model =
-    { settings = model.settings
-    , user = session.user
-    , can = \permission -> List.member permission session.permissions
-    , keySeed = model.seed
-    , teams = session.teams
-    }
+    Frame.context session model.settings model.seed
 
 
 remember : Model -> ( Model, Cmd Msg )
@@ -549,11 +544,7 @@ view model =
                 Pages.printView (context session model) model.page |> Maybe.map (Html.map PageMsg) |> Maybe.withDefault (frame model (context session model))
 
             SignedOut state ->
-                Overlay.host
-                    { attributes = []
-                    , page = [ Settings.scope model.settings [ Html.map SignInMsg (SignIn.view model.settings state) ] ]
-                    , overlays = [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ]
-                    }
+                Frame.signedOutPage SignInMsg ToastMsg model.settings model.toasts state
 
             Public state ->
                 Html.map PublicMsg (PublicStatus.view state)
@@ -562,22 +553,6 @@ view model =
                 Html.text ""
         ]
     }
-
-
-pageParts : Model -> Context -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
-pageParts model ctx =
-    case ( Pages.fixed ctx model.route, Pages.view ctx model.page, model.route ) of
-        ( Just parts, _, _ ) ->
-            Shell.plain parts
-
-        ( _, Just parts, _ ) ->
-            Shell.mapParts PageMsg parts
-
-        ( _, _, Route.Settings ) ->
-            Shell.plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
-
-        _ ->
-            { header = Html.text "", body = Html.text "", overlays = [] }
 
 
 {-| The shell's keys and those of the page that is shown.
@@ -601,7 +576,7 @@ frame : Model -> Context -> Html Msg
 frame model ctx =
     let
         shown =
-            pageParts model ctx
+            Frame.parts { page = PageMsg, settings = SettingsMsg } ctx model.route model.page
     in
     Shell.frame ctx
         messages

@@ -1,0 +1,159 @@
+// Pulse browser file, slice S22: the pass over the core. C9 (Norwegian), C10 (dark and compact) and C14
+// (narrow) over every core route in one array, and the Norwegian incident page with a known local time.
+// One server and one browser for the file (COMMON 4.2). The administrator is signed in through the API
+// (the sign-in form has its own cases in browser.test.mjs).
+import test, { after, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { removeBuild, startPulse } from './server.mjs';
+
+let app;
+let page;
+
+before(async () => {
+  app = await startPulse();
+  page = await browser({ waitMs: 20000 });
+  await open('/sign-in');
+  const status = await page.evaluate(`fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'pass-in' }, body: JSON.stringify({ email: 'ingrid.solberg@brygga.example', password: 'pulse-admin-1' }) }).then(r => r.status)`);
+  assert.equal(status, 200);
+});
+
+beforeEach(() => { page.errors.length = 0; });
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+  removeBuild();
+});
+
+async function open(path) {
+  await page.evaluate('window.__old = true').catch(() => {});
+  await page.send('Page.navigate', { url: app.url + path });
+  await page.send('Page.bringToFront');
+  await page.wait('!window.__old && document.readyState === "complete"', `the page at ${path} to load`);
+}
+
+const text = () => page.evaluate('(document.body ? document.body.innerText : "")');
+const getJson = (path) => page.evaluate(`fetch(${JSON.stringify(path)}).then(r => r.json())`);
+const setPreferences = (prefs) => page.evaluate(`(async () => {
+  const body = ${JSON.stringify(JSON.stringify(prefs))};
+  localStorage.setItem('pulse.preferences', body);
+  const r = await fetch('/api/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'prefs-' + Math.random() }, body });
+  return r.status;
+})()`);
+
+// Every core route (the 24 of plan section 4 that S2-S21 built), with the heading in Bokmål where it is fixed text.
+// The first element says whether the route has the shell (dark is judged on the page background).
+async function coreRoutes() {
+  const rules = await getJson('/api/alert-rules?pageSize=1');
+  const schedules = await getJson('/api/schedules');
+  const rule = rules.items[0].id;
+  const schedule = (schedules.items || schedules)[0].id;
+  return [
+    ['/', 'Oversikt'],
+    ['/services', 'Tjenester'],
+    ['/services/orders-db'],
+    ['/services/orders-db?tab=alerts'],
+    ['/services/orders-db?tab=dependencies'],
+    ['/services/orders-db?tab=deploys'],
+    ['/services/orders-db?tab=history'],
+    ['/services/new', 'Ny tjeneste'],
+    ['/services/orders-db/edit'],
+    ['/logs', 'Loggutforsker'],
+    ['/alert-rules', 'Varselregler'],
+    [`/alert-rules/${rule}`],
+    [`/alert-rules/${rule}/edit`, 'Endre varselregel'],
+    ['/alert-rules/new', 'Ny varselregel'],
+    ['/silences', 'Dempinger'],
+    ['/incidents', 'Hendelser'],
+    ['/incidents/1000'],
+    ['/incidents/new', 'Erklær hendelse'],
+    ['/oncall', 'På vakt nå'],
+    [`/oncall/schedules/${schedule}`],
+    ['/simulator', 'Simulator'],
+    ['/settings', 'Innstillinger'],
+    ['/print/incident/1000'],
+    ['/status', 'Brygga Commerce status'],
+    ['/no/such/page', 'Finnes ikke'],
+  ];
+}
+
+const bare = (path) => path.startsWith('/status') || path.startsWith('/print');
+
+async function arrive(path, title) {
+  await open(path);
+  await page.wait(`(document.querySelector("h1")?.innerText ?? "") !== ""${title ? ` && document.querySelector("h1").innerText === ${JSON.stringify(title)}` : ''}`, `a heading on ${path}`);
+  await page.wait('!/Laster|Loading/.test(document.body.innerText)', `${path} loaded`);
+  await page.wait('document.querySelectorAll("[aria-busy=true]").length === 0', `${path} not busy`);
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+// Interface words that must never stand alone on a line in Bokmål. Data (names, titles, notes) is English and is not judged.
+const english = /^(Save|Cancel|Loading|Try again|Edit|Delete|Close|Settings|Services|Incidents|Alerts|On call|Silences|Next|Back|Add|Rows per page|Required|Dependencies|Deploys|History|Timeline|Responders|Acknowledge|Resolve|Escalate|Sign out|Demo users|Mitigated|Resolved|Acknowledged|Triggered|Open incidents|Overview)$/;
+const oldNorwegian = /^(Stanser|Dempet)$/;
+
+const darkPage = 'Array.from(document.querySelectorAll("body, #main, main, [data-klar-root]")).some(e => { const c = getComputedStyle(e).backgroundColor.match(/\\d+/g); return c && c.length >= 3 && (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 < 90 && (c.length < 4 || +c[3] !== 0); })';
+
+test('C9 C10 Norwegian and dark: every core route is clean, Bokmål, dark and compact', { timeout: 280000 }, async () => {
+  assert.equal(await setPreferences({ locale: 'nb', mode: 'dark', density: 'compact' }), 200);
+  try {
+    for (const [path, title] of await coreRoutes()) {
+      await arrive(path, title);
+      const body = await text();
+      assert.ok(!/Prøv igjen|went wrong|Try again/.test(body), `${path} shows a failure`);
+      assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1, `${path} has one h1`);
+      for (const line of body.split('\n').map((l) => l.trim())) {
+        assert.ok(!english.test(line), `${path}: English interface text "${line}"`);
+        assert.ok(!oldNorwegian.test(line), `${path}: "${line}" collides with the vocabulary`);
+      }
+      assert.ok(!/\b\d\.\d\d %/.test(body), `${path}: a decimal point in Bokmål`);
+      assert.ok(!/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/.test(body), `${path}: an English date`);
+      if (!bare(path)) await page.wait(darkPage, `a dark page on ${path}`);
+    }
+    const prefs = (await getJson('/api/session')).preferences;
+    assert.equal(prefs.locale, 'nb');
+    assert.equal(prefs.mode, 'dark');
+    assert.equal(prefs.density, 'compact');
+  } finally {
+    await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
+  }
+  assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
+});
+
+test('C14 narrow: at 390 px in Bokmål and dark no core route scrolls sideways', { timeout: 280000 }, async () => {
+  assert.equal(await setPreferences({ locale: 'nb', mode: 'dark', density: 'compact' }), 200);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    for (const [path, title] of await coreRoutes()) {
+      await arrive(path, title);
+      const wide = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+      assert.ok(wide <= 1, `${path} scrolls sideways by ${wide}px`);
+    }
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
+  }
+  assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
+});
+
+test('S22 incident in Bokmål: the system events are Norwegian and INC-1001 opened at a known local time', { timeout: 90000 }, async () => {
+  assert.equal(await setPreferences({ locale: 'nb', mode: 'light', density: 'compact' }), 200);
+  try {
+    // known event: INC-1001 opened 22 Nov 2026 09:00 UTC, which is 10:00 in Oslo (winter time)
+    const incident = await getJson('/api/incidents/1001');
+    assert.equal(new Date(incident.openedAt).toISOString(), '2026-11-22T09:00:00.000Z');
+    await arrive('/incidents/1001');
+    const body = await text();
+    assert.ok(body.includes('22.11.2026 10:00'), 'the opening time in the person\'s zone: ' + body.slice(0, 300));
+    for (const sentence of ['acknowledged the incident', 'Paged ', 'Opened from an alert', 'is above its threshold']) {
+      assert.ok(!body.includes(sentence), `"${sentence}" is English in the timeline`);
+    }
+    assert.ok(/bekreftet hendelsen/.test(body) && /Varslet /.test(body), 'the timeline says it in Bokmål');
+    // the API answers the same sentences by Accept-Language, English by default
+    const english = await page.evaluate(`fetch('/api/incidents/1001/events').then(r => r.json())`);
+    assert.ok(english.items.some((e) => /acknowledged the incident/.test(e.body)), 'English by default');
+  } finally {
+    await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
+  }
+  assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
+});
