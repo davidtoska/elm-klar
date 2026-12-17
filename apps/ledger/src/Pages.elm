@@ -21,6 +21,9 @@ import Page.Audit
 import Page.BalanceSheet
 import Page.Bank
 import Page.BankImport
+import Page.Bill
+import Page.BillForm
+import Page.Bills
 import Page.Budget
 import Page.Customer
 import Page.CustomerForm
@@ -60,6 +63,8 @@ type Page
     | CustomerPage Page.Customer.Model
     | CustomerFormPage Page.CustomerForm.Model
     | SupplierFormPage Page.SupplierForm.Model
+    | BillPage Page.Bill.Model
+    | BillFormPage Page.BillForm.Model
     | SupplierPage Page.Supplier.Model
     | EntryPage Page.JournalEntry.Model
     | EntryNewPage Page.JournalNew.Model
@@ -90,6 +95,7 @@ type alias Model =
     , journal : Page.Journal.Model
     , customers : Page.Customers.Model
     , suppliers : Page.Suppliers.Model
+    , bills : Page.Bills.Model
     , invoices : Page.Invoices.Model
     , page : Page
     , here : Route
@@ -103,6 +109,9 @@ type Msg
     | JournalMsg Page.Journal.Msg
     | CustomersMsg Page.Customers.Msg
     | SuppliersMsg Page.Suppliers.Msg
+    | BillsMsg Page.Bills.Msg
+    | BillMsg Page.Bill.Msg
+    | BillFormMsg Page.BillForm.Msg
     | InvoicesMsg Page.Invoices.Msg
     | AccountLedgerMsg Page.AccountLedger.Msg
     | AccountFormMsg Page.AccountForm.Msg
@@ -140,6 +149,7 @@ init =
     , journal = Page.Journal.init
     , customers = Page.Customers.init
     , suppliers = Page.Suppliers.init
+    , bills = Page.Bills.init
     , invoices = Page.Invoices.init
     , page = NoPage
     , here = Route.Dashboard
@@ -154,6 +164,9 @@ isDirty model =
     case model.page of
         SupplierFormPage page ->
             Page.SupplierForm.isDirty page
+
+        BillFormPage page ->
+            Page.BillForm.isDirty page
 
         CustomerFormPage page ->
             Page.CustomerForm.isDirty page
@@ -250,7 +263,16 @@ update settings msg model =
             Page.Journal.update settings inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
         ( SuppliersMsg inner, _ ) ->
-            Page.Suppliers.update inner model.suppliers |> listed (\next -> { model | suppliers = next }) SuppliersMsg
+            Page.Suppliers.update settings inner model.suppliers |> listed (\next -> { model | suppliers = next }) SuppliersMsg
+
+        ( BillsMsg inner, _ ) ->
+            Page.Bills.update inner model.bills |> listed (\next -> { model | bills = next }) BillsMsg
+
+        ( BillMsg inner, BillPage page ) ->
+            embed BillPage BillMsg (Page.Bill.update settings inner page) model
+
+        ( BillFormMsg inner, BillFormPage page ) ->
+            embed BillFormPage BillFormMsg (Page.BillForm.update settings inner page) model
 
         ( SupplierMsg inner, SupplierPage page ) ->
             embed SupplierPage SupplierMsg (Page.Supplier.update inner page) model
@@ -456,7 +478,19 @@ openRoute permissions seed settings query route model =
                     Page.Customer.init seed id query |> open CustomerPage CustomerMsg
 
         Route.Suppliers ->
-            Page.Suppliers.enter query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
+            Page.Suppliers.enter seed query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
+
+        Route.Bills ->
+            Page.Bills.enter query model.bills |> listed (\next -> { fresh | bills = next }) BillsMsg
+
+        Route.BillDetail id ->
+            Page.Bill.init seed id |> open BillPage BillMsg
+
+        Route.BillNew ->
+            Page.BillForm.init seed settings Page.BillForm.New Nothing |> open BillFormPage BillFormMsg
+
+        Route.BillEdit id ->
+            Page.BillForm.init seed settings Page.BillForm.Edit (Just id) |> open BillFormPage BillFormMsg
 
         Route.SupplierDetail id ->
             Page.Supplier.init id |> open SupplierPage SupplierMsg
@@ -634,6 +668,15 @@ view context allowed userName route model =
 
         ( Route.Suppliers, _ ) ->
             Html.map SuppliersMsg (Page.Suppliers.view context model.suppliers)
+
+        ( Route.Bills, _ ) ->
+            Html.map BillsMsg (Page.Bills.view context model.bills)
+
+        ( _, BillPage page ) ->
+            Html.map BillMsg (Page.Bill.view settings context.user.id allowed page)
+
+        ( _, BillFormPage page ) ->
+            Html.map BillFormMsg (Page.BillForm.view settings page)
 
         ( _, SupplierPage page ) ->
             Html.map SupplierMsg (Page.Supplier.view settings allowed page)

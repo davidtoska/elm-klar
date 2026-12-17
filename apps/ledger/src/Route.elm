@@ -9,6 +9,7 @@ arrive with their slices.
 import Copy
 import Copy.Admin as A
 import Copy.Bank as Bank
+import Copy.Bills as Bills
 import Copy.Budget as Budgets
 import Copy.Reconcile as Reconcile
 import Copy.Shell as Shell
@@ -38,6 +39,10 @@ type Route
     | SupplierNew
     | SupplierDetail Int
     | SupplierEdit Int
+    | Bills
+    | BillNew
+    | BillDetail Int
+    | BillEdit Int
     | Invoices
     | InvoiceNew
     | InvoiceDetail Int
@@ -70,7 +75,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Audit, Users, Roles, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bills, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Audit, Users, Roles, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -110,6 +115,15 @@ section route =
 
         SupplierEdit _ ->
             Suppliers
+
+        BillNew ->
+            Bills
+
+        BillDetail _ ->
+            Bills
+
+        BillEdit _ ->
+            Bills
 
         InvoiceNew ->
             Invoices
@@ -203,6 +217,18 @@ toString route =
 
         SupplierEdit id ->
             "suppliers/" ++ String.fromInt id ++ "/edit"
+
+        Bills ->
+            "bills"
+
+        BillNew ->
+            "bills/new"
+
+        BillDetail id ->
+            "bills/" ++ String.fromInt id
+
+        BillEdit id ->
+            "bills/" ++ String.fromInt id ++ "/edit"
 
         Invoices ->
             "invoices"
@@ -324,6 +350,10 @@ parser =
         , Parser.map SupplierNew (Parser.s "suppliers" </> Parser.s "new")
         , Parser.map SupplierDetail (Parser.s "suppliers" </> Parser.int)
         , Parser.map SupplierEdit (Parser.s "suppliers" </> Parser.int </> Parser.s "edit")
+        , Parser.map Bills (Parser.s "bills")
+        , Parser.map BillNew (Parser.s "bills" </> Parser.s "new")
+        , Parser.map BillDetail (Parser.s "bills" </> Parser.int)
+        , Parser.map BillEdit (Parser.s "bills" </> Parser.int </> Parser.s "edit")
         , Parser.map Invoices (Parser.s "invoices")
         , Parser.map InvoiceNew (Parser.s "invoices" </> Parser.s "new")
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
@@ -410,6 +440,18 @@ title locale route =
 
         SupplierEdit _ ->
             Suppliers.editSupplier locale
+
+        Bills ->
+            Bills.bills locale
+
+        BillNew ->
+            Bills.newBill locale
+
+        BillDetail _ ->
+            Bills.bill locale
+
+        BillEdit _ ->
+            Bills.editBill locale
 
         Invoices ->
             Copy.invoices locale

@@ -154,6 +154,7 @@ facts settings s =
             , DescriptionList.maybe (S.bankAccount locale) (nonEmpty s.bankAccountNo)
             , DescriptionList.maybe (S.iban locale) (nonEmpty s.iban)
             , DescriptionList.text (Words.paymentDays locale) (Words.days locale s.paymentDays)
+            , DescriptionList.maybe (S.defaultAccount locale) (nonEmpty s.defaultAccount)
             , DescriptionList.maybe (S.vatCode locale) (nonEmpty s.defaultVatCode)
             ]
         ]

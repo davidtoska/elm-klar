@@ -1,6 +1,7 @@
 module Copy.Suppliers exposing
     ( bankAccount
     , conflict
+    , defaultAccount
     , editSupplier
     , iban
     , intro
@@ -83,9 +84,14 @@ lastPosting =
 
 conflict : Locale -> String
 conflict =
-    t "Someone else changed this supplier while you were editing. Reload to see their version; your changes are not saved." "Noen andre endret denne leverandøren mens du redigerte. Last inn på nytt for å se deres versjon; endringene dine er ikke lagret."
+    t "Someone else changed this supplier first" "Noen andre endret denne leverandøren først"
 
 
 reload : Locale -> String
 reload =
     t "Reload" "Last inn på nytt"
+
+
+defaultAccount : Locale -> String
+defaultAccount =
+    t "Default account" "Standardkonto"

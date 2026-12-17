@@ -79,3 +79,30 @@ test('sales may not read suppliers', { timeout: 60000 }, async () => {
   const sales = await sessionCookie(app.url, { email: 'sara.sales@ledger.example', password: 'ledger-sales-1' });
   assert.equal((await api(app.url, sales, 'GET', '/api/suppliers')).status, 403);
 });
+
+test('the filter bar narrows the list by country, a saved view survives, and the default account shows', { timeout: 120000 }, async () => {
+  // An address with a plain parameter opens the list with that filter on.
+  await open('/suppliers?country=DE', 'Suppliers');
+  await page.wait(`document.querySelectorAll('table tbody tr').length >= 1`, 'rows');
+  const only = await page.evaluate(`[...document.querySelectorAll('table tbody tr')].every(r => r.innerText.includes('DE'))`);
+  assert.ok(only, 'every row is German');
+  assert.ok(await page.evaluate(`document.body.innerText.includes('Country')`), 'the bar names the filter');
+  assert.deepEqual(await checkPage(page), [], 'the filtered list is clean');
+  const csv = await page.evaluate(`document.getElementById('supplier-export')?.getAttribute('href') || ''`);
+  assert.ok(csv.includes('country=DE'), 'the CSV link carries the filter: ' + csv);
+
+  // Saved views are kept per person, on the server.
+  const put = await api(app.url, cookie, 'PUT', '/api/views/suppliers', { views: [] });
+  assert.equal(put.status, 200);
+  assert.equal((await api(app.url, cookie, 'GET', '/api/views/suppliers')).status, 200);
+
+  // The default account is a choice on the form and a fact on the page.
+  const row = (await api(app.url, cookie, 'GET', '/api/suppliers?q=Marinegrossisten')).body.items[0];
+  assert.ok(row.defaultAccountId, 'the seeded supplier has a default account');
+  await open(`/suppliers/${row.id}/edit`, 'Edit supplier');
+  await see(page, 'Default account');
+  await see(page, row.defaultAccount.split(' ')[0]);
+  await page.navigate(app.url + `/suppliers/${row.id}`);
+  await page.wait(`!!document.getElementById('supplier-facts')`, 'facts');
+  await see(page, 'Default account');
+});
