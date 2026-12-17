@@ -30,6 +30,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Cover
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -386,6 +387,9 @@ update msg model =
         ( AttendanceReportMsg inner, AttendanceReportPage page ) ->
             withContext model (\context -> embed AttendanceReportPage AttendanceReportMsg (Page.AttendanceReport.update context inner page) model)
 
+        ( CoverMsg inner, CoverPage page ) ->
+            withContext model (\context -> embed CoverPage CoverMsg (Page.Cover.update context inner page) model)
+
         ( FollowupsMsg inner, FollowupsPage page ) ->
             withContext model (\context -> embed FollowupsPage FollowupsMsg (Page.Followups.update context inner page) model)
 
@@ -483,14 +487,7 @@ update msg model =
             withContext model (\context -> embed SectionPage SectionMsg (Page.Section.update context inner page) model)
 
         ( SearchMsg inner, SearchPage page ) ->
-            withContext model
-                (\context ->
-                    let
-                        ( next, cmd, effect ) =
-                            Page.Search.update context inner page
-                    in
-                    apply effect ( { model | page = SearchPage next }, Cmd.map SearchMsg cmd )
-                )
+            withContext model (\context -> embed SearchPage SearchMsg (Page.Search.update context inner page) model)
 
         ( MessagesMsg inner, MessagesPage page ) ->
             withContext model (\context -> embed MessagesPage MessagesMsg (Page.Messages.update context inner page) model)

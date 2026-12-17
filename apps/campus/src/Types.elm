@@ -23,6 +23,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Cover
 import Page.Followups
 import Page.GradebookModel
 import Page.GradebookSetup
@@ -89,6 +90,7 @@ type Page
     | GradebookPage Page.GradebookModel.Model
     | ApprovalsPage Page.Approvals.Model
     | FollowupsPage Page.Followups.Model
+    | CoverPage Page.Cover.Model
     | CloseTermPage Page.CloseTerm.Model
     | ReportCardsPage Page.ReportCards.Model
     | ReportCardPage Page.ReportCard.Model
@@ -164,6 +166,7 @@ type Msg
     | GradebookMsg Page.GradebookModel.Msg
     | ApprovalsMsg Page.Approvals.Msg
     | FollowupsMsg Page.Followups.Msg
+    | CoverMsg Page.Cover.Msg
     | CloseTermMsg Page.CloseTerm.Msg
     | ReportCardsMsg Page.ReportCards.Msg
     | ReportCardMsg Page.ReportCard.Msg

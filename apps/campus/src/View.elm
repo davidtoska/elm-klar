@@ -28,6 +28,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Cover
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -182,6 +183,9 @@ viewShell model session =
                         MessagesPage page ->
                             List.map (Overlay.map MessagesMsg) (Page.Messages.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        CoverPage page ->
+                            List.map (Overlay.map CoverMsg) (Page.Cover.overlays (Context.fromSession model.settings model.seed session) page)
+
                         NoticesPage page ->
                             List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -273,6 +277,9 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, CoverPage page ) ->
+            Html.map CoverMsg (Page.Cover.view context page)
 
         ( _, FollowupsPage page ) ->
             Html.map FollowupsMsg (Page.Followups.view context page)

@@ -25,6 +25,7 @@ import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Cover
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -378,6 +379,9 @@ enter model =
 
                     Route.Gradebooks ->
                         Page.Gradebooks.init context |> openWith GradebooksPage GradebooksMsg open
+
+                    Route.Cover ->
+                        Page.Cover.init context nonce |> openWith CoverPage CoverMsg open
 
                     Route.Followups ->
                         Page.Followups.init context nonce |> openWith FollowupsPage FollowupsMsg open

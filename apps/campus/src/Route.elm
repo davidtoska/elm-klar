@@ -34,6 +34,7 @@ type Route
     | Notices
     | AbsenceLog
     | Followups
+    | Cover
     | AttendanceReport
     | NoticeNew
     | Sections
@@ -68,7 +69,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -149,6 +150,9 @@ permission route =
 
         Followups ->
             Just "attendance.read"
+
+        Cover ->
+            Just "timetable.write"
 
         AttendanceReport ->
             Just "report.read"
@@ -390,6 +394,9 @@ toString route =
         Followups ->
             "attendance/follow-up"
 
+        Cover ->
+            "timetable/cover"
+
         AttendanceReport ->
             "reports/attendance"
 
@@ -518,6 +525,7 @@ parser =
         , Parser.map Notices (Parser.s "attendance" </> Parser.s "notices")
         , Parser.map AbsenceLog (Parser.s "attendance" </> Parser.s "log")
         , Parser.map Followups (Parser.s "attendance" </> Parser.s "follow-up")
+        , Parser.map Cover (Parser.s "timetable" </> Parser.s "cover")
         , Parser.map AttendanceReport (Parser.s "reports" </> Parser.s "attendance")
         , Parser.map NoticeNew (Parser.s "attendance" </> Parser.s "notices" </> Parser.s "new")
         , Parser.map Sections (Parser.s "sections")
@@ -639,6 +647,9 @@ title locale route =
 
         Followups ->
             Locale.pick locale { nb = "Fraværsoppfølging", en = "Absence follow-up" }
+
+        Cover ->
+            Locale.pick locale { nb = "Vikarplan", en = "Cover" }
 
         AttendanceReport ->
             Locale.pick locale { nb = "Fraværsrapport", en = "Attendance report" }

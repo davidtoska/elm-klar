@@ -410,12 +410,5 @@ func (s *Server) freeTeachers(c *Ctx) (any, error) {
 	if len(lessons) == 1 {
 		_ = c.DB.QueryRow(`SELECT l.id,COALESCE(co.department_id,0) FROM lessons l JOIN sections s ON s.id=l.section_id JOIN courses co ON co.id=s.course_id WHERE l.id=?`, lessons[0]).Scan(&self, &dept)
 	}
-	from, to := weekOf(date)
-	return rowsToList(c.DB, `SELECT st.id,st.first_name||' '||st.last_name,COALESCE(st.department_id,0)=? AS same,
-		(SELECT COALESCE(SUM(l.length),0) FROM lessons l WHERE COALESCE(l.substitute_id,l.teacher_id)=st.id AND l.date BETWEEN ? AND ? AND l.status<>'cancelled') AS load,st.max_weekly_lessons
-		FROM staff st WHERE st.kind='teacher' AND st.active=1 AND NOT EXISTS (
-		  SELECT 1 FROM lessons l JOIN periods p ON p.id=l.period_id WHERE l.date=? AND l.id<>? AND l.status<>'cancelled' AND COALESCE(l.substitute_id,l.teacher_id)=st.id
-		  AND p.number<?+? AND ?<p.number+l.length)
-		ORDER BY same DESC,load,st.last_name,st.id`,
-		[]string{"id", "name", "sameDepartment", "load", "max"}, dept, from, to, date, self, periods[0], length, periods[0])
+	return freeTeacherRows(c.DB, date, int(periods[0]), int(length), self, dept)
 }

@@ -290,6 +290,11 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		err = c.DB.QueryRow(`SELECT count(*) FROM attendance_marks WHERE date=? AND status='absent' AND excused_by_notice_id IS NULL`, today).Scan(&n)
+	case "lessonsWithoutCover":
+		if err = c.Require("timetable.write"); err != nil {
+			return nil, err
+		}
+		n, err = uncoveredLessons(c.DB, today)
 	default:
 		return nil, c.NotFound()
 	}

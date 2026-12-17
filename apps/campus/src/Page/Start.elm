@@ -40,6 +40,7 @@ type alias Model =
     , rate : Remote Int
     , unexplained : Remote Int
     , toApprove : Remote Int
+    , noCover : Remote Int
     , myDay : Remote MyDay
     , charts : Charts.Model
     }
@@ -53,6 +54,7 @@ type Tile
     | Rate
     | Unexplained
     | ToApprove
+    | NoCover
 
 
 type Msg
@@ -81,6 +83,7 @@ init context =
       , rate = tileStart context "report.read"
       , unexplained = tileStart context "attendance.amend"
       , toApprove = tileStart context "grades.approve"
+      , noCover = tileStart context "timetable.write"
       , myDay = teacherStart context
       , charts = charts
       }
@@ -100,6 +103,7 @@ loadAll context =
         , permittedTile context Rate
         , permittedTile context Unexplained
         , permittedTile context ToApprove
+        , permittedTile context NoCover
         ]
 
 
@@ -137,6 +141,9 @@ tilePermission tile =
 
         ToApprove ->
             "grades.approve"
+
+        NoCover ->
+            "timetable.write"
 
         _ ->
             "attendance.amend"
@@ -206,6 +213,9 @@ tileName tile =
 
         ToApprove ->
             "sectionsToApprove"
+
+        NoCover ->
+            "lessonsWithoutCover"
 
 
 tileCmd : Context -> Tile -> Cmd Msg
@@ -280,6 +290,13 @@ update context msg model =
                     in
                     ( { model | toApprove = remote }, Cmd.none, effect )
 
+                NoCover ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.noCover result
+                    in
+                    ( { model | noCover = remote }, Cmd.none, effect )
+
         GotMyDay result ->
             let
                 ( remote, effect ) =
@@ -320,6 +337,9 @@ update context msg model =
                 ToApprove ->
                     ( { model | toApprove = Remote.refresh model.toApprove }, tileCmd context tile, NoEffect )
 
+                NoCover ->
+                    ( { model | noCover = Remote.refresh model.noCover }, tileCmd context tile, NoEffect )
+
         ChartsMsg inner ->
             let
                 ( charts, cmd, effect ) =
@@ -342,6 +362,7 @@ update context msg model =
                 , rate = again model.rate
                 , unexplained = again model.unexplained
                 , toApprove = again model.toApprove
+                , noCover = again model.noCover
                 , myDay = again model.myDay
               }
             , Cmd.batch [ loadAll context, Cmd.map ChartsMsg chartsCmd ]
@@ -413,6 +434,12 @@ view context model =
                        )
                     ++ (if Context.can context "attendance.amend" then
                             [ tile (text locale "Uforklart fravær i dag" "Unexplained absence today") Unexplained model.unexplained "tile-unexplained-today" (Just (Route.href Route.AbsenceLog ++ unexplainedQuery settings)) ]
+
+                        else
+                            []
+                       )
+                    ++ (if Context.can context "timetable.write" then
+                            [ tile (text locale "Timer uten vikar" "Lessons without cover") NoCover model.noCover "tile-lessons-without-cover" (Just (Route.href Route.Cover)) ]
 
                         else
                             []

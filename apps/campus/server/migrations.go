@@ -186,4 +186,5 @@ CREATE INDEX lessons_date_register ON lessons(date, register_status);
 	{Version: 9, Name: "notifications", SQL: notificationsSQL},
 	{Version: 10, Name: "messages", SQL: messagesSQL},
 	{Version: 11, Name: "followups", SQL: followupsSQL},
+	{Version: 12, Name: "cover", SQL: coverSQL},
 }

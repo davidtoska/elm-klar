@@ -59,6 +59,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "timetable.write" permissions then
+                    [ item Route.Cover Icon.userCheck ]
+
+                else
+                    []
+               )
             ++ (if List.member "attendance.read" permissions then
                     [ item Route.Registers Icon.check, item Route.Notices Icon.fileText, item Route.AbsenceLog Icon.list, item Route.Followups Icon.users ]
 
