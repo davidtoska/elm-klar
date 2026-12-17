@@ -3,6 +3,7 @@ module Api.Tickets exposing
     , Brief
     , Detail
     , Draft
+    , Duplicate
     , Follower
     , History
     , Macro
@@ -73,6 +74,7 @@ type alias Ticket =
     , topicId : Maybe Int
     , topic : String
     , topicNb : String
+    , mergedInto : Maybe Int
     }
 
 
@@ -116,7 +118,14 @@ type alias Detail =
     , earlier : Int
     , allowed : Dict String Allow
     , draft : Maybe Draft
+    , possibleDuplicate : Maybe Duplicate
     }
+
+
+{-| The duplicate hint: another active ticket of the same customer and reason, `minutes` apart.
+-}
+type alias Duplicate =
+    { id : Int, subject : String, minutes : Int, earlier : Bool }
 
 
 {-| Whether the person may take an action on the ticket (reply, note, macro, update), and why not.
@@ -196,6 +205,7 @@ ticket =
         |> field "topicId" (D.nullable D.int)
         |> field "topic" D.string
         |> field "topicNb" D.string
+        |> D.map2 (|>) (D.oneOf [ D.field "mergedIntoId" (D.nullable D.int), D.succeed Nothing ])
 
 
 topics : Decoder (List Topic)
@@ -231,6 +241,7 @@ detail =
         |> field "earlier" D.int
         |> field "allowed" (D.dict (D.map2 Allow (D.field "ok" D.bool) (D.field "reason" D.string)))
         |> field "draft" (D.nullable draft)
+        |> field "possibleDuplicate" (D.oneOf [ D.nullable (D.map4 Duplicate (D.field "id" D.int) (D.field "subject" D.string) (D.field "minutes" D.int) (D.field "earlier" D.bool)), D.succeed Nothing ])
 
 
 draft : Decoder Draft

@@ -197,6 +197,13 @@ loadAllowed user model =
             in
             ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
 
+        TicketMerge id target ->
+            let
+                ( ticket, cmd ) =
+                    Page.Ticket.openMerge ctx id target model.ticket
+            in
+            ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
+
         NewTicket ->
             let
                 ( newTicket, cmd ) =

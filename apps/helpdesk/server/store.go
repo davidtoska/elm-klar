@@ -275,6 +275,12 @@ var migrations = []klar.Migration{
 	  value TEXT NOT NULL DEFAULT '', rationale TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
 	  decided_by INTEGER REFERENCES users(id), approved INTEGER, reason TEXT NOT NULL DEFAULT '', decided_at TEXT NOT NULL DEFAULT '');
 	CREATE INDEX suggestions_ticket ON suggestions(ticket_id, id);`},
+	{Version: 19, Name: "merge", SQL: `
+	-- merged_into_id is set on a merged (closed) ticket; original_ticket_id keeps where a
+	-- moved message was written (S31).
+	ALTER TABLE tickets ADD COLUMN merged_into_id INTEGER REFERENCES tickets(id);
+	ALTER TABLE messages ADD COLUMN original_ticket_id INTEGER;
+	CREATE INDEX tickets_merged ON tickets(merged_into_id) WHERE merged_into_id IS NOT NULL;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

@@ -42,7 +42,7 @@ func decideSuggestions(c *Ctx) (any, error) {
 			return nil, c.Invalid("reason", "A rejection needs a reason.", "Et avslag trenger en begrunnelse.")
 		}
 	}
-	t, err := c.ticket(id)
+	t, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}

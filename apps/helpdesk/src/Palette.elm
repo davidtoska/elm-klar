@@ -373,16 +373,51 @@ ticketSection l env =
     in
     if onTicket && env.can "ticket.update" then
         [ CommandPalette.section (Copy.p l "Denne saken" "This ticket")
-            [ CommandPalette.item (Copy.p l "Tildel meg" "Assign to me") (Pick Nothing AssignMe)
-                |> CommandPalette.withKeywords [ "assign", "tildel" ]
-            , status "open" (Copy.p l "åpen" "open")
-            , status "pending" (Copy.p l "venter" "pending")
-            , status "solved" (Copy.p l "løst" "solved")
-            ]
+            (mergeItem l env
+                ++ [ CommandPalette.item (Copy.p l "Tildel meg" "Assign to me") (Pick Nothing AssignMe)
+                        |> CommandPalette.withKeywords [ "assign", "tildel" ]
+                   , status "open" (Copy.p l "åpen" "open")
+                   , status "pending" (Copy.p l "venter" "pending")
+                   , status "solved" (Copy.p l "løst" "solved")
+                   ]
+            )
         ]
 
     else
         []
+
+
+{-| `merge`: open the merge screen of the ticket on the page (S31).
+-}
+mergeItem : Locale -> Env -> List (CommandPalette.Item Msg)
+mergeItem l env =
+    let
+        ticket =
+            case env.route of
+                Ticket id ->
+                    Just id
+
+                TicketAssist id ->
+                    Just id
+
+                Inbox _ (Just id) ->
+                    Just id
+
+                _ ->
+                    Nothing
+    in
+    case ticket of
+        Just id ->
+            if env.can "ticket.merge" then
+                [ CommandPalette.item (Copy.p l "Slå sammen med en annen sak" "Merge into another ticket") (go (TicketMerge id Nothing))
+                    |> CommandPalette.withKeywords [ "merge", "slå sammen" ]
+                ]
+
+            else
+                []
+
+        Nothing ->
+            []
 
 
 hitItem : Hit -> CommandPalette.Item Msg

@@ -186,7 +186,7 @@ func snoozeTicket(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	cur, err := c.ticket(id)
+	cur, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}

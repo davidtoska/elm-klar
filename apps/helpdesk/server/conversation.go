@@ -32,7 +32,7 @@ type Draft struct {
 func loadMessages(db DB, ticketID, before int64) ([]Message, int, error) {
 	rows, err := db.Query(`SELECT m.id,m.ticket_id,m.author_kind,m.author_id,m.author_name,m.internal,m.body,m.created_at,
 	 COALESCE(NULLIF(m.via,''), CASE WHEN m.author_kind='customer' THEN t.channel WHEN m.author_kind='system' THEN 'automation' ELSE 'web' END),m.macro_id
-	 FROM messages m JOIN tickets t ON t.id=m.ticket_id WHERE m.ticket_id=? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT ?`, ticketID, before, before, messagePage)
+	 FROM messages m JOIN tickets t ON t.id=m.ticket_id WHERE m.ticket_id=? AND (?=0 OR (m.created_at,m.id)<(SELECT created_at,id FROM messages WHERE id=?)) ORDER BY m.created_at DESC,m.id DESC LIMIT ?`, ticketID, before, before, messagePage)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -63,7 +63,7 @@ func loadMessages(db DB, ticketID, before int64) ([]Message, int, error) {
 	}
 	earlier := 0
 	if len(out) > 0 {
-		if err = db.QueryRow(`SELECT COUNT(*) FROM messages WHERE ticket_id=? AND id<?`, ticketID, out[0].ID).Scan(&earlier); err != nil {
+		if err = db.QueryRow(`SELECT COUNT(*) FROM messages WHERE ticket_id=? AND (created_at,id)<(SELECT created_at,id FROM messages WHERE id=?)`, ticketID, out[0].ID).Scan(&earlier); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -86,6 +86,8 @@ func (c *Ctx) allowed(t Ticket) (map[string]Allow, error) {
 			return Allow{Reason: c.Say("Needs the permission "+permission+".", "Krever tillatelsen "+permission+".")}
 		case !member:
 			return Allow{Reason: c.Say("You are not a member of "+queue+".", "Du er ikke medlem av "+queue+".")}
+		case needsOpen && t.MergedIntoID != nil:
+			return Allow{Reason: c.Say("The ticket was merged into #"+strconv.FormatInt(*t.MergedIntoID, 10)+".", "Saken er slått sammen med #"+strconv.FormatInt(*t.MergedIntoID, 10)+".")}
 		case needsOpen && t.Status == "closed":
 			return Allow{Reason: c.Say("The ticket is closed. A team lead can reopen it.", "Saken er lukket. En teamleder kan gjenåpne den.")}
 		}
@@ -154,7 +156,7 @@ func putDraft(c *Ctx) (any, error) {
 	if length(in.Body) > 20000 {
 		return nil, c.Invalid("body", "Write at most 20 000 characters.", "Skriv høyst 20 000 tegn.")
 	}
-	t, err := c.ticket(id)
+	t, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}

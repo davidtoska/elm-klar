@@ -219,6 +219,9 @@ func (c *Ctx) bulkOne(in *bulkInput, macro Macro, id int64) (string, error) {
 		}
 		return "", err
 	}
+	if t.MergedIntoID != nil {
+		return c.Say("The ticket was merged into #"+strconv.FormatInt(*t.MergedIntoID, 10)+".", "Saken er slått sammen med #"+strconv.FormatInt(*t.MergedIntoID, 10)+"."), nil
+	}
 	if t.Status == "closed" {
 		return c.Say("The ticket is closed.", "Saken er lukket."), nil
 	}

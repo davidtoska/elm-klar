@@ -32,6 +32,7 @@ type Route
     | Tickets String
     | Ticket Int
     | TicketAssist Int
+    | TicketMerge Int (Maybe Int)
     | NewTicket
     | Customers String
     | Customer Int
@@ -45,6 +46,21 @@ type Route
     | ReportSla String
     | ReportVolume String
     | NotFound
+
+
+targetIn : String -> Maybe Int
+targetIn query =
+    String.split "&" query
+        |> List.filterMap
+            (\pair ->
+                case String.split "=" pair of
+                    [ "target", v ] ->
+                        String.toInt v
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
 
 
 fromUrl : Url -> Route
@@ -136,6 +152,9 @@ fromUrl url =
         [ "tickets", id, "assist" ] ->
             String.toInt id |> Maybe.map TicketAssist |> Maybe.withDefault NotFound
 
+        [ "tickets", id, "merge" ] ->
+            String.toInt id |> Maybe.map (\n -> TicketMerge n (targetIn query)) |> Maybe.withDefault NotFound
+
         [ "customers" ] ->
             Customers query
 
@@ -193,6 +212,9 @@ permission route =
 
         Audit ->
             Just "audit.read"
+
+        TicketMerge _ _ ->
+            Just "ticket.merge"
 
         Print _ ->
             Just "ticket.read"
@@ -320,6 +342,9 @@ href route =
 
         TicketAssist id ->
             "/tickets/" ++ String.fromInt id ++ "/assist"
+
+        TicketMerge id target ->
+            "/tickets/" ++ String.fromInt id ++ "/merge" ++ (Maybe.map (\t -> "?target=" ++ String.fromInt t) target |> Maybe.withDefault "")
 
         NewTicket ->
             "/tickets/new"
@@ -450,6 +475,9 @@ key route =
         TicketAssist _ ->
             Tickets ""
 
+        TicketMerge _ _ ->
+            Tickets ""
+
         NewTicket ->
             Tickets ""
 
@@ -570,6 +598,9 @@ title locale route =
 
         TicketAssist id ->
             Locale.pick locale { nb = "Sak #", en = "Ticket #" } ++ String.fromInt id
+
+        TicketMerge id _ ->
+            Locale.pick locale { nb = "Slå sammen #", en = "Merge #" } ++ String.fromInt id
 
         NewTicket ->
             Locale.pick locale { nb = "Ny sak", en = "New ticket" }

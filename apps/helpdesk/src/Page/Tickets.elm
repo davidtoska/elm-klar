@@ -740,7 +740,7 @@ view context state =
              , Table.toolbarActions (Controls.exportLink context state.lastUrl)
              ]
                 ++ (if canBulk then
-                        [ Table.maxSelection 5000, Table.bulkActions [ bulkMenu context state ] ]
+                        [ Table.maxSelection 5000, Table.bulkActions (mergeTwo context state ++ [ bulkMenu context state ]) ]
 
                     else
                         []
@@ -748,6 +748,25 @@ view context state =
             )
             tickets
         ]
+
+
+{-| S31: with exactly two rows selected, a "Merge" link: the newer ticket into the older one.
+-}
+mergeTwo : Context -> State -> List (Html Msg)
+mergeTwo context state =
+    case List.sort (Table.selectedIds Ids.int (ServerList.table state.list)) of
+        [ older, newer ] ->
+            if context.can "ticket.merge" then
+                [ Link.view [ Link.id "bulk-merge", Link.settings context.settings ]
+                    (Link.internal (Route.href (Route.TicketMerge newer (Just older))))
+                    (Locale.pick (Settings.locale context.settings) { nb = "Slå sammen", en = "Merge" })
+                ]
+
+            else
+                []
+
+        _ ->
+            []
 
 
 bulkMenu : Context -> State -> Html Msg

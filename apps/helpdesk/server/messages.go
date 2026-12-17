@@ -124,7 +124,7 @@ func postMessage(c *Ctx) (any, error) {
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
-	t, err := c.ticket(id)
+	t, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}

@@ -67,6 +67,11 @@ actions context msgs detail =
                     []
     in
     [ Link.view [ Link.id "print-link", Link.newTab, Link.settings settings ] (Link.internal (Route.href (Print ticket.id))) (Copy.p l "Skriv ut" "Print")
+    , if context.can "ticket.merge" && not finished then
+        Link.view [ Link.id "merge-link", Link.settings settings ] (Link.internal (Route.href (TicketMerge ticket.id Nothing))) (Copy.p l "Slå sammen" "Merge")
+
+      else
+        Html.text ""
     , if mine || finished then
         Html.text ""
 

@@ -312,6 +312,9 @@ shellView model user =
                         TicketAssist _ ->
                             Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
 
+                        TicketMerge _ _ ->
+                            Page.Ticket.mergeOverlays (context model user) model.ticket |> List.map (Overlay.map TicketMsg)
+
                         Inbox _ _ ->
                             (Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg))
                                 ++ (Page.Inbox.overlays model.settings model.inbox |> List.map (Overlay.map InboxMsg))
@@ -469,6 +472,9 @@ allowedPage model user =
             Page.Tickets.view (context model user) model.tickets |> Html.map TicketsMsg
 
         Ticket _ ->
+            Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
+
+        TicketMerge _ _ ->
             Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
 
         TicketAssist _ ->

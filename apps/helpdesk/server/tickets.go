@@ -45,6 +45,8 @@ type Ticket struct {
 	TopicID            *int64   `json:"topicId"`
 	Topic              string   `json:"topic"`   // the contact reason's name in English, "" when none
 	TopicNb            string   `json:"topicNb"` // and in Norwegian
+	// MergedIntoID is the ticket this one was merged into (S31); such a ticket is closed.
+	MergedIntoID *int64 `json:"mergedIntoId"`
 	// Awaiting is whose turn it is: "agent" while the customer waits, else "customer".
 	Awaiting string  `json:"awaiting"`
 	Sla      SlaInfo `json:"sla"`
@@ -149,6 +151,7 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	if err != nil {
 		return t, err
 	}
+	t.MergedIntoID = mergedInto(db, id)
 	list := []Ticket{t}
 	if err = loadTags(db, list); err != nil {
 		return t, err
@@ -220,6 +223,8 @@ type Detail struct {
 	Earlier int              `json:"earlier"`
 	Allowed map[string]Allow `json:"allowed"`
 	Draft   *Draft           `json:"draft"`
+	// PossibleDuplicate is the duplicate hint of S31, or null.
+	PossibleDuplicate *Duplicate `json:"possibleDuplicate"`
 }
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
@@ -236,6 +241,9 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	if d.Draft, err = c.draftOf(id); err != nil {
+		return d, err
+	}
+	if d.PossibleDuplicate, err = c.possibleDuplicate(t); err != nil {
 		return d, err
 	}
 	if d.Customer, err = c.customer(t.CustomerID, c.visibleTickets()); err != nil {
@@ -427,7 +435,7 @@ func updateTicket(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	cur, err := c.ticket(id)
+	cur, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}

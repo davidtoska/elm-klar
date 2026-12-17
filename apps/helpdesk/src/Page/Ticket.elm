@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, open, openAssistant, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -29,6 +29,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Merge as Merge
 import Page.Ticket.Assistant as Assistant
 import Page.Ticket.Banner as Banner
 import Page.Ticket.Composer as Composer
@@ -58,6 +59,7 @@ type alias State =
     , tabs : Tabs.State Tab
     , properties : Properties.State
     , assistant : Assistant.State
+    , merge : Merge.State
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
     , presence : List Api.Presence
@@ -81,6 +83,7 @@ type Msg
     | Resized
     | PropertiesMsg Properties.Msg
     | AssistantMsg Assistant.Msg
+    | MergeMsg Merge.Msg
     | PollPresence
     | GotPresence Int (Result Api.Failure (List Api.Presence))
     | DemoReply
@@ -100,6 +103,7 @@ init l =
     , tabs = Tabs.init "ticket-tabs" ConversationTab
     , properties = Properties.init l
     , assistant = Assistant.init
+    , merge = Merge.init
     , notice = Nothing
     , writes = 0
     , presence = []
@@ -161,6 +165,20 @@ open context id state =
 openAssistant : Context -> Int -> State -> ( State, Cmd Msg )
 openAssistant context id state =
     open context id state |> Tuple.mapFirst (\s -> { s | assistant = Assistant.show s.assistant })
+
+
+{-| The deep link `/tickets/:id/merge`: the merge screen of the ticket.
+-}
+openMerge : Context -> Int -> Maybe Int -> State -> ( State, Cmd Msg )
+openMerge context id target state =
+    Merge.open context id target state.merge |> Tuple.mapBoth (\s -> { state | merge = s }) (Cmd.map MergeMsg)
+
+
+{-| The confirmation dialog of the merge screen.
+-}
+mergeOverlays : Context -> State -> List (Overlay Msg)
+mergeOverlays context state =
+    Merge.overlays context state.merge |> List.map (Overlay.map MergeMsg)
 
 
 {-| Tell the server this person has the ticket open (`mode` viewing or replying) and
@@ -512,6 +530,9 @@ step context msg state =
         Demoed _ (Err error) ->
             stay { state | notice = Just ( Theme.Danger, error.message ) }
 
+        MergeMsg inner ->
+            Merge.update context inner state.merge |> (\( s, cmd, out ) -> ( { state | merge = s }, Cmd.map MergeMsg cmd, out ))
+
         AssistantMsg inner ->
             let
                 ( assistant, cmd, out ) =
@@ -621,6 +642,16 @@ nextStatus ticket =
 -}
 view : Context -> Route -> String -> State -> Html Msg
 view context route listQuery state =
+    case route of
+        TicketMerge _ _ ->
+            Merge.view context state.merge |> Html.map MergeMsg
+
+        _ ->
+            ticketView context route listQuery state
+
+
+ticketView : Context -> Route -> String -> State -> Html Msg
+ticketView context route listQuery state =
     let
         l =
             Context.locale context
@@ -650,6 +681,7 @@ view context route listQuery state =
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss Dismiss, Alert.settings context.settings ] text)
             |> Maybe.withDefault (Html.text "")
         , Banner.collision context.settings state.presence
+        , Remote.toMaybe state.detail |> Maybe.map (\d -> Banner.duplicate context.settings (context.can "ticket.merge") d.ticket.id d.possibleDuplicate) |> Maybe.withDefault (Html.text "")
         , Layout.stack [ Layout.gap 4, Layout.id "ticket-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings context.settings ]
@@ -657,6 +689,17 @@ view context route listQuery state =
                 (content context state)
             )
         ]
+
+
+{-| The reply box, or on a merged ticket the alert that says where it went.
+-}
+replyBox : Settings -> State -> Api.Detail -> Html Msg
+replyBox settings state detail =
+    if detail.ticket.mergedInto == Nothing then
+        Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
+
+    else
+        Banner.merged settings detail.ticket.mergedInto
 
 
 content : Context -> State -> Api.Detail -> List (Html Msg)
@@ -671,7 +714,7 @@ content context state detail =
         conversationPanel () =
             Layout.stack [ Layout.gap 4 ]
                 [ Conversation.view settings ConversationMsg state.conversation
-                , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
+                , replyBox settings state detail
                 ]
     in
     [ Layout.row [ Layout.gap 6, Layout.alignStart, Layout.wrap ]
@@ -714,7 +757,7 @@ pane context state =
         body detail =
             [ Layout.row [ Layout.gap 2, Layout.wrap ] (Banner.badges settings detail.ticket)
             , Conversation.view settings ConversationMsg state.conversation
-            , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
+            , replyBox settings state detail
             , Assistant.hint settings detail.ticket state.assistant |> Html.map AssistantMsg
             , Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg
             ]

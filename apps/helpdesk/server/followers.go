@@ -63,7 +63,7 @@ func setFollowers(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	t, err := c.ticket(id)
+	t, err := c.writable(id)
 	if err != nil {
 		return nil, err
 	}
