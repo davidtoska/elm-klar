@@ -20,6 +20,7 @@ import Klar.ConflictResolver as Conflict
 import Klar.Diff as Diff
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.NotificationCenter as Notifications
@@ -424,6 +425,16 @@ view playground locale model =
                 , id = .id
                 , title = .number
                 , fields = [ CardList.field "Customer" (Text.text << .customer), CardList.field "Amount" (Text.mono << .amount), CardList.field "Reason" (Text.text << .reason) ]
+                }
+            )
+        , panel "Cards with linked titles"
+            (CardList.view (Options.klarCardList playground (List.concat [ Config.keep playground "CardList" "id" (CardList.id "review-card-links"), Config.keep playground "CardList" "href" (CardList.href (\_ -> Link.internal "#")), Config.keep playground "CardList" "settings" (CardList.settings (Settings.withLocale locale model.settings)), Config.keep playground "CardList" "onRetry" (CardList.onRetry (Retry "review-cards")) ]))
+                { label = "Order cards with links"
+                , items = remote model (List.take 3 model.cases)
+                , ids = caseIds
+                , id = .id
+                , title = .number
+                , fields = [ CardList.field "Customer" (Text.text << .customer), CardList.field "Amount" (Text.mono << .amount) ]
                 }
             )
         , panel "Concurrent edits: review before applying"

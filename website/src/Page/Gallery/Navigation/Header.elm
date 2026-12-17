@@ -18,6 +18,7 @@ import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
@@ -582,6 +583,34 @@ tabsSection playground locale model =
             )
         , Doc.configuredExample playground
             [ "Tabs" ]
+            { title = "Route tabs (links)"
+            , description = Just "Tabs.links is for tabs that are pages of their own: a nav of real links, the current one marked aria-current=\"page\". There is no state and no panel; the application owns the route and passes it as current. A tab opens in a new browser tab with Ctrl or Cmd, and the arrow keys are left to the page. Here the links go to \"#\", so nothing changes when one is followed."
+            , code = Just tabsLinksCode
+            }
+            (Tabs.links
+                (Options.klarTabs playground
+                    (List.concat
+                        [ Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Project")
+                        , Config.keep playground "Tabs" "settings" (Tabs.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground
+                            "Tabs"
+                            "tabs"
+                            (Tabs.tabs
+                                [ Tabs.tab Overview "Overview"
+                                , Tabs.tab Activity "Activity" |> Tabs.withCount 8
+                                , Tabs.tab Documents "Documents"
+                                , Tabs.tab Admin "Administration" |> Tabs.disabledTab |> Tabs.withTitle "Requires administrator access"
+                                ]
+                            )
+                        ]
+                    )
+                )
+                { current = Activity
+                , href = \_ -> Link.internal "#"
+                }
+            )
+        , Doc.configuredExample playground
+            [ "Tabs" ]
             { title = "Vertical tabs"
             , description = Just "The tabs stacked beside their panel, for settings pages and detail panes. Arrow Up and Down move between them, and the list says aria-orientation vertical."
             , code = Just "Tabs.view TabsMsg [ Tabs.vertical, Tabs.tabs tabs ] model.tabs"
@@ -716,6 +745,23 @@ tabsSection playground locale model =
             )
         , Doc.reference [ "Klar.Tabs" ]
         ]
+
+
+tabsLinksCode : String
+tabsLinksCode =
+    """-- no state and no update: the route is the state
+Tabs.links
+    [ Tabs.ariaLabel "Project"
+    , Tabs.tabs
+        [ Tabs.tab Overview "Overview"
+        , Tabs.tab Activity "Activity" |> Tabs.withCount 8
+        , Tabs.tab Documents "Documents"
+        , Tabs.tab Admin "Administration" |> Tabs.disabledTab
+        ]
+    ]
+    { current = model.section
+    , href = \\section -> Link.internal (sectionUrl project.id section)
+    }"""
 
 
 tabsCode : String

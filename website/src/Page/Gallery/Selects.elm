@@ -1376,6 +1376,27 @@ multiSelects playground locale model =
             )
         , Doc.configuredExample playground
             [ "MultiSelect" ]
+            { title = "Choosing, or typing a new value"
+            , description = Just "With creatable the list offers a first row such as Create “Oslo” when the search does not match an option exactly, and the typed text becomes a chip. Type a city that is not in the list and press Enter."
+            , code = Just multiCreatableCode
+            }
+            (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 320), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+                [ multiView "multi-creatable"
+                    locale
+                    model
+                    (Options.klarMultiSelect playground
+                        (List.concat
+                            [ Config.keep playground "MultiSelect" "label" (MultiSelect.label "Cities")
+                            , Config.keep playground "MultiSelect" "options" (MultiSelect.options cityOptions)
+                            , Config.keep playground "MultiSelect" "creatable" (MultiSelect.creatable identity)
+                            , Config.keep playground "MultiSelect" "clearable" MultiSelect.clearable
+                            ]
+                        )
+                    )
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "MultiSelect" ]
             { title = "Limit, required, disabled and read-only"
             , description = Just "With maxSelected the rest of the list is dimmed once the limit is reached."
             , code = Just limitCode
@@ -1938,6 +1959,19 @@ citiesCode =
     model.cities
 
 MultiSelect.values model.cities -- [ "Rotterdam", "Hamburg", ... ]"""
+
+
+multiCreatableCode : String
+multiCreatableCode =
+    """MultiSelect.view CitiesMsg
+    [ MultiSelect.label "Cities"
+    , MultiSelect.options cityOptions
+    , MultiSelect.creatable identity
+    ]
+    model.cities
+
+-- the chip of a created value shows the typed text; check it after update
+MultiSelect.values model.cities -- [ "Rotterdam", "Oslo" ]"""
 
 
 limitCode : String

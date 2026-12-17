@@ -626,6 +626,7 @@ layout playground =
         , stackAlignment playground
         , dividers playground
         , columnsAndGrow playground
+        , responsiveColumns playground
         ]
 
 
@@ -884,6 +885,25 @@ columnsAndGrow playground =
                 , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "grow" Layout.grow, Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
                     [ card (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title "Orders") ])) [ Text.paragraph "Takes the space that is left." ] ]
                 ]
+            ]
+        )
+
+
+responsiveColumns : Config.Config -> Html Msg
+responsiveColumns playground =
+    Doc.configuredExample playground
+        [ "Card" ]
+        { title = "Columns that stack on narrow screens"
+        , description = Just "columns 3 together with minColumn 320 is at most three columns, each at least 320 pixels wide: the grid has two columns on a medium screen and one on a narrow one. A columnSpan 2 child takes two columns where there are three, and the whole row where there are fewer. Narrow the window to see it stack."
+        , code = Just """Layout.grid [ Layout.columns 3, Layout.minColumn 320, Layout.gap 3 ]
+    [ Layout.stack [ Layout.columnSpan 2 ] [ Card.view [ Card.title "Sales" ] [ Text.paragraph "Two columns wide, or the full row when the grid is narrower." ] ]
+    , Card.view [ Card.title "Orders" ] [ Text.paragraph "One column." ]
+    ]"""
+        }
+        (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "columns" (Layout.columns 3), Config.keep playground "Layout" "minColumn" (Layout.minColumn 320), Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+            [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "columnSpan" (Layout.columnSpan 2) ]))
+                [ card (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title "Sales") ])) [ Text.paragraph "Two columns wide, or the full row when the grid is narrower." ] ]
+            , card (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title "Orders") ])) [ Text.paragraph "One column." ]
             ]
         )
 

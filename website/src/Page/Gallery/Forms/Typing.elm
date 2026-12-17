@@ -675,6 +675,47 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
             )
         , Doc.configuredExample playground
             [ "NumberInput" ]
+            { title = "Text that is not a number"
+            , description = Just "Type something that is not a number, such as 12x, and leave the field. The field keeps what was typed and shows no number: value is Nothing, but text still holds the entry. A form that sends the field to a server sends that text, so the server can say what is wrong; an empty field has no text and is not an entry at all."
+            , code = Just """NumberInput.value model.quantity -- Nothing for 12x
+NumberInput.text model.quantity -- "12x"
+
+case NumberInput.value model.quantity of
+    Just number ->
+        String.fromFloat number
+
+    Nothing ->
+        NumberInput.text model.quantity"""
+            }
+            (stack playground
+                [ NumberInput.view (NumberMsg "num-wire")
+                    (Options.klarNumberInput playground
+                        (List.concat
+                            [ Config.keep playground "NumberInput" "label" (NumberInput.label "Quantity")
+                            , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 0)
+                            , Config.keep playground "NumberInput" "min" (NumberInput.min 0)
+                            , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "pcs")
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
+                            ]
+                        )
+                    )
+                    (numberOf "num-wire" model)
+                , readout
+                    ("Value: "
+                        ++ showNumber (NumberInput.value (numberOf "num-wire" model))
+                        ++ " · Text: "
+                        ++ (case NumberInput.text (numberOf "num-wire" model) of
+                                "" ->
+                                    "(none)"
+
+                                typed ->
+                                    "\"" ++ typed ++ "\""
+                           )
+                    )
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "NumberInput" ]
             { title = "The language sets the number format"
             , description = Just "The same number in an English and in a Norwegian field: the decimal separator follows the locale of the field, whatever the language of the page. What you type is read in the same way in both."
             , code = Just """NumberInput.view PriceMsg
