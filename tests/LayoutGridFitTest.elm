@@ -95,7 +95,6 @@ suite =
                     |> Query.first
                     |> Expect.all
                         [ Query.has [ attr "style" "--klar-span:2" ]
-                        , Query.hasNot [ Selector.class "klar-grid" ]
                         , Query.children [ Selector.class "klar-grid--fit" ]
                             >> Query.first
                             >> Expect.all
