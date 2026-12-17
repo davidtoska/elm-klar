@@ -1832,7 +1832,9 @@ notSearchable =
 
 {-| The search box looks in this column. Text, date, date and time, badge, status and yes / no
 columns are searched by default; number columns are not (searching "42" rarely
-means an item count). Only visible columns are searched.
+means an item count). Only visible columns are searched, except the column
+the table is grouped by (`groupBy`, client mode), which is hidden while grouped and
+still searched.
 -}
 includeInSearch : ColumnAttribute row msg
 includeInSearch =
@@ -2713,7 +2715,8 @@ onRetry arg1 =
 
 
 {-| Adds an "Export" menu to the toolbar (and to the bar that shows while rows are
-selected) that downloads the visible columns as a CSV file. The `String` is the
+selected) that downloads the visible columns as a CSV file (and, first, the hidden
+column of `groupBy`). The `String` is the
 file name, used as given (`"orders.csv"`).
 
 The menu offers all matching rows (client mode), the selected rows and the
@@ -2722,7 +2725,8 @@ current page, the last two with a suffix in the file name (`orders-selected.csv`
 also in a `virtual` table that draws part of it), so the selected rows are
 offered only while every selected row is on the page; when some are selected on
 other pages the menu says how many and offers the page only. Build that file from
-your backend (read `selection`, which can be `AllMatching`). Hidden columns and
+your backend (read `selection`, which can be `AllMatching`). Hidden columns (except the column
+of `groupBy`, which is hidden while grouped and comes first) and
 `notExported` columns are left out, and so are `custom` and `actions` columns
 unless they have `exportAs`. Text that a spreadsheet could run as a formula is
 made safe. See `csvSeparator` for the field separator.

@@ -414,8 +414,8 @@ dataTable config headers rows =
     Html.div
         (if config.showTable then
             if String.trim name == "" then
-                -- no name to give: a plain scrollable box, not an unnamed landmark
-                [ Internal.cls [ "klar-chart__table" ], Attr.tabindex 0 ]
+                -- no name to give: a plain box, not an unnamed keyboard stop or landmark
+                [ Internal.cls [ "klar-chart__table" ] ]
 
             else
                 [ Internal.cls [ "klar-chart__table" ]
@@ -428,14 +428,18 @@ dataTable config headers rows =
             [ Internal.cls [ "klar-sr-only" ] ]
         )
         [ Html.table []
-            [ Html.caption
-                (if config.showTable && config.title /= Nothing || String.trim name == "" then
-                    [ Internal.cls [ "klar-sr-only" ] ]
+            [ if String.trim name == "" then
+                Html.text ""
 
-                 else
-                    []
-                )
-                [ Html.text name ]
+              else
+                Html.caption
+                    (if config.showTable && config.title /= Nothing then
+                        [ Internal.cls [ "klar-sr-only" ] ]
+
+                     else
+                        []
+                    )
+                    [ Html.text name ]
             , head
             , body shown
             , foot
