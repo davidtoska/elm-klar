@@ -42,6 +42,7 @@ type ImportProblem
     = NotJson
     | NotARule
     | TooDeep Int Int
+    | Negated
 
 
 type alias Undo =
@@ -61,7 +62,7 @@ type UndoReason
 type Action
     = EditorMsg Editor.Msg
     | CombinatorPicked Int Combinator
-    | NegationToggled Int
+    | NegationToggled Int (Maybe String) -- the id to focus when the box goes away (`noNegation`)
     | CollapseToggled Int
     | ConditionAdded Int (Maybe ( String, Support.Info ))
     | GroupAdded Int (Maybe ( String, Support.Info ))
@@ -73,7 +74,7 @@ type Action
     | UndoClicked
     | PanelToggled Panel
     | ImportTyped String
-    | ImportApplied Int
+    | ImportApplied { maxDepth : Int, negation : Bool }
     | DownloadClicked String
     | NoOp
 
@@ -92,6 +93,7 @@ type alias Config row msg =
     , field : Field.Config
     , actions : List (Html msg)
     , emptyText : Maybe String
+    , negation : Bool
     }
 
 

@@ -55,6 +55,7 @@ type alias Texts =
     , notJson : String
     , notARule : String
     , tooDeep : Int -> Int -> String
+    , negated : String
     , undo : String
     , removedRule : String
     , removedGroup : String
@@ -134,6 +135,7 @@ texts lang =
                         ++ " med grupper, men høyst "
                         ++ levelsNb limit
                         ++ " er tillatt. Forenkle regelen og prøv igjen."
+            , negated = "Regelen snur en gruppe (\"not\": true), og det kan ikke brukes her. Fjern det og prøv igjen."
             , undo = "Angre"
             , removedRule = "Regelen ble fjernet."
             , removedGroup = "Gruppen ble fjernet."
@@ -208,6 +210,7 @@ texts lang =
                         ++ " of groups, but at most "
                         ++ levelsEn limit
                         ++ " are allowed. Simplify the rule and try again."
+            , negated = "The rule negates a group (\"not\": true), which cannot be used here. Remove the negation and try again."
             , undo = "Undo"
             , removedRule = "The condition was removed."
             , removedGroup = "The group was removed."

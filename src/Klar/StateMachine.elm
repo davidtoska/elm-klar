@@ -1,4 +1,4 @@
-module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id, eventId)
+module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, noCurrent, id, eventId)
 
 {-| A small state machine diagram with enabled event buttons and explicit returns.
 
@@ -51,6 +51,8 @@ it ignores the labels.
 and writes, for example to store the machine with your own encoder. Adding a field is a
 major release.
 
+A diagram with no current state (an editor, a template preview): add `noCurrent`.
+
 Read-only: leave out `onTransition`. Every event button is then drawn disabled and
 nothing is sent. To block single events with a reason while the rest stay usable,
 add `notAllowed event reason` (the event is the one in the `Transition`).
@@ -69,7 +71,7 @@ add `notAllowed event reason` (the event is the one in the `Transition`).
 An event that asks first opens a [Klar.ConfirmDialog](Klar-ConfirmDialog) with the
 pressed button as its opener: give the machine an `id` and pass `eventId` (see there).
 
-@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id, eventId
+@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, noCurrent, id, eventId
 
 -}
 
@@ -138,7 +140,7 @@ type Attribute event msg
 
 
 type alias Config event msg =
-    { locale : Locale, onTransition : Maybe (event -> msg), notAllowed : List ( event, String ), id : Maybe String }
+    { locale : Locale, onTransition : Maybe (event -> msg), notAllowed : List ( event, String ), id : Maybe String, noCurrent : Bool }
 
 
 {-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
@@ -177,6 +179,23 @@ ignored. With two machines on one page, give each its own `id`.
 notAllowed : event -> String -> Attribute event msg
 notAllowed event reason =
     Attribute (\c -> { c | notAllowed = ( event, reason ) :: c.notAllowed })
+
+
+{-| Draws the whole machine with no state as the current one, for a workflow
+editor or a preview of a template. The `current` of the `Machine` is ignored
+(give any state id, such as the first): no state is marked "Current state" or
+`aria-current`, the "Current state: ..." line (a live region) is empty, and every event button is
+drawn disabled, so `onTransition` and `notAllowed` have nothing to act on and there
+is no event to pass to `eventId`. Terminal
+states are still marked. By default the `current` state is marked.
+
+    Machine.view [ Machine.settings model.settings, Machine.noCurrent ]
+        (lifecycle (Settings.locale model.settings) "draft")
+
+-}
+noCurrent : Attribute event msg
+noCurrent =
+    Attribute (\c -> { c | noCurrent = True })
 
 
 {-| The DOM id of the machine, unique on the page. With it the machine can take
@@ -275,10 +294,14 @@ view : List (Attribute event msg) -> Machine id event -> Html msg
 view attributes machine =
     let
         c =
-            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, onTransition = Nothing, notAllowed = [], id = Nothing } attributes
+            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, onTransition = Nothing, notAllowed = [], id = Nothing, noCurrent = False } attributes
 
         tr en nb =
             Locale.pick c.locale { en = en, nb = nb }
+
+        -- with noCurrent no state is the current one
+        isCurrent stateId =
+            not c.noCurrent && stateId == machine.current
 
         labelOf stateId =
             List.filter (\s -> s.id == stateId) machine.states |> List.head |> Maybe.map .label |> Maybe.withDefault "?"
@@ -297,7 +320,7 @@ view attributes machine =
         eventView state ( position, t ) =
             let
                 unavailable =
-                    state.id /= machine.current || transition t.event machine == Nothing || c.onTransition == Nothing
+                    not (isCurrent state.id) || transition t.event machine == Nothing || c.onTransition == Nothing
 
                 reason =
                     if unavailable then
@@ -360,8 +383,8 @@ view attributes machine =
         -- so no button id is drawn twice
         stateView place state =
             Html.li
-                ([ Attr.classList [ ( "klar-state-machine__state", True ), ( "klar-state-machine__state--current", state.id == machine.current ) ] ]
-                    ++ (if state.id == machine.current then
+                ([ Attr.classList [ ( "klar-state-machine__state", True ), ( "klar-state-machine__state--current", isCurrent state.id ) ] ]
+                    ++ (if isCurrent state.id then
                             [ Attr.attribute "aria-current" "step" ]
 
                         else
@@ -374,7 +397,7 @@ view attributes machine =
                         (if state.terminal then
                             tr "Terminal" "Sluttilstand"
 
-                         else if state.id == machine.current then
+                         else if isCurrent state.id then
                             tr "Current state" "Gjeldende tilstand"
 
                          else
@@ -393,6 +416,13 @@ view attributes machine =
                 ]
     in
     Html.section [ Attr.class "klar-state-machine", Internal.attrMaybe Attr.id c.id, Internal.attrIf (c.id /= Nothing) (Attr.tabindex -1), Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
-        [ Html.p [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (tr "Current state: " "Gjeldende tilstand: " ++ labelOf machine.current) ]
+        [ -- the live region is always drawn, so a later change of state is announced
+          Html.p [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
+            [ if c.noCurrent then
+                Html.text ""
+
+              else
+                Html.text (tr "Current state: " "Gjeldende tilstand: " ++ labelOf machine.current)
+            ]
         , Html.ol [ Attr.class "klar-state-machine__states" ] (List.indexedMap stateView machine.states)
         ]

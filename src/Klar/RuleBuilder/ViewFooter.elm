@@ -249,6 +249,9 @@ viewImport ctx =
 
                                 TooDeep depth limit ->
                                     t.tooDeep depth limit
+
+                                Negated ->
+                                    t.negated
                             )
                         ]
                     ]
@@ -256,7 +259,7 @@ viewImport ctx =
             Nothing ->
                 Html.p [ Internal.cls [ "klar-rules__hint" ] ] [ Html.text t.importHint ]
         , Html.div [ Internal.cls [ "klar-rules__panel-actions" ] ]
-            [ Button.view [ Button.primary, Button.small, Button.onClick (ctx.toMsg (ImportApplied ctx.config.maxDepth)) ] t.apply
+            [ Button.view [ Button.primary, Button.small, Button.onClick (ctx.toMsg (ImportApplied { maxDepth = ctx.config.maxDepth, negation = ctx.config.negation })) ] t.apply
             , Button.view [ Button.small, Button.onClick (ctx.toMsg (PanelToggled ImportPanel)) ] t.cancel
             ]
         ]

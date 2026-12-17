@@ -164,21 +164,40 @@ viewHead ctx depth position group collapsed =
             )
         , viewCombinator ctx group
         , Html.span [ Internal.cls [ "klar-rules__phrase" ] ] [ Html.text t.ofTheFollowing ]
-        , Html.span [ Internal.cls [ "klar-rules__negate" ] ]
-            [ Checkbox.view
-                [ Checkbox.label t.not
-                , Checkbox.ariaLabel
-                    (if depth == 0 then
-                        t.negateRule
+        , -- without negation a group that is negated anyway (setRule, an import)
+          -- keeps its box, so the user can see it and take the negation away
+          if ctx.config.negation || group.negated then
+            Html.span [ Internal.cls [ "klar-rules__negate" ] ]
+                [ Checkbox.view
+                    [ Checkbox.label t.not
+                    , Checkbox.ariaLabel
+                        (if depth == 0 then
+                            t.negateRule
 
-                     else
-                        t.negateGroup
-                    )
-                , Checkbox.checked group.negated
-                , Checkbox.onCheck (\_ -> ctx.toMsg (NegationToggled group.id))
-                , Checkbox.id (nodeDomId prefix group.id ++ "-not")
+                         else
+                            t.negateGroup
+                        )
+                    , Checkbox.checked group.negated
+                    , Checkbox.onCheck
+                        (\_ ->
+                            ctx.toMsg
+                                (NegationToggled group.id
+                                    (if ctx.config.negation then
+                                        Nothing
+
+                                     else
+                                        -- unchecking removes the box: focus goes to the switch before it
+                                        -- (SegmentedControl puts this id on the chosen radio)
+                                        Just (nodeDomId prefix group.id ++ "-combinator")
+                                    )
+                                )
+                        )
+                    , Checkbox.id (nodeDomId prefix group.id ++ "-not")
+                    ]
                 ]
-            ]
+
+          else
+            Html.text ""
         , if collapsed then
             Html.span [ Internal.cls [ "klar-rules__peek", "klar-truncate" ], Attr.title peek ] [ Html.text peek ]
 

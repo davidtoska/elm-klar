@@ -3,7 +3,7 @@ module Klar.RuleBuilder exposing
     , State, init, Msg, update
     , rule, setRule, clear
     , showIssues, hideIssues, issues, focusId, focusNode, focusIssue
-    , Attribute, fields, settings, maxDepth, ariaLabel, emptyText
+    , Attribute, fields, settings, maxDepth, noNegation, ariaLabel, emptyText
     , label, hint, error, errorMaybe, required, optionalText
     , matchCount, totalCount, onRetry
     , json, importJson, actions
@@ -155,8 +155,8 @@ and "All rows"; `emptyText` names what it lets through when it picks something o
 
     a group's controls:
     id-n<node>-toggle          the collapse button
-    id-n<node>-not             the "Not" checkbox
     id-n<node>-combinator      the "All" / "Any" switch
+    id-n<node>-not             the "Not" checkbox (with `noNegation` only on a negated group)
     id-n<node>-menu            the actions menu (move, duplicate, remove the group)
     id-n<node>-add-rule        the "Add condition" button
     id-n<node>-add-group       the "Add group" button
@@ -200,7 +200,7 @@ the id of the control a node needs next.
 
 # Attributes
 
-@docs Attribute, fields, settings, maxDepth, ariaLabel, emptyText
+@docs Attribute, fields, settings, maxDepth, noNegation, ariaLabel, emptyText
 
 
 # In a form
@@ -506,8 +506,15 @@ step action (State s) =
         CombinatorPicked id combinator ->
             ( State (edit (Rule.setCombinator id combinator s.rule) s), Cmd.none )
 
-        NegationToggled id ->
-            ( State (edit (Rule.toggleNegated id s.rule) s), Cmd.none )
+        NegationToggled id focusAfter ->
+            ( State (edit (Rule.toggleNegated id s.rule) s)
+            , case focusAfter of
+                Just target ->
+                    Internal.focus target NoOp
+
+                Nothing ->
+                    Cmd.none
+            )
 
         CollapseToggled id ->
             ( State
@@ -675,17 +682,23 @@ step action (State s) =
         ImportTyped text ->
             ( State { s | importText = text, importProblem = Nothing }, Cmd.none )
 
-        ImportApplied limit ->
+        ImportApplied limits ->
             case Decode.decodeString Rule.decoder s.importText of
                 Ok decoded ->
                     let
                         depth =
                             Rule.depth decoded
                     in
-                    if depth > limit then
+                    if depth > limits.maxDepth then
                         -- Not trimmed: cutting groups off would change what the
                         -- rule means. The text stays, so it can be simplified.
-                        ( State { s | importProblem = Just (TooDeep depth limit) }
+                        ( State { s | importProblem = Just (TooDeep depth limits.maxDepth) }
+                        , Internal.focus (importDomId s.id) NoOp
+                        )
+
+                    else if not limits.negation && hasNegated decoded then
+                        -- refused like a rule that is too deep: the application has no "not"
+                        ( State { s | importProblem = Just Negated }
                         , Internal.focus (importDomId s.id) NoOp
                         )
 
@@ -727,6 +740,16 @@ step action (State s) =
 
         NoOp ->
             ( State s, Cmd.none )
+
+
+hasNegated : Rule -> Bool
+hasNegated node =
+    case node of
+        ConditionRule _ ->
+            False
+
+        GroupRule group ->
+            group.negated || List.any hasNegated group.children
 
 
 stubs : Maybe ( String, Support.Info ) -> List (Field ())
@@ -828,6 +851,7 @@ configure attributes =
         , field = Field.empty
         , actions = []
         , emptyText = Nothing
+        , negation = True
         }
         attributes
 
@@ -931,6 +955,29 @@ the application gives with `setRule` is shown as it is.
 maxDepth : Int -> Attribute row msg
 maxDepth value =
     Attribute (\config -> { config | maxDepth = max 1 value })
+
+
+{-| Leaves out the "Not" checkbox of the groups, for an application whose rules
+cannot be negated (its storage or its server has no "not"). By default every group
+has one. Everything else stays: "All" and "Any", nested groups, and the negative
+operators of a condition ("is not", "is none of").
+
+The "Import JSON" panel (`importJson`) refuses a rule with a negated group, with a
+message, as it refuses one deeper than `maxDepth`. A negated rule that the application
+gives with `setRule` is shown as it is: each negated group keeps its box, checked, so
+the user sees it and can uncheck it; the box then goes away and the focus moves to
+the group's "All" / "Any" switch.
+
+    RuleBuilder.view RulesMsg
+        [ RuleBuilder.fields orderFields
+        , RuleBuilder.noNegation
+        ]
+        model.rules
+
+-}
+noNegation : Attribute row msg
+noNegation =
+    Attribute (\config -> { config | negation = False })
 
 
 {-| The name of the builder for screen readers, when it has no visible `label`.
