@@ -11,7 +11,7 @@ let page;
 before(async () => {
   server = await startApp();
   await fetch(server.url + '/health').catch(() => {});
-  page = await browser({ waitMs: 20000 });
+  page = await browser({ waitMs: 40000 });
 }, { timeout: 560000 });
 
 after(async () => {

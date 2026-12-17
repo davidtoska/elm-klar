@@ -58,7 +58,7 @@ shows sign-in on the same address so signing in returns there.
 | Go lines, with tests and seed | 6 000+ | 18 017 |
 | Go test functions | 60+ | 149 |
 | elm-test cases | 15+ | 181 |
-| Browser cases | 22+ | 65 in ten files (`browser.test.mjs` 14, `browser-journeys` 17, admin 4, board 4, bulk 5, home 4, live 4, projects 6, sprints 4, views 3) |
+| Browser cases | 22+ | 67 in ten files (`browser.test.mjs` 16, `browser-journeys` 17, admin 4, board 4, bulk 5, home 4, live 4, projects 6, sprints 4, views 3) |
 | Screens | 24+ | built through S25: backlog, issue, issue form, projects, sprints and planning, board, Home, reports, inbox, users, roles, audit, settings, sign-in |
 | Largest Elm module | 800 | `Page/IssueForm.elm` 787, `Page/ProjectSettings.elm` 771, `Page/WorkflowEdit.elm` 758 (`Page/Issues.elm` 733 after BUF3 moved its table to `Page/Issues/Grid.elm`) |
 | Largest Go file | 600 | 712 (`seed_issues.go`) |

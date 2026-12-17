@@ -232,6 +232,65 @@ test('C10 dark and compact: both persist and five main routes stay clean', { tim
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
+test('C3 in Norwegian, dark and compact: every route draws, is dark, has no English error text and passes checkPage', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const issueKey = (await api(server.url, cookie, 'GET', '/api/issues?pageSize=1&sort=key&dir=asc')).body.items[0].key;
+  const projectKey = (await api(server.url, cookie, 'GET', '/api/projects')).body.items[0].key;
+  const sprintId = (await api(server.url, cookie, 'GET', '/api/sprints?state=planned&pageSize=5')).body.items[0].id;
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/settings');
+  await page.wait('!!document.querySelector("#setting-theme")', 'the appearance controls');
+  await page.click('button', 'Norsk');
+  await see(page, 'Innstillinger');
+  await page.click('label, button, span', 'Mørkt');
+  await page.click('label, button, span', 'Kompakt');
+  await page.wait(darkBackground, 'a dark page background');
+  const saved = await savedPreferences();
+  assert.deepEqual([saved.locale, saved.mode, saved.density], ['nb', 'dark', 'compact']);
+  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/PKEY', `/projects/${projectKey}`).replace('/sprints/ID', `/sprints/${sprintId}`).replace('/print/sprint/ID', `/print/sprint/${sprintId}`);
+  const english = ['could not be read', 'Not found', 'No access', 'Try again', 'Something went wrong', 'No results', 'Loading'];
+  const failures = [];
+  for (const route of routePaths.map(fill)) {
+    await goto(page, server.url + route);
+    await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
+    await page.wait('!document.querySelector("[aria-busy=true]")', `${route} to finish loading`);
+    if (!route.startsWith('/print/') && !(await page.evaluate(darkBackground))) failures.push(`${route}: not dark`);
+    if ((await page.evaluate('document.documentElement.lang')) !== 'nb') failures.push(`${route}: html lang is not nb`);
+    const text = await page.evaluate('document.body.innerText');
+    for (const bad of english) if (text.includes(bad)) failures.push(`${route}: the page says "${bad}"`);
+    for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
+  }
+  assert.deepEqual(failures, []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+  await goto(page, server.url + '/settings');
+  await page.click('button', 'English');
+  await page.click('label, button, span', 'Light');
+  await page.click('label, button, span', 'Comfortable');
+  await page.wait(`!(${darkBackground})`, 'a light page background');
+});
+
+test('narrow 390 px: every route of the sweep has no sideways scroll and passes checkPage', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const issueKey = (await api(server.url, cookie, 'GET', '/api/issues?pageSize=1&sort=key&dir=asc')).body.items[0].key;
+  const projectKey = (await api(server.url, cookie, 'GET', '/api/projects')).body.items[0].key;
+  const sprintId = (await api(server.url, cookie, 'GET', '/api/sprints?state=planned&pageSize=5')).body.items[0].id;
+  await signIn(page, server.url, people.ada);
+  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/PKEY', `/projects/${projectKey}`).replace('/sprints/ID', `/sprints/${sprintId}`).replace('/print/sprint/ID', `/print/sprint/${sprintId}`);
+  const failures = [];
+  await page.setViewport(390, 844, { mobile: true });
+  try {
+    for (const route of routePaths.map(fill).filter(r => !r.startsWith('/print/'))) {
+      await goto(page, server.url + route);
+      await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
+      await page.wait('!document.querySelector("[aria-busy=true]")', `${route} to finish loading`);
+      for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
+    }
+  } finally {
+    await page.resetViewport();
+  }
+  assert.deepEqual(failures, []);
+});
+
 // ---- S11: All issues on ServerList (C4 list, C12 empty and failed, project fields)
 const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
 const listReady = async () => {

@@ -70,7 +70,7 @@ categoryStart l =
 
 categoryDone : Locale -> String
 categoryDone l =
-    pick l "Finish (first done status)" "Fullfør (første ferdig-status)"
+    pick l "Finish (first done status)" "Fullfør (første status i Ferdig)"
 
 
 mixedStatusWhy : Locale -> String
@@ -102,7 +102,7 @@ preview l =
 
 previewing : Locale -> String
 previewing l =
-    pick l "Checking what would change..." "Sjekker hva som ville endret seg..."
+    pick l "Checking what would change..." "Sjekker hva som blir endret ..."
 
 
 noPreview : Locale -> String

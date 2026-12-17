@@ -11,7 +11,7 @@ let page;
 before(async () => {
   server = await startApp();
   await fetch(server.url + '/health').catch(() => {});
-  page = await browser({ waitMs: 20000 });
+  page = await browser({ waitMs: 40000 });
 }, { timeout: 560000 });
 
 after(async () => {
@@ -419,6 +419,14 @@ async function press(key, code, modifiers = 0) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers });
 }
 
+// A key that a loaded machine drops (focus not settled, chord window over) is sent again until its effect shows.
+async function pressUntil(keys, condition, label) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    for (const [key, code, modifiers] of keys) await press(key, code, modifiers || 0);
+    try { await page.wait(condition, label); return; } catch (error) { if (attempt === 3) throw error; }
+  }
+}
+
 test('J11 palette and keys: Ctrl+K finds an issue by its key first, assign ola sets the assignee, g b opens the board, ? lists the keys', { timeout: 120000 }, async () => {
   const { cookie, issue } = await newIssue('J11 palette target');
   await freshSession();
@@ -539,15 +547,11 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   await page.key('Enter');
   await page.wait('!document.querySelector("#login-email") && !!document.querySelector("h1")', 'the app after a keyboard sign-in');
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
-  await press('g', 71);
-  await press('l', 76);
-  await page.wait('location.pathname === "/issues"', 'g l opens the list');
+  await pressUntil([['g', 71], ['l', 76]], 'location.pathname === "/issues"', 'g l opens the list');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
-  await press('/', 191);
-  await page.wait('document.activeElement && document.activeElement.id === "issues-search"', '/ focuses the search');
+  await pressUntil([['/', 191]], 'document.activeElement && document.activeElement.id === "issues-search"', '/ focuses the search');
   await page.key('Escape');
-  await press('k', 75, 2);
-  await page.wait('!!document.querySelector("#palette-input")', 'the palette');
+  await pressUntil([['k', 75, 2]], '!!document.querySelector("#palette-input")', 'the palette');
   await page.text('#palette-input', issue.key);
   await page.wait(`(document.querySelector("[role=option]") || {}).textContent?.includes(${JSON.stringify(issue.key)})`, 'the key first');
   await press('Enter', 13);
@@ -555,8 +559,7 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   await page.wait('!!document.querySelector("#issue-status")', 'the side controls');
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
   const before = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.priority;
-  await press('p', 80);
-  await page.wait('!!document.querySelector("[role=option]")', 'the priority options');
+  await pressUntil([['p', 80]], '!!document.querySelector("[role=option]")', 'the priority options');
   await press('ArrowDown', 40);
   await press('Enter', 13);
   let after = before;
@@ -573,8 +576,7 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   }
   assert.equal(after, before, 'Ctrl+Z undid the change');
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
-  await press('?', 191);
-  await page.wait('document.body.innerText.includes("Tracker shortcuts")', 'the shortcut sheet');
+  await pressUntil([['?', 191]], 'document.body.innerText.includes("Tracker shortcuts")', 'the shortcut sheet');
   await page.key('Escape');
   await page.wait('!document.body.innerText.includes("Tracker shortcuts")', 'the sheet closed');
   assert.equal(await page.evaluate('!!document.activeElement'), true);

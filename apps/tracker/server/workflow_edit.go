@@ -144,7 +144,7 @@ func checkWorkflow(c *Ctx, w Workflow) map[string]string {
 		}
 		if st.WipLimit != nil {
 			if st.Category == "done" {
-				bad[field+".wipLimit"] = c.Say("A done status has no WIP limit.", "En ferdig-status har ingen WIP-grense.")
+				bad[field+".wipLimit"] = c.Say("A done status has no WIP limit.", "En status i Ferdig har ingen WIP-grense.")
 			} else if *st.WipLimit < 1 || *st.WipLimit > 50 {
 				bad[field+".wipLimit"] = c.Say("Use a limit from 1 to 50.", "Bruk en grense fra 1 til 50.")
 			}

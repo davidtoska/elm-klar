@@ -59,11 +59,14 @@ port savePreferences : String -> Cmd msg
 port printPage : () -> Cmd msg
 
 
+port setLang : String -> Cmd msg
+
+
 main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
-        , update = update
+        , update = updateWithLang
         , view = AppView.view
         , subscriptions = Subs.subscriptions
         , onUrlRequest = LinkClicked
@@ -108,12 +111,27 @@ init flags url key =
       , views = []
       , live = Live.blank (seedOf flags)
       }
-    , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
+    , Cmd.batch [ setLang (languageOf settings), Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
 
 
 
 -- UPDATE
+
+
+{-| Keeps the html lang attribute in step with the language setting (RECIPES 21).
+-}
+updateWithLang : Msg -> Model -> ( Model, Cmd Msg )
+updateWithLang msg model =
+    let
+        ( next, cmd ) =
+            update msg model
+    in
+    if languageOf next.settings == languageOf model.settings then
+        ( next, cmd )
+
+    else
+        ( next, Cmd.batch [ cmd, setLang (languageOf next.settings) ] )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )

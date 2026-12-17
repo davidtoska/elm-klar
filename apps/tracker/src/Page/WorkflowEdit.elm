@@ -688,7 +688,7 @@ problemSentence l f problem =
             Copy.pick l "A workflow has 2 to 12 statuses." "En arbeidsflyt har 2 til 12 statuser."
 
         Workflow.NeedsTodoAndDone ->
-            Copy.pick l "A workflow needs at least one to-do and one done status." "En arbeidsflyt trenger minst én å gjøre- og én ferdig-status."
+            Copy.pick l "A workflow needs at least one to-do and one done status." "En arbeidsflyt trenger minst én status i kategorien Å gjøre og én i kategorien Ferdig."
 
         Workflow.OneInitial ->
             Copy.pick l "Mark exactly one status as the initial one." "Merk nøyaktig én status som startstatus."

@@ -104,6 +104,15 @@ func TestNorwegianMessages(t *testing.T) {
 		{"auth", "POST", "/api/session", "", map[string]any{"email": "ada@northwind.test", "password": "wrong"}},
 		{"session", "GET", "/api/issues", "", nil},
 		{"unknown", "GET", "/api/nothing-here", admin, nil},
+		{"users_admin", "POST", "/api/users", admin, map[string]any{}},
+		{"links", "POST", "/api/issues/1/links", admin, map[string]any{}},
+		{"sprints_cycle", "POST", "/api/sprints/999999/start", admin, nil},
+		{"issue_patch", "PATCH", "/api/issues/999999", admin, map[string]any{"version": 1}},
+		{"issue_trash", "POST", "/api/issues/999999/restore", admin, nil},
+		{"labels", "POST", "/api/projects/1/labels", admin, map[string]any{}},
+		{"board_move", "POST", "/api/board/move", admin, map[string]any{}},
+		{"rank", "POST", "/api/issues/999999/rank", admin, map[string]any{}},
+		{"views_update", "PUT", "/api/views/999999", admin, map[string]any{}},
 	}
 	for _, c := range cases {
 		en := a.call(c.token, c.method, c.path, c.body, map[string]string{"Accept-Language": "en-GB,en;q=0.9"})
