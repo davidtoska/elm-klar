@@ -1,5 +1,5 @@
 module Klar.Tabs exposing
-    ( view
+    ( view, links
     , State, init, active, setActive, reveal, Msg, update
     , Tab, tab, withPanel, withIcon, withCount, withBadge, withTitle, disabledTab
     , Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, settings
@@ -77,10 +77,16 @@ skipped.
 The strip is a `tablist` of `tab` buttons and the panel a `tabpanel` named by its tab.
 Name the strip with `ariaLabel`. A strip wider than its container scrolls sideways.
 
+**Tabs that are pages.** When every tab is an address of its own (the overview,
+members and settings of a project, each a route), use `links` instead: the same
+strip drawn as a `nav` of real links, with no `State` and no `Msg`. The route says
+which tab is current, a tab opens in a new tab with Ctrl or Cmd and a middle click,
+and nothing has to be kept in step with the URL.
+
 
 # View
 
-@docs view
+@docs view, links
 
 
 # State
@@ -107,6 +113,8 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Roving as Roving
+import Klar.Link as Link
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Task
@@ -499,30 +507,7 @@ view toMsg attributes (State state) =
 
         strip =
             Html.div
-                [ Internal.cls
-                    [ "klar-tabs"
-                    , if config.boxed && not config.vertical then
-                        "klar-tabs--boxed"
-
-                      else
-                        "klar-tabs--line"
-                    , if config.small then
-                        "klar-tabs--sm"
-
-                      else
-                        ""
-                    , if config.fill && not config.vertical then
-                        "klar-tabs--fill"
-
-                      else
-                        ""
-                    , if config.vertical then
-                        "klar-tabs--vertical"
-
-                      else
-                        ""
-                    ]
-                ]
+                [ stripClasses config ]
                 [ Html.div [ Internal.cls [ "klar-tabs__scroller" ], Attr.id (scrollerId state.id) ]
                     [ Html.div
                         [ Internal.cls [ "klar-tabs__list" ]
@@ -570,6 +555,148 @@ view toMsg attributes (State state) =
 
     else
         strip
+
+
+stripClasses : Config key msg -> Html.Attribute msg
+stripClasses config =
+    Internal.cls
+        [ "klar-tabs"
+        , if config.boxed && not config.vertical then
+            "klar-tabs--boxed"
+
+          else
+            "klar-tabs--line"
+        , if config.small then
+            "klar-tabs--sm"
+
+          else
+            ""
+        , if config.fill && not config.vertical then
+            "klar-tabs--fill"
+
+          else
+            ""
+        , if config.vertical then
+            "klar-tabs--vertical"
+
+          else
+            ""
+        ]
+
+
+{-| Tabs that are pages: the strip of `view`, with the same look and the same
+`Tab` values, drawn as a navigation landmark (`<nav>`, named by `ariaLabel`) of
+real links (`<a href>`). Give the key of the page the user is on as `current`
+(from your route) and the address of each tab as `href`, a `Link.Target` made with
+`Link.internal` ([Klar.Link](Klar-Link)). There is no `State` and no `Msg`: in a
+`Browser.application` a click on a tab reaches `onUrlRequest` like any link, your
+route changes and the strip follows it.
+
+    type ProjectTab
+        = Overview
+        | Members
+        | Settings
+
+    Tabs.links
+        [ Tabs.ariaLabel "Project"
+        , Tabs.tabs
+            [ Tabs.tab Overview "Overview"
+            , Tabs.tab Members "Members" |> Tabs.withCount 8
+            , Tabs.tab Settings "Settings"
+            ]
+        ]
+        { current = model.tab
+        , href = \tab -> Link.internal (projectUrl project.id tab)
+        }
+
+The current tab is marked `aria-current="page"`, the pattern for navigation (not a
+`tablist`, which is for panels of one page), and drawn active; when `current`
+belongs to no tab, no tab is. Every link is a Tab stop and the arrow keys are left
+to the page; a link opens in a new tab with Ctrl or Cmd and a middle click. A
+`disabledTab` is a link that cannot be followed (no `href`, `aria-disabled`).
+`withIcon`, `withCount`, `withBadge`, `withTitle`, `boxed`, `small`, `fill`,
+`vertical` and `settings` work as in `view`; `withPanel` and `manual` have no
+effect (the page below the strip is the view of the route). A strip wider than
+its container scrolls sideways.
+
+-}
+links : List (Attribute key msg) -> { current : key, href : key -> Link.Target } -> Html msg
+links attributes route =
+    let
+        config =
+            configure attributes
+    in
+    Html.nav
+        [ stripClasses config
+        , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
+        ]
+        [ Html.div [ Internal.cls [ "klar-tabs__scroller" ] ]
+            [ Html.div [ Internal.cls [ "klar-tabs__list" ] ]
+                (List.map (viewLink config route) config.tabs)
+            ]
+        ]
+
+
+viewLink : Config key msg -> { current : key, href : key -> Link.Target } -> Tab key msg -> Html msg
+viewLink config route (Tab data) =
+    let
+        isCurrent =
+            data.key == route.current && not data.disabled
+
+        target =
+            route.href data.key
+
+        opensTab =
+            Destination.opensInNewTab target && not data.disabled
+    in
+    Html.a
+        ([ Internal.cls
+            [ "klar-tabs__tab"
+            , if isCurrent then
+                "klar-tabs__tab--active"
+
+              else
+                ""
+            , if data.disabled then
+                "klar-tabs__tab--disabled"
+
+              else
+                ""
+            ]
+         , Internal.attrIf isCurrent (Attr.attribute "aria-current" "page")
+         , Internal.attrMaybe Attr.title data.title
+         ]
+            ++ (if data.disabled then
+                    Destination.inactiveAttributes { focusable = False }
+
+                else
+                    [ Destination.hrefAttribute target
+                    , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                    , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+                    , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
+                    ]
+               )
+        )
+        [ Internal.viewMaybe Icon.view data.icon
+        , Html.span [ Internal.cls [ "klar-tabs__label" ] ] [ Html.text data.label ]
+        , viewCount config data.count
+        , Internal.viewMaybe (\html -> Html.span [ Internal.cls [ "klar-tabs__badge" ] ] [ html ]) data.badge
+        , Internal.viewIf opensTab
+            (Html.span [ Internal.cls [ "klar-sr-only" ] ]
+                [ Html.text (" " ++ Locale.pick config.locale Destination.opensInNewTabText) ]
+            )
+        ]
+
+
+viewCount : Config key msg -> Maybe Int -> Html msg
+viewCount config =
+    Internal.viewMaybe
+        (\n ->
+            Html.span []
+                [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text ", " ]
+                , Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ]
+                ]
+        )
 
 
 viewTab : (Msg key -> msg) -> Config key msg -> String -> List ( Int, Tab key msg ) -> Maybe Int -> ( Int, Tab key msg ) -> Html msg
@@ -650,14 +777,7 @@ viewTab toMsg config id allTabs activeIndex ( index, Tab data ) =
         ]
         [ Internal.viewMaybe Icon.view data.icon
         , Html.span [ Internal.cls [ "klar-tabs__label" ] ] [ Html.text data.label ]
-        , Internal.viewMaybe
-            (\n ->
-                Html.span []
-                    [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text ", " ]
-                    , Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ]
-                    ]
-            )
-            data.count
+        , viewCount config data.count
         , Internal.viewMaybe (\html -> Html.span [ Internal.cls [ "klar-tabs__badge" ] ] [ html ]) data.badge
 
         -- last, so the children before it keep their places when another tab becomes active

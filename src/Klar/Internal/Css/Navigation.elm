@@ -228,6 +228,7 @@ css =
         , "background: transparent;color: var(--klar-text-secondary);font: inherit;font-weight: var(--klar-weight-medium);"
         , "line-height: 1;white-space: nowrap;cursor: pointer;transition: color var(--klar-dur-fast) var(--klar-ease),background-co"
         , "lor var(--klar-dur-fast) var(--klar-ease)}@media (hover: hover){.klar-tabs__tab:hover{color: var(--klar-text)}}"
+        , "a.klar-tabs__tab,a.klar-tabs__tab:hover{text-decoration: none}"
         , ".klar-tabs__tab:focus-visible{outline: 2px solid var(--klar-focus-color);outline-offset: -2px;"
         , "border-radius: var(--klar-radius)}.klar-tabs__tab--disabled,.klar-tabs__tab--disabled:hover{color: var(--klar-text-disab"
         , "led);cursor: not-allowed}.klar-tabs__count{display: inline-flex;align-items: center;justify-content: center;"

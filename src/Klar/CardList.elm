@@ -1,7 +1,7 @@
 module Klar.CardList exposing
     ( view
     , Field, field
-    , Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, settings
+    , Attribute, id, selection, onOpen, href, actions, onLoadMore, onRetry, settings
     )
 
 {-| A responsive collection of records as compact cards, with labelled fields,
@@ -25,8 +25,10 @@ Do not use when: rows must be sorted, filtered or edited in columns; use `Klar.T
         }
 
 `selection` is controlled by the application. Selecting or clearing the loaded
-cards preserves selections on other pages. A card's title is a button only when
-`onOpen` is supplied; actions and checkboxes are never nested in that button.
+cards preserves selections on other pages. A card's title is plain text by default,
+a button with `onOpen` (open a drawer or panel of this page) and a link with
+`href` (go to the record's own page, which the browser can open in a new tab);
+actions and checkboxes are never nested in that button or link.
 Records and ids must be unique within the list. Ordering and paging belong to the
 application; this component never truncates the supplied records.
 
@@ -44,7 +46,7 @@ refresh with retry. Give the region a surrounding focus target and use
 
 # Attributes
 
-@docs Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, settings
+@docs Attribute, id, selection, onOpen, href, actions, onLoadMore, onRetry, settings
 
 -}
 
@@ -57,6 +59,7 @@ import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Collection as Collection
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -82,10 +85,16 @@ type Attribute record id msg
     = Attribute (Config record id msg -> Config record id msg)
 
 
+type Title record id msg
+    = Plain
+    | Open (id -> msg)
+    | Follow (record -> Link.Target)
+
+
 type alias Config record id msg =
     { domId : Maybe String
     , selection : Maybe ( List id, List id -> msg )
-    , onOpen : Maybe (id -> msg)
+    , title : Title record id msg
     , actions : record -> List (Html msg)
     , onLoadMore : Maybe msg
     , onRetry : Maybe msg
@@ -110,11 +119,35 @@ selection ids toMsg =
     Attribute (\config -> { config | selection = Just ( ids, toMsg ) })
 
 
-{-| Turns each title into a button that sends its record's id. Absent by default.
+{-| Turns each title into a button that sends its record's id: for a card that opens
+a drawer or a panel of the same page. To go to the record's own page use `href`,
+which the browser can open in a new tab. With both, the last one wins. Absent by
+default.
 -}
 onOpen : (id -> msg) -> Attribute record id msg
 onOpen toMsg =
-    Attribute (\config -> { config | onOpen = Just toMsg })
+    Attribute (\config -> { config | title = Open toMsg })
+
+
+{-| Turns each title into a link (`<a href>`) to the record's page, a `Link.Target`
+made with `Link.internal` or `Link.external` ([Klar.Link](Klar-Link)), so an
+address from the data cannot lead somewhere else. A real link opens in a new tab
+with Ctrl or Cmd and a middle click, shows its address on hover and is announced as
+a link; in a `Browser.application` a plain click reaches `onUrlRequest`. It is drawn
+as `Link.view [ Link.standalone ]` draws it, in bold; a page on another site opens in
+a new tab with the arrow icon and "(opens in a new tab)" for screen readers, in
+the language of `settings`. With both `href` and `onOpen` the last one wins.
+Absent by default.
+
+    import Klar.CardList as CardList
+    import Klar.Link as Link
+
+    CardList.href (\product -> Link.internal ("/products/" ++ String.fromInt product.id))
+
+-}
+href : (record -> Link.Target) -> Attribute record id msg
+href toTarget =
+    Attribute (\config -> { config | title = Follow toTarget })
 
 
 {-| Additional controls below each card's fields. Empty by default.
@@ -157,7 +190,7 @@ view attributes data =
     let
         config =
             List.foldl (\(Attribute change) acc -> change acc)
-                { domId = Nothing, selection = Nothing, onOpen = Nothing, actions = always [], onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
+                { domId = Nothing, selection = Nothing, title = Plain, actions = always [], onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
                 attributes
 
         pick en nb =
@@ -248,11 +281,14 @@ view attributes data =
 
                                 Nothing ->
                                     Html.text ""
-                            , case config.onOpen of
-                                Just toMsg ->
+                            , case config.title of
+                                Open toMsg ->
                                     Html.button [ Attr.type_ "button", Internal.cls [ "klar-workbench__title-button" ], Events.onClick (toMsg recordId) ] [ Html.text (data.title record) ]
 
-                                Nothing ->
+                                Follow toTarget ->
+                                    Html.strong [] [ Link.view [ Link.standalone, Link.settings config.settings ] (toTarget record) (data.title record) ]
+
+                                Plain ->
                                     Html.strong [] [ Html.text (data.title record) ]
                             ]
                         , Html.dl [ Internal.cls [ "klar-card-list__fields" ] ]

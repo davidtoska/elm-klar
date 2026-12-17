@@ -101,7 +101,10 @@ all the time.
 
 Under the list are the buttons "Select all" (or "Select all filtered" while a
 search is active) and "Clear all", and a status line such as "12 of 40 matches ·
-3 selected". `maxSelected` limits how many values can be chosen.
+3 selected". `maxSelected` limits how many values can be chosen. `creatable`
+lets the user add a value that is not an option ("Create “…”" for a text that
+matches none): people from a directory and an external email address in one
+field, say.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp, Alt+ArrowDown or a
 printable character open the list, Home and End open it on the first and the last
@@ -920,6 +923,35 @@ itself for a select of `String`s, or a value of your own type). Add it to your
 options if it should stay in the list.
 
     MultiSelect.creatable identity
+
+The row is an option of the listbox (`role="option"`), first in the list, so
+Enter right after typing chooses it; a click chooses it too, and the arrows move
+past it like any option. Its text follows the language of
+`settings` (`Create “Acme Ltd”`, `Opprett «Acme Ltd»`). The chip of a created
+value shows the typed text even though it is not one of your options. There is
+no message for the creation (Klar components have no out-messages): compare
+`MultiSelect.values` before and after `update`, as for any change.
+
+**Choosing from a directory, or typing a new value.** Give the values a type of
+your own with a case for each, so a created text can never be mistaken for an id
+of the directory. A guest list of people and external email addresses:
+
+    type Guest
+        = Person PersonId
+        | ExternalAddress String
+
+    MultiSelect.view GuestsMsg
+        [ MultiSelect.label "Guests"
+        , MultiSelect.options (List.map (\p -> Select.option (Person p.id) p.name) people)
+        , MultiSelect.creatable ExternalAddress
+        , MultiSelect.errorMaybe (invalidAddress (MultiSelect.values model.guests))
+        ]
+        model.guests
+
+The text is taken as typed (trimmed). Check it yourself after `update` (an
+email address, say) and show the problem with `errorMaybe`; the value stays
+chosen until the user removes its chip. It works the same with `serverSearch`:
+the row is offered for any text that none of the current options matches.
 
 -}
 creatable : (String -> id) -> Attribute id msg

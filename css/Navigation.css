@@ -903,6 +903,9 @@
 @media (hover: hover) {
   .klar-tabs__tab:hover { color: var(--klar-text); }
 }
+/* Tabs.links: the tabs are links, never underlined */
+a.klar-tabs__tab,
+a.klar-tabs__tab:hover { text-decoration: none; }
 .klar-tabs__tab:focus-visible {
   outline: 2px solid var(--klar-focus-color);
   outline-offset: -2px;
