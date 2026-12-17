@@ -11,6 +11,8 @@ func (o Operation) purchase(r Record) (Record, error) {
 		}
 	case "set-lines":
 		return o.setPurchaseLines(r)
+	case "receive-lines":
+		return o.receiveLines(r)
 	case "submit":
 		r.Data["submittedBy"] = o.actor.ID
 		steps, e := approvalSteps(o.db, r, clock())

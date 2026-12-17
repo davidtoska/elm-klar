@@ -57,3 +57,10 @@ eight templates and twenty-four faults have full independent evidence.
 No new library API has been proposed from this single consumer. Broader claims
 need a domain-distinct second composition and matched evaluation as specified.
 | H16 / seeded batches carry no `warehouse` in `data` | The warehouse of a seeded stock record is a projection column only, so the scope check reads `records.warehouse`, not `data`. Not a library gap. | `server/warehousescope.go`. |
+
+## H18 notes (receiving desk)
+
+- `DataGrid.onRemove` (run 41) replaced the own Remove buttons under the purchase line editor (`Page/PurchaseLines.elm`); the desk uses it for "not received now".
+- `UploadQueue` with `addImmediately`: inside `onAdd` the staging is already empty (`UploadQueue.files` gives `[]`), so the file info comes from `File.name`, `File.size`, `File.mime`. Worth a sentence in the module docs.
+- `P/scan` is not used by the client (it matches the codes of the lines it already holds, so a scan needs no round trip); the route exists for other callers. Harbor products carry no EAN, so `eanOf(sku)` derives one.
+- No library gap blocked the slice.

@@ -43,6 +43,7 @@ import Page.PurchaseLines
 import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
+import Page.Receiving
 import Page.Replenishment
 import Page.Request
 import Page.Requests
@@ -136,6 +137,7 @@ type alias Pages =
     , ledger : Page.Ledger.Model
     , batch : Remote Api.Stock.Batch
     , replenishment : Page.Replenishment.Model
+    , receiving : Page.Receiving.Model
     , purchases : Page.Purchases.Model
     , purchase : Remote Api.Supply.Purchase
     , purchaseLines : Page.PurchaseLines.Model
@@ -153,6 +155,7 @@ type PagesMsg
     | LedgerMsg Page.Ledger.Msg
     | BatchReply Int (Result Failure Api.Stock.Batch)
     | ReplenishmentMsg Page.Replenishment.Msg
+    | ReceivingMsg Page.Receiving.Msg
     | PurchasesMsg Page.Purchases.Msg
     | PurchaseReply Int (Result Failure Api.Supply.Purchase)
     | PurchaseLinesMsg Page.PurchaseLines.Msg
@@ -161,7 +164,7 @@ type PagesMsg
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
 
 
 currentUser : Model -> Maybe User
@@ -531,6 +534,14 @@ pagesMsg inner model =
                 _ ->
                     ( model, Cmd.none )
 
+        ReceivingMsg msg ->
+            case currentUser model of
+                Just user ->
+                    Page.Receiving.update (context model user) (scoped model) msg model.pages.receiving |> receivingDid model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         PurchasesMsg msg ->
             Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
 
@@ -541,6 +552,26 @@ pagesMsg inner model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+receivingDid : Model -> ( Page.Receiving.Model, Cmd Page.Receiving.Msg, Page.Receiving.Out ) -> ( Model, Cmd Msg )
+receivingDid model ( receiving, cmd, out ) =
+    let
+        pages =
+            model.pages
+
+        next =
+            { model | pages = { pages | receiving = receiving } }
+
+        mapped =
+            Cmd.map (ReceivingMsg >> PagesMsg) cmd
+    in
+    case out of
+        Page.Receiving.Stay ->
+            ( next, mapped )
+
+        Page.Receiving.SignedOut failure ->
+            ( authenticationFailure failure next, mapped )
 
 
 purchasesDid : Model -> ( Page.Purchases.Model, Cmd Page.Purchases.Msg, Page.Purchases.Out ) -> ( Model, Cmd Msg )
@@ -651,6 +682,9 @@ refreshPages screen base workspaceCmd =
 
         Just ShowPurchases ->
             Page.Purchases.enter (scoped base) base.query pages.purchases |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+        Just ShowReceiving ->
+            Page.Receiving.enter (scoped base) pages.receiving |> (\( m, cmd ) -> ( { base | pages = { pages | receiving = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReceivingMsg >> PagesMsg) cmd ] ))
 
         Just ShowReplenishment ->
             Page.Replenishment.enter (scoped base) base.query pages.replenishment |> (\( m, cmd ) -> ( { base | pages = { pages | replenishment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd ] ))

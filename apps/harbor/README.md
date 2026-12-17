@@ -11,6 +11,20 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H18, the receiving desk)
+
+`#/harbor/receiving` (screen 16): left, the purchases and transfers expected in the next two weeks for the person's warehouses, late ones first
+(`GET P/receiving?warehouse=&from=&to=`, `stock.read`, warehouse scope); right, the chosen purchase's open lines in a `DataGrid` (received now, damaged,
+bin; a row not received now leaves with `onRemove`), a scan field (`Scan.elm`: an EAN-13 or SKU adds 1 to a line; unknown codes and codes over the open
+quantity are reported and counted), a bin for the whole receipt, a note, evidence files (`UploadQueue`, staged on the purchase at once) and "Post receipt".
+One command, `receive-lines` (`lines = [{line, received, damaged, bin}]`, `evidence`, `reason`, `warehouse`): a usable batch per line and a quarantined
+batch for damaged units with their `receipt` movements, the purchase lines' `received`, the staged files attached, all in one transaction. Damaged units need
+evidence (422 `evidence`); receiving more than the open quantity plus 2 % (at least 1 unit) needs a reason (422 `lines.N.received`; the purchase is flagged
+`overReceipt` and invariant L9 allows it). `GET P/scan?code=` resolves an EAN-13 or SKU (Harbor products have no printed EAN: it is derived from the SKU,
+`eanOf`). After posting a toast says so, the list reloads and the next purchase is selected with focus on it. An incoming transfer is received from the same
+desk with the existing transfer `receive`. Seed: the placed open purchases are spread over Oslo, Drammen and Bergen so Sam and Ingrid have work.
+Tests: `-run 'TestReceive|TestOverReceipt|TestDamaged|TestScan'`, elm-test `ScanTest` (3), `scripts/browser-receiving.test.mjs` (J5, 390 px, J6 on the desk).
+
 ## Status (H17, purchases with lines and replenishment)
 
 `#/harbor/replenishment` lists what is projected below its reorder point; selected rows become draft purchases (one per supplier,

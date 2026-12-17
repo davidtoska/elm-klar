@@ -10,7 +10,6 @@ import Api exposing (Failure)
 import Api.Records
 import Api.Supply exposing (Line)
 import Context exposing (Context)
-import Copy
 import Copy.Supply as T
 import Dict
 import Html exposing (Html)
@@ -22,10 +21,8 @@ import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Date as Date
 import Klar.Form.Layout as FormLayout
-import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Locale
 import Klar.Money as Money
 import Klar.Remote as Remote
 import Klar.Select as Select
@@ -121,8 +118,8 @@ dueColumn =
     Grid.columnId "due"
 
 
-attributes : Context -> Money.Currency -> Model -> List (Grid.Attribute String Row msg)
-attributes ctx currency model =
+attributes : Context -> Money.Currency -> (String -> msg) -> Model -> List (Grid.Attribute String Row msg)
+attributes ctx currency remove model =
     let
         locale =
             ctx.locale
@@ -131,6 +128,7 @@ attributes ctx currency model =
     , Grid.settings ctx.settings
     , Grid.rowId Ids.string .id
     , Grid.remote (Remote.Loaded model.rows)
+    , Grid.onRemove remove
     , Grid.columns
         [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = .title } |> Grid.pinned
         , Grid.number quantityColumn { header = T.orderedQty locale, get = .quantity, set = \v r -> { r | quantity = v } } |> Grid.required |> Grid.whole |> Grid.range 1 1000000 |> Grid.footerSum
@@ -179,7 +177,7 @@ update : Context -> Money.Currency -> Env -> Msg -> Model -> ( Model, Cmd Msg, O
 update ctx currency env msg model =
     let
         attrs =
-            attributes ctx currency model
+            attributes ctx currency Remove model
     in
     case msg of
         GridMsg inner ->
@@ -206,7 +204,7 @@ update ctx currency env msg model =
                             { model | rows = current attrs model ++ [ row ], next = model.next + 1, product = Select.clear product, edited = True, grid = Grid.accept attrs model.grid }
 
                         ( grid, focus ) =
-                            Grid.focusCell (attributes ctx currency next) row.id quantityColumn next.grid
+                            Grid.focusCell (attributes ctx currency Remove next) row.id quantityColumn next.grid
                     in
                     ( { next | grid = grid }, Cmd.batch [ Cmd.map ProductMsg cmd, Cmd.map GridMsg focus ], Idle )
 
@@ -233,7 +231,14 @@ update ctx currency env msg model =
                         ( { model | found = Remote.settle model.found (Err (Api.failureProblem failure)) }, Cmd.none, Idle )
 
         Remove id ->
-            ( { model | rows = List.filter (\r -> r.id /= id) (current attrs model), edited = True, grid = Grid.accept attrs model.grid, problems = [], cells = [] }, Cmd.none, Idle )
+            let
+                before =
+                    current attrs model
+            in
+            ( { model | rows = List.filter (\r -> r.id /= id) before, edited = True, grid = Grid.accept attrs model.grid, problems = [], cells = [] }
+            , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id before) id)
+            , Idle
+            )
 
         Save ->
             if model.saving || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
@@ -354,7 +359,7 @@ view ctx config model =
             ctx.locale
 
         attrs =
-            attributes ctx config.currency model
+            attributes ctx config.currency (Remove >> config.toMsg) model
     in
     Layout.stack [ Layout.gap 4, Layout.id "purchase-lines-editor" ]
         [ FormLayout.errorSummary [ FormLayout.id "purchase-lines-problems", FormLayout.onFocusField (FocusCell >> config.toMsg), FormLayout.settings ctx.settings ] model.problems
@@ -385,24 +390,4 @@ view ctx config model =
                 (T.saveLines locale)
             ]
         , Grid.view (GridMsg >> config.toMsg) attrs model.grid
-        , Layout.row [ Layout.gap 2, Layout.wrap ]
-            (List.map
-                (\r ->
-                    Button.view
-                        [ Button.id ("purchase-remove-" ++ r.id)
-                        , Button.ghost
-                        , Button.small
-                        , Button.icon Icon.trash
-                        , Button.onClick (config.toMsg (Remove r.id))
-                        , Button.settings ctx.settings
-                        ]
-                        (removeLabel locale r)
-                )
-                model.rows
-            )
         ]
-
-
-removeLabel : Klar.Locale.Locale -> Row -> String
-removeLabel locale row =
-    Copy.pick locale "Remove " "Fjern " ++ row.title

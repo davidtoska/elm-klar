@@ -34,6 +34,7 @@ type Screen
     | ShowBatch
     | ShowLedger
     | ShowReplenishment
+    | ShowReceiving
     | ShowPurchases
     | ShowPurchase
 
@@ -101,6 +102,9 @@ allowedScreen user route =
 
         Route.Kind "replenishment" ->
             ShowReplenishment
+
+        Route.Kind "receiving" ->
+            ShowReceiving
 
         Route.Kind "purchases" ->
             ShowPurchases

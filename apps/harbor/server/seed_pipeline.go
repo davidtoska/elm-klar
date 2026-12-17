@@ -282,6 +282,10 @@ func (g *gen) openPurchases() {
 	for i := 0; i < total && g.err == nil; i++ {
 		supplier := g.suppliers[g.intn(len(g.suppliers))]
 		wh := g.intn(len(g.whs))
+		if i >= awaiting {
+			// The placed ones are what the receiving desk shows: spread them over Oslo, Drammen and Bergen (H18).
+			wh = []int{0, 3, 1}[(i-awaiting)%3]
+		}
 		pool := g.pool(wh)
 		if len(pool) == 0 {
 			continue

@@ -42,6 +42,7 @@ import Page.PurchaseLines
 import Page.Purchases
 import Page.Quotation
 import Page.Quotations as Quotations
+import Page.Receiving
 import Page.Record
 import Page.Replenishment
 import Page.Request
@@ -124,6 +125,9 @@ orderOverlays model ctx =
     case screenOf ctx.user model.route of
         ShowOrder ->
             Page.Order.overlays ctx OrderMsg model.order
+
+        ShowReceiving ->
+            Page.Receiving.overlays ctx (ReceivingMsg >> PagesMsg) model.pages.receiving
 
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
@@ -243,6 +247,9 @@ screenView model ctx =
                 , noOp = NoOp
                 }
                 model.pages.batch
+
+        ShowReceiving ->
+            Page.Receiving.view ctx { toMsg = ReceivingMsg >> PagesMsg } model.pages.receiving
 
         ShowReplenishment ->
             Page.Replenishment.view ctx { toMsg = ReplenishmentMsg >> PagesMsg } model.pages.replenishment

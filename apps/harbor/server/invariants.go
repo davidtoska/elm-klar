@@ -40,7 +40,7 @@ LEFT JOIN stock_levels l ON l.org=m.org AND l.product=m.product AND l.warehouse=
 	report("L6 overlapping bookings", count(`SELECT count(*) FROM booking_slots a JOIN booking_slots b ON a.org=b.org AND a.resource=b.resource AND a.booking<b.booking AND a.active=1 AND b.active=1 AND a.start_ms<b.end_ms AND b.start_ms<a.end_ms`))
 	// L9 purchase lines.
 	report("L9 received below 0 or invoiced above received", count(`SELECT count(*) FROM purchase_lines WHERE received<0 OR invoiced>received`))
-	report("L9 received above ordered", count(`SELECT count(*) FROM purchase_lines WHERE received>quantity`))
+	report("L9 received above ordered", count(`SELECT count(*) FROM purchase_lines l WHERE received>quantity AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id=l.purchase_id AND json_extract(r.data,'$.overReceipt')=1)`))
 	purchases, e := recordsWhere(db, `kind='purchases' AND status!='draft'`)
 	if e != nil {
 		return append(broken, "purchases: "+e.Error())
