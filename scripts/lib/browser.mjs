@@ -219,6 +219,9 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         ? `document.querySelector(${JSON.stringify(selector)})`
         : `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => e.textContent.trim() === ${JSON.stringify(text)})`;
       await wait(`!!(${target})`, `${selector} ${text || ''}`);
+      // Measure after Elm's next render: typing just before may move the target (a field
+      // problem that goes away), and a person cannot click within that frame either.
+      await nextFrames();
       const position = await evaluate(`(() => {
         const element = ${target};
         element.scrollIntoView({block: 'center'});
@@ -254,6 +257,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         await click(selector);
         await key('a', process.platform === 'darwin' ? 4 : 2);
         await send('Input.insertText', { text: value });
+        await nextFrames();
       },
       /**
        * Gives files to the first element matching `selector` (an `<input type="file">`), as if
