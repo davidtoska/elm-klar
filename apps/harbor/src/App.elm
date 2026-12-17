@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, persistPreferences, quotationMsg, quotationsDid, scoped, settleReply, shortcutMsg, shortcuts)
+module App exposing (Model, Msg(..), Pages, PagesMsg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, initPages, onSameRoute, orderDid, ordersDid, pagesMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, refreshPages, sameRoutePages, scoped, settleReply, shortcutMsg, shortcuts)
 
 {-| Main's model, its messages and the small helpers every part of Main uses: the session, the
 scoped path, a reply for the current generation. Main keeps `init`, `update` and the port;
@@ -29,10 +29,16 @@ import Page.CustomerForm
 import Page.Customers as Customers
 import Page.Order
 import Page.Orders as Orders
+import Page.Portal
+import Page.PortalOffer
+import Page.PortalOrder
 import Page.Quotation
 import Page.Quotations as Quotations
+import Page.Request
+import Page.Requests
 import Page.SignIn as SignIn
 import Route exposing (Route)
+import Screen exposing (Screen(..))
 import Task
 import Time
 
@@ -65,6 +71,7 @@ type alias Model =
     , quotation : Page.Quotation.Model
     , quotations : Quotations.Model
     , shortcuts : Shortcut.State
+    , pages : Pages
     }
 
 
@@ -102,7 +109,32 @@ type Msg
     | QuotationMsg Page.Quotation.Msg
     | QuotationsMsg Quotations.Msg
     | ShortcutMsg Shortcut.Msg
+    | PagesMsg PagesMsg
     | NoOp
+
+
+{-| The state of the screens of H15: the portal (home, offer, order) and the requests (list, page).
+-}
+type alias Pages =
+    { home : Remote Page.Portal.Home
+    , offer : Remote Page.PortalOffer.Offer
+    , order : Remote Page.PortalOrder.Order
+    , request : Remote Page.Request.Request
+    , requests : Page.Requests.Model
+    }
+
+
+type PagesMsg
+    = HomeReply Int (Result Failure Page.Portal.Home)
+    | OfferReply Int (Result Failure Page.PortalOffer.Offer)
+    | OrderReply Int (Result Failure Page.PortalOrder.Order)
+    | RequestReply Int (Result Failure Page.Request.Request)
+    | RequestsMsg Page.Requests.Msg
+
+
+initPages : Pages
+initPages =
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init }
 
 
 currentUser : Model -> Maybe User
@@ -240,15 +272,36 @@ commandEnv model =
     , kind = Route.kind model.route
     , record = Route.record model.route
     , revision =
-        -- The record page, the order or the quotation workspace: whichever holds the record of the address.
+        -- The record page, the order or the quotation workspace, the portal offer or the request page: whichever holds the record of the address.
         [ Remote.toMaybe model.detail, Remote.toMaybe model.quotation.quote |> Maybe.map Tuple.first, Remote.toMaybe model.order.order |> Maybe.map Tuple.first ]
             |> List.filterMap identity
             |> List.filter (\d -> d.record.id == Route.record model.route)
             |> List.head
             |> Maybe.map (.record >> .revision)
+            |> orElse (Remote.toMaybe model.pages.offer |> Maybe.andThen (onRecord model .id .revision))
+            |> orElse (Remote.toMaybe model.pages.request |> Maybe.andThen (onRecord model .id .revision))
             |> Maybe.withDefault 0
     , zone = Settings.zone model.settings
     }
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            fallback
+
+
+onRecord : Model -> (a -> String) -> (a -> Int) -> a -> Maybe Int
+onRecord model id revision page =
+    if id page == Route.record model.route then
+        Just (revision page)
+
+    else
+        Nothing
 
 
 {-| A message of the quotation workspace, which needs the context (its grid reads the locale).
@@ -326,3 +379,113 @@ persistPreferences savePreferences model =
                 Cmd.none
         ]
     )
+
+
+{-| Where a command's outcome goes: a customer's accepted offer is an order in the portal, and an
+offer sent back for a change leaves the portal home; staff open the record's own page.
+-}
+recordRoute : Model -> String -> String -> Route
+recordRoute model kind record =
+    case ( Maybe.map .role (currentActor model), kind ) of
+        ( Just "customer", "orders" ) ->
+            Route model.route.org (Route.PortalOrder record)
+
+        ( Just "customer", "quotations" ) ->
+            Route model.route.org Route.Portal
+
+        _ ->
+            Route.forRecord model.route.org kind record
+
+
+{-| A reply of one of the H15 screens, for the current generation: a failure of sign-in ends the session.
+-}
+pagesMsg : PagesMsg -> Model -> ( Model, Cmd Msg )
+pagesMsg inner model =
+    let
+        set change remote m =
+            { m | pages = change remote m.pages }
+
+        settled current result =
+            Remote.settle current (Result.mapError Api.failureProblem result)
+    in
+    case inner of
+        HomeReply generation result ->
+            settleReply generation result model (set (\r p -> { p | home = r })) (settled model.pages.home)
+
+        OfferReply generation result ->
+            settleReply generation result model (set (\r p -> { p | offer = r })) (settled model.pages.offer)
+
+        OrderReply generation result ->
+            settleReply generation result model (set (\r p -> { p | order = r })) (settled model.pages.order)
+
+        RequestReply generation result ->
+            settleReply generation result model (set (\r p -> { p | request = r })) (settled model.pages.request)
+
+        RequestsMsg msg ->
+            Page.Requests.update (scoped model) msg model.pages.requests |> requestsDid model
+
+
+requestsDid : Model -> ( Page.Requests.Model, Cmd Page.Requests.Msg, Page.Requests.Out ) -> ( Model, Cmd Msg )
+requestsDid model ( requests, cmd, out ) =
+    let
+        pages =
+            model.pages
+    in
+    listDid { model | pages = { pages | requests = requests } } (Cmd.map (RequestsMsg >> PagesMsg) cmd) out
+
+
+{-| What the timer and a visit load for the screens of H15 (the fallback of Main's refresh). A
+page of another record than the one the address names shows its loading state, not the old one.
+-}
+refreshPages : Maybe Screen -> Model -> Cmd Msg -> ( Model, Cmd Msg )
+refreshPages screen base workspaceCmd =
+    let
+        pages =
+            base.pages
+
+        id =
+            Route.record base.route
+
+        generation =
+            base.generation
+
+        fresh current idOf =
+            if (Remote.toMaybe current |> Maybe.map idOf) == Just id then
+                Remote.refresh current
+
+            else
+                Remote.Loading
+
+        load path decoder toMsg =
+            Cmd.batch [ workspaceCmd, get base path decoder (toMsg generation >> PagesMsg) ]
+    in
+    case screen of
+        Just ShowPortal ->
+            ( { base | pages = { pages | home = Remote.refresh pages.home } }, load "portal" Page.Portal.decoder HomeReply )
+
+        Just ShowPortalOffer ->
+            ( { base | pages = { pages | offer = fresh pages.offer .id } }, load ("portal-offer/" ++ id) Page.PortalOffer.decoder OfferReply )
+
+        Just ShowPortalOrder ->
+            ( { base | pages = { pages | order = fresh pages.order .id } }, load ("portal-order/" ++ id) Page.PortalOrder.decoder OrderReply )
+
+        Just ShowRequest ->
+            ( { base | pages = { pages | request = fresh pages.request .id } }, load ("requests/" ++ id) Page.Request.decoder RequestReply )
+
+        Just ShowRequests ->
+            Page.Requests.enter (scoped base) base.query pages.requests |> requestsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+        _ ->
+            ( base, workspaceCmd )
+
+
+{-| The address changed its query only: the requests list follows it.
+-}
+sameRoutePages : Maybe Screen -> Model -> ( Model, Cmd Msg )
+sameRoutePages screen model =
+    case screen of
+        Just ShowRequests ->
+            Page.Requests.enter (scoped model) model.query model.pages.requests |> requestsDid model
+
+        _ ->
+            ( model, Cmd.none )

@@ -5,7 +5,7 @@ Split out of Main in H10.
 -}
 
 import Api exposing (User)
-import App exposing (Model, Msg(..), context, currentUser, scoped, shortcuts)
+import App exposing (Model, Msg(..), PagesMsg(..), context, currentUser, scoped, shortcuts)
 import Browser
 import Command
 import Context exposing (Context)
@@ -31,9 +31,14 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Order
 import Page.Orders as Orders
+import Page.Portal
+import Page.PortalOffer
+import Page.PortalOrder
 import Page.Quotation
 import Page.Quotations as Quotations
 import Page.Record
+import Page.Request
+import Page.Requests as Requests
 import Page.Settings
 import Page.SignIn as SignIn
 import Route
@@ -177,6 +182,40 @@ screenView model ctx =
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
                 }
                 model.quotation
+
+        ShowRequests ->
+            Requests.view ctx
+                { toMsg = RequestsMsg >> PagesMsg
+                , command = CommandMsg
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.pages.requests
+
+        ShowRequest ->
+            Page.Request.view ctx
+                { command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.pages.request
+
+        ShowPortal ->
+            Page.Portal.view ctx { refresh = Refresh } model.route.org model.pages.home
+
+        ShowPortalOffer ->
+            Page.PortalOffer.view ctx
+                { command = CommandMsg
+                , noOp = NoOp
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.pages.offer
+
+        ShowPortalOrder ->
+            Page.PortalOrder.view ctx { refresh = Refresh, noOp = NoOp } model.pages.order
 
         ShowCustomer ->
             Page.Customer.view ctx

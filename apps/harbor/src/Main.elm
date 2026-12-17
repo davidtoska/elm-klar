@@ -90,6 +90,7 @@ init flags url key =
       , quotation = Page.Quotation.init
       , quotations = Quotations.init
       , shortcuts = Shortcut.init
+      , pages = App.initPages
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -157,8 +158,8 @@ refresh model =
                             Just _ ->
                                 ( base, workspaceCmd )
 
-                    _ ->
-                        ( base, workspaceCmd )
+                    ( screen, _ ) ->
+                        App.refreshPages (Just screen) base workspaceCmd
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -187,8 +188,8 @@ update msg model =
                                         Just ShowQuotations ->
                                             Quotations.enter (scoped next) next.query next.quotations |> quotationsDid next
 
-                                        _ ->
-                                            ( next, Cmd.none )
+                                        screen ->
+                                            App.sameRoutePages screen next
                                )
                             |> Tuple.mapSecond (\c -> Cmd.batch [ Cmd.map ShellMsg cmd, c ])
 
@@ -476,6 +477,9 @@ update msg model =
         ShortcutMsg inner ->
             App.shortcutMsg inner model
 
+        PagesMsg inner ->
+            App.pagesMsg inner model
+
         CustomerMsg inner ->
             Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)
 
@@ -574,7 +578,7 @@ applyOut out ( model, cmds ) =
             refresh model |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Go kind record ->
-            ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind record)) :: cmds )
+            ( model, Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)) :: cmds )
 
         Command.Close ->
             case LeaveGuard.request model.route model.guard of

@@ -146,7 +146,19 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Data["reviewReason"] = f["reason"]
 		r.Data["lostReason"] = f["reasonCode"]
 		delete(r.Data, "approval")
+	case "ask-change":
+		if r.Customer != o.actor.Scope {
+			return r, fail(403, "scope", "Only the customer's authorized contact may ask for a change.")
+		}
+		message := strings.TrimSpace(f["message"])
+		if message == "" {
+			return r, invalid("message", "Say what should change.")
+		}
+		backToDraft(&r)
+		delete(r.Data, "sentAt")
+		r.Data["changeRequest"] = Object{"text": message, "by": o.actor.ID, "byName": o.actor.Name, "at": now(), "revision": r.Revision}
 	case "send":
+		delete(r.Data, "changeRequest")
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
 			return r, fail(409, "reviewRequired", "The exact quotation needs independent approval.")
 		}

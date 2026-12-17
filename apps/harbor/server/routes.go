@@ -54,6 +54,9 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"movements", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.movements(c.kc, c.a) }))
 		app.Route("GET "+p+"audit", "audit.read", s.h(func(c *Ctx) (any, error) { return c.s.auditPage(c.kc, c.a) }))
 		app.Route("GET "+p+"availability", "sales.read", s.h(func(c *Ctx) (any, error) { return availabilityRoute(c.s.store.db, c.r.URL.Query(), c.a.Org) }))
+		app.Route("GET "+p+"portal", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalHome(c.a) }))
+		app.Route("GET "+p+"portal-offer/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOffer(c.r, c.a, c.kc.R.PathValue("id")) }))
+		app.Route("GET "+p+"portal-order/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOrder(c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
 		// Revisions only under the scoped prefix: /api/v1/{kind}/{id}/revisions/{n} would collide with

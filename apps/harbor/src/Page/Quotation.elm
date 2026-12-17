@@ -12,6 +12,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Approval as A
+import Copy.Portal as P
 import Copy.Quotation as Q
 import Copy.Sales as T
 import Html exposing (Html)
@@ -29,6 +30,7 @@ import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Page.Approval as Approval exposing (Approval)
 import Page.Lines as Lines
+import Page.Portal exposing (andMap)
 import Page.Revisions as Revisions
 import Route
 import Ui
@@ -43,6 +45,7 @@ type alias QuoteView =
     , validUntil : String
     , availability : List Availability.Line
     , approval : Approval
+    , changeRequest : Maybe { text : String, byName : String }
     }
 
 
@@ -175,15 +178,16 @@ save =
 
 viewDecoder : Decoder QuoteView
 viewDecoder =
-    D.map8 QuoteView
-        (D.field "lines" (D.list Lines.rowDecoder))
-        (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string))))
-        (D.field "status" D.string)
-        (D.field "editable" D.bool)
-        (D.field "currency" D.string)
-        (D.field "validUntil" D.string)
-        (D.field "lines" (D.list (D.field "availability" Availability.decoder)))
-        (D.field "approval" Approval.decoder)
+    D.succeed QuoteView
+        |> andMap (D.field "lines" (D.list Lines.rowDecoder))
+        |> andMap (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string))))
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "editable" D.bool)
+        |> andMap (D.field "currency" D.string)
+        |> andMap (D.field "validUntil" D.string)
+        |> andMap (D.field "lines" (D.list (D.field "availability" Availability.decoder)))
+        |> andMap (D.field "approval" Approval.decoder)
+        |> andMap (D.oneOf [ D.field "changeRequest" (D.nullable (D.map2 (\t n -> { text = t, byName = n }) (D.field "text" D.string) (D.field "byName" D.string))), D.succeed Nothing ])
 
 
 type alias Config msg =
@@ -243,6 +247,12 @@ body ctx config model ( detail, quote ) =
         [ Badge.status (Ui.statusTone quote.status) (Copy.state locale ++ ": " ++ quote.status)
         , Html.text (Q.validUntil locale quote.validUntil)
         ]
+    , case quote.changeRequest of
+        Just request ->
+            Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-change-request", Alert.title (P.changeRequestedBy locale request.byName), Alert.settings ctx.settings ] request.text
+
+        Nothing ->
+            Html.text ""
     , if quote.editable && List.member quote.status [ "in review", "approved" ] then
         Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale)
 

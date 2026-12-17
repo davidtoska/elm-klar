@@ -349,7 +349,7 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 		"customerTitle": customer.Title, "priceList": str(customer.Data, "priceList"),
 		"validUntil": firstNonEmpty(str(r.Data, "validUntil"), str(r.Data, "date")), "paymentTerms": num(r.Data, "paymentTerms"), "note": str(r.Data, "note"),
 		"availability": Object{"inStock": inStock, "short": short, "shortUnits": shortUnits, "earliest": earliest},
-		"approval":     approval, "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
+		"approval":     approval, "changeRequest": objectOf(r.Data, "changeRequest"), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
 	}, nil
 }
 

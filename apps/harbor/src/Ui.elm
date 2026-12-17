@@ -51,7 +51,7 @@ navigation ctx =
                     [ SideNav.section (Copy.area ctx.locale name) (List.map item visible) ]
     in
     if ctx.user.actor.role == "customer" then
-        section "yours" [ "work", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "documents" ]
+        section "yours" [ "portal", "requests", "documents" ]
 
     else if ctx.user.actor.role == "supplier" then
         section "yours" [ "work", "rfqs", "offers", "purchases", "documents" ]
@@ -72,6 +72,9 @@ kindIcon kind =
     case kind of
         "work" ->
             Icon.dashboard
+
+        "portal" ->
+            Icon.shoppingBag
 
         "customers" ->
             Icon.users

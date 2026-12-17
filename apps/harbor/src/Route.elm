@@ -26,6 +26,9 @@ module Route exposing
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
+    #/harbor/portal                Portal       (the customer portal, H15)
+    #/harbor/portal/offers/q-1     PortalOffer "q-1"
+    #/harbor/portal/orders/o-1     PortalOrder "o-1"
     #/harbor/anything/else         NotFound "anything/else"
 
 -}
@@ -40,6 +43,9 @@ type Page
     | Reports
     | Settings
     | Audit
+    | Portal
+    | PortalOffer String
+    | PortalOrder String
     | Kind String
     | Item String String
     | Edit String String
@@ -73,6 +79,9 @@ forKind org name =
 
         "reports" ->
             Route org Reports
+
+        "portal" ->
+            Route org Portal
 
         _ ->
             Route org (Kind name)
@@ -138,6 +147,15 @@ pageOf segments =
         [ "audit" ] ->
             Audit
 
+        [ "portal" ] ->
+            Portal
+
+        [ "portal", "offers", id ] ->
+            PortalOffer id
+
+        [ "portal", "orders", id ] ->
+            PortalOrder id
+
         [ name ] ->
             if List.member name kinds then
                 Kind name
@@ -176,6 +194,15 @@ href route =
                 Audit ->
                     "/audit"
 
+                Portal ->
+                    "/portal"
+
+                PortalOffer id ->
+                    "/portal/offers/" ++ id
+
+                PortalOrder id ->
+                    "/portal/orders/" ++ id
+
                 Kind name ->
                     "/" ++ name
 
@@ -208,6 +235,15 @@ kind route =
         Audit ->
             "audit"
 
+        Portal ->
+            "portal"
+
+        PortalOffer _ ->
+            "quotations"
+
+        PortalOrder _ ->
+            "orders"
+
         Kind name ->
             name
 
@@ -232,6 +268,12 @@ record route =
         Edit _ id ->
             id
 
+        PortalOffer id ->
+            id
+
+        PortalOrder id ->
+            id
+
         _ ->
             ""
 
@@ -252,6 +294,15 @@ title locale route =
 
         Audit ->
             Copy.auditLog locale
+
+        Portal ->
+            Copy.kind locale "portal"
+
+        PortalOffer _ ->
+            Copy.kind locale "portal"
+
+        PortalOrder _ ->
+            Copy.kind locale "portal"
 
         Kind name ->
             Copy.kind locale name

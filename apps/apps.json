@@ -77,7 +77,8 @@
       "browserTests": [
         "apps/harbor/scripts/browser.test.mjs",
         "apps/harbor/scripts/browser-sales.test.mjs",
-        "apps/harbor/scripts/browser-approval.test.mjs"
+        "apps/harbor/scripts/browser-approval.test.mjs",
+        "apps/harbor/scripts/browser-portal.test.mjs"
       ]
     },
     {

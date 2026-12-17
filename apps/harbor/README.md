@@ -11,6 +11,21 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H15, requests and the customer portal)
+
+Staff have a Requests list (`#/harbor/requests?status=&search=`, `ServerList` with a status filter) and a
+Request page (`#/harbor/requests/{id}`: the original text as Markdown, the facts, "Prepare quotation" is the
+server's `quote` action, or a link to the quotation already prepared; `view` from `requestView`). A customer
+signs in to the portal (`#/harbor/portal`): offers to answer and orders on their way as cards, the offer page
+(`portal/offers/{id}`: the exact revision, lines, totals with VAT, a `Diff.fields` of what changed since the
+revision before it, Accept and "Ask for a change" as the server's typed forms) and the order page
+(`portal/orders/{id}`: progress and shipments per delivery site). The server answers `GET P/portal`,
+`P/portal-offer/{id}` and `P/portal-order/{id}` from hand-built projections (`server/portal.go`): never `cost`,
+`margin`, `supplier`, `notes` or the approval block. The quotation action `ask-change` (customer, from sent)
+returns the offer to draft and stores the text, which Morgan reads in an alert on the quotation. A supplier gets an
+empty portal until H40. Tests: `-run TestPortal` (3), `scripts/browser-portal.test.mjs` (3 cases: J1 completed at
+390 px with one order and 80 reserved, ask-change, the requests screens).
+
 ## Status (H13, quotation workspace)
 
 Quotations have their own list (`#/harbor/quotations?quick=`: mine in draft, waiting for approval,

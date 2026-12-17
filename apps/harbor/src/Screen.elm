@@ -25,6 +25,11 @@ type Screen
     | ShowOrder
     | ShowQuotation
     | ShowQuotations
+    | ShowRequests
+    | ShowRequest
+    | ShowPortal
+    | ShowPortalOffer
+    | ShowPortalOrder
 
 
 screenOf : User -> Route -> Screen
@@ -32,20 +37,33 @@ screenOf user route =
     case Route.permission route of
         Just permission ->
             if List.member permission user.permissions then
-                allowedScreen route
+                allowedScreen user route
 
             else
                 ShowNoAccess permission
 
         Nothing ->
-            allowedScreen route
+            allowedScreen user route
 
 
-allowedScreen : Route -> Screen
-allowedScreen route =
+allowedScreen : User -> Route -> Screen
+allowedScreen user route =
     case route.page of
         Route.Work ->
-            ShowHome
+            if List.member user.actor.role [ "customer", "supplier" ] then
+                ShowPortal
+
+            else
+                ShowHome
+
+        Route.Portal ->
+            ShowPortal
+
+        Route.PortalOffer _ ->
+            ShowPortalOffer
+
+        Route.PortalOrder _ ->
+            ShowPortalOrder
 
         Route.Reports ->
             ShowHome
@@ -66,6 +84,9 @@ allowedScreen route =
         Route.Kind "quotations" ->
             ShowQuotations
 
+        Route.Kind "requests" ->
+            ShowRequests
+
         Route.Kind _ ->
             ShowRecords
 
@@ -80,6 +101,9 @@ allowedScreen route =
 
         Route.Item "quotations" _ ->
             ShowQuotation
+
+        Route.Item "requests" _ ->
+            ShowRequest
 
         Route.Item _ _ ->
             ShowRecords

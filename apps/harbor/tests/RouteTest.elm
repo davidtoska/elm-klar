@@ -19,6 +19,7 @@ routes =
         , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
         , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
         , [ Route "harbor" (Item "customers" "new"), Route "harbor" (Edit "customers" "harbor-customer-beacon") ]
+        , [ Route "harbor" Portal, Route "harbor" (PortalOffer "harbor-quotation-1"), Route "cove" (PortalOrder "cove-order-1") ]
         , [ Route "harbor" (NotFound "nowhere"), Route "harbor" (NotFound "orders/a/b"), Route "harbor" (NotFound "work/extra") ]
         ]
 
@@ -46,6 +47,13 @@ suite =
             \_ ->
                 List.map Route.permission [ Route "harbor" Audit, Route "harbor" Reports, Route "harbor" (Kind "orders"), Route "harbor" (Item "invoices" "x"), Route "harbor" Settings, Route "harbor" (Kind "products") ]
                     |> Expect.equal [ Just "audit.read", Just "reports.read", Just "sales.read", Just "finance.read", Nothing, Nothing ]
+        , test "a portal offer and order name the quotation and the order for commands, and need no area permission" <|
+            \_ ->
+                ( List.map Route.kind [ Route "harbor" Portal, Route "harbor" (PortalOffer "q"), Route "harbor" (PortalOrder "o") ]
+                , List.map Route.record [ Route "harbor" (PortalOffer "q"), Route "harbor" (PortalOrder "o") ]
+                , Route.permission (Route "harbor" (PortalOffer "q"))
+                )
+                    |> Expect.equal ( [ "portal", "quotations", "orders" ], [ "q", "o" ], Nothing )
         , test "the title follows the route and the language" <|
             \_ ->
                 ( Route.title Locale.en (Route "harbor" (Kind "orders")), Route.title Locale.nb (Route "harbor" (Kind "orders")), Route.title Locale.en (Route "harbor" Settings) )

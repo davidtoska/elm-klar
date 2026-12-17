@@ -57,6 +57,17 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "requests" {
+		view, e := requestView(s.store.db, a.Org, record)
+		if e != nil {
+			return nil, e
+		}
+		if a.Role == "customer" {
+			// The customer reads its own request, never the draft that was prepared from it.
+			view["quotation"], view["quotationStatus"], view["quotationTitle"] = "", "", ""
+		}
+		out["view"] = view
+	}
 	if kind == "quotations" && a.Role != "customer" {
 		if out["view"], e = quotationView(s.store.db, a.Org, record, clock()); e != nil {
 			return nil, e

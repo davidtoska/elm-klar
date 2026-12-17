@@ -63,6 +63,9 @@ kind locale name =
         "requests" ->
             pick locale "Requests" "Forespørsler"
 
+        "portal" ->
+            pick locale "Customer portal" "Kundeportal"
+
         "products" ->
             pick locale "Product catalogue" "Produktkatalog"
 

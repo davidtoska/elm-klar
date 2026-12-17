@@ -1,0 +1,147 @@
+module Page.PortalOrder exposing (Order, decoder, view)
+
+{-| Screen 28, Portal order (H15): tracking per delivery site. The order's own state and
+delivered share on top, then a card per site with a progress bar of what was delivered, the
+lines ordered for the site and its shipments with their state and planned date.
+-}
+
+import Context exposing (Context)
+import Copy
+import Copy.Portal as P
+import Html exposing (Html)
+import Json.Decode as D exposing (Decoder)
+import Klar.Badge as Badge
+import Klar.Card as Card
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.PageHeader as PageHeader
+import Klar.Progress as Progress
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Table as Table
+import Klar.Text as Text
+import Page.Portal exposing (andMap, money)
+import Route
+import Ui
+
+
+type alias Shipment =
+    { number : String, status : String, quantity : Int, due : String }
+
+
+type alias Site =
+    { id : String
+    , name : String
+    , ordered : Int
+    , delivered : Int
+    , lines : List { product : String, quantity : Int, delivered : Int }
+    , shipments : List Shipment
+    }
+
+
+type alias Order =
+    { id : String
+    , number : String
+    , title : String
+    , status : String
+    , currency : String
+    , total : Int
+    , due : String
+    , ordered : Int
+    , delivered : Int
+    , sites : List Site
+    }
+
+
+decoder : Decoder Order
+decoder =
+    D.succeed Order
+        |> andMap (D.field "id" D.string)
+        |> andMap (D.field "number" D.string)
+        |> andMap (D.field "title" D.string)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "currency" D.string)
+        |> andMap (D.field "total" D.int)
+        |> andMap (D.field "due" D.string)
+        |> andMap (D.field "ordered" D.int)
+        |> andMap (D.field "delivered" D.int)
+        |> andMap (D.field "sites" (D.list siteDecoder))
+
+
+siteDecoder : Decoder Site
+siteDecoder =
+    D.succeed Site
+        |> andMap (D.field "id" D.string)
+        |> andMap (D.field "name" D.string)
+        |> andMap (D.field "ordered" D.int)
+        |> andMap (D.field "delivered" D.int)
+        |> andMap (D.field "lines" (D.list (D.map3 (\p q d -> { product = p, quantity = q, delivered = d }) (D.field "product" D.string) (D.field "quantity" D.int) (D.field "delivered" D.int))))
+        |> andMap (D.field "shipments" (D.list (D.map4 Shipment (D.field "number" D.string) (D.field "status" D.string) (D.field "quantity" D.int) (D.field "due" D.string))))
+
+
+view : Context -> { refresh : msg, noOp : msg } -> Remote Order -> Html msg
+view ctx config order =
+    let
+        locale =
+            ctx.locale
+    in
+    Layout.stack [ Layout.gap 6 ]
+        [ PageHeader.view
+            [ PageHeader.title (Remote.toMaybe order |> Maybe.map (.number >> P.orderOf locale) |> Maybe.withDefault (Copy.kind locale "orders"))
+            , PageHeader.backLink { href = Route.href (Route.forKind ctx.user.actor.org "portal"), label = P.back locale }
+            , PageHeader.subtitle (P.orderIntro locale)
+            ]
+        , Layout.stack [] (RemoteView.view [ RemoteView.id "portal-order", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] order (body ctx config))
+        ]
+
+
+body : Context -> { a | noOp : msg } -> Order -> List (Html msg)
+body ctx config order =
+    let
+        locale =
+            ctx.locale
+    in
+    [ Layout.row [ Layout.gap 3, Layout.wrap ]
+        [ Badge.status (Ui.statusTone order.status) (Copy.state locale ++ ": " ++ order.status)
+        , Text.caption (P.due locale ++ ": " ++ order.due)
+        , Text.caption (P.total locale ++ ": " ++ money ctx order.currency order.total)
+        ]
+    , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
+    , Text.heading (P.sitesTitle locale)
+    , Layout.stack [ Layout.gap 4 ] (List.map (siteCard ctx config) order.sites)
+    ]
+
+
+siteCard : Context -> { a | noOp : msg } -> Site -> Html msg
+siteCard ctx config site =
+    let
+        locale =
+            ctx.locale
+    in
+    Card.view [ Card.title site.name, Card.id ("portal-site-" ++ site.id) ]
+        [ Progress.view
+            [ Progress.label (P.deliveredOf locale site.delivered site.ordered)
+            , Progress.outOf site.delivered (max 1 site.ordered)
+            , Progress.showValue
+            , Progress.settings ctx.settings
+            ]
+        , Layout.stack [ Layout.gap 1 ] (List.map (\l -> Text.caption (l.product ++ ": " ++ P.deliveredOf locale l.delivered l.quantity)) site.lines)
+        , if List.isEmpty site.shipments then
+            Text.caption (P.noShipments locale)
+
+          else
+            Table.view (\_ -> config.noOp)
+                [ Table.rowId Ids.string .number
+                , Table.remote (Remote.Loaded site.shipments)
+                , Table.columns
+                    [ Table.text (Table.columnId "number") (P.shipmentNumber locale) .number [ Table.unsortable ]
+                    , Table.text (Table.columnId "due") (P.due locale) .due [ Table.unsortable ]
+                    , Table.text (Table.columnId "quantity") (P.quantity locale) (.quantity >> String.fromInt) [ Table.unsortable ]
+                    , Table.status (Table.columnId "status") (P.status locale) (\s -> ( Ui.statusTone s.status, s.status )) [ Table.unsortable ]
+                    ]
+                , Table.ariaLabel (P.shipmentsTitle locale ++ " " ++ site.name)
+                , Table.unpaged
+                , Table.settings ctx.settings
+                ]
+                (Table.init ("portal-shipments-" ++ site.id))
+        ]
