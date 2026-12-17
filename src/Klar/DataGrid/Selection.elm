@@ -61,7 +61,8 @@ targetCells : Env msg -> Int -> Int -> List ( Int, Int )
 targetCells env ri ci =
     case env.range of
         Just r ->
-            List.concatMap (\row -> List.map (\col -> ( row, col )) (List.range r.start r.end)) (List.range r.top r.bottom)
+            -- the column of Remove buttons (`onRemove`) is no cell to write
+            List.concatMap (\row -> List.map (\col -> ( row, col )) (List.range r.start (min r.end (env.dataCols - 1)))) (List.range r.top r.bottom)
 
         Nothing ->
             [ ( ri, ci ) ]
@@ -81,9 +82,12 @@ shownAt env r c =
         env.ownAt r c
 
 
-rangeSize : Range -> Int
-rangeSize r =
-    (r.bottom - r.top + 1) * (r.end - r.start + 1)
+{-| The number of cells of data in a range: the column of Remove buttons (`onRemove`)
+is not counted.
+-}
+rangeSize : Env msg -> Range -> Int
+rangeSize env r =
+    (r.bottom - r.top + 1) * max 0 (min r.end (env.dataCols - 1) - r.start + 1)
 
 
 {-| A cell's row and column index in the grid as drawn, if it is there (read when a key

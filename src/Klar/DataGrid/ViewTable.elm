@@ -13,9 +13,8 @@ import Klar.DataGrid.DomIds exposing (footDomId, gridDomId)
 import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
-import Klar.DataGrid.Texts exposing (rowNameOf)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
-import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownSave, totalOf)
+import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownOf, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -58,10 +57,34 @@ viewTable env config rows layout rowCount colCount =
         removing =
             case ( config.onRemove, config.toId ) of
                 ( Just toMsg, Just toId ) ->
-                    \key row -> Just { msg = toMsg (toId row), label = Locale.pick config.locale { en = "Remove row: ", nb = "Fjern rad: " } ++ rowNameOf config key row }
+                    \ri key row ->
+                        let
+                            -- the row's name as the user sees it (typed text included); a row
+                            -- with an empty first cell is named by its number
+                            shown =
+                                case config.columns of
+                                    first :: _ ->
+                                        if first.removes then
+                                            ""
+
+                                        else
+                                            String.trim (shownOf config.locale first (draftOf config env.state key row))
+
+                                    [] ->
+                                        ""
+                        in
+                        Just
+                            { msg = toMsg (toId row)
+                            , label =
+                                if shown == "" then
+                                    Locale.pick config.locale { en = "Remove row ", nb = "Fjern rad " } ++ String.fromInt (ri + 1)
+
+                                else
+                                    Locale.pick config.locale { en = "Remove row: ", nb = "Fjern rad: " } ++ shown
+                            }
 
                 _ ->
-                    \_ _ -> Nothing
+                    \_ _ _ -> Nothing
 
         -- the columns that share the room left beside the pinned ones and the narrow
         -- column of Remove buttons
@@ -280,7 +303,7 @@ viewTable env config rows layout rowCount colCount =
                                                 row
                                             )
                                             (shownSave config (not (List.isEmpty (editedCells config env.state key row))) row |> Maybe.map Tuple.second)
-                                            (removing key row)
+                                            (removing ri key row)
                                         )
                                         config.columns
                                     )

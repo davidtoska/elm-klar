@@ -350,7 +350,7 @@ cellKey env ri ci key editable texts event =
                         { anchor = { row = a.row, column = a.column }
                         , far = { row = far.row, column = far.column }
                         , at = here
-                        , count = (r2 - r1 + 1) * (c2 - c1 + 1)
+                        , count = (r2 - r1 + 1) * max 0 (min c2 (env.dataCols - 1) - c1 + 1)
                         }
                     )
                 )

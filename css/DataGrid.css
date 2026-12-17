@@ -466,6 +466,9 @@
 .klar-data-grid__remove:hover {
   background: var(--klar-danger-subtle);
   color: var(--klar-danger);
+}/* the cell around the button draws the ring, not the button too */
+.klar-data-grid__remove:focus-visible {
+  outline: none;
 }
 .klar-data-grid__cell:has(> .klar-data-grid__remove:focus) {
   outline: 2px solid var(--klar-focus-color);
@@ -500,6 +503,12 @@
   }
   .klar-data-grid__remove:hover {
     color: CanvasText;
+  }/* the icon in the selected cell's colours; only the cell draws the focus ring, not the button inside it too */
+  .klar-data-grid__cell--selected .klar-data-grid__remove {
+    color: HighlightText;
+  }
+  .klar-data-grid__remove:focus-visible {
+    outline: none !important;
   }
   .klar-data-grid__cell--selected {
     background: Highlight;

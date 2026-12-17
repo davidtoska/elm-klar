@@ -71,15 +71,28 @@ start =
 
 key : { ctrl : Bool } -> String -> ( String, Encode.Value )
 key mods name_ =
+    keyWith { ctrl = mods.ctrl, shift = False, repeat = False } name_
+
+
+keyWith : { ctrl : Bool, shift : Bool, repeat : Bool } -> String -> ( String, Encode.Value )
+keyWith mods name_ =
     Event.custom "keydown"
         (Encode.object
             [ ( "key", Encode.string name_ )
             , ( "ctrlKey", Encode.bool mods.ctrl )
             , ( "metaKey", Encode.bool False )
-            , ( "shiftKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool mods.shift )
             , ( "altKey", Encode.bool False )
+            , ( "repeat", Encode.bool mods.repeat )
             ]
         )
+
+
+{-| The grid's status line has this text.
+-}
+says : String -> Grid.State String -> Expect.Expectation
+says words state =
+    Grid.view GridMsg attributes state |> Query.fromHtml |> Query.has [ S.containing [ S.text words ] ]
 
 
 cellOf : List (Grid.Attribute String Product Msg) -> Grid.State String -> String -> Grid.ColumnId -> Query.Single Msg
@@ -192,6 +205,69 @@ suite =
                                 |> Query.has [ S.attribute (Attr.value "Hammer\tp1\nSaw\tp2") ]
                         )
                     |> Result.withDefault (Expect.fail "the copy keys were not handled")
+        , test "a held Enter (a repeated keydown) removes nothing" <|
+            \_ ->
+                start
+                    |> step "p1" name (key { ctrl = False } "End")
+                    |> Result.map (\state -> sent state "p1" removeColumn (keyWith { ctrl = False, shift = False, repeat = True } "Enter") |> Expect.notEqual (Ok (Remove "p1")))
+                    |> Result.withDefault (Expect.fail "End did not move")
+        , test "a click with Ctrl (Mod+Enter's click) removes nothing" <|
+            \_ ->
+                cellOf attributes start "p1" removeColumn
+                    |> Query.find [ S.tag "button" ]
+                    |> Event.simulate (Event.custom "click" (Encode.object [ ( "shiftKey", Encode.bool False ), ( "ctrlKey", Encode.bool True ) ]))
+                    |> Event.toResult
+                    |> Expect.err
+        , test "the Remove gridcell is aria-readonly" <|
+            \_ ->
+                cellOf attributes start "p1" removeColumn
+                    |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
+        , test "a range that ends on the Remove cell draws the clipboard box there, and the button leaves the focus" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } "End")
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \s -> Grid.focusedCell Ids.string s |> Maybe.map (.column >> Grid.columnName) |> Expect.equal (Just "klar:remove")
+                                , \s -> cellOf attributes s "p1" removeColumn |> Query.has [ S.class "klar-data-grid__clipboard" ]
+                                , \s -> cellOf attributes s "p1" removeColumn |> Query.find [ S.tag "button" ] |> Query.has [ S.attribute (Attr.tabindex -1) ]
+                                ]
+                                state
+                        )
+                    |> Result.withDefault (Expect.fail "Shift+End did not extend")
+        , test "a copy from the Remove cell of a range copies the cells of data" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } "End")
+                    |> Result.andThen (step "p1" removeColumn (key { ctrl = True } "c"))
+                    |> Result.map
+                        (\state ->
+                            cellOf attributes state "p1" removeColumn
+                                |> Query.find [ S.tag "textarea" ]
+                                |> Query.has [ S.attribute (Attr.value "Hammer\tp1") ]
+                        )
+                    |> Result.withDefault (Expect.fail "the copy keys were not handled")
+        , test "a whole row selected counts its cells of data only" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } " ")
+                    |> Result.map (says "2 cells selected.")
+                    |> Result.withDefault (Expect.fail "Shift+Space was not handled")
+        , test "typing on the Remove cell of a range does not say Enter removes the row" <|
+            \_ ->
+                start
+                    |> step "p1" name (keyWith { ctrl = False, shift = True, repeat = False } "End")
+                    |> Result.andThen (step "p1" removeColumn (key { ctrl = False } "x"))
+                    |> Result.map (\state -> Grid.view GridMsg attributes state |> Query.fromHtml |> Query.hasNot [ S.containing [ S.text "Enter removes the row." ] ])
+                    |> Result.withDefault (Expect.fail "a key was not handled")
+        , test "a row whose first cell is empty is named by its number" <|
+            \_ ->
+                Grid.view GridMsg (attributes ++ [ Grid.remote (Remote.Loaded [ { sku = "p1", name = "Hammer" }, { sku = "p2", name = "" } ]) ]) start
+                    |> Query.fromHtml
+                    |> Query.find [ S.id (Grid.cellId Ids.string start "p2" removeColumn) ]
+                    |> Query.find [ S.tag "button" ]
+                    |> Query.has [ S.attribute (Attr.attribute "aria-label" "Remove row 2") ]
         , test "the column is not in changes and leaves canSave alone" <|
             \_ ->
                 Expect.all

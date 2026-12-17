@@ -2101,15 +2101,26 @@ the grid with `focusAfterRemoval`, in the same `update`.
 
 The buttons are a last column of the grid, after the columns you give, with no header
 text (screen readers hear "Remove row"; "Fjern rad" in Norwegian). Each is named for
-its row by the text of the first column: "Remove row: Hammer". The column is in the
-grid's arrow path: the button is focused as a cell is (the Tab stop when its cell has
-it), and Enter or Space on it removes the row, as a click does. With a range of cells
-selected, Enter moves inside the range as on any cell. Delete keeps its meaning
-everywhere: it empties a cell (Delete on the button's cell removes nothing, and the
-status line says "Enter removes the row"). The column is read-only: a paste or a fill
-skips it, and a copy of a range leaves it out. After a removal `focusAfterRemoval`
-puts the focus on the Remove button of the next row (else the row before it), so
-pressing Enter again removes the next row, as in a list.
+its row by the text of its first column as the user sees it, typed text included:
+"Remove row: Hammer"; a row whose first cell is empty is named by its number, "Remove
+row 4". The column is in the grid's arrow path: the button is focused as a cell is
+(the Tab stop when its cell has it), and Enter or Space on it removes the row, as a
+click does. A held Enter removes one row, not row after row, and Mod+Enter or a click
+with a modifier key removes nothing. Delete keeps its meaning everywhere: it empties a
+cell (Delete on the button's cell removes nothing, and the status line says "Enter
+removes the row").
+
+With a range of cells selected the column is a read-only column: Enter moves inside
+the range as on any cell, and copy, cut and paste work from its cells as from any
+other. It holds no data: a copy leaves it out, a paste or a fill skips it, and the
+cells counted ("6 cells selected", "Copied 6 cells") are cells of data only. After a
+removal `focusAfterRemoval` puts the focus on the Remove button of the next row (else
+the row before it), so pressing Enter again removes the next row, as in a list.
+
+Every row gets the same enabled button. A row that may not go yet (its save is on its
+way, the server owns it) is the application's to guard: ignore `RemoveLine` for it in
+`update` and say why next to the grid (a `Klar.Alert`, or the page's status line), so
+the press is not met with silence.
 
 What was typed in a removed row is no longer in `changes`, `problems` or `canSave`
 (they read the rows you give); keep the removed ids yourself when the server must
@@ -2436,6 +2447,7 @@ view toMsg_ attributes (State s) =
                             False
             , lastRow = rowCount - 1
             , lastCol = colCount - 1
+            , dataCols = List.length (List.filter (\c -> not c.removes) config.columns)
             , stop = stop
             , geometry = geometry
             , footed = hasFooter config

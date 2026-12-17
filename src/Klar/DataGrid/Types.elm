@@ -418,6 +418,10 @@ type alias Env msg =
     , columnsEditable : Array Bool
     , lastRow : Int
     , lastCol : Int
+
+    -- how many columns hold data: all but the column of Remove buttons (`onRemove`), which
+    -- is last; the cells counted and written in a range are among these
+    , dataCols : Int
     , stop : Maybe ( String, String )
     , range : Maybe Range
 

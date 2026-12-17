@@ -45,11 +45,17 @@ viewCell env ri key row draft shownRowSave remove ci column =
 {-| The cell of a row's Remove button (`onRemove`): a read-only gridcell in the arrow path
 whose button holds the focus when the cell has it, in place of the clipboard box (the
 button has the box's DOM id then, so every move, `focus` and the Tab stop land on it).
-Enter on it sends the message (its default, a click, is prevented, so it is sent once);
-Space is left to the button, whose click sends it; with a range Enter moves inside the
-range, as on any cell. Every other key is the cell's (`cellKeys`): a key that would
-edit says "Enter removes the row". A click with Shift extends the range and removes
-nothing.
+Enter on it sends the message (its default, a click, is prevented, so it is sent once;
+a held Enter's repeats send nothing, so holding it does not remove row after row);
+Space is left to the button, whose click sends it. A click with a modifier key (Shift
+extends the range; Mod+Enter is the page's) removes nothing.
+
+With a range of cells the focused Remove cell draws the clipboard box, as any cell, and
+its button is out of the focus: Enter moves inside the range, and copy, cut and paste
+work on the range (the column itself is never copied, written or counted). Every other
+key is the cell's (`cellKeys`): without a range a key that would edit says "Enter
+removes the row"; with one a printable key does nothing.
+
 -}
 viewRemoveCell : Env msg -> Int -> String -> { msg : msg, label : String } -> Int -> ColumnData row -> Html msg
 viewRemoveCell env ri key removing ci c =
@@ -75,24 +81,41 @@ viewRemoveCell env ri key removing ci c =
             else
                 ""
 
+        ranged =
+            here && env.range /= Nothing
+
         removeKeys =
-            Internal.keyEvent
+            Decode.map2 Tuple.pair
+                Internal.keyEvent
+                (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
                 |> Decode.andThen
-                    (\event ->
+                    (\( event, repeat ) ->
                         if env.range /= Nothing then
-                            Decode.fail "with a range Enter moves inside it"
+                            if String.length event.key == 1 && not (event.ctrl || event.meta || event.alt) then
+                                -- typing on a range: not "Enter removes the row", which moves inside it
+                                Decode.succeed { message = env.toMsg NoOp, stopPropagation = False, preventDefault = True }
+
+                            else
+                                Decode.fail "with a range Enter moves inside it"
 
                         else
-                            case keyName event of
-                                Just "Enter" ->
+                            case ( keyName event, repeat ) of
+                                ( Just "Enter", False ) ->
                                     Decode.succeed { message = removing.msg, stopPropagation = False, preventDefault = True }
 
-                                Just " " ->
+                                ( Just "Enter", True ) ->
+                                    -- a held Enter removes one row, not row after row
+                                    Decode.succeed { message = env.toMsg NoOp, stopPropagation = False, preventDefault = True }
+
+                                ( Just " ", _ ) ->
                                     Decode.succeed { message = env.toMsg NoOp, stopPropagation = False, preventDefault = False }
 
                                 _ ->
                                     Decode.fail "a key of the cell"
                     )
+
+        rangeHintId =
+            proxyDomId s.id ++ "_-_range"
     in
     Html.div
         [ Internal.cls
@@ -121,6 +144,7 @@ viewRemoveCell env ri key removing ci c =
              else
                 "false"
             )
+        , Attr.attribute "aria-readonly" "true"
         , Attr.tabindex -1
         , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
         , Event.preventDefaultOn "mousedown" (shiftClick env ri ci key Nothing)
@@ -137,13 +161,13 @@ viewRemoveCell env ri key removing ci c =
         [ Html.button
             [ Internal.cls [ "klar-data-grid__remove" ]
             , Attr.type_ "button"
-            , if here then
+            , if here && not ranged then
                 Attr.id (proxyDomId s.id)
 
               else
                 Internal.noAttr
             , Attr.tabindex
-                (if here then
+                (if here && not ranged then
                     0
 
                  else
@@ -152,11 +176,11 @@ viewRemoveCell env ri key removing ci c =
             , Attr.attribute "aria-label" removing.label
             , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
             , Event.on "click"
-                (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ]
+                (Decode.map4 (\a b c_ d -> a || b || c_ || d) (modifierHeld "shiftKey") (modifierHeld "ctrlKey") (modifierHeld "metaKey") (modifierHeld "altKey")
                     |> Decode.andThen
-                        (\shift ->
-                            if shift then
-                                Decode.fail "Shift+click extends the range"
+                        (\modified ->
+                            if modified then
+                                Decode.fail "Shift+click extends the range; Mod+Enter is the page's"
 
                             else
                                 Decode.succeed removing.msg
@@ -164,7 +188,23 @@ viewRemoveCell env ri key removing ci c =
                 )
             ]
             [ Icon.view Icon.trash ]
+        , if ranged then
+            viewProxy env ri ci key c { shown = "", own = "", described = [ rangeHintId ], invalid = False }
+
+          else
+            Html.text ""
+        , if ranged then
+            Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id rangeHintId, Attr.attribute "aria-hidden" "true" ]
+                [ Html.text (Locale.pick env.locale { en = "Escape ends the range.", nb = "Escape avslutter utvalget." }) ]
+
+          else
+            Html.text ""
         ]
+
+
+modifierHeld : String -> Decode.Decoder Bool
+modifierHeld field =
+    Decode.oneOf [ Decode.field field Decode.bool, Decode.succeed False ]
 
 
 viewDataCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
@@ -632,7 +672,7 @@ viewProxy : Env msg -> Int -> Int -> String -> ColumnData row -> { shown : Strin
 viewProxy env ri ci key c { shown, own, described, invalid } =
     let
         count =
-            Maybe.map rangeSize env.range |> Maybe.withDefault 1
+            Maybe.map (rangeSize env) env.range |> Maybe.withDefault 1
 
         ( value, signature ) =
             case env.state.clip of
@@ -697,7 +737,11 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
         , Event.custom "beforecut" (clipping env)
         , Event.preventDefaultOn "copy"
             (Decode.succeed
-                (if count > copyLimit then
+                (if count == 0 then
+                    -- a range of Remove buttons only (`onRemove`): nothing to copy
+                    ( env.toMsg NoOp, True )
+
+                 else if count > copyLimit then
                     ( env.toMsg (TooMany count), True )
 
                  else
@@ -708,7 +752,10 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
             (Decode.lazy
                 (\_ ->
                     Decode.succeed
-                        (if count > copyLimit then
+                        (if count == 0 then
+                            ( env.toMsg NoOp, True )
+
+                         else if count > copyLimit then
                             ( env.toMsg (TooMany count), True )
 
                          else

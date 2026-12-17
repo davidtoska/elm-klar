@@ -185,8 +185,11 @@ clipping : Env msg -> Decoder { message : msg, stopPropagation : Bool, preventDe
 clipping env =
     case ( env.range, env.state.clip ) of
         ( Just r, Nothing ) ->
-            if rangeSize r > copyLimit then
+            if rangeSize env r > copyLimit then
                 Decode.fail "too many cells to copy"
+
+            else if rangeSize env r == 0 then
+                Decode.fail "only Remove buttons: nothing to copy"
 
             else
                 Decode.lazy (\_ -> Decode.succeed { message = env.toMsg (Copying (boxText (env.rangeText r))), stopPropagation = True, preventDefault = False })
