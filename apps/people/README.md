@@ -251,7 +251,7 @@ Budgets: COMMON 2.6. Measured by the orchestrator with `node scripts/perf.mjs --
 | 3 (4) / 3 (4) / 2 (3) | 100 / 250 / 250 | users (9 rows) |
 | 54 (60) | 300 | leave balances for 2025 |
 | 30 (49) | 300 | leave calendar, one month |
-| **522 (539)** | 300 | absence report, 24 months: OVER, closed below |
+| **522 (539)** | 300 | absence report, 24 months: OVER, closed below; **81 (83)** after the fix (orchestrator, `node scripts/perf.mjs`, full seed, quiet machine, 2026-12-17 18:45Z: "All within budget"; workforce report 73, home block team 69) |
 | 255 (318) | 300 | workforce report, 24 months |
 | 11 (14) / 25 (28) | 300 | department tree / as of 2026-01-01 |
 | 3 / 26 / 57 / 2 / 12 / 2 | 300 | home blocks me / company / headcountByMonth / hiresAndLeavers / byDepartment / activity |
