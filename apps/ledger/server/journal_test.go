@@ -323,3 +323,25 @@ func TestJournalListFiltersAndExport(t *testing.T) {
 		t.Fatalf("export %d %v", exp.status, exp.header)
 	}
 }
+
+func TestJournalAuthorsFilterTheList(t *testing.T) {
+	h := newHarness(t, 25)
+	r := h.get("auditor", "/api/journal/authors")
+	authors := r.items()
+	if r.status != 200 || len(authors) == 0 {
+		t.Fatalf("authors %d %v", r.status, r.body)
+	}
+	id := int64(authors[0]["id"].(float64))
+	list := h.get("auditor", fmt.Sprintf("/api/journal?author=%d&pageSize=200", id))
+	if list.status != 200 || list.num("total") == 0 {
+		t.Fatalf("author filter %d %v", list.status, list.body)
+	}
+	for _, e := range list.items() {
+		if e["createdBy"] != authors[0]["name"] {
+			t.Fatalf("author leaked: %v", e)
+		}
+	}
+	if x := h.get("auditor", "/api/journal?author=nobody"); x.status != 422 || x.field("author") == "" {
+		t.Fatalf("bad author: %d", x.status)
+	}
+}

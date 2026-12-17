@@ -1,7 +1,9 @@
 module Copy.Reports exposing
     ( ageBucket
     , approveClose
+    , auditChanges
     , auditIntro
+    , auditNoFields
     , chartEmpty
     , colAction
     , colActions
@@ -40,6 +42,7 @@ module Copy.Reports exposing
     , dialogRejectTitle
     , dialogRequestText
     , dialogRequestTitle
+    , exportCsv
     , filterAll
     , filterEntity
     , filterStatus
@@ -376,3 +379,18 @@ dateTo locale =
 searchPlaceholder : Locale -> String
 searchPlaceholder locale =
     Locale.pick locale { nb = "Søk i regnskapet", en = "Search the books" }
+
+
+auditChanges : Locale -> String
+auditChanges locale =
+    Locale.pick locale { nb = "Endrede felt", en = "Changed fields" }
+
+
+auditNoFields : Locale -> String
+auditNoFields locale =
+    Locale.pick locale { nb = "Denne handlingen har ingen feltendringer.", en = "This action has no field changes." }
+
+
+exportCsv : Locale -> String
+exportCsv locale =
+    Locale.pick locale { nb = "Last ned CSV", en = "Download CSV" }

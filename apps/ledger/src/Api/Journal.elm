@@ -64,6 +64,8 @@ type alias Entry =
     , sourceId : Maybe Int
     , createdBy : String
     , period : String
+    , periodId : Int
+    , periodStatus : String
     , ratePpm : Int
     , reversesId : Maybe Int
     , reversesNumber : String
@@ -140,6 +142,8 @@ entryDecoder =
                     |> req "sourceId" (Decode.nullable Decode.int)
                     |> req "createdBy" Decode.string
                     |> req "period" Decode.string
+                    |> req "periodId" Decode.int
+                    |> req "periodStatus" Decode.string
                     |> req "ratePpm" Decode.int
                     |> req "reversesId" (Decode.nullable Decode.int)
                     |> req "reversesNumber" Decode.string

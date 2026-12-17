@@ -59,6 +59,9 @@ var permissions = map[string][]string{
 }
 
 func roleHas(role, permission string) bool {
+	if allowed, known := cachedGrant(role, permission); known {
+		return allowed
+	}
 	for _, r := range permissions[permission] {
 		if r == role {
 			return true

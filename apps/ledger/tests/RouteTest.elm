@@ -35,10 +35,15 @@ everyRoute =
     , Bank
     , BankImport
     , Periods
+    , PeriodDetail 7
     , VatTerms
     , VatReturn "2026-T5"
+    , PrintVat "2026-T5"
     , Audit
+    , Users
+    , Roles
     , Settings
+    , Profile
     , NotFound
     ]
 

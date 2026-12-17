@@ -1,4 +1,4 @@
-module Page.Audit exposing (Model, Msg, init, update, view)
+module Page.Audit exposing (Model, Msg, init, overlays, update, view)
 
 {-| The audit log (controllers only): a server-paged, sorted table with a search over action,
 user and detail, an object-type filter and a date range. The server refuses everyone else
@@ -11,21 +11,31 @@ import Api.Reports
 import Copy
 import Copy.Reports as Reports
 import Html exposing (Html)
+import Html.Attributes
+import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
+import Klar.Diff as Diff
+import Klar.Drawer as Drawer
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Overlay exposing (Overlay)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type alias Model =
     { list : ServerList.State Int Api.Reports.AuditRow
     , entity : String
     , range : DateRangePicker.State
+    , drawer : Drawer.State
+    , opened : Maybe Api.Reports.AuditRow
     }
 
 
@@ -34,6 +44,8 @@ type Msg
     | Answer ServerList.Request (Result Api.Failure (ServerList.Answer Api.Reports.AuditRow))
     | EntityChosen String
     | RangeMsg DateRangePicker.Msg
+    | Open Api.Reports.AuditRow
+    | DrawerMsg Drawer.Msg
 
 
 init : ( Model, Cmd Msg )
@@ -42,7 +54,7 @@ init =
         step =
             ServerList.init "audit" []
     in
-    follow { list = step.state, entity = "", range = DateRangePicker.init "audit-range" } step
+    follow { list = step.state, entity = "", range = DateRangePicker.init "audit-range", drawer = Drawer.init "audit-drawer", opened = Nothing } step
 
 
 filters : Model -> List ( String, String )
@@ -105,6 +117,20 @@ update msg model =
         Answer request (Ok answer) ->
             plain (follow model (ServerList.update (ServerList.got request (Ok answer)) model.list))
 
+        Open row ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.open "" model.drawer
+            in
+            ( { model | drawer = drawer, opened = Just row }, Cmd.map DrawerMsg cmd, NoEffect )
+
+        DrawerMsg inner ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.update inner model.drawer
+            in
+            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+
         EntityChosen entity ->
             restart { model | entity = entity }
 
@@ -164,14 +190,28 @@ columns settings =
 entityOptions : Settings -> List (SegmentedControl.Option String)
 entityOptions settings =
     SegmentedControl.option "" (Reports.filterAll (Settings.locale settings))
-        :: List.map (\name -> SegmentedControl.option name name) [ "journal", "invoice", "account", "customer", "period", "user" ]
+        :: List.map (\name -> SegmentedControl.option name name) [ "journal", "invoice", "account", "customer", "period", "user", "system" ]
 
 
 view : Settings -> Model -> Html Msg
 view settings model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = Copy.auditLog (Settings.locale settings), subtitle = Reports.auditIntro (Settings.locale settings), back = Nothing, actions = [], badges = [] }
+            { title = Copy.auditLog (Settings.locale settings)
+            , subtitle = Reports.auditIntro (Settings.locale settings)
+            , back = Nothing
+            , actions =
+                [ Button.view
+                    [ Button.secondary
+                    , Button.icon Icon.download
+                    , Button.id "audit-export"
+                    , Button.href (Link.serverFile { url = exportUrl model, fileName = "audit.csv" })
+                    , Button.settings settings
+                    ]
+                    (Reports.exportCsv (Settings.locale settings))
+                ]
+            , badges = []
+            }
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
             [ SegmentedControl.view
                 [ SegmentedControl.settings settings
@@ -192,9 +232,67 @@ view settings model =
             , Table.settings settings
             , Table.columns (columns settings)
             , Table.rowId Ids.int .id
+            , Table.onRowClick Open
             , Table.searchable
             , Table.searchPlaceholder (Reports.searchPlaceholder (Settings.locale settings))
             , Table.pageSizes [ 25, 50, 100 ]
             ]
             model.list
         ]
+
+
+{-| The server's CSV for what the list shows: the same filters, search and sort.
+-}
+exportUrl : Model -> String
+exportUrl model =
+    let
+        query =
+            ServerList.query model.list
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ Url.Builder.string "q" (String.trim query.search) ]
+    in
+    Url.Builder.absolute [ "api", "audit", "export.csv" ]
+        (search
+            ++ List.filterMap
+                (\( n, v ) ->
+                    if v == "" then
+                        Nothing
+
+                    else
+                        Just (Url.Builder.string n v)
+                )
+                (filters model)
+        )
+
+
+{-| The drawer of a row: who did what, and the fields of an edit as a before and after.
+-}
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    case model.opened of
+        Nothing ->
+            []
+
+        Just row ->
+            [ Drawer.view DrawerMsg
+                [ Drawer.right, Drawer.subtitle (Ui.dateTime settings row.at ++ " - " ++ row.userName), Drawer.settings settings ]
+                model.drawer
+                row.action
+                [ Html.p [] [ Html.text row.detail ]
+                , if List.isEmpty row.changes then
+                    Html.p [ Html.Attributes.id "audit-no-fields" ] [ Html.text (Reports.auditNoFields locale) ]
+
+                  else
+                    Diff.viewStatic [ Diff.ariaLabel (Reports.auditChanges locale), Diff.settings settings ]
+                        (Diff.fields (List.map (\c -> { label = c.field, before = c.from, after = c.to }) row.changes))
+                ]
+            ]

@@ -8,8 +8,10 @@ an authority and the page says so.
 
 import Api
 import Api.Vat exposing (LineList, Return, Row)
+import Copy.Statements as S
 import Copy.Vat as V
 import Html exposing (Html)
+import Html.Attributes as Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -43,6 +45,7 @@ type alias Model =
     , lineTable : Table.State Int
     , dialog : ConfirmDialog.State
     , keys : Api.Keys
+    , print : Bool
     }
 
 
@@ -58,10 +61,11 @@ type Msg
     | Confirm
     | DialogMsg ConfirmDialog.Msg
     | Filed (Result Api.Failure Return)
+    | PrintClicked
 
 
-init : String -> String -> ( Model, Cmd Msg )
-init seed term =
+init : String -> Bool -> String -> ( Model, Cmd Msg )
+init seed print term =
     ( { term = term
       , ret = Remote.NotAsked |> Remote.refresh
       , table = Table.init "vat-return"
@@ -70,6 +74,7 @@ init seed term =
       , lineTable = Table.init "vat-lines"
       , dialog = ConfirmDialog.init "vat-file-dialog"
       , keys = Api.initKeys (seed ++ "-vat")
+      , print = print
       }
     , load term
     )
@@ -96,6 +101,9 @@ update settings msg model =
                     Ui.settle model.lines result
             in
             ( { model | lines = lines }, Cmd.none, effect )
+
+        PrintClicked ->
+            ( model, Cmd.none, PrintDocument )
 
         Reload ->
             ( { model | ret = Remote.refresh model.ret }, load model.term, NoEffect )
@@ -264,48 +272,64 @@ view settings permissions model =
                 , badges = badges
                 }
     in
-    case model.ret of
-        Remote.Loaded r ->
-            Layout.stack [ Layout.gap 4 ]
-                [ header [ statusBadge settings r ] (fileButton settings permissions r)
-                , Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (V.notSent locale)
-                , stats settings r
-                , if r.status == "filed" then
-                    Text.caption (V.filedBy locale r.filedBy)
+    if model.print then
+        printView settings model
 
-                  else if r.canFile then
-                    Html.text ""
+    else
+        case model.ret of
+            Remote.Loaded r ->
+                Layout.stack [ Layout.gap 4 ]
+                    [ header [ statusBadge settings r ] (fileButton settings permissions r)
+                    , Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (V.notSent locale)
+                    , stats settings r
+                    , if r.status == "filed" then
+                        Text.caption (V.filedBy locale r.filedBy)
 
-                  else
-                    Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (V.blockedText locale r.blocked)
-                , returnTable settings model r
-                , linesCard settings model
-                ]
+                      else if r.canFile then
+                        Html.text ""
 
-        _ ->
-            Layout.stack [ Layout.gap 4 ]
-                [ header [] []
-                , returnTable settings model emptyReturn
-                ]
+                      else
+                        Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (V.blockedText locale r.blocked)
+                    , returnTable settings model r
+                    , linesCard settings model
+                    ]
+
+            _ ->
+                Layout.stack [ Layout.gap 4 ]
+                    [ header [] []
+                    , returnTable settings model emptyReturn
+                    ]
 
 
 fileButton : Settings -> List String -> Return -> List (Html Msg)
 fileButton settings permissions r =
-    if r.status == "open" && Ui.roleOf permissions "vat.file" then
-        [ Button.view
-            ([ Button.primary, Button.icon Icon.check, Button.id "vat-file", Button.settings settings ]
-                ++ (if r.canFile then
-                        [ Button.onClick Ask ]
+    printButton settings r
+        :: (if r.status == "open" && Ui.roleOf permissions "vat.file" then
+                fileOnly settings r
 
-                    else
-                        [ Button.ariaDisabled True ]
-                   )
-            )
-            (V.fileReturn (Settings.locale settings))
-        ]
+            else
+                []
+           )
 
-    else
-        []
+
+printButton : Settings -> Return -> Html Msg
+printButton settings r =
+    Button.view [ Button.settings settings, Button.id "vat-print", Button.icon Icon.receipt, Button.href (Link.internal (Route.href (Route.PrintVat r.term))) ] (V.printWord (Settings.locale settings))
+
+
+fileOnly : Settings -> Return -> List (Html Msg)
+fileOnly settings r =
+    [ Button.view
+        ([ Button.primary, Button.icon Icon.check, Button.id "vat-file", Button.settings settings ]
+            ++ (if r.canFile then
+                    [ Button.onClick Ask ]
+
+                else
+                    [ Button.ariaDisabled True ]
+               )
+        )
+        (V.fileReturn (Settings.locale settings))
+    ]
 
 
 stats : Settings -> Return -> Html Msg
@@ -395,3 +419,42 @@ linesCard settings model =
                 ]
                 model.lineTable
             ]
+
+
+printView : Settings -> Model -> Html Msg
+printView settings model =
+    let
+        locale =
+            Settings.locale settings
+
+        cell attrs text =
+            Html.td attrs [ Html.text text ]
+
+        num =
+            [ Attributes.class "num" ]
+    in
+    Html.div [ Attributes.class "print-page" ]
+        [ Html.div [ Attributes.class "print-hide" ]
+            [ Button.view [ Button.settings settings, Button.id "print-now", Button.onClick PrintClicked ] (S.printNow locale) ]
+        , Html.main_ [ Attributes.class "print-doc" ]
+            [ Html.h1 [] [ Html.text (V.vatReturn locale ++ " " ++ model.term) ]
+            , case model.ret of
+                Remote.Loaded r ->
+                    Html.div []
+                        [ Html.p [] [ Html.text (Ui.date settings r.from ++ " - " ++ Ui.date settings r.to ++ ". " ++ V.dueLabel locale (Ui.date settings r.dueDate)) ]
+                        , Html.table [ Attributes.class "print-lines" ]
+                            [ Html.thead [] [ Html.tr [] (List.map (\h -> Html.th [] [ Html.text h ]) [ V.colCode locale, V.colName locale, V.colBasis locale, V.colTax locale ]) ]
+                            , Html.tbody []
+                                (List.map
+                                    (\row -> Html.tr [ Attributes.class "print-row" ] [ cell [] row.code, cell [] (Kit.nameOf locale row), cell num (Ui.amount settings row.basis), cell num (Ui.amount settings row.tax) ])
+                                    r.rows
+                                    ++ [ Html.tr [ Attributes.class "print-row" ] [ cell [] "", cell [] (V.payableLabel locale), cell [] "", cell num (Ui.amount settings r.payable) ] ]
+                                )
+                            ]
+                        , Html.p [] [ Html.text (V.notSent locale) ]
+                        ]
+
+                _ ->
+                    Html.text ""
+            ]
+        ]

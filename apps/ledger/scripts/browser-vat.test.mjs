@@ -76,3 +76,11 @@ test('J9 filing a term: earlier terms first, then T5 with the term typed to conf
   assert.equal(refused.status, 409);
   assert.equal(refused.body.code, 'vatTermFiled');
 });
+
+test('S20 the print page of a term has the return and no navigation; the seed filed T4 and paid it', { timeout: 120000 }, async () => {
+  const t4 = (await api(app.url, cookie, 'GET', '/api/vat/terms/2026-T4')).body;
+  assert.equal(t4.status, 'filed', 'the seed filed T4');
+  await page.navigate(app.url + '/print/vat/2026-T5');
+  await page.wait(`document.querySelector('h1')?.textContent.includes('2026-T5') && !!document.querySelector('table.print-lines')`, 'the print document');
+  assert.ok(await page.evaluate(`!document.querySelector('nav') && document.body.innerText.includes('does not submit anything')`), 'no navigation, and it says nothing is sent');
+});

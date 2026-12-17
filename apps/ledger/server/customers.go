@@ -300,7 +300,19 @@ func updateCustomer(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, fail(409, "conflict", "Someone else changed this customer. Review their version before saving.")
 	}
-	if err := c.audit("customer.update", "customer", id, cur.Number+" "+in.Name); err != nil {
+	var changes []klar.Change
+	for _, f := range []struct {
+		name     string
+		from, to any
+	}{{"name", cur.Name, in.Name}, {"email", cur.Email, in.Email}, {"country", cur.Country, in.Country}, {"currency", cur.Currency, in.Currency},
+		{"vatNo", cur.VatNo, in.VatNo}, {"paymentDays", cur.PaymentDays, in.PaymentDays}, {"orgNo", cur.OrgNo, in.OrgNo}, {"address", cur.Address, in.Address},
+		{"postalCode", cur.PostalCode, in.PostalCode}, {"city", cur.City, in.City}, {"contactName", cur.ContactName, in.ContactName},
+		{"phone", cur.Phone, in.Phone}, {"language", cur.Language, in.Language}, {"creditLimit", cur.CreditLimit, in.CreditLimit}, {"notes", cur.Notes, in.Notes}} {
+		if f.from != f.to {
+			changes = append(changes, klar.Change{Field: f.name, From: f.from, To: f.to})
+		}
+	}
+	if err := c.Audit("customer.update", "customer", id, cur.Number+" "+in.Name, changes); err != nil {
 		return nil, err
 	}
 	return loadCustomer(c.db, c.today, id)

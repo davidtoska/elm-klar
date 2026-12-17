@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, frame, link, newButton)
+module Page.ListKit exposing (answered, follow, frame, link, newButton, queryOfView)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -13,10 +13,13 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
+import Klar.Table as Table
 import Route exposing (Route)
 import Ui exposing (Effect(..))
+import Url
 
 
 {-| Turn a step of the list into a command and, when the step asks the server, into the
@@ -125,3 +128,28 @@ frame context config body =
         [ Ui.pageHeader context.settings { title = config.title, subtitle = config.intro, back = Nothing, actions = config.actions, badges = [] }
         , body
         ]
+
+
+{-| What a saved view says about the table (search, sort, page size), as address parameters, for
+the list that applies it; nothing for a view saved before views kept the query.
+-}
+queryOfView : Maybe SavedViews.SavedView -> ServerList.State Int row -> List ( String, String )
+queryOfView active list =
+    case active |> Maybe.andThen .query of
+        Just query ->
+            ServerList.mapTable (Table.setQuery { query | page = 1 }) list
+                |> .state
+                |> ServerList.toQueryString
+                |> String.split "&"
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ name, value ] ->
+                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                            _ ->
+                                Nothing
+                    )
+
+        Nothing ->
+            []

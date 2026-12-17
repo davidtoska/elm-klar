@@ -520,6 +520,9 @@ isPrint route =
         Route.PrintTrialBalance ->
             True
 
+        Route.PrintVat _ ->
+            True
+
         _ ->
             False
 

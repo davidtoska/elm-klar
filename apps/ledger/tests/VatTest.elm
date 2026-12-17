@@ -4,7 +4,9 @@ module VatTest exposing (suite)
 and this one must hold the same cases.
 -}
 
+import Copy.Vat
 import Expect
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Ledger.Vat as Vat
 import Test exposing (Test, describe, test)
@@ -75,6 +77,15 @@ suite : Test
 suite =
     describe "Ledger.Vat"
         [ test "there are fourteen vectors" <| \_ -> Expect.equal 14 (List.length vectors)
+        , test "blocked reasons are in Norwegian" <|
+            \_ ->
+                [ "The term has not ended.", "The earlier term 2026-T4 is not filed.", "The period 2026-12 is not open." ]
+                    |> List.map (Copy.Vat.blockedText Locale.nb)
+                    |> Expect.equal
+                        [ "Kan ikke sendes inn ennå: Terminen er ikke avsluttet."
+                        , "Kan ikke sendes inn ennå: Den tidligere terminen 2026-T4 er ikke sendt inn."
+                        , "Kan ikke sendes inn ennå: Perioden 2026-12 er ikke åpen."
+                        ]
         , describe "vectors" (List.map check vectors)
         , test "reverse charge: tax on the net" <|
             \_ ->

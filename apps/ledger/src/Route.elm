@@ -7,6 +7,7 @@ arrive with their slices.
 -}
 
 import Copy
+import Copy.Admin as A
 import Copy.Bank as Bank
 import Copy.Reconcile as Reconcile
 import Copy.Statements as Statements
@@ -41,12 +42,17 @@ type Route
     | PrintTrialBalance
     | VatTerms
     | VatReturn String
+    | PrintVat String
     | Bank
     | BankImport
     | Reconcile Int
     | Periods
+    | PeriodDetail Int
     | Audit
+    | Users
+    | Roles
     | Settings
+    | Profile
     | NotFound
 
 
@@ -54,7 +60,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Audit, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Audit, Users, Roles, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -98,6 +104,12 @@ section route =
         PrintInvoice _ ->
             Invoices
 
+        PeriodDetail _ ->
+            Periods
+
+        Profile ->
+            Settings
+
         BankImport ->
             Bank
 
@@ -105,6 +117,9 @@ section route =
             TrialBalance
 
         VatReturn _ ->
+            VatTerms
+
+        PrintVat _ ->
             VatTerms
 
         Reconcile _ ->
@@ -188,6 +203,9 @@ toString route =
         VatReturn term ->
             "reports/vat/" ++ term
 
+        PrintVat term ->
+            "print/vat/" ++ term
+
         Bank ->
             "bank"
 
@@ -200,8 +218,20 @@ toString route =
         Periods ->
             "periods"
 
+        PeriodDetail id ->
+            "periods/" ++ String.fromInt id
+
         Audit ->
             "audit"
+
+        Users ->
+            "admin/users"
+
+        Roles ->
+            "admin/roles"
+
+        Profile ->
+            "settings/profile"
 
         Settings ->
             "settings"
@@ -255,11 +285,16 @@ parser =
         , Parser.map PrintTrialBalance (Parser.s "print" </> Parser.s "report" </> Parser.s "trial-balance")
         , Parser.map VatTerms (Parser.s "reports" </> Parser.s "vat")
         , Parser.map VatReturn (Parser.s "reports" </> Parser.s "vat" </> Parser.string)
+        , Parser.map PrintVat (Parser.s "print" </> Parser.s "vat" </> Parser.string)
         , Parser.map Bank (Parser.s "bank")
         , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
         , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
         , Parser.map Periods (Parser.s "periods")
+        , Parser.map PeriodDetail (Parser.s "periods" </> Parser.int)
         , Parser.map Audit (Parser.s "audit")
+        , Parser.map Users (Parser.s "admin" </> Parser.s "users")
+        , Parser.map Roles (Parser.s "admin" </> Parser.s "roles")
+        , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Settings (Parser.s "settings")
         ]
 
@@ -337,6 +372,9 @@ title locale route =
         VatReturn _ ->
             Vat.vatReturn locale
 
+        PrintVat _ ->
+            Vat.vatReturn locale
+
         ProfitLoss ->
             Statements.profitLoss locale
 
@@ -355,8 +393,20 @@ title locale route =
         Periods ->
             Copy.periods locale
 
+        PeriodDetail _ ->
+            Copy.periods locale
+
         Audit ->
             Copy.auditLog locale
+
+        Users ->
+            A.usersTitle locale
+
+        Roles ->
+            A.rolesTitle locale
+
+        Profile ->
+            A.profile locale
 
         Settings ->
             Copy.settings locale

@@ -12,6 +12,7 @@ import Copy
 import Copy.Journal as Words
 import Copy.Lists as Lists
 import Html exposing (Html)
+import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Button as Button
@@ -25,9 +26,11 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
@@ -39,8 +42,13 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Api.Journal.EntryRow
     , filters : Filters
+    , asked : Filters
     , views : SavedViews.State
     , viewsLoad : Remote (List SavedViews.SavedView)
+    , authors : Remote (List (Select.Option Int))
+    , author : Select.State Int
+    , fromText : String
+    , toText : String
     , keys : Api.Keys
     }
 
@@ -48,12 +56,15 @@ type alias Model =
 type alias Filters =
     { source : String
     , status : String
+    , author : String
+    , numberFrom : String
+    , numberTo : String
     }
 
 
 noFilters : Filters
 noFilters =
-    { source = "", status = "" }
+    { source = "", status = "", author = "", numberFrom = "", numberTo = "" }
 
 
 sources : List String
@@ -66,6 +77,11 @@ type Msg
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Journal.EntryRow))
     | SourceChosen String
     | StatusChosen String
+    | GotAuthors (Result Api.Failure (List (Select.Option Int)))
+    | AuthorMsg (Select.Msg Int)
+    | FromTyped String
+    | ToTyped String
+    | NumbersCommitted
     | ClearFilters
     | ViewsMsg SavedViews.Msg
     | GotViews (Result Api.Failure (List SavedViews.SavedView))
@@ -79,8 +95,13 @@ init : Model
 init =
     { list = (ServerList.init "journal" []).state
     , filters = noFilters
+    , asked = noFilters
     , views = SavedViews.init "journal-views"
     , viewsLoad = Remote.NotAsked
+    , authors = Remote.NotAsked
+    , author = Select.init "journal-author"
+    , fromText = ""
+    , toText = ""
     , keys = Api.initKeys ""
     }
 
@@ -102,7 +123,12 @@ enter seed query start =
             filtersFromQuery query
 
         synced =
-            { model | filters = wanted }
+            { model
+                | filters = wanted
+                , author = Select.setValue (String.toInt wanted.author) model.author
+                , fromText = wanted.numberFrom
+                , toText = wanted.numberTo
+            }
 
         step =
             ServerList.fromQueryString query model.list
@@ -110,12 +136,12 @@ enter seed query start =
         ( withViews, viewsCmd ) =
             case model.viewsLoad of
                 Remote.NotAsked ->
-                    ( { synced | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
+                    ( { synced | viewsLoad = Remote.refresh Remote.NotAsked, authors = Remote.refresh Remote.NotAsked }, Cmd.batch [ loadViews, loadAuthors ] )
 
                 _ ->
                     ( synced, Cmd.none )
     in
-    if List.isEmpty step.requests && wanted /= model.filters then
+    if List.isEmpty step.requests && wanted /= model.asked then
         follow withViews (ServerList.refresh model.list) |> withCmd viewsCmd
 
     else
@@ -130,6 +156,17 @@ withCmd extra ( model, cmd, effect ) =
 loadViews : Cmd Msg
 loadViews =
     Ui.get "/api/views/journal" (Decode.field "views" (Decode.oneOf [ Decode.list SavedViews.decoder, Decode.null [] ])) GotViews
+
+
+loadAuthors : Cmd Msg
+loadAuthors =
+    Ui.get "/api/journal/authors"
+        (Decode.field "items"
+            (Decode.list
+                (Decode.map2 (\id name -> Select.option id name) (Decode.field "id" Decode.int) (Decode.field "name" Decode.string))
+            )
+        )
+        GotAuthors
 
 
 storeViews : Settings.Settings -> Model -> ( Model, Cmd Msg )
@@ -189,7 +226,7 @@ filtersOf locale rule =
                 _ ->
                     ""
     in
-    { source = one "source", status = one "status" }
+    { noFilters | source = one "source", status = one "status" }
 
 
 update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -212,11 +249,23 @@ update settings msg model =
             in
             if SavedViews.revision views /= SavedViews.revision model.views then
                 let
+                    active =
+                        SavedViews.active views
+
                     rule =
-                        SavedViews.active views |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
+                        active |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
+
+                    extra name =
+                        active |> Maybe.andThen .params |> Maybe.andThen (List.filter (\( n, _ ) -> n == name) >> List.head) |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+                    base =
+                        filtersOf (Settings.locale settings) rule
+
+                    wanted =
+                        { base | author = extra "author", numberFrom = extra "numberFrom", numberTo = extra "numberTo" }
 
                     ( applied, applyCmd, effect ) =
-                        toAddress { stored | filters = filtersOf (Settings.locale settings) rule }
+                        toAddressWith (ListKit.queryOfView active stored.list) { stored | filters = wanted }
                 in
                 ( applied, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd, applyCmd ], effect )
 
@@ -262,10 +311,61 @@ update settings msg model =
                     ( model, Cmd.none, Unauthorized )
 
         SourceChosen source ->
-            toAddress { model | filters = { source = source, status = model.filters.status } }
+            toAddress { model | filters = setSource source model.filters }
 
         StatusChosen status ->
-            toAddress { model | filters = { source = model.filters.source, status = status } }
+            toAddress { model | filters = setStatus status model.filters }
+
+        GotAuthors result ->
+            let
+                ( authors, effect ) =
+                    Ui.settle model.authors result
+            in
+            ( { model | authors = authors }, Cmd.none, effect )
+
+        AuthorMsg inner ->
+            let
+                ( select, cmd ) =
+                    Select.update inner model.author
+
+                chosen =
+                    Select.value select |> Maybe.map String.fromInt |> Maybe.withDefault ""
+
+                f =
+                    model.filters
+            in
+            if chosen /= f.author then
+                let
+                    ( next, _, effect ) =
+                        toAddress { model | author = select, filters = { f | author = chosen } }
+                in
+                ( next, Cmd.map AuthorMsg cmd, effect )
+
+            else
+                ( { model | author = select }, Cmd.map AuthorMsg cmd, NoEffect )
+
+        FromTyped text ->
+            ( { model | fromText = text }, Cmd.none, NoEffect )
+
+        ToTyped text ->
+            ( { model | toText = text }, Cmd.none, NoEffect )
+
+        NumbersCommitted ->
+            let
+                f =
+                    model.filters
+
+                from =
+                    String.trim model.fromText
+
+                to =
+                    String.trim model.toText
+            in
+            if from == f.numberFrom && to == f.numberTo then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                toAddress { model | filters = { f | numberFrom = from, numberTo = to } }
 
         ClearFilters ->
             toAddress { model | filters = noFilters }
@@ -274,8 +374,25 @@ update settings msg model =
 {-| A changed filter goes to the address; `enter` then asks the server (page 1).
 -}
 toAddress : Model -> ( Model, Cmd Msg, Effect )
-toAddress wanted =
-    ( wanted, Cmd.none, GoTo (Route.href Route.Journal ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (params wanted.filters))) )
+toAddress =
+    toAddressWith []
+
+
+{-| The same, with list parameters (search, sort, page size) written ahead of the filters.
+-}
+toAddressWith : List ( String, String ) -> Model -> ( Model, Cmd Msg, Effect )
+toAddressWith listParams wanted =
+    ( wanted, Cmd.none, GoTo (Route.href Route.Journal ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (listParams ++ params wanted.filters))) )
+
+
+setSource : String -> Filters -> Filters
+setSource source f =
+    { f | source = source }
+
+
+setStatus : String -> Filters -> Filters
+setStatus status f =
+    { f | status = status }
 
 
 params : Filters -> List ( String, String )
@@ -283,7 +400,25 @@ params f =
     List.filter (\( _, value ) -> value /= "")
         [ ( "source", f.source )
         , ( "status", f.status )
+        , ( "author", f.author )
+        , ( "numberFrom", f.numberFrom )
+        , ( "numberTo", f.numberTo )
         ]
+
+
+{-| An entry number as typed: `123` or `JE-000123`; anything else is not asked.
+-}
+numberOk : String -> Bool
+numberOk text =
+    let
+        digits =
+            if String.startsWith "JE-" (String.toUpper text) then
+                String.dropLeft 3 text
+
+            else
+                text
+    in
+    digits /= "" && String.all Char.isDigit digits
 
 
 filtersFromQuery : String -> Filters
@@ -302,6 +437,9 @@ filtersFromQuery query =
                                 Nothing
                     )
 
+        raw name =
+            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
         get name allowed =
             case pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second of
                 Just value ->
@@ -316,6 +454,24 @@ filtersFromQuery query =
     in
     { source = get "source" sources
     , status = get "status" [ "posted", "reversed" ]
+    , author =
+        if String.all Char.isDigit (raw "author") then
+            raw "author"
+
+        else
+            ""
+    , numberFrom =
+        if numberOk (raw "numberFrom") then
+            raw "numberFrom"
+
+        else
+            ""
+    , numberTo =
+        if numberOk (raw "numberTo") then
+            raw "numberTo"
+
+        else
+            ""
     }
 
 
@@ -333,7 +489,18 @@ follow model step =
                 }
                 step
     in
-    ( { model | list = state }, cmd, effect )
+    ( { model
+        | list = state
+        , asked =
+            if List.isEmpty step.requests then
+                model.asked
+
+            else
+                model.filters
+      }
+    , cmd
+    , effect
+    )
 
 
 {-| The server's CSV for what the list shows: the same filters, search and sort, every page.
@@ -369,6 +536,21 @@ exportUrl model =
     in
     Url.Builder.absolute [ "api", "journal", "export.csv" ]
         (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (params model.filters))
+
+
+numberInput : Settings.Settings -> String -> String -> String -> (String -> Msg) -> Html Msg
+numberInput settings id label value toMsg =
+    Html.div [ Html.Attributes.style "width" "9rem" ]
+        [ TextInput.view
+            [ TextInput.id id
+            , TextInput.label label
+            , TextInput.value value
+            , TextInput.onInput toMsg
+            , TextInput.onEnter NumbersCommitted
+            , TextInput.onBlur NumbersCommitted
+            , TextInput.settings settings
+            ]
+        ]
 
 
 columns : Settings.Settings -> Locale -> List (Table.Column Api.Journal.EntryRow Msg)
@@ -436,6 +618,16 @@ view context model =
                     , SegmentedControl.settings settings
                     , SegmentedControl.onChange StatusChosen
                     ]
+                , Select.view AuthorMsg
+                    [ Select.label (Words.authorFilter locale)
+                    , Select.placeholder (Words.authorAll locale)
+                    , Select.remote model.authors
+                    , Select.clearable
+                    , Select.settings settings
+                    ]
+                    model.author
+                , numberInput settings "journal-number-from" (Words.numberFrom locale) model.fromText FromTyped
+                , numberInput settings "journal-number-to" (Words.numberTo locale) model.toText ToTyped
                 , if f /= noFilters then
                     Button.view [ Button.secondary, Button.small, Button.id "journal-clear", Button.onClick ClearFilters, Button.settings settings ] (Lists.clearFilters locale)
 
@@ -443,6 +635,8 @@ view context model =
                     Html.text ""
                 , SavedViews.view ViewsMsg
                     [ SavedViews.currentRule (ruleOf f)
+                    , SavedViews.currentQuery (ServerList.query model.list)
+                    , SavedViews.currentParams (List.filter (\( n, _ ) -> List.member n [ "author", "numberFrom", "numberTo" ]) (params f))
                     , SavedViews.label (Words.views locale)
                     , SavedViews.remote model.viewsLoad
                     , SavedViews.onRetry ReloadViews

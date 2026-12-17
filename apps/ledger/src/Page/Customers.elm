@@ -38,6 +38,7 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Api.Customers.Customer
     , filters : Filters
+    , asked : Filters
     , views : SavedViews.State
     , viewsLoad : Remote (List SavedViews.SavedView)
     , keys : Api.Keys
@@ -73,6 +74,7 @@ init : Model
 init =
     { list = (ServerList.init "customers" []).state
     , filters = noFilters
+    , asked = noFilters
     , views = SavedViews.init "customer-views"
     , viewsLoad = Remote.NotAsked
     , keys = Api.initKeys ""
@@ -109,7 +111,7 @@ enter seed query start =
                 _ ->
                     ( synced, Cmd.none )
     in
-    if List.isEmpty step.requests && wanted /= model.filters then
+    if List.isEmpty step.requests && wanted /= model.asked then
         follow withViews (ServerList.refresh model.list) |> withCmd viewsCmd
 
     else
@@ -220,7 +222,7 @@ update settings msg model =
                         SavedViews.active views |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
 
                     ( applied, applyCmd, effect ) =
-                        toAddress { stored | filters = filtersOf (Settings.locale settings) rule }
+                        toAddressWith (ListKit.queryOfView (SavedViews.active views) stored.list) { stored | filters = filtersOf (Settings.locale settings) rule }
                 in
                 ( applied, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd, applyCmd ], effect )
 
@@ -299,8 +301,15 @@ update settings msg model =
 {-| A changed filter goes to the address; `enter` then asks the server (page 1).
 -}
 toAddress : Model -> ( Model, Cmd Msg, Effect )
-toAddress wanted =
-    ( wanted, Cmd.none, GoTo (Route.href Route.Customers ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (params wanted.filters))) )
+toAddress =
+    toAddressWith []
+
+
+{-| The same, with list parameters (search, sort, page size) written ahead of the filters.
+-}
+toAddressWith : List ( String, String ) -> Model -> ( Model, Cmd Msg, Effect )
+toAddressWith listParams wanted =
+    ( wanted, Cmd.none, GoTo (Route.href Route.Customers ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (listParams ++ params wanted.filters))) )
 
 
 params : Filters -> List ( String, String )
@@ -360,7 +369,18 @@ follow model step =
                 }
                 step
     in
-    ( { model | list = state }, cmd, effect )
+    ( { model
+        | list = state
+        , asked =
+            if List.isEmpty step.requests then
+                model.asked
+
+            else
+                model.filters
+      }
+    , cmd
+    , effect
+    )
 
 
 {-| The server's CSV for what the list shows: the same filters, search and sort, every page.
@@ -456,6 +476,7 @@ view context model =
                     Html.text ""
                 , SavedViews.view ViewsMsg
                     [ SavedViews.currentRule (ruleOf f)
+                    , SavedViews.currentQuery (ServerList.query model.list)
                     , SavedViews.label (Words.views locale)
                     , SavedViews.remote model.viewsLoad
                     , SavedViews.onRetry ReloadViews

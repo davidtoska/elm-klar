@@ -132,3 +132,23 @@ func listJournal(c *Ctx) (any, error) {
 		return scanEntryRow(r)
 	})
 }
+
+// journalAuthors answers GET /api/journal/authors: the people who created entries, for the author
+// filter of the list (any reader may see them, as the list shows the names already).
+func journalAuthors(c *Ctx) (any, error) {
+	rows, err := c.db.Query(`SELECT DISTINCT u.id, u.name FROM journal_entries e JOIN users u ON u.id=e.created_by ORDER BY u.name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		items = append(items, map[string]any{"id": id, "name": name})
+	}
+	return map[string]any{"items": items}, rows.Err()
+}

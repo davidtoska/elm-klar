@@ -4,6 +4,7 @@ module Api.Dashboard exposing
     , Bank
     , Cash
     , Classes
+    , CloseStatus
     , ForYou
     , Forecast
     , ForecastWeek
@@ -16,6 +17,7 @@ module Api.Dashboard exposing
     , bankDecoder
     , cashDecoder
     , classesDecoder
+    , closeDecoder
     , forYouDecoder
     , forecastDecoder
     , invoicedDecoder
@@ -83,7 +85,13 @@ type alias Classes =
 
 
 type alias ForYou =
-    { drafts : Int, overdueCustomers : Int, approvals : Int, empty : Bool }
+    { drafts : Int, overdueCustomers : Int, approvals : Int, approvalPeriod : Int, empty : Bool }
+
+
+{-| The oldest period that has ended and is not closed; `Nothing` when everything is closed.
+-}
+type alias CloseStatus =
+    Maybe { id : Int, label : String, status : String, failing : Int, total : Int, due : String, overdue : Bool }
 
 
 cashDecoder : Decoder Cash
@@ -188,4 +196,21 @@ forYouDecoder =
         |> req "drafts" Decode.int
         |> req "overdueCustomers" Decode.int
         |> req "approvals" Decode.int
+        |> req "approvalPeriod" Decode.int
         |> req "empty" Decode.bool
+
+
+closeDecoder : Decoder CloseStatus
+closeDecoder =
+    Decode.field "period"
+        (Decode.nullable
+            (Decode.succeed (\id label status failing total due overdue -> { id = id, label = label, status = status, failing = failing, total = total, due = due, overdue = overdue })
+                |> req "id" Decode.int
+                |> req "label" Decode.string
+                |> req "status" Decode.string
+                |> req "failing" Decode.int
+                |> req "total" Decode.int
+                |> req "due" Decode.string
+                |> req "overdue" Decode.bool
+            )
+        )

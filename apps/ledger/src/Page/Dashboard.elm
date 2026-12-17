@@ -13,6 +13,7 @@ import Copy.Dashboard as T
 import Copy.Reports as Reports
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -46,6 +47,7 @@ type alias Model =
     , forecast : Remote D.Forecast
     , classes : Remote D.Classes
     , forYou : Remote D.ForYou
+    , close : Remote D.CloseStatus
     }
 
 
@@ -61,6 +63,7 @@ type Tile
     | TForecast
     | TClasses
     | TForYou
+    | TClose
 
 
 type Msg
@@ -75,6 +78,7 @@ type Msg
     | GotForecast (Result Api.Failure D.Forecast)
     | GotClasses (Result Api.Failure D.Classes)
     | GotForYou (Result Api.Failure D.ForYou)
+    | GotClose (Result Api.Failure D.CloseStatus)
     | Reload Tile
     | SelectMonth Int
     | SelectAged Int
@@ -82,7 +86,7 @@ type Msg
 
 ledgerTiles : List Tile
 ledgerTiles =
-    [ TCash, TVat, TResult, TBank, TInvoiced, TMonths, TAged, TForecast, TClasses ]
+    [ TCash, TVat, TResult, TBank, TInvoiced, TMonths, TAged, TForecast, TClasses, TClose ]
 
 
 {-| `permissions` decide what is asked: without `ledger.read` only the receivables and "For you".
@@ -122,6 +126,7 @@ init permissions =
       , forecast = start TForecast Remote.NotAsked
       , classes = start TClasses Remote.NotAsked
       , forYou = start TForYou Remote.NotAsked
+      , close = start TClose Remote.NotAsked
       }
     , Cmd.batch (List.map load asked)
     )
@@ -168,6 +173,9 @@ load tile =
         TForYou ->
             get "for-you" D.forYouDecoder GotForYou
 
+        TClose ->
+            get "close" D.closeDecoder GotClose
+
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
@@ -204,6 +212,9 @@ update msg model =
 
         GotForYou result ->
             settle model.forYou result (\r -> { model | forYou = r })
+
+        GotClose result ->
+            settle model.close result (\r -> { model | close = r })
 
         Reload tile ->
             ( refreshed tile model, load tile, NoEffect )
@@ -279,6 +290,9 @@ refreshed tile model =
 
         TForYou ->
             { model | forYou = Remote.refresh model.forYou }
+
+        TClose ->
+            { model | close = Remote.refresh model.close }
 
 
 monthEnd : String -> String
@@ -366,7 +380,10 @@ view settings model =
                         , card (T.forecastTitle locale) (forecastChart settings model)
                         , card (T.costClassesTitle locale) (classesChart settings model)
                         ]
-                    , forYouCard settings model
+                    , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                        [ forYouCard settings model
+                        , closeCard settings model
+                        ]
                     ]
                )
         )
@@ -576,6 +593,15 @@ classesChart settings model =
         (Remote.map (List.map (\k -> Chart.segment (T.className locale k.class) (major k.amount))) model.classes)
 
 
+approvalHref : D.ForYou -> String
+approvalHref f =
+    if f.approvals == 1 && f.approvalPeriod > 0 then
+        Route.href (Route.PeriodDetail f.approvalPeriod)
+
+    else
+        Route.href Route.Periods
+
+
 forYouCard : Settings -> Model -> Html Msg
 forYouCard settings model =
     let
@@ -598,7 +624,7 @@ forYouCard settings model =
                   else
                     Nothing
                 , if f.approvals > 0 then
-                    Just (item (T.forYouApprovals locale f.approvals) (Route.href Route.Periods))
+                    Just (item (T.forYouApprovals locale f.approvals) (approvalHref f))
 
                   else
                     Nothing
@@ -614,6 +640,36 @@ forYouCard settings model =
 
                 else
                     [ ListItem.list [ ListItem.ariaLabel (T.forYou locale) ] (rows f) ]
+            )
+        )
+
+
+closeCard : Settings -> Model -> Html Msg
+closeCard settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (T.closeStatus locale), Card.headingLevel 2, Card.id "dashboard-close" ]
+        (RemoteView.view
+            [ RemoteView.onRetry (Reload TClose), RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+            model.close
+            (\c ->
+                case c of
+                    Nothing ->
+                        [ Html.p [] [ Html.text (T.closeAllClosed locale) ] ]
+
+                    Just p ->
+                        [ Layout.stack [ Layout.gap 2 ]
+                            [ Html.p [] [ Html.text (T.closeSummary locale p.label p.status p.failing p.total) ]
+                            , if p.overdue then
+                                Badge.view [ Badge.tone Theme.Danger, Badge.settings settings ] (T.closeOverdue locale p.due)
+
+                              else
+                                Html.p [] [ Html.text (T.closeDue locale p.due) ]
+                            , Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.PeriodDetail p.id))) (T.closeOpen locale p.label)
+                            ]
+                        ]
             )
         )
 

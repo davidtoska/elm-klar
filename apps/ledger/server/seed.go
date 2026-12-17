@@ -267,6 +267,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if !env.allocated {
 		return fmt.Errorf("seed: the journal never reached JE-%06d", allocationNumber)
 	}
+	if err := env.seedVat(); err != nil {
+		return err
+	}
 	if err := env.closePeriods(); err != nil {
 		return err
 	}

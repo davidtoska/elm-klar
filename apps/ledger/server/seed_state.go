@@ -86,8 +86,7 @@ func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) er
 	return nil
 }
 
-// closePeriods closes every month before last month by a direct status change (S21 replaces it
-// with closeCore). It refuses to close a month that holds an open bank line or an unbalanced entry.
+// closePeriods closes every month before last month through closeCore, with the approvals written. It refuses to close a month that holds an open bank line or an unbalanced entry.
 func (e *seedEnv) closePeriods() error {
 	lastMonth := monthStart(e.today).AddDate(0, -1, 0).Format("2006-01")
 	var bad int
@@ -103,9 +102,30 @@ func (e *seedEnv) closePeriods() error {
 	if bad > 0 {
 		return fmt.Errorf("seed: %d unbalanced entries", bad)
 	}
-	_, err := e.db.Exec(`UPDATE periods SET status='closed',requested_by=?,requested_at=?,closed_by=?,closed_at=? WHERE label<?`,
-		e.ids["_anna"], e.at, e.ids["_kari"], e.at, lastMonth)
-	return err
+	rows, err := e.db.Query(`SELECT id FROM periods WHERE label<? ORDER BY label`, lastMonth)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		p, err := loadPeriod(e.db, id)
+		if err != nil {
+			return err
+		}
+		if err := closeCore(e.db, p, e.ids["_anna"], e.ids["_kari"], e.at, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedDrafts adds the unissued drafts: three by demo users in the last 30 days, the rest older
@@ -119,7 +139,7 @@ func (e *seedEnv) seedDrafts(customers []seedCustomer, catalogue []catalogueProd
 		c := customers[6+e.rng.Intn(len(customers)-6)]
 		actor, date := e.rolf, e.today.AddDate(0, 0, -(31+e.rng.Intn(200)))
 		if i < 3 {
-			actor, date = e.actors[i%2], e.today.AddDate(0, 0, -(2+i*9))
+			actor, date = e.actors[i%2], e.today.AddDate(0, 0, -(2+i*4))
 		}
 		var lines []invoiceLineInput
 		for k := 0; k < 1+e.rng.Intn(3); k++ {

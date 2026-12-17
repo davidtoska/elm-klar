@@ -1,0 +1,139 @@
+// S22 administration: C8 (auditor and sales: no administration entries, forbidden addresses say No
+// access, the API answers 403), the roles matrix and the permission that leaves a role, the users
+// page, the profile, and the audit drawer with the field diff of a customer edit.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { api, checkPage, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+
+const INGRID = { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' };
+const VERA = { email: 'vera.auditor@ledger.example', password: 'ledger-auditor-1' };
+const SARA = { email: 'sara.sales@ledger.example', password: 'ledger-sales-1' };
+const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
+
+let app;
+let page;
+
+before(async () => {
+  app = await startApp({ name: 'ledger' });
+  page = await browser({ waitMs: 40000 });
+  await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
+  await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+});
+
+async function settled() {
+  await page.wait(`!document.querySelector('[aria-busy="true"]') && !document.body.innerText.includes('Loading')`, 'loading to end');
+  await frames(page);
+}
+
+async function signInAs(user, landing = 'Dashboard') {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, user, landing);
+  await settled();
+}
+
+async function open(path, heading) {
+  await page.navigate(app.url + path);
+  await page.wait(`document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(heading)}`, `heading ${heading}`);
+  await settled();
+}
+
+test('C8 the auditor has no administration entry and no access to it, sales has no journal', { timeout: 120000 }, async () => {
+  await signInAs(VERA);
+  const nav = await page.evaluate(`[...document.querySelectorAll('nav a')].map(a => a.textContent.trim())`);
+  assert.ok(!nav.includes('Users') && !nav.includes('Roles'), `administration entries for the auditor: ${nav}`);
+  assert.ok(nav.includes('Audit log'), 'the auditor reads the audit log');
+  await open('/admin/users', 'No access');
+  assert.deepEqual(await checkPage(page), [], 'the No access page is clean');
+  const vera = await sessionCookie(app.url, VERA);
+  assert.equal((await api(app.url, vera, 'GET', '/api/users')).status, 403);
+  assert.equal((await api(app.url, vera, 'PUT', '/api/roles', { permissions: [] })).status, 403);
+  await signInAs(SARA);
+  await open('/journal', 'No access');
+  const sara = await sessionCookie(app.url, SARA);
+  assert.equal((await api(app.url, sara, 'GET', '/api/audit')).status, 403);
+});
+
+test('the matrix draws, a permission taken from a role hides the button after reload and the API says 403, then it is restored', { timeout: 240000 }, async () => {
+  const admin = await sessionCookie(app.url, INGRID);
+  const anna = await sessionCookie(app.url, ANNA);
+  await signInAs(INGRID);
+  await open('/admin/roles', 'Roles');
+  await page.wait(`document.body.innerText.includes('invoice.issue')`, 'the matrix rows');
+  assert.deepEqual(await checkPage(page), [], 'the roles page is clean');
+
+  const drafts = (await api(app.url, anna, 'GET', '/api/invoices?status=draft&pageSize=5')).body.items;
+  assert.ok(drafts.length > 0, 'there is a draft');
+  const path = `/invoices/${drafts[0].id}`;
+  await signInAs(ANNA);
+  await page.navigate(app.url + path);
+  await page.wait(`!!document.getElementById('invoice-issue')`, 'Anna sees Issue');
+
+  const matrix = (await api(app.url, admin, 'GET', '/api/roles')).body;
+  const without = matrix.permissions.map(p => ({ permission: p.permission, roles: p.permission === 'invoice.issue' ? p.roles.filter(r => r !== 'accountant') : p.roles }));
+  assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: without })).status, 200);
+  try {
+    await page.navigate(app.url + path);
+    await page.wait(`document.querySelector('h1') && !document.body.innerText.includes('Loading')`, 'the invoice');
+    await frames(page);
+    assert.equal(await page.evaluate(`!!document.getElementById('invoice-issue')`), false, 'Issue is gone after reload');
+    assert.equal((await api(app.url, anna, 'POST', `/api/invoices/${drafts[0].id}/issue`, {})).status, 403);
+  } finally {
+    assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: matrix.permissions })).status, 200);
+  }
+  await page.navigate(app.url + path);
+  await page.wait(`!!document.getElementById('invoice-issue')`, 'Issue is back');
+});
+
+test('the users page lists the demo users, the own account cannot be deactivated, a user is created and appears', { timeout: 240000 }, async () => {
+  await signInAs(INGRID);
+  await open('/admin/users', 'Users');
+  await see(page, 'Vera Lund');
+  assert.deepEqual(await checkPage(page), [], 'the users page is clean');
+  await click(page, 'button', 'New user');
+  await fill(page, 'Name', 'Nina Test');
+  await fill(page, 'Email', 'nina.test@ledger.example');
+  await page.evaluate(`document.querySelector('#user-modal input[type=password], [role=dialog] input[type=password]').focus()`);
+  await page.send('Input.insertText', { text: 'long-enough-1' });
+  await click(page, 'button', 'Save');
+  await page.wait(`document.body.innerText.includes('Nina Test')`, 'the new user in the table');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('the profile changes the name and the password', { timeout: 240000 }, async () => {
+  await signInAs(SARA);
+  await open('/settings/profile', 'Profile');
+  await page.wait(`document.getElementById('profile-name')?.value === 'Sara Dahl'`, 'the name is loaded');
+  await fill(page, 'Name', 'Sara Dahl-Berg');
+  await click(page, 'button', 'Save');
+  await page.wait(`!!document.getElementById('profile-name-saved')`, 'name saved');
+  const cookie = await sessionCookie(app.url, SARA);
+  assert.equal((await api(app.url, cookie, 'GET', '/api/session')).body.user.name, 'Sara Dahl-Berg');
+});
+
+test('the audit drawer shows the fields of a customer edit', { timeout: 240000 }, async () => {
+  const admin = await sessionCookie(app.url, INGRID);
+  const first = (await api(app.url, admin, 'GET', '/api/customers?pageSize=1')).body.items[0];
+  const cur = (await api(app.url, admin, 'GET', `/api/customers/${first.id}`)).body;
+  const body = {};
+  for (const k of ['name', 'email', 'country', 'currency', 'vatNo', 'paymentDays', 'version', 'orgNo', 'address', 'postalCode', 'city', 'contactName', 'phone', 'language', 'creditLimit', 'notes']) body[k] = cur[k];
+  body.name = 'Renamed For Audit AS';
+  assert.equal((await api(app.url, admin, 'PUT', `/api/customers/${first.id}`, body)).status, 200);
+  await signInAs(VERA);
+  await open('/audit', 'Audit log');
+  await see(page, 'customer.update');
+  const at = await page.evaluate(`(() => { const c = [...document.querySelectorAll('td,[role=gridcell],[role=cell]')].find(e => e.textContent.trim() === 'customer.update');
+    c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  // the table row's summary already carries the new name, so wait for the drawer itself: it is the only place with the old name
+  const old = cur.name.replace(/'/g, "\\'");
+  await page.wait(`document.body.innerText.includes('${old}')`, 'the drawer shows the old name');
+  assert.ok(await page.evaluate(`document.body.innerText.includes('Renamed For Audit AS')`), 'and the new one');
+  assert.ok(await page.evaluate(`!!document.getElementById('audit-export')`), 'the CSV button is there');
+});

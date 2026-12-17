@@ -64,6 +64,12 @@ requiresSection section =
         Route.Audit ->
             Just "audit.read"
 
+        Route.Users ->
+            Just "user.manage"
+
+        Route.Roles ->
+            Just "user.manage"
+
         _ ->
             Nothing
 
@@ -96,5 +102,5 @@ entries settings permissions =
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
         , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ) ]
         , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
-        , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Settings, Icon.settings ) ]
+        , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

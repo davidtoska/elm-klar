@@ -2,6 +2,8 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -9,21 +11,36 @@ import (
 
 // AuditRow is one line of the audit trail (klar_audit). Detail is the row's summary.
 type AuditRow struct {
-	ID       int64  `json:"id"`
-	At       string `json:"at"`
-	UserID   *int64 `json:"userId"`
-	UserName string `json:"userName"`
-	Action   string `json:"action"`
-	Entity   string `json:"entity"`
-	EntityID *int64 `json:"entityId"`
-	Detail   string `json:"detail"`
+	ID       int64         `json:"id"`
+	At       string        `json:"at"`
+	UserID   *int64        `json:"userId"`
+	UserName string        `json:"userName"`
+	Action   string        `json:"action"`
+	Entity   string        `json:"entity"`
+	EntityID *int64        `json:"entityId"`
+	Detail   string        `json:"detail"`
+	Changes  []auditChange `json:"changes"`
 }
 
-const auditColumns = `id,at,user_id,user_name,action,entity,entity_id,summary`
+type auditChange struct {
+	Field string `json:"field"`
+	From  any    `json:"from"`
+	To    any    `json:"to"`
+}
+
+const auditColumns = `id,at,user_id,user_name,action,entity,entity_id,summary,detail`
 
 func scanAudit(r *sql.Rows) (AuditRow, error) {
 	var a AuditRow
-	err := r.Scan(&a.ID, &a.At, &a.UserID, &a.UserName, &a.Action, &a.Entity, &a.EntityID, &a.Detail)
+	var raw string
+	err := r.Scan(&a.ID, &a.At, &a.UserID, &a.UserName, &a.Action, &a.Entity, &a.EntityID, &a.Detail, &raw)
+	a.Changes = []auditChange{}
+	var d struct {
+		Changes []auditChange `json:"changes"`
+	}
+	if json.Unmarshal([]byte(raw), &d) == nil && d.Changes != nil {
+		a.Changes = d.Changes
+	}
 	return a, err
 }
 
@@ -60,6 +77,25 @@ func trailOf(db DB, entity string, id int64) ([]AuditRow, error) {
 }
 
 func listAudit(c *Ctx) (any, error) {
+	return c.paged(auditList(c), func(r *sql.Rows) (any, error) { return scanAudit(r) })
+}
+
+func exportAudit(c *Ctx) (any, error) {
+	header := []string{c.say("Time", "Tid"), c.say("User", "Bruker"), c.say("Action", "Handling"), c.say("Record", "Post"), c.say("Detail", "Detalj")}
+	return c.writeCSV("audit", header, auditList(c), func(r *sql.Rows) ([]string, error) {
+		a, err := scanAudit(r)
+		if err != nil {
+			return nil, err
+		}
+		id := ""
+		if a.EntityID != nil {
+			id = strconv.FormatInt(*a.EntityID, 10)
+		}
+		return []string{a.At, a.UserName, a.Action, a.Entity + " " + id, a.Detail}, nil
+	})
+}
+
+func auditList(c *Ctx) *klar.List {
 	l := &klar.List{
 		Columns: auditColumns,
 		From:    `klar_audit`,
@@ -77,5 +113,5 @@ func listAudit(c *Ctx) (any, error) {
 	if v := c.str("action"); v != "" {
 		l.Where("action = ?", v)
 	}
-	return c.paged(l, func(r *sql.Rows) (any, error) { return scanAudit(r) })
+	return l
 }

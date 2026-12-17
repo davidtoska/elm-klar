@@ -256,6 +256,8 @@ ALTER TABLE invoice_lines ADD COLUMN product_id INTEGER REFERENCES products(id);
 	{Version: 12, Name: "bank accounts, statement imports, bank line status and fingerprint", SQL: bankSQL},
 	{Version: 13, Name: "bank matches and undone payments", SQL: matchSQL},
 	{Version: 14, Name: "vat returns", SQL: vatSQL},
+	{Version: 15, Name: "period close record", SQL: periodSQL},
+	{Version: 16, Name: "role permissions", SQL: rolePermissionsSQL()},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

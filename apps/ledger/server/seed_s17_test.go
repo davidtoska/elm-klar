@@ -214,8 +214,8 @@ func TestSeedFinancialsArePlausible(t *testing.T) {
 	for k := 0; k < 6; k++ {
 		start := time.Date(testToday.Year(), time.Month(((int(testToday.Month())-1)/2*2)+1), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -2*k, 0)
 		end := start.AddDate(0, 2, -1)
-		v := h.count(`SELECT COALESCE(SUM(l.credit-l.debit),0) FROM journal_lines l JOIN accounts a ON a.id=l.account_id
- WHERE a.code IN ('2700','2702','2703','2710','2712','2713','2720') AND l.entry_date BETWEEN ? AND ?`, start.Format("2006-01-02"), end.Format("2006-01-02"))
+		v := h.count(`SELECT COALESCE(SUM(l.credit-l.debit),0) FROM journal_lines l JOIN accounts a ON a.id=l.account_id JOIN journal_entries je ON je.id=l.entry_id
+ WHERE je.source<>'vat' AND a.code IN ('2700','2702','2703','2710','2712','2713','2720') AND l.entry_date BETWEEN ? AND ?`, start.Format("2006-01-02"), end.Format("2006-01-02"))
 		if v > 0 {
 			positive++
 		}

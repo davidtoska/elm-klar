@@ -238,7 +238,28 @@ filedBy locale who =
 
 blockedText : Locale -> String -> String
 blockedText locale reason =
-    t ("Cannot be filed yet: " ++ reason) ("Kan ikke sendes inn ennå: " ++ reason) locale
+    t ("Cannot be filed yet: " ++ reason) ("Kan ikke sendes inn ennå: " ++ blockedNb reason) locale
+
+
+{-| The server gives its reasons in English; the Norwegian text is chosen by the sentence, with
+the term or period label kept.
+-}
+blockedNb : String -> String
+blockedNb reason =
+    if reason == "The term has not ended." then
+        "Terminen er ikke avsluttet."
+
+    else if reason == "The return does not equal the movement on the VAT accounts." then
+        "Oppgaven stemmer ikke med bevegelsen på mva-kontoene."
+
+    else if String.startsWith "The earlier term " reason then
+        "Den tidligere terminen " ++ (reason |> String.dropLeft 17 |> String.replace " is not filed." "") ++ " er ikke sendt inn."
+
+    else if String.startsWith "The period " reason then
+        "Perioden " ++ (reason |> String.dropLeft 11 |> String.replace " is not open." "") ++ " er ikke åpen."
+
+    else
+        reason
 
 
 printWord : Locale -> String

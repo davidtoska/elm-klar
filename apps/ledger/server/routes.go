@@ -23,6 +23,7 @@ func (s *Server) routes() {
 
 	a.Route("GET /api/journal", "ledger.read", h(listJournal))
 	a.Route("GET /api/journal/export.csv", "ledger.read", h(exportJournal))
+	a.Route("GET /api/journal/authors", "ledger.read", h(journalAuthors))
 	a.Route("GET /api/rates", klar.SignedIn, h(listRates))
 	a.Route("GET /api/rates/on", klar.SignedIn, h(getRateOn))
 	a.Route("POST /api/journal", "journal.post", h(createJournal))
@@ -75,6 +76,9 @@ func (s *Server) routes() {
 	a.Route("POST /api/periods/{id}/request-close", "period.requestClose", h(requestClose))
 	a.Route("POST /api/periods/{id}/approve-close", "period.approve", h(approveClose))
 	a.Route("POST /api/periods/{id}/reject-close", "period.approve", h(rejectClose))
+	a.Route("POST /api/periods/{id}/reopen", "period.reopen", h(reopenPeriod))
+	a.Route("GET /api/periods/{id}", "ledger.read", h(getPeriod))
+	a.Route("GET /api/periods/{id}/checklist", "ledger.read", h(getChecklist))
 
 	a.Route("GET /api/reports/dashboard", "ledger.read", h(dashboard))
 	s.dashboardRoutes()
@@ -91,5 +95,6 @@ func (s *Server) routes() {
 	a.Route("GET /api/reports/balance-sheet", "ledger.read", h(balanceSheet))
 	a.Route("GET /api/reports/balance-sheet/export.csv", "ledger.read", h(exportBalanceSheet))
 	a.Route("GET /api/audit", "audit.read", h(listAudit))
+	s.adminRoutes()
 	a.Route("GET /api/search", "ledger.read", h(search))
 }

@@ -30,10 +30,14 @@ import Page.Invoices
 import Page.Journal
 import Page.JournalEntry
 import Page.JournalNew
+import Page.Period
 import Page.Periods
+import Page.Profile
 import Page.ProfitLoss
 import Page.Reconcile
+import Page.Roles
 import Page.TrialBalance
+import Page.Users
 import Page.VatReturn
 import Page.VatTerms
 import Route exposing (Route)
@@ -55,7 +59,11 @@ type Page
     | InvoicePrintPage Page.InvoicePrint.Model
     | DashboardPage Page.Dashboard.Model
     | PeriodsPage Page.Periods.Model
+    | PeriodPage Page.Period.Model
     | AuditPage Page.Audit.Model
+    | UsersPage Page.Users.Model
+    | RolesPage Page.Roles.Model
+    | ProfilePage Page.Profile.Model
     | BankPage Page.Bank.Model
     | BankImportPage Page.BankImport.Model
     | ReconcilePage Page.Reconcile.Model
@@ -91,7 +99,11 @@ type Msg
     | InvoicePrintMsg Page.InvoicePrint.Msg
     | DashboardMsg Page.Dashboard.Msg
     | PeriodsMsg Page.Periods.Msg
+    | PeriodMsg Page.Period.Msg
     | AuditMsg Page.Audit.Msg
+    | UsersMsg Page.Users.Msg
+    | RolesMsg Page.Roles.Msg
+    | ProfileMsg Page.Profile.Msg
     | BankMsg Page.Bank.Msg
     | BankImportMsg Page.BankImport.Msg
     | ReconcileMsg Page.Reconcile.Msg
@@ -221,6 +233,9 @@ update settings msg model =
         ( DashboardMsg inner, DashboardPage page ) ->
             embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
 
+        ( PeriodMsg inner, PeriodPage page ) ->
+            embed PeriodPage PeriodMsg (Page.Period.update settings inner page) model
+
         ( PeriodsMsg inner, PeriodsPage page ) ->
             embed PeriodsPage PeriodsMsg (Page.Periods.update settings inner page) model
 
@@ -250,6 +265,15 @@ update settings msg model =
 
         ( AuditMsg inner, AuditPage page ) ->
             embed AuditPage AuditMsg (Page.Audit.update inner page) model
+
+        ( UsersMsg inner, UsersPage page ) ->
+            embed UsersPage UsersMsg (Page.Users.update settings inner page) model
+
+        ( RolesMsg inner, RolesPage page ) ->
+            embed RolesPage RolesMsg (Page.Roles.update settings inner page) model
+
+        ( ProfileMsg inner, ProfilePage page ) ->
+            embed ProfilePage ProfileMsg (Page.Profile.update settings inner page) model
 
         _ ->
             ( model, Cmd.none, NoEffect )
@@ -348,6 +372,9 @@ enter permissions seed settings query route model =
         Route.Periods ->
             Page.Periods.init seed |> open PeriodsPage PeriodsMsg
 
+        Route.PeriodDetail id ->
+            Page.Period.init seed id |> open PeriodPage PeriodMsg
+
         Route.Dashboard ->
             Page.Dashboard.init permissions |> open DashboardPage DashboardMsg
 
@@ -355,7 +382,10 @@ enter permissions seed settings query route model =
             Page.VatTerms.init |> open VatTermsPage VatTermsMsg
 
         Route.VatReturn term ->
-            Page.VatReturn.init seed term |> open VatReturnPage VatReturnMsg
+            Page.VatReturn.init seed False term |> open VatReturnPage VatReturnMsg
+
+        Route.PrintVat term ->
+            Page.VatReturn.init seed True term |> open VatReturnPage VatReturnMsg
 
         Route.TrialBalance ->
             Page.TrialBalance.init False query |> open TrialBalancePage TrialBalanceMsg
@@ -371,6 +401,15 @@ enter permissions seed settings query route model =
 
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg
+
+        Route.Users ->
+            Page.Users.init seed |> open UsersPage UsersMsg
+
+        Route.Roles ->
+            Page.Roles.init seed |> open RolesPage RolesMsg
+
+        Route.Profile ->
+            Page.Profile.init seed |> open ProfilePage ProfileMsg
 
         Route.Bank ->
             Page.Bank.init |> open BankPage BankMsg
@@ -412,6 +451,9 @@ overlays settings model =
                 PeriodsPage page ->
                     List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays settings page)
 
+                PeriodPage page ->
+                    List.map (Overlay.map PeriodMsg) (Page.Period.overlays settings page)
+
                 InvoicePage page ->
                     List.map (Overlay.map InvoiceMsg) (Page.Invoice.overlays settings page)
 
@@ -426,6 +468,12 @@ overlays settings model =
 
                 ReconcilePage page ->
                     List.map (Overlay.map ReconcileMsg) (Page.Reconcile.overlays settings page)
+
+                AuditPage page ->
+                    List.map (Overlay.map AuditMsg) (Page.Audit.overlays settings page)
+
+                UsersPage page ->
+                    List.map (Overlay.map UsersMsg) (Page.Users.overlays settings page)
 
                 _ ->
                     []
@@ -456,6 +504,15 @@ view context allowed userName route model =
 
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
+
+        ( Route.Users, UsersPage page ) ->
+            Html.map UsersMsg (Page.Users.view settings context.user page)
+
+        ( Route.Roles, RolesPage page ) ->
+            Html.map RolesMsg (Page.Roles.view settings page)
+
+        ( Route.Profile, ProfilePage page ) ->
+            Html.map ProfileMsg (Page.Profile.view settings page)
 
         ( _, VatTermsPage page ) ->
             Html.map VatTermsMsg (Page.VatTerms.view settings page)
@@ -498,6 +555,9 @@ view context allowed userName route model =
 
         ( _, EntryNewPage page ) ->
             Html.map EntryNewMsg (Page.JournalNew.view settings page)
+
+        ( _, PeriodPage page ) ->
+            Html.map PeriodMsg (Page.Period.view settings allowed userName page)
 
         ( _, PeriodsPage page ) ->
             Html.map PeriodsMsg (Page.Periods.view settings allowed userName page)

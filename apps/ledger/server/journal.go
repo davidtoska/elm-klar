@@ -400,6 +400,8 @@ type EntryLine struct {
 type Entry struct {
 	EntryRow
 	Period       string      `json:"period"`
+	PeriodID     int64       `json:"periodId"`
+	PeriodStatus string      `json:"periodStatus"`
 	RatePpm      int64       `json:"ratePpm"`
 	SourceID     *int64      `json:"sourceId"`
 	ReversesID   *int64      `json:"reversesId"`
@@ -418,12 +420,12 @@ type Entry struct {
 func loadEntry(db DB, id int64) (*Entry, error) {
 	var e Entry
 	err := db.QueryRow(`SELECT e.id,e.number,e.entry_date,e.memo,e.currency,e.total,e.base_total,e.line_count,e.status,e.source,u.name,
- p.label,e.rate_ppm,e.source_id,e.reverses_id,COALESCE(o.number,''),e.created_at,
+ p.label,p.id,p.status,e.rate_ppm,e.source_id,e.reverses_id,COALESCE(o.number,''),e.created_at,
  e.reversed_by_id,COALESCE(rb.number,''),e.created_by
 FROM journal_entries e JOIN users u ON u.id=e.created_by JOIN periods p ON p.id=e.period_id
 LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb ON rb.id=e.reversed_by_id WHERE e.id=?`, id).
 		Scan(&e.ID, &e.Number, &e.Date, &e.Memo, &e.Currency, &e.Total, &e.BaseTotal, &e.EntryRow.Lines, &e.Status, &e.Source, &e.CreatedBy,
-			&e.Period, &e.RatePpm, &e.SourceID, &e.ReversesID, &e.ReversesNo, &e.CreatedAt, &e.ReversedByID, &e.ReversedByNo, &e.CreatedByID)
+			&e.Period, &e.PeriodID, &e.PeriodStatus, &e.RatePpm, &e.SourceID, &e.ReversesID, &e.ReversesNo, &e.CreatedAt, &e.ReversedByID, &e.ReversedByNo, &e.CreatedByID)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That journal entry does not exist.")
 	}

@@ -145,6 +145,7 @@ func TestPeriodCloseWithApproval(t *testing.T) {
 	if _, err := h.store.db.Exec(`DELETE FROM invoices WHERE status='draft'`); err != nil {
 		t.Fatal(err)
 	}
+	h.clearNovember()
 	req := h.send("controller", "POST", fmt.Sprintf("/api/periods/%d/request-close", nov), map[string]any{"note": "ready"})
 	if req.status != 200 || req.str("status") != "closing" {
 		t.Fatalf("request: %d %v", req.status, req.body)
@@ -152,10 +153,10 @@ func TestPeriodCloseWithApproval(t *testing.T) {
 	if r := h.send("controller", "POST", fmt.Sprintf("/api/periods/%d/approve-close", nov), map[string]any{}); r.status != 403 || r.str("code") != "fourEyes" {
 		t.Fatalf("self approval: %d %v", r.status, r.body)
 	}
-	if r := h.send("controller", "POST", fmt.Sprintf("/api/periods/%d/reject-close", nov), map[string]any{}); r.status != 422 || r.field("reason") == "" {
+	if r := h.send("admin", "POST", fmt.Sprintf("/api/periods/%d/reject-close", nov), map[string]any{}); r.status != 422 || r.field("reason") == "" {
 		t.Fatalf("reject without reason: %d %v", r.status, r.body)
 	}
-	if r := h.send("controller", "POST", fmt.Sprintf("/api/periods/%d/reject-close", nov), map[string]any{"reason": "Bank not matched"}); r.status != 200 || r.str("status") != "open" {
+	if r := h.send("admin", "POST", fmt.Sprintf("/api/periods/%d/reject-close", nov), map[string]any{"reason": "Bank not matched"}); r.status != 200 || r.str("status") != "open" {
 		t.Fatalf("reject: %d %v", r.status, r.body)
 	}
 	// Posting into a closed period is refused.

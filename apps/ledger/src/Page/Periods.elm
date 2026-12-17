@@ -18,6 +18,7 @@ import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
@@ -26,6 +27,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Route
 import Ui exposing (Effect(..))
 
 
@@ -261,7 +263,7 @@ statusName settings status =
 
 columns : Settings -> List String -> String -> List (Table.Column Api.Reports.Period Msg)
 columns settings permissions me =
-    [ Table.text (Table.columnId "label") (Reports.colPeriod (Settings.locale settings)) .label [ Table.width 110 ]
+    [ Table.text (Table.columnId "label") (Reports.colPeriod (Settings.locale settings)) .label [ Table.width 110, Table.cell (\p -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.PeriodDetail p.id))) p.label) ]
     , Table.badge (Table.columnId "status") (Reports.colStatus (Settings.locale settings)) (\p -> statusName settings p.status) []
     , Table.int (Table.columnId "entries") (Reports.colEntries (Settings.locale settings)) .entries [ Table.alignRight, Table.width 90 ]
     , Table.int (Table.columnId "drafts") (Reports.colDrafts (Settings.locale settings)) .drafts [ Table.alignRight, Table.width 90 ]

@@ -11,6 +11,7 @@ import Api.Journal
 import Copy
 import Copy.Journal as Words
 import Copy.Lists as Lists
+import Copy.Reports as Reports
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
@@ -407,7 +408,7 @@ details settings e =
                )
             ++ [ DescriptionList.text (Lists.total locale ++ " (" ++ e.currency ++ ")") (Ui.money settings e.total)
                , DescriptionList.text (Words.baseTotal locale) (Ui.money settings e.baseTotal)
-               , DescriptionList.text (Words.period locale) e.period
+               , DescriptionList.html (Words.period locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.PeriodDetail e.periodId))) (e.period ++ " (" ++ periodStatusWord locale e.periodStatus ++ ")"))
                , sourceItem settings locale e
                , DescriptionList.text (Lists.createdBy locale) e.createdBy
                ]
@@ -513,3 +514,16 @@ sourceItem settings locale e =
 
         _ ->
             DescriptionList.text (Words.source locale) (Words.sourceName locale e.source)
+
+
+periodStatusWord : Locale -> String -> String
+periodStatusWord locale status =
+    case status of
+        "open" ->
+            Reports.periodOpen locale
+
+        "closing" ->
+            Reports.periodClosing locale
+
+        _ ->
+            Reports.periodClosed locale

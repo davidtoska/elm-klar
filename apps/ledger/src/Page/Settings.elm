@@ -6,16 +6,19 @@ port and `PUT /api/preferences`), and who is signed in. `update` changes the set
 
 import Context exposing (Context)
 import Copy
+import Copy.Admin as A
 import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Route
 
 
 type Msg
@@ -97,6 +100,7 @@ view context =
                 [ Text.paragraph (Shell.signedInAs locale ++ ": " ++ context.user.name ++ " (" ++ context.user.email ++ ")")
                 , Text.paragraph (Shell.role locale ++ ": " ++ Copy.roleName locale context.user.role)
                 , Text.paragraph (Shell.permissions locale ++ ": " ++ String.join ", " context.permissions)
+                , Link.view [ Link.settings settings ] (Link.internal (Route.href Route.Profile)) (A.profile locale)
                 ]
             ]
         ]

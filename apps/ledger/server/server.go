@@ -153,6 +153,9 @@ func newServer(database, publicDir string, demo bool) (*Server, error) {
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}
+	if err := loadGrants(app.DB()); err != nil {
+		return nil, err
+	}
 	s.routes()
 	return s, nil
 }

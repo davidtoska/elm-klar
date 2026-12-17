@@ -70,9 +70,17 @@ func (h *harness) fileThrough(last string) {
 
 func TestVatFileLocksTerm(t *testing.T) {
 	h := newHarness(t, 10)
+	// The seed filed every term before the last ended one.
+	if r := h.send("controller", "POST", "/api/vat/terms/2026-T4/file", map[string]any{}); r.status != 409 || r.str("code") != "alreadyFiled" {
+		t.Fatalf("filing a seeded term again: %d %v", r.status, r.body)
+	}
+	if _, err := h.store.db.Exec(`DELETE FROM vat_returns WHERE term='2026-T4'`); err != nil {
+		t.Fatal(err)
+	}
 	if r := h.send("controller", "POST", "/api/vat/terms/2026-T5/file", map[string]any{}); r.status != 409 {
 		t.Fatalf("filing T5 before the earlier terms: %d %v", r.status, r.body)
 	}
+	h = newHarness(t, 10)
 	if r := h.send("controller", "POST", "/api/vat/terms/2026-T6/file", map[string]any{}); r.status != 409 {
 		t.Fatalf("filing a term that has not ended: %d", r.status)
 	}
@@ -186,5 +194,23 @@ func TestSuggestVatPayment(t *testing.T) {
 	}
 	if n := h.count(`SELECT COUNT(*) FROM vat_returns WHERE term='2026-T5' AND paid_entry_id IS NOT NULL`); n != 0 {
 		t.Fatalf("paid_entry_id kept after unmatch")
+	}
+}
+
+// TestSeedFilesEarlierTerms: the seed files every term before the last ended one and pays each
+// through a matched bank line; the last ended term and the running term stay open.
+func TestSeedFilesEarlierTerms(t *testing.T) {
+	h := newHarness(t, 10)
+	if n := h.count(`SELECT COUNT(*) FROM vat_returns WHERE status='filed'`); n < 2 {
+		t.Fatalf("%d terms filed by the seed", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM vat_returns WHERE term IN ('2026-T5','2026-T6')`); n != 0 {
+		t.Errorf("%d of the last two terms are filed", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM vat_returns WHERE payable>0 AND paid_entry_id IS NULL`); n != 0 {
+		t.Errorf("%d filed terms with a payable are unpaid", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM vat_returns r JOIN journal_entries e ON e.id=r.entry_id WHERE e.entry_date>=r.due_date`); n != 0 {
+		t.Errorf("%d settlements are dated on or after the due date", n)
 	}
 }

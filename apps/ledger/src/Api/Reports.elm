@@ -1,4 +1,4 @@
-module Api.Reports exposing (AuditRow, Period, auditRowDecoder, periodDecoder)
+module Api.Reports exposing (AuditChange, AuditRow, Period, auditRowDecoder, periodDecoder)
 
 {-| What the periods page and the audit log read (written in run B4; S18, S21
 and S22 replace them).
@@ -34,7 +34,12 @@ type alias AuditRow =
     , entity : String
     , entityId : Maybe Int
     , detail : String
+    , changes : List AuditChange
     }
+
+
+type alias AuditChange =
+    { field : String, from : Maybe String, to : Maybe String }
 
 
 periodDecoder : Decoder Period
@@ -64,3 +69,32 @@ auditRowDecoder =
         |> req "entity" Decode.string
         |> req "entityId" (Decode.nullable Decode.int)
         |> req "detail" Decode.string
+        |> req "changes"
+            (Decode.list
+                (Decode.map3 AuditChange
+                    (Decode.field "field" Decode.string)
+                    (Decode.field "from" scalarText)
+                    (Decode.field "to" scalarText)
+                )
+            )
+
+
+scalarText : Decoder (Maybe String)
+scalarText =
+    Decode.oneOf
+        [ Decode.null Nothing
+        , Decode.map (Just << String.fromInt) Decode.int
+        , Decode.map Just Decode.string
+        , Decode.map (Just << String.fromFloat) Decode.float
+        , Decode.map
+            (Just
+                << (\b ->
+                        if b then
+                            "true"
+
+                        else
+                            "false"
+                   )
+            )
+            Decode.bool
+        ]

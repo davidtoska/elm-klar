@@ -2,6 +2,12 @@ module Copy.Dashboard exposing
     ( bankLabel
     , className
     , classes
+    , closeAllClosed
+    , closeDue
+    , closeOpen
+    , closeOverdue
+    , closeStatus
+    , closeSummary
     , costClassesTitle
     , createInvoice
     , emptyDescription
@@ -186,3 +192,45 @@ importBank locale =
 createInvoice : Locale -> String
 createInvoice locale =
     Locale.pick locale { nb = "Lag den første fakturaen", en = "Create the first invoice" }
+
+
+closeStatus : Locale -> String
+closeStatus locale =
+    Locale.pick locale { nb = "Lukkestatus", en = "Close status" }
+
+
+closeAllClosed : Locale -> String
+closeAllClosed locale =
+    Locale.pick locale { nb = "Alle avsluttede perioder er lukket.", en = "Every finished period is closed." }
+
+
+closeSummary : Locale -> String -> String -> Int -> Int -> String
+closeSummary locale label status failing total =
+    let
+        state =
+            case status of
+                "closing" ->
+                    Locale.pick locale { nb = "venter på godkjenning", en = "waiting for approval" }
+
+                _ ->
+                    Locale.pick locale { nb = "åpen", en = "open" }
+    in
+    Locale.pick locale
+        { nb = label ++ " er " ++ state ++ ": " ++ String.fromInt failing ++ " av " ++ String.fromInt total ++ " kontroller feiler"
+        , en = label ++ " is " ++ state ++ ": " ++ String.fromInt failing ++ " of " ++ String.fromInt total ++ " checks failing"
+        }
+
+
+closeDue : Locale -> String -> String
+closeDue locale due =
+    Locale.pick locale { nb = "Frist for lukking " ++ due, en = "Close due " ++ due }
+
+
+closeOverdue : Locale -> String -> String
+closeOverdue locale due =
+    Locale.pick locale { nb = "Forfalt siden " ++ due, en = "Overdue since " ++ due }
+
+
+closeOpen : Locale -> String -> String
+closeOpen locale label =
+    Locale.pick locale { nb = "Åpne perioden " ++ label, en = "Open period " ++ label }

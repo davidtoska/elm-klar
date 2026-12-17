@@ -1,6 +1,8 @@
 module Copy.Journal exposing
     ( account
     , auditTrail
+    , authorAll
+    , authorFilter
     , bankLine
     , baseTotal
     , copyToNew
@@ -16,6 +18,8 @@ module Copy.Journal exposing
     , generatedHint
     , lines
     , memo
+    , numberFrom
+    , numberTo
     , openEntry
     , period
     , rate
@@ -247,3 +251,23 @@ sourceName locale key =
 bankLine : Locale -> String
 bankLine locale =
     Locale.pick locale { nb = "Banklinje", en = "Bank line" }
+
+
+authorFilter : Locale -> String
+authorFilter locale =
+    Locale.pick locale { nb = "Opprettet av", en = "Created by" }
+
+
+authorAll : Locale -> String
+authorAll locale =
+    Locale.pick locale { nb = "Alle", en = "Everyone" }
+
+
+numberFrom : Locale -> String
+numberFrom locale =
+    Locale.pick locale { nb = "Bilagsnr. fra", en = "Number from" }
+
+
+numberTo : Locale -> String
+numberTo locale =
+    Locale.pick locale { nb = "Bilagsnr. til", en = "Number to" }

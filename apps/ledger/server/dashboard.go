@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"math"
 	"time"
 )
@@ -320,14 +321,50 @@ func dashForYou(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var approvals int64
+	var approvals, approvalPeriod int64
 	if c.user.can("period.approve") {
-		if approvals, err = scalar(c.db, `SELECT COUNT(*) FROM periods WHERE status='closing'`); err != nil {
+		const mine = `FROM periods p WHERE p.status='closing' AND EXISTS(SELECT 1 FROM period_approvals a WHERE a.period_id=p.id AND a.step='controller'
+  AND a.approver_id=? AND a.decision='pending' AND a.round=(SELECT MAX(round) FROM period_approvals WHERE period_id=p.id))`
+		if approvals, err = scalar(c.db, `SELECT COUNT(*) `+mine, c.user.ID); err != nil {
 			return nil, err
+		}
+		if approvals > 0 {
+			if approvalPeriod, err = scalar(c.db, `SELECT p.id `+mine+` ORDER BY p.label LIMIT 1`, c.user.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	entries, err := scalar(c.db, `SELECT COUNT(*) FROM journal_entries`)
-	return map[string]any{"drafts": drafts, "overdueCustomers": customers, "approvals": approvals, "empty": entries == 0}, err
+	return map[string]any{"drafts": drafts, "overdueCustomers": customers, "approvals": approvals, "approvalPeriod": approvalPeriod, "empty": entries == 0}, err
+}
+
+// dashClose is the "Close status" card: the oldest period that is not closed and has ended, with
+// the failing items of its checklist and whether the close is overdue. period is null when nothing waits.
+func dashClose(c *Ctx) (any, error) {
+	var id int64
+	err := c.db.QueryRow(`SELECT id FROM periods WHERE status<>'closed' AND end_date<? ORDER BY label LIMIT 1`, c.today).Scan(&id)
+	if err == sql.ErrNoRows {
+		return map[string]any{"period": nil}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p, err := loadPeriod(c.db, id)
+	if err != nil {
+		return nil, err
+	}
+	items, err := periodChecklist(c.db, p)
+	if err != nil {
+		return nil, err
+	}
+	failing := 0
+	for _, it := range items {
+		if it.Failing {
+			failing++
+		}
+	}
+	return map[string]any{"period": map[string]any{"id": p.ID, "label": p.Label, "status": p.Status, "failing": failing, "total": len(items),
+		"due": p.CloseDue, "overdue": p.CloseDue < c.today}}, nil
 }
 
 func (s *Server) dashboardRoutes() {
@@ -338,5 +375,6 @@ func (s *Server) dashboardRoutes() {
 		a.Route("GET /api/reports/dashboard/"+tile, "ledger.read", h(f))
 	}
 	a.Route("GET /api/reports/dashboard/receivables", "invoice.read", h(dashReceivables))
+	a.Route("GET /api/reports/dashboard/close", "ledger.read", h(dashClose))
 	a.Route("GET /api/reports/dashboard/for-you", "invoice.read", h(dashForYou))
 }
