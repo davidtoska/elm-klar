@@ -238,16 +238,31 @@ var projectKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,5}$`)
 
 func (s *Server) createProject(c *Ctx) (any, error) {
 	var in struct {
-		Key         string `json:"key"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		LeadID      *int64 `json:"leadId"`
-		Visibility  string `json:"visibility"`
+		Key         string  `json:"key"`
+		Name        string  `json:"name"`
+		Description string  `json:"description"`
+		LeadID      *int64  `json:"leadId"`
+		Visibility  string  `json:"visibility"`
+		Template    string  `json:"template"`
+		Members     []int64 `json:"members"`
 	}
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	bad := map[string]string{}
+	if in.Template == "" {
+		in.Template = "simple"
+	}
+	if in.Template != "scrum" && in.Template != "kanban" && in.Template != "simple" {
+		bad["template"] = c.Say("Choose Scrum, Kanban or Simple.", "Velg Scrum, Kanban eller Enkel.")
+	}
+	for _, m := range in.Members {
+		var n int
+		_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1 AND password_hash<>''`, m).Scan(&n)
+		if n == 0 {
+			bad["members"] = c.Say("Choose active people only.", "Velg bare aktive personer.")
+		}
+	}
 	if in.Visibility == "" {
 		in.Visibility = "workspace"
 	}
@@ -281,13 +296,16 @@ func (s *Server) createProject(c *Ctx) (any, error) {
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
 	}
-	res, err := c.DB.Exec(`INSERT INTO projects(workspace,key,name,description,lead,visibility,created_at) VALUES(?,?,?,?,?,?,?)`, c.User.Workspace, key, name, in.Description, in.LeadID, in.Visibility, stamp(c.Now()))
+	res, err := c.DB.Exec(`INSERT INTO projects(workspace,key,name,description,lead,visibility,template,created_at) VALUES(?,?,?,?,?,?,?,?)`, c.User.Workspace, key, name, in.Description, in.LeadID, in.Visibility, in.Template, stamp(c.Now()))
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	for _, st := range defaultWorkflow {
-		if _, err = c.DB.Exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, id, st.Key, st.Name, st.Category, st.Position); err != nil {
+	if err = writeWorkflow(c.DB, id, templateFor(c, in.Template)); err != nil {
+		return nil, err
+	}
+	for _, m := range in.Members {
+		if _, err = c.DB.Exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, id, m); err != nil {
 			return nil, err
 		}
 	}

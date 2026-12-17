@@ -9,7 +9,7 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
-import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, listKeysAfter, loadViews, step, storeProject, trackProject, withNav)
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, listKeysAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
@@ -394,6 +394,7 @@ update msg model =
 
         ProjectsMsg inner ->
             step .projects (\p s -> { s | projects = Just p }) ProjectsMsg (\ctx i p -> Events.outs Projects.update ctx i p Events.projectsOuts) inner model
+                |> Tuple.mapFirst guardProjects
 
         SprintsMsg (SprintsT.ReportMsg SprintReport.PrintNow) ->
             ( model, printPage () )

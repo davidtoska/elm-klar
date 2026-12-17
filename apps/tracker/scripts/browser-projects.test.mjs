@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, gone, goto, signIn, problems } from './server.mjs';
 
 let server;
 let page;
@@ -164,4 +164,116 @@ test('J16 members: the lead stays, a person with open issues needs the unassign 
   await pressLast('Delete');
   await page.wait('!document.body.innerText.includes("j16-renamed")', 'the label to go');
   assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// Types into the control a visible label names (S22: the wizard's fields have no id of their own).
+async function fillLabel(label, text) {
+  const pattern = JSON.stringify(label);
+  await page.wait(`Array.from(document.querySelectorAll('label')).some(e => e.textContent.trim().startsWith(${pattern}) && document.getElementById(e.htmlFor))`, `the field ${label}`);
+  await page.evaluate(`document.getElementById(Array.from(document.querySelectorAll('label')).find(e => e.textContent.trim().startsWith(${pattern}) && document.getElementById(e.htmlFor)).htmlFor).setAttribute('data-press', 'now')`);
+  await page.click('[data-press="now"]');
+  await page.evaluate(`document.querySelectorAll('[data-press]').forEach(e => e.removeAttribute('data-press'))`);
+  await page.key('a', 2);
+  await page.send('Input.insertText', { text });
+}
+
+test('J15 new project: the wizard in Norwegian, "key is taken" while typing, a Kanban board with Norwegian columns', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signedInAs(people.ada);
+  await goto(page, server.url + '/settings');
+  await ready();
+  await page.click('button', 'Norsk');
+  await see(page, 'Innstillinger');
+  try {
+    await goto(page, server.url + '/projects/new');
+    await ready();
+    await fillLabel('Nøkkel', 'WEB');
+    await see(page, 'Den nøkkelen er tatt.');
+    await fillLabel('Nøkkel', 'KAN');
+    await gone(page, 'Den nøkkelen er tatt.');
+    await fillLabel('Navn', 'J15 Kanban-team');
+    await page.click('#wizard-next');
+    await page.wait('!!document.querySelector("[role=radio], input[type=radio]")', 'the template step');
+    await press('Kanban');
+    await see(page, 'Under arbeid');
+    await page.click('#wizard-next');
+    await see(page, 'Lederen er også medlem.');
+    await page.click('#wizard-next');
+    await see(page, 'Sjekk verdiene');
+    await see(page, 'J15 Kanban-team');
+    await page.click('#wizard-next');
+    await page.wait('location.pathname === "/projects/KAN"', 'the new project');
+    const board = await api(server.url, cookie, 'GET', '/api/board?project=KAN');
+    assert.equal(board.status, 200);
+    assert.deepEqual(board.body.columns.map(c => c.name), ['Klar', 'Under arbeid', 'Gjennomgang', 'Ferdig']);
+    const flow = (await api(server.url, cookie, 'GET', '/api/projects/KAN/workflow')).body;
+    assert.equal(flow.mode, 'strict');
+    assert.ok(flow.transitions.some(t => t.name === 'Trekk'), 'transition names are Norwegian too');
+    assert.deepEqual(problems(page, expectedRefusals), []);
+  } finally {
+    await goto(page, server.url + '/settings');
+    await page.click('button', 'English');
+    await see(page, 'Settings');
+  }
+});
+
+test('J9 workflow edit: add a status and two transitions, undo, redo, save; remove a status in use with the remap; a viewer has no access', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const made = await api(server.url, cookie, 'POST', '/api/projects', { key: 'FLW', name: 'J9 Flow', template: 'kanban' });
+  assert.equal(made.status, 201);
+  for (const title of ['J9 first', 'J9 second']) {
+    assert.equal((await api(server.url, cookie, 'POST', '/api/issues', { projectId: made.body.id, title })).status, 201);
+  }
+  await signedInAs(people.ada);
+  await goto(page, server.url + '/projects/FLW/workflow');
+  await ready();
+  await page.wait('!!document.querySelector("#workflow-diagram")', 'the editor');
+  await page.click('#workflow-add-status');
+  await page.wait('!!document.querySelector("#status-name")', 'the new status');
+  await fillLabel('Status name', 'QA');
+  await page.click('#status-review');
+  await page.click('#target-review-status_1');
+  await page.click('#status-status_1');
+  await page.click('#target-status_1-done');
+  await page.wait('document.getElementById("target-status_1-done").checked', 'the second transition');
+  await press('Undo');
+  await page.wait('!document.getElementById("target-status_1-done").checked', 'undo removes the transition');
+  await press('Redo');
+  await page.wait('document.getElementById("target-status_1-done").checked', 'redo brings it back');
+  await page.click('#workflow-save');
+  await see(page, 'Workflow saved.');
+  let flow = (await api(server.url, cookie, 'GET', '/api/projects/FLW/workflow')).body;
+  assert.deepEqual(flow.statuses.map(s => s.name), ['Ready', 'Doing', 'Review', 'Done', 'QA']);
+  assert.ok(flow.transitions.some(t => t.from === 'review' && t.to === 'status_1') && flow.transitions.some(t => t.from === 'status_1' && t.to === 'done'), 'both transitions are stored');
+
+  const issues = (await api(server.url, cookie, 'GET', `/api/issues?project=${made.body.id}&pageSize=10`)).body.items;
+  await goto(page, server.url + '/issues/' + issues[0].key);
+  await ready();
+  await see(page, 'QA');
+
+  // Ready holds both issues: removing it asks where they go.
+  await goto(page, server.url + '/projects/FLW/workflow');
+  await ready();
+  await page.click('#status-ready');
+  await page.click('#workflow-remove-status');
+  // A workflow needs a to-do status: Doing, now the initial one, becomes one.
+  await see(page, 'A workflow needs at least one to-do');
+  await press('To do');
+  await gone(page, 'A workflow needs at least one to-do');
+  await page.click('#workflow-save');
+  await page.wait('!!document.querySelector("#remap-confirm")', 'the remap modal');
+  await page.evaluate(`Array.from(document.querySelectorAll('dialog label, [role=dialog] label, dialog [role=radio], [role=dialog] [role=radio]')).find(e => e.textContent.trim() === 'Doing').setAttribute('data-press', 'now')`);
+  await page.click('[data-press="now"]');
+  await page.evaluate(`document.querySelectorAll('[data-press]').forEach(e => e.removeAttribute('data-press'))`);
+  await page.click('#remap-confirm');
+  await see(page, 'Workflow saved.');
+  const moved = (await api(server.url, cookie, 'GET', `/api/issues?project=${made.body.id}&pageSize=10`)).body.items;
+  assert.deepEqual(moved.map(i => i.status), ['doing', 'doing']);
+  flow = (await api(server.url, cookie, 'GET', '/api/projects/FLW/workflow')).body;
+  assert.ok(!flow.statuses.some(s => s.key === 'ready'), 'Ready is gone');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+
+  await signedInAs(people.vera);
+  await goto(page, server.url + '/projects/WEB/workflow');
+  await page.wait('document.body.innerText.includes("No access")', 'the No access page for a viewer');
 });

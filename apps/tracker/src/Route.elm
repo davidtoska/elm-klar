@@ -41,6 +41,7 @@ type ProjectsTarget
     | ProjectsCreate
     | ProjectsOverview String
     | ProjectsSettings String ProjectTab
+    | ProjectsWorkflow String
 
 
 type SprintsTarget
@@ -110,6 +111,7 @@ parser =
         , Parser.map (ProjectsRoute ProjectsListing) (Parser.s "projects")
         , Parser.map (ProjectsRoute ProjectsCreate) (Parser.s "projects" </> Parser.s "new")
         , Parser.map (\k -> ProjectsRoute (ProjectsOverview k)) (Parser.s "projects" </> projectKey)
+        , Parser.map (\k -> ProjectsRoute (ProjectsWorkflow k)) (Parser.s "projects" </> projectKey </> Parser.s "workflow")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabGeneral)) (Parser.s "projects" </> projectKey </> Parser.s "settings")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabMembers)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "members")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabLabels)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "labels")
@@ -190,6 +192,9 @@ href route =
 
         ProjectsRoute (ProjectsOverview k) ->
             "/projects/" ++ k
+
+        ProjectsRoute (ProjectsWorkflow k) ->
+            "/projects/" ++ k ++ "/workflow"
 
         ProjectsRoute (ProjectsSettings k TabGeneral) ->
             "/projects/" ++ k ++ "/settings"

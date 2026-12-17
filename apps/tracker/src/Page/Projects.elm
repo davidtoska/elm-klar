@@ -2,6 +2,7 @@ module Page.Projects exposing
     ( Model
     , Msg
     , init
+    , isDirty
     , overlays
     , update
     , view
@@ -37,6 +38,7 @@ import Page.ProjectNew as ProjectNew
 import Page.ProjectSettings as ProjectSettings
 import Page.Projects.Event as Event exposing (Event)
 import Page.Projects.Nav as Nav
+import Page.WorkflowEdit as WorkflowEdit
 import Route exposing (ProjectsTarget(..))
 
 
@@ -57,17 +59,18 @@ type Model
     | Creating ProjectNew.Model
     | Overview Project.Model
     | Settings ProjectSettings.Model
+    | Workflow WorkflowEdit.Model
 
 
 type Msg
     = GotList (Result Failure (List Api.Project))
     | SearchMsg SearchInput.Msg
     | Switch View
-    | Open String
     | Reload
     | NewMsg ProjectNew.Msg
     | OverviewMsg Project.Msg
     | SettingsMsg ProjectSettings.Msg
+    | WorkflowMsg WorkflowEdit.Msg
 
 
 init : Context -> ProjectsTarget -> ( Model, Cmd Msg )
@@ -84,6 +87,9 @@ init ctx target =
 
         ProjectsSettings key tab ->
             wrap Settings SettingsMsg (ProjectSettings.init ctx key tab)
+
+        ProjectsWorkflow key ->
+            wrap Workflow WorkflowMsg (WorkflowEdit.init ctx key)
 
 
 wrap : (a -> Model) -> (b -> Msg) -> ( a, Cmd b ) -> ( Model, Cmd Msg )
@@ -109,6 +115,9 @@ update ctx msg model =
 
         ( SettingsMsg inner, Settings page ) ->
             lift Settings SettingsMsg (ProjectSettings.update ctx inner page)
+
+        ( WorkflowMsg inner, Workflow page ) ->
+            lift Workflow WorkflowMsg (WorkflowEdit.update ctx inner page)
 
         ( _, Listing list ) ->
             updateList msg list
@@ -157,9 +166,6 @@ updateList msg model =
         Switch v ->
             ( Listing { model | view = v }, Cmd.none, Nothing )
 
-        Open key ->
-            ( Listing model, Cmd.none, Just (Event.GoTo (ProjectsOverview key)) )
-
         _ ->
             ( Listing model, Cmd.none, Nothing )
 
@@ -170,8 +176,23 @@ overlays ctx model =
         Settings page ->
             List.map (Overlay.map SettingsMsg) (ProjectSettings.overlays ctx page)
 
+        Workflow page ->
+            List.map (Overlay.map WorkflowMsg) (WorkflowEdit.overlays ctx page)
+
         _ ->
             []
+
+
+{-| Whether the page holds unsaved work (the workflow editor), for the leave guard.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case model of
+        Workflow page ->
+            WorkflowEdit.isDirty page
+
+        _ ->
+            False
 
 
 
@@ -192,6 +213,9 @@ view ctx model =
 
         Settings page ->
             Html.map SettingsMsg (ProjectSettings.view ctx page)
+
+        Workflow page ->
+            Html.map WorkflowMsg (WorkflowEdit.view ctx page)
 
 
 matches : String -> Api.Project -> Bool
@@ -252,7 +276,7 @@ listView ctx model =
                 , SegmentedControl.settings settings
                 ]
             ]
-        , CardList.view [ CardList.id "projects-cards", CardList.onOpen (\id -> Open (keyOf model id)), CardList.onRetry Reload, CardList.settings settings ]
+        , CardList.view [ CardList.id "projects-cards", CardList.href (\p -> Link.internal ("/projects/" ++ p.key)), CardList.onRetry Reload, CardList.settings settings ]
             { label = Copy.projects l
             , items = shown
             , ids = Ids.int
@@ -266,14 +290,6 @@ listView ctx model =
                 ]
             }
         ]
-
-
-keyOf : ListModel -> Int -> String
-keyOf model id =
-    Remote.toMaybe model.projects
-        |> Maybe.andThen (List.filter (\p -> p.id == id) >> List.head)
-        |> Maybe.map .key
-        |> Maybe.withDefault ""
 
 
 progress : Settings -> Api.Project -> Html msg

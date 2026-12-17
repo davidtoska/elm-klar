@@ -53,7 +53,6 @@ type alias Model =
     , detail : Remote ProjectDetail
     , form : Form.State ()
     , keys : Api.KeyBook
-    , tabs : Nav.State
     , archiveDialog : ConfirmDialog.State
     , unassignDialog : ConfirmDialog.State
     , pendingMembers : List Int
@@ -71,7 +70,6 @@ type alias Model =
 type Msg
     = GotDetail (Result Failure ProjectDetail)
     | GotUsers (Result Failure (List Api.User))
-    | TabsMsg Nav.Msg
     | FormMsg Form.Msg
     | Save
     | Replied Submission.Ticket (Result Failure ProjectDetail)
@@ -108,7 +106,6 @@ init ctx key tab =
         , detail = Remote.NotAsked
         , form = Form.init form
         , keys = Api.newKeyBook ctx.keySeed
-        , tabs = Nav.init (ProjectsSettings key tab)
         , archiveDialog = ConfirmDialog.init "project-archive-dialog"
         , unassignDialog = ConfirmDialog.init "project-unassign-dialog"
         , pendingMembers = []
@@ -171,13 +168,6 @@ update ctx msg model =
 
         GotUsers result ->
             ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
-
-        TabsMsg inner ->
-            let
-                ( tabs, cmd, target ) =
-                    Nav.update model.key inner model.tabs
-            in
-            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Maybe.map Event.GoTo target )
 
         FormMsg inner ->
             let
@@ -545,7 +535,7 @@ view ctx model =
             ]
 
     else
-        Nav.view ctx.settings True model.key (Remote.toMaybe model.detail) TabsMsg model.tabs (pageBody ctx model)
+        Nav.view ctx.settings (Nav.rights ctx (Remote.toMaybe model.detail)) model.key (Remote.toMaybe model.detail) (ProjectsSettings model.key model.tab) (pageBody ctx model)
 
 
 pageBody : Context -> Model -> Html Msg

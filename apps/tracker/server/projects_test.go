@@ -14,7 +14,7 @@ func TestProjectsAndLabels(t *testing.T) {
 	expect(t, r, 201)
 	var pd ProjectDetail
 	r.into(t, &pd)
-	if len(pd.Workflow) != 5 {
+	if len(pd.Workflow) != 3 { // the Simple template, the default since S22
 		t.Fatalf("default workflow has %d statuses", len(pd.Workflow))
 	}
 	flow := map[string]any{"statuses": []map[string]string{{"key": "open", "name": "Open", "category": "todo"}, {"key": "closed", "name": "Closed", "category": "done"}}}

@@ -57,7 +57,6 @@ type alias Model =
     , detail : Remote ProjectDetail
     , overview : Remote Overview
     , feed : Remote (Page FeedRow)
-    , tabs : Nav.State
     }
 
 
@@ -65,7 +64,6 @@ type Msg
     = GotDetail (Result Failure ProjectDetail)
     | GotOverview (Result Failure Overview)
     | GotFeed (Result Failure (Page FeedRow))
-    | TabsMsg Nav.Msg
     | Reload
 
 
@@ -76,7 +74,6 @@ init _ key =
         , detail = Remote.NotAsked
         , overview = Remote.NotAsked
         , feed = Remote.NotAsked
-        , tabs = Nav.init (ProjectsOverview key)
         }
 
 
@@ -124,13 +121,6 @@ update _ msg model =
         GotFeed result ->
             ( { model | feed = settle model.feed result }, Cmd.none, expired result )
 
-        TabsMsg inner ->
-            let
-                ( tabs, cmd, target ) =
-                    Nav.update model.key inner model.tabs
-            in
-            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Maybe.map Event.GoTo target )
-
 
 settle : Remote a -> Result Failure a -> Remote a
 settle remote result =
@@ -157,7 +147,7 @@ expired result =
 
 view : Context -> Model -> Html Msg
 view ctx model =
-    Nav.view ctx.settings (ctx.can "project.manage") model.key (Remote.toMaybe model.detail) TabsMsg model.tabs (body ctx.settings model)
+    Nav.view ctx.settings (Nav.rights ctx (Remote.toMaybe model.detail)) model.key (Remote.toMaybe model.detail) (ProjectsOverview model.key) (body ctx.settings model)
 
 
 body : Settings -> Model -> Html Msg

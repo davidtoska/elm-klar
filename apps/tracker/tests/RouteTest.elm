@@ -31,6 +31,7 @@ routes =
     , ( "/projects/PKEY/settings", ProjectsRoute (ProjectsSettings "PKEY" TabGeneral) )
     , ( "/projects/PKEY/settings/members", ProjectsRoute (ProjectsSettings "PKEY" TabMembers) )
     , ( "/projects/PKEY/settings/labels", ProjectsRoute (ProjectsSettings "PKEY" TabLabels) )
+    , ( "/projects/PKEY/workflow", ProjectsRoute (ProjectsWorkflow "PKEY") )
     , ( "/sprints", SprintsRoute SprintsListing )
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
     , ( "/sprints/ID/plan", SprintsRoute (SprintsPlan 3) )

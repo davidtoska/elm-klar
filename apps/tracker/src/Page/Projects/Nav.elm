@@ -1,23 +1,24 @@
 module Page.Projects.Nav exposing
-    ( Msg
-    , State
-    , healthBadge
-    , init
-    , update
+    ( healthBadge
+    , manages
+    , rights
     , view
     )
 
 {-| The head of a project's pages: its title, the health and archived badges and the tabs
-(overview, general, members, labels), each tab an address of its own. A tab change goes
-out as a `ProjectsTarget`; the page that owns the address redraws.
+(overview, general, members, labels, workflow), each tab an address of its own: `Tabs.links`,
+so a tab is a real link and the route alone says which one is current.
 -}
 
 import Api exposing (ProjectDetail)
+import Context exposing (Context)
 import Copy.ProjectPages as T
+import Copy.Workflow as W
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
@@ -30,14 +31,7 @@ type Tab
     | General
     | Members
     | Labels
-
-
-type alias State =
-    Tabs.State Tab
-
-
-type alias Msg =
-    Tabs.Msg Tab
+    | WorkflowTab
 
 
 tabOf : ProjectsTarget -> Tab
@@ -52,48 +46,39 @@ tabOf target =
         ProjectsSettings _ TabLabels ->
             Labels
 
+        ProjectsWorkflow _ ->
+            WorkflowTab
+
         _ ->
             Overview
 
 
-init : ProjectsTarget -> State
-init target =
-    Tabs.init "project-tabs" (tabOf target)
+hrefOf : String -> Tab -> Link.Target
+hrefOf key tab =
+    Link.internal
+        ("/projects/"
+            ++ key
+            ++ (case tab of
+                    Overview ->
+                        ""
+
+                    General ->
+                        "/settings"
+
+                    Members ->
+                        "/settings/members"
+
+                    Labels ->
+                        "/settings/labels"
+
+                    WorkflowTab ->
+                        "/workflow"
+               )
+        )
 
 
-{-| A tab change: the new state and the address to go to, when the tab is another one.
--}
-update : String -> Msg -> State -> ( State, Cmd Msg, Maybe ProjectsTarget )
-update key msg state =
-    let
-        ( next, cmd ) =
-            Tabs.update msg state
-
-        target =
-            if Tabs.active next == Tabs.active state then
-                Nothing
-
-            else
-                Just
-                    (case Tabs.active next of
-                        Overview ->
-                            ProjectsOverview key
-
-                        General ->
-                            ProjectsSettings key TabGeneral
-
-                        Members ->
-                            ProjectsSettings key TabMembers
-
-                        Labels ->
-                            ProjectsSettings key TabLabels
-                    )
-    in
-    ( next, cmd, target )
-
-
-view : Settings -> Bool -> String -> Maybe ProjectDetail -> (Msg -> msg) -> State -> Html msg -> Html msg
-view settings canManage key detail toMsg state body =
+view : Settings -> { canManage : Bool, canWorkflow : Bool } -> String -> Maybe ProjectDetail -> ProjectsTarget -> Html msg -> Html msg
+view settings { canManage, canWorkflow } key detail current body =
     let
         l =
             Settings.locale settings
@@ -128,13 +113,19 @@ view settings canManage key detail toMsg state body =
                     else
                         []
                    )
+                ++ (if canWorkflow then
+                        [ Tabs.tab WorkflowTab (W.workflow l) ]
+
+                    else
+                        []
+                   )
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = "/projects", label = T.projects l }
             , PageHeader.badges badges
-            , PageHeader.tabs (Tabs.view toMsg [ Tabs.ariaLabel (T.projectTabs l), Tabs.tabs tabs, Tabs.settings settings ] state)
+            , PageHeader.tabs (Tabs.links [ Tabs.ariaLabel (T.projectTabs l), Tabs.tabs tabs, Tabs.settings settings ] { current = tabOf current, href = hrefOf key })
             ]
         , case detail of
             Just d ->
@@ -148,6 +139,25 @@ view settings canManage key detail toMsg state body =
                 Html.text ""
         , body
         ]
+
+
+{-| A permission held for this project: an admin everywhere, a lead in the projects they lead.
+-}
+manages : Context -> String -> ProjectDetail -> Bool
+manages ctx permission d =
+    ctx.can permission && (ctx.can "project.create" || List.member d.project.id ctx.leadOf)
+
+
+{-| Which tabs the person gets: settings and workflow need the project's own permissions.
+-}
+rights : Context -> Maybe ProjectDetail -> { canManage : Bool, canWorkflow : Bool }
+rights ctx detail =
+    case detail of
+        Just d ->
+            { canManage = manages ctx "project.manage" d, canWorkflow = manages ctx "workflow.manage" d }
+
+        Nothing ->
+            { canManage = False, canWorkflow = False }
 
 
 healthBadge : Settings -> String -> Html msg

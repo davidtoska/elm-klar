@@ -6,6 +6,7 @@ module Driver exposing
     , enterRoute
     , guardForm
     , guardIssue
+    , guardProjects
     , listKeysAfter
     , loadViews
     , step
@@ -179,6 +180,13 @@ guardIssue model =
 guardForm : Model -> Model
 guardForm model =
     { model | guard = LeaveGuard.setDirty () (Maybe.map IssueForm.isDirty model.pages.issueForm |> Maybe.withDefault False) model.guard }
+
+
+{-| Tell the guard whether the workflow editor holds unsaved work.
+-}
+guardProjects : Model -> Model
+guardProjects model =
+    { model | guard = LeaveGuard.setDirty () (Maybe.map Projects.isDirty model.pages.projects |> Maybe.withDefault False) model.guard }
 
 
 {-| Run one page's update and carry out what it asks for.
