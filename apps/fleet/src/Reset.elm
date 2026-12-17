@@ -1,4 +1,4 @@
-module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList)
+module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -21,7 +21,8 @@ import Page.Orders.Bulk as OrdersBulk
 import Route
 import RoutePages
 import Time
-import Types exposing (Model, Msg(..), customersEnv, driversEnv)
+import Types exposing (Model, Msg(..), customersEnv, driversEnv, vehiclesEnv)
+import VehicleScreens
 
 
 expireOnMaybe : Maybe Failure -> Model -> Model
@@ -46,7 +47,7 @@ forgetLists model =
         | dashboard = PageDashboard.init
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , ordersBulk = OrdersBulk.init
-        , vehicles = Lists.init Kinds.vehicles
+        , vehicles = VehicleScreens.init
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -114,7 +115,28 @@ driversStep model step =
     )
 
 
-{-| Opening the customer and driver addresses, for a person who may read them.
+{-| A step of the vehicle screens, as `customersStep`.
+-}
+vehiclesStep : Model -> VehicleScreens.Step -> ( Model, Cmd Msg )
+vehiclesStep model step =
+    let
+        ( landed, cmd ) =
+            landList step.out { model | vehicles = step.model } (Cmd.map VehiclesMsg step.cmd)
+
+        guarded =
+            case step.dirty of
+                Just flag ->
+                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
+
+                Nothing ->
+                    landed
+    in
+    ( expireOnMaybe step.expired guarded
+    , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )
+
+
+{-| Opening the customer, driver and vehicle addresses, for a person who may read them.
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
 enterScreens user model =
@@ -123,6 +145,9 @@ enterScreens user model =
 
     else if List.member (Route.key model.route) [ "drivers", "schedule" ] && List.member "driver.read" user.permissions then
         Just (driversStep model (DriverScreens.enter (driversEnv model) model.route model.drivers))
+
+    else if Route.key model.route == "vehicles" && List.member "vehicle.read" user.permissions then
+        Just (vehiclesStep model (VehicleScreens.enter (vehiclesEnv model) model.route model.vehicles))
 
     else
         Nothing

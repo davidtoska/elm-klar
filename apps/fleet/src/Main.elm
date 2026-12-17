@@ -1,6 +1,6 @@
 port module Main exposing (main)
 
-import Api exposing (Failure, Order, User, Vehicle)
+import Api exposing (Failure, Order, User)
 import Browser
 import Browser.Navigation as Nav
 import Copy.OrderForm as FormWords
@@ -27,13 +27,14 @@ import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
-import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList)
+import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv)
+import Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
 import Url exposing (Url)
+import VehicleScreens
 import View
 
 
@@ -80,7 +81,7 @@ init flags url key =
       , query = Maybe.withDefault "" url.query
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , ordersBulk = OrdersBulk.init
-      , vehicles = Lists.init Kinds.vehicles
+      , vehicles = VehicleScreens.init
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -286,7 +287,7 @@ update msg model =
             ( next, Cmd.batch [ Cmd.map OrdersBulkMsg cmd, more ] )
 
         VehiclesMsg inner ->
-            vehiclesStep model (Lists.update Kinds.vehicles (place model Route.Vehicles) inner model.vehicles)
+            vehiclesStep model (VehicleScreens.update (vehiclesEnv model) (context model) inner model.vehicles)
 
         CustomersMsg inner ->
             customersStep model (CustomerPages.update (customersEnv model) (context model) inner model.customers)
@@ -356,9 +357,6 @@ update msg model =
             case model.route of
                 Route.Orders ->
                     update (OrdersMsg Lists.Refresh) model
-
-                Route.Vehicles ->
-                    update (VehiclesMsg Lists.Refresh) model
 
                 _ ->
                     if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] then
@@ -452,10 +450,6 @@ enter model =
             ( model, Cmd.none )
 
         Just user ->
-            let
-                staff =
-                    user.role /= "driver"
-            in
             case model.route of
                 Route.Dashboard ->
                     if List.member "report.read" user.permissions then
@@ -482,13 +476,6 @@ enter model =
 
                 Route.OrderDuplicate id ->
                     openForm (PageOrderForm.Duplicate id) model
-
-                Route.Vehicles ->
-                    if staff then
-                        vehiclesStep model (Lists.enter Kinds.vehicles (place model Route.Vehicles) model.vehicles)
-
-                    else
-                        ( model, Cmd.none )
 
                 Route.Exceptions ->
                     exceptionsEnter user model Nothing
@@ -578,11 +565,6 @@ routesStep model ( page, cmd, out ) =
 ordersStep : Model -> ( Lists.Page Order, Cmd (Lists.Msg Order), Lists.Out ) -> ( Model, Cmd Msg )
 ordersStep model ( page, cmd, out ) =
     landList out { model | orders = page } (Cmd.map OrdersMsg cmd)
-
-
-vehiclesStep : Model -> ( Lists.Page Vehicle, Cmd (Lists.Msg Vehicle), Lists.Out ) -> ( Model, Cmd Msg )
-vehiclesStep model ( page, cmd, out ) =
-    landList out { model | vehicles = page } (Cmd.map VehiclesMsg cmd)
 
 
 

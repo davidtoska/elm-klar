@@ -7,7 +7,6 @@ module Api exposing
     , Exception
     , Failure
     , Hit
-    , Maintenance
     , Order
     , OrderDetail
     , Paged
@@ -19,7 +18,6 @@ module Api exposing
     , StopInfo
     , User
     , Vehicle
-    , VehicleDetail
     , auditDecoder
     , demoUsersDecoder
     , depotsDecoder
@@ -31,20 +29,17 @@ module Api exposing
     , hitsDecoder
     , itemsDecoder
     , listUrl
-    , maintenanceListDecoder
     , orderDecoder
     , orderDetailDecoder
     , pagedDecoder
     , paramValue
     , queueExceptionDecoder
     , routeDetailDecoder
-    , routeSummaryDecoder
     , send
     , submissionError
     , upload
     , userDecoder
     , vehicleDecoder
-    , vehicleDetailDecoder
     , withParam
     )
 
@@ -209,30 +204,6 @@ type alias OrderDetail =
     }
 
 
-type alias Vehicle =
-    { id : Int
-    , plate : String
-    , depotId : Int
-    , depotName : String
-    , kind : String
-    , model : String
-    , capacityG : Int
-    , status : String
-    , odometerKm : Int
-    , nextDueOn : Maybe String
-    , version : Int
-    }
-
-
-type alias Maintenance =
-    { id : Int
-    , kind : String
-    , dueOn : String
-    , doneOn : Maybe String
-    , note : String
-    }
-
-
 type alias RouteSummary =
     { id : Int
     , code : String
@@ -251,10 +222,18 @@ type alias RouteSummary =
     }
 
 
-type alias VehicleDetail =
-    { vehicle : Vehicle
-    , maintenance : List Maintenance
-    , routes : List RouteSummary
+type alias Vehicle =
+    { id : Int
+    , plate : String
+    , depotId : Int
+    , depotName : String
+    , kind : String
+    , model : String
+    , capacityG : Int
+    , status : String
+    , odometerKm : Int
+    , nextDueOn : Maybe String
+    , version : Int
     }
 
 
@@ -463,37 +442,6 @@ orderDetailDecoder =
         (D.field "files" (D.list podFileDecoder))
 
 
-vehicleDecoder : Decoder Vehicle
-vehicleDecoder =
-    D.succeed Vehicle
-        |> required "id" D.int
-        |> required "plate" D.string
-        |> required "depotId" D.int
-        |> required "depotName" D.string
-        |> required "kind" D.string
-        |> required "model" D.string
-        |> required "capacityG" D.int
-        |> required "status" D.string
-        |> required "odometerKm" D.int
-        |> required "nextDueOn" (D.nullable D.string)
-        |> required "version" D.int
-
-
-maintenanceDecoder : Decoder Maintenance
-maintenanceDecoder =
-    D.succeed Maintenance
-        |> required "id" D.int
-        |> required "kind" D.string
-        |> required "dueOn" D.string
-        |> required "doneOn" (D.nullable D.string)
-        |> required "note" D.string
-
-
-maintenanceListDecoder : Decoder (List Maintenance)
-maintenanceListDecoder =
-    D.field "items" (D.list maintenanceDecoder)
-
-
 routeSummaryDecoder : Decoder RouteSummary
 routeSummaryDecoder =
     D.succeed RouteSummary
@@ -513,12 +461,20 @@ routeSummaryDecoder =
         |> required "version" D.int
 
 
-vehicleDetailDecoder : Decoder VehicleDetail
-vehicleDetailDecoder =
-    D.map3 VehicleDetail
-        vehicleDecoder
-        (D.field "maintenance" (D.list maintenanceDecoder))
-        (D.field "routes" (D.list routeSummaryDecoder))
+vehicleDecoder : Decoder Vehicle
+vehicleDecoder =
+    D.succeed Vehicle
+        |> required "id" D.int
+        |> required "plate" D.string
+        |> required "depotId" D.int
+        |> required "depotName" D.string
+        |> required "kind" D.string
+        |> required "model" D.string
+        |> required "capacityG" D.int
+        |> required "status" D.string
+        |> required "odometerKm" D.int
+        |> required "nextDueOn" (D.nullable D.string)
+        |> required "version" D.int
 
 
 routeStopDecoder : Decoder RouteStop

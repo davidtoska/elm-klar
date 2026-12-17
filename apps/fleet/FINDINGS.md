@@ -261,3 +261,14 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - The shift page lives inside `DriverScreens` (route key `schedule`, entered by `Reset.enterScreens`), so Main.elm stays at 599 lines.
 - Browser cases: `scripts/browser-schedule.test.mjs` (add to `browserTests` in apps.json).
 - Left: shading of the hours outside a driver's usual day (`resourceWorkingHours`), live refresh by feed message, D4 (week, vehicles, copy week).
+
+## F25 Vehicles (17 Dec 2026)
+
+- `Spec.text` without `required` gives a `Maybe String` in the values record (model, as the driver's phone), and `Spec.number` without `required` a `Maybe Float`; the compiler error names the mismatch 9 fields later, which is hard to read.
+- `Tabs.withPanel` takes one `Html`, not a list: each panel is wrapped in a `Layout.stack`.
+- A `ConfirmDialog` whose action was refused stays open with the refusal, so Retire asks again from the same dialog; a click on the page's own Retire button then hits the inert page behind it (the browser case clicks Confirm again).
+- The history of a vehicle goes through `Page.Customer.History`, whose field names come from `Copy.Customers`; the page translates the field names of the changes first (`Copy.Vehicles.word`), which `Copy.Customers.word` passes through unchanged.
+- The vehicles list moved out of Main into `VehicleScreens` (list, page and form; entered by `Reset.enterScreens`), so Main.elm went from 599 to 581 lines.
+- `Api.elm` still has `Vehicle` and `vehicleDecoder` (the schedule's vehicle select reads them); the dead `Maintenance`, `VehicleDetail` and their decoders are removed.
+- Browser cases: `scripts/browser-vehicles.test.mjs` (add to `browserTests` in apps.json).
+- Left: plans are read-only (F26 edits them), work orders are read-only (F27), no live refresh of the vehicle pages, the `Use` period is fixed to the last eight weeks (the endpoint takes `from` and `to`).

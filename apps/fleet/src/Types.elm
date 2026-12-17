@@ -1,9 +1,9 @@
-module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv)
+module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
 
-import Api exposing (DemoUser, Failure, Order, User, Vehicle)
+import Api exposing (DemoUser, Failure, Order, User)
 import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
@@ -32,6 +32,7 @@ import Page.SignIn as PageSignIn
 import Route exposing (Route)
 import RoutePages
 import Time
+import VehicleScreens
 
 
 type alias Model =
@@ -50,7 +51,7 @@ type alias Model =
     , query : String
     , orders : Lists.Page Order
     , ordersBulk : OrdersBulk.Model
-    , vehicles : Lists.Page Vehicle
+    , vehicles : VehicleScreens.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -86,7 +87,7 @@ type Msg
     | DashboardMsg PageDashboard.Msg
     | OrdersMsg (Lists.Msg Order)
     | OrdersBulkMsg OrdersBulk.Msg
-    | VehiclesMsg (Lists.Msg Vehicle)
+    | VehiclesMsg VehicleScreens.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg
@@ -134,6 +135,13 @@ customersEnv model =
 driversEnv : Model -> DriverScreens.Env
 driversEnv model =
     { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Drivers, context = context model }
+
+
+{-| What the vehicle screens need from Main (as for the customers).
+-}
+vehiclesEnv : Model -> VehicleScreens.Env
+vehiclesEnv model =
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Vehicles }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;

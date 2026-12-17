@@ -37,10 +37,10 @@ import Page.Orders.Bulk as OrdersBulk
 import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
-import Page.Vehicles as PageVehicles
 import Route
 import RoutePages
 import Types exposing (Model, Msg(..), context, navigation)
+import VehicleScreens
 
 
 view : Model -> Browser.Document Msg
@@ -152,6 +152,9 @@ orderOverlays model ctx =
             else if List.member (Route.key model.route) [ "drivers", "schedule" ] then
                 List.map (Overlay.map DriversMsg) (DriverScreens.overlays ctx model.route model.drivers)
 
+            else if Route.key model.route == "vehicles" then
+                List.map (Overlay.map VehiclesMsg) (VehicleScreens.overlays ctx model.route model.vehicles)
+
             else if Route.key model.route == "exceptions" then
                 List.map (Overlay.map ExceptionsMsg) (PageExceptions.overlays ctx model.exceptions)
 
@@ -201,6 +204,9 @@ pageView model user =
 
         driverScreen =
             only (List.member "driver.read" user.permissions) (DriverScreens.view ctx user.permissions model.route model.drivers |> Html.map DriversMsg)
+
+        vehicleScreen =
+            only (List.member "vehicle.read" user.permissions) (VehicleScreens.view ctx user.permissions model.route model.vehicles |> Html.map VehiclesMsg)
 
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
@@ -287,7 +293,16 @@ pageView model user =
             driverScreen
 
         Route.Vehicles ->
-            only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
+            vehicleScreen
+
+        Route.VehicleShow _ ->
+            vehicleScreen
+
+        Route.VehicleNew ->
+            only (List.member "vehicle.write" user.permissions) vehicleScreen
+
+        Route.VehicleEdit _ ->
+            only (List.member "vehicle.write" user.permissions) vehicleScreen
 
         Route.MyRoute ->
             driverPage

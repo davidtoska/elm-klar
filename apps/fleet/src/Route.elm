@@ -19,6 +19,7 @@ import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
+import Copy.Vehicles as VehicleWords
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), (<?>), Parser)
@@ -100,7 +101,16 @@ title locale route =
             ScheduleWords.word locale "title"
 
         Vehicles ->
-            Copy.vehicles locale
+            VehicleWords.word locale "title"
+
+        VehicleShow _ ->
+            VehicleWords.word locale "title"
+
+        VehicleNew ->
+            VehicleWords.word locale "title"
+
+        VehicleEdit _ ->
+            VehicleWords.word locale "title"
 
         Exceptions ->
             ExceptionWords.title locale
@@ -146,6 +156,9 @@ type Route
     | DriverEdit Int
     | Schedule
     | Vehicles
+    | VehicleShow Int
+    | VehicleNew
+    | VehicleEdit Int
     | Exceptions
     | ExceptionShow Int
     | MyRoute
@@ -193,6 +206,9 @@ parser =
         , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
         , Parser.map Schedule (Parser.s "schedule")
         , Parser.map Vehicles (Parser.s "vehicles")
+        , Parser.map VehicleNew (Parser.s "vehicles" </> Parser.s "new")
+        , Parser.map VehicleEdit (Parser.s "vehicles" </> Parser.int </> Parser.s "edit")
+        , Parser.map VehicleShow (Parser.s "vehicles" </> Parser.int)
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
         , Parser.map MyRoute (Parser.s "my-route")
@@ -275,6 +291,15 @@ toPath route =
 
         Vehicles ->
             "/vehicles"
+
+        VehicleShow id ->
+            "/vehicles/" ++ String.fromInt id
+
+        VehicleNew ->
+            "/vehicles/new"
+
+        VehicleEdit id ->
+            "/vehicles/" ++ String.fromInt id ++ "/edit"
 
         Exceptions ->
             "/exceptions"
@@ -370,6 +395,15 @@ key route =
             "schedule"
 
         Vehicles ->
+            "vehicles"
+
+        VehicleShow _ ->
+            "vehicles"
+
+        VehicleNew ->
+            "vehicles"
+
+        VehicleEdit _ ->
             "vehicles"
 
         Exceptions ->

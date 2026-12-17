@@ -4,10 +4,11 @@ module Kinds exposing (customers, drivers, orders, routes, vehicles)
 the parameters the list owns, the row decoder and what a quick filter does.
 -}
 
-import Api exposing (Order, Vehicle)
+import Api exposing (Order)
 import Api.Customers as Customers
 import Api.Drivers as Drivers
 import Api.Routes as Routes
+import Api.Vehicles as Vehicles
 import Klar.Date as Date
 import Lists
 import Route
@@ -63,9 +64,31 @@ drivers =
     }
 
 
-vehicles : Lists.Kind Vehicle
+vehicles : Lists.Kind Vehicles.Row
 vehicles =
-    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params, ruled = False, views = Nothing, keyBase = "vehicles" }
+    { name = "vehicles"
+    , path = Route.toPath Route.Vehicles
+    , params = [ "status", "kind", "serviceDue" ]
+    , decoder = Vehicles.rowDecoder
+    , ruled = False
+    , views = Nothing
+    , keyBase = "vehicles"
+    , quick =
+        \name params ->
+            let
+                cleared =
+                    params |> Api.withParam "kind" Nothing |> Api.withParam "serviceDue" Nothing
+            in
+            case name of
+                "all" ->
+                    cleared
+
+                "serviceDue" ->
+                    Api.withParam "serviceDue" (Just "1") cleared
+
+                _ ->
+                    Api.withParam "kind" (Just name) cleared
+    }
 
 
 routes : Time.Zone -> Time.Posix -> Lists.Kind Routes.Row

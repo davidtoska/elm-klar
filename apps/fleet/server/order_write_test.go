@@ -37,6 +37,9 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/drivers":                 true,
 	"PUT /api/drivers/{id}":             true,
 	"POST /api/drivers/{id}/deactivate": true,
+	"POST /api/vehicles":                true, // vehicles_test.go
+	"PUT /api/vehicles/{id}":            true,
+	"POST /api/vehicles/{id}/retire":    true,
 	"POST /api/absences":                true,
 	"DELETE /api/absences/{id}":         true,
 	// the shift writes of F24 are hit by shifts_test.go
