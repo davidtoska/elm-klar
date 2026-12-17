@@ -1429,61 +1429,103 @@ Real: the resolver is wired in [kitchen-sink Main.elm](../apps/kitchen-sink/src/
 
 ## 15. Print a page or report
 
-Modules: `Card`, `Table`, `Layout`, `Text`, `Klar` (stylesheet). Klar has no print component and no
-`window.print()` call; it has a small set of print rules in its stylesheet, and the rest is yours.
+Modules: `Klar` (stylesheet), `AppShell`, `PageHeader`, `Button`, `Link`, `Kbd`, `Shortcut`, `Table`, `Card`, `Layout`.
+
+Klar has no print button and will not get one. Pure Elm cannot start the browser's print:
+`window.print()` is JavaScript, and Elm's virtual DOM removes every way to reach it from a view
+(an `onclick` attribute becomes `data-onclick`, a `javascript:` link or form action is replaced,
+a `script` element is drawn as a `p`). The tricks that still get through (a `srcdoc` frame with a
+script in it, `Browser.Navigation.load "javascript:..."`) are script injection: a content security
+policy blocks them and Elm may close them in any release, so neither Klar nor your app uses them.
+What starts a print is the person: the browser's own print command (Ctrl P, Cmd P on a Mac, or
+the browser menu), or a port that calls `window.print()` in an app that is allowed ports.
+
+So the Klar way is a page that is ready for paper, with the shortcut shown on it.
 
 What `Klar.stylesheetFor model.settings` already does on paper (`@media print`):
 
+- The `AppShell` top bar, sidebar, banner and skip link are not printed, and the shell is no
+  longer a box of window height: the page inside it prints whole, over as many sheets as it needs.
+- The actions, back link and tabs of a `PageHeader` are not printed; its title, subtitle, badges
+  and meta are.
+- Open dialogs, drawers and the command palette are not printed (the page under them is, and the
+  dialog's scroll lock is lifted); click-away layers, popups, toasts and tooltips are not printed.
+- A `Table` prints all the rows it has drawn: `Table.maxHeight` and `Table.fillHeight` do not cut
+  it off on paper. A `Table.virtual` table draws only the rows near its scroll position, and those
+  are all that print: leave `virtual` off a table that is meant for paper.
+- A scroll area (`.klar-scroll`) prints all of its content; a code block wraps long lines; a card
+  is not split between two pages when it fits on one, and a raised card loses its shadow; a
+  clipped "show more" block prints in full without its button.
 - Icons, color dots, check marks, progress bars and chart lines keep their color
-  (`print-color-adjust: exact`); a browser would otherwise print these backgrounds as nothing.
-- Click-away layers, popups, toasts, tooltips and the focus guards of a dialog are not printed.
-- A scroll area (`.klar-scroll`) prints all of its content instead of its visible part; a code block
-  wraps long lines; a card is not split between two pages when it fits on one, and a raised card
-  loses its shadow.
-- A clipped "show more" block prints in full and its footer button is left out.
+  (`print-color-adjust: exact`).
 
-What it does not do: there is no rule that hides the `AppShell` header, side navigation or any
-of your own buttons, and no rule for page size, margins, page breaks between tables or repeating
-table headers. Do not add CSS to Klar for this; give the report its own route.
+What it does not do: page size, margins, page breaks between sections and repeating table
+headers are yours (your own `@media print` rules), and the browser adds its own header and footer
+text unless the person turns them off in the print dialog.
 
 Steps:
 
-1. Make the report a page (recipe 10) whose view is only `Klar.stylesheetFor`, a `Text.title`
-   and `Card`s or a `Table` inside `Layout.stack`, with no `AppShell` around it. Open it from the
-   app in a new tab with an ordinary link (`target="_blank"`), so the shell is not part of the paper.
-2. Load all of the data first (`RemoteView`/`Remote`) and print only when it is `Success`;
-   a table with `Table.remote` and server paging prints the page that is on screen, so for a full
-   report fetch the whole list and give it to a client table with `Table.remote`.
-3. Start the print from your own code: a port that calls `window.print()` from a `Button`,
-   or the browser's own Ctrl+P.
+1. Decide whether the screen page is the paper. A list or a report people print as they see it
+   (a pick list) is printed from its own page in the shell: nothing more to do. A document for a
+   customer (a delivery note, a quotation, an invoice) has a print route of its own (recipe 10),
+   `/print/delivery-notes/7`, whose view is only the document, in a light theme
+   (`Settings.withMode Theme.Light`), and the screen page links to it in a new tab:
 
-```js
-// in your index.html, after Elm.Main.init
-app.ports.printPage.subscribe(function () { window.print(); });
+```elm
+PageHeader.view
+    [ PageHeader.title ("Delivery note " ++ note.number)
+    , PageHeader.actions
+        [ Button.view
+            [ Button.secondary
+            , Button.icon Icon.print
+            , Button.href (Link.internal ("/print/delivery-notes/" ++ String.fromInt note.id))
+            , Button.newTab
+            ]
+            "Print view"
+        ]
+    ]
 ```
+
+2. Load all of the data first (`RemoteView`/`Remote`) and show the document only when it is
+   loaded; a table with server paging prints the page on screen, so for paper fetch the whole list.
+3. Show the shortcut where people look for a Print button: in the `PageHeader.actions` of the
+   page that is printed, which are left off the paper. The keys are the same `Shortcut.Keys` value
+   Klar shows everywhere, so a Mac shows Cmd P (`Kbd.settings` from your `Settings`):
+
+```elm
+PageHeader.actions
+    [ Html.span []
+        [ Html.text "To print, press "
+        , Kbd.view [ Kbd.settings model.settings ] (Shortcut.mod (Shortcut.char 'p'))
+        ]
+    ]
+```
+
+   Do not draw a "Print" button that does nothing but explain the shortcut, and do not listen to
+   Ctrl P with `Klar.Shortcut`: the browser's print dialog already answers it.
+4. An app that may use ports can make the hint a real button: a port that calls `window.print()`
+   (`app.ports.printPage.subscribe(function () { window.print(); });`), as
+   [ledger InvoicePrint.elm](../apps/ledger/src/Page/InvoicePrint.elm) does. Keep the hint for apps
+   that may not.
 
 Traps:
 
-- Open overlays are not printed; close the drawer or dialog the user prints from, or print the
-  report route and not the page that holds the overlay.
-- Set the paper to a light theme before printing if the user works in dark mode:
-  `Settings.withMode Theme.Light` on the report route's settings; Klar does not switch the
-  theme for print.
-- Verify in the browser's print preview; the print rules above are the only ones Klar ships, so
-  anything else you see (margins, header and footer text) is the browser's.
+- Verify in the browser's print preview (Ctrl P): the rules above are the only ones Klar ships.
+- Klar does not switch a dark theme to light for print; the print route sets it.
+- Text you put elsewhere on the page (a note in an `Alert`, a toolbar of your own) prints; put
+  screen-only controls in the `PageHeader.actions`.
 
 ### A table on paper
 
 There are two ways, and the choice is how much the paper has to look like the screen.
 
-- **A report of rows, same columns as on screen**: a `Table` on the print route, with every row
-  on one page and nothing interactive: `Table.unpaged`, `Table.columns`, `Table.remote`
-  (all rows, loaded first), a `Table.rowId`, and none of the toolbar attributes (no search,
-  column chooser, selection or row actions: they print as dead controls). Do not give it
-  `Table.maxHeight`, which makes the rows scroll inside a box that prints cut off. The table's
-  scroll area is `overflow: auto`, so a table wider than the paper loses its right-hand columns
-  on paper: keep to the columns that fit (fewer, or `Table.hiddenByDefault` on the rest), or
-  set the page to landscape in your own `@media print { @page { size: landscape } }`.
+- **A report of rows, same columns as on screen**: a `Table` with every row on one page and
+  nothing interactive: `Table.unpaged`, `Table.columns`, `Table.remote` (all rows, loaded first),
+  a `Table.rowId`, and none of the toolbar attributes (no search, column chooser, selection or row
+  actions: they print as dead controls), and not `Table.virtual`. A table wider than the paper
+  loses its right-hand columns on paper: keep to the columns that fit (fewer, or
+  `Table.hiddenByDefault` on the rest), or set the page to landscape in your own
+  `@media print { @page { size: landscape } }`.
 - **A document with a fixed layout** (an invoice, a delivery note): a plain `Html.table` with
   your own print classes, as [ledger InvoicePrint.elm](../apps/ledger/src/Page/InvoicePrint.elm)
   does. Klar has no stateless printable table view; the interactive `Table` is for the screen.
