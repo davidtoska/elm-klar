@@ -9,6 +9,7 @@ import Copy
 import Copy.Admin as AdminTexts
 import Copy.Billing as BillingTexts
 import Copy.Deliveries as DeliveryTexts
+import Copy.Events as EventTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
 import Copy.Invoices as InvoiceTexts
@@ -43,6 +44,7 @@ type Route
     | TenantEndpoint Int Int
     | TenantDelivery Int String
     | Deliveries
+    | Events
     | Plans
     | PlanEdit Int
     | Invoices
@@ -129,6 +131,9 @@ toString route =
 
         Deliveries ->
             "deliveries"
+
+        Events ->
+            "events"
 
         Plans ->
             "plans"
@@ -271,6 +276,7 @@ parser =
         , Parser.map TenantEndpoint (Parser.s "tenants" </> Parser.int </> Parser.s "webhooks" </> Parser.int)
         , Parser.map TenantDelivery (Parser.s "tenants" </> Parser.int </> Parser.s "deliveries" </> Parser.string)
         , Parser.map Deliveries (Parser.s "deliveries")
+        , Parser.map Events (Parser.s "events")
         , Parser.map Plans (Parser.s "plans")
         , Parser.map PlanEdit (Parser.s "plans" </> Parser.int </> Parser.s "edit")
         , Parser.map Invoices (Parser.s "invoices")
@@ -363,6 +369,9 @@ title locale route =
 
         Deliveries ->
             DeliveryTexts.logTitle locale
+
+        Events ->
+            EventTexts.title locale
 
         Plans ->
             BillingTexts.plansTitle locale

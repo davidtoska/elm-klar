@@ -188,6 +188,8 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/mfa/enrol", scope: "signedIn", handler: postEnrol},
 		{kind: "write", method: "POST", pattern: "/api/session/mfa", scope: "signedIn", handler: postSessionMfa},
 		{kind: "write", method: "POST", pattern: "/api/tenants/extend-trials", scope: "platform", permission: "subscription.manage", handler: extendTrials},
+		{kind: "read", method: "GET", pattern: "/api/events", scope: "platform", permission: "delivery.read", handler: listEvents},
+		{kind: "read", method: "GET", pattern: "/api/events/{id}", scope: "platform", permission: "delivery.read", handler: getEvent},
 		{kind: "read", method: "GET", pattern: "/api/outbox", scope: "platform", permission: "delivery.read", handler: listOutbox},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/outbox", scope: "tenant", permission: "org.audit", handler: listOutbox},
 		{kind: "read", method: "GET", pattern: "/api/staff", scope: "platform", permission: "staff.read", handler: listStaff},

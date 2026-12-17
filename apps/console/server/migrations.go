@@ -288,4 +288,10 @@ CREATE TABLE rollouts(
   version INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX rollouts_flag ON rollouts(flag_id, env);
 `},
+	{Version: 14, Name: "event log indexes", SQL: `
+CREATE INDEX events_created ON events(created_at, id);
+CREATE INDEX events_type_created ON events(type, created_at, id);
+CREATE INDEX events_tenant_created ON events(tenant_id, created_at, id);
+CREATE INDEX deliveries_event ON deliveries(event_id);
+`},
 }

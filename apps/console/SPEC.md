@@ -124,7 +124,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 43 | `/staff`, `/settings/platform`, `/tenants/{id}/notes` | Administration | E3 | built (staff table with add, edit, deactivate and the five fixed roles as a locked `PermissionMatrix`; platform settings with the seller, a masked organisation number, dunning days, payment terms, five Markdown templates with a sample-invoice preview and a `ConflictResolver`; the notes are a route linked from the overview, not a tab: a `CommentThread` with post and resolve) |
 | 44 | `/rollouts` | Rollouts | E4 | built (`Kanban` with Draft, 1 %, 10 %, 25 %, 50 %, 100 % and Ended; a move is one stage at a time: the same column is ignored, a skip is not sent and an `Alert` says so, the next stage is applied at once and saved, put back with the server text when refused; a card opens a `Drawer` with the progress, the 24-hour health of exposed and not exposed tenants, pause, resume, next stage, complete and roll back with a `ConfirmDialog`; a modal plans a draft; the flag editor shows "Managed by rollout" with a link in place of the fallthrough control). Not built: the early move with a comment (`force`) has no button, only the API |
 | 45 | plan editor (`/plans/{id}/edit`, `plan.manage`) | | E5 | built (17 Dec 2026): details and limits, new price version, move subscriptions, compare, archive; no "new plan" screen yet |
-| 46-47 | event log, single sign-on | | E6-E7 | planned, optional |
+| 46 | `/events` | Event log | E6 | built (17 Dec 2026): tenant filter is the address (`?tenant=`), not a filter-bar field |
+| 47 | single sign-on | | E7 | planned, optional |
 
 ## Data model (migration 1, built in S1)
 

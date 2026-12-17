@@ -363,7 +363,15 @@ left context model detail =
     Layout.stack [ Layout.gap 4 ]
         [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings context.settings ]
             [ DescriptionList.html (Texts.colStatus locale) (Badge.view [ Badge.tone (statusTone row.status), Badge.settings context.settings ] (Texts.statusName locale row.status))
-            , DescriptionList.text (Texts.eventLabel locale) (detail.eventId ++ " " ++ detail.eventType)
+            , if Context.can context "delivery.read" then
+                DescriptionList.html (Texts.eventLabel locale)
+                    (Link.view [ Link.id "delivery-event", Link.settings context.settings ]
+                        (Link.internal (Route.href Route.Events ++ "?event=" ++ detail.eventId))
+                        (detail.eventId ++ " " ++ detail.eventType)
+                    )
+
+              else
+                DescriptionList.text (Texts.eventLabel locale) (detail.eventId ++ " " ++ detail.eventType)
             , DescriptionList.text (Texts.colTenant locale) row.tenantName
             , DescriptionList.html (Texts.colEndpoint locale)
                 (Link.view [ Link.id "delivery-endpoint", Link.settings context.settings ] (Link.internal (Route.href endpointRoute)) row.endpointHost)

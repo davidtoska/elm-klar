@@ -237,6 +237,9 @@ shownOpen context route =
         Route.Delivery _ ->
             platformLog context
 
+        Route.Events ->
+            platformLog context
+
         Route.TenantDelivery id _ ->
             tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
 

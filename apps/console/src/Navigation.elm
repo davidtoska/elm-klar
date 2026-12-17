@@ -165,7 +165,7 @@ entries settings maybeSession =
                                             []
                                        )
                                     ++ (if allowed "delivery.read" session then
-                                            [ item Route.Deliveries Icon.send ]
+                                            [ item Route.Deliveries Icon.send, item Route.Events Icon.list ]
 
                                         else
                                             []

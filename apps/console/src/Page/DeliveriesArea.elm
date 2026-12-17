@@ -1,6 +1,6 @@
 module Page.DeliveriesArea exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
 
-{-| The three delivery screens behind one door, so that `Pages` stays small: the log
+{-| The four delivery screens behind one door, so that `Pages` stays small: the log
 (`/deliveries`), one delivery (`/deliveries/{id}` and `/tenants/{id}/deliveries/{did}`) and one
 endpoint (`/tenants/{id}/webhooks/{eid}`), each with its own model.
 -}
@@ -11,6 +11,7 @@ import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Deliveries
 import Page.Delivery
 import Page.Endpoint
+import Page.Events
 import Route exposing (Route)
 
 
@@ -18,6 +19,7 @@ type alias Model =
     { log : Page.Deliveries.Model
     , one : Page.Delivery.Model
     , endpoint : Page.Endpoint.Model
+    , events : Page.Events.Model
     }
 
 
@@ -25,11 +27,12 @@ type Msg
     = LogMsg Page.Deliveries.Msg
     | OneMsg Page.Delivery.Msg
     | EndpointMsg Page.Endpoint.Msg
+    | EventsMsg Page.Events.Msg
 
 
 init : Model
 init =
-    { log = Page.Deliveries.init, one = Page.Delivery.init, endpoint = Page.Endpoint.init }
+    { log = Page.Deliveries.init, one = Page.Delivery.init, endpoint = Page.Endpoint.init, events = Page.Events.init }
 
 
 isDirty : Model -> Bool
@@ -60,6 +63,13 @@ enter context route query model =
                     Page.Endpoint.enter context tenant endpoint model.endpoint
             in
             ( { model | endpoint = next }, Cmd.map EndpointMsg cmd, out )
+
+        Route.Events ->
+            let
+                ( next, cmd, out ) =
+                    Page.Events.enter context query model.events
+            in
+            ( { model | events = next }, Cmd.map EventsMsg cmd, out )
 
         _ ->
             let
@@ -93,6 +103,13 @@ update context msg model =
             in
             ( { model | endpoint = next }, Cmd.map EndpointMsg cmd, out )
 
+        EventsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Events.update context inner model.events
+            in
+            ( { model | events = next }, Cmd.map EventsMsg cmd, out )
+
 
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
 view context route model =
@@ -110,6 +127,9 @@ view context route model =
         Route.TenantEndpoint _ _ ->
             wrap EndpointMsg (Page.Endpoint.view context model.endpoint)
 
+        Route.Events ->
+            wrap EventsMsg (Page.Events.view context model.events)
+
         _ ->
             wrap LogMsg (Page.Deliveries.view context model.log)
 
@@ -119,6 +139,9 @@ overlays context route model =
     case route of
         Route.TenantEndpoint _ _ ->
             List.map (Overlay.map EndpointMsg) (Page.Endpoint.overlays context model.endpoint)
+
+        Route.Events ->
+            List.map (Overlay.map EventsMsg) (Page.Events.overlays context model.events)
 
         Route.Deliveries ->
             List.map (Overlay.map LogMsg) (Page.Deliveries.overlays context model.log)
