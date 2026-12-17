@@ -32,6 +32,7 @@ type Route
     | Organisations String
     | Organisation Int
     | Settings
+    | Notifications
     | Search String
     | ReportSla String
     | ReportVolume String
@@ -123,6 +124,9 @@ fromUrl url =
 
         [ "settings" ] ->
             Settings
+
+        [ "notifications" ] ->
+            Notifications
 
         [ "search" ] ->
             Search (queryText query)
@@ -269,6 +273,9 @@ href route =
 
         Settings ->
             "/settings"
+
+        Notifications ->
+            "/notifications"
 
         Search "" ->
             "/search"
@@ -468,6 +475,9 @@ title locale route =
 
         Settings ->
             Locale.pick locale { nb = "Innstillinger", en = "Settings" }
+
+        Notifications ->
+            Locale.pick locale { nb = "Varsler", en = "Notifications" }
 
         Search _ ->
             Locale.pick locale { nb = "Søk", en = "Search" }

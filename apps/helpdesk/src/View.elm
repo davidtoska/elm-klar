@@ -23,6 +23,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
+import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -437,7 +438,7 @@ allowedPage model user =
                 model.settings
                 model.settingsPage
                 model.notice
-                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity, setSingleKeys = SetSingleKeys, singleKeys = user.singleKeys }
+                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity, setSingleKeys = SetSingleKeys, singleKeys = user.singleKeys, notificationsOff = user.notificationsOff, setKind = SetNotificationKind }
 
         SignIn ->
             Page.Dashboard.view (context model user) model.dashboard |> Html.map DashboardMsg
@@ -462,6 +463,12 @@ allowedPage model user =
 
         Organisation _ ->
             Page.Organisations.viewDetail model.settings model.organisations |> Html.map OrganisationsMsg
+
+        Notifications ->
+            Layout.stack [ Layout.gap 16 ]
+                [ PageHeader.view [ PageHeader.title (Copy.Live.pageTitle (Settings.locale model.settings)) ]
+                , Live.center model.settings model.live |> Html.map LiveMsg
+                ]
 
         Search _ ->
             Page.Search.view model.settings model.search |> Html.map SearchMsg

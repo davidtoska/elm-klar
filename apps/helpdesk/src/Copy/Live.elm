@@ -11,8 +11,10 @@ module Copy.Live exposing
     , notifications
     , offline
     , offlineRetry
+    , pageTitle
     , pauseLive
     , resumeLive
+    , seeAll
     , unread
     )
 
@@ -55,6 +57,16 @@ bell l =
 
 notifications : Locale -> String
 notifications l =
+    p l "Varsler" "Notifications"
+
+
+seeAll : Locale -> String
+seeAll l =
+    p l "Se alle varsler" "See all notifications"
+
+
+pageTitle : Locale -> String
+pageTitle l =
     p l "Varsler" "Notifications"
 
 

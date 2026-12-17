@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
 -}
 
-import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -348,6 +348,9 @@ update msg model =
                 Live.Refresh entities ->
                     refreshed entities (Cmd.map LiveMsg cmd) next
 
+                Live.Open id ->
+                    update (Go (Ticket id)) next |> Tuple.mapSecond (\go -> Cmd.batch [ Cmd.map LiveMsg cmd, go ])
+
         TicketsMsg inner ->
             withContext model
                 (\ctx ->
@@ -459,6 +462,9 @@ update msg model =
 
         SetSingleKeys on ->
             setSingleKeys on model
+
+        SetNotificationKind kind on ->
+            setNotificationKind kind on model
 
         SettingsMsg inner ->
             fromSettings (Page.Settings.update l (seed model) inner model.settingsPage) model

@@ -89,12 +89,10 @@ test('L1 Bell: a customer reply through the demo route raises the count within a
   await page.wait(`(parseInt((document.getElementById("bell-unread")?.textContent.match(/\\d+/) || ["0"])[0], 10)) > ${before}`, 'the bell count to rise');
   assert.equal(await page.evaluate('document.activeElement.id'), 'bell-trigger', 'the bell kept the keyboard focus');
   await page.click('#bell-trigger');
-  await page.wait(`document.getElementById("bell-list")?.innerText.includes(${JSON.stringify(subject)})`, 'the list with the ticket');
-  const href = await page.evaluate(`Array.from(document.querySelectorAll('#bell-list a')).find(a => a.textContent.includes(${JSON.stringify(subject)})).getAttribute('href')`);
-  assert.equal(href, `/tickets/${id}`);
-  assert.ok(await page.evaluate('document.getElementById("bell-list").innerText.includes("The customer replied")'), 'the line says what happened');
+  await page.wait(`document.getElementById("bell-center")?.innerText.includes(${JSON.stringify(subject)})`, 'the list with the ticket');
+  assert.ok(await page.evaluate('document.getElementById("bell-center").innerText.includes("The customer replied")'), 'the line says what happened');
   await page.key('Escape');
-  await page.wait('!document.getElementById("bell-list")', 'the list closed');
+  await page.wait('!document.getElementById("bell-center")', 'the list closed');
   assert.equal(await page.evaluate('document.activeElement.id'), 'bell-trigger', 'focus is back on the bell');
   assert.deepEqual(await checkPage(page, /duplicate id: ticket-/), []);
   assert.deepEqual(problems(page, /status of 401/), []);

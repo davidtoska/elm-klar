@@ -3,12 +3,14 @@ module Live exposing
     , Out(..)
     , State
     , bell
+    , center
     , demoCsat
     , demoNewTicket
     , init
     , mark
     , offlineBanner
     , overlays
+    , refreshFeed
     , start
     , subscriptions
     , update
@@ -34,12 +36,15 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.Ids as Ids
 import Klar.Indicator as Indicator
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.NotificationCenter as Center
 import Klar.Overlay as Overlay
 import Klar.Popover as Popover
+import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -66,6 +71,7 @@ type alias State =
     , failures : Int
     , unread : Int
     , items : List Item
+    , unreadOnly : Bool
     , popover : Popover.State
     , toasts : Toast.State Msg
     , writes : Int
@@ -83,6 +89,11 @@ type Msg
     | DemoNewTicket
     | DemoCsat Int
     | Demoed (Result Api.Failure String)
+    | ReadMany (List Int)
+    | DismissOne Int
+    | OpenItem Int
+    | UnreadOnly Bool
+    | Marked (Result Api.Failure ())
 
 
 {-| What Main does next: refresh the pages of these entities, or the session ended.
@@ -90,6 +101,7 @@ type Msg
 type Out
     = Quiet
     | Refresh (List String)
+    | Open Int
     | Expired
 
 
@@ -109,6 +121,7 @@ init =
     , failures = 0
     , unread = 0
     , items = []
+    , unreadOnly = False
     , popover = Popover.init "bell"
     , toasts = Toast.init "live-toasts"
     , writes = 0
@@ -120,6 +133,13 @@ init =
 start : Locale -> Cmd Msg
 start l =
     Cmd.batch [ fetchChanges l Nothing, fetchNotifications l ]
+
+
+{-| Entering the notifications page: the full list again.
+-}
+refreshFeed : Locale -> Cmd Msg
+refreshFeed =
+    fetchNotifications
 
 
 subscriptions : State -> Sub Msg
@@ -148,7 +168,7 @@ fetchChanges l since =
 
 fetchNotifications : Locale -> Cmd Msg
 fetchNotifications l =
-    Api.get l "/api/notifications" feedDecoder GotNotifications
+    Api.get l "/api/notifications?limit=100" feedDecoder GotNotifications
 
 
 changesDecoder : D.Decoder Changes
@@ -274,6 +294,49 @@ update l seed msg state =
             , Quiet
             )
 
+        ReadMany ids ->
+            ( markRead ids state, markWrite l seed "read" ids state, Quiet )
+
+        DismissOne id ->
+            let
+                gone =
+                    List.filter (\i -> i.id == id) state.items
+
+                lost =
+                    List.length (List.filter (\i -> not i.read) gone)
+            in
+            ( { state | items = List.filter (\i -> i.id /= id) state.items, unread = max 0 (state.unread - lost), writes = state.writes + 1 }
+            , markWrite l seed "dismiss" [ id ] state
+            , Quiet
+            )
+
+        OpenItem id ->
+            let
+                ( popover, closing ) =
+                    Popover.close state.popover
+
+                target =
+                    List.filter (\i -> i.id == id) state.items |> List.head |> Maybe.andThen .ticketId
+            in
+            ( { state | popover = popover }
+                |> markRead [ id ]
+            , Cmd.batch [ Cmd.map PopoverMsg closing, markWrite l seed "read" [ id ] state ]
+            , Maybe.map Open target |> Maybe.withDefault Quiet
+            )
+
+        UnreadOnly on ->
+            ( { state | unreadOnly = on }, Cmd.none, Quiet )
+
+        Marked (Ok ()) ->
+            ( state, Cmd.none, Quiet )
+
+        Marked (Err error) ->
+            if Api.expired error then
+                ( state, Cmd.none, Expired )
+
+            else
+                toast Theme.Danger error.message state (fetchNotifications l)
+
         Demoed (Ok text) ->
             toast Theme.Success text state (fetchChanges l state.since)
 
@@ -283,6 +346,35 @@ update l seed msg state =
 
             else
                 toast Theme.Danger error.message state Cmd.none
+
+
+{-| Mark these read at once (what the list shows); the server hears of it in `markWrite`.
+-}
+markRead : List Int -> State -> State
+markRead ids state =
+    let
+        flipped =
+            List.filter (\i -> List.member i.id ids && not i.read) state.items
+    in
+    { state
+        | items =
+            List.map
+                (\i ->
+                    if List.member i.id ids then
+                        { i | read = True }
+
+                    else
+                        i
+                )
+                state.items
+        , unread = max 0 (state.unread - List.length flipped)
+        , writes = state.writes + 1
+    }
+
+
+markWrite : Locale -> String -> String -> List Int -> State -> Cmd Msg
+markWrite l seed action ids state =
+    Api.write l "POST" (keyFor seed state ++ "-" ++ action) ("/api/notifications/" ++ action) (E.object [ ( "ids", E.list E.int ids ) ]) (D.succeed ()) Marked
 
 
 expiredOr : Api.Failure -> Out
@@ -413,40 +505,49 @@ bell settings state =
         ]
         state.popover
         (Copy.bell l)
-        [ if List.isEmpty state.items then
-            Text.muted (Copy.empty l)
-
-          else
-            Layout.stack [ Layout.gap 8, Layout.id "bell-list" ] (List.map (line settings) (List.take 10 state.items))
+        [ Layout.stack [ Layout.gap 8 ]
+            [ centre settings state "bell-center" (List.take 10 state.items)
+            , Link.view [ Link.settings settings ] (Link.internal (Route.href Notifications)) (Copy.seeAll l)
+            ]
         ]
 
 
-line : Settings -> Item -> Html Msg
-line settings item =
+{-| The full centre of the notifications page (screen 34).
+-}
+center : Settings -> State -> Html Msg
+center settings state =
+    centre settings state "notification-page" state.items
+
+
+centre : Settings -> State -> String -> List Item -> Html Msg
+centre settings state id items =
     let
         l =
             Settings.locale settings
 
-        words =
-            Copy.notificationLine l item.kind item.body
+        one item =
+            Center.notification
+                { id = item.id
+                , title = Copy.notificationLine l item.kind item.body
+                , body = item.title
+                , at = item.at
+                , unread = not item.read
+                }
     in
-    Layout.stack [ Layout.gap 2 ]
-        [ case item.ticketId of
-            Just id ->
-                Link.view [ Link.settings settings ] (Link.internal (Route.href (Ticket id))) (words ++ ": " ++ item.title)
-
-            Nothing ->
-                Text.text (words ++ ": " ++ item.title)
-        , Text.caption
-            ((if item.read then
-                ""
-
-              else
-                "* "
-             )
-                ++ Fmt.dateTime settings item.at
-            )
+    Center.view
+        [ Center.id id
+        , Center.unreadOnly state.unreadOnly UnreadOnly
+        , Center.unreadCount state.unread
+        , Center.onOpen OpenItem
+        , Center.onRead (\n -> ReadMany [ n ])
+        , Center.onDismiss DismissOne
+        , Center.onReadAll ReadMany
+        , Center.settings settings
         ]
+        { label = Copy.notifications l
+        , ids = Ids.int
+        , items = Remote.Loaded (List.map one items)
+        }
 
 
 {-| The demo menu's entries: a new ticket from a customer, and a rating on a solved ticket.

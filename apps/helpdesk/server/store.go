@@ -241,6 +241,9 @@ var migrations = []klar.Migration{
 	CREATE INDEX automation_runs_ticket ON automation_runs(ticket_id);
 	CREATE INDEX automation_runs_at ON automation_runs(at, id);
 	CREATE TABLE automation_pass(id INTEGER PRIMARY KEY CHECK(id=1), hour TEXT NOT NULL);`},
+	{Version: 15, Name: "notification switches", SQL: `
+	-- notification_kinds_off is a JSON array of the kinds the person does not want (S27).
+	ALTER TABLE users ADD COLUMN notification_kinds_off TEXT NOT NULL DEFAULT '[]';`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

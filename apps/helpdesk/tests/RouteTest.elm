@@ -35,6 +35,7 @@ routes =
     , Organisations "page=2"
     , Organisation 4
     , Settings
+    , Notifications
     , ReportSla ""
     , ReportSla "from=2026-11-01&to=2026-11-30&queue=2"
     , ReportVolume ""

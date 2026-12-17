@@ -22,6 +22,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/counts", klar.SignedIn, handle(counts))
 	a.Route("GET /api/changes", klar.SignedIn, handle(changes))
 	a.Route("GET /api/notifications", klar.SignedIn, handle(listNotifications))
+	a.Route("POST /api/notifications/read", klar.SignedIn, handle(markNotifications("read_at")))
+	a.Route("POST /api/notifications/dismiss", klar.SignedIn, handle(markNotifications("dismissed_at")))
 
 	a.Route("GET /api/inbox", "ticket.read", handle(listInbox))
 	a.Route("POST /api/inbox/next", "ticket.assignSelf", handle(takeNext))

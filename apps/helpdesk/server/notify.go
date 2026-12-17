@@ -2,19 +2,39 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
+	"strings"
 	"time"
 )
 
 // Notifications (plan section 3, S19) and the change feed. A notification is a row for one
 // person; the text is made by the client from `kind`, `title` (the ticket's subject) and
 // `body` (a name or a number), so it follows the reader's language. Kinds written so far:
-// assigned, customerReply, slaBreached, badRating.
+// assigned, customerReply, slaBreached, badRating, unassigned, automation. A person may
+// switch a kind off (users.notification_kinds_off, S27); notify then writes nothing for them.
+var notificationKinds = []string{"assigned", "customerReply", "slaBreached", "badRating", "unassigned", "automation"}
+
+// kindOff says whether the person has switched the kind off.
+func kindOff(db DB, user int64, kind string) (bool, error) {
+	var raw string
+	if err := db.QueryRow(`SELECT notification_kinds_off FROM users WHERE id=?`, user).Scan(&raw); err != nil {
+		return false, err
+	}
+	var off []string
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &off)
+	}
+	return contains(off, kind), nil
+}
 
 // notify writes one notification. It does nothing for a missing user, so a caller can pass
 // a ticket's assignee as it is.
 func notify(db DB, now time.Time, user *int64, kind string, ticket int64, title, body string) error {
 	if user == nil {
 		return nil
+	}
+	if off, err := kindOff(db, *user, kind); err != nil || off {
+		return err
 	}
 	var seq int64
 	if err := db.QueryRow(`SELECT COALESCE(MAX(id),0)+1 FROM klar_audit`).Scan(&seq); err != nil {
@@ -48,11 +68,19 @@ type Notification struct {
 	Read     bool   `json:"read"`
 }
 
-// listNotifications is GET /notifications: my newest 30 that I have not dismissed, and how
-// many of all of mine are unread.
+// listNotifications is GET /notifications: my newest that I have not dismissed (30, or
+// `limit` up to 100), and how many of all of mine are unread.
 func listNotifications(c *Ctx) (any, error) {
+	limit := int64(30)
+	if raw := c.Param("limit"); raw != "" {
+		n, err := parseID(raw)
+		if err != nil || n < 1 || n > 100 {
+			return nil, c.Invalid("limit", "Limit must be 1 to 100.", "Grensen må være fra 1 til 100.")
+		}
+		limit = n
+	}
 	rows, err := c.DB.Query(`SELECT id,kind,ticket_id,title,body,at,read_at IS NOT NULL FROM notifications
-	  WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT 30`, c.User.ID)
+	  WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT ?`, c.User.ID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -124,4 +152,47 @@ func changes(c *Ctx) (any, error) {
 		entities = append(entities, "notification")
 	}
 	return map[string]any{"latest": latest, "entities": entities}, nil
+}
+
+// markNotifications is POST /notifications/read and /notifications/dismiss: the body names
+// ids (or, for read, "all": true). Only the caller's own rows change; an id that is not
+// theirs is left alone and not counted, so the answer says how many rows did change.
+func markNotifications(column string) handler {
+	return func(c *Ctx) (any, error) {
+		var in struct {
+			IDs []int64 `json:"ids"`
+			All bool    `json:"all"`
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		if len(in.IDs) > 100 {
+			return nil, c.Invalid("ids", "At most 100 ids at a time.", "Høyst 100 id-er om gangen.")
+		}
+		if len(in.IDs) == 0 && !(in.All && column == "read_at") {
+			return nil, c.Invalid("ids", "Name the notifications.", "Oppgi varslene.")
+		}
+		query := "UPDATE notifications SET " + column + "=? WHERE user_id=? AND " + column + " IS NULL"
+		args := []any{stamp(c.Now()), c.User.ID}
+		if column == "read_at" {
+			query += " AND dismissed_at IS NULL"
+		}
+		if !in.All {
+			marks := strings.TrimSuffix(strings.Repeat("?,", len(in.IDs)), ",")
+			query += " AND id IN (" + marks + ")"
+			for _, id := range in.IDs {
+				args = append(args, id)
+			}
+		}
+		res, err := c.DB.Exec(query, args...)
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		var unread int
+		if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, c.User.ID).Scan(&unread); err != nil {
+			return nil, err
+		}
+		return map[string]any{"changed": n, "unread": unread}, nil
+	}
 }

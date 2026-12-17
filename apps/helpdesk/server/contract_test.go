@@ -146,6 +146,8 @@ var routeTests = map[string]string{
 	"POST /api/demo/csat":                   "TestNotificationWriters",
 	"GET /api/changes":                      "TestChangesSince",
 	"GET /api/notifications":                "TestNotificationWriters",
+	"POST /api/notifications/read":          "TestNotificationReadAndDismiss",
+	"POST /api/notifications/dismiss":       "TestNotificationReadAndDismiss",
 	"POST /api/demo/presence":               "TestDemoPresence",
 	"GET /api/tickets/{id}/presence":        "TestPresenceExpires",
 	"GET /api/tickets":                      "TestTicketListPagingSortingFiltering",

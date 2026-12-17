@@ -146,6 +146,7 @@ type Msg
     | OpenHelp
     | FocusSearch
     | SetSingleKeys Bool
+    | SetNotificationKind String Bool
     | ShortcutMsg Shortcut.Msg
     | DashboardMsg Page.Dashboard.Msg
     | ReportsMsg Page.Reports.Msg

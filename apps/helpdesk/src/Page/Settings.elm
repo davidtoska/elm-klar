@@ -31,6 +31,7 @@ import Klar.Theme as Theme
 type Tab
     = ProfileTab
     | AppearanceTab
+    | NotificationsTab
 
 
 type Out
@@ -134,7 +135,7 @@ view :
     -> Settings
     -> State
     -> Maybe ( Theme.Tone, String )
-    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg, setSingleKeys : Bool -> msg, singleKeys : Bool }
+    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg, setSingleKeys : Bool -> msg, singleKeys : Bool, notificationsOff : List String, setKind : String -> Bool -> msg }
     -> Html msg
 view toMsg settings state notice msgs =
     let
@@ -152,6 +153,7 @@ view toMsg settings state notice msgs =
             , Tabs.tabs
                 [ Tabs.tab ProfileTab (Copy.p l "Profil" "Profile") |> Tabs.withPanel (\_ -> profile toMsg settings state)
                 , Tabs.tab AppearanceTab (Copy.p l "Utseende" "Appearance") |> Tabs.withPanel (\_ -> appearance settings msgs)
+                , Tabs.tab NotificationsTab (Copy.p l "Varsler" "Notifications") |> Tabs.withPanel (\_ -> notificationTab settings msgs)
                 ]
             ]
             state.tabs
@@ -283,6 +285,35 @@ appearance settings msgs =
                 , Switch.settings settings
                 ]
             ]
+        ]
+
+
+notificationTab : Settings -> { a | notificationsOff : List String, setKind : String -> Bool -> msg } -> Html msg
+notificationTab settings msgs =
+    let
+        l =
+            Settings.locale settings
+
+        one ( kind, nb, en ) =
+            Switch.view
+                [ Switch.id ("notify-" ++ kind)
+                , Switch.label (Copy.p l nb en)
+                , Switch.checked (not (List.member kind msgs.notificationsOff))
+                , Switch.onCheck (msgs.setKind kind)
+                , Switch.settings settings
+                ]
+    in
+    Card.view [ Card.title (Copy.p l "Hva du får varsel om" "What you are notified about") ]
+        [ Layout.stack [ Layout.gap 12 ]
+            (List.map one
+                [ ( "assigned", "En sak er tildelt deg", "A ticket is assigned to you" )
+                , ( "customerReply", "Kunden svarer på en sak du eier", "A customer replies on your ticket" )
+                , ( "slaBreached", "En SLA-frist er brutt", "An SLA time is breached" )
+                , ( "badRating", "Kunden gir en dårlig vurdering", "A customer gives a bad rating" )
+                , ( "unassigned", "En sak går tilbake til køen", "A ticket returns to the queue" )
+                , ( "automation", "En automatisering rører saken din", "An automation changes your ticket" )
+                ]
+            )
         ]
 
 

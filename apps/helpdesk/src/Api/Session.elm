@@ -24,6 +24,7 @@ type alias User =
     , singleKeys : Bool
     , signature : String
     , availability : String
+    , notificationsOff : List String
     }
 
 
@@ -45,7 +46,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, signature = "", availability = "online" })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, signature = "", availability = "online", notificationsOff = [] })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -70,7 +71,7 @@ session : Decoder User
 session =
     D.map7
         (\u permissions preferences demo zone queues profile ->
-            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues, singleKeys = profile.singleKeys, signature = profile.signature, availability = profile.availability }
+            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues, singleKeys = profile.singleKeys, signature = profile.signature, availability = profile.availability, notificationsOff = profile.notificationsOff }
         )
         (D.field "user" user)
         (D.field "permissions" (D.list D.string))
@@ -80,11 +81,12 @@ session =
         (D.field "queues" (D.list (D.map2 Member (D.field "id" D.int) (D.field "name" D.string))))
         (D.oneOf
             [ D.field "profile"
-                (D.map3 (\singleKeys signature availability -> { singleKeys = singleKeys, signature = signature, availability = availability })
+                (D.map4 (\singleKeys signature availability off -> { singleKeys = singleKeys, signature = signature, availability = availability, notificationsOff = off })
                     (D.field "singleKeyShortcuts" D.bool)
                     (D.oneOf [ D.field "signature" D.string, D.succeed "" ])
                     (D.oneOf [ D.field "availability" D.string, D.succeed "online" ])
+                    (D.oneOf [ D.field "notificationsOff" (D.list D.string), D.succeed [] ])
                 )
-            , D.succeed { singleKeys = True, signature = "", availability = "online" }
+            , D.succeed { singleKeys = True, signature = "", availability = "online", notificationsOff = [] }
             ]
         )

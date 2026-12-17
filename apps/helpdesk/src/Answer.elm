@@ -22,6 +22,7 @@ module Answer exposing
     , fromViews
     , inboxFollows
     , resetSession
+    , setNotificationKind
     , setSingleKeys
     , staying
     , syncGuard
@@ -170,6 +171,34 @@ setSingleKeys on model =
             in
             ( { keyed | session = SignedIn { user | singleKeys = on } }
             , Api.write (Settings.locale model.settings) "PUT" key "/api/me" (E.object [ ( "singleKeyShortcuts", E.bool on ) ]) (D.succeed ()) SettingsSaved
+            )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| A switch of the Notifications tab: kept in the session at once, saved with `PUT /api/me`.
+-}
+setNotificationKind : String -> Bool -> Model -> ( Model, Cmd Msg )
+setNotificationKind kind on model =
+    case model.session of
+        SignedIn user ->
+            let
+                ( key, keyed ) =
+                    freshKey model
+
+                off =
+                    if on then
+                        List.filter ((/=) kind) user.notificationsOff
+
+                    else if List.member kind user.notificationsOff then
+                        user.notificationsOff
+
+                    else
+                        user.notificationsOff ++ [ kind ]
+            in
+            ( { keyed | session = SignedIn { user | notificationsOff = off } }
+            , Api.write (Settings.locale model.settings) "PUT" key "/api/me" (E.object [ ( "notificationsOff", E.list E.string off ) ]) (D.succeed ()) SettingsSaved
             )
 
         _ ->

@@ -11,6 +11,7 @@ import Context
 import Klar.AppShell as AppShell
 import Klar.Remote as Remote
 import Klar.Settings as Settings
+import Live
 import Page.Admin
 import Page.Audit
 import Page.AutomationRuns
@@ -134,6 +135,9 @@ loadAllowed user model =
                     Page.Print.open ctx id model.print
             in
             ( { model | print = print }, Cmd.map PrintMsg cmd )
+
+        Notifications ->
+            ( model, Cmd.map LiveMsg (Live.refreshFeed (Settings.locale model.settings)) )
 
         Settings ->
             ( { model | settingsPage = Page.Settings.open user model.settingsPage }, Cmd.none )
