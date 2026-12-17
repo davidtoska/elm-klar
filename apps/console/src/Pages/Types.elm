@@ -23,6 +23,8 @@ import Page.NotFound
 import Page.OrgHome
 import Page.PlansArea
 import Page.Profile
+import Page.ReportRevenue
+import Page.ReportUsage
 import Page.Role
 import Page.Roles
 import Page.Search
@@ -57,6 +59,8 @@ type alias Model =
     , support : Page.SupportAccess.Model
     , sessions : Page.Impersonations.Model
     , audit : Page.Audit.Model
+    , reportRevenue : Page.ReportRevenue.Model
+    , reportUsage : Page.ReportUsage.Model
     , tenantAudit : Page.TenantAudit.Model
     , search : Page.Search.Model
     , flags : Page.FlagsArea.Model
@@ -89,6 +93,8 @@ type Msg
     | SupportMsg Page.SupportAccess.Msg
     | SessionsMsg Page.Impersonations.Msg
     | AuditMsg Page.Audit.Msg
+    | ReportRevenueMsg Page.ReportRevenue.Msg
+    | ReportUsageMsg Page.ReportUsage.Msg
     | TenantAuditMsg Page.TenantAudit.Msg
     | SearchMsg Page.Search.Msg
     | FlagsMsg Page.FlagsArea.Msg
@@ -120,6 +126,8 @@ init =
     , support = Page.SupportAccess.init
     , sessions = Page.Impersonations.init
     , audit = Page.Audit.init
+    , reportRevenue = Page.ReportRevenue.init
+    , reportUsage = Page.ReportUsage.init
     , tenantAudit = Page.TenantAudit.init
     , search = Page.Search.init
     , flags = Page.FlagsArea.init

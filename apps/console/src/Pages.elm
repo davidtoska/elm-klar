@@ -28,6 +28,8 @@ import Page.NotFound
 import Page.OrgHome
 import Page.PlansArea
 import Page.Profile
+import Page.ReportRevenue
+import Page.ReportUsage
 import Page.Role
 import Page.Roles
 import Page.Search
@@ -192,6 +194,14 @@ enter context route query model =
             Page.Audit.enter context query model.audit
                 |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
 
+        ReportRevenueOf ->
+            Page.ReportRevenue.enter context query model.reportRevenue
+                |> (\( next, cmd, out ) -> ( { model | reportRevenue = next }, Cmd.map ReportRevenueMsg cmd, out ))
+
+        ReportUsageOf ->
+            Page.ReportUsage.enter context query model.reportUsage
+                |> (\( next, cmd, out ) -> ( { model | reportUsage = next }, Cmd.map ReportUsageMsg cmd, out ))
+
         TenantAuditOf id ->
             Page.TenantAudit.enter context id model.tenantAudit
                 |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
@@ -307,6 +317,14 @@ update context msg model =
             Page.Audit.update context inner model.audit
                 |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
 
+        ReportRevenueMsg inner ->
+            Page.ReportRevenue.update context inner model.reportRevenue
+                |> (\( next, cmd, out ) -> ( { model | reportRevenue = next }, Cmd.map ReportRevenueMsg cmd, out ))
+
+        ReportUsageMsg inner ->
+            Page.ReportUsage.update context inner model.reportUsage
+                |> (\( next, cmd, out ) -> ( { model | reportUsage = next }, Cmd.map ReportUsageMsg cmd, out ))
+
         TenantAuditMsg inner ->
             Page.TenantAudit.update context inner model.tenantAudit
                 |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
@@ -401,6 +419,12 @@ view context route model =
 
         AuditOf ->
             wrap AuditMsg (Page.Audit.view context model.audit)
+
+        ReportRevenueOf ->
+            wrap ReportRevenueMsg (Page.ReportRevenue.view context model.reportRevenue)
+
+        ReportUsageOf ->
+            wrap ReportUsageMsg (Page.ReportUsage.view context model.reportUsage)
 
         TenantAuditOf _ ->
             wrap TenantAuditMsg (Page.TenantAudit.view context model.tenantAudit)

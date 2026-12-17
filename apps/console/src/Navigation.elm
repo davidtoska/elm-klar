@@ -7,6 +7,7 @@ the settings.
 
 import Api.Session exposing (Session)
 import Copy
+import Copy.Reports as ReportTexts
 import Klar.Icon as Icon
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
@@ -171,6 +172,13 @@ entries settings maybeSession =
                                             []
                                        )
                                 )
+                                ++ section (ReportTexts.navTitle locale)
+                                    (if allowed "report.read" session then
+                                        [ item Route.ReportRevenue Icon.barChart, item Route.ReportUsage Icon.activity ]
+
+                                     else
+                                        []
+                                    )
 
                         ( _, Just tenantId ) ->
                             section (Copy.navOrganisation locale)

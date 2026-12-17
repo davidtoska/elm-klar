@@ -117,8 +117,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | built: in the invoice's own language (nb for Norway, en otherwise), seller and buyer blocks, MVA or the VAT note, `printPage` port |
 | 37 | `/tenants/{id}/billing` | Billing | S19, S20 | built (S20, 17 Dec): the read form of S19 plus Change plan (dialog with `Compare`, interval, seats, "Applies now" / "Applies on <date>", the server preview line by line, `previewChanged` asks again), the scheduled-change `Alert` with Cancel change, Cancel at period end and Resume, and for staff Extend trial; S21 (17 Dec): the payment demo buttons (staff) |
 | 38 | any | Not found, No access, Organisation closed | S2, S20 | built: Not found and No access (S2); Organisation closed (S20, 17 Dec): Main shows `Page.OrgClosed` in place of every page when the session says `tenantClosed`: the closing date, when the data is removed, three CSV downloads (`org.update`) and Restore organisation (`billing.cancel`) |
-| 39 | `/reports/revenue` | Revenue report | E1 | planned |
-| 40 | `/reports/usage` | Usage report | E1 | planned |
+| 39 | `/reports/revenue` | Revenue report | E1 | built (DateRangePicker snapped to months, ToggleGroup NOK or per currency, stacked bar, Table with footerSum on Net, per-currency tables and rates, CSV; No access for a member) |
+| 40 | `/reports/usage` | Usage report | E1 | built (metric and month Selects, bar chooses the month, ServerList with plan and over-quota filters, CSV; query in the address) |
 | 41-47 | security, outbox, administration, rollouts, plan editor, event log, single sign-on | | E2-E7 | planned, optional |
 
 ## Data model (migration 1, built in S1)

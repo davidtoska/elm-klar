@@ -30,6 +30,8 @@ type Shown
     | SupportOf Int
     | Sessions
     | AuditOf
+    | ReportRevenueOf
+    | ReportUsageOf
     | TenantAuditOf Int
     | Profile
     | Appearance
@@ -66,6 +68,17 @@ tenantPage context id permission page =
 
     else
         Denied permission
+
+
+{-| The reports: a member sees No access, as for the delivery log.
+-}
+reportPage : Context -> Shown -> Shown
+reportPage context page =
+    if Context.can context "report.read" then
+        page
+
+    else
+        Denied "report.read"
 
 
 {-| The platform delivery log: a member sees No access, as the plan says, not Not found.
@@ -180,6 +193,12 @@ shownOpen context route =
 
         Route.Audit ->
             staffOnly context "audit.read" AuditOf
+
+        Route.ReportRevenue ->
+            reportPage context ReportRevenueOf
+
+        Route.ReportUsage ->
+            reportPage context ReportUsageOf
 
         Route.TenantAudit id ->
             tenantPage context id "org.audit" TenantAuditOf

@@ -11,6 +11,7 @@ import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
 import Copy.Invoices as InvoiceTexts
+import Copy.Reports as ReportTexts
 import Copy.Requests as RequestTexts
 import Copy.Shell as Shell
 import Copy.Webhooks as WebhookTexts
@@ -52,6 +53,8 @@ type Route
     | TenantSupport Int
     | Impersonations
     | Audit
+    | ReportRevenue
+    | ReportUsage
     | Flags
     | Flag String
     | TenantAudit Int
@@ -160,6 +163,12 @@ toString route =
         Audit ->
             "audit"
 
+        ReportRevenue ->
+            "reports/revenue"
+
+        ReportUsage ->
+            "reports/usage"
+
         Flags ->
             "flags"
 
@@ -242,6 +251,8 @@ parser =
         , Parser.map TenantAudit (Parser.s "tenants" </> Parser.int </> Parser.s "audit")
         , Parser.map Impersonations (Parser.s "impersonations")
         , Parser.map Audit (Parser.s "audit")
+        , Parser.map ReportRevenue (Parser.s "reports" </> Parser.s "revenue")
+        , Parser.map ReportUsage (Parser.s "reports" </> Parser.s "usage")
         , Parser.map Flags (Parser.s "flags")
         , Parser.map Flag (Parser.s "flags" </> Parser.string)
         , Parser.map Search (Parser.s "search")
@@ -353,6 +364,12 @@ title locale route =
 
         Audit ->
             Copy.auditLog locale
+
+        ReportRevenue ->
+            ReportTexts.revenueTitle locale
+
+        ReportUsage ->
+            ReportTexts.usageTitle locale
 
         Flags ->
             FlagTexts.title locale

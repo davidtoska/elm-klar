@@ -123,13 +123,13 @@ update context msg model =
 
 {-| The keys written next to the commands; the same list is what `Main` listens to.
 -}
-shortcutKeys : { dashboard : Shortcut.Keys, tenants : Shortcut.Keys, audit : Shortcut.Keys, settings : Shortcut.Keys }
+shortcutKeys : { dashboard : Shortcut.Keys, tenants : Shortcut.Keys, audit : Shortcut.Keys, settings : Shortcut.Keys, revenue : Shortcut.Keys }
 shortcutKeys =
     let
         g key =
             Shortcut.sequence [ Shortcut.char 'g', Shortcut.char key ]
     in
-    { dashboard = g 'd', tenants = g 't', audit = g 'a', settings = g 's' }
+    { dashboard = g 'd', tenants = g 't', audit = g 'a', settings = g 's', revenue = g 'r' }
 
 
 type alias Entry =
@@ -159,6 +159,8 @@ entries context =
                 , whenTrue (allowed "tenant.read") (entry Route.Tenants Icon.building (Just shortcutKeys.tenants))
                 , whenTrue (allowed "audit.read") (entry Route.Impersonations Icon.eye Nothing)
                 , whenTrue (allowed "audit.read") (entry Route.Audit Icon.history (Just shortcutKeys.audit))
+                , whenTrue (allowed "report.read") (entry Route.ReportRevenue Icon.barChart (Just shortcutKeys.revenue))
+                , whenTrue (allowed "report.read") (entry Route.ReportUsage Icon.activity Nothing)
                 ]
 
         ( _, Just id ) ->

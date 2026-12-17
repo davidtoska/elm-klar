@@ -4,6 +4,7 @@ module Shell.Keys exposing (keyRoute, shortcuts)
 -}
 
 import Context exposing (Context)
+import Copy.Reports as ReportTexts
 import Copy.Shell as ShellTexts
 import Klar.Locale exposing (Locale)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
@@ -26,6 +27,7 @@ shortcuts locale =
     , go 't' (ShellTexts.shortcutTenants locale) (KeyGo 't')
     , go 'a' (ShellTexts.shortcutAudit locale) (KeyGo 'a')
     , go 's' (ShellTexts.shortcutSettings locale) (KeyGo 's')
+    , go 'r' (ReportTexts.shortcutRevenue locale) (KeyGo 'r')
     , Shortcut.shortcut (Shortcut.char 'n') (ShellTexts.actionsGroup locale) (ShellTexts.shortcutNew locale) KeyNew
     , Shortcut.shortcut (Shortcut.char 'e') (ShellTexts.actionsGroup locale) (ShellTexts.shortcutEdit locale) KeyEdit
     , Shortcut.shortcut (Shortcut.char '?') (ShellTexts.groupHelp locale) (ShellTexts.helpLabel locale) OpenHelp
@@ -74,6 +76,13 @@ keyRoute context key =
 
                 _ ->
                     Nothing
+
+        'r' ->
+            if staff && Context.can context "report.read" then
+                Just Route.ReportRevenue
+
+            else
+                Nothing
 
         's' ->
             Just Route.Appearance

@@ -103,6 +103,8 @@ func ensureIndexes(db DB) error {
 		`CREATE INDEX IF NOT EXISTS tenants_created ON tenants(created_at)`,
 		`CREATE INDEX IF NOT EXISTS tenants_mrr ON tenants(mrr_nok_minor)`,
 		`CREATE INDEX IF NOT EXISTS tenants_activity ON tenants(last_activity_at)`,
+		`CREATE INDEX IF NOT EXISTS usage_monthly_month ON usage_monthly(metric, month, quantity)`,
+		`CREATE INDEX IF NOT EXISTS mrr_monthly_month ON mrr_monthly(month)`,
 		`CREATE INDEX IF NOT EXISTS audit_behalf ON audit_context(audit_id) WHERE on_behalf_of_id IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS invitations_tenant ON invitations(tenant_id, status, created_at)`,
 		`CREATE INDEX IF NOT EXISTS impersonations_tenant ON impersonations(tenant_id, started_at)`,

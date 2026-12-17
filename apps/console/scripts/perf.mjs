@@ -115,6 +115,7 @@ try {
     ['audit log', staff, '/api/audit', 'tenant'],
     ['audit log (Nordlys)', kari, `/api/tenants/${nordlys}/audit`, 'key'],
     ['support sessions', staff, '/api/impersonations', 'ticket'],
+    ['usage report tenants', staff, '/api/reports/usage/tenants', 'a'],
     ['API requests (Nordlys)', kari, `/api/tenants/${nordlys}/api-requests`, 'whoami'],
   ];
   for (const [label, cookie, base, q] of lists) {

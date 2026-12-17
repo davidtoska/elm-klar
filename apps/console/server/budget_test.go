@@ -18,6 +18,10 @@ var budgetLists = []struct {
 	{"/api/audit?pageSize=25&entity=invitation&actorKind=user", 300 * time.Millisecond},
 	{"/api/audit?pageSize=25&impersonated=true", 300 * time.Millisecond},
 	{"/api/impersonations?pageSize=25", 300 * time.Millisecond},
+	{"/api/reports/usage/tenants?pageSize=25", 300 * time.Millisecond},
+	{"/api/reports/usage/tenants?pageSize=25&metric=storage_gb&overQuota=true", 300 * time.Millisecond},
+	{"/api/reports/usage?from=2025-01&to=2026-12", 300 * time.Millisecond},
+	{"/api/reports/revenue?from=2025-01&to=2026-12&currency=each", 300 * time.Millisecond},
 }
 
 func TestListBudgets(t *testing.T) {
@@ -45,6 +49,7 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 	for name, q := range map[string]string{
 		"audit":   `SELECT ` + auditColumns + ` FROM ` + auditFrom + ` ORDER BY a.at DESC, a.id DESC LIMIT 25`,
 		"audit/t": `SELECT ` + auditColumns + ` FROM ` + auditFrom + ` WHERE a.tenant_id=1 ORDER BY a.at DESC, a.id DESC LIMIT 25`,
+		"usage":   `SELECT u.tenant_id,u.quantity FROM usage_monthly u WHERE u.metric='api_calls' AND u.month='2026-11' ORDER BY u.quantity DESC LIMIT 25`,
 	} {
 		rows, err := ts.store.db.Query("EXPLAIN QUERY PLAN " + q)
 		if err != nil {
