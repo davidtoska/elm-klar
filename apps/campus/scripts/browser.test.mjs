@@ -824,8 +824,12 @@ test('Administration: a user is created and deactivated from the drawer, the mat
   await page.wait('!!document.querySelector("table button, [role=grid] button")', 'an audit row');
   await page.evaluate('document.querySelector("table button, [role=grid] button").click()');
   await page.wait('!!document.querySelector("#audit-entry")', 'the entry of the row');
+  await goto(page, server.url + '/audit?entity=user&action=user.create');
+  await page.wait('/Concerns/.test(document.body.innerText) && /Done by|Action/.test(document.body.innerText)', 'the filter bar chips from the address');
+  await page.wait('[...document.querySelectorAll("table tbody tr")].some((r) => /Browser Person/.test(r.innerText))', 'the user.create row of the new person');
   await goto(page, server.url + '/admin/school');
   await see(page, 'Bell schedule');
+  await page.wait('!!document.querySelector("[id^=term-status-]")', 'the status machine of a term');
   await page.wait('!!document.querySelector("#school-save")', 'the school form');
   await page.click('#school-save');
   await page.wait('!!document.querySelector("[role=status], [role=alert]")', 'a message after saving');

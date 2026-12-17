@@ -1,0 +1,196 @@
+module Copy.School exposing
+    ( absenceLimit
+    , absenceWarn
+    , bandCaption
+    , bandLabel
+    , bellCaption
+    , bellFrom
+    , bellPeriod
+    , bellTo
+    , datesCaption
+    , datesSaved
+    , fromYear
+    , loading
+    , lockDays
+    , nextStep
+    , portalSwitch
+    , saveDates
+    , saveSettings
+    , sectionBands
+    , sectionBell
+    , sectionRules
+    , sectionTerms
+    , settingsSaved
+    , statusName
+    , subtitle
+    , termEnds
+    , termStarts
+    , title
+    )
+
+{-| The texts of the school settings screen. A term is a "termin"; its states are planlagt, åpen,
+vurdering and avsluttet, as on the close-term screen.
+-}
+
+import Klar.Locale as Locale exposing (Locale)
+
+
+say : Locale -> String -> String -> String
+say locale nb en =
+    Locale.pick locale { nb = nb, en = en }
+
+
+title : Locale -> String
+title locale =
+    say locale "Skoleinnstillinger" "School settings"
+
+
+subtitle : Locale -> String
+subtitle locale =
+    say locale "Terminer, timeplanens tider, karakterbånd og fraværsregler." "Terms, the bell schedule, grade bands and absence rules."
+
+
+loading : Locale -> String
+loading locale =
+    say locale "Laster …" "Loading …"
+
+
+saveSettings : Locale -> String
+saveSettings locale =
+    say locale "Lagre innstillinger" "Save settings"
+
+
+settingsSaved : Locale -> String
+settingsSaved locale =
+    say locale "Innstillingene er lagret" "Settings saved"
+
+
+datesSaved : Locale -> String
+datesSaved locale =
+    say locale "Datoene er lagret" "Dates saved"
+
+
+sectionTerms : Locale -> String
+sectionTerms locale =
+    say locale "Terminer" "Terms"
+
+
+sectionBell : Locale -> String
+sectionBell locale =
+    say locale "Timeplanens tider" "Bell schedule"
+
+
+sectionBands : Locale -> String
+sectionBands locale =
+    say locale "Karakterbånd" "Grade bands"
+
+
+sectionRules : Locale -> String
+sectionRules locale =
+    say locale "Fraværsregler og portal" "Absence rules and portal"
+
+
+termStarts : Locale -> String
+termStarts locale =
+    say locale "Starter" "Starts"
+
+
+termEnds : Locale -> String
+termEnds locale =
+    say locale "Slutter" "Ends"
+
+
+saveDates : Locale -> String
+saveDates locale =
+    say locale "Lagre datoer" "Save dates"
+
+
+datesCaption : Locale -> String
+datesCaption locale =
+    say locale "Datoene kan bare endres mens terminen er planlagt." "The dates can only change while a term is planned."
+
+
+statusName : Locale -> String -> String
+statusName locale status =
+    case status of
+        "planned" ->
+            say locale "Planlagt" "Planned"
+
+        "open" ->
+            say locale "Åpen" "Open"
+
+        "grading" ->
+            say locale "Vurdering" "Grading"
+
+        _ ->
+            say locale "Avsluttet" "Closed"
+
+
+{-| The button of a step; the third step is taken on the close-term screen.
+-}
+nextStep : Locale -> String -> String
+nextStep locale event =
+    case event of
+        "open" ->
+            say locale "Åpne terminen" "Open the term"
+
+        "grading" ->
+            say locale "Start vurderingen" "Start grading"
+
+        _ ->
+            say locale "Avslutt terminen" "Close the term"
+
+
+bellCaption : Locale -> String
+bellCaption locale =
+    say locale "Bare lesing: å endre tidene ville ugyldiggjort timeplanen." "Read only: changing the times would invalidate the timetable."
+
+
+bellPeriod : Locale -> String
+bellPeriod locale =
+    say locale "Time" "Period"
+
+
+bellFrom : Locale -> String
+bellFrom locale =
+    say locale "Fra" "From"
+
+
+bellTo : Locale -> String
+bellTo locale =
+    say locale "Til" "To"
+
+
+bandCaption : Locale -> String
+bandCaption locale =
+    say locale "Laveste prosent for hver karakter. Endringer flytter karakterer i vurderingsboken." "The lowest percent for each mark. A change moves marks in the gradebook."
+
+
+bandLabel : Locale -> String -> String
+bandLabel locale mark =
+    say locale "Karakter " "Mark " ++ mark
+
+
+absenceLimit : Locale -> String
+absenceLimit locale =
+    say locale "Fraværsgrense" "Absence limit"
+
+
+absenceWarn : Locale -> String
+absenceWarn locale =
+    say locale "Varselnivå" "Warning level"
+
+
+fromYear : Locale -> String
+fromYear locale =
+    say locale "Grensen gjelder fra trinn" "The limit applies from year"
+
+
+lockDays : Locale -> String
+lockDays locale =
+    say locale "Dager før fraværslisten låses" "Days before a register locks"
+
+
+portalSwitch : Locale -> String
+portalSwitch locale =
+    say locale "Foresattportalen viser løpende snitt" "The guardian portal shows the running average"

@@ -1,23 +1,29 @@
 module Page.Audit exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| Screen 29, the audit log: what was done, by whom and when, newest first. The filters (entity,
-action, user and a date range) are read from the address, so a link from another screen can say
-"everything done to this section"; a row opens a drawer with the entry and the fields it changed.
+action, user and a date range) are the chips of a filter bar and are also kept in the address, so a
+link from another screen can say "everything done to this section"; a row opens a drawer with the
+entry and the fields it changed.
 -}
 
 import Api
-import Api.Admin exposing (AuditRow)
+import Api.Admin exposing (AuditRow, User)
+import Api.Json
 import Context exposing (Context)
+import Copy.Admin as Words
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Diff as Diff
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
+import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote
+import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -29,7 +35,7 @@ import Ui exposing (Effect(..))
 type alias Model =
     { list : ServerList.State Int AuditRow
     , asked : Bool
-    , filters : List ( String, String )
+    , users : List User
     , drawer : Drawer.State
     , open : Maybe AuditRow
     }
@@ -38,6 +44,7 @@ type alias Model =
 type Msg
     = ListMsg (ServerList.Msg AuditRow)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer AuditRow))
+    | GotUsers (Result Api.Failure (ServerList.Answer User))
     | OpenRow AuditRow
     | Close
     | DrawerMsg Drawer.Msg
@@ -47,55 +54,146 @@ init : Model
 init =
     { list = (ServerList.init "audit" []).state
     , asked = False
-    , filters = []
+    , users = []
     , drawer = Drawer.init "audit-drawer"
     , open = Nothing
     }
 
 
-{-| The filters the address carries besides the list's own query.
+entities : List String
+entities =
+    [ "student", "guardian", "staff", "course", "section", "lesson", "meeting", "room", "term", "user", "school", "attendance", "absence_notice", "report_card", "report", "saved_views" ]
+
+
+actions : List String
+actions =
+    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "lesson.create", "lesson.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.finals", "reportcard.comment", "reportcard.publish", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "export.csv", "auth.switch", "preferences.update", "views.save" ]
+
+
+{-| The fields of the filter bar: what the server can filter on, one condition each.
 -}
-filterNames : List String
-filterNames =
-    [ "entity", "action", "user", "from", "to" ]
+fields : Locale -> List User -> List (Rule.Field AuditRow)
+fields locale users =
+    let
+        choice label value =
+            { value = value, label = label }
+    in
+    [ Rule.choiceField "entity" (Words.filterEntity locale) (List.map (\e -> choice (Words.entityName locale e) e) entities) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.choiceField "action" (Words.filterAction locale) (List.map (\a -> choice (Words.actionName locale a) a) actions) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.choiceField "user" (Words.filterUser locale) (List.map (\u -> choice u.name (String.fromInt u.id)) users) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.dateField "from" (Words.filterFrom locale) (\_ -> Nothing)
+        |> Rule.withOperators [ Rule.GreaterOrEqual ]
+    , Rule.dateField "to" (Words.filterTo locale) (\_ -> Nothing)
+        |> Rule.withOperators [ Rule.LessOrEqual ]
+    ]
 
 
-filtersOf : String -> List ( String, String )
-filtersOf query =
-    query
-        |> String.split "&"
-        |> List.filterMap
-            (\pair ->
-                case String.split "=" pair of
-                    [ name, value ] ->
-                        if List.member name filterNames && value /= "" then
-                            Just ( name, value )
+{-| The address parameters a rule says (the first value of each condition).
+-}
+paramsOf : Locale -> List User -> Rule.Rule -> List ( String, String )
+paramsOf locale users rule =
+    let
+        known =
+            fields locale users
 
-                        else
-                            Nothing
+        one name =
+            Rule.valuesOf known name rule |> Maybe.andThen List.head
 
-                    _ ->
-                        Nothing
-            )
+        day name =
+            Rule.conditionsOn known name rule |> List.head |> Maybe.andThen (.values >> List.head)
+    in
+    [ ( "entity", one "entity" ), ( "action", one "action" ), ( "user", one "user" ), ( "from", day "from" ), ( "to", day "to" ) ]
+        |> List.filterMap (\( name, value ) -> Maybe.map (Tuple.pair name) value)
+        |> List.filter (\( _, value ) -> value /= "")
+
+
+{-| The rule an address says: the parameters it carries as one condition each.
+-}
+ruleOf : String -> Rule.Rule
+ruleOf query =
+    let
+        pairs =
+            query
+                |> String.split "&"
+                |> List.filterMap
+                    (\pair ->
+                        case String.split "=" pair of
+                            [ name, value ] ->
+                                if value /= "" then
+                                    Just ( name, value )
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        condition ( name, value ) =
+            case name of
+                "entity" ->
+                    Just (Rule.is name value)
+
+                "action" ->
+                    Just (Rule.is name value)
+
+                "user" ->
+                    Just (Rule.is name value)
+
+                "from" ->
+                    Just (Rule.when name Rule.GreaterOrEqual [ value ])
+
+                "to" ->
+                    Just (Rule.when name Rule.LessOrEqual [ value ])
+
+                _ ->
+                    Nothing
+    in
+    Rule.allOf (List.filterMap condition pairs)
+
+
+loadUsers : Context -> Cmd Msg
+loadUsers context =
+    Ui.get context.settings "/api/users?pageSize=100" (Api.Json.answer Api.Admin.userDecoder) GotUsers
 
 
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
     let
-        withFilters =
-            { model | filters = filtersOf query }
+        first =
+            ServerList.fromQueryString query model.list
 
-        step =
-            ServerList.fromQueryString query withFilters.list
+        second =
+            ServerList.setRule (ruleOf query) first.state
+
+        merged =
+            if List.isEmpty second.requests then
+                first
+
+            else
+                { second | cmd = Cmd.batch [ first.cmd, second.cmd ] }
+
+        ( next, cmd, effect ) =
+            follow context
+                model
+                (if List.isEmpty merged.requests && not model.asked then
+                    ServerList.refresh merged.state
+
+                 else
+                    merged
+                )
     in
-    follow context
-        withFilters
-        (if List.isEmpty step.requests && not model.asked then
-            ServerList.refresh withFilters.list
+    ( next
+    , if model.asked then
+        cmd
 
-         else
-            step
-        )
+      else
+        Cmd.batch [ cmd, loadUsers context ]
+    , effect
+    )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -111,6 +209,12 @@ update context msg model =
 
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
+
+        GotUsers (Ok answer) ->
+            ( { model | users = answer.rows }, Cmd.none, NoEffect )
+
+        GotUsers (Err _) ->
+            ( model, Cmd.none, NoEffect )
 
         OpenRow row ->
             let
@@ -142,7 +246,7 @@ follow context model step =
                 { language = Context.language context.settings
                 , path = "audit"
                 , route = Route.AuditLog
-                , params = model.filters
+                , params = paramsOf (Settings.locale context.settings) model.users (ServerList.rule step.state)
                 , decoder = Api.Admin.auditRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
@@ -152,21 +256,16 @@ follow context model step =
     ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
 
 
-text : Locale -> String -> String -> String
-text locale nb en =
-    Locale.pick locale { nb = nb, en = en }
-
-
 columns : Settings.Settings -> Locale -> List (Table.Column AuditRow Msg)
 columns settings locale =
     [ Table.text (Table.columnId "at")
-        (text locale "Tidspunkt" "When")
+        (Words.colWhen locale)
         (\r -> Settings.dateTime settings r.at)
         [ Table.width 150, Table.unsortable ]
-    , Table.text (Table.columnId "user") (text locale "Bruker" "User") .user [ Table.width 170, Table.unsortable ]
-    , Table.text (Table.columnId "action") (text locale "Handling" "Action") .action [ Table.width 170, Table.unsortable ]
+    , Table.text (Table.columnId "user") (Words.colUser locale) .user [ Table.width 170, Table.unsortable ]
+    , Table.text (Table.columnId "action") (Words.colAction locale) .action [ Table.width 170, Table.unsortable ]
     , Table.text (Table.columnId "summary")
-        (text locale "Sammendrag" "Summary")
+        (Words.colSummary locale)
         .summary
         [ Table.minWidth 260
         , Table.unsortable
@@ -184,33 +283,39 @@ view context model =
         locale =
             Settings.locale settings
 
-        active =
-            model.filters
-                |> List.map (\( name, value ) -> name ++ " " ++ value)
-                |> String.join ", "
+        users =
+            model.users
     in
     ListKit.frame
-        { title = text locale "Revisjonslogg" "Audit log"
-        , intro =
-            if String.isEmpty active then
-                text locale "Alt som er gjort, nyeste først." "Everything that was done, newest first."
-
-            else
-                text locale "Filtrert på: " "Filtered by: " ++ active
+        { title = Words.auditTitle locale
+        , intro = Words.auditIntro locale
         , actions = []
         }
-        (ServerList.viewTable ListMsg
-            [ Table.ariaLabel (text locale "Revisjonslogg" "Audit log")
-            , Table.settings settings
-            , Table.columns (columns settings locale)
-            , Table.rowId Ids.int .id
-            , Table.searchable
-            , Table.searchPlaceholder (text locale "Søk i sammendrag eller bruker" "Search the summary or the user")
-            , Table.pageSizes [ 25, 50, 100 ]
-            , Table.emptyState [ EmptyState.title (text locale "Ingen hendelser funnet" "No events found") ]
+        (Layout.stack [ Layout.gap 3 ]
+            [ ServerList.viewFilterBar ListMsg
+                [ FilterBar.fields (fields locale users)
+                , FilterBar.ariaLabel (Words.auditFilterBar locale)
+                , FilterBar.settings settings
+                ]
+                model.list
+            , table settings locale model
             ]
-            model.list
         )
+
+
+table : Settings.Settings -> Locale -> Model -> Html Msg
+table settings locale model =
+    ServerList.viewTable ListMsg
+        [ Table.ariaLabel (Words.auditAria locale)
+        , Table.settings settings
+        , Table.columns (columns settings locale)
+        , Table.rowId Ids.int .id
+        , Table.searchable
+        , Table.searchPlaceholder (Words.searchAudit locale)
+        , Table.pageSizes [ 25, 50, 100 ]
+        , Table.emptyState [ EmptyState.title (Words.noEvents locale) ]
+        ]
+        model.list
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -257,12 +362,12 @@ overlays context model =
     [ Drawer.view DrawerMsg
         [ Drawer.onRequestClose Close, Drawer.large, Drawer.settings settings ]
         model.drawer
-        (text locale "Hendelse" "Event")
+        (Words.event locale)
         (case model.open of
             Just row ->
                 [ AuditLog.view
                     [ AuditLog.id "audit-entry", AuditLog.settings settings ]
-                    { label = text locale "Hendelse" "Event"
+                    { label = Words.event locale
                     , ids = Ids.int
                     , entries = Remote.Loaded [ entry row ]
                     }

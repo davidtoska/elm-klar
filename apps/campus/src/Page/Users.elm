@@ -10,6 +10,7 @@ import Api
 import Api.Admin exposing (User)
 import Context exposing (Context)
 import Copy
+import Copy.Admin as Words
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -21,7 +22,7 @@ import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote
@@ -214,7 +215,7 @@ update context msg model =
                     in
                     ( list
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, listCmd ]
-                    , Notice (text locale "Bruker lagret" "User saved") user.name
+                    , Notice (Words.userSaved locale) user.name
                     )
 
                 Err failure ->
@@ -246,31 +247,10 @@ follow context model step =
     ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
 
 
-text : Locale -> String -> String -> String
-text locale nb en =
-    Locale.pick locale { nb = nb, en = en }
-
-
-roleName : Locale -> String -> String
-roleName locale role =
-    case role of
-        "administrator" ->
-            text locale "Administrator" "Administrator"
-
-        "registrar" ->
-            text locale "Registrar" "Registrar"
-
-        "teacher" ->
-            text locale "Lærer" "Teacher"
-
-        _ ->
-            text locale "Verge" "Guardian"
-
-
 columns : Settings.Settings -> Locale -> List (Table.Column User Msg)
 columns settings locale =
     [ Table.text (Table.columnId "name")
-        (text locale "Navn" "Name")
+        (Words.colName locale)
         .name
         [ Table.minWidth 200
         , Table.cell
@@ -282,26 +262,26 @@ columns settings locale =
                     Button.view [ Button.ghost, Button.small, Button.onClick (OpenEdit u), Button.settings settings ] u.name
             )
         ]
-    , Table.text (Table.columnId "email") (text locale "E-post" "Email") .email [ Table.minWidth 220 ]
-    , Table.text (Table.columnId "role") (text locale "Rolle" "Role") (\u -> roleName locale u.role) [ Table.width 140 ]
+    , Table.text (Table.columnId "email") (Words.colEmail locale) .email [ Table.minWidth 220 ]
+    , Table.text (Table.columnId "role") (Words.colRole locale) (\u -> Copy.roleName locale u.role) [ Table.width 140 ]
     , Table.text (Table.columnId "active")
-        (text locale "Status" "Status")
+        (Words.colStatus locale)
         (\u ->
             if u.active then
-                text locale "Aktiv" "Active"
+                Words.active locale
 
             else
-                text locale "Deaktivert" "Deactivated"
+                Words.deactivated locale
         )
         [ Table.width 130
         , Table.unsortable
         , Table.cell
             (\u ->
                 if u.active then
-                    Badge.view [ Badge.tone Theme.Success, Badge.settings settings ] (text locale "Aktiv" "Active")
+                    Badge.view [ Badge.tone Theme.Success, Badge.settings settings ] (Words.active locale)
 
                 else
-                    Badge.view [ Badge.tone Theme.Neutral, Badge.settings settings ] (text locale "Deaktivert" "Deactivated")
+                    Badge.view [ Badge.tone Theme.Neutral, Badge.settings settings ] (Words.deactivated locale)
             )
         ]
     ]
@@ -317,8 +297,8 @@ view context model =
             Settings.locale settings
     in
     ListKit.frame
-        { title = text locale "Brukere" "Users"
-        , intro = text locale "Kontoene som kan logge inn. Roller er kode: de kan ikke redigeres her." "The accounts that can sign in. Roles are code: they cannot be edited here."
+        { title = Words.usersTitle locale
+        , intro = Words.usersIntro locale
         , actions =
             [ Button.view
                 [ Button.primary
@@ -327,19 +307,19 @@ view context model =
                 , Button.onClick OpenNew
                 , Button.settings settings
                 ]
-                (text locale "Ny bruker" "New user")
+                (Words.newUser locale)
             ]
         }
         (ServerList.viewTable ListMsg
-            [ Table.ariaLabel (text locale "Brukere" "Users")
+            [ Table.ariaLabel (Words.usersTitle locale)
             , Table.settings settings
             , Table.columns (columns settings locale)
             , Table.rowId Ids.int .id
             , Table.searchable
-            , Table.searchPlaceholder (text locale "Søk etter navn eller e-post" "Search by name or email")
+            , Table.searchPlaceholder (Words.searchUsers locale)
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.sortableColumns (List.map Table.columnId [ "name", "email", "role" ])
-            , Table.emptyState [ EmptyState.title (text locale "Ingen brukere funnet" "No users found") ]
+            , Table.emptyState [ EmptyState.title (Words.noUsers locale) ]
             ]
             model.list
         )
@@ -368,7 +348,7 @@ overlays context model =
                 user.name
 
             Nothing ->
-                text locale "Ny bruker" "New user"
+                Words.newUser locale
         )
         [ viewForm context model ]
     ]
@@ -401,7 +381,7 @@ viewForm context model =
             , Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
             , Form.select bound
                 f.role
-                (Remote.Loaded (List.map (\r -> Select.option r (roleName locale r)) [ "administrator", "registrar", "teacher" ]))
+                (Remote.Loaded (List.map (\r -> Select.option r (Copy.roleName locale r)) [ "administrator", "registrar", "teacher" ]))
                 [ Select.settings settings ]
             , Form.passwordInput bound f.password [ PasswordInput.newPassword, PasswordInput.settings settings ]
             ]
@@ -412,6 +392,6 @@ viewForm context model =
             , Layout.spacer
             , Button.view [ Button.secondary, Button.id "user-cancel", Button.onClick Close, Button.settings settings ] (Copy.cancel locale)
             , Button.view [ Button.primary, Button.submit, Button.loading busy, Button.id "user-save", Button.settings settings ]
-                (text locale "Lagre" "Save")
+                (Words.save locale)
             ]
         ]
