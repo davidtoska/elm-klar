@@ -84,6 +84,57 @@ entryFor key raw =
             key
 
 
+{-| A mistake in the declaration: a server key that two or more fields of one
+level have (the form's own fields, or the fields of one row), with their labels
+in the view's language. `fieldOfServer` places only a key one field of the level
+has, so a server problem on such a key stays a problem of the whole form; the
+summary says why (see `Klar.Form.Bind`). The default server keys are unique
+(`uniqueLocal`), so only a `Spec.serverKey` makes one.
+-}
+sharedServerKeys : Locale -> Declared r values -> List { serverKey : String, labels : List String }
+sharedServerKeys locale form =
+    sharedAmong locale (form.defsAt form.prefix)
+
+
+sharedAmong : Locale -> List Def -> List { serverKey : String, labels : List String }
+sharedAmong locale defs =
+    let
+        keys =
+            List.foldl
+                (\def seen ->
+                    if List.member def.serverKey seen then
+                        seen
+
+                    else
+                        seen ++ [ def.serverKey ]
+                )
+                []
+                defs
+
+        here =
+            List.filterMap
+                (\key ->
+                    case List.filter (\def -> def.serverKey == key) defs of
+                        (_ :: _ :: _) as same ->
+                            Just { serverKey = key, labels = List.map (\def -> def.shown locale) same }
+
+                        _ ->
+                            Nothing
+                )
+                keys
+
+        -- the fields of a row do not depend on the row's id: one declaration serves every row
+        inRowsOf def =
+            case def.rows of
+                Just (RowsPlan plan) ->
+                    sharedAmong locale (plan.defsAt (rowPrefix def.key 0))
+
+                Nothing ->
+                    []
+    in
+    here ++ List.concatMap inRowsOf defs
+
+
 findDef : String -> List Def -> Maybe Def
 findDef key defs =
     defs |> List.filter (\def -> def.key == key) |> List.head

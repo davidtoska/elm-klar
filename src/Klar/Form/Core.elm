@@ -1584,6 +1584,36 @@ set (Field field) value (State data) =
     State { data | slots = Dict.update field.key (Maybe.map (putRaw (field.toRaw value))) data.slots }
 
 
+{-| The currency lives in the money field's `MoneyInput.State`, not in its raw
+value: an empty amount has none. `revert` keeps it (see `keepCurrency`).
+-}
+setCurrency : Field (Maybe Money) -> Currency -> State step -> State step
+setCurrency (Field field) currency (State data) =
+    let
+        moved slot =
+            case slot of
+                SMoney state ->
+                    SMoney (MoneyInput.setCurrency currency state)
+
+                other ->
+                    other
+    in
+    State { data | slots = Dict.update field.key (Maybe.map moved) data.slots }
+
+
+{-| A money field made again (by `revert`) keeps the currency its old slot had,
+from `setCurrency`; an amount put in afterwards brings its own currency.
+-}
+keepCurrency : Maybe Slot -> Slot -> Slot
+keepCurrency old fresh =
+    case ( old, fresh ) of
+        ( Just (SMoney before), SMoney state ) ->
+            SMoney (MoneyInput.setCurrency (MoneyInput.currencyOf before) state)
+
+        _ ->
+            fresh
+
+
 get : Field c -> State step -> c
 get (Field field) (State data) =
     field.fromData data
@@ -2020,7 +2050,7 @@ rebuildOne : Dict String Raw -> Dict String Slot -> Def -> Dict String Slot
 rebuildOne baseline old def =
     case def.rows of
         Nothing ->
-            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.start) (newSlot def))
+            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.start) (keepCurrency (Dict.get def.key old) (newSlot def)))
 
         Just (RowsPlan plan) ->
             let
@@ -3794,7 +3824,8 @@ recurrencePicker ((View view) as bound) field start attributes =
             mismatch bound field "a repeat rule"
 
 
-{-| An amount field for a `money` field, in the currency of the declaration.
+{-| An amount field for a `money` field, in the currency of the declaration or
+the one `setCurrency` gave it (the slot's `MoneyInput.State` holds it).
 The limits of `Spec.minMoney` and `Spec.maxMoney` (and with them whether a
 negative amount is allowed) are given to the field for you.
 -}
@@ -4127,10 +4158,20 @@ problemSummary (View view) =
         FormLayout.errorSummary
             [ FormLayout.id view.prefix
             , FormLayout.settings (Settings.withLocale view.locale Settings.default)
-            , FormLayout.labels (List.map (\p -> ( p.field, p.label )) view.listed)
+            , FormLayout.labels (view.listed |> List.filter (\p -> p.field /= "") |> List.map (\p -> ( p.field, p.label )))
             , FormLayout.onFocusField (\key -> view.toMsg (FocusField (stepOfListed view.listed key) key))
             ]
-            (List.map (\p -> { field = p.field, message = p.message }) view.listed)
+            (List.map
+                (\p ->
+                    if p.field == "" && p.label /= "" then
+                        -- the lines of the whole form share the field "": each keeps its own label
+                        { field = "", message = p.label ++ ": " ++ p.message }
+
+                    else
+                        { field = p.field, message = p.message }
+                )
+                view.listed
+            )
 
 
 

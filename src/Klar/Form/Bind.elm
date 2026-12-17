@@ -152,6 +152,16 @@ bind locale toMsg stepLabels form data =
         -- what `rejected` could not place on a field: listed on every step, never a step's problem
         formLevel =
             List.map (\p -> { field = "", label = p.label, message = p.message, step = data.current }) data.unplaced
+
+        -- a mistake in the declaration, said whenever the summary is drawn, so a developer
+        -- who tries the form sees it before a server problem on that key gets lost
+        misdeclared =
+            if List.isEmpty listed then
+                []
+
+            else
+                Diagnose.sharedServerKeys locale form
+                    |> List.map (\shared -> { field = "", label = "", message = FormText.sharedServerKeyText locale shared, step = data.current })
     in
     { toMsg = toMsg
     , locale = locale
@@ -160,7 +170,7 @@ bind locale toMsg stepLabels form data =
     , slots = data.slots
     , byField = byField
     , rowNotes = data.rowNotes
-    , listed = listed
+    , listed = listed ++ misdeclared
     , stepInfo =
         stepLabels
             |> List.indexedMap (\index label -> { label = label, failed = List.any (\p -> p.step == index) shown })

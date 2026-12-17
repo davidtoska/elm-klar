@@ -8,6 +8,7 @@ module Klar.Form.Text exposing
     , requiredText
     , rowLabel
     , rowPrefix
+    , sharedServerKeyText
     , slug
     , stillAwaitingText
     , uniqueLocal
@@ -147,6 +148,22 @@ indexOf wanted list =
 requiredText : Locale -> String
 requiredText locale =
     Locale.pick locale { nb = "Må fylles ut", en = "Required" }
+
+
+{-| The summary's line for a server key two or more fields of one level share
+(`Diagnose.sharedServerKeys`): a mistake in the declaration, said where a
+developer trying the form sees it.
+-}
+sharedServerKeyText : Locale -> { serverKey : String, labels : List String } -> String
+sharedServerKeyText locale shared =
+    let
+        names =
+            String.join ", " shared.labels
+    in
+    Locale.pick locale
+        { nb = "Feltene " ++ names ++ " har samme servernøkkel «" ++ shared.serverKey ++ "», så en feil serveren gir på den, kan ikke vises ved et felt. Gi hvert felt sin egen Spec.serverKey."
+        , en = "The fields " ++ names ++ " have the same server key \"" ++ shared.serverKey ++ "\", so a problem the server gives on it cannot be shown at a field. Give each field its own Spec.serverKey."
+        }
 
 
 {-| The hint of a field while the server is asked about its value (`Form.awaiting`).

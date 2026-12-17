@@ -1,7 +1,7 @@
 module Klar.Form exposing
     ( Form, State, Msg, Field, Rows, Problem, View
     , fields
-    , init, set, setOption, setOptions, chosenOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
+    , init, set, setOption, setOptions, setCurrency, chosenOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
     , submit, finish, submission
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , awaiting, answered
@@ -389,7 +389,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Values and state
 
-@docs init, set, setOption, setOptions, chosenOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
+@docs init, set, setOption, setOptions, setCurrency, chosenOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
 
 @docs submit, finish, submission
 
@@ -435,7 +435,7 @@ import Klar.Form.Submission as Submission
 import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
-import Klar.Money exposing (Money)
+import Klar.Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
@@ -680,6 +680,48 @@ always keeps these labels.
 setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
 setOptions =
     Core.setOptions
+
+
+{-| Gives a `Spec.money` field another currency than its declaration's, for a
+field whose currency is known only at run time: one row per currency in a
+`Spec.rows` group (a price list in NOK, EUR and USD), or a currency chosen in
+another field. What the user types is read in that currency, and an empty field
+keeps it, so a row with no price yet still shows its own currency. An amount
+already in the field keeps its number and is read again in the new currency
+(as `MoneyInput.setCurrency`); an amount put in with `set` brings its own
+currency. It does nothing to a field of another kind.
+
+The currency is not part of the value: changing it on an empty field does not
+make the form dirty, and it stays with the field through `markClean` and
+`revert`. Every row `fillRows` fills and every row `addRow` adds starts in the
+currency of the declaration: give it its currency in the `fill` of `fillRows`,
+or in the update that added the row (as a run-time default under
+`Spec.initial`). A `Spec.minMoney` or `Spec.maxMoney` in another currency does
+not apply to the field. An amount it moves is a change, like `set`; call
+`markClean` after a load.
+
+The row carries its currency code in a field the view never draws, so the
+values say which currency each row is:
+
+    type alias Price =
+        { currency : Currency, monthly : Maybe Money }
+
+    loaded : List Price -> Form.State ()
+    loaded prices =
+        Form.init form
+            |> Form.fillRows f.prices
+                (\price row ->
+                    Form.set row.code (Money.currencyCode price.currency)
+                        >> Form.setCurrency row.monthly price.currency
+                        >> Form.set row.monthly price.monthly
+                )
+                prices
+            |> Form.markClean
+
+-}
+setCurrency : Field (Maybe Money) -> Currency -> State step -> State step
+setCurrency =
+    Core.setCurrency
 
 
 {-| The option of the value of a `choice` field: the one the user picked in a
