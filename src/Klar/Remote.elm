@@ -111,6 +111,16 @@ already on the screen:
             _ ->
                 Remote.problem Remote.unknown
 
+**Loading, failed with retry, loaded, in one place.** For a card, a dialog or any
+spot that is not a table or a list, `Klar.RemoteView.view` is the small view helper:
+it draws the skeleton, the failure with "Try again" and the data (also old or
+refreshing), and you write only what the data looks like. No `case` of your own:
+
+    RemoteView.view [ RemoteView.onRetry ReloadOrder ] model.order viewOrder
+
+Write a `case` yourself only for a spot that is not a block (a badge, a count in a
+heading), and give `Kept` its branch or read with `toMaybe`.
+
 When the backend answers with an RFC 9457 Problem (`application/problem+json`) that
 carries members of its own (a 409 with the `current` record, a bulk 422 with its
 `failures`), keep the body in the problem with `withBody` and read a member where it

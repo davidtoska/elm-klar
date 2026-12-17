@@ -860,6 +860,29 @@ donut's slices take the click, and its legend items are what the keyboard walks.
 The "Other" slice of a donut with more than eight slices sends nothing. A chart
 with a single category keeps that category's button in the Tab order.
 
+**The index is a position in your list, not an id.** It counts the category (or
+date, time or segment) in the order you passed it. Keep that list in the model, and
+draw and read the same list:
+
+    type Msg
+        = WarehousePicked Int
+
+    chart warehouses =
+        Chart.bar [ Chart.categories (List.map .name warehouses), Chart.onSelect WarehousePicked ]
+            [ Chart.series "Late orders" (List.map .late warehouses) ]
+
+    WarehousePicked index ->
+        case model.warehouses |> List.drop index |> List.head of
+            Just warehouse ->
+                ( { model | selected = Just warehouse.id }, Cmd.none )
+
+            Nothing ->
+                ( model, Cmd.none )
+
+If you sort or filter before drawing, keep the sorted list and index into that one: an
+index read against a list in another order picks the wrong item. The `Maybe` is for a
+list that changed since the click.
+
 -}
 onSelect : (Int -> msg) -> Attribute msg
 onSelect arg1 =

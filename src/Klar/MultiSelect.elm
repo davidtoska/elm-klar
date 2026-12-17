@@ -93,6 +93,43 @@ To act on the closing itself (whether or not anything changed), compare
 `MultiSelect.isOpen` before and after: `MultiSelect.isOpen model.labels && not
 (MultiSelect.isOpen labels)`.
 
+**A value per chosen item.** `MultiSelect` holds a set of ids and nothing else per
+item: it cannot carry a second value (a transition name per target, a quantity per
+product). Compose it: keep the set in `MultiSelect` and the per-item value in a
+`Dict` of your own, and draw one field per chosen id under it (`Klar.Select`,
+`Klar.TextInput`) from `MultiSelect.values`, in that order. Drop the entries of ids
+that left the set when you update. When the user needs to edit many values at once, or
+sort and scan them, a `Klar.Table` or `Klar.DataGrid` with one row per item is the
+better fit, and the select is only how items are added:
+
+    -- model: targets : MultiSelect.State StatusId, transitions : Dict StatusId String
+    TargetsMsg inner ->
+        let
+            ( targets, cmd ) =
+                MultiSelect.update inner model.targets
+
+            chosen =
+                MultiSelect.values targets
+        in
+        ( { model
+            | targets = targets
+            , transitions = Dict.filter (\id _ -> List.member id chosen) model.transitions
+          }
+        , Cmd.map TargetsMsg cmd
+        )
+
+    -- view: the set, then a field per chosen item
+    MultiSelect.view TargetsMsg [ MultiSelect.label "Targets", MultiSelect.options statusOptions ] model.targets
+        :: List.map
+            (\id ->
+                TextInput.view
+                    [ TextInput.label ("Transition to " ++ statusName id)
+                    , TextInput.value (Dict.get id model.transitions |> Maybe.withDefault "")
+                    , TextInput.onInput (TransitionChanged id)
+                    ]
+            )
+            (MultiSelect.values model.targets)
+
 The field shows the first five chips and "+N" for the rest (`maxVisibleChips`
 changes that). A chosen value whose label is not known, because the options are
 still loading or failed to load, is a muted "Loading ..." or "Could not be

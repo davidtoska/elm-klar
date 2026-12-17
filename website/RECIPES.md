@@ -441,6 +441,35 @@ Traps:
 Real: `AssigneeMsg`, `RetryPeople`, `PeopleLoaded` and `Select.serverSearch` in
 [calendar Workplace.elm](../apps/calendar/src/Workplace.elm).
 
+### A search box that adds rows
+
+For an "add a product" box above a list of lines, the select holds no value: every pick
+becomes a row and the box is emptied. Read `Select.chosenOption` after each
+`Select.update`; when it is `Just`, add the row and `Select.clear` the state. Otherwise
+fetch when the query changed, as above.
+
+```elm
+ProductMsg inner ->
+    let
+        ( product, cmd ) =
+            Select.update inner model.product
+    in
+    case Select.chosenOption product of
+        Just chosen ->
+            ( { model
+                | rows = model.rows ++ [ { id = Select.optionValue chosen, title = Select.optionLabel chosen } ]
+                , product = Select.clear product
+              }
+            , Cmd.map ProductMsg cmd
+            )
+
+        Nothing ->
+            ( { model | product = product }, Cmd.map ProductMsg cmd )
+```
+
+`chosenOption` carries the label, so no list lookup is needed. Real, with the new row's
+quantity cell focused: `ProductMsg` in [harbor Lines.elm](../apps/harbor/src/Page/Lines.elm).
+
 ## 7. Background job status (polling with a timer)
 
 Modules: `Remote`, `Alert`, `Button`. The timer is `Process.sleep`; stale ticks are dropped with a counter.
@@ -1985,8 +2014,9 @@ They stay while the list asks again, like the rows on screen.
 Modules: `Settings`, `Locale`. WCAG 3.1.1 (language of page): `<html lang>` must name the
 language of the text. Klar has no ports, so it cannot set the attribute; your application
 does, in one place, and `Locale.toCode` gives the code (`"en"` or `"nb"`). `AppShell` already
-sets `lang` on its own root element; the port covers `<html>` itself (the document, overlays and
-anything outside the shell).
+sets `lang` on its own root element, so with Norwegian chosen the shell says `nb` while
+`<html lang>` stays `en` until you set it; the port covers `<html>` itself (the document,
+overlays and anything outside the shell).
 
 ```elm
 port module Main exposing (main)

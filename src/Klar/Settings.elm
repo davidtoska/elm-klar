@@ -184,6 +184,9 @@ read it from the settings: give the settings to each one with built-in text with
 
     Settings.withLocale Locale.nb model.settings
 
+This does not change `<html lang>`: Klar sets `lang` only on the shell's own element.
+To keep the page's language in step, see recipe 21 in `website/RECIPES.md`.
+
 -}
 withLocale : Locale -> Settings -> Settings
 withLocale value (Settings data) =
