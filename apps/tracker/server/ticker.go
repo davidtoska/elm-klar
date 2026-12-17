@@ -2,19 +2,20 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Simulated activity (COMMON 1.17, plan section 6). One step is one event a real company has:
 // a customer request, an accept, a status move by the assignee, an assignment, a comment. A step
-// writes its own rows (a request has no signed-in person, so no klar Ctx exists for it: KLAR-GO GAP,
-// the ticker keeps the same rules as the handlers by hand) and one audit row by "System" whose key is
-// sim-<audit id> and whose detail names the acting person.
+// is one klar.App.Run as "System" (one transaction, rolled back on an error): it writes its own rows
+// and one audit row (c.Audit) whose key is sim-<unique> and whose detail names the acting person.
 //
 // Spared: demo fixtures, issues a real session changed in the last ten minutes, WEB's "In review",
 // planned sprints, issues of the demo people, epics. It starts no sprint and closes none, and it
@@ -50,10 +51,22 @@ var simComments = []string{
 
 var simMentions = []string{"@mia.dahl", "@ola.haugen", "@ivar.berg", "@ada.nilsen", "@tora.lund"}
 
+// simKeys makes the Idempotency-Key of each step unique in this process.
+var simKeys atomic.Int64
+
+// simulateOnce runs one step as the system: one transaction, one audit row (none when the step found
+// nothing to do). now is the moment of the step's rows.
+func simulateOnce(app *klar.App[*Actor], now time.Time, rng *rand.Rand) error {
+	key := "sim-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.FormatInt(simKeys.Add(1), 36)
+	return app.Run(klar.Job{Actor: "System", Key: key}, func(c *Ctx) (any, error) {
+		return nil, simulateStep(c, now, rng)
+	})
+}
+
 // simulateStep makes one event happen. now comes from the server's clock, so under --clock the rows
 // carry times that advance from the given moment. A step that finds nothing to do does nothing.
-func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
-	sim := &simulation{db: db, now: now, rng: rng, at: stamp(now)}
+func simulateStep(c *Ctx, now time.Time, rng *rand.Rand) error {
+	sim := &simulation{c: c, db: c.DB, now: now, rng: rng, at: stamp(now)}
 	switch n := rng.IntN(100); {
 	case n < 35:
 		return sim.comment()
@@ -69,6 +82,7 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 }
 
 type simulation struct {
+	c   *Ctx
 	db  DB
 	now time.Time
 	rng *rand.Rand
@@ -107,16 +121,9 @@ func (s *simulation) keyOf(issue int64) (key string, project int64, err error) {
 	return
 }
 
-// audit writes the one row of the step: System as the user, the actor in the detail.
+// audit writes the one row of the step: System as the user (the Run's Job), the actor in the detail.
 func (s *simulation) audit(action string, issue int64, summary, actor string) error {
-	var next int64
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(id),0)+1 FROM klar_audit`).Scan(&next); err != nil {
-		return err
-	}
-	detail, _ := json.Marshal(map[string]string{"actor": actor, "simulated": "true"})
-	_, err := s.db.Exec(`INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,NULL,'System',?,'issue',?,?,?,?)`,
-		next, s.at, action, issue, summary, string(detail), "sim-"+strconv.FormatInt(next, 10))
-	return err
+	return s.c.Audit(action, "issue", issue, summary, map[string]string{"actor": actor, "simulated": "true"})
 }
 
 // notify writes one notification for assigned or mention, unless the person switched the kind off
@@ -352,8 +359,8 @@ func (s *simulation) accept() error {
 	return s.audit("triage", id, who+" accepted "+key, who)
 }
 
-// runTicker makes the company move until stop is closed: one step in one transaction per interval.
-func runTicker(db *sql.DB, now func() time.Time, every time.Duration, stop <-chan struct{}) {
+// runTicker makes the company move until stop is closed: one step (simulateOnce) per interval.
+func runTicker(app *klar.App[*Actor], now func() time.Time, every time.Duration, stop <-chan struct{}) {
 	rng := rand.New(rand.NewPCG(uint64(now().UnixNano()), 11))
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -363,14 +370,6 @@ func runTicker(db *sql.DB, now func() time.Time, every time.Duration, stop <-cha
 			return
 		case <-t.C:
 		}
-		tx, err := db.Begin()
-		if err != nil {
-			continue
-		}
-		if err = simulateStep(tx, now(), rng); err != nil {
-			_ = tx.Rollback()
-			continue
-		}
-		_ = tx.Commit()
+		_ = simulateOnce(app, now(), rng) // a refused step is rolled back and skipped
 	}
 }

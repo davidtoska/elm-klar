@@ -110,7 +110,7 @@ func main() {
 	defer close(stop)
 	go runSnapshotTicker(app.store.db, app.now, 10*time.Minute, stop, nil)
 	if o.simulate {
-		go runTicker(app.store.db, app.now, o.simulateEvery, stop)
+		go runTicker(app.app, app.now, o.simulateEvery, stop)
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, strconv.Itoa(o.port)))
 	if err != nil {

@@ -14,16 +14,8 @@ func (a *app) simulate(n int, seed uint64) {
 	rng := rand.New(rand.NewPCG(seed, 3))
 	base := a.srv().now()
 	for i := 0; i < n; i++ {
-		tx, err := a.store.db.Begin()
-		if err != nil {
-			a.t.Fatal(err)
-		}
-		if err = simulateStep(tx, base.Add(time.Duration(i)*10*time.Second), rng); err != nil {
-			_ = tx.Rollback()
+		if err := simulateOnce(a.srv().app, base.Add(time.Duration(i)*10*time.Second), rng); err != nil {
 			a.t.Fatalf("step %d: %v", i, err)
-		}
-		if err = tx.Commit(); err != nil {
-			a.t.Fatal(err)
 		}
 	}
 }
