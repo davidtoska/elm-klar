@@ -2877,7 +2877,8 @@ chooser (`columnChooser`, where it is unticked while hidden) or `setColumnVisibl
 shows it beside the group rows, and a column they hid stays hidden after the
 grouping ends. An `alwaysVisible` column is never hidden. The CSV export
 (`exportCsv`) puts it first while it is hidden, since a file has no group rows.
-Focus on the hidden column's header moves to the first header of the row.
+When the header that held the Tab stop is hidden, the Tab stop moves to the first
+header of the row (focus itself is not moved).
 
     Table.view TableMsg
         [ Table.columns

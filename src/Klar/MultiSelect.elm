@@ -102,8 +102,8 @@ all the time.
 Under the list are the buttons "Select all" (or "Select all filtered" while a
 search is active) and "Clear all", and a status line such as "12 of 40 matches ·
 3 selected". `maxSelected` limits how many values can be chosen. `creatable`
-lets the user add a value that is not an option ("Create “…”" for a text that
-matches none): people from a directory and an external email address in one
+lets the user add a value that is not an option (a "Create “…”" row while the
+typed text matches no option exactly): people from a directory and an external email address in one
 field, say.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp, Alt+ArrowDown or a

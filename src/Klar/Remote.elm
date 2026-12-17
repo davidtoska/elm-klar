@@ -63,13 +63,17 @@ and combine two with `map2` (three with `map3`). A `case` of your own on a `Remo
 `Kept` (or `toMaybe`): a `case` that only knows `Loaded` shows a skeleton while the
 data is refreshed.
 
-**Never compare a `Remote` with `==`.** `model.latest == Remote.NotAsked` compares the
-data inside too, and Elm throws when that data holds a function (an optimized build
-threw in `_Utils_eqHelp`); it is also wrong for `Kept`, whose time and refresh flag
-are not what you mean. Ask with a predicate or a `case`:
+**Do not compare a `Remote` with `==`.** `==` compares the data inside too: two
+`Loaded` (or `Kept`) values whose data holds a function make Elm throw at run time
+(an optimized build throws in `_Utils_eqHelp`), and for `Kept` it also compares the
+time and the refresh flag, which is not what you mean. Ask with a predicate or a
+`case`, which never throw:
 
     if Remote.isNotAsked model.latest then
         fetchLatest
+
+    else
+        Cmd.none
 
     case model.latest of
         NotAsked ->
@@ -721,8 +725,8 @@ fromResult result =
             Failed p
 
 
-{-| Whether nothing has been asked for yet. Use it instead of `== NotAsked`, which
-compares the data and can throw when the data holds a function.
+{-| Whether nothing has been asked for yet. Use it (or a `case`) rather than `==`,
+which is never the way to look at a `Remote` (see the module docs).
 
     if Remote.isNotAsked model.orders then
         ( { model | orders = Remote.refresh model.orders }, fetchOrders )

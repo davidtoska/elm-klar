@@ -286,12 +286,12 @@ value (State state) =
 {-| The text in the field that has not been replaced by the formatted number yet:
 text the user is still typing, or text that is not a number (it stays as typed
 when the field is left). `""` once the field has formatted its number, and for an
-empty field. Together with `value` it tells an empty field from garbage:
+empty field (or one holding only spaces). Together with `value` it tells an empty field from garbage:
 `value == Nothing && text /= ""` means the person typed something that is not a
 number, so send that text (not an empty string) to a server that checks it, and
-the person is not told the field is required.
+the person is not told the field is required. What to send for the field: the
+number, or the text that is not one:
 
-    -- what to send for the field: the number, or the text that is not one
     quantityWire : NumberInput.State -> String
     quantityWire quantity =
         case NumberInput.value quantity of
@@ -304,7 +304,16 @@ the person is not told the field is required.
 -}
 text : State -> String
 text (State state) =
-    Maybe.withDefault "" state.draft
+    case state.draft of
+        Just raw ->
+            if String.trim raw == "" then
+                ""
+
+            else
+                raw
+
+        Nothing ->
+            ""
 
 
 {-| Shows a number, or an empty field for `Nothing`, and throws away any text

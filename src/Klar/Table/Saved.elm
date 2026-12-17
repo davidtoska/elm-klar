@@ -45,7 +45,8 @@ fromModel model =
 
 
 {-| Replaces the layout of the state: a column the layout does not mention gets
-its defaults (shown unless `hiddenByDefault`, its declared width).
+its defaults (shown unless `hiddenByDefault` or it is the column of `groupBy`
+while grouped, its declared width).
 -}
 apply : Layout -> Model -> Model
 apply layout model =
