@@ -19,7 +19,7 @@ import Copy.IssueForm as CopyForm
 import Klar.Locale exposing (Locale)
 import Page.Board as Board
 import Page.IssueForm as IssueForm
-import Page.Projects as Projects
+import Page.Projects.Event as ProjectsEvent
 import Page.QuickCreate as QuickCreate
 import Page.Search as Search
 import Page.Sprints.Types as SprintsT
@@ -72,13 +72,19 @@ quickOuts l event =
             []
 
 
-projectsOuts : Maybe Projects.Event -> List Out
+projectsOuts : Maybe ProjectsEvent.Event -> List Out
 projectsOuts event =
     case event of
-        Just (Projects.Saved detail) ->
-            [ Go (ProjectsRoute (ProjectsDetail detail.project.id)) ]
+        Just (ProjectsEvent.Saved detail) ->
+            [ Go (ProjectsRoute (ProjectsOverview detail.project.key)) ]
 
-        Just Projects.Expired ->
+        Just (ProjectsEvent.GoTo target) ->
+            [ Go (ProjectsRoute target) ]
+
+        Just (ProjectsEvent.Told text) ->
+            [ Notify text ]
+
+        Just ProjectsEvent.Expired ->
             [ SessionEnded ]
 
         Nothing ->

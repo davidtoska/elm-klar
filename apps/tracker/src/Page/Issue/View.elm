@@ -78,7 +78,7 @@ breadcrumbs ctx model =
         project =
             case detail of
                 Just d ->
-                    [ Breadcrumbs.link { label = d.issue.projectKey, href = "/projects/" ++ String.fromInt d.issue.projectId } ]
+                    [ Breadcrumbs.link { label = d.issue.projectKey, href = "/projects/" ++ d.issue.projectKey } ]
 
                 Nothing ->
                     []

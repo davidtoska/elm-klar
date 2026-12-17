@@ -46,11 +46,14 @@ var statusKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
 
 // putWorkflow replaces the statuses of a project. A status that issues use cannot be removed.
 func (s *Server) putWorkflow(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}
 	if err = requireProject(c, "workflow.manage", id); err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, id); err != nil {
 		return nil, err
 	}
 	var in struct {

@@ -13,10 +13,11 @@ import (
 // ---- users ---------------------------------------------------------------------------------
 
 type UserRow struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	Role  string `json:"role"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+	Role   string `json:"role"`
+	Active bool   `json:"active"`
 }
 
 func (s *Server) listUsers(c *Ctx) (any, error) {
@@ -32,7 +33,7 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("id IN (SELECT user FROM project_members WHERE project=?)", v)
 	}
-	rows, err := c.DB.Query(`SELECT id,name,email,role FROM users`+w.sql()+` ORDER BY name LIMIT 500`, w.args...)
+	rows, err := c.DB.Query(`SELECT id,name,email,role,active FROM users`+w.sql()+` ORDER BY name LIMIT 500`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +41,7 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 	items := []UserRow{}
 	for rows.Next() {
 		var u UserRow
-		if err = rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role); err != nil {
+		if err = rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active); err != nil {
 			return nil, err
 		}
 		items = append(items, u)
@@ -51,19 +52,23 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 // ---- projects ------------------------------------------------------------------------------
 
 type ProjectRow struct {
-	ID          int64  `json:"id"`
-	Key         string `json:"key"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	LeadID      *int64 `json:"leadId"`
-	LeadName    string `json:"leadName"`
-	Archived    bool   `json:"archived"`
-	Issues      int    `json:"issueCount"`
-	OpenIssues  int    `json:"openCount"`
-	CreatedAt   Moment `json:"createdAt"`
+	ID          int64    `json:"id"`
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	LeadID      *int64   `json:"leadId"`
+	LeadName    string   `json:"leadName"`
+	Archived    bool     `json:"archived"`
+	Issues      int      `json:"issueCount"`
+	OpenIssues  int      `json:"openCount"`
+	CreatedAt   Moment   `json:"createdAt"`
+	Visibility  string   `json:"visibility"`
+	Health      string   `json:"health"`
+	HealthWhy   string   `json:"healthWhy"`
+	People      []string `json:"people"`
 }
 
-const projectSelect = `SELECT p.id,p.key,p.name,p.description,p.lead,COALESCE(u.name,''),p.archived,p.created_at,
+const projectSelect = `SELECT p.id,p.key,p.name,p.description,p.lead,COALESCE(u.name,''),p.archived,p.created_at,p.visibility,
  (SELECT count(*) FROM issues i WHERE i.project=p.id AND i.deleted_at = ''),
  (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.project=p.id AND i.deleted_at = '' AND w.category<>'done')
  FROM projects p LEFT JOIN users u ON u.id=p.lead `
@@ -72,12 +77,29 @@ func scanProject(sc interface{ Scan(...any) error }) (ProjectRow, error) {
 	var p ProjectRow
 	var lead sql.NullInt64
 	var archived int
-	err := sc.Scan(&p.ID, &p.Key, &p.Name, &p.Description, &lead, &p.LeadName, &archived, &p.CreatedAt, &p.Issues, &p.OpenIssues)
+	err := sc.Scan(&p.ID, &p.Key, &p.Name, &p.Description, &lead, &p.LeadName, &archived, &p.CreatedAt, &p.Visibility, &p.Issues, &p.OpenIssues)
 	if lead.Valid {
 		p.LeadID = &lead.Int64
 	}
 	p.Archived = archived == 1
+	p.People = []string{}
 	return p, err
+}
+
+// withHealth fills the health and the first members of a project row.
+func withHealth(db DB, p *ProjectRow, today string) {
+	p.Health, p.HealthWhy = projectHealth(db, p.ID, today)
+	rows, err := db.Query(`SELECT u.name FROM project_members m JOIN users u ON u.id=m.user WHERE m.project=? ORDER BY m.is_lead DESC,u.name LIMIT 5`, p.ID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if rows.Scan(&n) == nil {
+			p.People = append(p.People, n)
+		}
+	}
 }
 
 func (s *Server) listProjects(c *Ctx) (any, error) {
@@ -102,7 +124,15 @@ func (s *Server) listProjects(c *Ctx) (any, error) {
 		}
 		items = append(items, p)
 	}
-	return map[string]any{"items": items, "total": len(items)}, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	today := asOf(c)
+	for i := range items {
+		withHealth(c.DB, &items[i], today)
+	}
+	return map[string]any{"items": items, "total": len(items)}, nil
 }
 
 type LabelRow struct {
@@ -140,7 +170,7 @@ func (s *Server) listLabels(c *Ctx) (any, error) {
 }
 
 func membersOf(db DB, project int64) ([]UserRow, error) {
-	rows, err := db.Query(`SELECT u.id,u.name,u.email,u.role FROM project_members m JOIN users u ON u.id=m.user WHERE m.project=? ORDER BY u.name`, project)
+	rows, err := db.Query(`SELECT u.id,u.name,u.email,u.role,u.active FROM project_members m JOIN users u ON u.id=m.user WHERE m.project=? ORDER BY u.name`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +178,7 @@ func membersOf(db DB, project int64) ([]UserRow, error) {
 	out := []UserRow{}
 	for rows.Next() {
 		var u UserRow
-		if err = rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role); err != nil {
+		if err = rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -163,6 +193,16 @@ type ProjectDetail struct {
 	Labels   []LabelRow   `json:"labels"`
 }
 
+// dataClock is the data clock without a request.
+func dataClock(db DB) string {
+	var v sql.NullString
+	_ = db.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues WHERE deleted_at = ''`).Scan(&v)
+	if v.Valid {
+		return v.String
+	}
+	return "1970-01-01"
+}
+
 func projectDetail(db DB, id int64) (*ProjectDetail, error) {
 	p, err := scanProject(db.QueryRow(projectSelect+`WHERE p.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -172,6 +212,7 @@ func projectDetail(db DB, id int64) (*ProjectDetail, error) {
 		return nil, err
 	}
 	d := &ProjectDetail{ProjectRow: p}
+	withHealth(db, &d.ProjectRow, dataClock(db))
 	if d.Workflow, err = workflowOf(db, id); err != nil {
 		return nil, err
 	}
@@ -183,7 +224,7 @@ func projectDetail(db DB, id int64) (*ProjectDetail, error) {
 }
 
 func (s *Server) getProject(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}
@@ -201,11 +242,18 @@ func (s *Server) createProject(c *Ctx) (any, error) {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		LeadID      *int64 `json:"leadId"`
+		Visibility  string `json:"visibility"`
 	}
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	bad := map[string]string{}
+	if in.Visibility == "" {
+		in.Visibility = "workspace"
+	}
+	if in.Visibility != "workspace" && in.Visibility != "private" {
+		bad["visibility"] = c.Say("Choose workspace or private.", "Velg arbeidsområde eller privat.")
+	}
 	key := strings.ToUpper(strings.TrimSpace(in.Key))
 	if !projectKeyPattern.MatchString(key) {
 		bad["key"] = c.Say("Use 2 to 6 capital letters or digits, starting with a letter.", "Bruk 2 til 6 store bokstaver eller sifre, med en bokstav først.")
@@ -233,7 +281,7 @@ func (s *Server) createProject(c *Ctx) (any, error) {
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
 	}
-	res, err := c.DB.Exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(?,?,?,?,?,?)`, c.User.Workspace, key, name, in.Description, in.LeadID, stamp(c.Now()))
+	res, err := c.DB.Exec(`INSERT INTO projects(workspace,key,name,description,lead,visibility,created_at) VALUES(?,?,?,?,?,?,?)`, c.User.Workspace, key, name, in.Description, in.LeadID, in.Visibility, stamp(c.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +303,7 @@ func (s *Server) createProject(c *Ctx) (any, error) {
 }
 
 func (s *Server) updateProject(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +315,7 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 		Description Opt[string] `json:"description"`
 		LeadID      Opt[int64]  `json:"leadId"`
 		Archived    Opt[bool]   `json:"archived"`
+		Visibility  Opt[string] `json:"visibility"`
 	}
 	if err = c.Decode(&in); err != nil {
 		return nil, err
@@ -275,7 +324,17 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cur.Archived && !(in.Archived.Set && !in.Archived.Value) {
+		return nil, requireWritable(c, id)
+	}
 	bad := map[string]string{}
+	visibility := cur.Visibility
+	if in.Visibility.Set {
+		visibility = in.Visibility.Value
+		if visibility != "workspace" && visibility != "private" {
+			bad["visibility"] = c.Say("Choose workspace or private.", "Velg arbeidsområde eller privat.")
+		}
+	}
 	name, desc, archived := cur.Name, cur.Description, cur.Archived
 	lead := sql.NullInt64{}
 	if cur.LeadID != nil {
@@ -306,6 +365,11 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	}
 	if in.Archived.Set {
 		archived = in.Archived.Value
+		var active int
+		_ = c.DB.QueryRow(`SELECT count(*) FROM sprints WHERE project=? AND state='active'`, id).Scan(&active)
+		if archived && active > 0 {
+			return nil, c.Fail(http.StatusConflict, "sprintActive", "Close the active sprint before archiving the project.", "Avslutt den aktive sprinten før prosjektet arkiveres.")
+		}
 	}
 	if len(bad) > 0 {
 		return nil, invalid(c, bad)
@@ -314,10 +378,20 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	if archived {
 		arch = 1
 	}
-	if _, err = c.DB.Exec(`UPDATE projects SET name=?,description=?,lead=?,archived=? WHERE id=?`, name, desc, nullInt(lead), arch, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE projects SET name=?,description=?,lead=?,archived=?,visibility=? WHERE id=?`, name, desc, nullInt(lead), arch, visibility, id); err != nil {
 		return nil, err
 	}
-	if err := c.Audit("update", "project", id, "Updated project "+cur.Key, request(c)); err != nil {
+	if _, err = c.DB.Exec(`UPDATE project_members SET is_lead=0 WHERE project=?`, id); err != nil {
+		return nil, err
+	}
+	if err = finishProject(c.DB); err != nil {
+		return nil, err
+	}
+	what := "Updated project "
+	if archived != cur.Archived {
+		what = map[bool]string{true: "Archived project ", false: "Unarchived project "}[archived]
+	}
+	if err := c.Audit("update", "project", id, what+cur.Key, request(c)); err != nil {
 		return nil, err
 	}
 	d, err := projectDetail(c.DB, id)
@@ -325,7 +399,7 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 }
 
 func (s *Server) putMembers(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +407,8 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var in struct {
-		UserIDs []int64 `json:"userIds"`
+		UserIDs  []int64 `json:"userIds"`
+		Unassign bool    `json:"unassign"`
 	}
 	if err = c.Decode(&in); err != nil {
 		return nil, err
@@ -342,11 +417,42 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	current := map[int64]bool{}
+	for _, m := range cur.Members {
+		current[m.ID] = true
+	}
 	for _, u := range in.UserIDs {
 		var n int
 		_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, u).Scan(&n)
-		if n == 0 {
+		if n == 0 && !current[u] {
 			return nil, c.Invalid("userIds", fmt.Sprintf("User %d does not exist.", u), fmt.Sprintf("Bruker %d finnes ikke.", u))
+		}
+	}
+	if err = requireWritable(c, id); err != nil {
+		return nil, err
+	}
+	keep := map[int64]bool{}
+	for _, u := range in.UserIDs {
+		keep[u] = true
+	}
+	if cur.LeadID != nil && !keep[*cur.LeadID] {
+		return nil, c.Invalid("userIds", "The lead of the project must stay a member.", "Lederen av prosjektet må fortsatt være medlem.")
+	}
+	stranded := []int64{}
+	for _, m := range cur.Members {
+		var open int
+		_ = c.DB.QueryRow(`SELECT count(*) FROM issues i LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status
+ WHERE i.project=? AND i.assignee=? AND i.deleted_at='' AND COALESCE(w.category,'todo')<>'done'`, id, m.ID).Scan(&open)
+		if !keep[m.ID] && open > 0 {
+			stranded = append(stranded, m.ID)
+		}
+	}
+	if len(stranded) > 0 && !in.Unassign {
+		return nil, c.Fail(http.StatusConflict, "memberHasIssues", "A person you remove still has open issues. Remove them and unassign the issues, or keep them.", "En person du fjerner har fortsatt åpne saker. Fjern og fjern tildelingen, eller behold dem.")
+	}
+	for _, m := range stranded {
+		if _, err = c.DB.Exec(`UPDATE issues SET assignee=NULL, version=version+1 WHERE project=? AND assignee=? AND deleted_at=''`, id, m); err != nil {
+			return nil, err
 		}
 	}
 	if _, err = c.DB.Exec(`DELETE FROM project_members WHERE project=?`, id); err != nil {
@@ -370,7 +476,7 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (s *Server) createLabel(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}
@@ -385,6 +491,9 @@ func (s *Server) createLabel(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if _, err = projectDetail(c.DB, id); err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, id); err != nil {
 		return nil, err
 	}
 	bad := map[string]string{}
@@ -428,6 +537,14 @@ func (s *Server) deleteLabel(c *Ctx) (any, error) {
 	}
 	if err = requireProject(c, "project.manage", project); err != nil {
 		return nil, err
+	}
+	if err = requireWritable(c, project); err != nil {
+		return nil, err
+	}
+	var used int
+	_ = c.DB.QueryRow(`SELECT count(*) FROM issue_labels WHERE label=?`, id).Scan(&used)
+	if used > 0 && c.Param("force") != "1" {
+		return nil, c.Fail(http.StatusConflict, "labelInUse", fmt.Sprintf("The label is on %d issues. Delete it anyway to remove it from them.", used), fmt.Sprintf("Etiketten er på %d saker. Slett likevel for å fjerne den fra dem.", used))
 	}
 	if _, err = c.DB.Exec(`DELETE FROM issue_labels WHERE label=?`, id); err != nil {
 		return nil, err

@@ -264,3 +264,13 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - The 415 of a POST without a body (run B22): `Api.sendIn` now sends `{}` as JSON for POST, PUT and PATCH without a body.
 - Server: the WIP check now guards PATCH and PUT too, so a test that walks an issue into "In review" in WEB (limit 5, five fixture issues in it) must clear the limit first (`TestUndoStatusBypassesTransition` does).
 - S20 (B25 L15): `Table.groupBy` takes a column id and `hiddenByDefault` is per column, so a backlog that lets the person pick the grouping (status, priority, assignee) repeats the grouped column on every row; request: a way to hide the group column while it groups (`Table.groupBy` could hide it by itself, or `hideGroupColumn`). Workaround: none, the column stays visible. Also: the plan page undo is an inline notice with a button, not a `Toast` (a page-level Toast needs the shell's toast stack, which `Context.Out` does not offer a button for).
+
+## S21 projects
+
+- `Api.send` read a 204 (empty body) as a decode error: `D.decodeString decoder ""` fails whatever the decoder. Now an empty body is read as `null`.
+- `CardList.onOpen` makes the title a button, not a link, so a card cannot be opened in a new tab or copied as an address. LIBRARY, low: `CardList.href : (record -> Link.Target)`.
+- `Tabs` has state and messages of its own, so "tabs as routes" costs a state per page that compares `Tabs.active` before and after `Tabs.update` and goes to the address (`Page/Projects/Nav.elm`). LIBRARY, low: a `Tabs.links` variant whose tabs are addresses.
+- `ConfirmDialog.open` with an opener id that is built from a row (`"label-delete-" ++ id`) satisfies klar-lint; one that is a plain literal with no element of that id does not. The unassign dialog is opened by an answer (409), so it has a `klar-lint: verified` line.
+- `SegmentedControl` options are `radio` elements: a browser test that looks for `button` does not find them.
+- `TextInput` has no state, so a rename in a row is a `Maybe ( Int, String )` in the model; `InlineEdit` would be the component but needs a state per label. Not used.
+- The small seed has no archived project (LEG is a large-seed project), so the browser case archives its own.

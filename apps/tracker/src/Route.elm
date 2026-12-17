@@ -1,5 +1,6 @@
 module Route exposing
     ( MyTab(..)
+    , ProjectTab(..)
     , ProjectsTarget(..)
     , Route(..)
     , SprintsTarget(..)
@@ -25,11 +26,21 @@ import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
 
 
+{-| The tabs of a project's settings, each an address of its own.
+-}
+type ProjectTab
+    = TabGeneral
+    | TabMembers
+    | TabLabels
+
+
+{-| Projects are addressed by key (`/projects/WEB`); a number is not a key and is not found.
+-}
 type ProjectsTarget
     = ProjectsListing
-    | ProjectsDetail Int
     | ProjectsCreate
-    | ProjectsEdit Int
+    | ProjectsOverview String
+    | ProjectsSettings String ProjectTab
 
 
 type SprintsTarget
@@ -98,8 +109,10 @@ parser =
         , Parser.map IssueRoute (Parser.s "issues" </> Parser.string)
         , Parser.map (ProjectsRoute ProjectsListing) (Parser.s "projects")
         , Parser.map (ProjectsRoute ProjectsCreate) (Parser.s "projects" </> Parser.s "new")
-        , Parser.map (\id -> ProjectsRoute (ProjectsEdit id)) (Parser.s "projects" </> Parser.int </> Parser.s "edit")
-        , Parser.map (\id -> ProjectsRoute (ProjectsDetail id)) (Parser.s "projects" </> Parser.int)
+        , Parser.map (\k -> ProjectsRoute (ProjectsOverview k)) (Parser.s "projects" </> projectKey)
+        , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabGeneral)) (Parser.s "projects" </> projectKey </> Parser.s "settings")
+        , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabMembers)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "members")
+        , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabLabels)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "labels")
         , Parser.map (SprintsRoute SprintsListing) (Parser.s "sprints")
         , Parser.map (\id -> SprintsRoute (SprintsPlan id)) (Parser.s "sprints" </> Parser.int </> Parser.s "plan")
         , Parser.map (\id -> SprintsRoute (SprintsPrint id)) (Parser.s "print" </> Parser.s "sprint" </> Parser.int)
@@ -107,6 +120,19 @@ parser =
         , Parser.map SettingsRoute (Parser.s "settings")
         , Parser.map SearchRoute (Parser.s "search")
         ]
+
+
+{-| A project key: 2 to 6 capitals or digits, starting with a capital (the server's rule).
+-}
+projectKey : Parser (String -> a) a
+projectKey =
+    Parser.custom "KEY" <|
+        \s ->
+            if String.length s >= 2 && String.length s <= 6 && String.all (\c -> Char.isUpper c || Char.isDigit c) s && String.all Char.isUpper (String.left 1 s) then
+                Just s
+
+            else
+                Nothing
 
 
 parse : Url -> Route
@@ -162,11 +188,17 @@ href route =
         ProjectsRoute ProjectsCreate ->
             "/projects/new"
 
-        ProjectsRoute (ProjectsEdit id) ->
-            "/projects/" ++ String.fromInt id ++ "/edit"
+        ProjectsRoute (ProjectsOverview k) ->
+            "/projects/" ++ k
 
-        ProjectsRoute (ProjectsDetail id) ->
-            "/projects/" ++ String.fromInt id
+        ProjectsRoute (ProjectsSettings k TabGeneral) ->
+            "/projects/" ++ k ++ "/settings"
+
+        ProjectsRoute (ProjectsSettings k TabMembers) ->
+            "/projects/" ++ k ++ "/settings/members"
+
+        ProjectsRoute (ProjectsSettings k TabLabels) ->
+            "/projects/" ++ k ++ "/settings/labels"
 
         SprintsRoute SprintsListing ->
             "/sprints"

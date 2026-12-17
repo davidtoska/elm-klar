@@ -1,7 +1,7 @@
 module RouteTest exposing (suite)
 
 import Expect
-import Route exposing (MyTab(..), ProjectsTarget(..), Route(..), SprintsTarget(..))
+import Route exposing (MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SprintsTarget(..))
 import Test exposing (Test, describe, test)
 import Url
 
@@ -27,8 +27,10 @@ routes =
     , ( "/issues/KEY/edit", EditIssueRoute "KEY" )
     , ( "/projects", ProjectsRoute ProjectsListing )
     , ( "/projects/new", ProjectsRoute ProjectsCreate )
-    , ( "/projects/ID", ProjectsRoute (ProjectsDetail 7) )
-    , ( "/projects/ID/edit", ProjectsRoute (ProjectsEdit 7) )
+    , ( "/projects/PKEY", ProjectsRoute (ProjectsOverview "PKEY") )
+    , ( "/projects/PKEY/settings", ProjectsRoute (ProjectsSettings "PKEY" TabGeneral) )
+    , ( "/projects/PKEY/settings/members", ProjectsRoute (ProjectsSettings "PKEY" TabMembers) )
+    , ( "/projects/PKEY/settings/labels", ProjectsRoute (ProjectsSettings "PKEY" TabLabels) )
     , ( "/sprints", SprintsRoute SprintsListing )
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
     , ( "/sprints/ID/plan", SprintsRoute (SprintsPlan 3) )
@@ -57,7 +59,6 @@ parse path =
 concrete : String -> String
 concrete path =
     path
-        |> String.replace "/projects/ID" "/projects/7"
         |> String.replace "/sprints/ID" "/sprints/3"
         |> String.replace "/print/sprint/ID" "/print/sprint/3"
 
@@ -82,6 +83,7 @@ suite =
         , test "the root is the backlog" <| \_ -> Expect.equal BacklogRoute (parse "/")
         , test "an unknown address is not found" <| \_ -> Expect.equal NotFoundRoute (parse "/nowhere")
         , test "the sprint form is a modal, not a route" <| \_ -> Expect.equal [ NotFoundRoute, NotFoundRoute ] [ parse "/sprints/new", parse "/sprints/3/edit" ]
-        , test "a project address needs a number" <| \_ -> Expect.equal NotFoundRoute (parse "/projects/web")
+        , test "a project address is its key, never a number or lower case" <| \_ -> Expect.equal [ NotFoundRoute, NotFoundRoute, NotFoundRoute ] [ parse "/projects/web", parse "/projects/1", parse "/projects/1/edit" ]
+        , test "a real key opens the overview" <| \_ -> Expect.equal (ProjectsRoute (ProjectsOverview "WEB")) (parse "/projects/WEB")
         , test "not found has an address that parses to not found" <| \_ -> Expect.equal NotFoundRoute (parse (Route.href NotFoundRoute))
         ]

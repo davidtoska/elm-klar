@@ -24,7 +24,7 @@ type BacklogAnswer struct {
 // backlog returns the triaged, open issues of one project in rank order (ties by id), at most
 // backlogCap of them. An issue in a closed sprint that is not done is open and is listed too.
 func (s *Server) backlog(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
+	id, err := pathProject(c)
 	if err != nil {
 		return nil, err
 	}

@@ -410,6 +410,9 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 	if !p.Project.Set || p.Project.Null {
 		return nil, c.Invalid("projectId", "Choose a project.", "Velg et prosjekt.")
 	}
+	if err := requireWritable(c, p.Project.Value); err != nil {
+		return nil, err
+	}
 	var n int
 	var key string
 	// A project the caller cannot see (a private one, or any but a guest's own) answers like a missing one.

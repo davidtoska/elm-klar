@@ -334,7 +334,7 @@ panel ctx model kind =
                             ( p.key
                             , ListItem.view
                                 [ ListItem.leading (highlighted p.key)
-                                , ListItem.href (Route.href (ProjectsRoute (Route.ProjectsDetail p.id)))
+                                , ListItem.href (Route.href (ProjectsRoute (Route.ProjectsOverview p.key)))
                                 , ListItem.secondary p.description
                                 ]
                                 p.name

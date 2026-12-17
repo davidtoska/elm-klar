@@ -66,7 +66,7 @@ import Url.Builder
 
 
 type alias User =
-    { id : Int, name : String, email : String, role : String }
+    { id : Int, name : String, email : String, role : String, active : Bool }
 
 
 {-| The preferences stay JSON: Klar.Settings.preferencesDecoder reads them onto the settings.
@@ -187,7 +187,18 @@ type alias Activity =
 
 
 type alias Project =
-    { id : Int, key : String, name : String, description : String, leadName : String, archived : Bool, issueCount : Int, openCount : Int }
+    { id : Int
+    , key : String
+    , name : String
+    , description : String
+    , leadName : String
+    , archived : Bool
+    , issueCount : Int
+    , openCount : Int
+    , visibility : String
+    , health : String
+    , people : List String
+    }
 
 
 type alias Label =
@@ -235,7 +246,7 @@ type alias Failure =
 
 userDecoder : Decoder User
 userDecoder =
-    D.map4 User (D.field "id" D.int) (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)
+    D.map5 User (D.field "id" D.int) (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string) (D.oneOf [ D.field "active" D.bool, D.succeed True ])
 
 
 sessionDecoder : Decoder Session
@@ -429,6 +440,9 @@ projectDecoder =
         |> andMap (D.field "archived" D.bool)
         |> andMap (D.field "issueCount" D.int)
         |> andMap (D.field "openCount" D.int)
+        |> andMap (D.oneOf [ D.field "visibility" D.string, D.succeed "workspace" ])
+        |> andMap (D.oneOf [ D.field "health" D.string, D.succeed "onTrack" ])
+        |> andMap (D.oneOf [ D.field "people" (D.list D.string), D.succeed [] ])
 
 
 {-| What `GET /api/search` answers: a few rows of each kind and how many of each match.
@@ -558,7 +572,14 @@ sendIn language request decoder toMsg =
                 (\response ->
                     case response of
                         Http.GoodStatus_ _ raw ->
-                            D.decodeString decoder raw
+                            -- A 204 has no body: read it as null.
+                            D.decodeString decoder
+                                (if String.trim raw == "" then
+                                    "null"
+
+                                 else
+                                    raw
+                                )
                                 |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [] E.null)
 
                         Http.BadStatus_ metadata raw ->

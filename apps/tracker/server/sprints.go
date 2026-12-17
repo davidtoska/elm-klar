@@ -175,6 +175,9 @@ func (s *Server) createSprint(c *Ctx) (any, error) {
 		if err := requireProject(c, "sprint.manage", in.ProjectID.Value); err != nil {
 			return nil, err
 		}
+		if err := requireWritable(c, in.ProjectID.Value); err != nil {
+			return nil, err
+		}
 		var key string
 		if err := c.DB.QueryRow(`SELECT key FROM projects WHERE id=? AND archived=0`, in.ProjectID.Value).Scan(&key); err != nil {
 			bad["projectId"] = c.Say("That project does not exist or is archived.", "Prosjektet finnes ikke eller er arkivert.")

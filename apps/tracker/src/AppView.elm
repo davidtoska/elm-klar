@@ -220,6 +220,14 @@ pageOverlays ctx model =
                 Nothing ->
                     []
 
+        ( ProjectsRoute _, _, _ ) ->
+            case model.pages.projects of
+                Just page ->
+                    List.map (Overlay.map ProjectsMsg) (Projects.overlays ctx page)
+
+                Nothing ->
+                    []
+
         ( SprintsRoute _, _, Just page ) ->
             List.map (Overlay.map SprintsMsg) (Sprints.overlays ctx page)
 

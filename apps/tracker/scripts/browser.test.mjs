@@ -113,7 +113,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
   assert.equal(issues.status, 200);
   const issueKey = issues.body.items[0].key;
   const projects = await api(server.url, cookie, 'GET', '/api/projects');
-  const projectId = projects.body.items[0].id;
+  const projectKey = projects.body.items[0].key;
   const sprints = await api(server.url, cookie, 'GET', '/api/sprints?state=planned&pageSize=5');
   const sprintId = sprints.body.items[0].id;
   // The planned sprint's page lists the project's open backlog issues as candidates (S9).
@@ -124,7 +124,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
 
   await signIn(page, server.url, people.ada);
   await see(page, people.ada.name);
-  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/ID', `/projects/${projectId}`).replace('/sprints/ID', `/sprints/${sprintId}`).replace('/print/sprint/ID', `/print/sprint/${sprintId}`);
+  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/PKEY', `/projects/${projectKey}`).replace('/sprints/ID', `/sprints/${sprintId}`).replace('/print/sprint/ID', `/print/sprint/${sprintId}`);
   const routes = routePaths.map(path => [fill(path), path === '/issues' ? 'Backlog' : path === '/issues/KEY' ? issueKey : null, formsUntilPorted.has(path)]);
   assert.ok(routes.length >= 15, 'the route list of tests/RouteTest.elm was read');
   const failures = [];
