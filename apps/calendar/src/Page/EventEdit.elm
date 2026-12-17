@@ -500,7 +500,8 @@ repeatFor stored =
     in
     RecurrencePicker.init "event-repeat" start
         |> RecurrencePicker.setValue
-            (Recurrence.fromRRule { start = start } stored.rrule |> Result.toMaybe
+            (Recurrence.fromRRule { start = start } stored.rrule
+                |> Result.toMaybe
                 |> Maybe.andThen
                     (\r ->
                         if stored.rrule == "" then
