@@ -9,6 +9,15 @@ import { fileURLToPath } from 'node:url';
 import { browser } from './lib/browser.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+
+// Signs in as a klar-go page does (a JSON POST) and returns the session cookie ("name=value").
+async function signIn(url, body) {
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal(response.status, 200, 'sign in ' + url);
+  const cookie = response.headers.getSetCookie().map(line => line.split(';')[0]).find(pair => pair.includes('_session='));
+  assert.ok(cookie, 'a session cookie from ' + url);
+  return cookie;
+}
 test('website and independent Go consumers start, link correctly and shut down together', { timeout: 360000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-website-test-'));
   const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
@@ -50,9 +59,22 @@ test('website and independent Go consumers start, link correctly and shut down t
   const health = await fetch(kitchenSinkUrl + '/api/health');
   assert.equal(health.status, 200);
   assert.equal((await health.json()).status, 'ok');
-  // On klar-go every API route needs a session (the page takes one from POST /api/bench/session).
-  const orders = await fetch(kitchenSinkUrl + '/api/orders');
-  assert.ok([200, 401].includes(orders.status), 'orders ' + orders.status);
+  // On klar-go every API route of the Kitchen Sink needs a session: none is a 401, and the
+  // one the page takes from POST /api/bench/session (public/adapter.js) is a 200 with the orders.
+  assert.equal((await fetch(kitchenSinkUrl + '/api/orders')).status, 401, 'orders without a session');
+  const kitchenSinkSession = await signIn(kitchenSinkUrl + '/api/bench/session', {});
+  const orders = await fetch(kitchenSinkUrl + '/api/orders', { headers: { cookie: kitchenSinkSession } });
+  assert.equal(orders.status, 200, 'orders with a session');
+  assert.ok(Array.isArray(await orders.json()), 'orders is a list');
+  // RealWorld the same way: GET /api/user needs a session, which the page takes by signing
+  // in as one of the demo identities (POST /api/users/login with a username).
+  assert.equal((await fetch(realWorldUrl + '/api/user')).status, 401, 'RealWorld user without a session');
+  const identities = (await (await fetch(realWorldUrl + '/api/demo/users')).json()).profiles;
+  assert.ok(identities.length > 0, 'RealWorld has demo identities');
+  const realWorldSession = await signIn(realWorldUrl + '/api/users/login', { user: { username: identities[0].username } });
+  const realWorldUser = await fetch(realWorldUrl + '/api/user', { headers: { cookie: realWorldSession } });
+  assert.equal(realWorldUser.status, 200, 'RealWorld user with a session');
+  assert.equal((await realWorldUser.json()).user.username, identities[0].username);
   for (const file of ['/AI.md', '/klar-index.json', '/ai/modules/Klar.Table.md', '/reference/index.html']) {
     assert.equal((await fetch(base + file)).status, 200, file);
   }
