@@ -123,6 +123,7 @@ suite =
         , largeTests
         , reviewTests
         , freshnessTests
+        , leavesOnlyTests
         ]
 
 
@@ -1397,6 +1398,166 @@ reviewTests =
                     [ \_ -> Expect.equal Nothing (Drive.fire [ Selector.id "site-search" ] composing (html [] open))
                     , \_ -> Expect.equal Nothing (Drive.fire [ Selector.id "site-search" ] code229 (html [] open))
                     , \_ -> Expect.notEqual Nothing (Drive.fire [ Selector.id "site-search" ] (Drive.key "Enter") (html [] open))
+                    ]
+                    ()
+        ]
+
+
+
+-- LEAVES ONLY
+
+
+leavesOnlyTests : Test
+leavesOnlyTests =
+    let
+        view_ state =
+            html [ TreeSelect.leavesOnly ] state
+
+        pressL name state =
+            feed (Drive.fire [ Selector.id "site-search" ] (Drive.key name) (view_ state)) state
+
+        openL state =
+            feed (Drive.fire [ Selector.id "site" ] (Drive.key "Enter") (view_ state)) state
+
+        typeL text state =
+            feed (Drive.fire [ Selector.id "site-search" ] (Event.input text) (view_ state)) state
+
+        clickRow label state =
+            feed (Drive.fire [ attr "role" "treeitem", Selector.containing [ Selector.text label ] ] Event.click (view_ state)) state
+
+        -- the row has no such attribute at all, whatever its value
+        lacks name row h =
+            Expect.all
+                (List.map
+                    (\v -> \_ -> Query.fromHtml h |> Query.find [ row ] |> Query.hasNot [ attr name v ])
+                    [ "true", "false", "mixed" ]
+                )
+                ()
+
+        single =
+            openL singleField
+
+        multi =
+            openL multipleField
+
+        -- open Europe and Norway, and stop on Oslo
+        toOslo state =
+            state |> pressL "Enter" |> pressL "ArrowDown" |> pressL "Enter" |> pressL "ArrowDown"
+    in
+    describe "leavesOnly"
+        [ test "a branch has no aria-selected at all, while a leaf has it" <|
+            \_ ->
+                let
+                    h =
+                        view_ single
+                in
+                Expect.all
+                    [ \_ -> lacks "aria-selected" (rowId 0) h
+                    , \_ -> Expect.equal True (Drive.has [ rowId 0, attr "aria-expanded" "false" ] h)
+                    , \_ -> Expect.equal True (Drive.has [ rowId 2, attr "aria-selected" "false" ] h)
+                    ]
+                    ()
+        , test "a click on a branch opens it and chooses nothing; a click on a leaf chooses it" <|
+            \_ ->
+                let
+                    clicked =
+                        feed (Drive.fire [ rowId 0 ] Event.click (view_ single)) single
+
+                    leaf =
+                        feed (Drive.fire [ rowId 4 ] Event.click (view_ clicked)) clicked
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, True ) ( TreeSelect.value clicked, TreeSelect.isOpen clicked )
+                    , \_ -> Expect.equal 5 (Drive.count rows (view_ clicked))
+                    , \_ -> Expect.equal ( Just "africa", False ) ( TreeSelect.value leaf, TreeSelect.isOpen leaf )
+                    ]
+                    ()
+        , test "Enter opens a branch and chooses a leaf, which is then selected" <|
+            \_ ->
+                let
+                    state =
+                        toOslo single
+
+                    chosen =
+                        pressL "Enter" state
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, True ) ( TreeSelect.value state, TreeSelect.isOpen state )
+                    , \_ -> Expect.equal ( Just "oslo", False ) ( TreeSelect.value chosen, TreeSelect.isOpen chosen )
+                    , \_ -> Expect.equal True (Drive.has [ attr "aria-selected" "true", Selector.containing [ Selector.text "Oslo" ] ] (view_ (openL chosen)))
+                    ]
+                    ()
+        , test "Space on a branch opens it and chooses nothing" <|
+            \_ ->
+                let
+                    state =
+                        pressL " " single
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, True ) ( TreeSelect.value state, TreeSelect.isOpen state )
+                    , \_ -> Expect.equal 5 (Drive.count rows (view_ state))
+                    ]
+                    ()
+        , test "a lazy node that is not loaded is a branch: no aria-selected, Enter opens it" <|
+            \_ ->
+                let
+                    onJapan =
+                        single |> pressL "ArrowDown" |> pressL "Enter" |> pressL "ArrowDown"
+
+                    after =
+                        pressL "Enter" onJapan
+                in
+                Expect.all
+                    [ \_ -> lacks "aria-selected" (rowId 2) (view_ onJapan)
+                    , \_ -> Expect.equal True (Drive.has [ rowId 2, Selector.containing [ Selector.text "Japan" ] ] (view_ onJapan))
+                    , \_ -> Expect.equal ( Nothing, True ) ( TreeSelect.value after, TreeSelect.isOpen after )
+                    , \_ -> Expect.equal True (Drive.has [ rowId 2, attr "aria-expanded" "true" ] (view_ after))
+                    ]
+                    ()
+        , test "a search that finds a branch: choosing it shows its leaves" <|
+            \_ ->
+                let
+                    state =
+                        single |> typeL "Sweden" |> clickRow "Sweden"
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, True ) ( TreeSelect.value state, TreeSelect.isOpen state )
+                    , \_ -> Expect.equal True (rowLabelled "Stockholm" (view_ state))
+                    ]
+                    ()
+        , test "a multiple field has no box on a branch, and checking every leaf of it gives the leaves" <|
+            \_ ->
+                let
+                    state =
+                        multi |> toOslo |> pressL "Enter" |> pressL "ArrowDown" |> pressL "Enter"
+
+                    h =
+                        view_ state
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ "oslo", "bergen" ] (TreeSelect.values state)
+                    , \_ -> Expect.equal True (TreeSelect.isOpen state)
+                    , \_ -> lacks "aria-checked" (rowId 1) h
+                    , \_ -> lacks "aria-checked" (rowId 0) h
+                    , \_ -> Expect.equal True (Drive.has [ rowId 2, attr "aria-checked" "true" ] h)
+                    , \_ -> Query.fromHtml h |> Query.find [ rowId 1 ] |> Query.findAll [ Selector.class "klar-select__checkbox" ] |> Query.count (Expect.equal 0)
+                    , \_ -> Query.fromHtml h |> Query.find [ rowId 2 ] |> Query.findAll [ Selector.class "klar-select__checkbox" ] |> Query.count (Expect.equal 1)
+                    , \_ -> Expect.equal [ "bergen" ] (TreeSelect.values (pressL "ArrowUp" state |> pressL "Enter"))
+                    , \_ -> Expect.equal [ "oslo" ] (TreeSelect.values (pressL "Backspace" state))
+                    ]
+                    ()
+        , test "a branch set from the code is written out as its leaves, so unchecking one leaf keeps the others" <|
+            \_ ->
+                let
+                    opened =
+                        TreeSelect.setValues ids [ "europe" ] multipleField |> openL
+
+                    unchecked =
+                        opened |> toOslo |> pressL "Enter"
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ "oslo", "bergen", "stockholm" ] (TreeSelect.values opened)
+                    , \_ -> Expect.equal [ "bergen", "stockholm" ] (TreeSelect.values unchecked)
                     ]
                     ()
         ]

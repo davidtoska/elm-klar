@@ -1,4 +1,4 @@
-module Klar.TreeSelect.Data exposing (chosenIds, forgetWaiting, fromNode, initial, isOpenNow, newlyWaiting, normalizeCover, openKeys, refreshCached, refreshFor, refreshKnown, refreshWith, remove, replaceChosen, replaceKeys, setCover, setOpen)
+module Klar.TreeSelect.Data exposing (chosenIds, forgetWaiting, fromNode, initial, isOpenNow, newlyWaiting, normalizeCover, notAChoice, openKeys, refreshCached, refreshFor, refreshKnown, refreshWith, remove, replaceChosen, replaceKeys, setCover, setOpen)
 
 {-| What a field does with its own data: choosing nodes, working out the cache
 from the nodes, and opening and closing nodes.
@@ -7,7 +7,7 @@ from the nodes, and opening and closing nodes.
 import Dict
 import Klar.Picking as Picking exposing (Node)
 import Klar.Picking.Cover as Cover
-import Klar.Picking.Index as Index exposing (Index)
+import Klar.Picking.Index as Index exposing (Index, Kids(..))
 import Klar.TreeSelect.Types exposing (Cache, Data, Pick, Pos(..), treeId)
 import Klar.VirtualList as VirtualList
 import Set exposing (Set)
@@ -31,6 +31,7 @@ initial domId isMultiple =
     , list = VirtualList.init (treeId domId)
     , cache = Nothing
     , requested = []
+    , leavesOnly = False
     }
 
 
@@ -49,6 +50,21 @@ given, and the boxes are drawn right all the same.
 normalizeCover : Data id -> Data id
 normalizeCover data =
     case data.cache of
+        Just _ ->
+            if data.leavesOnly then
+                -- the value is leaves: `refreshWith` writes a branch out as them
+                data
+
+            else
+                normalizeWith data
+
+        Nothing ->
+            data
+
+
+normalizeWith : Data id -> Data id
+normalizeWith data =
+    case data.cache of
         Just cache ->
             let
                 shortest =
@@ -62,6 +78,22 @@ normalizeCover data =
 
         Nothing ->
             data
+
+
+{-| A node that is no choice of its own: with `leavesOnly`, a node that has or may
+have children (a lazy node that is not loaded too). It opens, closes and can be
+highlighted, but it is never chosen and has no check box.
+-}
+notAChoice : Bool -> Index.Entry id -> Bool
+notAChoice leavesOnly entry =
+    leavesOnly
+        && (case entry.kids of
+                NoKids ->
+                    False
+
+                _ ->
+                    True
+           )
 
 
 fromNode : Node id -> Pick id
@@ -165,7 +197,7 @@ refreshWith nodes_ data0 =
         -- a single field that opened before its nodes had arrived opens on its
         -- value as soon as they have
         data =
-            reveal index data0
+            reveal index (leafify index data0)
 
         ( filterOf, filter ) =
             case reusable of
@@ -227,6 +259,28 @@ refreshWith nodes_ data0 =
                 , rowsFor = Just rowsFor
                 }
     }
+
+
+{-| With `leavesOnly` a multiple field holds leaves only: a branch in its value (set
+from the code, before the field knew the nodes) is written out as its leaves, so
+unchecking one leaf never puts a branch back. A lazy node that is not loaded stays.
+-}
+leafify : Index id -> Data id -> Data id
+leafify index data =
+    let
+        isBranch key =
+            case Index.get key index |> Maybe.map .kids of
+                Just (Kids _) ->
+                    True
+
+                _ ->
+                    False
+    in
+    if data.leavesOnly && data.multiple && List.any isBranch (Set.toList data.cover) then
+        setCover index (Set.fromList (Cover.leaves index data.cover)) data
+
+    else
+        data
 
 
 {-| An open single field shows its value: the nodes above it are opened and it is

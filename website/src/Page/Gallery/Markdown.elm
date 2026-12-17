@@ -203,7 +203,8 @@ update msg model =
             ( { model | cited = Just source }, Cmd.none )
 
 
-{-| Scrolls the box with the document so that the heading is at its top.
+{-| Scrolls the box with the document so that the heading is at its top, and moves
+focus to the heading (it has tabindex -1), so reading goes on there.
 -}
 scrollTo : String -> Cmd Msg
 scrollTo id =
@@ -213,6 +214,7 @@ scrollTo id =
         (Dom.getElement boxId)
         (Dom.getElement id)
         |> Task.andThen (Dom.setViewportOf boxId 0)
+        |> Task.andThen (\_ -> Dom.focus id)
         |> Task.attempt (\_ -> Scrolled)
 
 
@@ -260,16 +262,18 @@ documentSection playground locale model =
             Markdown.headings (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "idPrefix" (Markdown.idPrefix idPrefix) ])) model.document
 
         entry heading =
-            Options.buttonView playground
-                (Options.klarButton playground
-                    (List.concat
-                        [ Config.keep playground "Button" "link" Button.link
-                        , Config.keep playground "Button" "small" Button.small
-                        , Config.keep playground "Button" "onClick" (Button.onClick (ScrollTo (Markdown.headingId heading)))
-                        ]
+            Html.div [ Attr.style "padding-left" (String.fromInt (Markdown.headingLevel heading - 1) ++ "em") ]
+                [ Options.buttonView playground
+                    (Options.klarButton playground
+                        (List.concat
+                            [ Config.keep playground "Button" "link" Button.link
+                            , Config.keep playground "Button" "small" Button.small
+                            , Config.keep playground "Button" "onClick" (Button.onClick (ScrollTo (Markdown.headingId heading)))
+                            ]
+                        )
                     )
-                )
-                (String.repeat (Markdown.headingLevel heading - 1) "\u{2003}" ++ Markdown.headingText heading)
+                    (Markdown.headingText heading)
+                ]
     in
     Doc.configuredSection playground
         [ "Markdown" ]
@@ -287,6 +291,14 @@ Layout.row [ Layout.gap 4 ]
     [ Layout.stack [] (List.map tocEntry (Markdown.headings [ Markdown.idPrefix "doc-" ] document))
     , Markdown.viewDocument [ Markdown.idPrefix "doc-", Markdown.customLink headingLink ] document
     ]
+
+-- one button per heading (there is no contents component); ScrollTo moves the box
+-- and focus to the heading
+tocEntry heading =
+    Html.div [ Attr.style "padding-left" (String.fromInt (Markdown.headingLevel heading - 1) ++ "em") ]
+        [ Button.view [ Button.link, Button.small, Button.onClick (ScrollTo (Markdown.headingId heading)) ]
+            (Markdown.headingText heading)
+        ]
 
 -- in a Browser.application a link is a UrlRequest: the page moves the box itself
 headingLink link =

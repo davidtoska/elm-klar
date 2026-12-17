@@ -21,6 +21,7 @@ import Klar.Remote as Remote
 import Klar.Search as Search
 import Klar.Spinner as Spinner
 import Klar.TreeSelect.Config exposing (Config)
+import Klar.TreeSelect.Data as Data
 import Klar.TreeSelect.Types exposing (Action(..), Cache, Data, Env, Pos(..), rowDomId)
 import Set
 
@@ -232,8 +233,16 @@ viewNodeRow rc index item =
             else
                 Unchecked
 
+        -- a branch of a `leavesOnly` field: no check box, no aria-selected or
+        -- aria-checked (it is not a choice); a click or Enter opens or closes it
+        choice =
+            not (Data.notAChoice rc.env.leavesOnly entry)
+
         isChosen =
-            if data.multiple then
+            if not choice then
+                False
+
+            else if data.multiple then
                 state == Checked
 
             else
@@ -296,7 +305,10 @@ viewNodeRow rc index item =
                     "false"
                 )
             )
-        , if data.multiple then
+        , if not choice then
+            Internal.noAttr
+
+          else if data.multiple then
             Attr.attribute "aria-checked"
                 (case state of
                     Checked ->
@@ -350,7 +362,7 @@ viewNodeRow rc index item =
 
           else
             Html.span [ Internal.cls [ "klar-tree-select__spacer" ] ] []
-        , if data.multiple then
+        , if data.multiple && choice then
             Html.span [ Internal.cls [ "klar-select__checkbox" ], Attr.attribute "aria-hidden" "true" ]
                 [ Checkbox.view
                     [ Checkbox.checked (state == Checked)

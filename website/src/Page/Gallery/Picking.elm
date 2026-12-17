@@ -252,6 +252,7 @@ products =
 type alias Model =
     { site : TreeSelect.State TreeSelect.Single LocationId
     , sites : TreeSelect.State TreeSelect.Multiple LocationId
+    , bin : TreeSelect.State TreeSelect.Single LocationId
     , catalogue : TreeSelect.State TreeSelect.Multiple String
     , place : Cascader.State LocationId
     , placeAny : Cascader.State LocationId
@@ -281,6 +282,7 @@ type PickState
 type Msg
     = SiteMsg (TreeSelect.Msg LocationId)
     | SitesMsg (TreeSelect.Msg LocationId)
+    | BinMsg (TreeSelect.Msg LocationId)
     | CatalogueMsg (TreeSelect.Msg String)
     | PlaceMsg (Cascader.Msg LocationId)
     | PlaceAnyMsg (Cascader.Msg LocationId)
@@ -307,6 +309,7 @@ init =
       , sites =
             TreeSelect.init "location-multiple" TreeSelect.multiple
                 |> TreeSelect.setValues locationIds [ LocationId "nordics" ]
+      , bin = TreeSelect.init "location-bin" TreeSelect.single
       , catalogue = TreeSelect.init "catalogue" TreeSelect.multiple
       , place =
             Cascader.init "location-path"
@@ -355,6 +358,13 @@ update msg model =
                     TreeSelect.update inner model.sites
             in
             requestZones (TreeSelect.loadRequests sites) { model | sites = sites } (Cmd.map SitesMsg cmd)
+
+        BinMsg inner ->
+            let
+                ( bin, cmd ) =
+                    TreeSelect.update inner model.bin
+            in
+            requestZones (TreeSelect.loadRequests bin) { model | bin = bin } (Cmd.map BinMsg cmd)
 
         CatalogueMsg inner ->
             let
@@ -635,6 +645,43 @@ TreeSelect.leaves nodes model.sites -- every enabled bin loaded below it"""
 
                         _ ->
                             Text.caption ""
+                    ]
+                )
+            , Doc.configuredExample playground
+                [ "TreeSelect" ]
+                { title = "Only the bins are choices"
+                , description = Just "With `leavesOnly` a region, a site and a zone only group the bins: they open and close (a click, Enter, Space or the arrows) and the search finds them, but they are never chosen and have no aria-selected, so the value is a bin. (A site whose zones load empty is a leaf, and a choice.) A multiple field with leavesOnly has no check box on a branch, and its value is bins."
+                , code =
+                    Just """TreeSelect.view BinMsg
+    [ TreeSelect.label "Bin"
+    , TreeSelect.remote model.regions
+    , TreeSelect.leavesOnly
+    ]
+    model.bin"""
+                }
+                (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+                    [ TreeSelect.view BinMsg
+                        (Options.klarTreeSelect playground
+                            (List.concat
+                                [ Config.keep playground "TreeSelect" "label" (TreeSelect.label "Bin")
+                                , Config.keep playground "TreeSelect" "remote" (TreeSelect.remote (Config.remote playground "TreeSelect" "remote" nodes))
+                                , Config.keep playground "TreeSelect" "onRetryChildren" (TreeSelect.onRetryChildren RetryZones)
+                                , Config.keep playground "TreeSelect" "leavesOnly" TreeSelect.leavesOnly
+                                , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings (Settings.withLocale locale Settings.default))
+                                ]
+                            )
+                        )
+                        model.bin
+                    , Text.caption
+                        ("Value: "
+                            ++ (case TreeSelect.value model.bin of
+                                    Just id ->
+                                        locationText id
+
+                                    Nothing ->
+                                        "nothing chosen"
+                               )
+                        )
                     ]
                 )
             , Doc.configuredExample playground

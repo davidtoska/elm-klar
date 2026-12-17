@@ -17,7 +17,21 @@ import Set
 
 
 step : Action id -> Data id -> ( Data id, Cmd (Action id) )
-step msg data =
+step msg data0 =
+    let
+        -- the view hands over `leavesOnly` with the nodes
+        data =
+            case envOf msg of
+                Just env ->
+                    if env.leavesOnly == data0.leavesOnly then
+                        data0
+
+                    else
+                        { data0 | leavesOnly = env.leavesOnly }
+
+                Nothing ->
+                    data0
+    in
     case msg of
         Open env text ->
             if data.open then
@@ -70,7 +84,7 @@ step msg data =
             ( { data | highlighted = Just pos } |> Data.refreshFor env.nodes, Cmd.none )
 
         Choose env key ->
-            choose key (Data.refreshWith env.nodes data)
+            choose env.leavesOnly key (Data.refreshWith env.nodes data)
 
         ToggleOpen env key ->
             ( Data.setOpen (not (Data.isOpenNow data key)) key (Data.refreshWith env.nodes data) |> Data.refreshCached, Cmd.none )
@@ -137,6 +151,37 @@ step msg data =
 
         NoOp ->
             ( data, Cmd.none )
+
+
+envOf : Action id -> Maybe (Env id)
+envOf msg =
+    case msg of
+        Open env _ ->
+            Just env
+
+        QueryChanged env _ ->
+            Just env
+
+        Backspace env ->
+            Just env
+
+        Key env _ ->
+            Just env
+
+        Hover env _ ->
+            Just env
+
+        Choose env _ ->
+            Just env
+
+        ToggleOpen env _ ->
+            Just env
+
+        SearchFocused env ->
+            Just env
+
+        _ ->
+            Nothing
 
 
 closeWith : Data id -> ( Data id, Cmd (Action id) )
@@ -307,10 +352,10 @@ moveBy env move data =
                             stay
 
                 Enter ->
-                    chooseRow current data
+                    chooseRow env.leavesOnly current data
 
                 Space ->
-                    chooseRow current data
+                    chooseRow env.leavesOnly current data
 
         _ ->
             ( data, Cmd.none )
@@ -318,24 +363,24 @@ moveBy env move data =
 
 {-| Enter or Space on the highlighted row.
 -}
-chooseRow : Int -> Data id -> ( Data id, Cmd (Action id) )
-chooseRow current data =
+chooseRow : Bool -> Int -> Data id -> ( Data id, Cmd (Action id) )
+chooseRow leavesOnly current data =
     case data.cache |> Maybe.andThen (\cache -> Index.rowAt current cache.rows) of
         Just (NodeRow item) ->
-            choose item.entry.key data
+            choose leavesOnly item.entry.key data
 
         _ ->
             ( data, Cmd.none )
 
 
-{-| A node was picked, with the pointer or the keyboard. A node that is disabled
-cannot be chosen, but it can be opened or closed.
+{-| A node was picked, with the pointer or the keyboard. A node that is disabled,
+or a branch with `leavesOnly`, cannot be chosen, but it can be opened or closed.
 -}
-choose : String -> Data id -> ( Data id, Cmd (Action id) )
-choose key data =
+choose : Bool -> String -> Data id -> ( Data id, Cmd (Action id) )
+choose leavesOnly key data =
     case data.cache |> Maybe.andThen (\cache -> Index.get key cache.index |> Maybe.map (Tuple.pair cache)) of
         Just ( cache, entry ) ->
-            if entry.disabled then
+            if entry.disabled || Data.notAChoice leavesOnly entry then
                 case entry.kids of
                     NoKids ->
                         ( data, Cmd.none )
@@ -344,7 +389,21 @@ choose key data =
                         ( Data.refreshCached (Data.setOpen (not (Data.isOpenNow data key)) key data), Cmd.none )
 
             else if data.multiple then
-                ( Data.setCover cache.index (Cover.toggle cache.index data.cover cache.derived key) data |> Data.refreshCached
+                let
+                    cover =
+                        if leavesOnly then
+                            -- leaves one by one: a branch whose leaves are all
+                            -- checked is not put in their place
+                            if Cover.stateOf cache.index data.cover cache.derived key == Cover.Checked then
+                                Cover.uncheck cache.index data.cover key
+
+                            else
+                                Set.insert key data.cover
+
+                        else
+                            Cover.toggle cache.index data.cover cache.derived key
+                in
+                ( Data.setCover cache.index cover data |> Data.refreshCached
                 , Cmd.none
                 )
 

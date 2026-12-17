@@ -1061,7 +1061,8 @@ onRetryChildren toMsg =
 default is that only a node without children can be chosen, which is what a path of
 levels usually means (a city, not a country). With `anyNode`, ArrowRight and a
 click open a branch and Enter, a double click or the button under the columns
-choose it; the value is then a shorter path.
+choose it; the value is then a shorter path. `Klar.TreeSelect` has the opposite
+default: any node is a choice there unless `TreeSelect.leavesOnly` is given.
 -}
 anyNode : Attribute id msg
 anyNode =

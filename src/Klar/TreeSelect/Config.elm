@@ -29,6 +29,7 @@ type alias Config id msg =
     , locale : Locale
     , onRetry : Maybe msg
     , onRetryChildren : Maybe (id -> msg)
+    , leavesOnly : Bool
 
     -- set by `view`: the cache is for these nodes (one comparison per draw)
     , sameNodes : Bool
@@ -55,5 +56,6 @@ defaults =
     , locale = Locale.default
     , onRetry = Nothing
     , onRetryChildren = Nothing
+    , leavesOnly = False
     , sameNodes = False
     }

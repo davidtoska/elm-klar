@@ -29,6 +29,11 @@ type alias Data id =
     , list : VirtualList.State
     , cache : Maybe (Cache id)
     , requested : List id
+
+    -- a copy of `TreeSelect.leavesOnly` (view config, not state): every message
+    -- from the view brings it again, and `setValues` and the chips, which have
+    -- no message of the view, use the last one
+    , leavesOnly : Bool
     }
 
 
@@ -81,6 +86,7 @@ type alias Env id =
     { nodes : List (Node id)
     , visibleRows : Int
     , canRetry : Bool
+    , leavesOnly : Bool
     }
 
 

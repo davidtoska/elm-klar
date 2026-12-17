@@ -131,6 +131,11 @@ headingsTests =
                 query [] "# Orders"
                     |> Query.find [ Selector.tag "h1" ]
                     |> Query.has [ Selector.id "md-orders", Selector.text "Orders" ]
+        , test "a heading can take focus from the code but is no stop for Tab" <|
+            \_ ->
+                query [] "# Orders"
+                    |> Query.find [ Selector.tag "h1" ]
+                    |> Query.has [ Selector.attribute (Attr.tabindex -1) ]
         , test "the offset moves the levels down" <|
             \_ ->
                 query [ Markdown.headingOffset 2 ] "# A\n\n## B"
