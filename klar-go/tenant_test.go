@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -340,5 +341,39 @@ func TestTenantGoneSessionAndSignIn(t *testing.T) {
 	}
 	if n := h.count(`SELECT count(*) FROM klar_sessions WHERE user_id=2`); n != 0 || h.cookie != nil {
 		t.Fatalf("sessions left: %d", n)
+	}
+}
+
+func TestTenantIndexIsNotPartial(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ownTables + `
+CREATE INDEX klar_audit_tenant ON klar_audit(tenant_id, at, id) WHERE tenant_id IS NOT NULL;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	app, err := Open(Config[*user]{
+		Name: "m", Database: path,
+		LoadUser:    func(DB, int64) (*user, error) { return nil, sql.ErrNoRows },
+		Credentials: func(DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
+		Session:     func(*Ctx[*user]) (any, error) { return nil, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	var old int
+	if err = app.DB().QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='klar_audit_tenant'`).Scan(&old); err != nil || old != 0 {
+		t.Fatal("the partial index is still there", old, err)
+	}
+	var ddl string
+	if err = app.DB().QueryRow(`SELECT sql FROM sqlite_master WHERE name='klar_audit_tenant_at'`).Scan(&ddl); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToUpper(ddl), "WHERE") {
+		t.Fatal("the tenant index is partial: " + ddl)
 	}
 }

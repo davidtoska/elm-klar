@@ -60,7 +60,12 @@ CREATE INDEX IF NOT EXISTS klar_audit_user ON klar_audit(user_id);
 // tenantColumn adds klar_audit.tenant_id to a database made before the package had
 // tenants, with its index.
 const tenantColumn = `ALTER TABLE klar_audit ADD COLUMN tenant_id INTEGER`
-const tenantIndex = `CREATE INDEX IF NOT EXISTS klar_audit_tenant ON klar_audit(tenant_id, at, id) WHERE tenant_id IS NOT NULL`
+
+// The index is not partial: with a partial index on the table, SQLite (built with STAT4)
+// re-prepares every query with a bound "col=?" on klar_audit at each bind, which cost
+// Ledger's seed 15-25 µs a lookup. The old partial index (klar_audit_tenant) is dropped.
+const tenantIndex = `DROP INDEX IF EXISTS klar_audit_tenant;
+CREATE INDEX IF NOT EXISTS klar_audit_tenant_at ON klar_audit(tenant_id, at, id)`
 
 func openDB(path string) (*sql.DB, error) {
 	if path == "" {
