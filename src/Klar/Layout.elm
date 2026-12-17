@@ -336,8 +336,15 @@ page is needed:
         , sidePanel
         ]
 
-Such a grid counts its columns from its own width, so it takes the full width of
-the place it is in (inside a `row`, it shares the row with the elements beside it).
+Such a grid counts its columns from its own width (it is a CSS size container), so
+it takes the full width of the place it is in, and inside a `row` it shares the row
+with the elements beside it. It has no width of its own: in a place that is only as
+wide as its content (a `Klar.Popover`, a dialog or table cell without a set width,
+an inline element) it shrinks to nothing. There use `columns` alone, or give the
+place a width. In a browser without CSS `round()` or container units (Chrome
+before 125, Firefox before 118, Safari before 16) a spanned element in such a grid
+takes the whole row at every width. A grid with both and a `columnSpan` of its own
+is drawn inside a `div` that carries the span.
 Give `columnSpan` to the layout that is the child of the grid, around
 a card if the cell is a card, or to a grid inside the grid (a block of tiles over two
 columns; its own `columns` are for what is inside it):
@@ -470,7 +477,10 @@ grid attributes children =
                 -- n = 3) of the grid, or px if that is wider, or the whole grid if
                 -- the grid is narrower than px. `auto-fill` and not `auto-fit`, so
                 -- that a grid with fewer children than columns keeps the empty
-                -- columns, as `columns n` alone does.
+                -- columns, as `columns n` alone does. The 0.1px slack is larger than
+                -- the 0.05px of the count in the stylesheet, so at an exact fit the
+                -- grid never has fewer columns than its children count (a span
+                -- over too many columns would make an extra column and overflow).
                 ( Just n, Just px ) ->
                     if n > 1 then
                         "repeat(auto-fill, minmax(min(100%, max("
@@ -479,7 +489,7 @@ grid attributes children =
                             ++ String.fromInt (n - 1)
                             ++ " * var(--klar-gap)) / "
                             ++ String.fromInt n
-                            ++ ")), 1fr))"
+                            ++ ") - 0.1px), 1fr))"
 
                     else
                         "repeat(1, minmax(0, 1fr))"
@@ -521,14 +531,27 @@ grid attributes children =
 
                 ( Nothing, _ ) ->
                     ( "klar-grid--cols-1", [] )
+
+        drawGrid c =
+            Html.div
+                (commonAttributes "klar-grid"
+                    [ spanLimit ]
+                    (( "--klar-grid-template", template ) :: fitDeclarations)
+                    c
+                )
+                children
     in
-    Html.div
-        (commonAttributes "klar-grid"
-            [ spanLimit ]
-            (( "--klar-grid-template", template ) :: fitDeclarations)
-            config
-        )
-        children
+    case ( fitDeclarations, config.columnSpan ) of
+        -- A grid with --klar-fit-min and --klar-fit-cols of its own and a span in
+        -- the grid around it: the span goes on a wrapper. On the grid itself, the
+        -- outer grid's count of its columns (`.klar-grid--fit > *`) would read the
+        -- inner grid's values, which the outer grid's own width does not match.
+        ( _ :: _, Just n ) ->
+            Html.div [ Internal.cls [ "klar-span" ], Internal.styleVars [ ( "--klar-span", String.fromInt n ) ] ]
+                [ drawGrid { config | columnSpan = Nothing } ]
+
+        _ ->
+            drawGrid config
 
 
 {-| An empty, flexible element that pushes the elements after it to the far end

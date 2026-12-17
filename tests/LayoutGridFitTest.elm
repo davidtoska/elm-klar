@@ -30,7 +30,7 @@ suite =
                     |> Query.has
                         [ Selector.classes [ "klar-grid", "klar-grid--fit" ]
                         , attr "style"
-                            ("--klar-grid-template:repeat(auto-fill, minmax(min(100%, max(320px, (100% - 2 * var(--klar-gap)) / 3)), 1fr))"
+                            ("--klar-grid-template:repeat(auto-fill, minmax(min(100%, max(320px, (100% - 2 * var(--klar-gap)) / 3) - 0.1px), 1fr))"
                                 ++ ";--klar-fit-min:320px;--klar-fit-cols:3;--klar-gap:var(--klar-space-3)"
                             )
                         ]
@@ -41,7 +41,7 @@ suite =
                     |> Query.has
                         [ Selector.class "klar-grid--fit"
                         , attr "style"
-                            ("--klar-grid-template:repeat(auto-fill, minmax(min(100%, max(16px, (100% - 1 * var(--klar-gap)) / 2)), 1fr))"
+                            ("--klar-grid-template:repeat(auto-fill, minmax(min(100%, max(16px, (100% - 1 * var(--klar-gap)) / 2) - 0.1px), 1fr))"
                                 ++ ";--klar-fit-min:16px;--klar-fit-cols:2;--klar-gap:var(--klar-space-3)"
                             )
                         ]
@@ -81,6 +81,33 @@ suite =
                     |> Query.children [ Selector.class "klar-span" ]
                     |> Query.first
                     |> Query.has [ attr "style" "--klar-gap:var(--klar-space-3);--klar-span:2" ]
+        , test "a fit grid with a span of its own is drawn in a wrapper that carries the span" <|
+            \_ ->
+                -- The outer grid counts its columns on its children with --klar-fit-min
+                -- and --klar-fit-cols; the inner grid sets its own values, so they must
+                -- not be on the element that the outer grid counts for.
+                Layout.grid [ Layout.columns 3, Layout.minColumn 320 ]
+                    [ Layout.grid [ Layout.columnSpan 2, Layout.columns 4, Layout.minColumn 120, Layout.id "tiles" ] [ Html.text "a" ]
+                    , Html.text "side"
+                    ]
+                    |> Query.fromHtml
+                    |> Query.children [ Selector.class "klar-span" ]
+                    |> Query.first
+                    |> Expect.all
+                        [ Query.has [ attr "style" "--klar-span:2" ]
+                        , Query.hasNot [ Selector.class "klar-grid" ]
+                        , Query.children [ Selector.class "klar-grid--fit" ]
+                            >> Query.first
+                            >> Expect.all
+                                [ Query.has [ Selector.id "tiles", attr "style" "--klar-grid-template:repeat(auto-fill, minmax(min(100%, max(120px, (100% - 3 * var(--klar-gap)) / 4) - 0.1px), 1fr));--klar-fit-min:120px;--klar-fit-cols:4;--klar-gap:var(--klar-space-3)" ]
+                                , Query.hasNot [ Selector.class "klar-span" ]
+                                ]
+                        ]
+        , test "a grid with columns alone keeps its span on itself" <|
+            \_ ->
+                Layout.grid [ Layout.columnSpan 2, Layout.columns 2 ] []
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.classes [ "klar-grid", "klar-span" ] ]
         , test "the stylesheet makes the grid a size container and counts its columns for the children" <|
             \_ ->
                 Expect.all

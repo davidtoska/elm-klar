@@ -39,6 +39,7 @@ css =
         , "gap: var(--klar-gap,var(--klar-space-3))}.klar-grid--fit{container-type: inline-size;width: 100%;"
         , "--klar-fit-gap: var(--klar-gap,var(--klar-space-3))}.klar-grid--fit > *{--klar-span-max: clamp(1,round(down,tan(atan2(10"
         , "0cqi + var(--klar-fit-gap) + 0.05px,var(--klar-fit-min) + var(--klar-fit-gap)))),var(--klar-fit-cols))}"
+        , "@supports not ((width: round(down,5px,2px)) and (width: 1cqi)){.klar-grid--fit > .klar-span{grid-column: 1 / -1}}"
         , ".klar-row--wrap{flex-wrap: wrap}.klar-row--align-start,.klar-grid--align-start{align-items: flex-start}"
         , ".klar-row--align-center,.klar-grid--align-center{align-items: center}"
         , ".klar-row--align-end,.klar-grid--align-end{align-items: flex-end}"
