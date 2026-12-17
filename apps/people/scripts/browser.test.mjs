@@ -64,7 +64,7 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
     }
   }
   // An address that is no screen, and one that is declared but not built, show Not found in the shell.
-  for (const path of ['/no/such/page', '/checklists']) {
+  for (const path of ['/no/such/page', '/pay']) {
     await page.navigate(server.url + path);
     await see(page, 'Page not found');
     assert.ok(await page.evaluate('!!document.querySelector("nav")'), `${path} is inside the shell`);

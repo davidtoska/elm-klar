@@ -1,0 +1,574 @@
+module Page.Checklist exposing (Model, Msg, init, overlays, refresh, update, view)
+
+{-| One checklist run (screen 23). The Tasks tab lists the tasks stage by stage with what
+each one is (a tick, a form to fill in, a text to accept), skip with a reason, and the
+decision as buttons. The Process tab draws the definition (read only) and the stages in
+order with the status the server gives each node: the client replays nothing, so both tabs
+mark the same active stage.
+-}
+
+import Api exposing (Failure)
+import Api.Checklist as Checklist exposing (Detail, NodeInfo, Task)
+import Context exposing (Context, Out(..))
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.ListItem as ListItem
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Tabs as Tabs
+import Klar.Text as Text
+import Klar.TextArea as TextArea
+import Klar.Theme as Theme
+import Klar.Workflow as Workflow
+import Klar.WorkflowBuilder as Builder
+import Klar.WorkflowNode as WorkflowNode
+import Route
+import Ui
+import Ui.Checklist as Texts
+
+
+type alias Model =
+    { id : Int
+    , detail : Remote Detail
+    , tabs : Tabs.State String
+    , writes : Api.Writes
+    , notice : Maybe String
+    , reading : Maybe Int
+    , skipDialog : ConfirmDialog.State
+    , skipId : Maybe Int
+    , skipText : String
+    , busy : Bool
+    }
+
+
+type Msg
+    = Got (Result Failure Detail)
+    | Wrote (Result Failure Detail)
+    | TabsMsg (Tabs.Msg String)
+    | Retry
+    | MarkDone Int
+    | Read Int
+    | Accept Int
+    | OpenSkip Int
+    | SkipDialogMsg ConfirmDialog.Msg
+    | SkipText String
+    | ConfirmSkip
+    | CloseSkip
+    | Decide String
+    | DismissNotice
+
+
+init : Context -> Int -> ( Model, Cmd Msg )
+init ctx id =
+    ( { id = id
+      , detail = Remote.Loading
+      , tabs = Tabs.init "checklist-tabs" "tasks"
+      , writes = Api.noWrites
+      , notice = Nothing
+      , reading = Nothing
+      , skipDialog = ConfirmDialog.init "checklist-skip-dialog"
+      , skipId = Nothing
+      , skipText = ""
+      , busy = False
+      }
+    , load ctx id
+    )
+
+
+load : Context -> Int -> Cmd Msg
+load ctx id =
+    Api.get (Ui.lang ctx) ("/api/checklists/" ++ String.fromInt id) Checklist.detailDecoder Got
+
+
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    ( { model | detail = Remote.refresh model.detail }, load ctx model.id )
+
+
+write : Context -> String -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
+write ctx scope path body model =
+    let
+        ( key, writes ) =
+            Api.keyFor ctx.keySeed scope body model.writes
+    in
+    ( { model | writes = writes, busy = True, notice = Nothing }
+    , Api.send (Ui.lang ctx) "POST" path key body Checklist.detailDecoder Wrote
+    , []
+    )
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    case msg of
+        Got result ->
+            ( { model | detail = Ui.settle model.detail result }, Cmd.none, expiredOut result )
+
+        Wrote result ->
+            let
+                writes =
+                    Api.settleWrite result model.writes
+            in
+            case result of
+                Ok detail ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.skipDialog
+                    in
+                    ( { model | detail = Remote.Loaded detail, writes = writes, busy = False, reading = Nothing, skipDialog = dialog, skipId = Nothing }
+                    , Cmd.map SkipDialogMsg cmd
+                    , [ InboxStale ]
+                    )
+
+                Err failure ->
+                    ( { model
+                        | writes = writes
+                        , busy = False
+                        , notice = Just failure.message
+                        , skipDialog =
+                            if model.skipId /= Nothing then
+                                ConfirmDialog.setFailed (Api.toProblem failure) model.skipDialog
+
+                            else
+                                model.skipDialog
+                      }
+                    , Cmd.none
+                    , expiredOut result
+                    )
+
+        TabsMsg inner ->
+            let
+                ( tabs, cmd ) =
+                    Tabs.update inner model.tabs
+            in
+            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, [] )
+
+        Retry ->
+            ( { model | detail = Remote.refresh model.detail }, load ctx model.id, [] )
+
+        MarkDone id ->
+            write ctx ("done" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/done") (E.object []) model
+
+        Read id ->
+            ( { model | reading = Just id }, Cmd.none, [] )
+
+        Accept id ->
+            write ctx ("ack" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/acknowledge") (E.object []) model
+
+        OpenSkip id ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open ("task-skip-" ++ String.fromInt id) model.skipDialog
+            in
+            ( { model | skipDialog = dialog, skipId = Just id, skipText = "" }, Cmd.map SkipDialogMsg cmd, [] )
+
+        SkipDialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.skipDialog
+            in
+            ( { model | skipDialog = dialog }, Cmd.map SkipDialogMsg cmd, [] )
+
+        SkipText text ->
+            ( { model | skipText = text }, Cmd.none, [] )
+
+        ConfirmSkip ->
+            case model.skipId of
+                Just id ->
+                    write ctx ("skip" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/skip") (E.object [ ( "note", E.string (String.trim model.skipText) ) ]) { model | skipDialog = ConfirmDialog.setBusy model.skipDialog }
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        CloseSkip ->
+            if ConfirmDialog.isBusy model.skipDialog then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.skipDialog
+                in
+                ( { model | skipDialog = dialog, skipId = Nothing }, Cmd.map SkipDialogMsg cmd, [] )
+
+        Decide label ->
+            write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) model
+
+        DismissNotice ->
+            ( { model | notice = Nothing }, Cmd.none, [] )
+
+
+expiredOut : Result Failure a -> List Out
+expiredOut result =
+    if Ui.expired result then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ ConfirmDialog.view SkipDialogMsg
+        [ ConfirmDialog.body
+            [ TextArea.view
+                [ TextArea.label (Ui.pick ctx "Begrunnelse" "Reason")
+                , TextArea.id "checklist-skip-reason"
+                , TextArea.value model.skipText
+                , TextArea.onInput SkipText
+                , TextArea.rows 3
+                , TextArea.required
+                , TextArea.settings ctx.settings
+                ]
+            ]
+        , ConfirmDialog.confirmLabel (Ui.pick ctx "Hopp over" "Skip")
+        , ConfirmDialog.confirmDisabled (String.trim model.skipText == "")
+        , ConfirmDialog.onConfirm ConfirmSkip
+        , ConfirmDialog.onCancel CloseSkip
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.skipDialog
+        (Ui.pick ctx "Hoppe over oppgaven?" "Skip the task?")
+    ]
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        t =
+            Ui.pick ctx
+    in
+    case Remote.toMaybe model.detail of
+        Just detail ->
+            Layout.stack [ Layout.gap 6 ]
+                [ header ctx detail
+                , case model.notice of
+                    Just text ->
+                        Alert.view [ Alert.tone Theme.Danger, Alert.id "checklist-notice", Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] text
+
+                    Nothing ->
+                        Html.text ""
+                , decisionCard ctx model detail
+                , Tabs.view TabsMsg
+                    [ Tabs.ariaLabel (t "Sjekkliste" "Checklist")
+                    , Tabs.tabs
+                        [ Tabs.tab "tasks" (t "Oppgaver" "Tasks") |> Tabs.withPanel (\() -> tasksTab ctx model detail)
+                        , Tabs.tab "process" (t "Prosess" "Process") |> Tabs.withPanel (\() -> processTab ctx detail)
+                        ]
+                    , Tabs.settings ctx.settings
+                    ]
+                    model.tabs
+                ]
+
+        Nothing ->
+            Layout.stack [ Layout.gap 6 ]
+                (PageHeader.view [ PageHeader.title (t "Sjekkliste" "Checklist") ]
+                    :: Ui.block ctx Retry "checklist" model.detail (\_ -> [])
+                )
+
+
+header : Context -> Detail -> Html Msg
+header ctx detail =
+    let
+        t =
+            Ui.pick ctx
+
+        tone =
+            case detail.status of
+                "done" ->
+                    Theme.Success
+
+                "cancelled" ->
+                    Theme.Neutral
+
+                _ ->
+                    Theme.Info
+
+        statusText =
+            case detail.status of
+                "done" ->
+                    t "Ferdig" "Done"
+
+                "cancelled" ->
+                    t "Avbrutt" "Cancelled"
+
+                _ ->
+                    t "Pågår" "Running"
+    in
+    PageHeader.view
+        [ PageHeader.title (Texts.kindLabel ctx detail.kind ++ ": " ++ detail.employeeName)
+        , PageHeader.subtitle
+            ((if detail.kind == "offboarding" then
+                t "Siste dag " "Last day "
+
+              else
+                t "Første dag " "First day "
+             )
+                ++ detail.anchorDate
+            )
+        , PageHeader.badges [ Badge.status tone statusText ]
+        , PageHeader.actions
+            [ Button.view [ Button.secondary, Button.id "checklist-open-employee", Button.href (Link.internal (Route.href (Route.Employee detail.employeeId))), Button.settings ctx.settings ] (t "Åpne ansatt" "Open employee")
+            , Button.view [ Button.ghost, Button.id "checklist-back", Button.href (Link.internal (Route.href Route.Checklists)), Button.settings ctx.settings ] (t "Alle sjekklister" "All checklists")
+            ]
+        ]
+
+
+stageTitle : Context -> Detail -> String -> String
+stageTitle ctx detail id =
+    detail.definition.nodes
+        |> List.filter (\n -> n.id == id)
+        |> List.head
+        |> Maybe.map (\n -> Ui.pick ctx n.titleNb n.titleEn)
+        |> Maybe.withDefault id
+
+
+decisionCard : Context -> Model -> Detail -> Html Msg
+decisionCard ctx model detail =
+    if detail.status == "running" && not (List.isEmpty detail.exits) then
+        let
+            t =
+                Ui.pick ctx
+        in
+        Card.view [ Card.id "checklist-decision", Card.title (stageTitle ctx detail detail.activeNode) ]
+            (if detail.canDecide then
+                [ Layout.stack [ Layout.gap 3 ]
+                    [ Text.paragraph (t "Velg utfallet:" "Choose the outcome:")
+                    , Layout.row [ Layout.gap 2 ]
+                        (List.map
+                            (\label ->
+                                Button.view [ Button.primary, Button.id ("decide-" ++ label), Button.loading model.busy, Button.onClick (Decide label), Button.settings ctx.settings ] label
+                            )
+                            detail.exits
+                        )
+                    ]
+                ]
+
+             else
+                [ Text.muted (t "Venter på en avgjørelse fra leder eller HR." "Waiting for a decision from the manager or HR.") ]
+            )
+
+    else
+        Html.text ""
+
+
+tasksTab : Context -> Model -> Detail -> Html Msg
+tasksTab ctx model detail =
+    let
+        t =
+            Ui.pick ctx
+
+        stages =
+            detail.definition.nodes
+                |> List.filter (\n -> List.any (\task -> task.nodeId == n.id) detail.tasks || (n.id == detail.activeNode && detail.status == "running"))
+    in
+    Layout.stack [ Layout.gap 6 ]
+        (List.map
+            (\node ->
+                let
+                    active =
+                        node.id == detail.activeNode && detail.status == "running"
+                in
+                Layout.stack [ Layout.gap 2 ]
+                    [ Layout.row [ Layout.gap 2 ]
+                        ([ Text.heading (Ui.pick ctx node.titleNb node.titleEn) ]
+                            ++ (if active then
+                                    [ Html.span [ Attr.id ("tasks-active-" ++ node.id) ] [ Badge.status Theme.Info (t "Aktiv" "Active") ] ]
+
+                                else
+                                    []
+                               )
+                        )
+                    , if List.any (\task -> task.nodeId == node.id) detail.tasks then
+                        ListItem.list [ ListItem.ariaLabel (Ui.pick ctx node.titleNb node.titleEn), ListItem.listId ("tasks-" ++ node.id) ]
+                            (detail.tasks |> List.filter (\task -> task.nodeId == node.id) |> List.map (taskRow ctx model detail))
+
+                      else
+                        Text.muted (waitingText ctx detail node)
+                    ]
+            )
+            stages
+        )
+
+
+waitingText : Context -> Detail -> Checklist.DefNode -> String
+waitingText ctx detail node =
+    case node.kind of
+        "wait" ->
+            Ui.pick ctx "Venter til " "Waiting until " ++ detail.anchorDate
+
+        "decision" ->
+            Ui.pick ctx "Venter på en avgjørelse." "Waiting for a decision."
+
+        _ ->
+            ""
+
+
+taskRow : Context -> Model -> Detail -> Task -> Html Msg
+taskRow ctx model detail task =
+    let
+        t =
+            Ui.pick ctx
+
+        what =
+            case task.kind of
+                "details" ->
+                    t "Fyll inn" "Fill in"
+
+                "acknowledge" ->
+                    t "Les og godta" "Read and accept"
+
+                "document" ->
+                    t "Last opp" "Upload"
+
+                _ ->
+                    t "Oppgave" "Task"
+
+        who =
+            if task.assigneeName == "" then
+                Texts.ownerLabel ctx task.owner
+
+            else
+                Texts.ownerLabel ctx task.owner ++ " (" ++ task.assigneeName ++ ")"
+
+        state =
+            case task.status of
+                "done" ->
+                    [ Badge.status Theme.Success (t "Ferdig" "Done") ]
+
+                "skipped" ->
+                    [ Badge.status Theme.Neutral (t "Hoppet over" "Skipped") ]
+
+                _ ->
+                    (if task.overdue then
+                        [ Badge.status Theme.Danger (t "Forfalt" "Overdue") ]
+
+                     else
+                        []
+                    )
+                        ++ (if task.canAct then
+                                actions ctx model detail task
+
+                            else
+                                []
+                           )
+
+        extra =
+            if task.status == "skipped" && task.note /= "" then
+                " · " ++ task.note
+
+            else if task.status == "done" && task.doneByName /= "" then
+                " · " ++ task.doneByName
+
+            else
+                ""
+    in
+    Html.div [ Attr.id ("task-" ++ String.fromInt task.id), Attr.attribute "data-status" task.status ]
+        [ ListItem.view
+            [ ListItem.secondary (what ++ " · " ++ who ++ " · " ++ t "Frist " "Due " ++ task.dueDate ++ extra)
+            , ListItem.trailing state
+            ]
+            (Texts.taskTitle ctx task)
+        , if model.reading == Just task.id && task.kind == "acknowledge" then
+            Card.view [ Card.id ("task-text-" ++ String.fromInt task.id) ]
+                [ Layout.stack [ Layout.gap 3 ]
+                    [ Text.paragraph task.param
+                    , Button.view [ Button.primary, Button.id ("task-accept-" ++ String.fromInt task.id), Button.loading model.busy, Button.onClick (Accept task.id), Button.settings ctx.settings ] (t "Godta" "Accept")
+                    ]
+                ]
+
+          else
+            Html.text ""
+        ]
+
+
+actions : Context -> Model -> Detail -> Task -> List (Html Msg)
+actions ctx model detail task =
+    let
+        t =
+            Ui.pick ctx
+
+        id =
+            String.fromInt task.id
+
+        skip =
+            Button.view [ Button.ghost, Button.id ("task-skip-" ++ id), Button.onClick (OpenSkip task.id), Button.settings ctx.settings ] (t "Hopp over" "Skip")
+
+        done =
+            Button.view [ Button.secondary, Button.id ("task-done-" ++ id), Button.loading model.busy, Button.onClick (MarkDone task.id), Button.settings ctx.settings ] (t "Merk som ferdig" "Mark as done")
+    in
+    case task.kind of
+        "details" ->
+            [ Button.view [ Button.primary, Button.id ("task-fill-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeEdit detail.employeeId))), Button.settings ctx.settings ] (t "Fyll inn" "Fill in")
+            , done
+            , skip
+            ]
+
+        "acknowledge" ->
+            [ Button.view [ Button.primary, Button.id ("task-read-" ++ id), Button.onClick (Read task.id), Button.settings ctx.settings ] (t "Les og godta" "Read and accept")
+            , skip
+            ]
+
+        _ ->
+            [ done, skip ]
+
+
+processTab : Context -> Detail -> Html Msg
+processTab ctx detail =
+    let
+        t =
+            Ui.pick ctx
+
+        definition =
+            Checklist.toWorkflow (Ui.lang ctx) (Texts.kindLabel ctx detail.kind) detail.definition
+
+        info id =
+            detail.nodes |> List.filter (\n -> n.id == id) |> List.head
+
+        statusText n =
+            case n.status of
+                "active" ->
+                    t "Aktiv" "Active"
+
+                "done" ->
+                    t "Ferdig" "Done"
+
+                _ ->
+                    t "Venter" "Waiting"
+
+        stage node =
+            let
+                extra =
+                    case info node.id of
+                        Just n ->
+                            { status = statusText n
+                            , raw = n.status
+                            , detail = String.fromInt n.visits ++ t " besøk, " " visits, " ++ String.fromInt n.openTasks ++ t " åpne" " open"
+                            }
+
+                        Nothing ->
+                            { status = "", raw = "waiting", detail = "" }
+            in
+            Html.div [ Attr.id ("stage-" ++ node.id), Attr.attribute "data-status" extra.raw ]
+                [ WorkflowNode.view
+                    [ WorkflowNode.status extra.status
+                    , WorkflowNode.detail extra.detail
+                    , WorkflowNode.selected (extra.raw == "active")
+                    , WorkflowNode.settings ctx.settings
+                    ]
+                    node
+                ]
+    in
+    Layout.stack [ Layout.gap 6 ]
+        [ Builder.view Ids.string [ Builder.readOnly True, Builder.id "checklist-definition", Builder.settings ctx.settings ] definition
+        , Layout.stack [ Layout.gap 2 ] (List.map stage definition.nodes)
+        ]

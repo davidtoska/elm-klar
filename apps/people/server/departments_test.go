@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestDepartmentsOnboardingAndPermissions(t *testing.T) {
+func TestDepartmentsAndPermissions(t *testing.T) {
 	_, r := setup(t)
 	deps := r.employee.get("/api/departments")
 	if deps.status != 200 || len(items(deps)) != len(deptDefs) {
@@ -33,21 +33,6 @@ func TestDepartmentsOnboardingAndPermissions(t *testing.T) {
 	}
 	if got := r.hr.write("DELETE", fmt.Sprintf("/api/departments/%d", id), nil); got.status != 204 {
 		t.Fatalf("delete empty department: %d", got.status)
-	}
-	// Onboarding.
-	selfID := myEmployeeID(t, r.employee)
-	list := r.hr.get("/api/onboarding?pageSize=5")
-	if list.status != 200 || int(list.body["total"].(float64)) < 1 {
-		t.Fatalf("onboarding summary: %v", list.body)
-	}
-	first := items(list)[0]
-	tasks := r.hr.get(fmt.Sprintf("/api/employees/%d/onboarding", int64(first["employeeId"].(float64))))
-	taskID := int64(items(tasks)[0]["id"].(float64))
-	if got := r.employee.write("PUT", fmt.Sprintf("/api/onboarding-tasks/%d", taskID), map[string]bool{"done": true}); got.status != 403 && int64(first["employeeId"].(float64)) != selfID {
-		t.Fatalf("an unrelated employee ticked a task: %d", got.status)
-	}
-	if got := r.hr.write("PUT", fmt.Sprintf("/api/onboarding-tasks/%d", taskID), map[string]bool{"done": true}); got.status != 200 || got.body["done"] != true {
-		t.Fatalf("tick task: %d %v", got.status, got.body)
 	}
 	// Permissions.
 	perms := r.employee.get("/api/roles")

@@ -9,6 +9,8 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.AbsenceCalendar
 import Page.Audit
+import Page.Checklist
+import Page.Checklists
 import Page.Directory
 import Page.Employee
 import Page.EmployeeChange
@@ -56,6 +58,8 @@ type Page
     | LeavePolicies Page.LeavePolicies.Model
     | LeaveBalances Page.LeaveBalances.Model
     | Inbox Page.Inbox.Model
+    | Checklists Page.Checklists.Model
+    | Checklist Page.Checklist.Model
     | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
@@ -84,6 +88,8 @@ type Msg
     | LeavePoliciesMsg Page.LeavePolicies.Msg
     | LeaveBalancesMsg Page.LeaveBalances.Msg
     | InboxMsg Page.Inbox.Msg
+    | ChecklistsMsg Page.Checklists.Msg
+    | ChecklistMsg Page.Checklist.Msg
     | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
@@ -225,6 +231,12 @@ init ctx route query current =
 
             Route.Inbox ->
                 wrap Inbox InboxMsg (Page.Inbox.init ctx)
+
+            Route.Checklists ->
+                wrap Checklists ChecklistsMsg (Page.Checklists.init ctx query)
+
+            Route.Checklist id ->
+                wrap Checklist ChecklistMsg (Page.Checklist.init ctx id)
 
             Route.EmployeeEdit id ->
                 case current of
@@ -385,6 +397,20 @@ update ctx msg page =
         ( RolesMsg inner, Roles pm ) ->
             step Roles RolesMsg (Page.Roles.update ctx inner pm)
 
+        ( ChecklistsMsg inner, Checklists pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Checklists.update ctx inner pm
+            in
+            ( Checklists next, Cmd.map ChecklistsMsg cmd, outs )
+
+        ( ChecklistMsg inner, Checklist pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Checklist.update ctx inner pm
+            in
+            ( Checklist next, Cmd.map ChecklistMsg cmd, outs )
+
         ( ReviewsMsg inner, Reviews pm ) ->
             step Reviews ReviewsMsg (Page.Reviews.update ctx inner pm)
 
@@ -504,6 +530,12 @@ draw ctx page =
         Roles pm ->
             Html.map RolesMsg (Page.Roles.view ctx pm)
 
+        Checklists pm ->
+            Html.map ChecklistsMsg (Page.Checklists.view ctx pm)
+
+        Checklist pm ->
+            Html.map ChecklistMsg (Page.Checklist.view ctx pm)
+
         Reviews pm ->
             Html.map ReviewsMsg (Page.Reviews.view ctx pm)
 
@@ -558,6 +590,20 @@ refresh ctx entities page =
         Inbox pm ->
             if has [ "leave" ] then
                 wrap Inbox InboxMsg (Page.Inbox.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        Checklists pm ->
+            if has [ "checklist", "employee" ] then
+                wrap Checklists ChecklistsMsg (Page.Checklists.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        Checklist pm ->
+            if has [ "checklist" ] then
+                wrap Checklist ChecklistMsg (Page.Checklist.refresh ctx pm)
 
             else
                 ( page, Cmd.none )
@@ -636,6 +682,9 @@ overlays ctx page =
 
         Inbox pm ->
             List.map (Overlay.map InboxMsg) (Page.Inbox.overlays ctx pm)
+
+        Checklist pm ->
+            List.map (Overlay.map ChecklistMsg) (Page.Checklist.overlays ctx pm)
 
         Users pm ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)

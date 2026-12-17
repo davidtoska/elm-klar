@@ -195,6 +195,9 @@ func (s *Server) terminate(q *req, db DB) (any, error) {
 	if err := historyRow(db, q, id, now, "terminationDate", "", in.LastDay); err != nil {
 		return nil, err
 	}
+	if _, err := startRun(db, "offboarding", id, in.LastDay, today, now, q.user.EmployeeID); err != nil {
+		return nil, err
+	}
 	if err := q.audit(db, "terminate", "employee", id, fmt.Sprintf("Last day of %s %s is %s (%s)", e.FirstName, e.LastName, in.LastDay, in.Reason)); err != nil {
 		return nil, err
 	}
@@ -241,6 +244,9 @@ func (s *Server) undoTermination(q *req, db DB) (any, error) {
 		if err := cancelChange(db, jobTable, p.emp, p.id, now); err != nil {
 			return nil, err
 		}
+	}
+	if err := cancelRuns(db, id, "offboarding", now); err != nil {
+		return nil, err
 	}
 	if _, err := db.Exec(`UPDATE employees SET termination_date='',termination_reason='',version=version+1,updated_at=? WHERE id=?`, now, id); err != nil {
 		return nil, err

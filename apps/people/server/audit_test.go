@@ -76,7 +76,7 @@ func TestEveryWriteHasChanges(t *testing.T) {
 		src, _ := os.ReadFile(f.Name())
 		for _, line := range strings.Split(string(src), "\n") {
 			// preferences and onboarding ticks are one-field writes whose summary says it all
-			if plain.MatchString(line) && !strings.Contains(line, `"preferences"`) && !strings.Contains(line, `"onboarding"`) && !strings.Contains(line, `"leave"`) && !strings.Contains(line, `"review"`) {
+			if plain.MatchString(line) && !strings.Contains(line, `"preferences"`) && !strings.Contains(line, `"checklist"`) && !strings.Contains(line, `"leave"`) && !strings.Contains(line, `"review"`) {
 				t.Errorf("%s: an update without its changes: %s", f.Name(), strings.TrimSpace(line))
 			}
 		}

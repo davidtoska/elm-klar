@@ -14,7 +14,8 @@ module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, upd
 
 -}
 
-import Api exposing (Failure, OnboardingTask, Page)
+import Api exposing (Failure, Page)
+import Api.Checklist
 import Api.Employee exposing (Detail, Records, Report, TrailEntry, Viewing)
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -69,7 +70,7 @@ type alias Model =
     , reports : Remote (List Report)
     , trail : Remote (Page TrailEntry)
     , seen : Remote (List Viewing)
-    , tasks : Remote (List OnboardingTask)
+    , tasks : Remote (Page Api.Checklist.RunRow)
     , leave : TimeOff.Model
     , jobTable : Table.State Int
     , payTable : Table.State Int
@@ -86,7 +87,7 @@ type Msg
     | GotReports (Result Failure (List Report))
     | GotTrail (Result Failure (Page TrailEntry))
     | GotSeen (Result Failure (List Viewing))
-    | GotTasks (Result Failure (List OnboardingTask))
+    | GotTasks (Result Failure (Page Api.Checklist.RunRow))
     | LeaveMsg TimeOff.Msg
     | TabsMsg (Tabs.Msg Tab)
     | JobTableMsg Table.Msg
@@ -96,8 +97,6 @@ type Msg
     | RetryReports
     | RetryActivity
     | RetryTasks
-    | ToggleTask OnboardingTask Bool
-    | TaskSaved (Result Failure OnboardingTask)
     | DismissNotice
     | MenuMsg Menu.Msg
     | Go Route.Route
@@ -193,7 +192,7 @@ loadTab ctx model =
 
                         ( m3, c3 ) =
                             if Api.Employee.seesPersonal detail && m2.tasks == Remote.NotAsked then
-                                ( { m2 | tasks = Remote.Loading }, get ctx (path model.id ++ "/onboarding") Api.onboardingDecoder GotTasks )
+                                ( { m2 | tasks = Remote.Loading }, get ctx (path model.id ++ "/checklists") Api.Checklist.rowsDecoder GotTasks )
 
                             else
                                 ( m2, Cmd.none )
@@ -300,48 +299,6 @@ update ctx msg model =
 
         RetryTasks ->
             plain (loadTab ctx { model | tasks = Remote.NotAsked })
-
-        ToggleTask task done ->
-            let
-                body =
-                    E.object [ ( "done", E.bool done ) ]
-
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed ("task" ++ String.fromInt task.id) body model.writes
-            in
-            ( { model | writes = writes, notice = Nothing }
-            , Api.send (Ui.lang ctx) "PUT" ("/api/onboarding-tasks/" ++ String.fromInt task.id) key body Api.onboardingTaskDecoder TaskSaved
-            , False
-            )
-
-        TaskSaved result ->
-            let
-                writes =
-                    Api.settleWrite result model.writes
-            in
-            case result of
-                Ok saved ->
-                    ( { model
-                        | writes = writes
-                        , tasks =
-                            Remote.map
-                                (List.map
-                                    (\task ->
-                                        if task.id == saved.id then
-                                            { task | done = saved.done, doneAt = saved.doneAt }
-
-                                        else
-                                            task
-                                    )
-                                )
-                                model.tasks
-                      }
-                    , Cmd.none
-                    , False
-                    )
-
-                Err failure ->
-                    ( { model | writes = writes, notice = Just failure.message }, Cmd.none, Ui.expired result )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
@@ -638,7 +595,7 @@ overview ctx model detail =
         , reportsCard ctx model
         ]
     , if Api.Employee.seesPersonal detail then
-        ActivityView.onboardingCard ctx { onRetry = RetryTasks, onToggle = ToggleTask } model.tasks
+        ActivityView.checklistsCard ctx { onRetry = RetryTasks } model.tasks
 
       else
         Html.text ""

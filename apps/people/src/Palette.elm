@@ -201,6 +201,9 @@ view config model =
                         []
                    )
                 ++ permitted "calendar.view" [ go (pick "Fraværskalender" "Absence calendar") Icon.calendar Route.LeaveCalendar |> CommandPalette.withKeywords [ "calendar", "absence", "kalender" ] |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'c' ]) ]
+                ++ permitted "leave.viewAll" [ go (pick "Saldo" "Leave balances") Icon.list Route.LeaveBalances |> CommandPalette.withKeywords [ "balances", "saldo" ] ]
+                ++ permitted "leave.manage" [ go (pick "Permisjonsregler" "Leave policies") Icon.settings Route.LeavePolicies |> CommandPalette.withKeywords [ "policies", "regler" ] ]
+                ++ permitted "checklists.work" [ go (pick "Opplæring og avslutning" "Onboarding and offboarding") Icon.check Route.Checklists |> CommandPalette.withKeywords [ "checklists", "onboarding", "offboarding", "sjekklister" ] ]
                 ++ permitted "audit.view" [ go (pick "Revisjonslogg" "Audit log") Icon.list Route.Audit |> CommandPalette.withKeywords [ "audit", "log" ] ]
                 ++ permitted "users.manage" [ go (pick "Brukere" "Users") Icon.users Route.AdminUsers ]
                 ++ permitted "roles.manage" [ go (pick "Roller og tillatelser" "Roles and permissions") Icon.lock (Route.AdminRoles Nothing) ]

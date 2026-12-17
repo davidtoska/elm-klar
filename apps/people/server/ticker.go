@@ -35,8 +35,7 @@ type simKind struct {
 }
 
 // simKinds are the events whose tables exist. Left for the slices that build them: a review
-// form submitted (S19), a hire in 2 to 6 weeks (S18a), a resignation, and the checklist
-// runs of S17 in place of the single onboarding tasks.
+// form submitted (S19), a hire in 2 to 6 weeks (S18a) and a resignation.
 var simKinds = []simKind{
 	{"vacation", 40, (*Server).simVacation},
 	{"decision", 25, (*Server).simDecision},
@@ -207,16 +206,16 @@ func (s *Server) simDecision(r *mrand.Rand) error {
 	return err
 }
 
-// simTask: an onboarding task is done.
+// simTask: an open checklist task of a person is done, by the person it is assigned to.
 func (s *Server) simTask(r *mrand.Rand) error {
-	n := count(s.db, `SELECT COUNT(*) FROM onboarding_tasks WHERE done=0`)
+	n := count(s.db, `SELECT COUNT(*) FROM checklist_tasks t JOIN checklist_runs c ON c.id=t.run_id WHERE t.status='open' AND t.kind='tick' AND c.status='running'`)
 	if n == 0 {
 		return nil
 	}
 	var id int64
-	if err := s.db.QueryRow(`SELECT id FROM onboarding_tasks WHERE done=0 ORDER BY id LIMIT 1 OFFSET ?`, r.IntN(n)).Scan(&id); err != nil {
+	if err := s.db.QueryRow(`SELECT t.id FROM checklist_tasks t JOIN checklist_runs c ON c.id=t.run_id WHERE t.status='open' AND t.kind='tick' AND c.status='running' ORDER BY t.id LIMIT 1 OFFSET ?`, r.IntN(n)).Scan(&id); err != nil {
 		return nil
 	}
-	_, _, err := s.act("PUT", fmt.Sprintf("/api/onboarding-tasks/%d", id), map[string]any{"done": true})
+	_, _, err := s.act("POST", fmt.Sprintf("/api/checklist-tasks/%d/done", id), map[string]any{})
 	return err
 }

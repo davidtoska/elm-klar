@@ -314,18 +314,6 @@ func nullable(id int64) any {
 	return id
 }
 
-var defaultOnboarding = []struct {
-	title string
-	days  int
-}{
-	{"Sign the employment contract", 0},
-	{"Receive laptop and accounts", 1},
-	{"Meet the team and your manager", 2},
-	{"Complete security training", 7},
-	{"Set goals for the first 90 days", 14},
-	{"Review benefits and pension", 30},
-}
-
 func lookupName(db DB, query string, id int64) string {
 	var s string
 	if err := db.QueryRow(query, id).Scan(&s); err != nil {

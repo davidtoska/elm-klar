@@ -1,0 +1,104 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+
+// Checklists (S17): J11 as the new hire and as HR, J12's run part, the list. One server, small seed.
+let server;
+let page;
+const hr = { email: 'hr@people.example', password: 'people-hr-1' };
+const newhire = { email: 'newhire@people.example', password: 'people-newhire-1' };
+const allowed = /status of (401|403|409|422)|[/]api[/](checklist|employees)/;
+
+before(async () => {
+  server = await startApp();
+  page = await browser({ waitMs: 20000 });
+  await page.navigate(server.url + '/');
+  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
+});
+
+after(async () => {
+  await page?.close();
+  await server?.close();
+  cleanBuild();
+});
+
+async function signOutIn(who) {
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'out-' + Math.random() } })`);
+  await signIn(page, server.url, who, 'Home');
+}
+
+async function stageStatus(id) {
+  return page.evaluate(`document.querySelector('#stage-${id}')?.getAttribute('data-status')`);
+}
+
+test('J11 Checklist: a Fill in task refuses a tick and completes itself; the stage moves on; Process agrees', { timeout: 240000 }, async () => {
+  const hrCookie = await sessionCookie(server.url, hr.email, hr.password);
+  const nhCookie = await sessionCookie(server.url, newhire.email, newhire.password);
+  const run = (await api(server.url, nhCookie, 'GET', '/api/checklists?kind=onboarding&status=running')).body.items[0];
+  assert.ok(run, 'the new hire has a run');
+  const detail = (await api(server.url, nhCookie, 'GET', `/api/checklists/${run.id}`)).body;
+  assert.equal(detail.activeNode, 'before');
+  const bank = detail.tasks.find(t => t.itemId === 'bank');
+  const handbook = detail.tasks.find(t => t.itemId === 'handbook');
+  const laptop = detail.tasks.find(t => t.itemId === 'laptop');
+
+  await signOutIn(newhire);
+  await page.navigate(server.url + `/checklists/${run.id}`);
+  await page.wait('document.querySelector("#tasks-active-before")', 'the Tasks tab marks the first stage');
+  // A manual tick of a self-completing task is refused with the server's reason.
+  await page.click(`#task-done-${bank.id}`);
+  await page.wait('document.querySelector("#checklist-notice")', 'the refusal');
+  await see(page, 'completes itself');
+
+  // The details are saved on the record (the form is S6's); the task completes itself.
+  const person = (await api(server.url, nhCookie, 'GET', '/api/employees/27')).body;
+  const saved = await api(server.url, nhCookie, 'PUT', '/api/employees/27', { bankAccount: 'NO9386011117947', version: person.employee?.version ?? person.version });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await api(server.url, hrCookie, 'POST', `/api/checklist-tasks/${laptop.id}/done`, {})).status, 200);
+  await page.navigate(server.url + `/checklists/${run.id}`);
+  await page.wait(`document.querySelector('#task-${bank.id}[data-status="done"]')`, 'the details task is done');
+
+  // The last task of the stage: accept the handbook.
+  await page.click(`#task-read-${handbook.id}`);
+  await page.click(`#task-accept-${handbook.id}`);
+  await page.wait('document.querySelector("#tasks-active-wait")', 'the wait is the active stage in the Tasks tab');
+  await page.click('[role=tab]', 'Process');
+  await page.wait('document.querySelector("#stage-wait")', 'the Process tab');
+  assert.equal(await stageStatus('wait'), 'active');
+  assert.equal(await stageStatus('before'), 'done');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('J11 Probation: HR answers Extended and First month is active a second time', { timeout: 240000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const list = (await api(server.url, cookie, 'GET', '/api/checklists?kind=onboarding&status=running&pageSize=200')).body.items;
+  const run = list.find(r => r.activeNode === 'probation');
+  assert.ok(run, 'a run waits for the probation decision');
+  await signOutIn(hr);
+  await page.navigate(server.url + `/checklists/${run.id}`);
+  await page.wait('document.querySelector("#decide-Extended")', 'the decision buttons');
+  await page.click('#decide-Extended');
+  await page.wait('document.querySelector("#tasks-active-month1")', 'First month is active in the Tasks tab');
+  await page.click('[role=tab]', 'Process');
+  await page.wait('document.querySelector("#stage-month1")', 'the Process tab');
+  assert.equal(await stageStatus('month1'), 'active');
+  await see(page, '2 visits');
+  assert.equal(await stageStatus('probation'), 'done');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('J12 Terminate: the person has an offboarding run, and the list shows it', { timeout: 180000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const made = await api(server.url, cookie, 'POST', '/api/employees/20/termination', { lastDay: '2026-06-30', reason: 'resignation' });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const runs = (await api(server.url, cookie, 'GET', '/api/employees/20/checklists')).body.items;
+  assert.ok(runs.some(r => r.kind === 'offboarding' && r.status === 'running'), 'an offboarding run');
+  await page.navigate(server.url + '/checklists?kind=offboarding');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Onboarding and offboarding")', 'the list');
+  await see(page, 'Last day 2026-06-30');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => t.textContent.startsWith('Onboarding')).click()`);
+  await see(page, 'First day ');
+  assert.deepEqual(await checkPage(page), []);
+});

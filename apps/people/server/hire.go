@@ -155,6 +155,9 @@ func (s *Server) hire(q *req, db DB) (any, error) {
 	if err = postHireGrants(db, id, in.StartDate, now); err != nil {
 		return nil, err
 	}
+	if _, err = startRun(db, "onboarding", id, in.StartDate, today, now, q.user.EmployeeID); err != nil {
+		return nil, err
+	}
 	if err = q.audit(db, "create", "employee", id, fmt.Sprintf("Hired %s %s in %s from %s", in.FirstName, in.LastName, deptName, in.StartDate)); err != nil {
 		return nil, err
 	}

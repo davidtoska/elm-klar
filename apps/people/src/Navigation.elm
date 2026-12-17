@@ -17,6 +17,7 @@ type NavPage
     | People
     | Organization
     | Inbox
+    | Checklists
     | TimeOff
     | LeaveRequests
     | AbsenceCalendar
@@ -91,6 +92,12 @@ pageOf route =
         Route.Inbox ->
             Inbox
 
+        Route.Checklists ->
+            Checklists
+
+        Route.Checklist _ ->
+            Checklists
+
         _ ->
             People
 
@@ -112,6 +119,9 @@ keyOf page =
 
         Inbox ->
             "inbox"
+
+        Checklists ->
+            "checklists"
 
         LeaveRequests ->
             "leave-requests"
@@ -153,7 +163,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Users, Roles, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, Checklists, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Users, Roles, Settings ] |> List.head
         }
 
 
@@ -188,6 +198,7 @@ entries lang permissions inbox =
         ++ only "calendar.view" [ item AbsenceCalendar (pick "Fraværskalender" "Absence calendar") Route.LeaveCalendar Icon.calendar ]
         ++ only "leave.viewAll" [ item Balances (pick "Saldo" "Leave balances") Route.LeaveBalances Icon.list ]
         ++ only "leave.manage" [ item Policies (pick "Permisjonsregler" "Leave policies") Route.LeavePolicies Icon.settings ]
+        ++ only "checklists.work" [ item Checklists (pick "Opplæring og avslutning" "Onboarding and offboarding") Route.Checklists Icon.check ]
         ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "reports.view"
             [ item Workforce (pick "Ansatte og turnover" "Headcount and turnover") Route.ReportWorkforce Icon.barChart

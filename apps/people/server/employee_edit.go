@@ -221,6 +221,9 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 	if err := q.auditChanges(db, "update", "employee", id, fmt.Sprintf("Changed %s %s: %s", old.FirstName, old.LastName, strings.Join(names, ", ")), detail...); err != nil {
 		return nil, err
 	}
+	if err := refreshDetails(db, id, q.today(), stamp); err != nil {
+		return nil, err
+	}
 	updated, err := loadEmployee(db, id)
 	if err != nil {
 		return nil, err

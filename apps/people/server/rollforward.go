@@ -50,6 +50,9 @@ func rollForward(db *sql.DB, today, now string) error {
 			return err
 		}
 	}
+	if err := advanceWaits(tx, today, now); err != nil {
+		return err
+	}
 	if err := escalateOverdue(tx, today, now); err != nil {
 		return err
 	}

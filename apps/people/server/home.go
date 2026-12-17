@@ -50,6 +50,7 @@ func (s *Server) homePart(q *req, db DB) (any, error) {
 
 type homeTask struct {
 	ID      int64  `json:"id"`
+	RunID   int64  `json:"runId"`
 	Title   string `json:"title"`
 	DueDate string `json:"dueDate"`
 	Done    bool   `json:"done"`
@@ -108,13 +109,13 @@ func (s *Server) homeMe(q *req, db DB) (any, error) {
 	default:
 		out["nextLeave"] = next
 	}
-	tasks, err := homeTasks(db, e.ID)
+	tasks, err := homeTasks(q, db, e.ID)
 	if err != nil {
 		return nil, err
 	}
 	out["tasks"] = tasks
-	out["tasksTotal"] = count(db, `SELECT COUNT(*) FROM onboarding_tasks WHERE employee_id=?`, e.ID)
-	out["tasksDone"] = count(db, `SELECT COUNT(*) FROM onboarding_tasks WHERE employee_id=? AND done=1`, e.ID)
+	out["tasksTotal"] = count(db, `SELECT COUNT(*) FROM checklist_tasks t JOIN checklist_runs r ON r.id=t.run_id WHERE r.employee_id=? AND r.status='running' AND r.kind='onboarding'`, e.ID)
+	out["tasksDone"] = count(db, `SELECT COUNT(*) FROM checklist_tasks t JOIN checklist_runs r ON r.id=t.run_id WHERE r.employee_id=? AND r.status='running' AND r.kind='onboarding' AND t.status<>'open'`, e.ID)
 	changes, err := homeChanges(db, e.ID, today)
 	if err != nil {
 		return nil, err
@@ -123,8 +124,10 @@ func (s *Server) homeMe(q *req, db DB) (any, error) {
 	return out, nil
 }
 
-func homeTasks(db DB, employee int64) ([]homeTask, error) {
-	rows, err := db.Query(`SELECT id,title,due_date,done FROM onboarding_tasks WHERE employee_id=? AND done=0 ORDER BY due_date,id LIMIT 8`, employee)
+// homeTasks are the open checklist tasks assigned to the person, the next due first.
+func homeTasks(q *req, db DB, employee int64) ([]homeTask, error) {
+	rows, err := db.Query(`SELECT t.id,t.run_id,CASE WHEN ?='nb' THEN t.title_nb ELSE t.title_en END,t.due_date FROM checklist_tasks t JOIN checklist_runs r ON r.id=t.run_id
+		WHERE t.assignee_id=? AND t.status='open' AND r.status='running' ORDER BY t.due_date,t.id LIMIT 8`, q.say("en", "nb"), employee)
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +135,9 @@ func homeTasks(db DB, employee int64) ([]homeTask, error) {
 	out := []homeTask{}
 	for rows.Next() {
 		var t homeTask
-		var done int
-		if err := rows.Scan(&t.ID, &t.Title, &t.DueDate, &done); err != nil {
+		if err := rows.Scan(&t.ID, &t.RunID, &t.Title, &t.DueDate); err != nil {
 			return nil, err
 		}
-		t.Done = done == 1
 		out = append(out, t)
 	}
 	return out, rows.Err()

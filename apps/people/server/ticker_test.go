@@ -32,6 +32,12 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	if got := count(s.db, overlapSQL); got != overlaps {
 		t.Errorf("overlapping requests went from %d to %d", overlaps, got)
 	}
+	if n := count(s.db, `SELECT COUNT(*) FROM checklist_tasks t JOIN checklist_runs r ON r.id=t.run_id WHERE r.status='running' AND t.status='open' AND t.node_id<>r.active_node`); n != 0 {
+		t.Errorf("%d open tasks outside the active stage of their run", n)
+	}
+	if n := count(s.db, `SELECT COUNT(*) FROM checklist_tasks WHERE status<>'open' AND done_at<>''`); n < 10 {
+		t.Errorf("only %d checklist tasks are done", n)
+	}
 	if got := ledgerProblems(t, s, s.today()); len(got) > 0 {
 		t.Fatalf("%d ledger problems, first: %v", len(got), got[0])
 	}

@@ -157,6 +157,8 @@ DROP TABLE idempotency;
 ALTER TABLE approval_approvers ADD COLUMN override INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 `},
+	// S17: checklist templates, runs, steps and tasks.
+	{Version: 9, Name: "checklists", SQL: migration9()},
 }
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own

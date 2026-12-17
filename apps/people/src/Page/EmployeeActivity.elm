@@ -1,26 +1,31 @@
-module Page.EmployeeActivity exposing (activity, onboardingCard)
+module Page.EmployeeActivity exposing (activity, checklistsCard)
 
 {-| The views of the employee record that only show and tick: the Activity tab (trail and
-who has seen the record) and the onboarding card. They take the messages of the page that
+who has seen the record) and the checklists card. They take the messages of the page that
 owns them, so the page's `Msg` stays in `Page.Employee`.
 -}
 
-import Api exposing (OnboardingTask, Page)
+import Api exposing (Page)
+import Api.Checklist exposing (RunRow)
 import Api.Employee exposing (TrailEntry, Viewing)
 import Context exposing (Context)
 import Copy
 import Copy.Employee as C
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
+import Klar.Badge as Badge
 import Klar.Card as Card
-import Klar.Checkbox as Checkbox
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.ListItem as ListItem
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
+import Klar.Theme as Theme
+import Route
 import Ui
+import Ui.Checklist as Texts
 
 
 {-| The Activity tab. `canSee` is the server's rule for the trail and the access log.
@@ -73,45 +78,70 @@ activity ctx { canSee, onRetry } trail seen =
         ]
 
 
-{-| The onboarding tasks with a tick each.
+{-| The checklists of the person (onboarding, offboarding): one line each, with the stage
+and the progress, opening the run.
 -}
-onboardingCard :
+checklistsCard :
     Context
-    -> { onRetry : msg, onToggle : OnboardingTask -> Bool -> msg }
-    -> Remote (List OnboardingTask)
+    -> { onRetry : msg }
+    -> Remote (Page RunRow)
     -> Html msg
-onboardingCard ctx { onRetry, onToggle } tasks =
+checklistsCard ctx { onRetry } runs =
     let
         t =
-            Ui.t ctx
+            Ui.pick ctx
     in
-    Card.view [ Card.title (t Copy.sectionOnboarding) ]
+    Card.view [ Card.id "employee-checklists", Card.title (t "Sjekklister" "Checklists") ]
         (RemoteView.view
-            [ RemoteView.id "onboarding"
+            [ RemoteView.id "checklists"
             , RemoteView.onRetry onRetry
             , RemoteView.settings ctx.settings
             ]
-            tasks
+            runs
             (\loaded ->
-                if List.isEmpty loaded then
-                    [ Text.muted (t Copy.noOnboarding) ]
+                if List.isEmpty loaded.items then
+                    [ Text.muted (t "Ingen sjekklister." "No checklists.") ]
 
                 else
-                    [ Layout.stack [ Layout.gap 2 ]
-                        (Text.caption (t (Copy.onboardingProgress (List.length (List.filter .done loaded)) (List.length loaded)))
-                            :: List.map (taskRow ctx onToggle) loaded
+                    [ ListItem.list [ ListItem.ariaLabel (t "Sjekklister" "Checklists") ]
+                        (List.map
+                            (\row ->
+                                ListItem.view
+                                    [ ListItem.href (Route.href (Route.Checklist row.id))
+                                    , ListItem.id ("employee-checklist-" ++ String.fromInt row.id)
+                                    , ListItem.secondary (Texts.stageOf ctx row ++ " · " ++ String.fromInt row.done ++ "/" ++ String.fromInt row.total)
+                                    , ListItem.trailing [ Badge.status (statusTone row.status) (statusText ctx row.status) ]
+                                    ]
+                                    (Texts.kindLabel ctx row.kind)
+                            )
+                            loaded.items
                         )
                     ]
             )
         )
 
 
-taskRow : Context -> (OnboardingTask -> Bool -> msg) -> OnboardingTask -> Html msg
-taskRow ctx onToggle task =
-    Checkbox.view
-        [ Checkbox.id ("task-" ++ String.fromInt task.id)
-        , Checkbox.label task.title
-        , Checkbox.hint (Ui.t ctx (Copy.dueOn task.dueDate))
-        , Checkbox.checked task.done
-        , Checkbox.onCheck (onToggle task)
-        ]
+statusTone : String -> Theme.Tone
+statusTone status =
+    case status of
+        "done" ->
+            Theme.Success
+
+        "cancelled" ->
+            Theme.Neutral
+
+        _ ->
+            Theme.Info
+
+
+statusText : Context -> String -> String
+statusText ctx status =
+    case status of
+        "done" ->
+            Ui.pick ctx "Ferdig" "Done"
+
+        "cancelled" ->
+            Ui.pick ctx "Avbrutt" "Cancelled"
+
+        _ ->
+            Ui.pick ctx "Pågår" "Running"

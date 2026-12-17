@@ -3,7 +3,6 @@ module Api exposing
     , DepartmentDetail
     , DepartmentInfo
     , Failure
-    , OnboardingTask
     , Page
     , Review
     , Writes
@@ -18,8 +17,6 @@ module Api exposing
     , listUrl
     , moment
     , noWrites
-    , onboardingDecoder
-    , onboardingTaskDecoder
     , optional
     , pageDecoder
     , rangeParams
@@ -65,10 +62,6 @@ type alias Page a =
 
 type alias Department =
     { id : Int, name : String, parentId : Int, headName : String, employeeCount : Int, depth : Int }
-
-
-type alias OnboardingTask =
-    { id : Int, title : String, dueDate : String, done : Bool, doneAt : Maybe Time.Posix }
 
 
 type alias DepartmentInfo =
@@ -129,21 +122,6 @@ departmentDecoder =
 departmentsDecoder : Decoder (List Department)
 departmentsDecoder =
     D.field "items" (D.list departmentDecoder)
-
-
-onboardingTaskDecoder : Decoder OnboardingTask
-onboardingTaskDecoder =
-    D.map5 OnboardingTask
-        (D.field "id" D.int)
-        (D.field "title" D.string)
-        (D.oneOf [ D.field "dueDate" D.string, D.succeed "" ])
-        (D.field "done" D.bool)
-        (D.field "doneAt" (D.nullable moment))
-
-
-onboardingDecoder : Decoder (List OnboardingTask)
-onboardingDecoder =
-    D.field "items" (D.list onboardingTaskDecoder)
 
 
 departmentInfoDecoder : Decoder DepartmentInfo

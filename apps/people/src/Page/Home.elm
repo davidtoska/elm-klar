@@ -444,7 +444,7 @@ myTasks ctx model =
 
                         else
                             [ ListItem.list [ ListItem.ariaLabel (t "Åpne oppgaver" "Open tasks"), ListItem.undivided ]
-                                (List.map (\task -> ListItem.view [ ListItem.icon Icon.check, ListItem.secondary (t "Frist " "Due " ++ task.dueDate) ] task.title) my.tasks)
+                                (List.map (\task -> ListItem.view [ ListItem.icon Icon.check, ListItem.href (Route.href (Route.Checklist task.runId)), ListItem.secondary (t "Frist " "Due " ++ task.dueDate) ] task.title) my.tasks)
                             ]
                        )
             )

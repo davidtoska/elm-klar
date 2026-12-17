@@ -36,6 +36,8 @@ type Route
     | LeavePolicies
     | LeaveBalances
     | Inbox
+    | Checklists
+    | Checklist Int
     | Org
     | Department Int
     | Reviews
@@ -69,6 +71,8 @@ parser =
         , Parser.map LeavePolicies (s "leave" </> s "policies")
         , Parser.map LeaveBalances (s "leave" </> s "balances")
         , Parser.map Inbox (s "inbox")
+        , Parser.map Checklists (s "checklists")
+        , Parser.map Checklist (s "checklists" </> Parser.int)
         , Parser.map EmployeeJob (s "people" </> Parser.int </> s "job")
         , Parser.map EmployeeActivity (s "people" </> Parser.int </> s "activity")
         , Parser.map Employee (s "people" </> Parser.int)
@@ -93,7 +97,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/checklists", "/pay" ]
+    [ "/pay" ]
 
 
 {-| The print documents are drawn without the shell.
@@ -175,6 +179,12 @@ href route =
 
         Inbox ->
             "/inbox"
+
+        Checklists ->
+            "/checklists"
+
+        Checklist id ->
+            "/checklists/" ++ String.fromInt id
 
         Org ->
             "/org"
@@ -305,6 +315,12 @@ title locale route =
 
                 Inbox ->
                     pick "Innboks" "Inbox"
+
+                Checklists ->
+                    pick "Opplæring og avslutning" "Onboarding and offboarding"
+
+                Checklist _ ->
+                    pick "Sjekkliste" "Checklist"
 
                 Org ->
                     pick "Organisasjon" "Organization"

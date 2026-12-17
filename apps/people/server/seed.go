@@ -272,6 +272,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			if isNamed && named.key == "newhire" {
 				hire = today.AddDate(0, 0, 9) // starts in 9 days, onboarding open
 			}
+			if !isNamed && id == 31 {
+				hire = today.AddDate(0, 0, -40) // onboarding finished, waits for the probation decision
+			}
 			starting := !isNamed && i > 2 && i%12 != 1 && id%90 == 45 // about 40 people start within 8 weeks
 			if starting {
 				hire = today.AddDate(0, 0, 1+int(id)%56)
@@ -283,7 +286,7 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			case roll < 20:
 				status = "terminated"
 			}
-			if isNamed || starting || i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
+			if isNamed || starting || id == 31 || i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
 				status = "active"
 			}
 			location := r.pick(locations)
@@ -452,29 +455,6 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		}
 	}
 
-	// Onboarding for everyone hired in the last 60 days.
-	insertTask, err := tx.Prepare(`INSERT INTO onboarding_tasks(employee_id,title,due_date,done,done_at) VALUES(?,?,?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer insertTask.Close()
-	for _, p := range people {
-		if p.status == "terminated" || p.hire.Before(seedDate(60)) {
-			continue
-		}
-		for _, t := range defaultOnboarding {
-			due := p.hire.AddDate(0, 0, t.days)
-			done := 0
-			doneAt := ""
-			if !due.After(anchor.AddDate(0, 0, -r.intn(10))) && r.intn(100) < 80 {
-				done, doneAt = 1, due.Format("2006-01-02")+"T15:00:00Z"
-			}
-			if _, err := insertTask.Exec(p.id, t.title, due.Format("2006-01-02"), done, doneAt); err != nil {
-				return err
-			}
-		}
-	}
-
 	if err := seedOrg(tx, today, n); err != nil {
 		return err
 	}
@@ -495,6 +475,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if _, err := tx.Exec(backfillSQL); err != nil {
+		return err
+	}
+	if err := seedChecklists(tx, seedToday); err != nil {
 		return err
 	}
 	return tx.Commit()
