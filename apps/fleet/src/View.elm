@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy
 import CustomerPages
 import DriverPages
+import DriverScreens
 import Html exposing (Html)
 import Html.Attributes
 import Html.Keyed as Keyed
@@ -148,6 +149,9 @@ orderOverlays model ctx =
             else if Route.key model.route == "customers" then
                 List.map (Overlay.map CustomersMsg) (CustomerPages.overlays ctx model.route model.customers)
 
+            else if Route.key model.route == "drivers" then
+                List.map (Overlay.map DriversMsg) (DriverScreens.overlays ctx model.route model.drivers)
+
             else if Route.key model.route == "exceptions" then
                 List.map (Overlay.map ExceptionsMsg) (PageExceptions.overlays ctx model.exceptions)
 
@@ -194,6 +198,9 @@ pageView model user =
 
         customerPage =
             only (List.member "customer.read" user.permissions) (CustomerPages.view ctx user.permissions model.route model.customers |> Html.map CustomersMsg)
+
+        driverScreen =
+            only (List.member "driver.read" user.permissions) (DriverScreens.view ctx user.permissions model.route model.drivers |> Html.map DriversMsg)
 
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
@@ -263,6 +270,18 @@ pageView model user =
 
         Route.CustomerEdit _ ->
             only (List.member "customer.write" user.permissions) customerPage
+
+        Route.Drivers ->
+            driverScreen
+
+        Route.DriverShow _ ->
+            driverScreen
+
+        Route.DriverNew ->
+            only (List.member "driver.write" user.permissions) driverScreen
+
+        Route.DriverEdit _ ->
+            only (List.member "driver.write" user.permissions) driverScreen
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })

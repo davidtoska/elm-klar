@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), context, customersEnv, navigation, place, routesEnv)
+module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
@@ -10,6 +10,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context)
 import CustomerPages
 import DriverPages
+import DriverScreens
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale
@@ -51,6 +52,7 @@ type alias Model =
     , ordersBulk : OrdersBulk.Model
     , vehicles : Lists.Page Vehicle
     , customers : CustomerPages.Model
+    , drivers : DriverScreens.Model
     , routes : RoutePages.Model
     , exceptions : PageExceptions.Model
     , exceptionCount : Maybe Int
@@ -86,6 +88,7 @@ type Msg
     | OrdersBulkMsg OrdersBulk.Msg
     | VehiclesMsg (Lists.Msg Vehicle)
     | CustomersMsg CustomerPages.Msg
+    | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg
     | ExceptionsMsg PageExceptions.Msg
     | GotCount (Result Failure ApiExceptions.Page)
@@ -124,6 +127,13 @@ place model route =
 customersEnv : Model -> CustomerPages.Env
 customersEnv model =
     { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Customers }
+
+
+{-| What the driver screens need from Main (as for the customers).
+-}
+driversEnv : Model -> DriverScreens.Env
+driversEnv model =
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Drivers }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;

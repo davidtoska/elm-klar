@@ -6,6 +6,7 @@ import Browser.Navigation as Nav
 import Copy.OrderForm as FormWords
 import CustomerPages
 import DriverPages
+import DriverScreens
 import Json.Decode as D
 import Json.Encode as E
 import Kinds
@@ -26,12 +27,12 @@ import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
-import Reset exposing (customersStep, expireFailure, expireOnMaybe, forgetLists, landList)
+import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), context, customersEnv, navigation, place, routesEnv)
+import Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv)
 import Url exposing (Url)
 import View
 
@@ -81,6 +82,7 @@ init flags url key =
       , ordersBulk = OrdersBulk.init
       , vehicles = Lists.init Kinds.vehicles
       , customers = CustomerPages.init
+      , drivers = DriverScreens.init
       , routes = RoutePages.init
       , exceptions = PageExceptions.init (D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page")
       , exceptionCount = Nothing
@@ -288,6 +290,9 @@ update msg model =
 
         CustomersMsg inner ->
             customersStep model (CustomerPages.update (customersEnv model) (context model) inner model.customers)
+
+        DriversMsg inner ->
+            driversStep model (DriverScreens.update (driversEnv model) (context model) inner model.drivers)
 
         ExceptionsMsg inner ->
             let
@@ -498,11 +503,7 @@ enter model =
                     enterDriver model
 
                 _ ->
-                    if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
-                        customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers)
-
-                    else
-                        enterOther user model
+                    enterScreens user model |> Maybe.withDefault (enterOther user model)
 
 
 {-| The routes list, a route and its run sheet, for a person who may read routes.

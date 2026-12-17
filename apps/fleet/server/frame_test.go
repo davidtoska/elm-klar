@@ -431,6 +431,12 @@ func TestEveryRouteIsHit(t *testing.T) {
 		if strings.HasSuffix(path, "/search") {
 			path += "?q=NF"
 		}
+		if strings.HasSuffix(path, "/absences/impact") {
+			path += "?driver=1&from=2026-12-14&to=2026-12-18"
+		}
+		if strings.HasSuffix(path, "/api/absences") {
+			path += "?from=2026-12-14&to=2026-12-18"
+		}
 		who := c
 		if strings.HasSuffix(path, "/my/route") {
 			who = app.driver() // the run sheet is the driver's own

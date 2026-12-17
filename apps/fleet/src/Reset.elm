@@ -1,13 +1,14 @@
-module Reset exposing (customersStep, expireFailure, expireOnMaybe, forgetLists, landList)
+module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
 -}
 
-import Api exposing (Failure)
+import Api exposing (Failure, User)
 import Browser.Navigation as Nav
 import CustomerPages
 import DriverPages
+import DriverScreens
 import Kinds
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Remote as Remote
@@ -17,9 +18,10 @@ import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Orders.Bulk as OrdersBulk
+import Route
 import RoutePages
 import Time
-import Types exposing (Model, Msg(..))
+import Types exposing (Model, Msg(..), customersEnv, driversEnv)
 
 
 expireOnMaybe : Maybe Failure -> Model -> Model
@@ -46,6 +48,7 @@ forgetLists model =
         , ordersBulk = OrdersBulk.init
         , vehicles = Lists.init Kinds.vehicles
         , customers = CustomerPages.init
+        , drivers = DriverScreens.init
         , routes = RoutePages.init
         , exceptions = PageExceptions.init model.seed
         , exceptionCount = Nothing
@@ -88,3 +91,38 @@ customersStep model step =
     ( expireOnMaybe step.expired guarded
     , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
     )
+
+
+{-| A step of the driver screens, as `customersStep`.
+-}
+driversStep : Model -> DriverScreens.Step -> ( Model, Cmd Msg )
+driversStep model step =
+    let
+        ( landed, cmd ) =
+            landList step.out { model | drivers = step.model } (Cmd.map DriversMsg step.cmd)
+
+        guarded =
+            case step.dirty of
+                Just flag ->
+                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
+
+                Nothing ->
+                    landed
+    in
+    ( expireOnMaybe step.expired guarded
+    , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )
+
+
+{-| Opening the customer and driver addresses, for a person who may read them.
+-}
+enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
+enterScreens user model =
+    if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
+        Just (customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers))
+
+    else if Route.key model.route == "drivers" && List.member "driver.read" user.permissions then
+        Just (driversStep model (DriverScreens.enter (driversEnv model) model.route model.drivers))
+
+    else
+        Nothing

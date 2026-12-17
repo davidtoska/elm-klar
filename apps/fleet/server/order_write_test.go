@@ -33,6 +33,12 @@ var f2WriteRoutes = map[string]bool{
 	// the bulk action and the saved views of F22 are hit by orders_bulk_test.go
 	"POST /api/orders/bulk": true,
 	"PUT /api/views/{list}": true,
+	// the driver and absence writes of F23 are hit by drivers_test.go
+	"POST /api/drivers":                 true,
+	"PUT /api/drivers/{id}":             true,
+	"POST /api/drivers/{id}/deactivate": true,
+	"POST /api/absences":                true,
+	"DELETE /api/absences/{id}":         true,
 	// the exception writes of F14 are hit by exceptions_test.go
 	"POST /api/exceptions/{id}/acknowledge": true,
 	"POST /api/exceptions/{id}/assign":      true,

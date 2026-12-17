@@ -1,9 +1,10 @@
 module Page.Exceptions.Views exposing (Model, Msg, failure, init, load, statusParam, update, view)
 
-{-| The saved views of the exception queue. The queue is a `WorkQueue`, not a `ServerList`, so a
-hidden `ServerList` state holds the views and the rule (its only condition is the status, as in
-`StatusRule`); the queue asks for the statuses the rule names. The server keeps the views per
-user under `/api/views/exceptions`.
+{-| The saved views of the exception queue: a plain `SavedViews` beside the `WorkQueue` (the
+WorkQueue docs, "Saved views"), with no `ServerList` behind it. The queue's one filter is the
+status, kept as a rule (`StatusRule`) that the status control sets and an applied view replaces;
+the queue asks for the statuses the rule names. The server keeps the views per user under
+`/api/views/exceptions`.
 -}
 
 import Api exposing (Failure)
@@ -15,15 +16,16 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.Layout as Layout
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Rule as Rule exposing (Rule)
 import Klar.SavedViews as SavedViews
 import Klar.Select as Select
-import Klar.ServerList as ServerList
 import StatusRule
 import Time
 
 
 type alias Model =
-    { list : ServerList.State Int ()
+    { views : SavedViews.State
+    , rule : Rule
     , remote : Remote ()
     , status : Select.State String
     , saves : Int
@@ -31,7 +33,7 @@ type alias Model =
 
 
 type Msg
-    = Table (ServerList.Msg ())
+    = ViewsMsg SavedViews.Msg
     | Status (Select.Msg String)
     | Got (Result Failure (List SavedViews.SavedView))
     | Retry
@@ -40,7 +42,8 @@ type Msg
 
 init : Model
 init =
-    { list = (ServerList.init "exceptions" []).state
+    { views = SavedViews.init "exceptions-views"
+    , rule = Rule.emptyGroup
     , remote = Remote.NotAsked
     , status = Select.init "exceptions-status"
     , saves = 0
@@ -66,7 +69,7 @@ failure msg =
 -}
 statusParam : Model -> String
 statusParam model =
-    case StatusRule.params (ServerList.rule model.list) of
+    case StatusRule.params model.rule of
         ( _, value ) :: _ ->
             value
 
@@ -93,22 +96,61 @@ its rows again).
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
-        Table inner ->
-            follow ctx model (ServerList.update inner model.list)
+        ViewsMsg inner ->
+            let
+                ( views, cmd ) =
+                    SavedViews.update inner model.views
+
+                stored =
+                    not (List.isEmpty (SavedViews.changes (SavedViews.views model.views) (SavedViews.views views)))
+
+                next =
+                    if SavedViews.revision views /= SavedViews.revision model.views then
+                        -- a view was applied (or reset): its rule is the queue's filter now
+                        let
+                            rule =
+                                SavedViews.active views |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
+                        in
+                        { model | views = views, rule = rule, status = Select.setValue (StatusRule.status rule) model.status }
+
+                    else
+                        { model | views = views }
+
+                saved =
+                    if stored then
+                        save ctx model.saves (SavedViews.views views)
+
+                    else
+                        Cmd.none
+            in
+            ( { next
+                | saves =
+                    if stored then
+                        next.saves + 1
+
+                    else
+                        next.saves
+              }
+            , Cmd.batch [ Cmd.map ViewsMsg cmd, saved ]
+            , statusParam next /= statusParam model
+            )
 
         Status inner ->
             let
                 ( status, cmd ) =
                     Select.update inner model.status
 
-                ( next, more, changed ) =
-                    if Select.value status /= Select.value model.status then
-                        follow ctx { model | status = status } (ServerList.setRule (StatusRule.withStatus (Select.value status) (ServerList.rule model.list)) model.list)
+                changed =
+                    Select.value status /= Select.value model.status
+
+                next =
+                    if changed then
+                        { model | status = status, rule = StatusRule.withStatus (Select.value status) model.rule }
 
                     else
-                        ( { model | status = status }, Cmd.none, False )
+                        { model | status = status }
             in
-            ( next, Cmd.batch [ Cmd.map Status cmd, more ], changed )
+            ( next, Cmd.map Status cmd, changed )
 
         Retry ->
             let
@@ -118,7 +160,7 @@ update ctx msg model =
             ( next, cmd, False )
 
         Got (Ok views) ->
-            follow ctx { model | remote = Remote.Loaded () } (ServerList.setViews views model.list)
+            ( { model | remote = Remote.Loaded (), views = SavedViews.setViews views model.views }, Cmd.none, False )
 
         Got (Err f) ->
             ( { model | remote = Remote.Failed (Api.failureProblem f) }, Cmd.none, False )
@@ -130,33 +172,9 @@ update ctx msg model =
             ( model, Cmd.none, False )
 
 
-follow : Context -> Model -> ServerList.Step Int () -> ( Model, Cmd Msg, Bool )
-follow ctx model step =
-    let
-        before =
-            statusParam model
-
-        next =
-            { model
-                | list = step.state
-                , status = Select.setValue (StatusRule.status (ServerList.rule step.state)) model.status
-                , saves =
-                    if step.save == Nothing then
-                        model.saves
-
-                    else
-                        model.saves + 1
-            }
-
-        save =
-            case step.save of
-                Just views ->
-                    Api.send "PUT" "/api/views/exceptions" (Just ("exceptions-views-" ++ String.fromInt (Time.posixToMillis ctx.now) ++ "-" ++ String.fromInt model.saves)) (Just (E.list SavedViews.encode views)) (D.succeed ()) Saved
-
-                Nothing ->
-                    Cmd.none
-    in
-    ( next, Cmd.batch [ Cmd.map Table step.cmd, save ], statusParam next /= before )
+save : Context -> Int -> List SavedViews.SavedView -> Cmd Msg
+save ctx n views =
+    Api.send "PUT" "/api/views/exceptions" (Just ("exceptions-views-" ++ String.fromInt (Time.posixToMillis ctx.now) ++ "-" ++ String.fromInt n)) (Just (E.list SavedViews.encode views)) (D.succeed ()) Saved
 
 
 {-| The views button and the status control.
@@ -171,13 +189,14 @@ view ctx model =
             ctx.locale
     in
     Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
-        [ ServerList.viewSavedViews Table
+        [ SavedViews.view ViewsMsg
             [ SavedViews.label (BulkWords.viewsLabel locale)
+            , SavedViews.currentRule model.rule
             , SavedViews.remote (Remote.map (\_ -> []) model.remote)
             , SavedViews.onRetry Retry
             , SavedViews.settings settings
             ]
-            model.list
+            model.views
         , Select.view Status
             [ Select.label (Words.word locale "statusFilter")
             , Select.placeholder (Words.word locale "unresolved")

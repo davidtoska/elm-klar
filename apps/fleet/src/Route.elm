@@ -14,6 +14,7 @@ import Copy
 import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
+import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
@@ -82,6 +83,18 @@ title locale route =
         CustomerEdit _ ->
             CustomerWords.word locale "title"
 
+        Drivers ->
+            DriverWords.word locale "title"
+
+        DriverShow _ ->
+            DriverWords.word locale "title"
+
+        DriverNew ->
+            DriverWords.word locale "title"
+
+        DriverEdit _ ->
+            DriverWords.word locale "title"
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -123,6 +136,10 @@ type Route
     | CustomerShow Int
     | CustomerNew
     | CustomerEdit Int
+    | Drivers
+    | DriverShow Int
+    | DriverNew
+    | DriverEdit Int
     | Vehicles
     | Exceptions
     | ExceptionShow Int
@@ -165,6 +182,10 @@ parser =
         , Parser.map CustomerNew (Parser.s "customers" </> Parser.s "new")
         , Parser.map CustomerEdit (Parser.s "customers" </> Parser.int </> Parser.s "edit")
         , Parser.map CustomerShow (Parser.s "customers" </> Parser.int)
+        , Parser.map Drivers (Parser.s "drivers")
+        , Parser.map DriverNew (Parser.s "drivers" </> Parser.s "new")
+        , Parser.map DriverEdit (Parser.s "drivers" </> Parser.int </> Parser.s "edit")
+        , Parser.map DriverShow (Parser.s "drivers" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
@@ -230,6 +251,18 @@ toPath route =
 
         CustomerEdit id ->
             "/customers/" ++ String.fromInt id ++ "/edit"
+
+        Drivers ->
+            "/drivers"
+
+        DriverShow id ->
+            "/drivers/" ++ String.fromInt id
+
+        DriverNew ->
+            "/drivers/new"
+
+        DriverEdit id ->
+            "/drivers/" ++ String.fromInt id ++ "/edit"
 
         Vehicles ->
             "/vehicles"
@@ -311,6 +344,18 @@ key route =
 
         CustomerEdit _ ->
             "customers"
+
+        Drivers ->
+            "drivers"
+
+        DriverShow _ ->
+            "drivers"
+
+        DriverNew ->
+            "drivers"
+
+        DriverEdit _ ->
+            "drivers"
 
         Vehicles ->
             "vehicles"

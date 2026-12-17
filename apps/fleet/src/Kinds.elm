@@ -1,4 +1,4 @@
-module Kinds exposing (customers, orders, routes, vehicles)
+module Kinds exposing (customers, drivers, orders, routes, vehicles)
 
 {-| What differs between the server lists of Fleet (`Lists.Kind`): the resource, the page's path,
 the parameters the list owns, the row decoder and what a quick filter does.
@@ -6,6 +6,7 @@ the parameters the list owns, the row decoder and what a quick filter does.
 
 import Api exposing (Order, Vehicle)
 import Api.Customers as Customers
+import Api.Drivers as Drivers
 import Api.Routes as Routes
 import Klar.Date as Date
 import Lists
@@ -30,6 +31,28 @@ customers =
     , quick =
         \name params ->
             Api.withParam "segment"
+                (if name == "all" then
+                    Nothing
+
+                 else
+                    Just name
+                )
+                params
+    }
+
+
+drivers : Lists.Kind Drivers.Row
+drivers =
+    { name = "drivers"
+    , path = Route.toPath Route.Drivers
+    , params = [ "status", "licence" ]
+    , decoder = Drivers.rowDecoder
+    , ruled = False
+    , views = Nothing
+    , keyBase = "drivers"
+    , quick =
+        \name params ->
+            Api.withParam "licence"
                 (if name == "all" then
                     Nothing
 

@@ -11,6 +11,7 @@ import Copy
 import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
+import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
@@ -169,6 +170,11 @@ entries ctx role openCount =
                     []
                 , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
                     [ item Route.Customers (CustomerWords.word locale "title") Icon.users ]
+
+                  else
+                    []
+                , if List.member role [ "admin", "manager", "dispatcher", "mechanic", "viewer" ] then
+                    [ item Route.Drivers (DriverWords.word locale "title") Icon.userCheck ]
 
                   else
                     []

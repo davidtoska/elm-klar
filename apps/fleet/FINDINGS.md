@@ -241,3 +241,13 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Main.elm is 598 lines (limit 600): the next slice that touches it moves a step into `Reset.elm`.
 - Browser cases: `scripts/browser-orders.test.mjs` (add to `browserTests` in apps.json).
 - Left: SavedViews on routes (the server route and seed exist: `/api/views/routes`), the order form was not touched.
+
+## F23 Drivers and absences (17 Dec 2026)
+
+- Replaced with run 39's answer: the exception queue's saved views are a plain `SavedViews` beside the `WorkQueue` (`Page.Exceptions.Views`; the rule is the status condition, `currentRule`, `revision` and `changes` tell when to apply and when to store), no hidden `ServerList` any more; the seeded view and the browser case of F22 are unchanged and green.
+- Not replaced: `StatusRule` (status of the orders and routes lists as a condition of the rule). Moving it to `ServerList.setViewParamNames [ "status" ]` changes what the seeded views and the stored views of every user hold (rule to params), so it needs a server seed and a migration of stored views; left for a slice that owns saved views.
+- The idempotency-key seed of a page that Main hands out per visit (`model.seed ++ visits`) is the same on every visit to a form that does not bump `visits`: a second visit with another body got 409 "Use a new key". The driver screens keep their own visit counter (`DriverScreens.opened`); the customer form has the same latent fault.
+- `Calendar.view` takes the message wrapper itself (no `Html.map`); the day buttons have ids of the form `<calendar id>-d-<date>`, which the browser case clicks twice for a one-day range.
+- Main.elm stays at 599 lines: the entry of the customer and driver screens moved into `Reset.enterScreens`.
+- Browser cases: `scripts/browser-drivers.test.mjs` (add to `browserTests` in apps.json).
+- Left: driver depot filter in the list (the server takes `depot`, the list has no control), live refresh of the driver pages, a field-by-field merge on a 409 in the driver form.
