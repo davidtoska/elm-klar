@@ -24,6 +24,8 @@ var nbMessages = map[string]string{
 	"No accounting period covers this date.":                                  "Ingen regnskapsperiode dekker denne datoen.",
 	"The period of this date is closed.":                                      "Perioden for denne datoen er lukket.",
 	"The period of this date is waiting for close approval.":                  "Perioden for denne datoen venter på godkjenning av lukking.",
+	"There is no such VAT term.":                                              "Denne mva-terminen finnes ikke.",
+	"This term is already filed.":                                             "Denne terminen er allerede sendt inn.",
 	"Describe the entry.":                                                     "Beskriv bilaget.",
 	"Use at most 200 characters.":                                             "Bruk høyst 200 tegn.",
 	"Receivables and payables are posted by invoices and bills, not by hand.": "Kundefordringer og leverandørgjeld bokføres av fakturaer og leverandørfakturaer, ikke for hånd.",

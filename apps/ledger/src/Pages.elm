@@ -34,6 +34,8 @@ import Page.Periods
 import Page.ProfitLoss
 import Page.Reconcile
 import Page.TrialBalance
+import Page.VatReturn
+import Page.VatTerms
 import Route exposing (Route)
 import Ui exposing (Effect(..))
 
@@ -58,6 +60,8 @@ type Page
     | BankImportPage Page.BankImport.Model
     | ReconcilePage Page.Reconcile.Model
     | TrialBalancePage Page.TrialBalance.Model
+    | VatTermsPage Page.VatTerms.Model
+    | VatReturnPage Page.VatReturn.Model
     | ProfitLossPage Page.ProfitLoss.Model
     | BalanceSheetPage Page.BalanceSheet.Model
 
@@ -92,6 +96,8 @@ type Msg
     | BankImportMsg Page.BankImport.Msg
     | ReconcileMsg Page.Reconcile.Msg
     | TrialBalanceMsg Page.TrialBalance.Msg
+    | VatTermsMsg Page.VatTerms.Msg
+    | VatReturnMsg Page.VatReturn.Msg
     | ProfitLossMsg Page.ProfitLoss.Msg
     | BalanceSheetMsg Page.BalanceSheet.Msg
 
@@ -227,6 +233,12 @@ update settings msg model =
         ( BankImportMsg inner, BankImportPage page ) ->
             embed BankImportPage BankImportMsg (Page.BankImport.update settings inner page) model
 
+        ( VatTermsMsg inner, VatTermsPage page ) ->
+            embed VatTermsPage VatTermsMsg (Page.VatTerms.update inner page) model
+
+        ( VatReturnMsg inner, VatReturnPage page ) ->
+            embed VatReturnPage VatReturnMsg (Page.VatReturn.update settings inner page) model
+
         ( TrialBalanceMsg inner, TrialBalancePage page ) ->
             embed TrialBalancePage TrialBalanceMsg (Page.TrialBalance.update inner page) model
 
@@ -339,6 +351,12 @@ enter permissions seed settings query route model =
         Route.Dashboard ->
             Page.Dashboard.init permissions |> open DashboardPage DashboardMsg
 
+        Route.VatTerms ->
+            Page.VatTerms.init |> open VatTermsPage VatTermsMsg
+
+        Route.VatReturn term ->
+            Page.VatReturn.init seed term |> open VatReturnPage VatReturnMsg
+
         Route.TrialBalance ->
             Page.TrialBalance.init False query |> open TrialBalancePage TrialBalanceMsg
 
@@ -403,6 +421,9 @@ overlays settings model =
                 EntryPage page ->
                     List.map (Overlay.map EntryMsg) (Page.JournalEntry.overlays settings page)
 
+                VatReturnPage page ->
+                    List.map (Overlay.map VatReturnMsg) (Page.VatReturn.overlays settings page)
+
                 ReconcilePage page ->
                     List.map (Overlay.map ReconcileMsg) (Page.Reconcile.overlays settings page)
 
@@ -435,6 +456,12 @@ view context allowed userName route model =
 
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
+
+        ( _, VatTermsPage page ) ->
+            Html.map VatTermsMsg (Page.VatTerms.view settings page)
+
+        ( _, VatReturnPage page ) ->
+            Html.map VatReturnMsg (Page.VatReturn.view settings allowed page)
 
         ( _, TrialBalancePage page ) ->
             Html.map TrialBalanceMsg (Page.TrialBalance.view settings page)

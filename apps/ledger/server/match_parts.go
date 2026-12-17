@@ -121,7 +121,10 @@ func matchOtherPart(db DB, userID int64, at string, ln *lineCtx, i int, p matchP
 	}
 	_, err = db.Exec(`INSERT INTO bank_matches(bank_txn_id,batch_id,kind,entry_id,amount,created_by,created_at) VALUES(?,?,?,?,?,?,?)`,
 		ln.ID, batchID, "entry", id, p.Amount, userID, at)
-	return err
+	if err != nil {
+		return err
+	}
+	return markVatPaid(db, other, p.Amount, id)
 }
 
 // matchTransfer posts one entry between the two bank accounts and matches both lines with it.

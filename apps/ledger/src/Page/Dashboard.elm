@@ -412,7 +412,7 @@ tiles settings model =
                 [ Stat.label (T.vatLabel locale)
                 , Stat.id "tile-vat"
                 , Stat.onRetry (Reload TVat)
-                , Stat.remote model.vat (\v -> [ Stat.money v.payable, Stat.caption (T.vatCaption locale (Ui.date settings v.dueDate)), link (Route.href Route.Accounts) ])
+                , Stat.remote model.vat (\v -> [ Stat.money v.payable, Stat.caption (T.vatCaption locale (Ui.date settings v.dueDate)), link (Route.href (Route.VatReturn v.term)) ])
                 , Stat.settings settings
                 ]
             , Stat.view

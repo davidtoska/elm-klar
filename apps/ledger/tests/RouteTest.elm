@@ -35,6 +35,8 @@ everyRoute =
     , Bank
     , BankImport
     , Periods
+    , VatTerms
+    , VatReturn "2026-T5"
     , Audit
     , Settings
     , NotFound
@@ -52,6 +54,8 @@ suite =
             \_ -> Route.href Dashboard |> Expect.equal "/"
         , test "a detail address carries the id" <|
             \_ -> Route.href (InvoiceDetail 1042) |> Expect.equal "/invoices/1042"
+        , test "a VAT return is the address of its term" <|
+            \_ -> Route.href (VatReturn "2026-T5") |> Expect.equal "/reports/vat/2026-T5"
         , test "an address no screen owns is Not found" <|
             \_ -> Route.parse (url "/no-such-page") |> Expect.equal NotFound
         , test "an id that is not a number is Not found" <|

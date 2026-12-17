@@ -43,6 +43,9 @@ requiresSection section =
         Route.TrialBalance ->
             Just "ledger.read"
 
+        Route.VatTerms ->
+            Just "ledger.read"
+
         Route.ProfitLoss ->
             Just "ledger.read"
 
@@ -91,7 +94,7 @@ entries settings permissions =
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
-        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ) ]
+        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ) ]
         , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

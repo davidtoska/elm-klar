@@ -172,6 +172,9 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 				return err
 			}
 		case (l.kind == "entry" || l.kind == "transfer") && l.entry.Valid:
+			if _, err := db.Exec(`UPDATE vat_returns SET paid_entry_id=NULL WHERE paid_entry_id=?`, l.entry.Int64); err != nil {
+				return err
+			}
 			if err := reverseBankEntry(db, userID, at, l.entry.Int64, ln.ID, l.kind == "transfer"); err != nil {
 				return err
 			}

@@ -40,16 +40,6 @@ WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&count, 
 	return map[string]any{"total": aged.Totals.Total, "overdue": overdue, "overdueCount": count}, nil
 }
 
-// vatTerm is the two-month term that contains a day: its dates and the due date (the 10th of
-// the second month after the term's end month, as in Norway).
-func vatTerm(day time.Time) (start, end, due time.Time) {
-	first := (int(day.Month())-1)/2*2 + 1
-	start = time.Date(day.Year(), time.Month(first), 1, 0, 0, 0, 0, time.UTC)
-	end = start.AddDate(0, 2, -1)
-	due = time.Date(day.Year(), time.Month(first+3), 10, 0, 0, 0, 0, time.UTC)
-	return
-}
-
 func vatPayable(db DB, from, to string) (int64, error) {
 	return scalar(db, `SELECT COALESCE(SUM(l.base_credit-l.base_debit),0) FROM journal_lines l
 JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
@@ -57,10 +47,12 @@ WHERE a.code IN ('2700','2710') AND e.entry_date>=? AND e.entry_date<=?`, from, 
 }
 
 func dashVat(c *Ctx) (any, error) {
-	start, end, due := vatTerm(parseDay(c.today))
-	n, err := vatPayable(c.db, start.Format("2006-01-02"), end.Format("2006-01-02"))
-	return map[string]any{"from": start.Format("2006-01-02"), "to": end.Format("2006-01-02"),
-		"dueDate": due.Format("2006-01-02"), "payable": n}, err
+	t := termContaining(parseDay(c.today))
+	ret, err := computeVatReturn(c.db, t)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"term": t.Label, "from": t.From, "to": t.To, "dueDate": t.Due, "payable": ret.Payable}, nil
 }
 
 // monthResult is revenue, expenses and cost of goods (class 4) of one month.
@@ -259,10 +251,9 @@ WHERE a.kind='expense' AND a.code LIKE ? AND e.entry_date>=? AND e.entry_date<?`
 			weeks[weekOf(d)].Payments += rent / 3
 		}
 	}
-	start, end, _ := vatTerm(day0)
-	lastEnd := start.AddDate(0, 0, -1)
-	lastStart, _, lastDue := vatTerm(lastEnd)
-	_ = end
+	lastTerm := previousTerm(termContaining(day0))
+	lastDue := parseDay(lastTerm.Due)
+	lastStart, lastEnd := parseDay(lastTerm.From), parseDay(lastTerm.To)
 	if lastDue.Before(day0.AddDate(0, 0, 56)) && !lastDue.Before(day0) {
 		vat, err := vatPayable(db, lastStart.Format("2006-01-02"), lastEnd.Format("2006-01-02"))
 		if err != nil {

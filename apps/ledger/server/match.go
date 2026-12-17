@@ -185,6 +185,11 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 		return nil, err
 	}
 	out = append(out, transfers...)
+	vat, err := suggestVat(db, ln)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, vat...)
 	if out == nil {
 		out = []Suggestion{}
 	}

@@ -43,7 +43,7 @@ type alias Receivables =
 
 
 type alias Vat =
-    { from : String, to : String, dueDate : String, payable : Money }
+    { term : String, from : String, to : String, dueDate : String, payable : Money }
 
 
 type alias ResultTile =
@@ -102,6 +102,7 @@ receivablesDecoder =
 vatDecoder : Decoder Vat
 vatDecoder =
     Decode.succeed Vat
+        |> req "term" Decode.string
         |> req "from" Decode.string
         |> req "to" Decode.string
         |> req "dueDate" Decode.string

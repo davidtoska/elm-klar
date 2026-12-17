@@ -1,0 +1,246 @@
+module Copy.Vat exposing
+    ( blockedText
+    , colAccount
+    , colBasis
+    , colCode
+    , colDue
+    , colEntry
+    , colMemo
+    , colName
+    , colPayable
+    , colPeriod
+    , colStatus
+    , colTax
+    , colTerm
+    , confirmBody
+    , confirmLabel
+    , confirmTitle
+    , differenceLabel
+    , dueLabel
+    , fileReturn
+    , filed
+    , filedBy
+    , groupLabel
+    , linesOf
+    , movementLabel
+    , noLines
+    , notSent
+    , nothingToReport
+    , open
+    , payableLabel
+    , printWord
+    , reconciles
+    , returnIntro
+    , statusLabel
+    , termsIntro
+    , uncodedText
+    , vatReturn
+    , vatTerms
+    )
+
+{-| The texts of the VAT screens (S20).
+-}
+
+import Klar.Locale as Locale exposing (Locale)
+
+
+t : String -> String -> Locale -> String
+t en nb locale =
+    Locale.pick locale { nb = nb, en = en }
+
+
+vatTerms : Locale -> String
+vatTerms =
+    t "VAT terms" "MVA-terminer"
+
+
+vatReturn : Locale -> String
+vatReturn =
+    t "VAT return" "MVA-melding"
+
+
+termsIntro : Locale -> String
+termsIntro =
+    t "Six terms a year, computed from the dates. A term is filed once; the return is read from the journal lines by VAT code." "Seks terminer i året, regnet ut fra datoene. En termin sendes inn én gang; meldingen leses fra bilagslinjene etter mva-kode."
+
+
+returnIntro : Locale -> String
+returnIntro =
+    t "Basis and tax per VAT code, read from the journal lines of the term." "Grunnlag og avgift per mva-kode, lest fra bilagslinjene i terminen."
+
+
+notSent : Locale -> String
+notSent =
+    t "Ledger does not submit anything to the tax authority: filing here settles the VAT accounts in the books, and the return itself is sent by you." "Ledger sender ingenting til Skatteetaten: innsending her gjør opp mva-kontoene i regnskapet, og selve meldingen sender du selv."
+
+
+colTerm : Locale -> String
+colTerm =
+    t "Term" "Termin"
+
+
+colPeriod : Locale -> String
+colPeriod =
+    t "Period" "Periode"
+
+
+colDue : Locale -> String
+colDue =
+    t "Due" "Frist"
+
+
+colStatus : Locale -> String
+colStatus =
+    t "Status" "Status"
+
+
+colPayable : Locale -> String
+colPayable =
+    t "To pay (to receive)" "Å betale (til gode)"
+
+
+colCode : Locale -> String
+colCode =
+    t "Code" "Kode"
+
+
+colName : Locale -> String
+colName =
+    t "Name" "Navn"
+
+
+colBasis : Locale -> String
+colBasis =
+    t "Basis" "Grunnlag"
+
+
+colTax : Locale -> String
+colTax =
+    t "Tax" "Avgift"
+
+
+colAccount : Locale -> String
+colAccount =
+    t "Account" "Konto"
+
+
+colEntry : Locale -> String
+colEntry =
+    t "Entry" "Bilag"
+
+
+colMemo : Locale -> String
+colMemo =
+    t "Text" "Tekst"
+
+
+open : Locale -> String
+open =
+    t "Open" "Åpen"
+
+
+filed : Locale -> String
+filed =
+    t "Filed" "Innsendt"
+
+
+statusLabel : Locale -> String -> String
+statusLabel locale status =
+    if status == "filed" then
+        filed locale
+
+    else
+        open locale
+
+
+groupLabel : Locale -> String -> String
+groupLabel locale group =
+    case group of
+        "sales" ->
+            t "Sales" "Salg" locale
+
+        "purchases" ->
+            t "Purchases" "Kjøp" locale
+
+        _ ->
+            t "Reverse charge" "Omvendt avgiftsplikt" locale
+
+
+payableLabel : Locale -> String
+payableLabel =
+    t "Payable for the term" "Mva å betale for terminen"
+
+
+movementLabel : Locale -> String
+movementLabel =
+    t "Movement on the VAT accounts" "Bevegelse på mva-kontoene"
+
+
+differenceLabel : Locale -> String
+differenceLabel =
+    t "Difference" "Differanse"
+
+
+dueLabel : Locale -> String -> String
+dueLabel locale date =
+    t ("Due " ++ date) ("Frist " ++ date) locale
+
+
+reconciles : Locale -> String
+reconciles =
+    t "Reconciles" "Stemmer"
+
+
+uncodedText : Locale -> Int -> String
+uncodedText locale n =
+    t (String.fromInt n ++ " lines on VAT accounts carry no VAT code.") (String.fromInt n ++ " linjer på mva-kontoer har ingen mva-kode.") locale
+
+
+nothingToReport : Locale -> String
+nothingToReport =
+    t "Nothing to report in this term" "Ingenting å melde i denne terminen"
+
+
+linesOf : Locale -> String -> String
+linesOf locale code =
+    t ("Lines with VAT code " ++ code) ("Linjer med mva-kode " ++ code) locale
+
+
+noLines : Locale -> String
+noLines =
+    t "No lines" "Ingen linjer"
+
+
+fileReturn : Locale -> String
+fileReturn =
+    t "File return" "Send inn melding"
+
+
+confirmTitle : Locale -> String -> String
+confirmTitle locale term =
+    t ("File the return for " ++ term ++ "?") ("Sende inn meldingen for " ++ term ++ "?") locale
+
+
+confirmBody : Locale -> String
+confirmBody =
+    t "A settlement entry dated today moves the VAT of the term to the settlement account, and the term is locked: nothing with a VAT code can be posted in it afterwards. This cannot be undone here." "Et oppgjørsbilag datert i dag flytter mva for terminen til oppgjørskontoen, og terminen låses: ingenting med mva-kode kan bokføres i den etterpå. Dette kan ikke angres her."
+
+
+confirmLabel : Locale -> String
+confirmLabel =
+    t "File return" "Send inn"
+
+
+filedBy : Locale -> String -> String
+filedBy locale who =
+    t ("Filed by " ++ who) ("Sendt inn av " ++ who) locale
+
+
+blockedText : Locale -> String -> String
+blockedText locale reason =
+    t ("Cannot be filed yet: " ++ reason) ("Kan ikke sendes inn ennå: " ++ reason) locale
+
+
+printWord : Locale -> String
+printWord =
+    t "Print" "Skriv ut"

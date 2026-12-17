@@ -10,6 +10,7 @@ import Copy
 import Copy.Bank as Bank
 import Copy.Reconcile as Reconcile
 import Copy.Statements as Statements
+import Copy.Vat as Vat
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -38,6 +39,8 @@ type Route
     | ProfitLoss
     | BalanceSheet
     | PrintTrialBalance
+    | VatTerms
+    | VatReturn String
     | Bank
     | BankImport
     | Reconcile Int
@@ -100,6 +103,9 @@ section route =
 
         PrintTrialBalance ->
             TrialBalance
+
+        VatReturn _ ->
+            VatTerms
 
         Reconcile _ ->
             Bank
@@ -176,6 +182,12 @@ toString route =
         PrintTrialBalance ->
             "print/report/trial-balance"
 
+        VatTerms ->
+            "reports/vat"
+
+        VatReturn term ->
+            "reports/vat/" ++ term
+
         Bank ->
             "bank"
 
@@ -241,6 +253,8 @@ parser =
         , Parser.map ProfitLoss (Parser.s "reports" </> Parser.s "profit-loss")
         , Parser.map BalanceSheet (Parser.s "reports" </> Parser.s "balance-sheet")
         , Parser.map PrintTrialBalance (Parser.s "print" </> Parser.s "report" </> Parser.s "trial-balance")
+        , Parser.map VatTerms (Parser.s "reports" </> Parser.s "vat")
+        , Parser.map VatReturn (Parser.s "reports" </> Parser.s "vat" </> Parser.string)
         , Parser.map Bank (Parser.s "bank")
         , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
         , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
@@ -316,6 +330,12 @@ title locale route =
 
         PrintTrialBalance ->
             Statements.trialBalance locale
+
+        VatTerms ->
+            Vat.vatTerms locale
+
+        VatReturn _ ->
+            Vat.vatReturn locale
 
         ProfitLoss ->
             Statements.profitLoss locale

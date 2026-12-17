@@ -137,6 +137,9 @@ badge locale kind count =
         "ledger" ->
             Locale.pick locale { nb = "I regnskapet", en = "In ledger" }
 
+        "vat" ->
+            Locale.pick locale { nb = "MVA-oppgjør", en = "VAT payment" }
+
         _ ->
             Locale.pick locale { nb = "Ingen treff", en = "No match" }
 

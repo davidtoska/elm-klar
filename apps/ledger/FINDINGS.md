@@ -222,3 +222,5 @@ Format: what, where, workaround. Nothing in the library was changed.
     and VAT terms are not filed (S20). No library gap found.
 
 - S19 (17 Dec): no library gap. Notes: `Table.groupBy` with `hiddenByDefault` on the group column and `footerSum` gave group and total sums without `groupSubtotals`; `Table.cell` on a `Table.money` column keeps money sorting and footers while drawing a `Link`. The small seed shows a negative revenue month (2026-05) because the full credit note CN-000003 (INV-000031, issued 2026-04-27, USD 1 455.00 = NOK 15 526.03) is dated 14 May, a larger amount than May's own invoice (NOK 9 695.00): a correct credit-note month, not a seed fault.
+
+- S20 (17 Dec): no library gap. `ConfirmDialog.typeToConfirm` renders the phrase input as `#<dialog id>-phrase`, not inside `[role=dialog]`. The VAT lines of a code show in a card under the return, not in a `Drawer`.

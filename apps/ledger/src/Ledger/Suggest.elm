@@ -89,6 +89,9 @@ parts lineMinor suggestion =
         "transfer" ->
             [ Transfer suggestion.otherLineId lineMinor ]
 
+        "vat" ->
+            [ ToAccount { code = suggestion.otherAccount, vat = "", memo = suggestion.entryMemo } lineMinor ]
+
         _ ->
             if suggestion.impliedRatePpm > 0 then
                 -- A foreign invoice paid in NOK: the part is what arrived, the server settles the invoice.

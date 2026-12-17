@@ -150,6 +150,16 @@ func checkPostingDate(db DB, date string, v fieldErrors) (int64, error) {
 func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error) {
 	v := fieldErrors{}
 	in.Memo = strings.TrimSpace(in.Memo)
+	if validDate(in.Date) {
+		for _, l := range in.Lines {
+			if l.VatCode != "" {
+				if err := vatTermFiledOn(db, in.Date); err != nil {
+					return 0, nil, nil, err
+				}
+				break
+			}
+		}
+	}
 	period, err := checkPostingDate(db, in.Date, v)
 	if err != nil {
 		return 0, nil, nil, err
@@ -294,6 +304,14 @@ func minor(n int64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
 
 // postEntry inserts an entry with its lines. The lines must already be validated and balanced.
 func postEntry(db DB, h entryHeader, lines []postLine) (int64, string, error) {
+	for _, l := range lines {
+		if l.VatCode != "" {
+			if err := vatTermFiledOn(db, h.Date); err != nil {
+				return 0, "", err
+			}
+			break
+		}
+	}
 	if h.PeriodID == 0 {
 		p, err := ensurePeriod(db, h.Date)
 		if err != nil {

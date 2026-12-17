@@ -392,6 +392,9 @@ suggestionCard settings canWrite busy line index s =
                 , Text.caption (T.postsLink locale)
                 ]
 
+            else if s.kind == "vat" then
+                [ Text.paragraph (s.entryMemo ++ " - " ++ s.otherAccount) ]
+
             else if s.kind == "transfer" then
                 [ Text.paragraph (P.transferNote locale s.otherAccount (Ui.date settings s.otherDate) s.otherText)
                 , Text.caption (P.postsTransfer locale)
