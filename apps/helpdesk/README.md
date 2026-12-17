@@ -160,3 +160,5 @@ Demo fixtures (`server/seed_demo.go`; each overwrites an existing seeded ticket 
 ## Server on klar-go (K1)
 
 The session, password, request-wrapper, idempotency, audit-write, list-builder, migration-runner, static-file and header code is klar-go's (`require github.com/davidtoska/elm-klar/klar-go`, `replace ... => ../../klar-go`). The old `sessions`, `idempotency` and `audit_log` tables are retired by migration 8 `klar_tables`; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit`. Non-test server Go: 7 805 lines before, 6 979 after.
+
+S30 (queues and tags): `/admin/queues` (drawer with the restricted switch and a `Transfer` of members, saved as `PUT /api/queues/{id}` then `PUT /api/queues/{id}/members`) and `/admin/tags` (create, rename, recolour, archive and restore; usage counts); `PUT /api/tags/{id}`, `GET /api/tags?all=1`; an archived tag is not offered on new work (`GET /api/tags`, 422 on a ticket write that adds it). Files: `server/queues_admin.go`, `src/Page/Admin/Queues.elm`, `src/Page/Admin/Tags.elm`. Go tests `TestQueueMembers`, `TestQueueRestrictedSwitch`, `TestTagRenameAndArchive`; browser file `scripts/browser-queues.test.mjs`.

@@ -289,6 +289,9 @@ type ticketInput struct {
 	Version    int     `json:"version"`
 	// TopicID is the contact reason; left out, an update keeps the ticket's own.
 	TopicID *int64 `json:"topicId"`
+	// onTicket is the ticket an update changes (0 when creating): an archived tag it
+	// already carries may stay.
+	onTicket int64
 }
 
 func exists(db DB, query string, args ...any) bool {
@@ -334,6 +337,10 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 	for _, g := range in.Tags {
 		if !exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=?`, g) {
 			f.Add("tags", "Unknown tag.", "Ukjent merke.")
+			break
+		}
+		if exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=? AND archived=1 AND id NOT IN (SELECT tag_id FROM ticket_tags WHERE ticket_id=?)`, g, in.onTicket) {
+			f.Add("tags", "That tag is archived.", "Det merket er arkivert.")
 			break
 		}
 	}
@@ -438,6 +445,7 @@ func updateTicket(c *Ctx) (any, error) {
 	if cur.Version != in.Version {
 		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
 	}
+	in.onTicket = id
 	if err = c.validateTicket(&in, false); err != nil {
 		return nil, err
 	}

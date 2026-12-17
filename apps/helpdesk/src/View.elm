@@ -107,6 +107,8 @@ navigation settings can inboxCount =
             , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
             , ( Users, SideNav.item routeIds { key = Users, label = Route.title l Users, href = Route.href Users } |> SideNav.withIcon Icon.users )
             , ( Roles, SideNav.item routeIds { key = Roles, label = Route.title l Roles, href = Route.href Roles } |> SideNav.withIcon Icon.shieldCheck )
+            , ( Queues, SideNav.item routeIds { key = Queues, label = Route.title l Queues, href = Route.href Queues } |> SideNav.withIcon Icon.inbox )
+            , ( Tags, SideNav.item routeIds { key = Tags, label = Route.title l Tags, href = Route.href Tags } |> SideNav.withIcon Icon.tag )
             ]
                 |> List.filter shown
                 |> List.map Tuple.second
@@ -169,7 +171,7 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Queues, Tags, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -317,6 +319,12 @@ shellView model user =
                         UserEdit _ ->
                             Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
 
+                        Queues ->
+                            Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
+
+                        Tags ->
+                            Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
+
                         Audit ->
                             Page.Audit.overlays model.settings model.audit |> List.map (Overlay.map AuditMsg)
 
@@ -425,6 +433,12 @@ allowedPage model user =
             Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
 
         Roles ->
+            Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
+
+        Queues ->
+            Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
+
+        Tags ->
             Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
 
         Audit ->

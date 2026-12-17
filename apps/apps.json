@@ -210,6 +210,7 @@
         "apps/helpdesk/scripts/browser-lists.test.mjs",
         "apps/helpdesk/scripts/browser-automations.test.mjs", "apps/helpdesk/scripts/browser-dashboard.test.mjs", "apps/helpdesk/scripts/browser-audit.test.mjs", "apps/helpdesk/scripts/browser-reports.test.mjs",
         "apps/helpdesk/scripts/browser-admin.test.mjs",
+        "apps/helpdesk/scripts/browser-queues.test.mjs",
         "apps/helpdesk/scripts/browser-notifications.test.mjs",
         "apps/helpdesk/scripts/browser-macros.test.mjs"
       ]

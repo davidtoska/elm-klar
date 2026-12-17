@@ -27,6 +27,8 @@ type Route
     | Users
     | UserEdit Int
     | Roles
+    | Queues
+    | Tags
     | Tickets String
     | Ticket Int
     | NewTicket
@@ -114,6 +116,12 @@ fromUrl url =
 
         [ "admin", "roles" ] ->
             Roles
+
+        [ "admin", "queues" ] ->
+            Queues
+
+        [ "admin", "tags" ] ->
+            Tags
 
         [ "tickets" ] ->
             Tickets query
@@ -206,6 +214,12 @@ permission route =
         Roles ->
             Just "user.manage"
 
+        Queues ->
+            Just "queue.manage"
+
+        Tags ->
+            Just "tag.manage"
+
         NewTicket ->
             Just "ticket.create"
 
@@ -284,6 +298,12 @@ href route =
 
         Roles ->
             "/admin/roles"
+
+        Queues ->
+            "/admin/queues"
+
+        Tags ->
+            "/admin/tags"
 
         Tickets "" ->
             "/tickets"
@@ -525,6 +545,12 @@ title locale route =
 
         Roles ->
             Locale.pick locale { nb = "Roller", en = "Roles" }
+
+        Queues ->
+            Locale.pick locale { nb = "Køer", en = "Queues" }
+
+        Tags ->
+            Locale.pick locale { nb = "Merker", en = "Tags" }
 
         Tickets _ ->
             Locale.pick locale { nb = "Saker", en = "Tickets" }

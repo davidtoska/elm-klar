@@ -262,6 +262,10 @@ var migrations = []klar.Migration{
 	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,1,'setPriority',set_priority FROM macros WHERE set_priority<>'';
 	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,2,'addTag',add_tag_id FROM macros WHERE add_tag_id IS NOT NULL;
 	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,3,'assignTo','me' FROM macros WHERE assign_to_me=1;`},
+	{Version: 17, Name: "tags: archive and version", SQL: `
+	-- An archived tag stays on the tickets that carry it but is not offered for new work (S30).
+	ALTER TABLE tags ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tags ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

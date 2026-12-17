@@ -1,7 +1,8 @@
-module Api.Admin exposing (Person, Roles, Saved, person, queues, roles, saved)
+module Api.Admin exposing (Person, Queue, Roles, Saved, Tag, activePeople, person, queue, queueList, queues, roles, saved, tag, tagList)
 
 {-| What the user administration reads: a person with the numbers the screens show, and
-the roles with their permissions (`GET /api/roles`).
+the roles with their permissions (`GET /api/roles`), and the queues and tags the
+administration screens edit.
 -}
 
 import Json.Decode as D exposing (Decoder)
@@ -70,3 +71,77 @@ roles =
     D.map2 Roles
         (D.field "roles" (D.list (D.map2 (\name permissions -> { name = name, permissions = permissions }) (D.field "name" D.string) (D.field "permissions" (D.list D.string)))))
         (D.field "permissions" (D.list (D.field "name" D.string)))
+
+
+{-| A queue as the administration reads it: the member ids come only to a person who may
+manage queues.
+-}
+type alias Queue =
+    { id : Int
+    , name : String
+    , description : String
+    , open : Int
+    , restricted : Bool
+    , version : Int
+    , members : List Int
+    }
+
+
+queue : Decoder Queue
+queue =
+    D.map7 Queue
+        (D.field "id" D.int)
+        (D.field "name" D.string)
+        (D.field "description" D.string)
+        (D.field "open" D.int)
+        (D.field "restricted" D.bool)
+        (D.field "version" D.int)
+        (D.field "members" (D.list D.int))
+
+
+queueList : Decoder (List Queue)
+queueList =
+    D.field "items" (D.list queue)
+
+
+{-| A tag with how many tickets carry it.
+-}
+type alias Tag =
+    { id : Int
+    , name : String
+    , color : String
+    , archived : Bool
+    , uses : Int
+    , version : Int
+    }
+
+
+tag : Decoder Tag
+tag =
+    D.map6 Tag
+        (D.field "id" D.int)
+        (D.field "name" D.string)
+        (D.field "color" D.string)
+        (D.field "archived" D.bool)
+        (D.field "uses" D.int)
+        (D.field "version" D.int)
+
+
+tagList : Decoder (List Tag)
+tagList =
+    D.field "items" (D.list tag)
+
+
+{-| The people who can be put in a queue: active users, from `GET /api/users`.
+-}
+activePeople : Decoder (List { id : Int, name : String })
+activePeople =
+    D.field "items"
+        (D.list
+            (D.map3 (\id name active -> ( active, { id = id, name = name } ))
+                (D.field "id" D.int)
+                (D.field "name" D.string)
+                (D.oneOf [ D.field "active" D.bool, D.succeed True ])
+            )
+        )
+        |> D.map (List.filter Tuple.first >> List.map Tuple.second)

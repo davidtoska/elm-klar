@@ -57,6 +57,9 @@ func (s *Server) routes() {
 	a.Route("GET /api/topics", "ticket.read", handle(listTopics))
 	a.Route("GET /api/tags", "ticket.read", handle(listTags))
 	a.Route("POST /api/tags", "tag.manage", handle(createTag))
+	a.Route("PUT /api/tags/{id}", "tag.manage", handle(updateTag))
+	a.Route("PUT /api/queues/{id}", "queue.manage", handle(updateQueue))
+	a.Route("PUT /api/queues/{id}/members", "queue.manage", handle(setQueueMembers))
 
 	a.Route("GET /api/macros", "macro.read", handle(listMacros))
 	a.Route("POST /api/macros", "macro.write", handle(saveMacro))

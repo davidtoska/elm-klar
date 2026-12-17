@@ -8,7 +8,9 @@ import Html exposing (Html)
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
+import Page.Admin.Queues as Queues
 import Page.Admin.Roles as Roles
+import Page.Admin.Tags as Tags
 import Page.Admin.UserEdit as UserEdit
 import Page.Admin.Users as Users
 import Route exposing (Route)
@@ -23,6 +25,8 @@ type alias State =
     { users : Users.State
     , edit : UserEdit.State
     , roles : Roles.State
+    , queues : Queues.State
+    , tags : Tags.State
     }
 
 
@@ -30,11 +34,13 @@ type Msg
     = UsersMsg Users.Msg
     | EditMsg UserEdit.Msg
     | RolesMsg Roles.Msg
+    | QueuesMsg Queues.Msg
+    | TagsMsg Tags.Msg
 
 
 init : Locale -> State
 init l =
-    { users = Users.init l, edit = UserEdit.init l, roles = Roles.init }
+    { users = Users.init l, edit = UserEdit.init l, roles = Roles.init, queues = Queues.init l, tags = Tags.init l }
 
 
 open : Locale -> Route -> State -> ( State, Cmd Msg, Out )
@@ -60,6 +66,20 @@ open l route state =
                     Roles.open l state.roles
             in
             ( { state | roles = roles }, Cmd.map RolesMsg cmd, Stay )
+
+        Route.Queues ->
+            let
+                ( queues, cmd ) =
+                    Queues.open l state.queues
+            in
+            ( { state | queues = queues }, Cmd.map QueuesMsg cmd, Stay )
+
+        Route.Tags ->
+            let
+                ( tags, cmd ) =
+                    Tags.open l state.tags
+            in
+            ( { state | tags = tags }, Cmd.map TagsMsg cmd, Stay )
 
         _ ->
             ( state, Cmd.none, Stay )
@@ -98,6 +118,20 @@ update l seed msg state =
             in
             ( { state | roles = roles }, Cmd.map RolesMsg cmd, out expired )
 
+        QueuesMsg inner ->
+            let
+                ( queues, cmd, expired ) =
+                    Queues.update l seed inner state.queues
+            in
+            ( { state | queues = queues }, Cmd.map QueuesMsg cmd, out expired )
+
+        TagsMsg inner ->
+            let
+                ( tags, cmd, expired ) =
+                    Tags.update l seed inner state.tags
+            in
+            ( { state | tags = tags }, Cmd.map TagsMsg cmd, out expired )
+
 
 view : Settings -> Int -> Route -> State -> Html Msg
 view settings selfId route state =
@@ -107,6 +141,12 @@ view settings selfId route state =
 
         Route.Roles ->
             Roles.view settings state.roles |> Html.map RolesMsg
+
+        Route.Queues ->
+            Queues.view settings state.queues |> Html.map QueuesMsg
+
+        Route.Tags ->
+            Tags.view settings state.tags |> Html.map TagsMsg
 
         _ ->
             Users.view settings state.users |> Html.map UsersMsg
@@ -120,6 +160,12 @@ overlays settings route state =
 
         Route.UserEdit _ ->
             UserEdit.overlays settings state.edit |> List.map (Overlay.map EditMsg)
+
+        Route.Queues ->
+            Queues.overlays settings state.queues |> List.map (Overlay.map QueuesMsg)
+
+        Route.Tags ->
+            Tags.overlays settings state.tags |> List.map (Overlay.map TagsMsg)
 
         _ ->
             []

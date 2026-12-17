@@ -159,6 +159,12 @@ loadAllowed user model =
         Roles ->
             fromAdmin (Page.Admin.open l Roles model.admin) model
 
+        Queues ->
+            fromAdmin (Page.Admin.open l Queues model.admin) model
+
+        Tags ->
+            fromAdmin (Page.Admin.open l Tags model.admin) model
+
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model
 
