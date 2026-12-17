@@ -39,6 +39,17 @@ const clickGradeCell = async (row, column) => {
 };
 
 
+// Waits on what the server holds, not on a toast: an older "Scores saved" still on screen (or fading out) must not pass for the reply of this save.
+const serverHolds = async (sectionId, token, check, what) => {
+  const until = Date.now() + 60000;
+  for (;;) {
+    const book = (await api(server.url, token, 'GET', `/api/sections/${sectionId}/gradebook`)).body;
+    if (check(book)) return book;
+    assert.ok(Date.now() < until, 'the server to hold ' + what);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+};
+
 // ---- J4 cell conflict and the side panel (S17)
 
 const clickByText = async (selector, text) => {
@@ -76,8 +87,8 @@ test('J4 gradebook conflict: a cell saved through the API meanwhile; the resolve
   await page.wait('document.querySelector("#gradebook-conflict").innerText.includes("0 unresolved")', 'the choice');
   await page.wait('[...document.querySelectorAll("#gradebook-conflict button")].some((b) => b.innerText.includes("Apply") && !b.disabled)', 'Apply enabled');
   await clickByText('#gradebook-conflict button', 'Apply');
-  await see(page, 'Scores saved');
-  const after = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const after = await serverHolds(row.id, ingrid, (b) => b.students[empty].scores.find((c) => c.assessmentId === test4.id)?.pointsX10 === 150, 'her 15.0 in the cell');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('No unsaved cells')`, 'the save drawn');
   const cell = after.students[empty].scores.find((c) => c.assessmentId === test4.id);
   assert.equal(cell.pointsX10, 150, 'the API holds hers');
 
@@ -89,9 +100,9 @@ test('J4 gradebook conflict: a cell saved through the API meanwhile; the resolve
   await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cells')`, 'the flag makes the page dirty');
   await page.wait('document.querySelector("#gradebook-save").disabled === false', 'Save enabled');
   await page.evaluate('document.querySelector("#gradebook-save").click()');
-  await see(page, 'Scores saved');
-  const flagged = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const flagged = await serverHolds(row.id, ingrid, (b) => b.students[free].scores.find((c) => c.assessmentId === test4.id)?.flag === 'excused', 'the Excused flag');
   assert.equal(flagged.students[free].scores.find((c) => c.assessmentId === test4.id).flag, 'excused');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('No unsaved cells')`, 'the save drawn');
   assert.deepEqual(problems(page, expected), []);
 });
 
