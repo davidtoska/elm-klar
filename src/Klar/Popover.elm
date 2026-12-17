@@ -113,7 +113,6 @@ keyboard shortcut.
 
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
@@ -145,6 +144,10 @@ type State
         -- ends a text selection dragged out of the panel lands on the layer, and
         -- must not close it.
         , pressedInside : Bool
+
+        -- The DOM id of the button, as the last click on it reported (a Button.id of
+        -- the application, or `<id>-trigger`): where focus returns when the panel closes.
+        , trigger : String
         }
 
 
@@ -153,7 +156,7 @@ and of the panel start with it.
 -}
 init : String -> State
 init id =
-    State { id = id, open = False, focus = [], pressedInside = False }
+    State { id = id, open = False, focus = [], pressedInside = False, trigger = triggerId id }
 
 
 {-| The ids of elements inside the panel that get focus when it opens, the first
@@ -182,7 +185,7 @@ constructor of your own message type, such as `PopoverMsg Popover.Msg`, and hand
 it to `update`.
 -}
 type Msg
-    = Toggle
+    = Toggle String
     | Close
     | Pressed Bool
     | Dismiss
@@ -197,8 +200,14 @@ with `Cmd.map`.
 update : Msg -> State -> ( State, Cmd Msg )
 update msg ((State state) as current) =
     case msg of
-        Toggle ->
-            toggle current
+        Toggle seen ->
+            toggle
+                (if seen == "" then
+                    current
+
+                 else
+                    State { state | trigger = seen }
+                )
 
         Close ->
             close current
@@ -250,7 +259,7 @@ close : State -> ( State, Cmd Msg )
 close (State state) =
     ( State { state | open = False, pressedInside = False }
     , if state.open then
-        Internal.focus (triggerId state.id) Noop
+        Internal.focusFirst [ state.trigger ] Noop
 
       else
         Cmd.none
@@ -358,10 +367,11 @@ iconOnly =
 attributes add up when you use it more than once. It has no effect with
 `customTrigger`.
 
-The id of the button is always `<id>-trigger`, where `<id>` is the one given to
-`Popover.init`: `aria-controls` and the return of focus to the button when the
-panel closes depend on it. A `Button.id` in the list is replaced by it, so find
-the button with `Klar.focus "<id>-trigger"` instead.
+The id of the button is `<id>-trigger`, where `<id>` is the one given to
+`Popover.init`, unless the list has a `Button.id`: then the button keeps that id
+(`Popover.trigger [ Button.id "bell-button" ]`) and focus returns to it when the
+panel closes. The popover learns that id from the first click or `ArrowDown` on
+the button, so a panel opened first with `open` returns focus to the page start.
 
 -}
 trigger : List (Button.Attribute msg) -> Attribute msg
@@ -449,8 +459,7 @@ view toMsg attributes (State state) label content =
             configure attributes
 
         triggerAttributes =
-            [ Attr.id (triggerId state.id)
-            , Attr.attribute "aria-haspopup" "dialog"
+            [ Attr.attribute "aria-haspopup" "dialog"
             , Attr.attribute "aria-expanded"
                 (if state.open then
                     "true"
@@ -459,26 +468,36 @@ view toMsg attributes (State state) label content =
                     "false"
                 )
             , Internal.attrIf state.open (Attr.attribute "aria-controls" (popupId state.id))
-            , Events.onClick (toMsg Toggle)
-            , Internal.onKeys [ ( "ArrowDown", toMsg Toggle ) ]
+            , Event.on "click" (Decode.map (toMsg << Toggle) buttonId)
+            , Event.preventDefaultOn "keydown"
+                (Decode.field "key" Decode.string
+                    |> Decode.andThen
+                        (\key ->
+                            if key == "ArrowDown" then
+                                Decode.map (\seen -> ( toMsg (Toggle seen), True )) buttonId
+
+                            else
+                                Decode.fail "not ArrowDown"
+                        )
+                )
             ]
 
         triggerView =
             case config.custom of
                 Just build ->
-                    build triggerAttributes
+                    build (Attr.id (triggerId state.id) :: triggerAttributes)
 
                 Nothing ->
                     if config.iconOnly then
                         Button.iconOnly
-                            (config.triggerAttrs ++ [ Button.htmlAttrs triggerAttributes ])
+                            (Button.id (triggerId state.id) :: config.triggerAttrs ++ [ Button.htmlAttrs triggerAttributes ])
                             (Maybe.withDefault Icon.moreHorizontal config.icon)
                             label
 
                     else
                         Button.view
                             (maybeList Button.icon config.icon
-                                ++ config.triggerAttrs
+                                ++ (Button.id (triggerId state.id) :: config.triggerAttrs)
                                 ++ [ Button.htmlAttrs triggerAttributes ]
                             )
                             label
@@ -493,7 +512,14 @@ view toMsg attributes (State state) label content =
         ]
 
 
-viewPanel : (Msg -> msg) -> Config msg -> { id : String, open : Bool, focus : List String, pressedInside : Bool } -> String -> List (Html msg) -> Html msg
+{-| The DOM id of the element a handler is on (the button).
+-}
+buttonId : Decode.Decoder String
+buttonId =
+    Decode.oneOf [ Decode.at [ "currentTarget", "id" ] Decode.string, Decode.succeed "" ]
+
+
+viewPanel : (Msg -> msg) -> Config msg -> { id : String, open : Bool, focus : List String, pressedInside : Bool, trigger : String } -> String -> List (Html msg) -> Html msg
 viewPanel toMsg config state label content =
     let
         hasHeader =

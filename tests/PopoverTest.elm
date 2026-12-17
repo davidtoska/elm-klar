@@ -220,10 +220,31 @@ suite =
                         |> String.contains ",.klar-modal__dialog .klar-popover__popup:not(:has(.klar-popover__popup))) > .klar-modal__guard"
                         |> Expect.equal True
             ]
-        , test "the button id is always <id>-trigger; a Button.id is replaced" <|
-            \_ ->
-                draw [ Popover.trigger [ Button.id "mine" ] ] closed
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "button" ]
-                    |> Query.has [ Selector.id "filter-trigger" ]
+        , describe "a Button.id"
+            [ test "is kept on the button, with aria-controls pointing at the panel" <|
+                \_ ->
+                    draw [ Popover.trigger [ Button.id "mine" ] ] opened
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.tag "button", Selector.id "mine" ]
+                        |> Query.has [ attribute "aria-controls" "filter-popup", attribute "aria-haspopup" "dialog" ]
+            , test "replaces the default id, which then is not drawn" <|
+                \_ ->
+                    draw [ Popover.trigger [ Button.id "mine" ] ] closed
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.id "filter-trigger" ]
+                        |> Query.count (Expect.equal 0)
+            , test "still opens on a click that reports it (focus returns to that id)" <|
+                \_ ->
+                    let
+                        click =
+                            Event.custom "click" (Encode.object [ ( "currentTarget", Encode.object [ ( "id", Encode.string "mine" ) ] ) ])
+                    in
+                    draw [ Popover.trigger [ Button.id "mine" ] ] closed
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.id "mine" ]
+                        |> Event.simulate click
+                        |> Event.toResult
+                        |> Result.map (\(PopoverMsg inner) -> Popover.update inner closed |> Tuple.first |> Popover.isOpen)
+                        |> Expect.equal (Ok True)
+            ]
         ]

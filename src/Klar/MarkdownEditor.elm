@@ -3,7 +3,7 @@ module Klar.MarkdownEditor exposing
     , State, init, value, setValue, focus, insert, Msg, update
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
     , rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur, onCtrlEnter
-    , tabbed, sideBySide, preview, syntaxHelp, settings
+    , tabbed, sideBySide, preview, previewWith, syntaxHelp, settings
     , toolbar, Tool, bold, italic, code, link, heading, quote, bulletList, numberedList, taskList, separator
     , wrapTool, insertTool
     )
@@ -161,7 +161,7 @@ in English and Norwegian Bokmål (`settings`).
 
 # Layout and preview
 
-@docs tabbed, sideBySide, preview, syntaxHelp, settings
+@docs tabbed, sideBySide, preview, previewWith, syntaxHelp, settings
 
 
 # Toolbar
@@ -628,6 +628,7 @@ type alias Config msg =
     , onCtrlEnter : Maybe msg
     , layout : Layout
     , preview : List (Markdown.Attribute msg)
+    , previewText : Maybe (String -> String)
     , syntaxHelp : Bool
     , tools : List Tool
     , locale : Locale
@@ -648,6 +649,7 @@ configure attributes =
         , onCtrlEnter = Nothing
         , layout = ResponsiveLayout
         , preview = []
+        , previewText = Nothing
         , syntaxHelp = False
         , tools = defaultTools
         , locale = Locale.default
@@ -832,6 +834,29 @@ pause.
 preview : List (Markdown.Attribute msg) -> Attribute msg
 preview attributes =
     Attribute (\config -> { config | preview = attributes })
+
+
+{-| Changes the text before the preview shows it, so that the preview can show what
+the text will become: the `{{tenant}}` of a mail template as a sample name. Only the
+preview changes; `value` and the text area keep what the user typed. The function
+gets the whole text and is applied again when the text changes, so keep it cheap and
+pure, and define it once (a top-level function, not a lambda in `view`) so that the
+preview is not parsed again on every redraw. The preview then follows each key press
+at once, also for a long text (the pause for texts of more than 8,000 characters is
+skipped).
+
+    sample : String -> String
+    sample text =
+        text
+            |> String.replace "{{tenant}}" "Acme Ltd"
+            |> String.replace "{{amount}}" "1,200.00"
+
+    MarkdownEditor.view TemplateMsg [ MarkdownEditor.label "Mail", MarkdownEditor.previewWith sample ] model.template
+
+-}
+previewWith : (String -> String) -> Attribute msg
+previewWith change =
+    Attribute (\config -> { config | previewText = Just change })
 
 
 {-| A line under the editor, "Markdown is supported", that opens a short list of the
@@ -1725,7 +1750,12 @@ viewPreview config words state =
             Html.p [ Internal.cls [ "klar-mdeditor__empty" ] ] [ Html.text words.nothing ]
 
           else
-            Lazy.lazy4 previewOf config.locale (state.id ++ "-md-") config.preview state.document
+            case config.previewText of
+                Just change ->
+                    Lazy.lazy5 previewOfText config.locale (state.id ++ "-md-") config.preview change state.value
+
+                Nothing ->
+                    Lazy.lazy4 previewOf config.locale (state.id ++ "-md-") config.preview state.document
         ]
 
 
@@ -1738,6 +1768,13 @@ attributes of the application come later and so win.
 previewOf : Locale -> String -> List (Markdown.Attribute msg) -> Markdown.Document -> Html msg
 previewOf lang prefix attributes document =
     Markdown.viewDocument (Markdown.idPrefix prefix :: Markdown.settings (Settings.default |> Settings.withLocale lang) :: Markdown.headingOffset previewHeadingOffset :: attributes) document
+
+
+{-| The preview of `previewWith`: the changed text, read here and not in `update`.
+-}
+previewOfText : Locale -> String -> List (Markdown.Attribute msg) -> (String -> String) -> String -> Html msg
+previewOfText lang prefix attributes change text =
+    previewOf lang prefix attributes (Markdown.parse (change text))
 
 
 {-| How many levels the headings of the preview are moved down by default.

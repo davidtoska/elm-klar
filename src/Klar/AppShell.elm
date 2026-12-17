@@ -765,6 +765,14 @@ application's subscriptions as well. It handles only the presses whose target is
 the page itself (`<body>`, `<html>` or the document), so nothing fires twice, but
 it cannot prevent the browser's own action for them.
 
+The shell takes one listener and the application has one `Shortcut.State`, so the
+shortcuts of a page do not get a listener or a state of their own: the page exports
+`shortcuts : (Msg -> msg) -> List (Shortcut msg)`, and Main gives
+`globalShortcuts ++ pageShortcuts` (chosen by the route) to `AppShell.shortcuts`,
+`Shortcut.subscription` and `Shortcut.update`. A second `Shortcut.subscription` beside
+the shell's would not help: it hears only presses made while nothing has focus. Recipe 27
+in `website/RECIPES.md` shows the whole wiring.
+
 -}
 shortcuts : Html.Attribute msg -> Attribute msg
 shortcuts value =

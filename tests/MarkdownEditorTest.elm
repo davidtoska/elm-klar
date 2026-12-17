@@ -546,6 +546,20 @@ previewTests =
                 render [ Editor.preview [ Markdown.headingOffset 0 ] ] (start "# Title")
                     |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Preview") ]
                     |> Query.has [ Selector.tag "h1" ]
+        , test "previewWith changes the text of the preview and not the value" <|
+            \_ ->
+                let
+                    state =
+                        start "Dear {{tenant}}"
+                in
+                Expect.all
+                    [ \_ ->
+                        render [ Editor.previewWith (String.replace "{{tenant}}" "Acme") ] state
+                            |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Preview") ]
+                            |> Expect.all [ Query.has [ Selector.text "Dear Acme" ], Query.hasNot [ Selector.text "{{tenant}}" ] ]
+                    , \_ -> Expect.equal "Dear {{tenant}}" (Editor.value state)
+                    ]
+                    ()
         , test "the preview is not announced" <|
             \_ ->
                 render [] (start "text")
