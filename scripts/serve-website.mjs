@@ -14,6 +14,7 @@ import { startCalendar, calendarDir } from './lib/calendar.mjs';
 import { startKitchenSink } from './lib/kitchen-sink.mjs';
 import { startRealWorld } from './lib/realworld.mjs';
 import { startHarbor } from '../apps/harbor/scripts/server.mjs';
+import { startSaas } from '../apps/saas/scripts/server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'website');
@@ -40,6 +41,9 @@ catch (error) { await calendar.close(); await kitchenSink.close(); throw error; 
 let harbor;
 try { harbor = await startHarbor({ db: process.env.KLAR_HARBOR_DB || path.join(root, 'apps/harbor/data/harbor.sqlite') }); console.log("serve-website: harbor ready"); }
 catch (error) { await calendar.close(); await kitchenSink.close(); await realWorld.close(); throw error; }
+let saas;
+try { saas = await startSaas({ dataDir: process.env.KLAR_SAAS_DATA || path.join(root, 'apps/saas/data') }); console.log("serve-website: saas ready"); }
+catch (error) { await calendar.close(); await kitchenSink.close(); await realWorld.close(); await harbor.close(); throw error; }
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -67,6 +71,10 @@ const server = http
     }
     if (requestUrl.pathname === '/harbor-app' || requestUrl.pathname.startsWith('/harbor-app/')) {
       response.writeHead(302, { Location: harbor.url + '/' });
+      return response.end();
+    }
+    if (requestUrl.pathname === '/saas-app' || requestUrl.pathname.startsWith('/saas-app/')) {
+      response.writeHead(302, { Location: saas.url + '/' });
       return response.end();
     }
     if (requestUrl.pathname === '/calendar-app') {
@@ -124,8 +132,8 @@ const server = http
   })
   .listen(port, '127.0.0.1', () => {
     const url = `http://127.0.0.1:${server.address().port}/`;
-    console.log(`\nAll applications are ready:\nKlar website: ${url}\nCalendar: ${url}calendar-app/\nCompany workspace: ${url}calendar-app/#/workplace\nInvitations and notifications: ${url}calendar-app/#/invitations\nGoogle connections: ${url}calendar-app/#/import\nKitchen Sink: ${url}kitchen-sink-app/\nRealWorld / Conduit: ${url}realworld-app/\nHarbor: ${url}harbor-app/\n\nCtrl+C stops the website and all four Go servers.`);
-    process.send?.({ type: 'ready', url, kitchenSinkUrl: kitchenSink.url, realWorldUrl: realWorld.url, harborUrl: harbor.url });
+    console.log(`\nAll applications are ready:\nKlar website: ${url}\nCalendar: ${url}calendar-app/\nCompany workspace: ${url}calendar-app/#/workplace\nInvitations and notifications: ${url}calendar-app/#/invitations\nGoogle connections: ${url}calendar-app/#/import\nKitchen Sink: ${url}kitchen-sink-app/\nRealWorld / Conduit: ${url}realworld-app/\nHarbor: ${url}harbor-app/\nSaaS Suite: ${url}saas-app/\n\nCtrl+C stops the website and all five Go servers.`);
+    process.send?.({ type: 'ready', url, kitchenSinkUrl: kitchenSink.url, realWorldUrl: realWorld.url, harborUrl: harbor.url, saasUrl: saas.url });
   });
 
 let shuttingDown;
@@ -137,6 +145,7 @@ async function shutdown(code = 0) {
   await kitchenSink.close();
   await realWorld.close();
   await harbor.close();
+  await saas.close();
   await playground.close();
   process.exit(code);
 }

@@ -1,15 +1,15 @@
 # Building an application with Klar
 
-Klar is an Elm toolkit for precise, data-dense applications. Build the interface with
-Klar and your own Elm; keep business logic and transport in the application.
-For work on the library itself, read [AGENTS.md](AGENTS.md).
+Klar is a fullstack toolkit for precise, data-dense SaaS applications. Build the UI with
+Klar (`Klar.*`), wire Go+SQLite backends with [FULLSTACK.md](FULLSTACK.md) (`Klar.Api`, `Klar.Entity`,
+`klar-go`, `klar-go/platform`). For work on the library itself, read [AGENTS.md](AGENTS.md).
 
 ## Read only what you need
 
 1. Read this guide for the conventions and local setup.
 2. Pick modules from the cheat sheet below, or search the one-line purposes in
    [ai/modules/README.md](ai/modules/README.md): `grep -i "calendar" ai/modules/README.md`. The full index
-   ([ai/klar-index.json](ai/klar-index.json), 170 KB) has `keywords`, `whenToUse`,
+   ([ai/klar-index.json](ai/klar-index.json), ~185 KB) has `keywords`, `whenToUse`,
    `whenNot` and `related`; search it, never read it whole.
 3. Read the selected module reference: `ai/modules/Klar.<Name>.md` (`Klar.Table.md`,
    `Klar.Form.Spec.md`). Its "Signatures" block comes first and is enough to start;
@@ -37,7 +37,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
 - Dates, money, display text, icons: `Date`, `Money`, `Format`, `Icon` (icons by meaning: `ai/icons.md`; server timestamps: `Date.posixFromIso`/`posixToIso`)
 - A planned date per record, a booking calendar: `TimeGrid` (month of `AllDay` events, `readOnly True`); choosing a date: `DatePicker`
-- Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`
+- Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`; Go backend contract & entities: `Api`, `Entity` ([FULLSTACK.md](FULLSTACK.md))
 
 ## Component conventions
 
@@ -138,7 +138,7 @@ An application's `elm-version` is one exact version and must equal `elm --versio
       "source-directories": ["src", "vendor/klar/src"],
       "elm-version": "0.19.3",
       "dependencies": {
-        "direct": { "elm/browser": "1.0.2", "elm/core": "1.0.5", "elm/file": "1.0.5", "elm/html": "1.0.1", "elm/json": "1.1.4", "elm/time": "1.0.0", "elm/url": "1.0.0" },
+        "direct": { "elm/browser": "1.0.2", "elm/core": "1.0.5", "elm/file": "1.0.5", "elm/html": "1.0.1", "elm/http": "2.0.0", "elm/json": "1.1.4", "elm/time": "1.0.0", "elm/url": "1.0.0" },
         "indirect": { "elm/bytes": "1.0.8", "elm/virtual-dom": "1.0.5" }
       },
       "test-dependencies": { "direct": {}, "indirect": {} }

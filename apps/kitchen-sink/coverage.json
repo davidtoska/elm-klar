@@ -1262,5 +1262,21 @@
     "implemented": true,
     "browserRenderVerified": true,
     "interactionVerified": false
+  },
+  {
+    "module": "Klar.Api",
+    "group": "Fullstack",
+    "scenario": "Content",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
+    "module": "Klar.Entity",
+    "group": "Fullstack",
+    "scenario": "Content",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
   }
 ]

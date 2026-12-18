@@ -1,8 +1,0 @@
-[
-  {"name": "one line with a discount", "lines": [{"q": 3, "price": 10000, "disc": 1000, "bp": 2500}], "net": 27000, "vat": 6750},
-  {"name": "VAT on the group, not per line", "lines": [{"q": 1, "price": 333, "disc": 0, "bp": 2500}, {"q": 1, "price": 333, "disc": 0, "bp": 2500}], "net": 666, "vat": 167},
-  {"name": "a half ore of discount rounds up", "lines": [{"q": 1, "price": 1, "disc": 5000, "bp": 2500}], "net": 1, "vat": 0},
-  {"name": "three rate groups", "lines": [{"q": 1, "price": 1000, "disc": 0, "bp": 2500}, {"q": 1, "price": 500, "disc": 0, "bp": 0}, {"q": 2, "price": 1250, "disc": 0, "bp": 1500}], "net": 4000, "vat": 625},
-  {"name": "15 percent group rounds down", "lines": [{"q": 3, "price": 333, "disc": 0, "bp": 1500}], "net": 999, "vat": 150},
-  {"name": "full discount", "lines": [{"q": 5, "price": 9999, "disc": 10000, "bp": 2500}], "net": 0, "vat": 0}
-]

@@ -27,7 +27,7 @@ highlight : String -> Attribute msg
 
 -- Row behavior
 onClick : msg -> Attribute msg
-href : String -> Attribute msg
+href : Link.Target -> Attribute msg
 selected : Bool -> Attribute msg
 disabled : Bool -> Attribute msg
 id : String -> Attribute msg
@@ -61,13 +61,14 @@ A dense list row, and the list that holds the rows.
 Use when: the application shows records such as orders, tickets and files, a menu of things to open, or a master list next to a detail pane.
 Do not use when: people must search, sort and act on many rows of one kind (use `Klar.Table`), or the list has thousands of rows (use `Klar.VirtualList` with `ListItem.content`).
 
+    import Klar.Link as Link
     import Klar.ListItem as ListItem
     import Klar.Remote as Remote
 
     -- a list that never changes while the user is on it
     ListItem.list [ ListItem.ariaLabel "Settings" ]
-        [ ListItem.view [ ListItem.icon Icon.user, ListItem.href "#/settings/profile" ] "Profile"
-        , ListItem.view [ ListItem.icon Icon.lock, ListItem.href "#/settings/security" ] "Security"
+        [ ListItem.view [ ListItem.icon Icon.user, ListItem.href (Link.internal "#/settings/profile") ] "Profile"
+        , ListItem.view [ ListItem.icon Icon.lock, ListItem.href (Link.internal "#/settings/security") ] "Security"
         ]
 
     -- records from the backend: every row keyed by the id of its record
@@ -258,7 +259,7 @@ for the row, are the whole title as before. Only the title is marked, not the
 
     ListItem.view
         [ ListItem.avatar customer.name
-        , ListItem.href ("#/customers/" ++ customer.id)
+        , ListItem.href (Link.internal ("#/customers/" ++ customer.id))
         , ListItem.highlight model.searchText
         ]
         customer.name
@@ -280,12 +281,12 @@ link elsewhere sends nothing, and the link works as usual.
 ### `href`
 
 ```elm
-href : String -> Attribute msg
+href : Link.Target -> Attribute msg
 ```
 
-Makes the row a link to this URL. Use `#/path` for links inside a single page
-application. If the row also has an `onClick` message, it is sent when the link
-is followed with a plain click (see `onClick`).
+Makes the row a link to a checked destination (`Link.internal`, `Link.external`,
+`Link.download` or `Link.serverFile`). If the row also has an `onClick` message, it
+is sent when the link is followed with a plain click (see `onClick`).
 
 ### `selected`
 

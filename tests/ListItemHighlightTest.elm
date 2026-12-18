@@ -7,6 +7,7 @@ module ListItemHighlightTest exposing (suite)
 import Expect
 import Html
 import Html.Attributes as Attr
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Search as Search
 import Test exposing (Test, describe, test)
@@ -66,7 +67,7 @@ suite =
                     |> Query.count (Expect.equal 2)
         , test "the tooltip is the whole title, and a link row gets no aria-label: its name is its text" <|
             \_ ->
-                ListItem.list [] [ ListItem.view [ ListItem.href "#/customers/1", ListItem.highlight "love" ] "Ada Lovelace" ]
+                ListItem.list [] [ ListItem.view [ ListItem.href (Link.internal "#/customers/1"), ListItem.highlight "love" ] "Ada Lovelace" ]
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.find [ Selector.class "klar-list-item__title" ]

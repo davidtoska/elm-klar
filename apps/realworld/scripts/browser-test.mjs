@@ -10,7 +10,10 @@ const results = path.join(directory, 'test-results');
 fs.mkdirSync(results, { recursive: true });
 const database = path.join(results, `browser-${Date.now()}.sqlite`);
 const app = await startRealWorld({ db: database });
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL === 'chromium' ? undefined : (process.env.PLAYWRIGHT_CHANNEL || 'chrome'), headless: true }).catch(async error => { await app.close(); throw error; });
+const launchOpts = process.env.KLAR_BROWSER
+  ? { headless: true, executablePath: process.env.KLAR_BROWSER }
+  : { channel: process.env.PLAYWRIGHT_CHANNEL === 'chromium' ? undefined : (process.env.PLAYWRIGHT_CHANNEL || 'chrome'), headless: true };
+const browser = await chromium.launch(launchOpts).catch(async error => { await app.close(); throw error; });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);

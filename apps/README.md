@@ -8,7 +8,7 @@ project includes `../../src`; replace that with the package dependency later.
 **All applications under `apps/` must be built with Elm and Go, backed by SQLite.**
 Node.js is permitted for build and test tooling only, never as an application server.
 
-There are four maintained applications:
+There are five maintained applications:
 
 - [Northstar / Calendar](calendar/README.md): a company workspace with 5,006
   employees, 30,000 tasks, projects, roles, two-stage approvals, shared calendars,
@@ -23,13 +23,18 @@ There are four maintained applications:
   quality, reviewed AI suggestions and versioned processes.
   [Implementation coverage](harbor/COVERAGE.md) distinguishes working paths from
   the larger specification's outstanding requirements and evaluation gates.
+- [SaaS Suite](saas/README.md): the flagship four-layer multi-tenant SaaS reference
+  application covering `Klar.Api`, `Klar.Entity`, `klar-go` (`Resource[T]`, `StateMachine`,
+  `Outbox`, `History`, `Comments`), and `klar-go/platform` (physical DB-per-tenant,
+  3-level access scopes, My Account, Tenant Admin, and Platform Owner Console with
+  mandatory TOTP 2FA and two-person approvals).
 
 From the repository root, install the root tools and each app's test tools,
-then run `npm run dev` (`npm start` is an alias). The website at `http://localhost:8000` starts all four Go
+then run `npm run dev` (`npm start` is an alias). The website at `http://localhost:8000` starts all five Go
 processes. Calendar is proxied under `/calendar-app/`; `/kitchen-sink-app/` opens
 Kitchen Sink on its own loopback origin, preserving its standalone URL contract.
-`/realworld-app/` opens Conduit and `/harbor-app/` opens Harbor on their own loopback
-origins. All apps use automatically assigned ports. Ctrl+C stops the website and all four Go processes.
+`/realworld-app/` opens Conduit, `/harbor-app/` opens Harbor, and `/saas-app/` opens SaaS Suite on their own loopback
+origins. All apps use automatically assigned ports. Ctrl+C stops the website and all five Go processes.
 Use `npm run dev -- 8001` for a different website port. Calendar, the company
 workspace, invitations/notifications and Google connections are views in the same
 Northstar application, sharing its session and database. The startup output and
@@ -41,6 +46,7 @@ uses `kitchen-sink/data/kitchen-sink.sqlite`. Existing databases are preserved.
 Set `KLAR_CALENDAR_SHOWCASE_DB` and `KLAR_KITCHEN_SINK_DB` to override them.
 Conduit uses `realworld/data/realworld.sqlite`; override it with `KLAR_REALWORLD_DB`.
 Harbor uses `harbor/data/harbor.sqlite`; override it with `KLAR_HARBOR_DB`.
+SaaS Suite stores `platform.sqlite` and per-tenant databases under `saas/data/`; override with `KLAR_SAAS_DATA`.
 See each app's README to run it by itself or verify it.
 
 ## Consolidated examples

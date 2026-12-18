@@ -13,6 +13,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
@@ -169,7 +170,7 @@ view playground locale model =
                     (List.concat
                         [ Config.keep playground "ListItem" "icon" (ListItem.icon icon)
                         , Config.keep playground "ListItem" "meta" (ListItem.meta (Format.bytes locale bytes))
-                        , Config.keep playground "ListItem" "href" (ListItem.href "#/orders/ORD-10001")
+                        , Config.keep playground "ListItem" "href" (ListItem.href (Link.internal "#/orders/ORD-10001"))
                         ]
                     )
                 )
@@ -255,7 +256,7 @@ view playground locale model =
             , description = Just "Rows with an href are real links: these open the order page. Without density a list follows the density of the application; with it, the list keeps its own."
             , code = Just """ListItem.list [ ListItem.density Compact, ListItem.undivided ]
     [ ListItem.heading "Today"
-    , ListItem.view [ ListItem.icon Icon.fileText, ListItem.href "#/orders/ORD-10001" ] "Delivery note.pdf"
+    , ListItem.view [ ListItem.icon Icon.fileText, ListItem.href (Link.internal "#/orders/ORD-10001") ] "Delivery note.pdf"
     ]"""
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 300), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))

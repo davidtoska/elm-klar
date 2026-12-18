@@ -130,6 +130,8 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Link as Link
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -173,7 +175,7 @@ type alias EventData msg =
 {-| Where the title of an event leads: a page, or a message.
 -}
 type Action msg
-    = GoTo String
+    = GoTo Link.Target
     | Send msg
 
 
@@ -286,18 +288,19 @@ withDetails html (Event data) =
     Event { data | details = Just html }
 
 
-{-| Makes the title a link to this URL: the record the event is about ("Order
+{-| Makes the title a link to a checked destination (`Link.internal`, `Link.external`,
+`Link.download` or `Link.serverFile`): the record the event is about ("Order
 1042 shipped" opens the order). It is a real `<a href>`, so it can be opened in a
 new tab, and in a `Browser.application` a click is a `UrlRequest`. `withHref` and
 `withOnClick` replace each other.
 
     Timeline.event "ev-1042" shippedAt "Order 1042 shipped"
-        |> Timeline.withHref "/orders/1042"
+        |> Timeline.withHref (Link.internal "/orders/1042")
 
 -}
-withHref : String -> Event msg -> Event msg
-withHref url (Event data) =
-    Event { data | action = Just (GoTo url) }
+withHref : Link.Target -> Event msg -> Event msg
+withHref target (Event data) =
+    Event { data | action = Just (GoTo target) }
 
 
 {-| Makes the title a button that sends this message, for an action that is not
@@ -318,8 +321,20 @@ withOnClick msg (Event data) =
 viewTitle : EventData msg -> List (Html.Attribute msg) -> Html msg
 viewTitle data extra =
     case data.action of
-        Just (GoTo url) ->
-            Html.a (Internal.cls [ "klar-timeline__title", "klar-timeline__title--link" ] :: Attr.href url :: extra) [ Html.text data.title ]
+        Just (GoTo target) ->
+            let
+                opensTab =
+                    Destination.opensInNewTab target
+            in
+            Html.a
+                (Internal.cls [ "klar-timeline__title", "klar-timeline__title--link" ]
+                    :: Destination.hrefAttribute target
+                    :: Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                    :: Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+                    :: Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
+                    :: extra
+                )
+                [ Html.text data.title ]
 
         Just (Send msg) ->
             Html.button

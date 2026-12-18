@@ -515,7 +515,7 @@ components section =
             [ "Remote", "RemoteView" ]
 
         ServerLists ->
-            [ "ServerList" ]
+            [ "ServerList", "Api", "Entity" ]
 
         DataGrids ->
             [ "DataGrid" ]

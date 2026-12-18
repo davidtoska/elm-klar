@@ -10,6 +10,7 @@ import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.EmptyState as EmptyState
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote(..))
@@ -258,12 +259,12 @@ suite =
                         |> Expect.err
             , test "a link stays a link without its address" <|
                 \_ ->
-                    ListItem.view [ ListItem.href "#/orders/1", ListItem.disabled True ] "Order 1"
+                    ListItem.view [ ListItem.href (Link.internal "#/orders/1"), ListItem.disabled True ] "Order 1"
                         |> Query.fromHtml
                         |> Query.find [ Selector.tag "a" ]
                         |> Expect.all
                             [ Query.has [ Selector.attribute (Attr.attribute "role" "link"), Selector.attribute (Attr.attribute "aria-disabled" "true") ]
-                            , Query.hasNot [ Selector.attribute (Attr.href "#/orders/1") ]
+                            , Query.hasNot [ Selector.attribute (Attr.attribute "href" "#/orders/1") ]
                             ]
             , test "an enabled button is in the Tab order" <|
                 \_ ->
@@ -281,7 +282,7 @@ suite =
                         |> Query.has [ Selector.tag "button" ]
             , test "a link row: on the link" <|
                 \_ ->
-                    ListItem.view [ ListItem.href "#/orders/1", ListItem.id "order-1" ] "Order 1"
+                    ListItem.view [ ListItem.href (Link.internal "#/orders/1"), ListItem.id "order-1" ] "Order 1"
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "order-1" ]
                         |> Query.has [ Selector.tag "a" ]

@@ -83,12 +83,16 @@ export async function zone(url, name) {
 // Press, move in steps and release the left mouse button: a real pointer drag. `from` and
 // `to` are { x, y } in viewport pixels (take them from getBoundingClientRect).
 export async function drag(page, from, to, steps = 8) {
+  const frames = () => page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
   const at = (type, point, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', ...extra });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+  await frames();
   await at('mousePressed', from, { clickCount: 1, buttons: 1 });
+  await frames();
   for (let i = 1; i <= steps; i++) {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps, button: 'left', buttons: 1 });
+    await frames();
   }
   await at('mouseReleased', to, { clickCount: 1, buttons: 0 });
-  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await frames();
 }

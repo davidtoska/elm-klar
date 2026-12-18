@@ -43,7 +43,6 @@ const problems = (allow = /\/auth\/(me|login)\b/) => page.errors.filter(error =>
 async function checkPage() {
   return page.evaluate(`(() => {
     const found = [];
-    // KLAR GAP: the month span of TimeGrid draws id="" on its weekday header row (reported in FINDINGS.md); an empty id is not counted.
     const ids = [...document.querySelectorAll('[id]')].map(e => e.id).filter(id => id !== '');
     for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) found.push('duplicate id ' + id);
     for (const e of document.querySelectorAll('[aria-labelledby],[aria-describedby],[aria-controls]')) {
@@ -162,26 +161,18 @@ async function showGridWith(title) {
 test('J2 drag an event an hour later: it is saved through PATCH and drawn there', { timeout: 180000 }, async () => {
   const day = await dayOfShownWeek(4);
   await page.evaluate(`fetch('calendar/v3/calendars/primary/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ summary: 'J2 Move me', start: { dateTime: '${day}T13:00:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '${day}T14:00:00', timeZone: 'Europe/Oslo' } }) }).then(r => r.status)`);
+    body: JSON.stringify({ summary: 'J2 Move me', start: { dateTime: '${day}T17:00:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '${day}T18:00:00', timeZone: 'Europe/Oslo' } }) }).then(r => r.status)`);
   await showGridWith('J2 Move me');
-  const { from, to } = await page.evaluate(`(() => {
-    const e = ${gridEvent('J2 Move me')};
-    e.scrollIntoView({ block: 'center' });
-    const r = e.getBoundingClientRect();
-    const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
-    const slot = column.height / 48;
-    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
-  })()`);
-  await drag(page, from, to);
-  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('14:00 to 15:00')`, 'the event drawn an hour later');
+  await dragTwoSlotsDown('J2 Move me');
+  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('18:00 to 19:00')`, 'the event drawn an hour later');
   let saved;
   for (let attempt = 0; attempt < 20; attempt++) {
     saved = await eventByTitle('J2 Move me');
-    if (saved.start.dateTime.includes('T14:00')) break;
+    if (saved.start.dateTime.includes('T18:00')) break;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  assert.match(saved.start.dateTime, new RegExp(`^${day}T14:00`), 'the server has the new start');
-  assert.match(saved.end.dateTime, new RegExp(`^${day}T15:00`), 'and the new end');
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T18:00`), 'the server has the new start');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T19:00`), 'and the new end');
   assert.deepEqual(problems(), []);
 });
 
@@ -196,12 +187,12 @@ test('J3 keyboard resize: Space picks the event up, Shift+Down makes it a slot l
   let saved;
   for (let attempt = 0; attempt < 40; attempt++) {
     saved = await eventByTitle('J2 Move me');
-    if (saved.end.dateTime.includes('T15:30')) break;
+    if (saved.end.dateTime.includes('T19:30')) break;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  assert.match(saved.start.dateTime, new RegExp(`^${day}T14:00`), 'the start stays');
-  assert.match(saved.end.dateTime, new RegExp(`^${day}T15:30`), 'the end is a slot later');
-  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('14:00 to 15:30')`, 'the grid draws the new end');
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T18:00`), 'the start stays');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T19:30`), 'the end is a slot later');
+  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('18:00 to 19:30')`, 'the grid draws the new end');
   assert.deepEqual(problems(), []);
 });
 
@@ -346,7 +337,7 @@ test('a day header of the week opens that day', { timeout: 120000 }, async () =>
   assert.deepEqual(problems(/./), []);
 });
 
-const agendaRow = title => `[...document.querySelectorAll('[id^="agenda-row-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
+const agendaRow = title => `[...document.querySelectorAll('[id^="occurrence-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
 // Right-clicks the element and waits for the context menu. Under load the row can be redrawn (a poll
 // answer, the end of a scroll) between measuring it and the press, so the press lands beside it and
 // no menu opens: look again at where the row is now and press again, until the menu is there.
@@ -411,24 +402,16 @@ test('agenda: a right-click on a row opens Open and Delete; Delete asks and remo
 
 test('Undo after a move: the toast offers it and the server has the old time again', { timeout: 240000 }, async () => {
   const day = await dayOfShownWeek(2);
-  assert.equal(await postEvent('N8 Undo me', day, '13:00', '14:00'), 200);
+  assert.equal(await postEvent('N8 Undo me', day, '17:00', '18:00'), 200);
   await showGridWith('N8 Undo me');
-  const { from, to } = await page.evaluate(`(() => {
-    const e = ${gridEvent('N8 Undo me')};
-    e.scrollIntoView({ block: 'center' });
-    const r = e.getBoundingClientRect();
-    const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
-    const slot = column.height / 48;
-    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
-  })()`);
-  await drag(page, from, to);
-  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('14:00 to 15:00')`, 'the event drawn an hour later');
+  await dragTwoSlotsDown('N8 Undo me');
+  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('18:00 to 19:00')`, 'the event drawn an hour later');
   await page.wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
   await page.click('button', 'Undo');
-  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('13:00 to 14:00')`, 'the event back at 13:00');
+  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('17:00 to 18:00')`, 'the event back at 17:00');
   const saved = await eventByTitle('N8 Undo me');
-  assert.match(saved.start.dateTime, new RegExp(`^${day}T13:00`), 'the server has the old start');
-  assert.match(saved.end.dateTime, new RegExp(`^${day}T14:00`), 'and the old end');
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T17:00`), 'the server has the old start');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T18:00`), 'and the old end');
   assert.deepEqual(problems(/./), []);
 });
 
@@ -437,13 +420,41 @@ const newApiWrite = (method, path, body, key) => page.evaluate(`fetch(${JSON.str
   headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify(key)} }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async r => ({ status: r.status, body: await r.json() }))`);
 const editShape = (calendarId, id) => page.evaluate(`fetch('api/events/${encodeURIComponent(calendarId)}/${id}/edit').then(r => r.json())`);
 const dragTwoSlotsDown = async title => {
-  const { from, to } = await page.evaluate(`(() => {
+  const { from, to } = await page.evaluate(`(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+    // Wait for TimeGrid.reveal (7*60) on initial page load so it cannot yank the scroll mid-drag.
+    for (let i = 0; i < 20; i++) {
+      const e = ${gridEvent(title)};
+      const body = e?.closest('.klar-time-grid__body');
+      if (body && body.scrollTop > 0) break;
+      await sleep(50);
+    }
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const e = ${gridEvent(title)};
+      e.scrollIntoView({ block: 'center' });
+      await frame(); await frame();
+      const r1 = e.getBoundingClientRect();
+      await sleep(100);
+      await frame();
+      const e2 = ${gridEvent(title)};
+      const r2 = e2.getBoundingClientRect();
+      if (Math.abs(r1.y - r2.y) > 1 || Math.abs(r1.x - r2.x) > 1) continue;
+      const column = e2.closest('.klar-time-grid__column').getBoundingClientRect();
+      const slot = column.height / 48;
+      const dy = Math.min(8, Math.max(4, r2.height * 0.25));
+      const from = { x: r2.x + r2.width / 2, y: r2.y + dy };
+      const hit = document.elementFromPoint(from.x, from.y);
+      if (hit && (hit === e2 || e2.contains(hit))) {
+        return { from, to: { x: from.x, y: from.y + 2 * slot } };
+      }
+    }
     const e = ${gridEvent(title)};
-    e.scrollIntoView({ block: 'center' });
     const r = e.getBoundingClientRect();
     const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
     const slot = column.height / 48;
-    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
+    const dy = Math.min(8, Math.max(4, r.height * 0.25));
+    return { from: { x: r.x + r.width / 2, y: r.y + dy }, to: { x: r.x + r.width / 2, y: r.y + dy + 2 * slot } };
   })()`);
   await drag(page, from, to);
 };
@@ -473,7 +484,7 @@ test('J5 series, this event: a drag asks the scope; one stand-up moves, next wee
 test('J6 series, following: a drag with "This and following events" splits the series in two', { timeout: 240000 }, async () => {
   const first = await dayOfShownWeek(-5);
   const next = await dayOfShownWeek(9);
-  const made = await newApiWrite('POST', 'api/events', { title: 'J6 Weekly', start: `${first}T06:00`, end: `${first}T06:30`, zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `j6-${Date.now()}`);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J6 Weekly', start: `${first}T18:30`, end: `${first}T19:00`, zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `j6-${Date.now()}`);
   assert.equal(made.status, 201);
   const { calendarId, id } = made.body.event;
   await showGridWith('J6 Weekly');
@@ -482,14 +493,14 @@ test('J6 series, following: a drag with "This and following events" splits the s
   await page.evaluate('[...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\")).click()');
   await page.wait('[...document.querySelectorAll(\"input[type=radio][name=move-scope]\")].find(i => ((i.labels && i.labels[0]?.textContent) || i.closest(\"label\")?.textContent || \"\").includes(\"following\")).checked', 'following chosen');
   await page.click('button', 'Move');
-  await page.wait(`(${gridEvent('J6 Weekly')})?.getAttribute('aria-label').includes('07:00 to 07:30')`, 'the series drawn an hour later');
+  await page.wait(`(${gridEvent('J6 Weekly')})?.getAttribute('aria-label').includes('19:30 to 20:00')`, 'the series drawn an hour later');
   // The draft is drawn at the new time while the save is still on its way: wait for the server.
   const seriesCount = () => page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?q=J6').then(r => r.json()).then(j => j.items.filter(e => (e.recurrence || []).length > 0 && e.status !== 'cancelled').length)`);
   await until(seriesCount, 2, 'two series exist');
   const later = await page.evaluate(`fetch('api/occurrences?from=${next}&to=${next}&zone=Europe/Oslo').then(r => r.json())`);
   const nextOne = later.items.find(i => i.title === 'J6 Weekly');
   assert.ok(nextOne && nextOne.eventId !== id, 'next week belongs to the new series');
-  assert.equal(nextOne.startMs, Date.parse(`${next}T07:00:00+01:00`), 'and is at the new time');
+  assert.equal(nextOne.startMs, Date.parse(`${next}T19:30:00+01:00`), 'and is at the new time');
   assert.deepEqual(problems(/./), []);
 });
 
@@ -498,13 +509,13 @@ test('J7 series, delete one: "Only" that date goes, the other occurrences stay',
   assert.equal(made.status, 201);
   await open(`${app.url}/?j7#/agenda/2026-12-14`);
   await page.wait(signedInSelector + ' && !!(' + agendaRow('J7 Weekly') + ')', 'the series in the agenda');
-  const rows = () => page.evaluate(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
+  const rows = () => page.evaluate(`[...document.querySelectorAll('[id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
   assert.equal(await rows(), 3, 'three occurrences listed');
   await rightClick(agendaRow('J7 Weekly'));
   await page.click('[role=menu] [role=menuitem]', 'Delete');
   await page.wait('!!document.querySelector("[role=alertdialog]") && document.querySelector("[role=alertdialog]").textContent.includes("Only")', 'the question which events');
   await page.click('[role=alertdialog] button', 'Delete');
-  await page.wait(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
+  await page.wait(`[...document.querySelectorAll('[id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
   const left = await page.evaluate(`fetch('api/occurrences?from=2026-12-14&to=2027-01-03&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.filter(i => i.title === 'J7 Weekly').map(i => i.startMs))`);
   assert.deepEqual(left, [Date.parse('2026-12-22T17:00:00+01:00'), Date.parse('2026-12-29T17:00:00+01:00')], 'the others stay');
   assert.deepEqual(problems(/./), []);
@@ -512,22 +523,22 @@ test('J7 series, delete one: "Only" that date goes, the other occurrences stay',
 
 test('J10 a time change asks again: the drag says "1 guest will be asked", the reply is waiting, Undo restores it', { timeout: 240000 }, async () => {
   const day = await dayOfShownWeek(3);
-  const made = await newApiWrite('POST', 'api/events', { title: 'J10 Sync', start: `${day}T10:00`, end: `${day}T11:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] }, `j10-${Date.now()}`);
+  const made = await newApiWrite('POST', 'api/events', { title: 'J10 Sync', start: `${day}T17:00`, end: `${day}T18:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] }, `j10-${Date.now()}`);
   assert.equal(made.status, 201);
   const { calendarId, id } = made.body.event;
   await showGridWith('J10 Sync');
   await dragTwoSlotsDown('J10 Sync');
   await page.wait('document.body.innerText.includes("1 guest will be asked to reply again.")', 'the guest count');
   await page.click('button', 'Move');
-  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('11:00 to 12:00')`, 'the meeting drawn an hour later');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('18:00 to 19:00')`, 'the meeting drawn an hour later');
   const moved = await editShape(calendarId, id);
-  assert.equal(moved.start, `${day}T11:00`);
+  assert.equal(moved.start, `${day}T18:00`);
   assert.equal(moved.guests[0].response, 'needsAction', 'the guest is asked again');
   await page.wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
   await page.click('button', 'Undo');
-  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('10:00 to 11:00')`, 'the meeting back at 10:00');
+  await page.wait(`(${gridEvent('J10 Sync')})?.getAttribute('aria-label').includes('17:00 to 18:00')`, 'the meeting back at 17:00');
   const back = await editShape(calendarId, id);
-  assert.equal(back.start, `${day}T10:00`, 'the server has the old time');
+  assert.equal(back.start, `${day}T17:00`, 'the server has the old time');
   assert.deepEqual(problems(/./), []);
 });
 

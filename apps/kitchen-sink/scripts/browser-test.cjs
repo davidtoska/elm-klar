@@ -11,7 +11,10 @@ const unexpectedConsoleErrors = [];
 const screenshots = path.join(root,'test-results');
 fs.mkdirSync(screenshots,{recursive:true});
 (async()=>{
-  const browser = await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || 'chrome'});
+  const launchOpts = process.env.KLAR_BROWSER
+    ? { headless: true, executablePath: process.env.KLAR_BROWSER }
+    : { headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' };
+  const browser = await chromium.launch(launchOpts);
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
   page.setDefaultTimeout(8000);
   page.on('pageerror',error=>errors.push(error.message));
@@ -296,9 +299,11 @@ fs.mkdirSync(screenshots,{recursive:true});
     await go('AI');
     const review=page.locator('#component-AiReview');
     await review.getByRole('radio',{name:'Approve',exact:true}).focus();await page.keyboard.press('Space');
-    const saved=page.waitForResponse(r=>r.url().endsWith('/api/documents/review')&&r.request().method()==='PUT');
-    await review.getByRole('button',{name:'Save review decisions',exact:true}).click();
-    assert((await saved).ok());
+    const [saved] = await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith('/api/documents/review')&&r.request().method()==='PUT'),
+      review.getByRole('button',{name:/^Save review decisions/}).click(),
+    ]);
+    assert(saved.ok());
   });
   await test('context menu and split button',async()=>{
     await go('Overlays');

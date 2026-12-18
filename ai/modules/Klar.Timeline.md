@@ -23,7 +23,7 @@ withIcon : Icon.Icon -> Event msg -> Event msg
 withAuthor : String -> Event msg -> Event msg
 withAuthorImage : String -> Event msg -> Event msg
 withDetails : Html msg -> Event msg -> Event msg
-withHref : String -> Event msg -> Event msg
+withHref : Link.Target -> Event msg -> Event msg
 withOnClick : msg -> Event msg -> Event msg
 
 -- Look and time
@@ -280,16 +280,17 @@ the keyboard and whether it is open is not part of your model.
 ### `withHref`
 
 ```elm
-withHref : String -> Event msg -> Event msg
+withHref : Link.Target -> Event msg -> Event msg
 ```
 
-Makes the title a link to this URL: the record the event is about ("Order
+Makes the title a link to a checked destination (`Link.internal`, `Link.external`,
+`Link.download` or `Link.serverFile`): the record the event is about ("Order
 1042 shipped" opens the order). It is a real `<a href>`, so it can be opened in a
 new tab, and in a `Browser.application` a click is a `UrlRequest`. `withHref` and
 `withOnClick` replace each other.
 
     Timeline.event "ev-1042" shippedAt "Order 1042 shipped"
-        |> Timeline.withHref "/orders/1042"
+        |> Timeline.withHref (Link.internal "/orders/1042")
 
 ### `withOnClick`
 

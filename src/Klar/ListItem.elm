@@ -12,13 +12,14 @@ module Klar.ListItem exposing
 Use when: the application shows records such as orders, tickets and files, a menu of things to open, or a master list next to a detail pane.
 Do not use when: people must search, sort and act on many rows of one kind (use `Klar.Table`), or the list has thousands of rows (use `Klar.VirtualList` with `ListItem.content`).
 
+    import Klar.Link as Link
     import Klar.ListItem as ListItem
     import Klar.Remote as Remote
 
     -- a list that never changes while the user is on it
     ListItem.list [ ListItem.ariaLabel "Settings" ]
-        [ ListItem.view [ ListItem.icon Icon.user, ListItem.href "#/settings/profile" ] "Profile"
-        , ListItem.view [ ListItem.icon Icon.lock, ListItem.href "#/settings/security" ] "Security"
+        [ ListItem.view [ ListItem.icon Icon.user, ListItem.href (Link.internal "#/settings/profile") ] "Profile"
+        , ListItem.view [ ListItem.icon Icon.lock, ListItem.href (Link.internal "#/settings/security") ] "Security"
         ]
 
     -- records from the backend: every row keyed by the id of its record
@@ -109,6 +110,8 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
+import Klar.Link as Link
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Search as Search
@@ -143,7 +146,7 @@ type alias RowConfig msg =
     , selected : Bool
     , disabled : Bool
     , onClick : Maybe msg
-    , href : Maybe String
+    , href : Maybe Link.Target
     , accent : Maybe Tone
     , id : Maybe String
     , ariaLabel : Maybe String
@@ -252,13 +255,13 @@ onClick msg =
     Attribute (\config -> { config | onClick = Just msg })
 
 
-{-| Makes the row a link to this URL. Use `#/path` for links inside a single page
-application. If the row also has an `onClick` message, it is sent when the link
-is followed with a plain click (see `onClick`).
+{-| Makes the row a link to a checked destination (`Link.internal`, `Link.external`,
+`Link.download` or `Link.serverFile`). If the row also has an `onClick` message, it
+is sent when the link is followed with a plain click (see `onClick`).
 -}
-href : String -> Attribute msg
-href url =
-    Attribute (\config -> { config | href = Just url })
+href : Link.Target -> Attribute msg
+href target =
+    Attribute (\config -> { config | href = Just target })
 
 
 {-| A colored strip at the left edge: a status the user should see in a long
@@ -282,7 +285,7 @@ for the row, are the whole title as before. Only the title is marked, not the
 
     ListItem.view
         [ ListItem.avatar customer.name
-        , ListItem.href ("#/customers/" ++ customer.id)
+        , ListItem.href (Link.internal ("#/customers/" ++ customer.id))
         , ListItem.highlight model.searchText
         ]
         customer.name
@@ -456,16 +459,25 @@ row root config title =
         main_ =
             if clickable then
                 case config.href of
-                    Just url ->
+                    Just target ->
+                        let
+                            opensTab =
+                                Destination.opensInNewTab target
+                        in
                         Html.a
                             (commonAttributes
                                 ++ clickableAttributes
                                 ++ (if config.disabled then
                                         -- a link without `href` has no role of its own
-                                        [ Attr.attribute "role" "link" ]
+                                        [ Attr.attribute "role" "link"
+                                        , Attr.attribute "target" "_self"
+                                        ]
 
                                     else
-                                        [ Attr.href url
+                                        [ Destination.hrefAttribute target
+                                        , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                                        , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+                                        , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
                                         , Internal.attrMaybe plainClick config.onClick
                                         ]
                                    )

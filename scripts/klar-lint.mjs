@@ -38,6 +38,8 @@
 //                             A list that is not a literal (`X.view attrs`) is the caller's to complete.
 // - table-without-aria-label  (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
 // - tabs-without-aria-label   (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
+// - hardcoded-idempotency-key (WARNING) `Api.keyFromString "<literal>"` — hardcoded idempotency keys
+//                             cause `klar-go` to replay or reject distinct writes; use `Api.nextKey`.
 //
 // WARNING rules print `file:line warning rule ...` and do not change the exit code.
 //
@@ -68,10 +70,11 @@ export const RULES = [
   'missing-settings',
   'table-without-aria-label',
   'tabs-without-aria-label',
+  'hardcoded-idempotency-key',
 ];
 
 // Rules that report but do not fail the run.
-export const WARN_RULES = new Set(['missing-settings', 'table-without-aria-label', 'tabs-without-aria-label']);
+export const WARN_RULES = new Set(['missing-settings', 'table-without-aria-label', 'tabs-without-aria-label', 'hardcoded-idempotency-key']);
 
 // ---- Source reading
 
@@ -573,6 +576,25 @@ function withoutAttribute(module, name, rule, what) {
 const tableWithoutAriaLabel = withoutAttribute('Klar.Table', 'ariaLabel', 'table-without-aria-label', 'Table.view');
 const tabsWithoutAriaLabel = withoutAttribute('Klar.Tabs', 'ariaLabel', 'tabs-without-aria-label', 'Tabs.view');
 
+function hardcodedIdempotencyKey(files) {
+  const out = [];
+  for (const src of files) {
+    for (const site of uses(src, 'Klar.Api', ['keyFromString'])) {
+      const after = src.text.slice(site.end, site.end + 120);
+      if (/^\s*"[^"]*"/.test(after)) {
+        out.push({
+          src,
+          index: site.index,
+          rule: 'hardcoded-idempotency-key',
+          message: 'Api.keyFromString is called with a string literal; reusing a fixed idempotency key across writes replays or rejects later requests',
+          fix: 'FULLSTACK.md "Non-negotiable SaaS invariants": generate keys with Api.nextKey from an Api.Idempotency counter in your model, and reuse the same Key only when retrying that exact write',
+        });
+      }
+    }
+  }
+  return out;
+}
+
 const CHECKS = [
   overlayNotHosted,
   shortcutWithoutListen,
@@ -586,6 +608,7 @@ const CHECKS = [
   missingSettings,
   tableWithoutAriaLabel,
   tabsWithoutAriaLabel,
+  hardcodedIdempotencyKey,
 ];
 
 // ---- Running

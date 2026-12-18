@@ -25,6 +25,7 @@ import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Progress as Progress
@@ -273,7 +274,7 @@ listScrollTests =
 
 linkRow : List (ListItem.Attribute Msg) -> Html Msg
 linkRow attributes =
-    ListItem.view ([ ListItem.href "#/orders/1", ListItem.onClick Opened ] ++ attributes) "Order 1"
+    ListItem.view ([ ListItem.href (Link.internal "#/orders/1"), ListItem.onClick Opened ] ++ attributes) "Order 1"
 
 
 {-| The result of a click on the link of a row: the message, or the reason why
@@ -312,7 +313,7 @@ listLinkTests =
                 linkRow []
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "a" ]
-                    |> Query.has [ Selector.attribute (Attr.href "#/orders/1") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "href" "#/orders/1") ]
         , test "is a link and not a button" <|
             \_ ->
                 linkRow []
@@ -351,7 +352,7 @@ listLinkTests =
                     |> Event.expectNotStopPropagation
         , test "a row with only an href has no click handler" <|
             \_ ->
-                ListItem.view [ ListItem.href "#/orders/1" ] "Order 1"
+                ListItem.view [ ListItem.href (Link.internal "#/orders/1") ] "Order 1"
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "a" ]
                     |> Event.simulate Event.click
@@ -370,7 +371,7 @@ listLinkTests =
                 linkRow [ ListItem.disabled True ]
                     |> Expect.all
                         [ howMany [ Selector.tag "a", Selector.attribute (Attr.attribute "aria-disabled" "true") ] 1
-                        , howMany [ Selector.tag "a", Selector.attribute (Attr.href "#/orders/1") ] 0
+                        , howMany [ Selector.tag "a", Selector.attribute (Attr.attribute "href" "#/orders/1") ] 0
                         , howMany [ Selector.tag "button" ] 0
                         ]
         ]
@@ -389,7 +390,7 @@ listLabelTests =
                     |> howMany [ Selector.tag "button", ariaLabel "Open order 1" ] 1
         , test "names a row that is a link" <|
             \_ ->
-                ListItem.view [ ListItem.href "#/orders/1", ListItem.rowAriaLabel "Open order 1" ] "Order 1"
+                ListItem.view [ ListItem.href (Link.internal "#/orders/1"), ListItem.rowAriaLabel "Open order 1" ] "Order 1"
                     |> howMany [ Selector.tag "a", ariaLabel "Open order 1" ] 1
         , test "names a row that is a link with an onClick" <|
             \_ ->

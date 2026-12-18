@@ -526,7 +526,7 @@ that match, and the table only records what the user asks for. Compare
 
             fetch =
                 if Table.query table /= Table.query model.table then
-                    Api.searchOrders (Table.query table)
+                    Backend.searchOrders (Table.query table)
 
                 else
                     Cmd.none
@@ -1815,7 +1815,7 @@ Focus stays on the field.
                 ( { model | tagPicker = Select.setValue Nothing picker }
                 , Cmd.batch
                     [ Cmd.map TagMsg cmd
-                    , Api.tagOrders tag (Table.selection orderIds model.table)
+                    , Backend.tagOrders tag (Table.selection orderIds model.table)
                     ]
                 )
 

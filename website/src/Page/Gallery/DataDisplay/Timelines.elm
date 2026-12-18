@@ -8,6 +8,7 @@ import Html exposing (Html)
 import Klar
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
@@ -113,7 +114,7 @@ view playground settings locale model =
     , Timeline.total 40
     ]
     [ Timeline.event "e1" confirmedAt "Order ORD-10042 confirmed"
-        |> Timeline.withHref "/orders/10042"
+        |> Timeline.withHref (Link.internal "/orders/10042")
         |> Timeline.withAuthor "Maya Patel"
         |> Timeline.withIcon Icon.clipboardCheck
         |> Timeline.withDescription "Stock is reserved for all lines."
@@ -310,7 +311,7 @@ orderEventOfKind playground kind id time who =
         0 ->
             Timeline.event id time ("Order " ++ who.orderId ++ " confirmed")
                 -- the title is a link to the record (withHref)
-                |> Timeline.withHref "#/orders"
+                |> Timeline.withHref (Link.internal "#/orders")
                 |> Timeline.withAuthor who.owner
                 |> Timeline.withIcon Icon.clipboardCheck
                 |> Timeline.withDescription ("Confirmed by " ++ who.customer ++ ". Stock is reserved for all lines.")

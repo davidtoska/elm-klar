@@ -752,9 +752,6 @@ Traps:
 - The page that the parser does not know is a value (`NotFound`), not a crash: draw a
   not-found page inside the shell.
 
-Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
-[fleet http.go](../apps/fleet/server/http.go).
-
 ## 11. Server list with a filter outside the table (ServerList)
 
 Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Remote`,
@@ -1218,9 +1215,6 @@ Traps:
 - `Select.setValue` may run before the statuses have loaded (two requests): the field shows
   "Loading ..." and then the chosen label, never the raw value, with no message in between.
 
-Real: the issue page of [tracker Main.elm](../apps/tracker/src/Main.elm) (`issueView`) keeps
-the key as its `h1` and the issue's title as subtitle, the variant for a key people quote.
-
 ## 13. A form select searched on the server (Form.select + serverSearch)
 
 Modules: `Form`, `Form.Spec`, `Select`, `Remote`.
@@ -1504,8 +1498,7 @@ PageHeader.actions
    Do not draw a "Print" button that does nothing but explain the shortcut, and do not listen to
    Ctrl P with `Klar.Shortcut`: the browser's print dialog already answers it.
 4. An app that may use ports can make the hint a real button: a port that calls `window.print()`
-   (`app.ports.printPage.subscribe(function () { window.print(); });`), as
-   [ledger InvoicePrint.elm](../apps/ledger/src/Page/InvoicePrint.elm) does. Keep the hint for apps
+   (`app.ports.printPage.subscribe(function () { window.print(); });`). Keep the hint for apps
    that may not.
 
 Traps:
@@ -1527,8 +1520,7 @@ There are two ways, and the choice is how much the paper has to look like the sc
   `Table.hiddenByDefault` on the rest), or set the page to landscape in your own
   `@media print { @page { size: landscape } }`.
 - **A document with a fixed layout** (an invoice, a delivery note): a plain `Html.table` with
-  your own print classes, as [ledger InvoicePrint.elm](../apps/ledger/src/Page/InvoicePrint.elm)
-  does. Klar has no stateless printable table view; the interactive `Table` is for the screen.
+  your own print classes. Klar has no stateless printable table view; the interactive `Table` is for the screen.
 
 ```elm
 Table.view TableMsg
@@ -1730,9 +1722,6 @@ Traps:
 - The order of the list is the stacking order: a dialog that another one opens comes after it,
   inside the page's list as across lists.
 - The dialog ids are DOM ids: unique across the page's dialogs and `Main`'s own.
-
-Real: [people Main.elm](../apps/people/src/Main.elm) (`overlays`, the approvals page) and
-[ledger Main.elm](../apps/ledger/src/Main.elm) (`pageOverlays`, the periods page).
 
 ## 17. The page's scope in the address (ServerList.setParams)
 
@@ -2343,8 +2332,7 @@ Traps:
 - An old record whose account fails its mask is loaded as it is and blocks the save until
   it is corrected (see `Spec.masked`).
 
-Real: [people EmployeeEdit.elm](../apps/people/src/Page/EmployeeEdit.elm) (bank account in
-Norway or abroad); tested in `tests/FormServerDataTest.elm`.
+Tested in `tests/FormServerDataTest.elm`.
 
 ## 24. Splitting a page module that has grown past 800 lines
 
@@ -2378,10 +2366,6 @@ Traps:
 - Component states (`Table.State`, `Form.State`, `ServerList.State`) stay in the one
   `Model`; their `update` calls stay in `update`, so each component message is handled once.
 - Copy (both languages) can move to `Page/Orders/Copy.elm` the same way.
-
-Seen in: [people EmployeeActions.elm](../apps/people/src/Page/EmployeeActions.elm) takes a
-record of message constructors (`{ toMsg, go, terminate }`), the workaround this recipe
-replaces; it works for one small view, but each new button widens the record.
 
 ## 25. An audit log paged by cursor (AuditLog.onLoadMore)
 
@@ -2437,9 +2421,6 @@ Traps:
   (then the answers to the old cursor are dropped by the `asked /= model.cursor` check).
 - New rows at the top (a poll) go in front of the list, `fresh ++ old`, without touching the
   cursor, which belongs to the end of the list. Drop a fresh row whose id is already there.
-
-Real: [console TenantAudit.elm](../apps/console/src/Page/TenantAudit.elm) (it re-requests a growing first page; the
-cursor above replaces that).
 
 ## 26. Live polling: pause when hidden, Live / Paused, announce new rows
 
@@ -2518,8 +2499,6 @@ Traps:
   (`running`). Do not scroll or move focus when rows arrive.
 - Fetch "newer than" the newest id you hold, never page 1 again, and drop rows whose id you
   already have.
-
-Real: [console Live.elm](../apps/console/src/Live.elm) (the Live / Paused button and the visibility).
 
 ## 27. A shortcut that belongs to one page
 
@@ -2631,7 +2610,3 @@ Traps:
 - Do not use it for what CSS already does (the grid, the shell, the table's scroll): a
   second mechanism for the same width disagrees with the first at the breakpoint.
 - Test at 390px and at 700px, the two sides of the number.
-
-Real: [campus Main.elm](../apps/campus/src/Main.elm) (`Resized`, `narrow`) and
-[campus TimetableDay.elm](../apps/campus/src/Page/TimetableDay.elm) (rooms as columns only when wide);
-[pulse Logs.elm](../apps/pulse/src/Page/Logs.elm) switches the columns of its table.

@@ -60,6 +60,7 @@ const holders = {
   'Platform.Sub': ['Sub'],
   Task: ['Task'],
   'Json.Decode': ['Decoder'],
+  Http: ['Expect', 'Resolver'],
 };
 // The default imports of every Elm module that matter here.
 const defaults = { Cmd: 'Platform.Cmd', Sub: 'Platform.Sub' };

@@ -546,7 +546,7 @@ millions of rows).
 
 Put the three parts where you want them: the saved views and the filter bar above the
 table. Each takes the attributes of its component (`Table.columns`, `FilterBar.fields`,
-a `locale`...) and adds the ones that this module owns: the rows, the total, the retry,
+`Table.settings`...) and adds the ones that this module owns: the rows, the total, the retry,
 the match count, the saved views' current rule and query.
 
 ### `viewTable`

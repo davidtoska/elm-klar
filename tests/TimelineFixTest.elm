@@ -7,6 +7,7 @@ the day headings, and an id that can take focus.
 import Expect
 import Html.Attributes
 import Klar.Date as Date exposing (Date)
+import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Settings as Settings
@@ -87,10 +88,10 @@ suite =
                     |> Query.has [ Selector.text "Viser 1 av 340 hendelser" ]
         , test "withHref makes the title a link" <|
             \_ ->
-                Timeline.view [] [ Timeline.event "a" (Time.millisToPosix 1000) "Order 1042 shipped" |> Timeline.withHref "/orders/1042" ]
+                Timeline.view [] [ Timeline.event "a" (Time.millisToPosix 1000) "Order 1042 shipped" |> Timeline.withHref (Link.internal "/orders/1042") ]
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "a", Selector.class "klar-timeline__title" ]
-                    |> Query.has [ Selector.attribute (Html.Attributes.href "/orders/1042"), Selector.text "Order 1042 shipped" ]
+                    |> Query.has [ Selector.attribute (Html.Attributes.attribute "href" "/orders/1042"), Selector.text "Order 1042 shipped" ]
         , test "withOnClick makes the title a button that sends the message" <|
             \_ ->
                 Timeline.view [] [ Timeline.event "a" (Time.millisToPosix 1000) "Order 1042 shipped" |> Timeline.withOnClick More ]

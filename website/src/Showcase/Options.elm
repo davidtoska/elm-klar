@@ -1157,7 +1157,7 @@ forComponent component =
             , { name = "selected", type_ = "Bool", description = "Marks the current row of a master list: tinted, with a bar at the left, and `aria-current` for screen readers. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "disabled", type_ = "Bool", description = "Visible but dimmed and not clickable: `onClick` and `href` are ignored, and the row is marked `aria-disabled`. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "onClick", type_ = "msg", description = "Makes the row a button that sends this message when it is clicked or activated with the keyboard. If the row also has an `href`, it is a link, and the message is sent when the link is followed with a plain click: the main mouse button or the keyboard, without Ctrl, Cmd, Shift or Alt. A click that opens the link elsewhere sends nothing, and the link", control = Example }
-            , { name = "href", type_ = "String", description = "Makes the row a link to this URL. Use `#/path` for links inside a single page application. If the row also has an `onClick` message, it is sent when the link is followed with a plain click (see `onClick`).", control = Text }
+            , { name = "href", type_ = "Link.Target", description = "Makes the row a link to a checked destination (`Link.internal`, `Link.external`, `Link.download` or `Link.serverFile`). If the row also has an `onClick` message, it is sent when the link is followed with a plain click (see `onClick`).", control = Text }
             , { name = "accent", type_ = "Tone", description = "A colored strip at the left edge: a status the user should see in a long list. `Neutral` is gray, `Primary` and `Info` are blue, and `Success`, `Warning` and `Danger` have colors of their own. A color says nothing to a screen reader, so the status must also be in the text of the row (the `meta` or the `secondary` line); in the high-contrast mode of", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
             , { name = "highlight", type_ = "String", description = "Marks where the search text matched in the title, for a list of search results: the same marks as [`Search.highlight`](Klar-Search#highlight) (case and diacritics ignored, every word of the query, a `<mark class=\"klar-highlight\">` for each part). The title stays text: its tooltip, and the name a screen reader reads for the row, are the whole title ", control = Text }
             , { name = "id", type_ = "String", description = "The DOM id of the row. A row with `onClick` or `href` puts it on its button or link, the element that takes the focus, so `Klar.focus` with this id brings the keyboard back to the row (after a delete or a retry); any other row puts it on its `li`.", control = Text }
@@ -4940,7 +4940,17 @@ klarListItem config original =
                     )
             , Config.get config "ListItem" "selected" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarListItem.selected)
             , Config.get config "ListItem" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarListItem.disabled)
-            , Config.get config "ListItem" "href" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarListItem.href)
+            , Config.get config "ListItem" "href"
+                |> Maybe.andThen
+                    (\value ->
+                        (if String.startsWith "#/" value || String.startsWith "/" value then
+                            Just (KlarLink.internal value)
+
+                         else
+                            KlarLink.external value
+                        )
+                            |> Maybe.map KlarListItem.href
+                    )
             , Config.get config "ListItem" "accent" |> Maybe.andThen (\value -> Config.choice [ ( "Neutral", Theme.Neutral ), ( "Primary", Theme.Primary ), ( "Info", Theme.Info ), ( "Success", Theme.Success ), ( "Warning", Theme.Warning ), ( "Danger", Theme.Danger ) ] value |> Maybe.map KlarListItem.accent)
             , Config.get config "ListItem" "highlight" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarListItem.highlight)
             , Config.get config "ListItem" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarListItem.id)

@@ -34,7 +34,7 @@ function checkLinks(file) {
     if (!fs.existsSync(path.resolve(root, path.dirname(file), link))) problems.push(`${file}: the link ${link} points at nothing`);
   }
 }
-const guides = ['AI.md', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'ROADMAP.md', 'CHANGELOG.md', 'website/README.md', 'website/HTTP.md', 'apps/README.md', 'apps/calendar/README.md', 'apps/kitchen-sink/README.md', 'apps/realworld/README.md', 'apps/realworld/FINDINGS.md'];
+const guides = ['AI.md', 'FULLSTACK.md', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'ROADMAP.md', 'CHANGELOG.md', 'website/README.md', 'website/HTTP.md', 'apps/README.md', 'apps/calendar/README.md', 'apps/kitchen-sink/README.md', 'apps/realworld/README.md', 'apps/realworld/FINDINGS.md'];
 for (const file of guides) checkLinks(file);
 
 if (problems.length > 0) {

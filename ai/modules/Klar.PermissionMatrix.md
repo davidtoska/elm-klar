@@ -121,12 +121,12 @@ Quick path: `init`, `update`, `matrix`, `onChange`, `saved`, `unsavedChanges`, `
                 PermissionMatrix.unsavedChanges (cellOf model.savedGrants)
                     (toMatrix (Remote.withDefault model.savedGrants model.grants))
         in
-        ( model, Api.saveGrants changes GrantsSaved )
+        ( model, Backend.saveGrants changes GrantsSaved )
 
     Reload ->
         -- "Try again" goes away while the grants load: the matrix takes the focus
         ( { model | grants = Remote.refresh model.grants }
-        , Cmd.batch [ Api.loadGrants GrantsLoaded, Klar.focus "role-matrix" NoOp ]
+        , Cmd.batch [ Backend.loadGrants GrantsLoaded, Klar.focus "role-matrix" NoOp ]
         )
 
     GrantsLoaded (Ok fromServer) ->

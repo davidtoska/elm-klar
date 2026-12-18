@@ -25,11 +25,8 @@ roadmap item is not a confirmed test.
 
 ### 1. Input, remote state and API consistency
 
-- Make `Settings` the source of the language too: components with built-in text
-  take `settings` instead of their own `locale` attribute.
-- Audit growing exposed records/unions (`Select.Option`, `Field.Config`, table
-  filters). Finish naming consistency (`onSelect`/`onActivate`,
-  tree/picking node vocabulary) before the API is published.
+- Audit growing exposed records (`Select.Option`, `Field.Config`, table filters) as
+  new requirements appear in `1.x`.
 - Finish the form audit of control-specific refusal texts in error summaries,
   including repeating rows and custom controls. Application record/session
   correlation remains separate from the shared submission lifecycle.
@@ -56,7 +53,7 @@ roadmap item is not a confirmed test.
 
 ## On demand (not in 1.0.0)
 
-Cut from the first release after the survey of what the ten applications asked for.
+Cut from the first release after reviewing what the reference applications asked for.
 Each can come later without breaking 1.0.0, as a new function or module next to the
 current one. Start one when
 a real application needs it.
@@ -128,4 +125,4 @@ implements later. Recorded 17 December 2026.
 - **Open decision.** Whether the specification replaces the Go struct with `klar` tags
   as the source of truth, or sits above it as a contract that is checked against it.
 - **Suggested first step.** Write a specification for one existing application (such
-  as Campus) after the fact and see whether the checker catches deliberate drift.
+  as Harbor) after the fact and see whether the checker catches deliberate drift.

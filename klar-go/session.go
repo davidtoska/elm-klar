@@ -152,6 +152,18 @@ func (c *Ctx[U]) SessionToken() string { return c.token }
 
 // authenticate resolves the session token (header or cookie) to the user, or answers 401.
 func (a *App[U]) authenticate(c *Ctx[U]) error {
+	if a.cfg.Authenticate != nil {
+		u, uid, err := a.cfg.Authenticate(c.R)
+		if errors.Is(err, sql.ErrNoRows) {
+			return c.Fail(401, "unauthenticated", "Sign in to continue.", "Logg inn for å fortsette.")
+		}
+		if err != nil {
+			return err
+		}
+		_, hasHeader := headerToken(c.R)
+		c.User, c.userID, c.signedIn, c.byHeader = u, uid, true, a.cfg.SessionHeader && hasHeader
+		return nil
+	}
 	token, byHeader := a.requestToken(c.R)
 	if token == "" {
 		return c.Fail(401, "unauthenticated", "Sign in to continue.", "Logg inn for å fortsette.")
@@ -185,8 +197,10 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 // refusing it. Only a real fault (the database, LoadUser, a wrong answer from Config.Tenant)
 // fails.
 func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
-	if token, _ := a.requestToken(c.R); token == "" {
-		return nil
+	if a.cfg.Authenticate == nil {
+		if token, _ := a.requestToken(c.R); token == "" {
+			return nil
+		}
 	}
 	err := a.authenticate(c)
 	if err == nil {

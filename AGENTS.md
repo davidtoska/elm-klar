@@ -17,7 +17,8 @@ application with it; `README.md` is the front page of the package.
   which hand the application the `File` values, and for the CSV export of `Klar.Table`,
   which saves its file with `File.Download.string`; the library never reads or sends a file).
   `svg`, `bytes`, `parser`, `regex` and `random` are allowed, added only when a component
-  needs them. Never `elm/http` (Klar is transport neutral), never a third-party package.
+  needs them. `elm/http` is used solely by `Klar.Api` (the shared HTTP contract for
+  `klar-go` backends); UI components themselves remain transport-neutral, never a third-party package.
 - No ports, no kernel code, no `Debug`, no JavaScript in the library (`Klar.*`).
   Applications and examples may use ports and JavaScript adapters for persistence
   and external data, including IndexedDB and localStorage. Keep these adapters at
@@ -66,7 +67,7 @@ npm test             # elm-test (do not run two at once in one directory)
 npm run format       # elm-format, then LF line endings and no byte order mark
 npm run gen:ai-docs  # rewrites ai/ from the doc comments (commit the result)
 npm run check:compat # Elm 0.19.1 and the oldest allowed dependencies (needs the network)
-npm start            # builds the website and all four Go apps on http://localhost:8000
+npm start            # builds the website and all five Go apps on http://localhost:8000
 ```
 
 `package.json` owns the check sequence and individual commands. `npm run check`

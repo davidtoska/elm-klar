@@ -1338,10 +1338,12 @@ and draws no Remove buttons.
 cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
 ```
 
-The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a
-problem): the row id and the column id.
+The DOM id of a cell element: the row id and the column id. To move focus
+into a cell so the user can keep typing or pasting right away (which focuses the
+grid's keyboard/clipboard proxy as well), use `focusCell` instead of calling
+`Klar.focus` on `cellId`.
 
-    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
+    Grid.focusCell [ Grid.columns columns, Grid.rowId Ids.string .sku ] "sku-17" price model.grid
 
 ### `inputId`
 

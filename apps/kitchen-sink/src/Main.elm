@@ -15,6 +15,7 @@ import Klar.Accordion as Accordion
 import Klar.AiChat as AiChat
 import Klar.AiReview as AiReview
 import Klar.Alert as Alert
+import Klar.Api as Api
 import Klar.AppShell as AppShell
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.AuditLog as AuditLog
@@ -51,6 +52,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
+import Klar.Entity as Entity
 import Klar.ErrorState as ErrorState
 import Klar.Field as Field
 import Klar.FileDrop as FileDrop
@@ -2207,6 +2209,24 @@ viewPage model =
                 , Card.view [ Card.title "Diff", Card.id "component-Diff" ] [ Diff.view DiffMsg [ Diff.settings model.settings, Diff.ariaLabel "Customer changes" ] model.diff (Diff.lines [] "Customer: Aurora\nStatus: Draft" "Customer: Aurora Logistics\nStatus: Ready") ]
                 , Card.view [ Card.title "CodeBlock", Card.id "component-CodeBlock" ] [ CodeBlock.view [ CodeBlock.settings model.settings, CodeBlock.language CodeBlock.json, CodeBlock.download "payload.json" ] { id = "code", label = "Request payload", source = Encode.encode 2 (snapshot model) } ]
                 , Card.view [ Card.title "Compare", Card.id "component-Compare" ] [ Compare.view [ Compare.settings model.settings ] { ariaLabel = "Warehouse comparison", ids = choiceIds, id = .id, header = \r -> Text.strong r.name, fields = [ Compare.text "City" .name, Compare.text "Capacity" .capacity ] } [ { id = Choice "oslo", name = "Oslo", capacity = "2,000" }, { id = Choice "bergen", name = "Bergen", capacity = "1,400" } ] ]
+                , Card.view [ Card.title "Api", Card.id "component-Api" ]
+                    [ DescriptionList.view []
+                        [ DescriptionList.text "List endpoint" (Api.listUrl "/api/orders" (Table.query model.table))
+                        , DescriptionList.text "Idempotency key" (Api.initIdempotency "ks" |> Api.nextKey |> Tuple.first |> Api.keyToString)
+                        ]
+                    ]
+                , Card.view [ Card.title "Entity", Card.id "component-Entity" ]
+                    [ CodeBlock.view [ CodeBlock.settings model.settings, CodeBlock.language CodeBlock.json ]
+                        { id = "entity-contract"
+                        , label = "Entity contract"
+                        , source =
+                            Entity.encodeContract "orders"
+                                [ Entity.text "customer" .customer |> Entity.label { en = "Customer", nb = "Kunde" } |> Entity.required |> Entity.contract
+                                , Entity.int "total" .total |> Entity.label { en = "Total", nb = "Sum" } |> Entity.contract
+                                ]
+                                |> Encode.encode 2
+                        }
+                    ]
                 ]
 
         "Overlays" ->

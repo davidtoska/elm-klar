@@ -93,33 +93,34 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	if _, err = db.Exec(ownTables); err != nil {
-		db.Close()
-		return nil, err
-	}
-	for _, c := range laterColumns {
-		var has int
-		if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&has); err != nil {
-			break
-		}
-		if has == 0 {
-			// Another process may have added it between the check and here.
-			if _, err = db.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` ` + c[2]); err != nil {
-				if !strings.Contains(err.Error(), "duplicate column name") {
-					break
-				}
-				err = nil
-			}
-		}
-	}
-	if err == nil {
-		_, err = db.Exec(tenantIndex)
-	}
-	if err != nil {
+	if err = ensureOwnTables(db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+// ensureOwnTables creates klar's internal tables and columns idempotently on db.
+func ensureOwnTables(db *sql.DB) error {
+	if _, err := db.Exec(ownTables); err != nil {
+		return err
+	}
+	for _, c := range laterColumns {
+		var has int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&has); err != nil {
+			return err
+		}
+		if has == 0 {
+			// Another process may have added it between the check and here.
+			if _, err := db.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` ` + c[2]); err != nil {
+				if !strings.Contains(err.Error(), "duplicate column name") {
+					return err
+				}
+			}
+		}
+	}
+	_, err := db.Exec(tenantIndex)
+	return err
 }
 
 func migrate(db *sql.DB, migrations []Migration, at time.Time) error {

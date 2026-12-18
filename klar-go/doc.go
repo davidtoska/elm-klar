@@ -268,4 +268,50 @@
 // A database migrated before the package, with a table migrations of versions 1 to n, is
 // taken over on the first Open; the old table stays as migrations_before_klar (see
 // [Migration]).
+//
+// # SaaS services (opt-in)
+//
+// Every business application eventually needs the same supporting services. Each service
+// below is opt-in, creates its own klar_* tables idempotently, respects [Ctx.Tenant],
+// audits writes and uses no external systems:
+//
+//   - Optimistic concurrency: [Ctx.Conflict], [Ctx.CheckVersion] and [UpdateVersioned]
+//     return standardized 409 Problems with Current for Klar.ConflictResolver.
+//   - Preferences and saved views: [App.EnablePreferences] (GET/PUT /api/preferences) and
+//     [App.EnableSavedViews] (CRUD /api/saved-views with sharing and 409 versioning).
+//   - Notifications and live changes feed: [App.EnableNotifications] + [Ctx.Notify], and
+//     [App.EnableChangesGuarded] (or [App.EnableChanges]) + [Ctx.EmitChange] (GET /api/changes?since=...).
+//   - Virtual clock, atomic counters, durable jobs and outbox: [NewClock], [NextCounter] /
+//     [Ctx.NextNumber], [App.EnableJobs] (SQLite job queue with leases, backoff, dead-lettering
+//     and admin routes) and [App.EnableOutbox] (transactional email & webhook outbox; autonomous
+//     by default until a sender hook is configured).
+//   - Full-text search and safe CSV: [NewFTSIndex] (SQLite FTS5 with safe query sanitization),
+//     [CSVExport] / [ExportListCSV] (spreadsheet formula-injection neutralized) and two-phase
+//     [ParseCSVImport] with per-row validation preview.
+//   - Collaboration: [App.EnableHistory] (field-by-field diffs from klar_audit),
+//     [App.EnableComments] (threaded comments), [App.EnableAttachments] (SHA-256 content-addressed
+//     disk store) and [App.EnableTags].
+//   - State machines and deterministic demo data: [NewStateMachine] / [Apply] (legal transitions,
+//     permission per transition, audited) and [NewDemo] (seeded Norwegian & English seed data).
+//
+// # Composable entities and resources
+//
+// [NewResource] reflects klar:"..." struct tags once at startup (required, min, max, email,
+// sort, search, filter, readonly, detail, hidden, col=..., enum=...) and composes traits
+// ([TraitIdentity], [TraitVersioned], [TraitTimestamps], [TraitTenant], [TraitArchivable],
+// [TraitOwned], [TraitOrdered], [TraitStatus]). [Money] fields map to two SQLite columns
+// (<col>_amount, <col>_currency). By default [MountResource] ignores client-supplied
+// ownerId and status on POST/PUT ([ResourceOptions.AllowInputOwner] / [ResourceOptions.AllowInputStatus]
+// default to false) to prevent mass assignment, and supports [ResourceOptions.ScopeList] and
+// [ResourceOptions.ScopeRecord] for Level-3 record isolation. [MountResource] verifies the SQLite schema
+// at startup (failing fast on missing columns) and registers CRUD + archive/restore routes
+// using Row, Detail and Input DTO projections with the [Entity] ({meta, fields}) envelope.
+// [ResourceSpec.Contract] exposes the schema descriptor for Go-to-Elm contract verification
+// against Klar.Entity without code generation. [Config.ExternalDB] and [Config.Authenticate]
+// let an external host such as github.com/davidtoska/elm-klar/klar-go/platform reuse its pooled
+// per-tenant SQLite handle and unified authentication directly.
+//
+// For multi-tenant SaaS hosting (unified identity, tenant lifecycle, database per tenant,
+// plans, feature flags, platform staff admin with TOTP & dual approval, and tenant self-service
+// admin with 3-level access control), see subpackage github.com/davidtoska/elm-klar/klar-go/platform.
 package klar

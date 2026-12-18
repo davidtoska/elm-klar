@@ -1,9 +1,0 @@
-/* The printed invoice (S19): only the document prints, on A4, without the button. */
-@page { size: A4; margin: 15mm; }
-
-@media print {
-  #invoice-print-now { display: none !important; }
-  body { background: #fff !important; }
-  #print-invoice { max-width: none !important; }
-  #print-invoice * { color: #000 !important; box-shadow: none !important; }
-}

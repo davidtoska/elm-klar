@@ -31,7 +31,7 @@ const preview = new Set([]);
 const websiteSrc = path.join(root, 'website', 'src');
 
 const problems = [];
-for (const file of ['website/src', 'apps/calendar/src', 'apps/kitchen-sink/src', 'apps/realworld/src', 'apps/harbor/src'].flatMap(dir => walk(path.join(root, dir)))) {
+for (const file of ['website/src', 'apps/calendar/src', 'apps/kitchen-sink/src', 'apps/realworld/src', 'apps/harbor/src', 'apps/saas/src'].flatMap(dir => walk(path.join(root, dir)))) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n');
   lines.forEach((line, index) => {

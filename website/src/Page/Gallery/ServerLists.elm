@@ -17,11 +17,15 @@ from `update` when the retry works.
 import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Api as Api
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
+import Klar.Entity as Entity
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -596,6 +600,42 @@ view playground locale model =
                     "ServerList.initScrolling: no pages; the table asks for blocks of 100 rows where scrolling comes to rest, shows skeleton rows until they come, and starts over when the rule or the sort changes."
                     [ eventLog playground locale model ]
                 , Doc.configuredSection playground [] "A page that is one RemoteView" "" [ supplier playground locale model ]
+                , Doc.configuredSection playground
+                    [ "Api" ]
+                    "Fullstack API contract (Klar.Api)"
+                    "Decodes klar-go Problem responses into Klar.Remote, maps 422 field maps into Klar.Form.Submission, extracts 409 current records for ConflictResolver, manages monotone Idempotency-Key values and builds list URLs from Table.Query and ServerList.Request."
+                    [ Doc.configuredExample playground
+                        [ "Api" ]
+                        { title = "Problem decoding and list URLs"
+                        , description = Just "Pure contract helpers turn HTTP status codes, JSON error payloads and Table.Query values into Klar types."
+                        , code = Just """let
+    problem =
+        Api.problemFromStatus 422 \"\"\"{"code":"validation","message":"Some fields need attention.","fields":{"email":"Invalid email."}}\"\"\"
+
+    errors =
+        Api.fieldErrors problem
+in
+Api.listUrl "/orders" query"""
+                        }
+                        (apiContractPreview locale)
+                    ]
+                , Doc.configuredSection playground
+                    [ "Entity" ]
+                    "Composable entities (Klar.Entity)"
+                    "Single-source-of-truth field descriptors for klar.Entity[T] envelopes ({ meta, fields }): derive JSON decoders, read-only-aware write encoders, localized Table columns and Go-to-Elm contract metadata without a code generator."
+                    [ Doc.configuredExample playground
+                        [ "Entity" ]
+                        { title = "Entity envelope and contract metadata"
+                        , description = Just "Define each field once and project it into decoders, encoders, table columns and contract JSON."
+                        , code = Just """nameField =
+    Entity.text "name" .name
+        |> Entity.label { en = "Name", nb = "Navn" }
+        |> Entity.required
+        |> Entity.maxLength 120
+        |> Entity.sortable"""
+                        }
+                        (entityContractPreview locale)
+                    ]
                 ]
             ]
         , overlays = [ Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "settings" (Toast.settings (Settings.withLocale locale Settings.default)) ])) model.toasts ]
@@ -810,4 +850,47 @@ supplier playground locale model =
                 model.supplier
                 (\name -> [ Text.paragraph name ])
             )
+        ]
+
+
+apiContractPreview : Locale -> Html Msg
+apiContractPreview _ =
+    let
+        problem =
+            Api.problemFromStatus 422 """{"code":"validation","message":"Some fields need attention.","fields":{"email":"Invalid email address."}}"""
+
+        fieldProblems =
+            Api.fieldErrors problem
+
+        url =
+            Api.listUrl "/orders"
+                { search = "fjord"
+                , filters = []
+                , sort = [ ( Table.columnId "customer", Table.Ascending ) ]
+                , page = 1
+                , pageSize = 25
+                }
+    in
+    Layout.stack [ Layout.gap 2 ]
+        [ Text.mono ("GET " ++ url)
+        , Text.secondary ("Decoded 422 field errors: " ++ String.join ", " (List.map (\p -> p.field ++ ": " ++ p.message) fieldProblems))
+        ]
+
+
+entityContractPreview : Locale -> Html Msg
+entityContractPreview _ =
+    let
+        nameField =
+            Entity.text "name" .name
+                |> Entity.label { en = "Name", nb = "Navn" }
+                |> Entity.required
+                |> Entity.maxLength 120
+                |> Entity.sortable
+
+        contractJson =
+            Entity.encodeContract "customers" [ Entity.contract nameField ]
+                |> Encode.encode 2
+    in
+    Layout.stack [ Layout.gap 2 ]
+        [ Text.mono contractJson
         ]

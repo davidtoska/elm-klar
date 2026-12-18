@@ -6693,6 +6693,72 @@
         "enabled"
       ],
       "reference": "ai/modules/Klar.StateMachine.md"
+    },
+    {
+      "name": "Klar.Api",
+      "import": "import Klar.Api as Api",
+      "group": "Fullstack",
+      "purpose": "The shared HTTP contract between a Klar Elm client and a `klar-go` backend.",
+      "whenToUse": "your application talks to a `klar-go` server (or any JSON API that uses",
+      "whenNot": "your backend has a completely different transport or non-HTTP protocol;",
+      "state": [],
+      "msg": [],
+      "ids": [],
+      "stateful": false,
+      "quickPath": [],
+      "mainFunctions": [
+        "defaultClient",
+        "withBasePath",
+        "withSettings",
+        "withTimeout",
+        "withHeader",
+        "initIdempotency",
+        "nextKey",
+        "keyFromString"
+      ],
+      "related": [],
+      "keywords": [
+        "api",
+        "fullstack",
+        "shared",
+        "contract",
+        "client",
+        "backend"
+      ],
+      "reference": "ai/modules/Klar.Api.md"
+    },
+    {
+      "name": "Klar.Entity",
+      "import": "import Klar.Entity as Entity",
+      "group": "Fullstack",
+      "purpose": "Composable entity envelopes (`{ meta, fields }`) and single-source-of-truth field descriptors that derive JSON decoders, write-input encoders, `Klar.Table` columns and Go-to-Elm contract metadata ...",
+      "whenToUse": "an application models domain entities backed by `klar-go`'s `klar.Entity[T]`",
+      "whenNot": "a screen renders an ad-hoc view model that does not map to a backend entity.",
+      "state": [],
+      "msg": [],
+      "ids": [],
+      "stateful": false,
+      "quickPath": [],
+      "mainFunctions": [
+        "metaDecoder",
+        "decoder",
+        "id",
+        "version",
+        "isArchived",
+        "text",
+        "optionalText",
+        "int"
+      ],
+      "related": [],
+      "keywords": [
+        "entity",
+        "fullstack",
+        "composable",
+        "envelopes",
+        "fields",
+        "single"
+      ],
+      "reference": "ai/modules/Klar.Entity.md"
     }
   ]
 }

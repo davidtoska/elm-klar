@@ -51,7 +51,13 @@ type Config[U Account] struct {
 	// GET /api/health answers with it.
 	Name string
 	// Database is the path of the SQLite file. It is made when missing, never reset.
+	// Ignored when ExternalDB is set.
 	Database string
+	// ExternalDB is an already-opened *sql.DB managed by the caller (for example a
+	// per-tenant handle from klar-go/platform's TenantDBPool). When set, Open runs
+	// Migrations on ExternalDB without opening a new file, and App.Close does not
+	// close ExternalDB.
+	ExternalDB *sql.DB
 	// Migrations is the application's schema; see Migration.
 	Migrations []Migration
 	// Files is the built client. A path that is no file gets index.html, so the client
@@ -75,6 +81,14 @@ type Config[U Account] struct {
 	// GET /api/session and of a sign-in. Never put Ctx.SessionToken in it: the page reads
 	// this answer, and the token is the HttpOnly cookie's secret.
 	Session func(c *Ctx[U]) (any, error)
+
+	// Authenticate delegates request authentication to an external host such as
+	// klar-go/platform instead of reading klar_sessions. Return (user, userID, nil) for
+	// an authenticated caller, or (zero, 0, sql.ErrNoRows) when unauthenticated.
+	// When Authenticate is set, LoadUser, Credentials and Session are optional and
+	// built-in POST/GET/DELETE /api/session routes are skipped unless Credentials and
+	// Session are provided.
+	Authenticate func(r *http.Request) (U, int64, error)
 
 	// SessionHeader is for an API whose clients are not browsers, such as RealWorld's: the
 	// session may then also come as "Authorization: Token <token>" or "Bearer <token>"
@@ -185,6 +199,7 @@ type Route struct {
 type App[U Account] struct {
 	cfg    Config[U]
 	db     *sql.DB
+	ownsDB bool
 	mux    *http.ServeMux
 	routes []Route
 
@@ -199,36 +214,56 @@ func Open[U Account](cfg Config[U]) (*App[U], error) {
 	switch {
 	case cfg.Name == "":
 		return nil, fmt.Errorf("klar: Config.Name is empty")
-	case cfg.LoadUser == nil, cfg.Credentials == nil, cfg.Session == nil:
+	case cfg.Authenticate == nil && (cfg.LoadUser == nil || cfg.Credentials == nil || cfg.Session == nil):
 		return nil, fmt.Errorf("klar: Config.LoadUser, Credentials and Session are required")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	db, err := openDB(cfg.Database)
-	if err != nil {
+	var db *sql.DB
+	ownsDB := true
+	if cfg.ExternalDB != nil {
+		db = cfg.ExternalDB
+		ownsDB = false
+		if err := ensureOwnTables(db); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		db, err = openDB(cfg.Database)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := migrate(db, cfg.Migrations, cfg.Now()); err != nil {
+		if ownsDB {
+			db.Close()
+		}
 		return nil, err
 	}
-	if err = migrate(db, cfg.Migrations, cfg.Now()); err != nil {
-		db.Close()
-		return nil, err
-	}
-	a := &App[U]{cfg: cfg, db: db, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	a := &App[U]{cfg: cfg, db: db, ownsDB: ownsDB, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		a.writeProblem(w, r, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
 	})
 	a.Route("GET /api/health", Public, a.health)
-	a.add("signIn", "POST /api/session", Public, 0, a.signIn)
-	a.Route("GET /api/session", SignedIn, func(c *Ctx[U]) (any, error) { return a.cfg.Session(c) })
-	a.Route("DELETE /api/session", SignedIn, a.signOut)
+	if cfg.Authenticate == nil || (cfg.Credentials != nil && cfg.Session != nil) {
+		a.add("signIn", "POST /api/session", Public, 0, a.signIn)
+		a.Route("GET /api/session", SignedIn, func(c *Ctx[U]) (any, error) { return a.cfg.Session(c) })
+		a.Route("DELETE /api/session", SignedIn, a.signOut)
+	}
 	return a, nil
 }
 
 // DB is the database itself, for work outside a request: seeding, a scheduled job, a test.
 func (a *App[U]) DB() *sql.DB { return a.db }
 
-// Close closes the database.
-func (a *App[U]) Close() error { return a.db.Close() }
+// Close closes the database when opened by Open. When Config.ExternalDB was provided, Close is a no-op.
+func (a *App[U]) Close() error {
+	if !a.ownsDB {
+		return nil
+	}
+	return a.db.Close()
+}
 
 // Routes lists every route, the package's own included, in the order they were added.
 func (a *App[U]) Routes() []Route { return append([]Route(nil), a.routes...) }

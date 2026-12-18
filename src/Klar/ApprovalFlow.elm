@@ -30,7 +30,7 @@ Do not use when: only a history of what happened is shown, use `Klar.Timeline`, 
 
     -- update
     Approve ->
-        ( { model | deciding = True }, Api.approve model.creditNote DecisionSent )
+        ( { model | deciding = True }, Backend.approve model.creditNote DecisionSent )
 
     DecisionSent (Err problem) ->
         -- not recorded: the buttons stay, with the focus on them, so the viewer can try again
@@ -44,7 +44,7 @@ Do not use when: only a history of what happened is shown, use `Klar.Timeline`, 
         -- recorded: the buttons stay busy until the flow is reloaded, then leave with the
         -- decision, so the flow takes the focus
         ( { model | approval = Remote.refresh model.approval }
-        , Cmd.batch [ Api.loadApproval model.creditNote ApprovalLoaded, Klar.focus "credit-note-approval" NoOp ]
+        , Cmd.batch [ Backend.loadApproval model.creditNote ApprovalLoaded, Klar.focus "credit-note-approval" NoOp ]
         )
 
     ApprovalLoaded result ->

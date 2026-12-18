@@ -16,7 +16,7 @@ gallery first used. If you built against a source checkout, change these before 
 
 - `Chart.states` is removed; `Chart.thresholds` takes `List { upTo, label, tone }` and is
   the one way to name value zones (gauge, meter, heat map).
-- `Stepper.withHref` takes a `Link.Target`, like `Button.href`.
+- `Stepper.withHref`, `ListItem.href` and `Timeline.withHref` take a `Link.Target`, like `Button.href` and `Stat.href`.
 - `JsonViewer.setFind` is now `JsonViewer.setQuery`, with `JsonViewer.query` to read it back.
 - `TimeGrid.category` counts 1-8 like `Chart.withSlot` and wraps the same way (0 is 8):
   add 1 to values written for the old 0-7 count.
@@ -86,7 +86,7 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Foundations and components
 
-- New in run 42: `TreeSelect.leavesOnly` (only nodes without children are choices;
+- `TreeSelect.leavesOnly` (only nodes without children are choices;
   branches open, close and are walked through but never chosen, and a multiple value is
   always leaves), `Budget.rejected` (a refused save's problems in the State on their line
   and column, with a "needs attention" count) and `Budget.addLabel`,
@@ -101,7 +101,7 @@ gallery first used. If you built against a source checkout, change these before 
   recipe 15 shows the alternative). Docs: `UploadQueue` file info in `onAdd`, recipes for a
   Markdown table of contents and `Tree.fromFlat` parent totals. DataGrid's Remove column
   stays pinned at the end of a wide grid; a range ending in it keeps its fill handle on data.
-- New in run 41: `DataGrid.onRemove` (a keyboard-reachable Remove column; Enter or a click
+- `DataGrid.onRemove` (a keyboard-reachable Remove column; Enter or a click
   sends the row id, use `focusAfterRemoval`), `Form.setCurrency` (a money field's currency at
   run time: one row per currency in a `Spec.rows` group), `MarkdownEditor.previewWith` (the
   preview shows sample values for template variables). `Shortcut.shift` with a symbol or
@@ -111,7 +111,7 @@ gallery first used. If you built against a source checkout, change these before 
   or resized into a full `TimeGrid` overlap group stays drawn and keeps the focus. The website start
   page no longer stalls re-preparing a rule for every sample row (`Rule.matches` docs say
   how to prepare a rule once).
-- New in run 40: `SplitButton.htmlAttrs` (like `Button.htmlAttrs`, e.g. a Mod+S tooltip on
+- `SplitButton.htmlAttrs` (like `Button.htmlAttrs`, e.g. a Mod+S tooltip on
   the main part), `Radio.withContent` (radio cards: an option with its own preview in one
   native radio group), `RuleBuilder.noNegation` (no Not box; Import JSON refuses a negated
   rule), `StateMachine.noCurrent` (the whole machine with no current state). `Card` never
@@ -122,7 +122,7 @@ gallery first used. If you built against a source checkout, change these before 
   index; a value per chosen `MultiSelect` item. Test helper `scripts/lib/browser.mjs`: `click`
   takes `{ hold }` (ms between press and release), `navigate` to a fragment
   waits for its hashchange.
-- New in run 39: `Remote.isNotAsked` (and docs: never compare a `Remote` with `==`),
+- `Remote.isNotAsked` (and docs: never compare a `Remote` with `==`),
   `NumberInput.text` (the text that is not a number yet, so an invalid entry is told from an
   empty field), `CardList.href` (card titles as real links that can open in a new tab),
   `Tabs.links` (tabs that are pages: a nav of links with `aria-current`, no State),
@@ -135,8 +135,7 @@ gallery first used. If you built against a source checkout, change these before 
   a shape of its own; saved views beside a `WorkQueue`; filter your own records before
   `TimeGrid` events. A visible chart table with no name is no longer a Tab stop. klar-lint's
   `opener-without-id` accepts a literal `""` opener.
-
-- New in run 38: `Kanban.withTotalCount` (a column the server cut short shows the true
+- `Kanban.withTotalCount` (a column the server cut short shows the true
   count, ends with how many cards were not loaded, and counts them against the WIP limit),
   `Link.newTab` (a page of the app in a new tab, like `Button.newTab`; neither touches
   `mailto:`, `tel:` or file links), `RuleBuilder.emptyText` (the text of an empty rule, in
@@ -150,7 +149,7 @@ gallery first used. If you built against a source checkout, change these before 
   shortcuts off; `Form.query` before and after `update`; CommentThread Show more after a
   resize. Test helper: `page.key("a", 2)` selects an input's text, and `browser()` passes
   over a browser that will not start headless for the next one installed.
-- New in run 37: `Chart.showTable` (the chart's own data table drawn visibly below it, the
+- `Chart.showTable` (the chart's own data table drawn visibly below it, the
   same single table), `ListItem.highlight` (marks the search text in a row's title as
   `Search.highlight` does), `WorkQueue.assignee` (an initials avatar of the assignee),
   `Form.chosenOption` and `Select.chosenOption` (the option of the chosen value, readable
@@ -161,8 +160,7 @@ gallery first used. If you built against a source checkout, change these before 
   `Shortcut.subscription` vs `AppShell.shortcuts`, the address names ServerList reads.
   Test helper: `page.setViewport` / `page.resetViewport` in `scripts/lib/browser.mjs`.
   A table row's Shift+F10 menu opens without scrolling a wide table sideways.
-
-- New in run 36: `ListItem.contextMenu` (a list row opens a `ContextMenu` while the list
+- `ListItem.contextMenu` (a list row opens a `ContextMenu` while the list
   stays `ul > li`), `Splitter.stackBelow` (below a width of the splitter itself the panes
   stack and the separators go away, with a CSS container query), `Stat.href` (a KPI tile
   that is a real link for a drill-down). CommentThread's "Show more" names the author;
@@ -459,19 +457,23 @@ gallery first used. If you built against a source checkout, change these before 
 - PermissionMatrix walks its cells once per render and, past 48 roles, draws only the
   role columns in view: first render at 500 x 100 about 4.5-5.3 s -> 1.4-2 s. The
   window moves in chunks of 16 columns, so sideways scrolling redraws a quarter as often.
-- The stylesheet text in every application's bundle is 138 KB smaller: its comments and blank
-  lines no longer ship (the rules are unchanged).
-
 ### Dependencies and tooling
 
 - The stylesheet is written in `css/<Group>.css` and generated into compact Elm strings
-  (`npm run gen:css`): about 112 KB less in every application's optimized `main.js`.
-- Only the official `elm/*` packages: `core`, `html`, `browser`, `json`, `time`, `url`
-  (application navigation and leave guards) and `file` (file controls hand values to
-  applications; table CSV export uses `File.Download.string`). No ports, JavaScript or
-  transport dependency; applications own persistence, networking and integrations.
+  (`npm run gen:css`): comments and blank lines no longer ship (about 112 KB less in an
+  application's optimized `main.js`).
+- Only the official `elm/*` packages: `core`, `html`, `browser`, `json`, `time`, `url`,
+  `file`, and `http` (for `Klar.Api`, the shared HTTP contract with `klar-go`). No ports
+  or JavaScript in the library.
+- Fullstack SaaS stack: `Klar.Api` + `Klar.Entity` in Elm, `klar-go` (versioning,
+  preferences, saved views, notifications, changes feed, clock, counters, durable jobs,
+  autonomous outbox, FTS5 search, safe CSV import/export, history, comments, attachments,
+  tags, state machines, deterministic demo data, composable `Resource[T]` entities), and
+  `klar-go/platform` (modular monolith, database per tenant, plans, feature flags,
+  platform staff admin with TOTP & dual approval, tenant self-service admin with
+  3-level access control, and `Config.Files` static SPA hosting).
 - Elm 0.19.0 to 0.19.3, checked against 0.19.1 and the oldest allowed dependencies.
 - A generated AI reference (`ai/`), a library website with a component gallery, and the
-  Kitchen Sink, RealWorld, Harbor and Calendar applications.
+  Kitchen Sink, RealWorld, Harbor, Calendar and SaaS Suite applications.
 
 After publication, record changes and migration guidance by released version.

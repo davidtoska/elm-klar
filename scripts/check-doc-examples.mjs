@@ -154,7 +154,7 @@ function withImports(code, table, moduleName) {
     } else if (CORE_ALIASES[alias]) added.push(CORE_ALIASES[alias]);
     already.add(alias);
   }
-  for (const m of text.matchAll(/(?<![\w.])((?:Html\.Attributes|Html\.Events|Html\.Keyed|Html\.Lazy|Browser\.Dom|Browser\.Events|Browser\.Navigation|Json\.Decode|Json\.Encode))\.[a-z]/g)) {
+  for (const m of text.matchAll(/(?<![\w.])((?:Html\.Attributes|Html\.Events|Html\.Keyed|Html\.Lazy|Browser\.Dom|Browser\.Events|Browser\.Navigation|Json\.Decode|Json\.Encode|Url\.Builder|Url\.Parser))\.[a-z]/g)) {
     if (!imports.some((l) => l.startsWith(`import ${m[1]}`)) && !added.includes(`import ${m[1]}`)) added.push(`import ${m[1]}`);
   }
   if (/(?<![\w.])Html\b(?!\.)/.test(text) && !imports.some((l) => /Html\s+exposing/.test(l))) added.push('import Html exposing (Html)');
@@ -283,7 +283,7 @@ for (const b of complete) {
 // each chunk is wrapped in a module with the imports of its doc and stand-ins for the names of
 // the application, and all modules are compiled in one `elm make` per round.
 
-const ALLOWED_IMPORTS = /^(Klar(\.|$)|Array|Basics|Bitwise|Browser|Char|Dict|File|Html|Json|List|Maybe|Platform|Process|Result|Set|String|Task|Time|Tuple|Url)/;
+const ALLOWED_IMPORTS = /^(Klar(\.|$)|Array|Basics|Bitwise|Browser|Char|Dict|File|Html|Http|Json|List|Maybe|Platform|Process|Result|Set|String|Task|Time|Tuple|Url)/;
 const skipped = new Map(); // reason -> count of chunks
 const skip = (reason, n = 1) => skipped.set(reason, (skipped.get(reason) || 0) + n);
 const fragChunks = { compiled: [], failed: [], context: [] };

@@ -206,3 +206,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 - [Klar.WorkflowBuilder](Klar.WorkflowBuilder.md): A controlled, vertical workflow editor with a node palette, explicit branches, bounded return arrows and an inspector for the selected node.
 - [Klar.WorkflowRun](Klar.WorkflowRun.md): Live execution diagram, context and attempt history for a workflow snapshot.
 - [Klar.StateMachine](Klar.StateMachine.md): A small state machine diagram with enabled event buttons and explicit returns.
+## Fullstack
+
+- [Klar.Api](Klar.Api.md): The shared HTTP contract between a Klar Elm client and a `klar-go` backend.
+- [Klar.Entity](Klar.Entity.md): Composable entity envelopes (`{ meta, fields }`) and single-source-of-truth field descriptors that derive JSON decoders, write-input encoders, `Klar.Table` columns and Go-to-Elm contract metadata ...

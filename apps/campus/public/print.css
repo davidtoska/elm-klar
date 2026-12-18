@@ -1,4 +1,0 @@
-@page { size: A4; margin: 15mm }
-.print-hide { display: none }
-.print-row { break-inside: avoid }
-.print-page { break-after: page }
