@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -52,11 +54,20 @@ type OutboxItem struct {
 
 // Outbox stores outgoing emails and webhooks transactionally in SQLite without making
 // external network calls by default. Applications inspect items through the admin routes
-// and may optionally attach a custom sender via SetSender for DeliverPending.
+// and may optionally attach a custom sender via SetSender or SetSenderContext for DeliverPending.
 type Outbox[U Account] struct {
-	app    *App[U]
-	mu     sync.RWMutex
-	sender func(item OutboxItem) error
+	app       *App[U]
+	mu        sync.RWMutex
+	sender    func(item OutboxItem) error
+	senderCtx func(ctx context.Context, item OutboxItem) error
+
+	// AllowPrivateWebhooks allows loopback/private/link-local webhook URLs (default false).
+	AllowPrivateWebhooks bool
+	// MaxAttempts configures automatic exponential backoff retries before marking an item
+	// "failed". Default <= 1 marks an item "failed" immediately on first delivery error.
+	MaxAttempts int
+	// OnError is called when StartWorker encounters a delivery error or panic.
+	OnError func(error)
 }
 
 // EnableOutbox creates the klar_outbox table, registers admin inspection routes guarded
@@ -121,9 +132,8 @@ func (o *Outbox[U]) QueueWebhook(db DB, tenantID int64, targetURL, event string,
 		return 0, fmt.Errorf("klar: QueueWebhook tenantID must be >= 0, got %d", tenantID)
 	}
 	targetURL = strings.TrimSpace(targetURL)
-	u, err := url.Parse(targetURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return 0, fmt.Errorf("klar: QueueWebhook invalid targetURL %q", targetURL)
+	if err := validateWebhookURL(targetURL, o.AllowPrivateWebhooks); err != nil {
+		return 0, err
 	}
 	event = strings.TrimSpace(event)
 	if event == "" || len(event) > 120 || strings.ContainsAny(event, " \t\r\n") {
@@ -156,22 +166,90 @@ func (o *Outbox[U]) QueueWebhook(db DB, tenantID int64, targetURL, event string,
 func (o *Outbox[U]) SetSender(fn func(item OutboxItem) error) {
 	o.mu.Lock()
 	o.sender = fn
+	if fn != nil {
+		o.senderCtx = nil
+	}
 	o.mu.Unlock()
 }
 
+// SetSenderContext installs a context-aware delivery callback used by DeliverPending.
+func (o *Outbox[U]) SetSenderContext(fn func(ctx context.Context, item OutboxItem) error) {
+	o.mu.Lock()
+	o.senderCtx = fn
+	if fn != nil {
+		o.sender = nil
+	}
+	o.mu.Unlock()
+}
+
+// StartWorker runs DeliverPending periodically until ctx is cancelled or stop is called.
+func (o *Outbox[U]) StartWorker(ctx context.Context, interval time.Duration, batch int) (stop func()) {
+	if interval <= 0 {
+		interval = time.Second
+	}
+	if batch <= 0 {
+		batch = 50
+	}
+	reportErr := func(err error) {
+		if err == nil || errors.Is(err, context.Canceled) {
+			return
+		}
+		if o.OnError != nil {
+			o.OnError(err)
+			return
+		}
+		log.Printf("%s: outbox worker error: %v", o.app.cfg.Name, err)
+	}
+	runSafe := func(wctx context.Context) {
+		defer func() {
+			if p := recover(); p != nil {
+				reportErr(fmt.Errorf("klar: outbox worker panic: %v", p))
+			}
+		}()
+		if _, _, err := o.DeliverPending(wctx, batch); err != nil {
+			reportErr(err)
+		}
+	}
+	wctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runSafe(wctx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-wctx.Done():
+				return
+			case <-ticker.C:
+				runSafe(wctx)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
+}
+
 // DeliverPending delivers up to limit pending outbox items using the sender installed via
-// SetSender. When no sender is installed, it leaves all rows untouched in "pending" and
-// returns (0, 0, nil).
+// SetSender or SetSenderContext. When no sender is installed, it leaves all rows untouched
+// in "pending" and returns (0, 0, nil).
 func (o *Outbox[U]) DeliverPending(ctx context.Context, limit int) (sent int, failed int, err error) {
 	o.mu.RLock()
 	sender := o.sender
+	senderCtx := o.senderCtx
 	o.mu.RUnlock()
-	if sender == nil {
+	if sender == nil && senderCtx == nil {
 		return 0, 0, nil
 	}
 	if limit <= 0 {
 		limit = 50
 	}
+	maxAttempts := o.MaxAttempts
 	for i := 0; i < limit; i++ {
 		if cerr := ctx.Err(); cerr != nil {
 			return sent, failed, cerr
@@ -189,9 +267,13 @@ func (o *Outbox[U]) DeliverPending(ctx context.Context, limit int) (sent int, fa
 					serr = fmt.Errorf("klar: outbox sender panic: %v", p)
 				}
 			}()
+			if senderCtx != nil {
+				return senderCtx(ctx, item)
+			}
 			return sender(item)
 		}()
-		nowStr := stamp(o.app.cfg.Now())
+		nowTime := o.app.cfg.Now()
+		nowStr := stamp(nowTime)
 		if sendErr == nil {
 			updated, uerr := o.markSent(item.ID, lease, nowStr)
 			if uerr != nil {
@@ -199,6 +281,19 @@ func (o *Outbox[U]) DeliverPending(ctx context.Context, limit int) (sent int, fa
 			}
 			if updated {
 				sent++
+			}
+		} else if maxAttempts > 1 && item.Attempts < maxAttempts {
+			shift := item.Attempts - 1
+			if shift < 0 {
+				shift = 0
+			}
+			if shift > 10 {
+				shift = 10
+			}
+			backoff := 30 * time.Second * time.Duration(1<<shift)
+			retryAt := stamp(nowTime.Add(backoff))
+			if _, uerr := o.scheduleRetry(item.ID, lease, sendErr.Error(), retryAt, nowStr); uerr != nil {
+				return sent, failed, uerr
 			}
 		} else {
 			updated, uerr := o.markFailed(item.ID, lease, sendErr.Error(), nowStr)
@@ -227,6 +322,20 @@ func (o *Outbox[U]) markSent(id int64, lease, nowStr string) (bool, error) {
 	return n > 0, err
 }
 
+func (o *Outbox[U]) scheduleRetry(id int64, lease, errMsg, retryAt, nowStr string) (bool, error) {
+	res, err := o.app.db.Exec(`
+		UPDATE klar_outbox
+		SET status = 'pending', locked_until = ?, last_error = ?, updated_at = ?
+		WHERE id = ? AND status = 'sending' AND locked_until = ?`,
+		retryAt, errMsg, nowStr, id, lease,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (o *Outbox[U]) markFailed(id int64, lease, errMsg, nowStr string) (bool, error) {
 	res, err := o.app.db.Exec(`
 		UPDATE klar_outbox
@@ -241,10 +350,36 @@ func (o *Outbox[U]) markFailed(id int64, lease, errMsg, nowStr string) (bool, er
 	return n > 0, err
 }
 
+func validateWebhookURL(targetURL string, allowPrivate bool) error {
+	u, err := url.Parse(targetURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("klar: QueueWebhook invalid targetURL %q", targetURL)
+	}
+	if u.User != nil {
+		return fmt.Errorf("klar: QueueWebhook targetURL must not contain credentials")
+	}
+	if !allowPrivate {
+		host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+		if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+			return fmt.Errorf("klar: QueueWebhook targetURL host %q is not allowed", host)
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				return fmt.Errorf("klar: QueueWebhook targetURL IP %q is not allowed", host)
+			}
+		}
+	}
+	return nil
+}
+
 func (o *Outbox[U]) claimPending() (OutboxItem, string, bool, error) {
 	now := o.app.cfg.Now()
 	nowStr := stamp(now)
 	leaseStr := stamp(now.Add(outboxLeaseDuration))
+	maxReclaim := o.MaxAttempts
+	if maxReclaim < 5 {
+		maxReclaim = 5
+	}
 	var item OutboxItem
 	var payload string
 	err := o.app.db.QueryRow(`
@@ -255,13 +390,13 @@ func (o *Outbox[U]) claimPending() (OutboxItem, string, bool, error) {
 		    updated_at = ?
 		WHERE id = (
 			SELECT id FROM klar_outbox
-			WHERE status = 'pending'
-			   OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= ?))
+			WHERE (status = 'pending' AND (locked_until IS NULL OR locked_until <= ?))
+			   OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= ?) AND attempts < ?)
 			ORDER BY id ASC
 			LIMIT 1
 		)
 		RETURNING id, tenant_id, channel, recipient, subject, payload, status, attempts, last_error, created_at, COALESCE(sent_at, ''), updated_at`,
-		leaseStr, nowStr, nowStr,
+		leaseStr, nowStr, nowStr, nowStr, maxReclaim,
 	).Scan(
 		&item.ID, &item.TenantID, &item.Channel, &item.Recipient, &item.Subject,
 		&payload, &item.Status, &item.Attempts, &item.LastError,
@@ -299,7 +434,7 @@ func ensureOutboxLockedUntil(db *sql.DB) error {
 	}
 	rows.Close()
 	if !hasCol {
-		if _, err := db.Exec(`ALTER TABLE klar_outbox ADD COLUMN locked_until TEXT`); err != nil {
+		if _, err := db.Exec(`ALTER TABLE klar_outbox ADD COLUMN locked_until TEXT`); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return err
 		}
 	}

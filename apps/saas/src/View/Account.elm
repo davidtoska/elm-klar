@@ -24,6 +24,7 @@ import Klar.Link as Link
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
+import Klar.PinInput as PinInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
@@ -33,7 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme exposing (Tone(..))
-import PlatformApi exposing (AccessOverviewRow, AccountRole, ApiKeyItem, CreatedApiKey, GroupItem, MeAppAccess, PlatformAuditItem, PlatformSession, SupportRequestItem, TenantPlanUsage, TenantUser, UserSessionItem)
+import PlatformApi exposing (AccessOverviewRow, AccountRole, ApiKeyItem, CreatedApiKey, GroupItem, MeAppAccess, PlatformAuditItem, PlatformSession, SupportRequestItem, TenantPlanUsage, TenantUser, TotpSetup, UserSessionItem)
 import Ui exposing (pick)
 
 
@@ -46,6 +47,13 @@ type alias AccountProps msg =
     , createdApiKey : Maybe CreatedApiKey
     , copyFieldState : CopyField.State
     , copyFieldMsg : CopyField.Msg -> msg
+    , totpSetup : Maybe TotpSetup
+    , totpPin : PinInput.State
+    , totpPinMsg : PinInput.Msg -> msg
+    , totpBusy : Bool
+    , onStartTotpSetup : msg
+    , onConfirmTotpSetup : msg
+    , onCancelTotpSetup : msg
     , users : Remote (List TenantUser)
     , roles : Remote (List AccountRole)
     , groups : Remote (List GroupItem)
@@ -107,18 +115,66 @@ viewMe props =
             , PageHeader.subtitle props.session.email
             ]
         , Ui.problemAlert props.settings props.accountError props.onDismissError
-        , Card.view [ Card.title (pick props.settings "Profile & 2FA" "Profil og 2FA") ]
-            [ DescriptionList.view [ DescriptionList.settings props.settings, DescriptionList.columns 2 ]
-                [ DescriptionList.text (pick props.settings "Name" "Navn") props.session.name
-                , DescriptionList.text (pick props.settings "Email" "E-post") props.session.email
-                , DescriptionList.html (pick props.settings "Two-factor auth" "Tofaktorautentisering")
-                    (Ui.boolBadge props.settings
-                        props.session.totpEnabled
-                        (pick props.settings "Enabled" "Aktivert")
-                        (pick props.settings "Not configured" "Ikke satt opp")
-                    )
-                , DescriptionList.text (pick props.settings "Active organization" "Aktiv organisasjon")
-                    (props.session.activeTenant |> Maybe.map .name |> Maybe.withDefault "-")
+        , Card.view [ Card.title (pick props.settings "Profile & 2FA" "Profil og 2FA"), Card.id "me-profile-card" ]
+            [ Layout.stack [ Layout.gap 4 ]
+                [ DescriptionList.view [ DescriptionList.settings props.settings, DescriptionList.columns 2 ]
+                    [ DescriptionList.text (pick props.settings "Name" "Navn") props.session.name
+                    , DescriptionList.text (pick props.settings "Email" "E-post") props.session.email
+                    , DescriptionList.html (pick props.settings "Two-factor auth" "Tofaktorautentisering")
+                        (Ui.boolBadge props.settings
+                            props.session.totpEnabled
+                            (pick props.settings "Enabled" "Aktivert")
+                            (pick props.settings "Not configured" "Ikke satt opp")
+                        )
+                    , DescriptionList.text (pick props.settings "Active organization" "Aktiv organisasjon")
+                        (props.session.activeTenant |> Maybe.map .name |> Maybe.withDefault "-")
+                    ]
+                , if props.session.totpEnabled then
+                    Html.text ""
+
+                  else
+                    case props.totpSetup of
+                        Nothing ->
+                            Layout.row []
+                                [ Button.view
+                                    [ Button.id "setup-user-totp-btn"
+                                    , Button.small
+                                    , Button.loading props.totpBusy
+                                    , Button.settings props.settings
+                                    , Button.onClick props.onStartTotpSetup
+                                    ]
+                                    (pick props.settings "Set up 2FA (TOTP)" "Sett opp tofaktorautentisering (TOTP)")
+                                ]
+
+                        Just setup ->
+                            Layout.stack [ Layout.gap 3 ]
+                                [ Alert.view [ Alert.settings props.settings, Alert.tone Info ]
+                                    (pick props.settings ("Add this TOTP secret to your authenticator app: " ++ setup.secret) ("Legg til denne TOTP-nøkkelen i autentiseringsappen din: " ++ setup.secret))
+                                , PinInput.view props.totpPinMsg
+                                    [ PinInput.label (pick props.settings "Enter 6-digit verification code" "Skriv inn 6-sifret bekreftelseskode")
+                                    , PinInput.settings props.settings
+                                    , PinInput.required
+                                    ]
+                                    props.totpPin
+                                , Layout.row [ Layout.gap 2 ]
+                                    [ Button.view
+                                        [ Button.id "confirm-me-totp-btn"
+                                        , Button.primary
+                                        , Button.small
+                                        , Button.loading props.totpBusy
+                                        , Button.disabled (not (PinInput.isComplete props.totpPin))
+                                        , Button.settings props.settings
+                                        , Button.onClick props.onConfirmTotpSetup
+                                        ]
+                                        (pick props.settings "Confirm 2FA" "Bekreft 2FA")
+                                    , Button.view
+                                        [ Button.small
+                                        , Button.settings props.settings
+                                        , Button.onClick props.onCancelTotpSetup
+                                        ]
+                                        (pick props.settings "Cancel" "Avbryt")
+                                    ]
+                                ]
                 ]
             ]
         , case props.createdApiKey of
@@ -253,7 +309,20 @@ viewAccountUsers props =
                     , Table.text (Table.columnId "team") (pick props.settings "Team" "Team") .team []
                     , Table.status (Table.columnId "status")
                         (pick props.settings "Status" "Status")
-                        (\u -> ( Success, u.status ))
+                        (\u ->
+                            case String.toLower (String.trim u.status) of
+                                "active" ->
+                                    ( Success, pick props.settings "Active" "Aktiv" )
+
+                                "invited" ->
+                                    ( Info, pick props.settings "Invited" "Invitert" )
+
+                                "inactive" ->
+                                    ( Neutral, pick props.settings "Inactive" "Inaktiv" )
+
+                                _ ->
+                                    ( Danger, u.status )
+                        )
                         []
                     ]
                 , Table.remote props.users
@@ -364,39 +433,48 @@ viewAccountSecurity props =
                 )
             )
         , Card.view [ Card.title (pick props.settings "Tenant Security Policy" "Sikkerhetspolicy"), Card.id "tenant-policy-card" ]
-            [ Layout.stack [ Layout.gap 4 ]
-                [ Switch.view
-                    [ Switch.id "policy-require-2fa"
-                    , Switch.label (pick props.settings "Require TOTP two-factor authentication for all members" "Krev tofaktorautentisering (TOTP) for alle medlemmer")
-                    , Switch.checked props.policyRequire2FA
-                    , Switch.onCheck props.onPolicyRequire2FA
-                    , Switch.settings props.settings
-                    ]
-                , Layout.row [ Layout.gap 3, Layout.wrap ]
-                    [ TextInput.view
-                        [ TextInput.id "policy-ttl-input"
-                        , TextInput.label (pick props.settings "Session TTL (minutes, 0 = platform default)" "Øktlengde (minutter, 0 = standard)")
-                        , TextInput.value props.policyTTLInput
-                        , TextInput.onInput props.onPolicyTTL
-                        , TextInput.settings props.settings
-                        ]
-                    , TextInput.view
-                        [ TextInput.id "policy-minpw-input"
-                        , TextInput.label (pick props.settings "Minimum password length" "Minste passordlengde")
-                        , TextInput.value props.policyMinPwInput
-                        , TextInput.onInput props.onPolicyMinPw
-                        , TextInput.settings props.settings
-                        ]
-                    ]
-                , Button.view
-                    [ Button.id "save-policy-btn"
-                    , Button.primary
-                    , Button.settings props.settings
-                    , Button.onClick props.onSavePolicy
-                    ]
-                    (pick props.settings "Save security policy" "Lagre sikkerhetspolicy")
+            (RemoteView.view
+                [ RemoteView.settings props.settings
+                , RemoteView.onRetry props.onRetry
+                , RemoteView.loadingLabel (pick props.settings "Loading security policy" "Laster sikkerhetspolicy")
                 ]
-            ]
+                props.policy
+                (\_ ->
+                    [ Layout.stack [ Layout.gap 4 ]
+                        [ Switch.view
+                            [ Switch.id "policy-require-2fa"
+                            , Switch.label (pick props.settings "Require TOTP two-factor authentication for all members" "Krev tofaktorautentisering (TOTP) for alle medlemmer")
+                            , Switch.checked props.policyRequire2FA
+                            , Switch.onCheck props.onPolicyRequire2FA
+                            , Switch.settings props.settings
+                            ]
+                        , Layout.row [ Layout.gap 3, Layout.wrap ]
+                            [ TextInput.view
+                                [ TextInput.id "policy-ttl-input"
+                                , TextInput.label (pick props.settings "Session TTL (minutes, 0 = platform default)" "Øktlengde (minutter, 0 = standard)")
+                                , TextInput.value props.policyTTLInput
+                                , TextInput.onInput props.onPolicyTTL
+                                , TextInput.settings props.settings
+                                ]
+                            , TextInput.view
+                                [ TextInput.id "policy-minpw-input"
+                                , TextInput.label (pick props.settings "Minimum password length" "Minste passordlengde")
+                                , TextInput.value props.policyMinPwInput
+                                , TextInput.onInput props.onPolicyMinPw
+                                , TextInput.settings props.settings
+                                ]
+                            ]
+                        , Button.view
+                            [ Button.id "save-policy-btn"
+                            , Button.primary
+                            , Button.settings props.settings
+                            , Button.onClick props.onSavePolicy
+                            ]
+                            (pick props.settings "Save security policy" "Lagre sikkerhetspolicy")
+                        ]
+                    ]
+                )
+            )
         ]
 
 
@@ -532,6 +610,8 @@ viewCreateApiKeyModal :
     , name : String
     , scopes : String
     , busy : Bool
+    , error : Maybe Remote.Problem
+    , onDismissError : msg
     , onName : String -> msg
     , onScopes : String -> msg
     , onSubmit : msg
@@ -552,7 +632,8 @@ viewCreateApiKeyModal props =
         props.modal
         (pick props.settings "New Personal API Key" "Ny personlig API-nøkkel")
         [ Layout.stack [ Layout.gap 3 ]
-            [ TextInput.view
+            [ Ui.problemAlert props.settings props.error props.onDismissError
+            , TextInput.view
                 [ TextInput.id "apikey-name-input"
                 , TextInput.label (pick props.settings "Key name" "Nøkkelnavn")
                 , TextInput.required
@@ -578,6 +659,8 @@ viewInviteUserModal :
     , modalMsg : Modal.Msg -> msg
     , email : String
     , busy : Bool
+    , error : Maybe Remote.Problem
+    , onDismissError : msg
     , onEmail : String -> msg
     , onSubmit : msg
     , onCancel : msg
@@ -596,13 +679,16 @@ viewInviteUserModal props =
         ]
         props.modal
         (pick props.settings "Invite user to tenant" "Inviter bruker")
-        [ TextInput.view
-            [ TextInput.id "invite-email-input"
-            , TextInput.label (pick props.settings "Email address" "E-postadresse")
-            , TextInput.email
-            , TextInput.required
-            , TextInput.value props.email
-            , TextInput.onInput props.onEmail
-            , TextInput.settings props.settings
+        [ Layout.stack [ Layout.gap 3 ]
+            [ Ui.problemAlert props.settings props.error props.onDismissError
+            , TextInput.view
+                [ TextInput.id "invite-email-input"
+                , TextInput.label (pick props.settings "Email address" "E-postadresse")
+                , TextInput.email
+                , TextInput.required
+                , TextInput.value props.email
+                , TextInput.onInput props.onEmail
+                , TextInput.settings props.settings
+                ]
             ]
         ]

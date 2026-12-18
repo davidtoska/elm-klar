@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ type JobQueue[U Account] struct {
 	app      *App[U]
 	mu       sync.RWMutex
 	handlers map[string]func(c *Ctx[U], payload json.RawMessage) error
+	// OnError is called when StartWorker catches an error or panic. When nil, errors
+	// are logged with log.Printf.
+	OnError func(error)
 }
 
 // EnableJobs creates the klar_jobs table and returns a JobQueue bound to the App.
@@ -219,7 +223,7 @@ func (q *JobQueue[U]) RunOnce(ctx context.Context) (int, error) {
 			return processed, nil
 		}
 		processed++
-		if err := q.executeClaimed(job); err != nil {
+		if err := q.executeClaimed(ctx, job); err != nil {
 			return processed, err
 		}
 	}
@@ -256,7 +260,7 @@ func (q *JobQueue[U]) claimNext() (claimedJob, bool, error) {
 	return j, true, nil
 }
 
-func (q *JobQueue[U]) executeClaimed(j claimedJob) error {
+func (q *JobQueue[U]) executeClaimed(ctx context.Context, j claimedJob) error {
 	q.mu.RLock()
 	fn := q.handlers[j.kind]
 	q.mu.RUnlock()
@@ -265,7 +269,7 @@ func (q *JobQueue[U]) executeClaimed(j claimedJob) error {
 	if fn == nil {
 		runErr = fmt.Errorf("klar: no handler registered for job kind %q", j.kind)
 	} else {
-		runErr = q.app.Run(Job{Actor: "job:" + j.kind, Tenant: j.tenantID}, func(c *Ctx[U]) (any, error) {
+		runErr = q.app.RunContext(ctx, Job{Actor: "job:" + j.kind, Tenant: j.tenantID}, func(c *Ctx[U]) (any, error) {
 			return nil, fn(c, json.RawMessage(j.payload))
 		})
 	}
@@ -317,11 +321,31 @@ func (q *JobQueue[U]) StartWorker(ctx context.Context, interval time.Duration) (
 	if interval <= 0 {
 		interval = time.Second
 	}
+	reportErr := func(err error) {
+		if err == nil || errors.Is(err, context.Canceled) {
+			return
+		}
+		if q.OnError != nil {
+			q.OnError(err)
+			return
+		}
+		log.Printf("%s: job worker error: %v", q.app.cfg.Name, err)
+	}
+	runSafe := func(wctx context.Context) {
+		defer func() {
+			if p := recover(); p != nil {
+				reportErr(fmt.Errorf("klar: job worker panic: %v", p))
+			}
+		}()
+		if _, err := q.RunOnce(wctx); err != nil {
+			reportErr(err)
+		}
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = q.RunOnce(wctx)
+		runSafe(wctx)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -329,7 +353,7 @@ func (q *JobQueue[U]) StartWorker(ctx context.Context, interval time.Duration) (
 			case <-wctx.Done():
 				return
 			case <-ticker.C:
-				_, _ = q.RunOnce(wctx)
+				runSafe(wctx)
 			}
 		}
 	}()

@@ -114,8 +114,15 @@ func (p *Platform) ListPlans() ([]Plan, error) {
 // planAllowsApp reports whether the tenant's plan allows appName.
 // An empty plan Apps list means all enabled apps are allowed (no plan restriction).
 func (p *Platform) planAllowsApp(tenantID int64, appName string) (bool, error) {
+	return p.planAllowsAppDB(p.db, tenantID, appName)
+}
+
+func (p *Platform) planAllowsAppDB(db klar.DB, tenantID int64, appName string) (bool, error) {
+	if db == nil {
+		db = p.db
+	}
 	var appsRaw string
-	err := p.db.QueryRow(
+	err := db.QueryRow(
 		`SELECT COALESCE(pl.apps_json, '[]')
 		 FROM platform_tenants t
 		 LEFT JOIN platform_plans pl ON pl.key = t.plan_key
@@ -126,7 +133,10 @@ func (p *Platform) planAllowsApp(tenantID int64, appName string) (bool, error) {
 		return false, err
 	}
 	var apps []string
-	if err := json.Unmarshal([]byte(appsRaw), &apps); err != nil || len(apps) == 0 {
+	if err := json.Unmarshal([]byte(appsRaw), &apps); err != nil {
+		return false, fmt.Errorf("platform: invalid plan apps configuration: %w", err)
+	}
+	if len(apps) == 0 {
 		return true, nil
 	}
 	for _, a := range apps {
@@ -169,7 +179,7 @@ func (p *Platform) checkEntitlementDB(db klar.DB, tenantID int64, limitKey strin
 	}
 	var limits map[string]int64
 	if err := json.Unmarshal([]byte(limitsRaw), &limits); err != nil {
-		return nil
+		return fmt.Errorf("platform: invalid plan limits configuration: %w", err)
 	}
 	limit, has := limits[limitKey]
 	if !has || limit <= 0 {

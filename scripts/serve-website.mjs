@@ -150,7 +150,7 @@ async function shutdown(code = 0) {
   process.exit(code);
 }
 server.on('error', error => { console.error(error); shutdown(1); });
-for (const app of [calendar, kitchenSink, realWorld]) app.child.once('exit', code => {
+for (const app of [calendar, kitchenSink, realWorld, harbor, saas]) app.child.once('exit', code => {
   if (!shuttingDown) { console.error(`An application stopped unexpectedly (${code}).`); shutdown(1); }
 });
 process.once('SIGINT', () => shutdown());

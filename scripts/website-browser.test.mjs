@@ -22,17 +22,21 @@ test('website and independent Go consumers start, link correctly and shut down t
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-website-test-'));
   const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '', KLAR_KITCHEN_SINK_DB: path.join(directory, 'consumer.sqlite'), KLAR_REALWORLD_DB: path.join(directory, 'realworld.sqlite'), KLAR_HARBOR_DB: path.join(directory, 'harbor.sqlite') },
+    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '', KLAR_KITCHEN_SINK_DB: path.join(directory, 'consumer.sqlite'), KLAR_REALWORLD_DB: path.join(directory, 'realworld.sqlite'), KLAR_HARBOR_DB: path.join(directory, 'harbor.sqlite'), KLAR_SAAS_DATA: path.join(directory, 'saas-data') },
   });
   let output = '';
   child.stdout.on('data', data => { output += data; });
   child.stderr.on('data', data => { output += data; });
   let kitchenSinkUrl;
   let realWorldUrl;
+  let harborUrl;
+  let saasUrl;
   t.after(async () => {
     if (child.exitCode === null) { const exited = once(child, 'exit'); child.send({ type: 'shutdown' }); await exited; }
     if (kitchenSinkUrl) await assert.rejects(fetch(kitchenSinkUrl + '/api/health'));
     if (realWorldUrl) await assert.rejects(fetch(realWorldUrl + '/api/health'));
+    if (harborUrl) await assert.rejects(fetch(harborUrl + '/api/health'));
+    if (saasUrl) await assert.rejects(fetch(saasUrl + '/api/health'));
     assert.equal(path.dirname(directory), path.resolve(os.tmpdir()));
     assert.ok(path.basename(directory).startsWith('klar-website-test-'));
     fs.rmSync(directory, { recursive: true, force: true });
@@ -45,6 +49,20 @@ test('website and independent Go consumers start, link correctly and shut down t
   });
   kitchenSinkUrl = ready.kitchenSinkUrl;
   realWorldUrl = ready.realWorldUrl;
+  harborUrl = ready.harborUrl;
+  saasUrl = ready.saasUrl;
+  const harborRedirect = await fetch(ready.url + 'harbor-app/', { redirect: 'manual' });
+  assert.equal(harborRedirect.status, 302);
+  assert.equal(harborRedirect.headers.get('location'), harborUrl + '/');
+  const harborHealth = await fetch(harborUrl + '/api/health');
+  assert.equal(harborHealth.status, 200);
+  assert.equal((await harborHealth.json()).status, 'ok');
+  const saasRedirect = await fetch(ready.url + 'saas-app/', { redirect: 'manual' });
+  assert.equal(saasRedirect.status, 302);
+  assert.equal(saasRedirect.headers.get('location'), saasUrl + '/');
+  const saasHealth = await fetch(saasUrl + '/api/health');
+  assert.equal(saasHealth.status, 200);
+  assert.equal((await saasHealth.json()).status, 'ok');
   const realWorldRedirect = await fetch(ready.url + 'realworld-app/', { redirect: 'manual' });
   assert.equal(realWorldRedirect.status, 302);
   assert.equal(realWorldRedirect.headers.get('location'), realWorldUrl + '/');
@@ -94,7 +112,7 @@ test('website and independent Go consumers start, link correctly and shut down t
     await b.wait('document.body.innerText.includes(' + JSON.stringify(slug === 'examples' ? 'Real applications' : 'API reference:') + ')');
     assert.equal(await b.evaluate('document.querySelectorAll("h1").length'), 1, slug);
   }
-  for (const href of ['/calendar-app/', '/calendar-app/#/workplace', '/calendar-app/#/invitations', '/calendar-app/#/import', '/kitchen-sink-app/', '/realworld-app/']) {
+  for (const href of ['/calendar-app/', '/calendar-app/#/workplace', '/calendar-app/#/invitations', '/calendar-app/#/import', '/kitchen-sink-app/', '/realworld-app/', '/harbor-app/', '/saas-app/']) {
     assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('a')).some(a => a.getAttribute('href') === ${JSON.stringify(href)})`), true, href);
     assert.equal((await fetch(base + href)).status, 200, href);
   }

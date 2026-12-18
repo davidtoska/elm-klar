@@ -54,7 +54,11 @@ type TenantDBPool struct {
 	migrations map[string][]klar.Migration
 	entries    map[tenantDBKey]*list.Element
 	lru        *list.List
+	onEvict    []func(appName string, tenantID int64)
 	closed     bool
+
+	keyLocksMu sync.Mutex
+	keyLocks   map[tenantDBKey]*sync.Mutex
 }
 
 // NewTenantDBPool creates a new database-per-tenant connection pool rooted at dataDir.
@@ -72,6 +76,52 @@ func NewTenantDBPool(dataDir string, maxOpen int, now func() time.Time) *TenantD
 		migrations: map[string][]klar.Migration{},
 		entries:    map[tenantDBKey]*list.Element{},
 		lru:        list.New(),
+		keyLocks:   map[tenantDBKey]*sync.Mutex{},
+	}
+}
+
+// OnEvict registers a callback invoked (outside pool locks) whenever a tenant DB handle
+// is closed due to LRU eviction, deletion, restore, or pool shutdown.
+func (pool *TenantDBPool) OnEvict(fn func(appName string, tenantID int64)) {
+	if fn == nil {
+		return
+	}
+	pool.mu.Lock()
+	pool.onEvict = append(pool.onEvict, fn)
+	pool.mu.Unlock()
+}
+
+func (pool *TenantDBPool) cloneHooksLocked() []func(string, int64) {
+	if len(pool.onEvict) == 0 {
+		return nil
+	}
+	hooks := make([]func(string, int64), len(pool.onEvict))
+	copy(hooks, pool.onEvict)
+	return hooks
+}
+
+func (pool *TenantDBPool) keyLock(key tenantDBKey) *sync.Mutex {
+	pool.keyLocksMu.Lock()
+	defer pool.keyLocksMu.Unlock()
+	if pool.keyLocks == nil {
+		pool.keyLocks = map[tenantDBKey]*sync.Mutex{}
+	}
+	m, ok := pool.keyLocks[key]
+	if !ok {
+		m = &sync.Mutex{}
+		pool.keyLocks[key] = m
+	}
+	return m
+}
+
+func (pool *TenantDBPool) runEvictHooks(keys []tenantDBKey, hooks []func(string, int64)) {
+	if len(keys) == 0 || len(hooks) == 0 {
+		return
+	}
+	for _, k := range keys {
+		for _, fn := range hooks {
+			fn(k.appName, k.tenantID)
+		}
 	}
 }
 
@@ -136,32 +186,60 @@ func (pool *TenantDBPool) Acquire(appName string, tenantID int64) (*sql.DB, func
 		return nil, nil, err
 	}
 
+	key := tenantDBKey{appName: appName, tenantID: tenantID}
+	keyMu := pool.keyLock(key)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+	return pool.acquireUnlocked(key, path)
+}
+
+// acquireUnlocked assumes the caller already holds keyMu (strictly ordered before pool.mu).
+func (pool *TenantDBPool) acquireUnlocked(key tenantDBKey, path string) (*sql.DB, func(), error) {
 	pool.mu.Lock()
-	defer pool.mu.Unlock()
 	if pool.closed {
+		pool.mu.Unlock()
 		return nil, nil, fmt.Errorf("platform: tenant db pool is closed")
 	}
-
-	key := tenantDBKey{appName: appName, tenantID: tenantID}
 	if elem, ok := pool.entries[key]; ok {
 		pool.lru.MoveToFront(elem)
 		entry := elem.Value.(*tenantDBEntry)
 		entry.refs++
-		return entry.db, pool.makeRelease(entry), nil
+		release := pool.makeRelease(entry)
+		pool.mu.Unlock()
+		return entry.db, release, nil
 	}
+	migs := append([]klar.Migration(nil), pool.migrations[key.appName]...)
+	pool.mu.Unlock()
 
-	migs := pool.migrations[appName]
 	db, err := openAndMigrateTenantDB(path, migs, pool.now())
 	if err != nil {
 		return nil, nil, err
 	}
 
-	pool.evictIdleLocked()
+	pool.mu.Lock()
+	if pool.closed {
+		pool.mu.Unlock()
+		_ = db.Close()
+		return nil, nil, fmt.Errorf("platform: tenant db pool is closed")
+	}
+	if elem, ok := pool.entries[key]; ok {
+		pool.lru.MoveToFront(elem)
+		entry := elem.Value.(*tenantDBEntry)
+		entry.refs++
+		release := pool.makeRelease(entry)
+		pool.mu.Unlock()
+		_ = db.Close()
+		return entry.db, release, nil
+	}
 
 	entry := &tenantDBEntry{key: key, db: db, refs: 1}
 	elem := pool.lru.PushFront(entry)
 	pool.entries[key] = elem
-	return db, pool.makeRelease(entry), nil
+	release := pool.makeRelease(entry)
+	evicted, hooks := pool.evictIdleLocked()
+	pool.mu.Unlock()
+	pool.runEvictHooks(evicted, hooks)
+	return db, release, nil
 }
 
 func (pool *TenantDBPool) makeRelease(entry *tenantDBEntry) func() {
@@ -169,16 +247,18 @@ func (pool *TenantDBPool) makeRelease(entry *tenantDBEntry) func() {
 	return func() {
 		once.Do(func() {
 			pool.mu.Lock()
-			defer pool.mu.Unlock()
 			if entry.refs > 0 {
 				entry.refs--
 			}
-			pool.evictIdleLocked()
+			evicted, hooks := pool.evictIdleLocked()
+			pool.mu.Unlock()
+			pool.runEvictHooks(evicted, hooks)
 		})
 	}
 }
 
-func (pool *TenantDBPool) evictIdleLocked() {
+func (pool *TenantDBPool) evictIdleLocked() ([]tenantDBKey, []func(string, int64)) {
+	var evictedKeys []tenantDBKey
 	for pool.lru.Len() > pool.maxOpen {
 		evicted := false
 		for elem := pool.lru.Back(); elem != nil; elem = elem.Prev() {
@@ -187,6 +267,7 @@ func (pool *TenantDBPool) evictIdleLocked() {
 				pool.lru.Remove(elem)
 				delete(pool.entries, entry.key)
 				_ = entry.db.Close()
+				evictedKeys = append(evictedKeys, entry.key)
 				evicted = true
 				break
 			}
@@ -195,6 +276,10 @@ func (pool *TenantDBPool) evictIdleLocked() {
 			break
 		}
 	}
+	if len(evictedKeys) == 0 || len(pool.onEvict) == 0 {
+		return evictedKeys, nil
+	}
+	return evictedKeys, pool.cloneHooksLocked()
 }
 
 // MigrateExisting scans <DataDir>/tenants/<appName>/tenant_*.sqlite and runs any pending
@@ -278,7 +363,11 @@ func (pool *TenantDBPool) ExportBytes(appName string, tenantID int64) ([]byte, e
 		return nil, err
 	}
 	defer release()
-	tmpDir, err := os.MkdirTemp("", "klar-export-*")
+	tmpRoot := filepath.Join(pool.dataDir, ".tmp")
+	if err := os.MkdirAll(tmpRoot, 0o700); err != nil {
+		return nil, fmt.Errorf("platform: create export tmp root: %w", err)
+	}
+	tmpDir, err := os.MkdirTemp(tmpRoot, "klar-export-*")
 	if err != nil {
 		return nil, fmt.Errorf("platform: create export temp dir: %w", err)
 	}
@@ -369,7 +458,12 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 		return fmt.Errorf("platform: migrated staged database failed integrity check: %w", err)
 	}
 
-	// Swap atomically under pool lock, refusing to force-close an in-use handle.
+	// Swap atomically under key + pool lock, refusing to force-close an in-use handle.
+	key := tenantDBKey{appName: appName, tenantID: tenantID}
+	keyMu := pool.keyLock(key)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+
 	bakPath := targetPath + ".bak"
 	hadBak := false
 
@@ -379,7 +473,7 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 		cleanupTmp()
 		return fmt.Errorf("platform: tenant db pool is closed")
 	}
-	key := tenantDBKey{appName: appName, tenantID: tenantID}
+	var evictHooks []func(string, int64)
 	if elem, ok := pool.entries[key]; ok {
 		entry := elem.Value.(*tenantDBEntry)
 		if entry.refs > 0 {
@@ -392,9 +486,11 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 				Fields:  map[string]string{},
 			}
 		}
+		_, _ = entry.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 		pool.lru.Remove(elem)
 		delete(pool.entries, key)
 		_ = entry.db.Close()
+		evictHooks = append(evictHooks, pool.onEvict...)
 	}
 
 	// Back up existing targetPath to targetPath + ".bak" before replacing.
@@ -402,6 +498,7 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 		_ = os.Remove(bakPath)
 		if err := os.Rename(targetPath, bakPath); err != nil {
 			pool.mu.Unlock()
+			pool.runEvictHooks([]tenantDBKey{key}, evictHooks)
 			cleanupTmp()
 			return fmt.Errorf("platform: backup existing database before restore: %w", err)
 		}
@@ -415,24 +512,33 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 			_ = os.Rename(bakPath, targetPath)
 		}
 		pool.mu.Unlock()
+		pool.runEvictHooks([]tenantDBKey{key}, evictHooks)
 		cleanupTmp()
 		return fmt.Errorf("platform: atomic rename restore file: %w", err)
 	}
 	_ = os.Remove(tmpPath + "-wal")
 	_ = os.Remove(tmpPath + "-shm")
 	pool.mu.Unlock()
+	pool.runEvictHooks([]tenantDBKey{key}, evictHooks)
 
 	rollbackBak := func() {
 		if !hadBak {
+			_ = os.Remove(targetPath)
+			_ = os.Remove(targetPath + "-wal")
+			_ = os.Remove(targetPath + "-shm")
 			return
 		}
 		pool.mu.Lock()
+		var hooks []func(string, int64)
+		var evicted bool
 		if elem, ok := pool.entries[key]; ok {
 			entry := elem.Value.(*tenantDBEntry)
 			if entry.refs == 0 {
 				pool.lru.Remove(elem)
 				delete(pool.entries, key)
 				_ = entry.db.Close()
+				hooks = append(hooks, pool.onEvict...)
+				evicted = true
 			}
 		}
 		_ = os.Remove(targetPath)
@@ -440,10 +546,13 @@ func (pool *TenantDBPool) Restore(appName string, tenantID int64, sqliteBytes []
 		_ = os.Remove(targetPath + "-shm")
 		_ = os.Rename(bakPath, targetPath)
 		pool.mu.Unlock()
+		if evicted {
+			pool.runEvictHooks([]tenantDBKey{key}, hooks)
+		}
 	}
 
-	// Re-open through pool (pinned) and verify integrity once more.
-	db, release, err := pool.Acquire(appName, tenantID)
+	// Re-open through pool (pinned, under keyMu) and verify integrity once more.
+	db, release, err := pool.acquireUnlocked(key, targetPath)
 	if err != nil {
 		rollbackBak()
 		return fmt.Errorf("platform: reopen restored database: %w", err)
@@ -471,18 +580,38 @@ func (pool *TenantDBPool) DeleteTenantDB(appName string, tenantID int64) error {
 	if err != nil {
 		return err
 	}
-	pool.mu.Lock()
 	key := tenantDBKey{appName: appName, tenantID: tenantID}
+	keyMu := pool.keyLock(key)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+
+	pool.mu.Lock()
+	var hooks []func(string, int64)
+	var evicted bool
 	if elem, ok := pool.entries[key]; ok {
 		entry := elem.Value.(*tenantDBEntry)
+		if entry.refs > 0 {
+			pool.mu.Unlock()
+			return &klar.Problem{
+				Status:  http.StatusConflict,
+				Code:    "databaseBusy",
+				Message: "Tenant database is currently in use; retry delete shortly.",
+				Fields:  map[string]string{},
+			}
+		}
 		pool.lru.Remove(elem)
 		delete(pool.entries, key)
 		_ = entry.db.Close()
+		hooks = append(hooks, pool.onEvict...)
+		evicted = true
 	}
 	pool.mu.Unlock()
+	if evicted {
+		pool.runEvictHooks([]tenantDBKey{key}, hooks)
+	}
 
 	var firstErr error
-	for _, suffix := range []string{"", "-wal", "-shm"} {
+	for _, suffix := range []string{"", "-wal", "-shm", ".bak"} {
 		if err := os.Remove(targetPath + suffix); err != nil && !os.IsNotExist(err) && firstErr == nil {
 			firstErr = err
 		}
@@ -536,7 +665,7 @@ func (pool *TenantDBPool) Stats(appName string, tenantID int64) (DBStats, error)
 		_ = openDB.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&stats.SchemaVersion)
 	} else {
 		// Read schema version without mutating or keeping the handle open.
-		dsn := "file:" + filepath.ToSlash(targetPath) + "?mode=ro&_pragma=busy_timeout(5000)"
+		dsn := sqliteURI(targetPath, "mode=ro&_pragma=busy_timeout(5000)&_pragma=trusted_schema(0)")
 		if ro, err := sql.Open("sqlite", dsn); err == nil {
 			_ = ro.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&stats.SchemaVersion)
 			_ = ro.Close()
@@ -548,22 +677,26 @@ func (pool *TenantDBPool) Stats(appName string, tenantID int64) (DBStats, error)
 // Close closes every open tenant database connection in the pool.
 func (pool *TenantDBPool) Close() error {
 	pool.mu.Lock()
-	defer pool.mu.Unlock()
 	pool.closed = true
 	var firstErr error
+	var evicted []tenantDBKey
 	for elem := pool.lru.Front(); elem != nil; elem = elem.Next() {
 		entry := elem.Value.(*tenantDBEntry)
 		if err := entry.db.Close(); err != nil && firstErr == nil {
 			firstErr = err
 		}
+		evicted = append(evicted, entry.key)
 	}
 	pool.entries = map[tenantDBKey]*list.Element{}
 	pool.lru.Init()
+	hooks := pool.cloneHooksLocked()
+	pool.mu.Unlock()
+	pool.runEvictHooks(evicted, hooks)
 	return firstErr
 }
 
 func checkSQLiteIntegrity(path string) error {
-	dsn := "file:" + filepath.ToSlash(path) + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=trusted_schema(0)&_pragma=query_only(1)"
+	dsn := sqliteURI(path, "mode=ro&_pragma=busy_timeout(5000)&_pragma=trusted_schema(0)&_pragma=query_only(1)")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
@@ -603,12 +736,13 @@ func openAndMigrateTenantDB(path string, migrations []klar.Migration, now time.T
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("platform: create tenant db dir: %w", err)
 	}
-	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	dsn := sqliteURI(path, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=trusted_schema(0)&_txlock=immediate")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("platform: open tenant sqlite: %w", err)
 	}
 	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("platform: init tenant schema_migrations: %w", err)

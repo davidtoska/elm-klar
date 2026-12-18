@@ -28,7 +28,7 @@
 //				ReadPermission:  "invoice.read",
 //				WritePermission: "invoice.write",
 //				ScopeList:       platform.ResourceScopeList("invoice.read", "owner_id", "", ""),
-//				ScopeRecord:     platform.ResourceScopeRecord[Invoice]("invoice.read"),
+//				ScopeRecord:     platform.ResourceScopeRecord[Invoice]("invoice.read", "invoice.write"),
 //			})
 //		},
 //	})

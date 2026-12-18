@@ -34,6 +34,7 @@ fs.writeFileSync(path.join(referenceDir, 'index.html'), `<!doctype html><html la
 // Keep application/source links usable when only the website is published.
 const guide = fs.readFileSync(path.join(root, 'AI.md'), 'utf8')
   .replaceAll('](AGENTS.md)', '](https://github.com/davidtoska/elm-klar/blob/main/AGENTS.md)')
+  .replaceAll('](FULLSTACK.md)', '](https://github.com/davidtoska/elm-klar/blob/main/FULLSTACK.md)')
   .replace(/\]\((apps\/[^)]+)\)/g, '](https://github.com/davidtoska/elm-klar/blob/main/$1)')
   .replaceAll('](website/HTTP.md)', '](https://github.com/davidtoska/elm-klar/blob/main/website/HTTP.md)');
 fs.writeFileSync(path.join(dir, 'AI.md'), guide);

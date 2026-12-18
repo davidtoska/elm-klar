@@ -187,6 +187,8 @@ CREATE TABLE IF NOT EXISTS platform_invitations (
   tenant_id     INTEGER NOT NULL REFERENCES platform_tenants(id) ON DELETE CASCADE,
   email         TEXT NOT NULL,
   role_ids_json TEXT NOT NULL DEFAULT '[]',
+  department    TEXT NOT NULL DEFAULT '',
+  team          TEXT NOT NULL DEFAULT '',
   token_hash    TEXT NOT NULL UNIQUE,
   expires_at    TEXT NOT NULL,
   accepted_at   TEXT,
@@ -356,21 +358,41 @@ BEGIN
 END;
 `
 
+func sqliteURI(path, pragmas string) string {
+	slash := filepath.ToSlash(path)
+	replacer := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+	return "file:" + replacer.Replace(slash) + "?" + pragmas
+}
+
 func openPlatformDB(path string) (*sql.DB, error) {
 	if dir := filepath.Dir(path); dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("platform: create data dir: %w", err)
 		}
 	}
-	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	dsn := sqliteURI(path, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("platform: open sqlite: %w", err)
 	}
 	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if _, err := db.Exec(platformSchema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("platform: init schema: %w", err)
+	}
+	for _, col := range [][2]string{{"department", "TEXT NOT NULL DEFAULT ''"}, {"team", "TEXT NOT NULL DEFAULT ''"}} {
+		var has int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('platform_invitations') WHERE name=?`, col[0]).Scan(&has); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("platform: check schema: %w", err)
+		}
+		if has == 0 {
+			if _, err := db.Exec(`ALTER TABLE platform_invitations ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+				_ = db.Close()
+				return nil, fmt.Errorf("platform: migrate schema: %w", err)
+			}
+		}
 	}
 	// Ensure a default empty-key plan exists so tenants without an explicit plan can reference "".
 	if _, err := db.Exec(`INSERT OR IGNORE INTO platform_plans(key, name, limits_json, apps_json, price_minor, currency) VALUES('', 'Default', '{}', '[]', 0, 'NOK')`); err != nil {
@@ -559,9 +581,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64)
 			return newProblem(r, http.StatusUnsupportedMediaType, "unsupportedMedia", "Send application/json.", "Send application/json.")
 		}
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
 	if err != nil {
-		return newProblem(r, http.StatusRequestEntityTooLarge, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return newProblem(r, http.StatusRequestEntityTooLarge, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+		}
+		return newProblem(r, http.StatusRequestTimeout, "requestTimeout", "The request body could not be read in time.", "Forespørselen tok for lang tid.")
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return newProblem(r, http.StatusBadRequest, "badRequest", "The request body is empty.", "Forespørselen er tom.")
@@ -571,7 +598,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64)
 	if err := dec.Decode(dst); err != nil {
 		return newProblem(r, http.StatusBadRequest, "badRequest", "The request body is not valid.", "Forespørselen er ugyldig.")
 	}
-	if dec.More() {
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return newProblem(r, http.StatusBadRequest, "badRequest", "Only one JSON value is allowed.", "Bare én JSON-verdi er tillatt.")
 	}
 	return nil
@@ -767,4 +794,15 @@ func csvEscape(s string) string {
 		return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 	}
 	return s
+}
+
+func clientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
 }

@@ -713,7 +713,7 @@ func TestJobsLeaseGuardedCompletion(t *testing.T) {
 
 			// Slow worker 1 finishes with its stale lease -> must NOT overwrite worker 2's running state!
 			returnErr = tc.staleErr
-			if err := q.executeClaimed(j1); err != nil {
+			if err := q.executeClaimed(context.Background(), j1); err != nil {
 				t.Fatalf("executeClaimed(j1): %v", err)
 			}
 			var status, lockedUntil string
@@ -726,7 +726,7 @@ func TestJobsLeaseGuardedCompletion(t *testing.T) {
 
 			// Active worker 2 finishes cleanly -> marks job done.
 			returnErr = nil
-			if err := q.executeClaimed(j2); err != nil {
+			if err := q.executeClaimed(context.Background(), j2); err != nil {
 				t.Fatalf("executeClaimed(j2): %v", err)
 			}
 			if err := h.app.DB().QueryRow(`SELECT status, COALESCE(locked_until, '') FROM klar_jobs WHERE id = ?`, id).Scan(&status, &lockedUntil); err != nil {

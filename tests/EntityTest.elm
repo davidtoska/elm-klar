@@ -201,4 +201,56 @@ suite =
 
                     Err err ->
                         Expect.fail (Decode.errorToString err)
+        , test "optionalMoney, optionalDate, ref, email and columnWith round-trip cleanly" <|
+            \_ ->
+                let
+                    budgetField : Field { budget : Maybe Money.Money, due : Maybe Date.Date, orgId : Int, emailAddr : String } (Maybe Money.Money)
+                    budgetField =
+                        Entity.optionalMoney "budget" .budget
+
+                    dueOptField : Field { budget : Maybe Money.Money, due : Maybe Date.Date, orgId : Int, emailAddr : String } (Maybe Date.Date)
+                    dueOptField =
+                        Entity.optionalDate "due" .due
+
+                    orgField : Field { budget : Maybe Money.Money, due : Maybe Date.Date, orgId : Int, emailAddr : String } Int
+                    orgField =
+                        Entity.ref "orgId" .orgId
+
+                    emailField : Field { budget : Maybe Money.Money, due : Maybe Date.Date, orgId : Int, emailAddr : String } String
+                    emailField =
+                        Entity.email "email" .emailAddr
+
+                    dec =
+                        Decode.succeed (\b d o e -> { budget = b, due = d, orgId = o, emailAddr = e })
+                            |> Entity.decode budgetField
+                            |> Entity.decode dueOptField
+                            |> Entity.decode orgField
+                            |> Entity.decode emailField
+                in
+                case Decode.decodeString dec """{"budget":{"amount":0,"currency":""},"due":"","orgId":9,"email":"a@b.test"}""" of
+                    Ok rec ->
+                        let
+                            encoded =
+                                Entity.encodeInput
+                                    [ Entity.encodeField budgetField
+                                    , Entity.encodeField dueOptField
+                                    , Entity.encodeField orgField
+                                    , Entity.encodeField emailField
+                                    ]
+                                    rec
+                                    |> Encode.encode 0
+                        in
+                        Expect.all
+                            [ \_ -> rec.budget |> Expect.equal Nothing
+                            , \_ -> rec.due |> Expect.equal Nothing
+                            , \_ -> rec.orgId |> Expect.equal 9
+                            , \_ -> rec.emailAddr |> Expect.equal "a@b.test"
+                            , \_ -> String.contains "\"currency\":\"\"" encoded |> Expect.equal True
+                            , \_ -> (Entity.contract emailField).email |> Expect.equal True
+                            , \_ -> (Entity.contract orgField).fieldType |> Expect.equal "id"
+                            ]
+                            ()
+
+                    Err err ->
+                        Expect.fail (Decode.errorToString err)
         ]

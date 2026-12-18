@@ -111,6 +111,7 @@ type Platform struct {
 	userThrottle  *signInThrottle
 	staffThrottle *signInThrottle
 	totpThrottle  *signInThrottle
+	ipThrottle    *signInThrottle
 }
 
 // Open opens (or creates) <DataDir>/platform.sqlite, initializes the per-tenant DB pool,
@@ -150,6 +151,7 @@ func Open(cfg Config) (*Platform, error) {
 		userThrottle:  newSignInThrottle(),
 		staffThrottle: newSignInThrottle(),
 		totpThrottle:  newThrottle(5*time.Minute, 5, 4096),
+		ipThrottle:    newThrottle(time.Minute, 20, 4096),
 	}
 	p.registerSessionRoutes()
 	p.registerStaffRoutes()
@@ -178,14 +180,30 @@ func (p *Platform) Now() time.Time { return p.cfg.Now() }
 
 func (p *Platform) now() time.Time { return p.cfg.Now() }
 
+func (p *Platform) hasMountedPrefix(reqPath string) bool {
+	p.appsMu.RLock()
+	defer p.appsMu.RUnlock()
+	for _, spec := range p.apps {
+		if reqPath == spec.Prefix || strings.HasPrefix(reqPath, spec.Prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // ServeHTTP serves all platform, staff admin, tenant account, and mounted app routes,
 // and optionally serves the built SPA client from Config.Files on other paths.
 func (p *Platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	setSecurityHeaders(w)
+	if p.cfg.CookieSecure {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" ||
 		strings.HasPrefix(r.URL.Path, "/platform-api/") || r.URL.Path == "/platform-api" ||
 		strings.HasPrefix(r.URL.Path, "/account-api/") || r.URL.Path == "/account-api" ||
-		strings.HasPrefix(r.URL.Path, "/apps/") || r.URL.Path == "/apps" {
+		strings.HasPrefix(r.URL.Path, "/apps/") || r.URL.Path == "/apps" ||
+		r.URL.Path == "/healthz" || r.URL.Path == "/readyz" ||
+		p.hasMountedPrefix(r.URL.Path) {
 		w.Header().Set("Cache-Control", "no-store")
 		p.mux.ServeHTTP(w, r)
 		return
@@ -308,8 +326,14 @@ func (p *Platform) getTenantDB(db klar.DB, tenantID int64) (TenantInfo, error) {
 	t.State = TenantState(stateStr)
 	t.DeletedAt = deletedAt.String
 	t.Settings = map[string]any{}
-	_ = json.Unmarshal([]byte(settingsRaw), &t.Settings)
-	_ = json.Unmarshal([]byte(policyRaw), &t.SecurityPolicy)
+	if strings.TrimSpace(settingsRaw) != "" {
+		_ = json.Unmarshal([]byte(settingsRaw), &t.Settings)
+	}
+	if strings.TrimSpace(policyRaw) != "" {
+		if err := json.Unmarshal([]byte(policyRaw), &t.SecurityPolicy); err != nil {
+			return TenantInfo{}, fmt.Errorf("platform: corrupt tenant security policy: %w", err)
+		}
+	}
 	return t, nil
 }
 

@@ -3,6 +3,7 @@ package klar
 import (
 	"database/sql"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -136,6 +137,10 @@ func (c *Ctx[U]) Page(l *List, scan func(*sql.Rows) (any, error)) (*Page, error)
 		} else {
 			size = n
 		}
+	}
+	if (page - 1) > math.MaxInt/size {
+		c.badParam("page", "Page number is too large.", "Sidetallet er for stort.")
+		page = 1
 	}
 	items := []any{}
 	total, err := c.run(l, size, (page-1)*size, func(rows *sql.Rows) error {

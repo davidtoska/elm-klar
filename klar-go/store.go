@@ -76,6 +76,14 @@ var laterColumns = [][3]string{
 const tenantIndex = `DROP INDEX IF EXISTS klar_audit_tenant;
 CREATE INDEX IF NOT EXISTS klar_audit_tenant_at ON klar_audit(tenant_id, at, id)`
 
+// sqliteURI builds a modernc sqlite file: DSN with %, ? and # percent-encoded in path so
+// filename characters never drop or split URI pragmas.
+func sqliteURI(path, pragmas string) string {
+	slash := filepath.ToSlash(path)
+	replacer := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+	return "file:" + replacer.Replace(slash) + "?" + pragmas
+}
+
 func openDB(path string) (*sql.DB, error) {
 	if path == "" {
 		return nil, fmt.Errorf("klar: Config.Database is empty")
@@ -87,12 +95,13 @@ func openDB(path string) (*sql.DB, error) {
 	}
 	// WAL with a busy timeout lets readers go on while one request writes; a transaction
 	// takes the write lock when it begins, so two changes never deadlock half way.
-	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	dsn := sqliteURI(path, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if err = ensureOwnTables(db); err != nil {
 		db.Close()
 		return nil, err

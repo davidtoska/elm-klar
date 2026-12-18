@@ -1,8 +1,9 @@
 module Klar.Entity exposing
     ( Entity, Meta, metaDecoder, decoder, id, version, isArchived
-    , Field, text, optionalText, int, float, bool, money, date, choice
+    , Field, text, optionalText, int, optionalInt, float, optionalFloat, bool, optionalBool
+    , money, optionalMoney, date, optionalDate, choice, optionalChoice, ref, optionalRef, email
     , label, required, minLength, maxLength, readOnly, detailOnly, sortable, searchable, filterable
-    , decode, encodeField, encodeInput, encodeVersionedInput, column
+    , decode, encodeField, encodeInput, encodeVersionedInput, column, columnWith
     , FieldContract, contract, encodeContract
     )
 
@@ -59,7 +60,8 @@ Do not use when: a screen renders an ad-hoc view model that does not map to a ba
 
 # Field definitions
 
-@docs Field, text, optionalText, int, float, bool, money, date, choice
+@docs Field, text, optionalText, int, optionalInt, float, optionalFloat, bool, optionalBool
+@docs money, optionalMoney, date, optionalDate, choice, optionalChoice, ref, optionalRef, email
 
 
 # Field modifiers
@@ -69,7 +71,7 @@ Do not use when: a screen renders an ad-hoc view model that does not map to a ba
 
 # Projections (decode, encode and table columns)
 
-@docs decode, encodeField, encodeInput, encodeVersionedInput, column
+@docs decode, encodeField, encodeInput, encodeVersionedInput, column, columnWith
 
 
 # Go-to-Elm contract verification
@@ -189,6 +191,7 @@ type Field record value
         , required : Bool
         , minLength : Maybe Int
         , maxLength : Maybe Int
+        , email : Bool
         , readOnly : Bool
         , detailOnly : Bool
         , sortable : Bool
@@ -205,15 +208,21 @@ type Field record value
 type ColumnKind record value
     = ColText (Entity record -> String)
     | ColInt (Entity record -> Int)
+    | ColMaybeInt (Entity record -> Maybe Int)
     | ColFloat (Entity record -> Float)
+    | ColMaybeFloat (Entity record -> Maybe Float)
     | ColMoney (Entity record -> Money)
+    | ColMaybeMoney (Entity record -> Maybe Money)
     | ColDate (Entity record -> Date)
+    | ColMaybeDate (Entity record -> Maybe Date)
     | ColBool (Entity record -> Bool)
+    | ColMaybeBool (Entity record -> Maybe Bool)
 
 
 makeField :
     { name : String
     , fieldType : String
+    , email : Bool
     , enum : List String
     , get : record -> value
     , fieldDecoder : Decoder value
@@ -229,6 +238,7 @@ makeField spec =
         , required = False
         , minLength = Nothing
         , maxLength = Nothing
+        , email = spec.email
         , readOnly = False
         , detailOnly = False
         , sortable = False
@@ -249,6 +259,7 @@ text name getter =
     makeField
         { name = name
         , fieldType = "string"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name (Decode.oneOf [ Decode.string, Decode.null "" ])
@@ -264,6 +275,7 @@ optionalText name getter =
     makeField
         { name = name
         , fieldType = "string"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.oneOf [ Decode.field name (Decode.nullable Decode.string), Decode.succeed Nothing ]
@@ -279,11 +291,28 @@ int name getter =
     makeField
         { name = name
         , fieldType = "int"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name Decode.int
         , valueEncoder = Encode.int
         , columnKind = ColInt
+        }
+
+
+{-| An optional whole-number field (`"int"` in contract JSON) decoding `null` or missing keys as `Nothing`.
+-}
+optionalInt : String -> (record -> Maybe Int) -> Field record (Maybe Int)
+optionalInt name getter =
+    makeField
+        { name = name
+        , fieldType = "int"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name (Decode.nullable Decode.int), Decode.succeed Nothing ]
+        , valueEncoder = Maybe.map Encode.int >> Maybe.withDefault Encode.null
+        , columnKind = ColMaybeInt
         }
 
 
@@ -294,11 +323,28 @@ float name getter =
     makeField
         { name = name
         , fieldType = "float"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name Decode.float
         , valueEncoder = Encode.float
         , columnKind = ColFloat
+        }
+
+
+{-| An optional floating-point number field (`"float"` in contract JSON) decoding `null` or missing keys as `Nothing`.
+-}
+optionalFloat : String -> (record -> Maybe Float) -> Field record (Maybe Float)
+optionalFloat name getter =
+    makeField
+        { name = name
+        , fieldType = "float"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name (Decode.nullable Decode.float), Decode.succeed Nothing ]
+        , valueEncoder = Maybe.map Encode.float >> Maybe.withDefault Encode.null
+        , columnKind = ColMaybeFloat
         }
 
 
@@ -309,11 +355,28 @@ bool name getter =
     makeField
         { name = name
         , fieldType = "bool"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name Decode.bool
         , valueEncoder = Encode.bool
         , columnKind = ColBool
+        }
+
+
+{-| An optional boolean field (`"bool"` in contract JSON) decoding `null` or missing keys as `Nothing`.
+-}
+optionalBool : String -> (record -> Maybe Bool) -> Field record (Maybe Bool)
+optionalBool name getter =
+    makeField
+        { name = name
+        , fieldType = "bool"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name (Decode.nullable Decode.bool), Decode.succeed Nothing ]
+        , valueEncoder = Maybe.map Encode.bool >> Maybe.withDefault Encode.null
+        , columnKind = ColMaybeBool
         }
 
 
@@ -324,11 +387,31 @@ money name getter =
     makeField
         { name = name
         , fieldType = "money"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name moneyDecoder
         , valueEncoder = encodeMoney
         , columnKind = ColMoney
+        }
+
+
+{-| An optional money field matching `klar.Money`, decoding `null`, missing keys, or a zero
+struct `{ "amount": 0, "currency": "" }` as `Nothing`, and encoding `Nothing` as `{ "amount": 0, "currency": "" }`.
+-}
+optionalMoney : String -> (record -> Maybe Money) -> Field record (Maybe Money)
+optionalMoney name getter =
+    makeField
+        { name = name
+        , fieldType = "money"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name optionalMoneyDecoder, Decode.succeed Nothing ]
+        , valueEncoder =
+            Maybe.map encodeMoney
+                >> Maybe.withDefault (Encode.object [ ( "amount", Encode.int 0 ), ( "currency", Encode.string "" ) ])
+        , columnKind = ColMaybeMoney
         }
 
 
@@ -339,6 +422,7 @@ date name getter =
     makeField
         { name = name
         , fieldType = "date"
+        , email = False
         , enum = []
         , get = getter
         , fieldDecoder = Decode.field name dateDecoder
@@ -347,16 +431,107 @@ date name getter =
         }
 
 
+{-| An optional calendar date field decoding `null`, missing keys, or `""` as `Nothing`,
+and encoding `Nothing` as `""`. Uses `Table.maybeDate` when projected into a table column.
+-}
+optionalDate : String -> (record -> Maybe Date) -> Field record (Maybe Date)
+optionalDate name getter =
+    makeField
+        { name = name
+        , fieldType = "date"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name optionalDateDecoder, Decode.succeed Nothing ]
+        , valueEncoder = Maybe.map (Date.toIso >> Encode.string) >> Maybe.withDefault (Encode.string "")
+        , columnKind = ColMaybeDate
+        }
+
+
 {-| A constrained string enum field whose allowed values are recorded in the contract.
+Decodes `null` as `""`.
 -}
 choice : String -> List String -> (record -> String) -> Field record String
 choice name allowed getter =
     makeField
         { name = name
         , fieldType = "choice"
+        , email = False
         , enum = allowed
         , get = getter
-        , fieldDecoder = Decode.field name Decode.string
+        , fieldDecoder = Decode.field name (Decode.oneOf [ Decode.string, Decode.null "" ])
+        , valueEncoder = Encode.string
+        , columnKind = ColText
+        }
+
+
+{-| An optional constrained string enum field decoding `null`, missing keys, or `""` as `Nothing`.
+-}
+optionalChoice : String -> List String -> (record -> Maybe String) -> Field record (Maybe String)
+optionalChoice name allowed getter =
+    makeField
+        { name = name
+        , fieldType = "choice"
+        , email = False
+        , enum = allowed
+        , get = getter
+        , fieldDecoder =
+            Decode.oneOf
+                [ Decode.field name
+                    (Decode.nullable Decode.string
+                        |> Decode.map (Maybe.andThen nonEmptyText)
+                    )
+                , Decode.succeed Nothing
+                ]
+        , valueEncoder = Maybe.map Encode.string >> Maybe.withDefault Encode.null
+        , columnKind = \fn -> ColText (fn >> Maybe.withDefault "")
+        }
+
+
+{-| A foreign-key or entity reference id field (`"id"` in contract JSON, matching `klar.ID[T]`).
+-}
+ref : String -> (record -> Int) -> Field record Int
+ref name getter =
+    makeField
+        { name = name
+        , fieldType = "id"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.field name Decode.int
+        , valueEncoder = Encode.int
+        , columnKind = ColInt
+        }
+
+
+{-| An optional foreign-key or entity reference id field (`"id"` in contract JSON, matching `*klar.ID[T]`).
+-}
+optionalRef : String -> (record -> Maybe Int) -> Field record (Maybe Int)
+optionalRef name getter =
+    makeField
+        { name = name
+        , fieldType = "id"
+        , email = False
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.oneOf [ Decode.field name (Decode.nullable Decode.int), Decode.succeed Nothing ]
+        , valueEncoder = Maybe.map Encode.int >> Maybe.withDefault Encode.null
+        , columnKind = ColMaybeInt
+        }
+
+
+{-| An email address string field (`"string"` with `email = True` in the field contract,
+matching Go `klar:",email"` tags).
+-}
+email : String -> (record -> String) -> Field record String
+email name getter =
+    makeField
+        { name = name
+        , fieldType = "string"
+        , email = True
+        , enum = []
+        , get = getter
+        , fieldDecoder = Decode.field name (Decode.oneOf [ Decode.string, Decode.null "" ])
         , valueEncoder = Encode.string
         , columnKind = ColText
         }
@@ -484,7 +659,15 @@ definition, with translated label, type-aware formatting and `Table.unsortable` 
 the field is not marked `sortable`.
 -}
 column : Locale -> Field record value -> Table.Column (Entity record) msg
-column locale (Field f) =
+column locale field =
+    columnWith locale [] field
+
+
+{-| Like `column`, and appends extra `Klar.Table.ColumnAttribute` values (for example
+`Table.width` or `Table.filterText`) after the field's default attributes.
+-}
+columnWith : Locale -> List (Table.ColumnAttribute (Entity record) msg) -> Field record value -> Table.Column (Entity record) msg
+columnWith locale extraAttrs (Field f) =
     let
         colId =
             Table.columnId f.name
@@ -492,15 +675,25 @@ column locale (Field f) =
         heading =
             Locale.pick locale f.label
 
-        attrs =
+        baseAttrs =
             if f.sortable then
                 []
 
             else
                 [ Table.unsortable ]
 
+        attrs =
+            baseAttrs ++ extraAttrs
+
         getter entity =
             f.get entity.fields
+
+        boolLabel b =
+            if b then
+                Locale.pick locale { en = "Yes", nb = "Ja" }
+
+            else
+                Locale.pick locale { en = "No", nb = "Nei" }
     in
     case f.columnKind getter of
         ColText toStr ->
@@ -509,26 +702,32 @@ column locale (Field f) =
         ColInt toInt ->
             Table.int colId heading toInt attrs
 
+        ColMaybeInt toMaybeInt ->
+            Table.text colId heading (toMaybeInt >> Maybe.map String.fromInt >> Maybe.withDefault "—") attrs
+
         ColFloat toFloat ->
             Table.float colId heading 2 toFloat attrs
+
+        ColMaybeFloat toMaybeFloat ->
+            Table.text colId heading (toMaybeFloat >> Maybe.map String.fromFloat >> Maybe.withDefault "—") attrs
 
         ColMoney toMoney ->
             Table.money colId heading toMoney attrs
 
+        ColMaybeMoney toMaybeMoney ->
+            Table.text colId heading (toMaybeMoney >> Maybe.map (Money.toString locale) >> Maybe.withDefault "—") attrs
+
         ColDate toDate ->
             Table.date colId heading toDate attrs
 
-        ColBool toBool ->
-            Table.text colId
-                heading
-                (\entity ->
-                    if toBool entity then
-                        Locale.pick locale { en = "Yes", nb = "Ja" }
+        ColMaybeDate toMaybeDate ->
+            Table.maybeDate colId heading toMaybeDate attrs
 
-                    else
-                        Locale.pick locale { en = "No", nb = "Nei" }
-                )
-                attrs
+        ColBool toBool ->
+            Table.text colId heading (toBool >> boolLabel) attrs
+
+        ColMaybeBool toMaybeBool ->
+            Table.text colId heading (toMaybeBool >> Maybe.map boolLabel >> Maybe.withDefault "—") attrs
 
 
 
@@ -542,6 +741,7 @@ type alias FieldContract =
     { name : String
     , fieldType : String
     , required : Bool
+    , email : Bool
     , readOnly : Bool
     , detailOnly : Bool
     , sortable : Bool
@@ -560,6 +760,7 @@ contract (Field f) =
     { name = f.name
     , fieldType = f.fieldType
     , required = f.required
+    , email = f.email
     , readOnly = f.readOnly
     , detailOnly = f.detailOnly
     , sortable = f.sortable
@@ -588,6 +789,7 @@ encodeFieldContract fc =
         [ ( "name", Encode.string fc.name )
         , ( "type", Encode.string fc.fieldType )
         , ( "required", Encode.bool fc.required )
+        , ( "email", Encode.bool fc.email )
         , ( "readOnly", Encode.bool fc.readOnly )
         , ( "detailOnly", Encode.bool fc.detailOnly )
         , ( "sortable", Encode.bool fc.sortable )
@@ -641,17 +843,44 @@ optionalStringField name =
 moneyDecoder : Decoder Money
 moneyDecoder =
     Decode.map2 Tuple.pair
-        (Decode.field "currency" Decode.string)
+        (Decode.field "currency" (Decode.oneOf [ Decode.string, Decode.null "" ]))
         (Decode.field "amount" Decode.int)
         |> Decode.andThen
             (\( code, minor ) ->
-                case Money.currency code |> Maybe.andThen (\cur -> Money.fromMinor cur minor) of
-                    Just value ->
-                        Decode.succeed value
+                if String.isEmpty (String.trim code) && minor == 0 then
+                    Decode.succeed (Money.zero Money.nok)
 
-                    Nothing ->
-                        Decode.fail ("Invalid money value: " ++ code ++ " " ++ String.fromInt minor)
+                else
+                    case Money.currency code |> Maybe.andThen (\cur -> Money.fromMinor cur minor) of
+                        Just value ->
+                            Decode.succeed value
+
+                        Nothing ->
+                            Decode.fail ("Invalid money value: " ++ code ++ " " ++ String.fromInt minor)
             )
+
+
+optionalMoneyDecoder : Decoder (Maybe Money)
+optionalMoneyDecoder =
+    Decode.oneOf
+        [ Decode.null Nothing
+        , Decode.map2 Tuple.pair
+            (Decode.field "currency" (Decode.oneOf [ Decode.string, Decode.null "" ]))
+            (Decode.field "amount" Decode.int)
+            |> Decode.andThen
+                (\( code, minor ) ->
+                    if String.isEmpty (String.trim code) && minor == 0 then
+                        Decode.succeed Nothing
+
+                    else
+                        case Money.currency code |> Maybe.andThen (\cur -> Money.fromMinor cur minor) of
+                            Just value ->
+                                Decode.succeed (Just value)
+
+                            Nothing ->
+                                Decode.fail ("Invalid money value: " ++ code ++ " " ++ String.fromInt minor)
+                )
+        ]
 
 
 encodeMoney : Money -> Encode.Value
@@ -674,3 +903,33 @@ dateDecoder =
                     Nothing ->
                         Decode.fail ("Invalid ISO date: " ++ raw)
             )
+
+
+optionalDateDecoder : Decoder (Maybe Date)
+optionalDateDecoder =
+    Decode.oneOf
+        [ Decode.null Nothing
+        , Decode.string
+            |> Decode.andThen
+                (\raw ->
+                    if String.isEmpty (String.trim raw) then
+                        Decode.succeed Nothing
+
+                    else
+                        case Date.fromIso raw of
+                            Just value ->
+                                Decode.succeed (Just value)
+
+                            Nothing ->
+                                Decode.fail ("Invalid ISO date: " ++ raw)
+                )
+        ]
+
+
+nonEmptyText : String -> Maybe String
+nonEmptyText raw =
+    if String.isEmpty (String.trim raw) then
+        Nothing
+
+    else
+        Just raw

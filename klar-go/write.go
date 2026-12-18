@@ -45,7 +45,11 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		// The tenant is part of the request: a key repeated in another tenant (one the
 		// session switched to, with the same path) is a different request, refused, never
 		// replayed.
-		head := c.R.Method + " " + c.R.URL.Path + "\n"
+		target := c.R.URL.Path
+		if c.R.URL.RawQuery != "" {
+			target += "?" + c.R.URL.RawQuery
+		}
+		head := c.R.Method + " " + target + "\n"
 		if c.tenant != 0 {
 			head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
 		}
@@ -120,7 +124,23 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
+	for _, fn := range c.committed {
+		fn()
+	}
 	return out, nil
+}
+
+// OnCommit registers a callback to run only after the change transaction commits
+// successfully (for example deleting unreferenced files from disk). It panics if called
+// outside a change route.
+func (c *Ctx[U]) OnCommit(f func()) {
+	if !c.changing {
+		panic("klar: OnCommit is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
+	}
+	if f == nil {
+		panic("klar: OnCommit called with nil function")
+	}
+	c.committed = append(c.committed, f)
 }
 
 // idempotencyKey is the Idempotency-Key of a change, or the 400 when it is missing. A

@@ -481,4 +481,32 @@ timerTests =
             \_ -> timer [ Toast.tone Danger, Toast.duration 3000 ] |> Expect.notEqual Cmd.none
         , test "a sticky toast stays, whatever the tone" <|
             \_ -> timer [ Toast.tone Success, Toast.sticky ] |> Expect.equal Cmd.none
+        , test "pressing Escape on a toast dismisses it" <|
+            \_ ->
+                let
+                    one =
+                        Toast.init "toasts" |> pushed [ Toast.message "a" ]
+                in
+                case
+                    drawn one
+                        |> Query.find [ Selector.id "toasts-1" ]
+                        |> Event.simulate
+                            (Event.custom "keydown"
+                                (Encode.object
+                                    [ ( "key", Encode.string "Escape" )
+                                    , ( "ctrlKey", Encode.bool False )
+                                    , ( "metaKey", Encode.bool False )
+                                    , ( "shiftKey", Encode.bool False )
+                                    , ( "altKey", Encode.bool False )
+                                    ]
+                                )
+                            )
+                        |> Event.toResult
+                        |> settle one
+                of
+                    Ok ( next, _ ) ->
+                        Toast.count next |> Expect.equal 0
+
+                    Err msg ->
+                        Expect.fail msg
         ]

@@ -4,6 +4,7 @@ module Invoice exposing
     , Invoice
     , InvoiceFields
     , OutboxItem
+    , archive
     , columns
     , contractJson
     , create
@@ -12,6 +13,7 @@ module Invoice exposing
     , dueDateField
     , encodeCreateInput
     , encodeUpdateInput
+    , exportUrl
     , get
     , list
     , listComments
@@ -21,6 +23,7 @@ module Invoice exposing
     , notesField
     , numberField
     , postComment
+    , restore
     , totalField
     , transition
     , update
@@ -29,6 +32,7 @@ module Invoice exposing
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Api as Api
+import Klar.Date as Date exposing (Date)
 import Klar.Entity as Entity exposing (Entity, Field)
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
@@ -42,7 +46,7 @@ type alias InvoiceFields =
     , customer : String
     , notes : Maybe String
     , total : Money
-    , dueDate : String
+    , dueDate : Maybe Date
     }
 
 
@@ -94,9 +98,9 @@ totalField =
         |> Entity.sortable
 
 
-dueDateField : Field InvoiceFields String
+dueDateField : Field InvoiceFields (Maybe Date)
 dueDateField =
-    Entity.text "dueDate" .dueDate
+    Entity.optionalDate "dueDate" .dueDate
         |> Entity.label { en = "Due date", nb = "Forfallsdato" }
         |> Entity.sortable
         |> Entity.filterable
@@ -199,6 +203,21 @@ transition settings key invoiceId ver eventName msg =
                 ]
     in
     Api.post (client settings) key ("/invoices/" ++ String.fromInt invoiceId ++ "/transition") body decoder msg
+
+
+archive : Settings -> Api.Key -> Int -> Int -> (Result Remote.Problem Invoice -> msg) -> Cmd msg
+archive settings key invoiceId ver msg =
+    Api.post (client settings) key ("/invoices/" ++ String.fromInt invoiceId ++ "/archive") (Encode.object [ ( "version", Encode.int ver ) ]) decoder msg
+
+
+restore : Settings -> Api.Key -> Int -> Int -> (Result Remote.Problem Invoice -> msg) -> Cmd msg
+restore settings key invoiceId ver msg =
+    Api.post (client settings) key ("/invoices/" ++ String.fromInt invoiceId ++ "/restore") (Encode.object [ ( "version", Encode.int ver ) ]) decoder msg
+
+
+exportUrl : String
+exportUrl =
+    "/apps/invoices/api/invoices/export"
 
 
 listOutbox : Settings -> (Result Remote.Problem (Api.Page OutboxItem) -> msg) -> Cmd msg

@@ -68,7 +68,8 @@ func (a *App[U]) EnableComments(readPerm, writePerm, moderatePerm string) error 
 			`SELECT id, entity, entity_id, parent_id, user_id, author_name, body, edited_at, deleted_at, created_at
 			 FROM klar_comments
 			 WHERE tenant_id = ? AND entity = ? AND entity_id = ?
-			 ORDER BY created_at ASC, id ASC`,
+			 ORDER BY created_at ASC, id ASC
+			 LIMIT 500`,
 			c.Tenant(), entity, entityID,
 		)
 		if err != nil {

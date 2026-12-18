@@ -6,4 +6,4 @@ import Klar.Modal as Modal
 
 
 view toMsg state =
-    AppShell.view [ AppShell.overlays [ Modal.view toMsg [] state "Edit" [] ] ] []
+    AppShell.view [ AppShell.pageKey "home", AppShell.overlays [ Modal.view toMsg [] state "Edit" [] ] ] []

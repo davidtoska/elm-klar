@@ -954,6 +954,7 @@ viewItem toMsg language stackId item =
     Html.div
         [ Internal.cls [ "klar-toast", "klar-toast--" ++ Internal.toneSuffix item.tone ]
         , Attr.id (toastId stackId item.id)
+        , Internal.onKeys [ ( "Escape", toMsg (Dismiss item.id) ) ]
         , Events.onMouseEnter (toMsg (Hover item.id True))
         , Events.onMouseLeave (toMsg (Hover item.id False))
         , Event.on "focusin" (Decode.succeed (toMsg (Focused item.id True)))

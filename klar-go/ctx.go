@@ -52,6 +52,7 @@ type Ctx[U Account] struct {
 	audited       bool
 	refused       []func() error
 	refusing      bool
+	committed     []func()
 	params        *Fields // the problems the query readers found (badParam)
 }
 
@@ -76,7 +77,7 @@ func (c *Ctx[U]) Decode(v any) error {
 	if err := d.Decode(v); err != nil {
 		return c.Fail(400, "badRequest", "The request body is not valid.", "Forespørselen er ugyldig.")
 	}
-	if d.More() {
+	if err := d.Decode(&struct{}{}); err != io.EOF {
 		return c.Fail(400, "badRequest", "Only one JSON value is allowed.", "Bare én JSON-verdi er tillatt.")
 	}
 	return nil
@@ -354,9 +355,14 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 		}
 		return c, nil
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
-		return nil, c.Fail(413, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, c.Fail(413, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+		}
+		return nil, c.Fail(408, "requestTimeout", "The request body could not be read in time.", "Forespørselen tok for lang tid.")
 	}
 	c.body = body
 	if r.Method != http.MethodDelete || len(body) > 0 {
@@ -374,7 +380,11 @@ func (c *Ctx[U]) send(out any) {
 	if f, ok := out.(File); ok {
 		h := c.W.Header()
 		h.Set("Content-Type", f.Type)
-		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+		disp := mime.FormatMediaType("attachment", map[string]string{"filename": safeDispositionFilename(f.Name)})
+		if disp == "" {
+			disp = `attachment; filename="download"`
+		}
+		h.Set("Content-Disposition", disp)
 		c.W.WriteHeader(c.Status)
 		_, _ = c.W.Write(f.Body)
 		return

@@ -1105,3 +1105,82 @@ func TestSecurityM1ToM6AndL1ToL8(t *testing.T) {
 		t.Fatalf("L4: out-of-scope audit rows crowded out in-scope marker.t1 under limit=5; got %+v", audList)
 	}
 }
+
+func TestPhase2SecurityHardening(t *testing.T) {
+	clk := newTestClock()
+	p, err := Open(Config{DataDir: t.TempDir(), Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	// Seed staff owner + app-scoped staff.
+	_, _ = p.CreateStaff("owner@p2.test", "Owner", "ownerpassword123", "owner")
+	cOwner, _ := signInStaffWith2FA(t, p, clk, "owner@p2.test", "ownerpassword123")
+
+	createScoped := doReq(t, p, "POST", "/platform-api/staff", map[string]any{
+		"email": "scoped@p2.test", "name": "Scoped", "password": "scopedpassword12", "role": "operations",
+		"scopedApps": []string{"ledger"},
+	}, cOwner, nil)
+	if createScoped.Code != 201 {
+		t.Fatalf("create scoped staff: %d %s", createScoped.Code, createScoped.Body.String())
+	}
+	cScoped, _ := signInStaffWith2FA(t, p, clk, "scoped@p2.test", "scopedpassword12")
+
+	// Scoped staff MUST be blocked from modifying global billing plans.
+	if rec := doReq(t, p, "PUT", "/platform-api/plans/free", map[string]any{
+		"name": "Hack", "monthlyMinor": 0, "limits": map[string]int64{"maxUsers": 999}, "apps": []string{},
+	}, cScoped, nil); rec.Code != 403 {
+		t.Fatalf("expected scoped staff PUT plan -> 403, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	if err := p.UpsertPlan(Plan{Key: "free", Name: "Free"}); err != nil {
+		t.Fatal(err)
+	}
+	tid, _ := p.CreateTenant("sec2", "Sec 2 AS", TenantActive, "free")
+	wildID, _ := p.CreateUser("wild@p2.test", "Wild Owner", "wildpassword123")
+	acctID, _ := p.CreateUser("acct@p2.test", "Acct Admin", "acctpassword123")
+	_ = p.AddMembership(tid, wildID, "", "")
+	_ = p.AddMembership(tid, acctID, "", "")
+	wildRole, _ := p.CreateRole(tid, "*", "Wildcard", nil, map[string]AccessScope{}, true)
+	acctRole, _ := p.CreateRole(tid, "account", "Account Admin", nil, map[string]AccessScope{}, true)
+	_ = p.AssignRole(tid, wildID, wildRole)
+	_ = p.AssignRole(tid, acctID, acctRole)
+
+	cAcct := doReq(t, p, "POST", "/api/session", map[string]any{"email": "acct@p2.test", "password": "acctpassword123", "tenantId": tid}, nil, nil).Result().Cookies()
+
+	// Non-wildcard account admin CANNOT deactivate or strip roles from a '*' wildcard owner.
+	if rec := doReq(t, p, "POST", fmt.Sprintf("/account-api/users/%d/deactivate", wildID), nil, cAcct, nil); rec.Code != 403 {
+		t.Fatalf("expected non-wildcard admin deactivating wildcard owner -> 403, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(t, p, "POST", fmt.Sprintf("/account-api/users/%d/roles", wildID), map[string]any{"roleIds": []int64{acctRole}}, cAcct, nil); rec.Code != 403 {
+		t.Fatalf("expected non-wildcard admin stripping wildcard role -> 403, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Security policy rejects out-of-range bounds (422).
+	if rec := doReq(t, p, "PUT", "/account-api/security-policy", map[string]any{"sessionTTLMinutes": 1, "minPasswordLength": 4}, cAcct, nil); rec.Code != 422 {
+		t.Fatalf("expected invalid security policy bounds -> 422, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Invitation department/team comes from invite creation, never accept request body!
+	invRec := doReq(t, p, "POST", "/account-api/invitations", map[string]any{
+		"email": "newbie@p2.test", "roleIds": []int64{}, "department": "Sales", "team": "West",
+	}, cAcct, nil)
+	if invRec.Code != 201 {
+		t.Fatalf("create invite: %d %s", invRec.Code, invRec.Body.String())
+	}
+	token := decodeMap(t, invRec)["token"].(string)
+	accRec := doReq(t, p, "POST", "/account-api/invitations/accept", map[string]any{
+		"token": token, "name": "Newbie", "password": "newbiepassword123", "department": "Exec", "team": "Root",
+	}, nil, nil)
+	if accRec.Code != 200 {
+		t.Fatalf("accept invite: %d %s", accRec.Code, accRec.Body.String())
+	}
+	var gotDept, gotTeam string
+	if err := p.DB().QueryRow(`SELECT m.department, m.team FROM platform_memberships m JOIN platform_users u ON u.id=m.user_id WHERE m.tenant_id=? AND u.email='newbie@p2.test'`, tid).Scan(&gotDept, &gotTeam); err != nil {
+		t.Fatal(err)
+	}
+	if gotDept != "Sales" || gotTeam != "West" {
+		t.Fatalf("expected Sales/West from invite row (ignoring attacker accept fields), got %q/%q", gotDept, gotTeam)
+	}
+}

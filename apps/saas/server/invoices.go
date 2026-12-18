@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 	"github.com/davidtoska/elm-klar/klar-go/platform"
@@ -74,14 +77,6 @@ func mountInvoices(p *platform.Platform) error {
 			if err != nil {
 				return err
 			}
-			if err := app.EnableHistory(func(entity string) string {
-				if entity == "invoice" {
-					return "invoice.read"
-				}
-				return ""
-			}); err != nil {
-				return err
-			}
 			if err := app.EnableComments("invoice.read", "invoice.write", "invoice.write"); err != nil {
 				return err
 			}
@@ -99,7 +94,8 @@ func mountInvoices(p *platform.Platform) error {
 				return err
 			}
 
-			scopeRecord := platform.ResourceScopeRecord[Invoice]("invoice.read")
+			scopeList := platform.ResourceScopeList("invoice.read", "owner_id", "", "")
+			scopeRecord := platform.ResourceScopeRecord[Invoice]("invoice.read", "invoice.write")
 			opts := klar.ResourceOptions[*platform.Account, Invoice]{
 				ReadPermission:  "invoice.read",
 				WritePermission: "invoice.write",
@@ -107,7 +103,7 @@ func mountInvoices(p *platform.Platform) error {
 				DefaultDesc:     true,
 				DefaultStatus:   "draft",
 				ExposeContract:  true,
-				ScopeList:       platform.ResourceScopeList("invoice.read", "owner_id", "", ""),
+				ScopeList:       scopeList,
 				ScopeRecord:     scopeRecord,
 				BeforeSave: func(c *klar.Ctx[*platform.Account], isCreate bool, meta *klar.Meta, fields *Invoice) error {
 					if isCreate && strings.TrimSpace(fields.Number) == "" {
@@ -127,6 +123,208 @@ func mountInvoices(p *platform.Platform) error {
 				return err
 			}
 
+			app.Route("GET /api/invoices/export", "invoice.read", func(c *klar.Ctx[*platform.Account]) (any, error) {
+				l := klar.List{
+					Columns: "id, owner_id, status, archived_at, number, customer, total_amount, total_currency, due_date",
+					From:    "invoices",
+					Sorts: map[string]string{
+						"id":       "id",
+						"number":   "number",
+						"customer": "customer",
+						"total":    "total_amount",
+						"dueDate":  "due_date",
+					},
+					Sort: "id",
+					Desc: true,
+					Key:  "id",
+				}
+				if c.Param("archived") != "true" {
+					l.Where("archived_at IS NULL")
+				}
+				l.Search(c.Param("q"), "number", "customer")
+				if err := scopeList(c, &l); err != nil {
+					return nil, err
+				}
+				return klar.ExportListCSV(c, &l, "invoices.csv",
+					[]string{"Number", "Customer", "Status", "TotalAmount", "Currency", "DueDate"},
+					1000,
+					func(rows *sql.Rows) ([]string, error) {
+						var id, ownerID, amount int64
+						var status, number, customer, currency, dueDate string
+						var archAt sql.NullString
+						if err := rows.Scan(&id, &ownerID, &status, &archAt, &number, &customer, &amount, &currency, &dueDate); err != nil {
+							return nil, err
+						}
+						return []string{number, customer, status, fmt.Sprintf("%d", amount), currency, dueDate}, nil
+					},
+				)
+			})
+
+			app.Route("GET /api/history/invoice/{id}", "invoice.read", func(c *klar.Ctx[*platform.Account]) (any, error) {
+				id, err := c.PathID("id")
+				if err != nil {
+					return nil, err
+				}
+				curMeta, curInv, err := loadInvoiceByID(c.DB, id)
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, c.NotFound()
+				}
+				if err != nil {
+					return nil, err
+				}
+				if err := scopeRecord(c, id, curMeta, curInv); err != nil {
+					return nil, err
+				}
+				limit := 50
+				if v := c.Param("limit"); v != "" {
+					n, err := strconv.Atoi(v)
+					if err != nil || n < 1 || n > 500 {
+						return nil, c.Invalid("limit", "Must be 1 to 500.", "Må være 1 til 500.")
+					}
+					limit = n
+				}
+				entries, err := klar.ReadHistory(c.DB, c.Tenant(), "invoice", id, limit)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"items": entries}, nil
+			})
+
+			app.Route("GET /api/comments/invoice/{id}", "invoice.read", func(c *klar.Ctx[*platform.Account]) (any, error) {
+				id, err := c.PathID("id")
+				if err != nil {
+					return nil, err
+				}
+				curMeta, curInv, err := loadInvoiceByID(c.DB, id)
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, c.NotFound()
+				}
+				if err != nil {
+					return nil, err
+				}
+				if err := scopeRecord(c, id, curMeta, curInv); err != nil {
+					return nil, err
+				}
+				rows, err := c.DB.Query(
+					`SELECT id, entity, entity_id, parent_id, user_id, author_name, body, edited_at, deleted_at, created_at
+					 FROM klar_comments
+					 WHERE tenant_id = ? AND entity = 'invoice' AND entity_id = ?
+					 ORDER BY created_at ASC, id ASC
+					 LIMIT 500`,
+					c.Tenant(), fmt.Sprintf("%d", id),
+				)
+				if err != nil {
+					return nil, err
+				}
+				defer rows.Close()
+				items := []klar.Comment{}
+				for rows.Next() {
+					var cm klar.Comment
+					var parentID sql.NullInt64
+					var editedAt, deletedAt sql.NullString
+					if err := rows.Scan(&cm.ID, &cm.Entity, &cm.EntityID, &parentID, &cm.UserID, &cm.AuthorName, &cm.Body, &editedAt, &deletedAt, &cm.CreatedAt); err != nil {
+						return nil, err
+					}
+					if parentID.Valid {
+						v := parentID.Int64
+						cm.ParentID = &v
+					}
+					if editedAt.Valid {
+						v := editedAt.String
+						cm.EditedAt = &v
+					}
+					if deletedAt.Valid {
+						v := deletedAt.String
+						cm.DeletedAt = &v
+						cm.Deleted = true
+						cm.Body = ""
+					}
+					items = append(items, cm)
+				}
+				if err := rows.Err(); err != nil {
+					return nil, err
+				}
+				return map[string]any{"items": items}, nil
+			})
+
+			app.Route("POST /api/comments/invoice/{id}", "invoice.write", func(c *klar.Ctx[*platform.Account]) (any, error) {
+				id, err := c.PathID("id")
+				if err != nil {
+					return nil, err
+				}
+				curMeta, curInv, err := loadInvoiceByID(c.DB, id)
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, c.NotFound()
+				}
+				if err != nil {
+					return nil, err
+				}
+				if err := scopeRecord(c, id, curMeta, curInv); err != nil {
+					return nil, err
+				}
+				var in struct {
+					Body     string `json:"body"`
+					ParentID *int64 `json:"parentId"`
+				}
+				if err := c.Decode(&in); err != nil {
+					return nil, err
+				}
+				body := strings.TrimSpace(in.Body)
+				if body == "" {
+					return nil, c.Invalid("body", "Enter a comment.", "Skriv en kommentar.")
+				}
+				if utf8.RuneCountInString(body) > 10000 {
+					return nil, c.Invalid("body", "Comment must be at most 10 000 characters.", "Kommentaren kan være høyst 10 000 tegn.")
+				}
+				var uid int64
+				if c.User != nil {
+					uid = c.User.User.ID
+				}
+				authorName := c.User.AuditName()
+				now := c.Now().UTC().Format("2006-01-02T15:04:05Z")
+				entityIDStr := fmt.Sprintf("%d", id)
+				var parentArg any
+				if in.ParentID != nil {
+					if *in.ParentID <= 0 {
+						return nil, c.Invalid("parentId", "Unknown parent comment.", "Ukjent overordnet kommentar.")
+					}
+					var exists int
+					if err := c.DB.QueryRow(`SELECT count(*) FROM klar_comments WHERE id=? AND tenant_id=? AND entity='invoice' AND entity_id=?`, *in.ParentID, c.Tenant(), entityIDStr).Scan(&exists); err != nil {
+						return nil, err
+					}
+					if exists == 0 {
+						return nil, c.Invalid("parentId", "Unknown parent comment.", "Ukjent overordnet kommentar.")
+					}
+					parentArg = *in.ParentID
+				}
+				res, err := c.DB.Exec(
+					`INSERT INTO klar_comments(tenant_id, entity, entity_id, parent_id, user_id, author_name, body, created_at)
+					 VALUES(?, 'invoice', ?, ?, ?, ?, ?, ?)`,
+					c.Tenant(), entityIDStr, parentArg, uid, authorName, body, now,
+				)
+				if err != nil {
+					return nil, err
+				}
+				cid, err := res.LastInsertId()
+				if err != nil {
+					return nil, err
+				}
+				if err := c.Audit("comment.create", "invoice", entityIDStr, "Comment added", map[string]any{"commentId": cid}); err != nil {
+					return nil, err
+				}
+				c.Status = http.StatusCreated
+				return klar.Comment{
+					ID:         cid,
+					Entity:     "invoice",
+					EntityID:   entityIDStr,
+					ParentID:   in.ParentID,
+					UserID:     uid,
+					AuthorName: authorName,
+					Body:       body,
+					CreatedAt:  now,
+				}, nil
+			})
+
 			app.Route("POST /api/invoices/{id}/transition", "invoice.write", func(c *klar.Ctx[*platform.Account]) (any, error) {
 				id, err := c.PathID("id")
 				if err != nil {
@@ -141,6 +339,9 @@ func mountInvoices(p *platform.Platform) error {
 				}
 				if err := scopeRecord(c, id, curMeta, curInv); err != nil {
 					return nil, err
+				}
+				if curMeta.ArchivedAt != "" {
+					return nil, c.Fail(http.StatusConflict, "archived", "Archived invoices cannot change status. Restore first.", "Arkiverte fakturaer kan ikke endre status. Gjenopprett først.")
 				}
 
 				var in struct {

@@ -106,6 +106,9 @@ approvalStatusBadge settings raw =
         "approved" ->
             Badge.view [ Badge.settings settings, Badge.tone Success ] (pick settings "Approved" "Godkjent")
 
+        "executed" ->
+            Badge.view [ Badge.settings settings, Badge.tone Success ] (pick settings "Executed" "Utført")
+
         "rejected" ->
             Badge.view [ Badge.settings settings, Badge.tone Danger ] (pick settings "Rejected" "Avvist")
 

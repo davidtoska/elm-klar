@@ -61,6 +61,7 @@ export async function startHarbor({ db, args = [] } = {}) {
   });
   return {
     url,
+    child,
     async close() {
       if (child.exitCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
       removeTemporary(work);

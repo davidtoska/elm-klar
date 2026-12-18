@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/mail"
 	"reflect"
@@ -312,10 +313,14 @@ func classifyFieldType(ft reflect.Type) (fieldKind, string, error) {
 	case reflect.Bool:
 		return fieldKindBool, "bool", nil
 	case reflect.Pointer:
-		switch ft.Elem().Kind() {
+		el := ft.Elem()
+		switch el.Kind() {
 		case reflect.String:
 			return fieldKindOptString, "string", nil
 		case reflect.Int64:
+			if el.PkgPath() == klarPkgPath && strings.HasPrefix(el.Name(), "ID[") {
+				return fieldKindOptInt, "id", nil
+			}
 			return fieldKindOptInt, "int", nil
 		case reflect.Bool:
 			return fieldKindOptBool, "bool", nil
@@ -508,6 +513,9 @@ func MountResource[U Account, T any](app *App[U], spec *ResourceSpec[T], opts Re
 		if f.searchable {
 			searchCols = append(searchCols, f.sqlCol)
 		}
+	}
+	if _, ok := sorts[defaultSort]; !ok {
+		return fmt.Errorf("klar: MountResource %q invalid DefaultSort %q", spec.table, defaultSort)
 	}
 
 	rowSelectCols := spec.selectColumns(false)
@@ -756,7 +764,13 @@ func MountResource[U Account, T any](app *App[U], spec *ResourceSpec[T], opts Re
 			return nil, err
 		}
 		if affected == 0 && spec.traits.Has(TraitVersioned) {
-			freshMeta, freshVal, _ := spec.loadByID(c.DB, id, c.Tenant(), app.cfg.Tenant != nil)
+			freshMeta, freshVal, loadErr := spec.loadByID(c.DB, id, c.Tenant(), app.cfg.Tenant != nil)
+			if errors.Is(loadErr, sql.ErrNoRows) {
+				return nil, c.NotFound()
+			}
+			if loadErr != nil {
+				return nil, loadErr
+			}
 			p := c.Fail(409, "conflict", "This record was changed by someone else.", "Denne posten ble endret av noen andre.")
 			p.Current = spec.toDetailDTO(freshMeta, freshVal)
 			return nil, p
@@ -894,7 +908,7 @@ func decodeStrictObject[U Account](c *Ctx[U]) (map[string]json.RawMessage, error
 	if err := dec.Decode(&out); err != nil || out == nil {
 		return nil, c.Fail(400, "badRequest", "The request body is not valid.", "Forespørselen er ugyldig.")
 	}
-	if dec.More() {
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, c.Fail(400, "badRequest", "Only one JSON value is allowed.", "Bare én JSON-verdi er tillatt.")
 	}
 	return out, nil
@@ -1170,8 +1184,9 @@ func (s *ResourceSpec[T]) scanRow(rows interface{ Scan(...any) error }, includeD
 			dest = append(dest, &ns)
 			assigns = append(assigns, func() {
 				if ns.Valid {
-					v := ns.String
-					fv.Set(reflect.ValueOf(&v))
+					ptr := reflect.New(fv.Type().Elem())
+					ptr.Elem().SetString(ns.String)
+					fv.Set(ptr)
 				}
 			})
 		case fieldKindOptInt:
@@ -1179,8 +1194,9 @@ func (s *ResourceSpec[T]) scanRow(rows interface{ Scan(...any) error }, includeD
 			dest = append(dest, &ni)
 			assigns = append(assigns, func() {
 				if ni.Valid {
-					v := ni.Int64
-					fv.Set(reflect.ValueOf(&v))
+					ptr := reflect.New(fv.Type().Elem())
+					ptr.Elem().SetInt(ni.Int64)
+					fv.Set(ptr)
 				}
 			})
 		case fieldKindOptBool:
@@ -1188,8 +1204,9 @@ func (s *ResourceSpec[T]) scanRow(rows interface{ Scan(...any) error }, includeD
 			dest = append(dest, &nb)
 			assigns = append(assigns, func() {
 				if nb.Valid {
-					v := nb.Int64 != 0
-					fv.Set(reflect.ValueOf(&v))
+					ptr := reflect.New(fv.Type().Elem())
+					ptr.Elem().SetBool(nb.Int64 != 0)
+					fv.Set(ptr)
 				}
 			})
 		}
@@ -1377,6 +1394,19 @@ func sqlValuesForField(f *resourceField, fv reflect.Value) ([]string, []any) {
 	default:
 		return nil, nil
 	}
+}
+
+// ToRowDTO projects meta and val into the list/row Entity shape honoring klar tags and
+// omitting hidden and detailOnly fields.
+func (s *ResourceSpec[T]) ToRowDTO(meta Meta, val T) Entity[map[string]any] {
+	return s.toRowDTO(meta, val)
+}
+
+// ToDetailDTO projects meta and val into the detail Entity shape honoring klar tags and
+// omitting hidden fields. Use this in custom routes (such as transitions or Conflict
+// payloads) so field names and hidden-field filtering match MountResource.
+func (s *ResourceSpec[T]) ToDetailDTO(meta Meta, val T) Entity[map[string]any] {
+	return s.toDetailDTO(meta, val)
 }
 
 func (s *ResourceSpec[T]) toRowDTO(meta Meta, val T) Entity[map[string]any] {

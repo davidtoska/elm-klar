@@ -145,13 +145,25 @@ func seedDemo(p *platform.Platform) (demoInfo, error) {
 		return info, err
 	}
 
-	_ = p.AddMembership(auroraID, aliceID, "Finance", "Nordic")
-	_ = p.AddMembership(bergenID, aliceID, "Finance", "West")
-	_ = p.AddMembership(auroraID, bobID, "Sales", "East")
-	_ = p.AddMembership(bergenID, claireID, "Finance", "West")
+	for _, m := range []struct {
+		tid, uid   int64
+		dept, team string
+	}{
+		{auroraID, aliceID, "Finance", "Nordic"},
+		{bergenID, aliceID, "Finance", "West"},
+		{auroraID, bobID, "Sales", "East"},
+		{bergenID, claireID, "Finance", "West"},
+	} {
+		if err := p.AddMembership(m.tid, m.uid, m.dept, m.team); err != nil {
+			return info, err
+		}
+	}
 
-	auroraAdminRole, _ := p.CreateRole(auroraID, "*", "Tenant Admin", nil, nil, true)
-	auroraMgrRole, _ := p.CreateRole(auroraID, "invoices", "Invoice Manager",
+	auroraAdminRole, err := p.CreateRole(auroraID, "*", "Tenant Admin", nil, nil, true)
+	if err != nil {
+		return info, err
+	}
+	auroraMgrRole, err := p.CreateRole(auroraID, "invoices", "Invoice Manager",
 		invoicePermissions,
 		map[string]platform.AccessScope{
 			"invoice.read":  platform.ScopeAll,
@@ -160,15 +172,24 @@ func seedDemo(p *platform.Platform) (demoInfo, error) {
 			"invoice.pay":   platform.ScopeAll,
 			"invoice.void":  platform.ScopeAll,
 		}, false)
-	auroraRepRole, _ := p.CreateRole(auroraID, "invoices", "Sales Rep",
+	if err != nil {
+		return info, err
+	}
+	auroraRepRole, err := p.CreateRole(auroraID, "invoices", "Sales Rep",
 		[]string{"invoice.read", "invoice.write"},
 		map[string]platform.AccessScope{
 			"invoice.read":  platform.ScopeOwn,
 			"invoice.write": platform.ScopeOwn,
 		}, false)
+	if err != nil {
+		return info, err
+	}
 
-	bergenAdminRole, _ := p.CreateRole(bergenID, "*", "Tenant Admin", nil, nil, true)
-	bergenMgrRole, _ := p.CreateRole(bergenID, "invoices", "Invoice Manager",
+	bergenAdminRole, err := p.CreateRole(bergenID, "*", "Tenant Admin", nil, nil, true)
+	if err != nil {
+		return info, err
+	}
+	bergenMgrRole, err := p.CreateRole(bergenID, "invoices", "Invoice Manager",
 		invoicePermissions,
 		map[string]platform.AccessScope{
 			"invoice.read":  platform.ScopeAll,
@@ -177,13 +198,22 @@ func seedDemo(p *platform.Platform) (demoInfo, error) {
 			"invoice.pay":   platform.ScopeAll,
 			"invoice.void":  platform.ScopeAll,
 		}, false)
+	if err != nil {
+		return info, err
+	}
 
-	_ = p.AssignRole(auroraID, aliceID, auroraAdminRole)
-	_ = p.AssignRole(auroraID, aliceID, auroraMgrRole)
-	_ = p.AssignRole(bergenID, aliceID, bergenMgrRole)
-	_ = p.AssignRole(auroraID, bobID, auroraRepRole)
-	_ = p.AssignRole(bergenID, claireID, bergenAdminRole)
-	_ = p.AssignRole(bergenID, claireID, bergenMgrRole)
+	for _, assign := range []struct{ tid, uid, rid int64 }{
+		{auroraID, aliceID, auroraAdminRole},
+		{auroraID, aliceID, auroraMgrRole},
+		{bergenID, aliceID, bergenMgrRole},
+		{auroraID, bobID, auroraRepRole},
+		{bergenID, claireID, bergenAdminRole},
+		{bergenID, claireID, bergenMgrRole},
+	} {
+		if err := p.AssignRole(assign.tid, assign.uid, assign.rid); err != nil {
+			return info, err
+		}
+	}
 
 	// Two platform owners so dual-approval flows work out of the box with real TOTP 2FA.
 	ownerID, err := p.CreateStaff("owner@klar.platform", "Ingrid Holm", "platform-owner-1234", "owner")

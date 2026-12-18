@@ -4,7 +4,7 @@ The shared HTTP contract between a Klar Elm client and a `klar-go` backend.
 
 Import: `import Klar.Api as Api` | Group: Fullstack
 
-Types: `Key`, `Client`, `Idempotency`, `Page`, `Changes`, `Session`, `Notification`
+Types: `Key`, `Client`, `Idempotency`, `Page`, `Changes`, `Session`, `ChangeEvent`, `Notification`, `Notifications`
 
 ## Signatures
 
@@ -16,6 +16,7 @@ withBasePath : String -> Client -> Client
 withSettings : Settings.Settings -> Client -> Client
 withTimeout : Maybe Float -> Client -> Client
 withHeader : String -> String -> Client -> Client
+withCredentials : Bool -> Client -> Client
 
 -- Idempotency keys
 type Idempotency  -- opaque: no constructors are exposed
@@ -42,6 +43,13 @@ post :
     -> Json.Decode.Decoder a
     -> (Result Remote.Problem a -> msg)
     -> Cmd msg
+postNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
+    -> Cmd msg
 put :
     Client
     -> Key
@@ -50,6 +58,13 @@ put :
     -> Json.Decode.Decoder a
     -> (Result Remote.Problem a -> msg)
     -> Cmd msg
+putNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
+    -> Cmd msg
 patch :
     Client
     -> Key
@@ -57,6 +72,13 @@ patch :
     -> Json.Encode.Value
     -> Json.Decode.Decoder a
     -> (Result Remote.Problem a -> msg)
+    -> Cmd msg
+patchNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
     -> Cmd msg
 delete :
     Client
@@ -68,6 +90,15 @@ delete :
 deleteNoContent : Client -> Key -> String -> (Result Remote.Problem () -> msg) -> Cmd msg
 upload :
     Client
+    -> Key
+    -> String
+    -> List Http.Part
+    -> Json.Decode.Decoder a
+    -> (Result Remote.Problem a -> msg)
+    -> Cmd msg
+uploadTracked :
+    String
+    -> Client
     -> Key
     -> String
     -> List Http.Part
@@ -95,18 +126,37 @@ problemFromStatus : Int -> String -> Remote.Problem
 fieldErrors : Remote.Problem -> List Form.Submission.Problem
 toSubmissionError : Remote.Problem -> Form.Submission.Error
 conflictCurrent : Json.Decode.Decoder a -> Remote.Problem -> Maybe a
+isUnauthorized : Remote.Problem -> Bool
+isForbidden : Remote.Problem -> Bool
+isNotFound : Remote.Problem -> Bool
+isConflict : Remote.Problem -> Bool
+isValidation : Remote.Problem -> Bool
+hasCode : String -> Remote.Problem -> Bool
+errorMessage : Locale.Locale -> Remote.Problem -> String
 
 -- Lists and paging
 type alias Page a = { items : List a, total : Int, page : Int, pageSize : Int }
 pageDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (Page a)
+itemsDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (List a)
 toServerListAnswer : Page a -> ServerList.Answer a
 tableQueryParams : Table.Query -> List Url.Builder.QueryParameter
+withQuery : String -> List Url.Builder.QueryParameter -> String
 listUrl : String -> Table.Query -> String
 serverListUrl : String -> ServerList.Request -> String
 scrollUrl : String -> { offset : Int, limit : Int, search : String } -> String
 
 -- SaaS services (changes and notifications)
 type alias Changes a = { items : List a, cursor : Int, hasMore : Bool }
+type alias ChangeEvent =
+    { seq : Int
+    , entity : String
+    , entityId : String
+    , action : String
+    , summary : String
+    , actor : String
+    , at : String
+    }
+type alias Notifications = { items : List Notification, unreadCount : Int }
 type alias Notification =
     { id : Int
     , kind : String
@@ -118,6 +168,8 @@ type alias Notification =
     , createdAt : String
     }
 changesDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (Changes a)
+changeEventDecoder : Json.Decode.Decoder ChangeEvent
+notificationsDecoder : Json.Decode.Decoder Notifications
 notificationDecoder : Json.Decode.Decoder Notification
 ```
 
@@ -151,11 +203,12 @@ map its failures to `Klar.Remote.Problem` yourself.
     saveOrder client key input =
         Api.post client key "/orders" (encodeOrder input) orderDecoder SavedOrder
 
-Every write (`post`, `put`, `patch`, `delete`, `deleteNoContent`, `upload`) requires
-an `Api.Key` and sends it in the `Idempotency-Key` header. Keep an `Api.Idempotency`
-counter in your model, generate a fresh key with `nextKey` when a user starts a new
-write, and reuse that same key when retrying the failed write so the server replays
-the first answer instead of duplicating the change.
+Every write (`post`, `postNoContent`, `put`, `putNoContent`, `patch`, `patchNoContent`,
+`delete`, `deleteNoContent`, `upload`, `uploadTracked`) requires an `Api.Key` and sends
+it in the `Idempotency-Key` header. Keep an `Api.Idempotency` counter in your model,
+generate a fresh key with `nextKey` when a user starts a new write, and reuse that same
+key when retrying the failed write so the server replays the first answer instead of
+duplicating the change.
 
 On any 4xx or 5xx response, the response body is decoded as `{ code, message, fields, current }`
 and kept on the returned `Remote.Problem` (via `Remote.withBody`), so `fieldErrors`,
@@ -170,8 +223,8 @@ a second error type in your model.
 type Client  -- opaque: no constructors are exposed
 ```
 
-Configuration shared across API calls: base path, `Accept-Language`, request timeout
-and any extra headers. Defaults come from `defaultClient`.
+Configuration shared across API calls: base path, `Accept-Language`, request timeout,
+credential inclusion and any extra headers. Defaults come from `defaultClient`.
 
 ### `defaultClient`
 
@@ -180,7 +233,7 @@ defaultClient : Client
 ```
 
 Default client pointing at `"/api"`, English (`Accept-Language: en`), a 30 second
-timeout and no extra headers.
+timeout, same-origin credentials (`withCredentials = False`) and no extra headers.
 
 ### `withBasePath`
 
@@ -188,8 +241,9 @@ timeout and no extra headers.
 withBasePath : String -> Client -> Client
 ```
 
-Changes the URL prefix prepended to relative paths (default `"/api"`). Leading or
-trailing slashes are normalized so `"/orders"` and `"orders"` produce the same URL.
+Changes the URL prefix prepended to relative paths (default `"/api"`). Leading and
+trailing slashes are normalized so `"/orders"` and `"orders"` produce the same URL, and
+`""` sends relative paths directly from root.
 
 ### `withSettings`
 
@@ -218,6 +272,15 @@ withHeader : String -> String -> Client -> Client
 Adds an extra HTTP header sent on every request made with this client (for example
 an API version or correlation header). Calling `withHeader` with the same name replaces
 the earlier value.
+
+### `withCredentials`
+
+```elm
+withCredentials : Bool -> Client -> Client
+```
+
+Controls whether requests include cross-origin credentials (`Http.riskyRequest`,
+sending cookies across origins or subdomains). Defaults to `False`.
 
 ## Idempotency keys
 
@@ -314,6 +377,20 @@ post :
 
 Sends a `POST` write with an `Idempotency-Key` and JSON body.
 
+### `postNoContent`
+
+```elm
+postNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
+    -> Cmd msg
+```
+
+Sends a `POST` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
+
 ### `put`
 
 ```elm
@@ -329,6 +406,20 @@ put :
 
 Sends a `PUT` write with an `Idempotency-Key` and JSON body.
 
+### `putNoContent`
+
+```elm
+putNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
+    -> Cmd msg
+```
+
+Sends a `PUT` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
+
 ### `patch`
 
 ```elm
@@ -343,6 +434,20 @@ patch :
 ```
 
 Sends a `PATCH` write with an `Idempotency-Key` and JSON body.
+
+### `patchNoContent`
+
+```elm
+patchNoContent :
+    Client
+    -> Key
+    -> String
+    -> Json.Encode.Value
+    -> (Result Remote.Problem () -> msg)
+    -> Cmd msg
+```
+
+Sends a `PATCH` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
 
 ### `delete`
 
@@ -382,6 +487,23 @@ upload :
 
 Sends a `POST` multipart upload with an `Idempotency-Key` (matching `klar-go`'s
 `App.Upload`) and decodes the JSON response.
+
+### `uploadTracked`
+
+```elm
+uploadTracked :
+    String
+    -> Client
+    -> Key
+    -> String
+    -> List Http.Part
+    -> Json.Decode.Decoder a
+    -> (Result Remote.Problem a -> msg)
+    -> Cmd msg
+```
+
+Sends a `POST` multipart upload with a named `Http.track` progress tracker and an
+`Idempotency-Key`, so the UI can subscribe to `Http.track trackerName ...` for progress.
 
 ## Sessions and permissions
 
@@ -500,6 +622,63 @@ Extracts the server's latest record from the `"current"` member of a `409 Confli
 `Remote.Problem`, ready to pass into `Klar.ConflictResolver`. Returns `Nothing` if the
 problem is not a conflict or has no matching `"current"` payload.
 
+### `isUnauthorized`
+
+```elm
+isUnauthorized : Remote.Problem -> Bool
+```
+
+`True` when the problem represents HTTP `401 Unauthorized`.
+
+### `isForbidden`
+
+```elm
+isForbidden : Remote.Problem -> Bool
+```
+
+`True` when the problem represents HTTP `403 Forbidden`.
+
+### `isNotFound`
+
+```elm
+isNotFound : Remote.Problem -> Bool
+```
+
+`True` when the problem represents HTTP `404 Not Found`.
+
+### `isConflict`
+
+```elm
+isConflict : Remote.Problem -> Bool
+```
+
+`True` when the problem represents HTTP `409 Conflict`.
+
+### `isValidation`
+
+```elm
+isValidation : Remote.Problem -> Bool
+```
+
+`True` when the problem represents HTTP `400`, `413`, `415`, or `422` validation errors.
+
+### `hasCode`
+
+```elm
+hasCode : String -> Remote.Problem -> Bool
+```
+
+`True` when the server error `"code"` (or `"http<status>"` fallback) matches `expected`.
+
+### `errorMessage`
+
+```elm
+errorMessage : Locale.Locale -> Remote.Problem -> String
+```
+
+Extracts the localized error message for display (`Remote.detail` when non-empty,
+falling back to a translated message for the problem's `Remote.kind`).
+
 ## Lists and paging
 
 ### `Page`
@@ -518,6 +697,14 @@ pageDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (Page a)
 
 Decodes a `klar-go` `Page` JSON response.
 
+### `itemsDecoder`
+
+```elm
+itemsDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (List a)
+```
+
+Decodes a `{ items : [...] }` list envelope returned by platform and SaaS list endpoints.
+
 ### `toServerListAnswer`
 
 ```elm
@@ -534,6 +721,14 @@ tableQueryParams : Table.Query -> List Url.Builder.QueryParameter
 
 Turns a `Klar.Table.Query` into standard `klar-go` query parameters: `q`, `sort`,
 `dir` (`asc` / `desc`), `page` and `pageSize`.
+
+### `withQuery`
+
+```elm
+withQuery : String -> List Url.Builder.QueryParameter -> String
+```
+
+Safely appends query parameters to `path`, using `"&"` when `path` already contains `"?"`.
 
 ### `listUrl`
 
@@ -572,6 +767,30 @@ type alias Changes a = { items : List a, cursor : Int, hasMore : Bool }
 
 A cursor-paged batch returned by `klar-go`'s `GET /api/changes?since=...`.
 
+### `ChangeEvent`
+
+```elm
+type alias ChangeEvent =
+    { seq : Int
+    , entity : String
+    , entityId : String
+    , action : String
+    , summary : String
+    , actor : String
+    , at : String
+    }
+```
+
+One event emitted by `klar-go`'s `EnableChanges` / `EmitChange` log (`GET /api/changes`).
+
+### `Notifications`
+
+```elm
+type alias Notifications = { items : List Notification, unreadCount : Int }
+```
+
+Notification inbox envelope returned by `klar-go`'s `GET /api/notifications`.
+
 ### `Notification`
 
 ```elm
@@ -597,10 +816,27 @@ changesDecoder : Json.Decode.Decoder a -> Json.Decode.Decoder (Changes a)
 
 Decodes a `klar-go` changes feed response `{ items, cursor, hasMore }`.
 
+### `changeEventDecoder`
+
+```elm
+changeEventDecoder : Json.Decode.Decoder ChangeEvent
+```
+
+Decodes one `ChangeEvent` from `klar-go`'s `GET /api/changes` feed.
+
+### `notificationsDecoder`
+
+```elm
+notificationsDecoder : Json.Decode.Decoder Notifications
+```
+
+Decodes the full `GET /api/notifications` inbox response `{ items, unreadCount }`.
+
 ### `notificationDecoder`
 
 ```elm
 notificationDecoder : Json.Decode.Decoder Notification
 ```
 
-Decodes a notification item from `klar-go`'s notifications service.
+Decodes a notification item from `klar-go`'s notifications service, normalizing
+empty or missing `readAt` timestamps to `Nothing`.

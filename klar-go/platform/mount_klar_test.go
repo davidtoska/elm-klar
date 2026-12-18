@@ -351,3 +351,158 @@ func TestMountKlarAppFullstackVerticalSlice(t *testing.T) {
 		t.Fatalf("expected Register to rebuild once after Restore (3), got %d", registerCount)
 	}
 }
+
+func TestMountKlarAppAPIKeyAndWriteScope(t *testing.T) {
+	oldRounds := klar.PasswordRounds
+	klar.PasswordRounds = 100
+	t.Cleanup(func() { klar.PasswordRounds = oldRounds })
+
+	p, err := Open(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	if err := p.MountKlarApp(KlarAppSpec{
+		Name:        "invoices",
+		Prefix:      "/apps/invoices",
+		Permissions: []string{"invoice.read", "invoice.write"},
+		Migrations: []klar.Migration{
+			{Version: 1, Name: "invoices", SQL: `
+				CREATE TABLE invoices(
+					id INTEGER PRIMARY KEY AUTOINCREMENT,
+					version INTEGER NOT NULL DEFAULT 1,
+					archived INTEGER NOT NULL DEFAULT 0,
+					owner_id INTEGER NOT NULL DEFAULT 0,
+					created_at TEXT NOT NULL DEFAULT '',
+					created_by TEXT NOT NULL DEFAULT '',
+					updated_at TEXT NOT NULL DEFAULT '',
+					updated_by TEXT NOT NULL DEFAULT '',
+					customer TEXT NOT NULL DEFAULT '',
+					total_amount INTEGER NOT NULL DEFAULT 0,
+					total_currency TEXT NOT NULL DEFAULT 'NOK'
+				);`},
+		},
+		Register: func(app *klar.App[*Account]) error {
+			spec, err := klar.NewResource[testInvoice](
+				"invoices",
+				"/api/invoices",
+				klar.TraitVersioned,
+				klar.TraitTimestamps,
+				klar.TraitOwned,
+			)
+			if err != nil {
+				return err
+			}
+			return klar.MountResource(app, spec, klar.ResourceOptions[*Account, testInvoice]{
+				ReadPermission:  "invoice.read",
+				WritePermission: "invoice.write",
+				ScopeList:       ResourceScopeList("invoice.read", "owner_id", "", ""),
+				ScopeRecord:     ResourceScopeRecord[testInvoice]("invoice.read", "invoice.write"),
+			})
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.UpsertPlan(Plan{Key: "pro", Name: "Pro", Apps: []string{"invoices"}, Limits: map[string]int64{"maxUsers": 50}}); err != nil {
+		t.Fatal(err)
+	}
+	tid, err := p.CreateTenant("scoped", "Scoped AS", TenantActive, "pro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnableTenantApp(tid, "invoices", true); err != nil {
+		t.Fatal(err)
+	}
+	ownerID, _ := p.CreateUser("owner@scoped.test", "Owner", "secret123")
+	editorID, _ := p.CreateUser("editor@scoped.test", "Editor", "secret123")
+	_ = p.AddMembership(tid, ownerID, "", "")
+	_ = p.AddMembership(tid, editorID, "", "")
+	adminRoleID, _ := p.CreateRole(tid, "*", "Owner", nil, map[string]AccessScope{}, true)
+	_ = p.AssignRole(tid, ownerID, adminRoleID)
+	readAllWriteOwnRole, _ := p.CreateRole(tid, "invoices", "Reviewer", []string{"invoice.read", "invoice.write"}, map[string]AccessScope{
+		"invoice.read":  ScopeAll,
+		"invoice.write": ScopeOwn,
+	}, false)
+	_ = p.AssignRole(tid, editorID, readAllWriteOwnRole)
+
+	doCookie := func(cookies []*http.Cookie, method, path, idem string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://example.com")
+		if idem != "" {
+			req.Header.Set("Idempotency-Key", idem)
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		return rec
+	}
+
+	ownerSign := doCookie(nil, http.MethodPost, "/api/session", "", map[string]any{"email": "owner@scoped.test", "password": "secret123", "tenantId": tid})
+	if ownerSign.Code != http.StatusOK {
+		t.Fatalf("owner sign in: %d %s", ownerSign.Code, ownerSign.Body.String())
+	}
+	ownerCookies := ownerSign.Result().Cookies()
+
+	editorSign := doCookie(nil, http.MethodPost, "/api/session", "", map[string]any{"email": "editor@scoped.test", "password": "secret123", "tenantId": tid})
+	if editorSign.Code != http.StatusOK {
+		t.Fatalf("editor sign in: %d %s", editorSign.Code, editorSign.Body.String())
+	}
+	editorCookies := editorSign.Result().Cookies()
+
+	// Owner creates an invoice.
+	created := doCookie(ownerCookies, http.MethodPost, "/apps/invoices/api/invoices", "own-inv-1", map[string]any{
+		"customer": "Owner Customer",
+		"total":    map[string]any{"amount": 5000, "currency": "NOK"},
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("owner create invoice: %d %s", created.Code, created.Body.String())
+	}
+	var env struct {
+		Meta klar.Meta `json:"meta"`
+	}
+	_ = json.Unmarshal(created.Body.Bytes(), &env)
+
+	// Editor has invoice.read:all -> GET succeeds (200).
+	if rec := doCookie(editorCookies, http.MethodGet, fmt.Sprintf("/apps/invoices/api/invoices/%d", env.Meta.ID), "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected editor read:all to GET owner's invoice (200), got %d %s", rec.Code, rec.Body.String())
+	}
+	// Editor has invoice.write:own -> PUT on owner's invoice must be blocked (404).
+	if rec := doCookie(editorCookies, http.MethodPut, fmt.Sprintf("/apps/invoices/api/invoices/%d", env.Meta.ID), "edit-other-1", map[string]any{
+		"version":  1,
+		"customer": "Hijacked",
+		"total":    map[string]any{"amount": 100, "currency": "NOK"},
+	}); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected write:own editor PUT on owner's invoice to return 404, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Tenant API key on MountKlarApp (with Bearer prefix & extra spaces).
+	keyRec := doCookie(ownerCookies, http.MethodPost, "/account-api/api-keys", "", map[string]any{
+		"name":          "erp-sync",
+		"scopes":        []string{"invoice.read", "invoice.write"},
+		"expiresInDays": 30,
+	})
+	if keyRec.Code != http.StatusCreated {
+		t.Fatalf("create api key: %d %s", keyRec.Code, keyRec.Body.String())
+	}
+	var keyBody struct {
+		Key string `json:"key"`
+	}
+	_ = json.Unmarshal(keyRec.Body.Bytes(), &keyBody)
+
+	apiReq := httptest.NewRequest(http.MethodGet, "/apps/invoices/api/invoices", nil)
+	apiReq.Header.Set("Authorization", "Bearer   "+keyBody.Key)
+	apiRec := httptest.NewRecorder()
+	p.ServeHTTP(apiRec, apiReq)
+	if apiRec.Code != http.StatusOK {
+		t.Fatalf("expected MountKlarApp with Bearer API key to succeed (200), got %d %s", apiRec.Code, apiRec.Body.String())
+	}
+}

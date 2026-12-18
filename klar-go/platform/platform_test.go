@@ -689,3 +689,94 @@ func TestPlatformStaticFiles(t *testing.T) {
 	check("/missing.js", 404, "", "")
 	check("/api/health", 200, "no-store", `"status":"ok"`)
 }
+
+func TestPlatformHealthAndSecurityHeaders(t *testing.T) {
+	p, err := Open(Config{
+		DataDir:      t.TempDir(),
+		CookieSecure: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	for _, ep := range []string{"/healthz", "/readyz", "/api/health"} {
+		rec := doReq(t, p, "GET", ep, nil, nil, nil)
+		if rec.Code != 200 {
+			t.Fatalf("GET %s: want 200, got %d (%s)", ep, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Strict-Transport-Security"); !strings.Contains(got, "max-age=") {
+			t.Fatalf("GET %s: missing Strict-Transport-Security header when CookieSecure=true, got %q", ep, got)
+		}
+	}
+
+	if err := p.UpsertPlan(Plan{Key: "free", Name: "Free"}); err != nil {
+		t.Fatal(err)
+	}
+	tid, err := p.CreateTenant("failclosed", "Fail Closed", TenantActive, "free")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DB().Exec(`UPDATE platform_tenants SET security_policy_json='{invalid' WHERE id=?`, tid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.GetTenant(tid); err == nil {
+		t.Fatalf("expected invalid security_policy_json to fail closed, got nil error")
+	}
+}
+
+func TestPlatformPoolConcurrencyAndDeleteBusy(t *testing.T) {
+	pool := NewTenantDBPool(t.TempDir(), 2, nil)
+	defer pool.Close()
+
+	if err := pool.RegisterMigrations("ledger", []klar.Migration{
+		{Version: 1, Name: "init", SQL: `CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(gid int) {
+			defer wg.Done()
+			for step := 0; step < 5; step++ {
+				tid := int64((gid+step)%4 + 1)
+				db, release, err := pool.Acquire("ledger", tid)
+				if err != nil {
+					errs <- err
+					return
+				}
+				if _, err := db.Exec(`INSERT INTO items(name) VALUES(?)`, fmt.Sprintf("g%d-%d", gid, step)); err != nil {
+					release()
+					errs <- err
+					return
+				}
+				release()
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Acquire/Exec failed: %v", err)
+	}
+
+	// Pinning a DB must cause DeleteTenantDB to fail cleanly with 409 databaseBusy.
+	_, release, err := pool.Acquire("ledger", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pool.DeleteTenantDB("ledger", 1)
+	release()
+	if err == nil {
+		t.Fatalf("expected 409 databaseBusy when deleting pinned DB")
+	}
+	if !strings.Contains(err.Error(), "databaseBusy") && !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("expected databaseBusy error, got %v", err)
+	}
+	if err := pool.DeleteTenantDB("ledger", 1); err != nil {
+		t.Fatalf("DeleteTenantDB after release: %v", err)
+	}
+}

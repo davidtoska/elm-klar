@@ -108,8 +108,6 @@ test('1. Workspace: Alice signs in, validates 422, creates invoice, sends via st
 
   // Now submit stale version 2 from Elm form -> 409 triggers ConflictResolver!
   await page.text('#edit-invoice-form-customer', 'Fjord Energy Maritime AS');
-  await page.evaluate('document.querySelectorAll(".klar-toast button").forEach(b => b.click())');
-  await page.wait('!document.querySelector(".klar-toast")', 'toast dismissed before save');
   await page.click('#save-edit-invoice');
   await page.wait('!!document.querySelector("#invoice-conflict-card")', '409 ConflictResolver rendered');
 
@@ -119,6 +117,18 @@ test('1. Workspace: Alice signs in, validates 422, creates invoice, sends via st
   await page.wait('!![...document.querySelectorAll("#invoice-conflict-card button")].find(b => /Apply/i.test(b.textContent) && !b.disabled)', 'Apply resolved button enabled');
   await page.evaluate('[...document.querySelectorAll("#invoice-conflict-card button")].find(b => /Apply/i.test(b.textContent))?.click()');
   await page.wait('!document.querySelector("#invoice-conflict-card") && document.body.innerText.includes("Fjord Energy Maritime AS")', 'Conflict resolved and saved');
+
+  // Archive -> Restore lifecycle on detail page
+  await page.click('#invoice-archive-btn');
+  await page.wait('!!document.querySelector("#invoice-restore-btn") && document.body.innerText.includes("Archived")', 'invoice archived');
+  await page.click('#invoice-restore-btn');
+  await page.wait('!!document.querySelector("#invoice-archive-btn") && !document.body.innerText.includes("Archived")', 'invoice restored');
+
+  // Scoped CSV export works cleanly
+  const csvRes = await page.evaluate(`fetch('/apps/invoices/api/invoices/export').then(async r => ({ status: r.status, type: r.headers.get('content-type') || '', body: await r.text() }))`);
+  assert.equal(csvRes.status, 200, 'invoices CSV export returns 200');
+  assert.match(csvRes.type, /text\/csv/, 'invoices CSV content type');
+  assert.match(csvRes.body, /INV-2026-0001/, 'invoices CSV includes Aurora invoices');
   assert.deepEqual(unexpectedErrors(), []);
 });
 
@@ -147,10 +157,14 @@ test('4. My Account (/account-api/me/*) and Tenant Admin (/account-api/*) workfl
   await page.wait('!!document.querySelector("#user-signin-card")', 'signed out');
   await signInAsDemoUser('demo-user-alice-aurora-test');
 
-  // My Account: create & revoke API key
+  // My Account: TOTP setup card + create & revoke API key
   await page.evaluate('location.hash = "#/me"');
-  await page.wait('!!document.querySelector("#me-api-keys-card") && !!document.querySelector("#me-sessions-card")', 'My Account page loaded');
+  await page.wait('!!document.querySelector("#me-api-keys-card") && !!document.querySelector("#me-sessions-card") && !!document.querySelector("#setup-user-totp-btn")', 'My Account page loaded');
+  await page.click('#setup-user-totp-btn');
+  await page.wait('!!document.querySelector("#confirm-me-totp-btn") && /TOTP secret/i.test(document.querySelector("#me-profile-card").innerText)', 'User TOTP secret revealed');
   assert.deepEqual(await checkPage(), []);
+  await page.evaluate('[...document.querySelectorAll("#me-profile-card button")].find(b => b.textContent.trim() === "Cancel")?.click()');
+  await page.wait('!!document.querySelector("#setup-user-totp-btn")', 'User TOTP setup cancelled cleanly');
   await page.click('#new-me-apikey-btn');
   await page.wait('!!document.querySelector("#apikey-name-input")', 'New API key modal');
   await page.text('#apikey-name-input', 'CI Deploy Key');
@@ -225,6 +239,12 @@ test('5. Platform Owner Console: separate auth, TOTP 2FA, tenant create, DB expo
   await page.wait('!!document.querySelector("#platform-databases-card") && document.body.innerText.includes("Export SQLite")', 'Per-tenant databases listed');
   assert.deepEqual(await checkPage(), []);
 
+  // Support Tenant Inspect (as Ingrid Holm, matching the support request approved by Alice in Test 4)
+  await page.evaluate('location.hash = "#/platform/staff"');
+  await page.wait('!!document.querySelector("#inspect-support-1")', 'Inspect button rendered for Ingrid Holm-consented support request');
+  await page.click('#inspect-support-1');
+  await page.wait('!!document.querySelector("#support-inspect-card") && document.querySelector("#support-inspect-card").innerText.includes("Aurora Logistics AS")', 'Support inspect card displays consented tenant');
+
   // Close gamma-co first, then request deletion (two-person approval required)
   await page.evaluate('location.hash = "#/platform/tenants"');
   await page.wait('!!document.querySelector("#close-tenant-gamma-co")', 'Close button for gamma-co');
@@ -267,6 +287,53 @@ test('5. Platform Owner Console: separate auth, TOTP 2FA, tenant create, DB expo
 
   await page.evaluate('location.hash = "#/platform/audit"');
   await page.wait('!!document.querySelector("#platform-audit-card") && document.body.innerText.includes("tenant.delete")', 'Platform audit log records executed dual-approved deletion');
+
+  // Toggle feature flag and back on Plans & Flags page
+  await page.evaluate('location.hash = "#/platform/plans"');
+  await page.wait('!!document.querySelector("#toggle-flag-invoices-auto_reminders")', 'Feature flag toggle button rendered');
+  const beforeFlagLabel = await page.evaluate('document.querySelector("#toggle-flag-invoices-auto_reminders").textContent.trim()');
+  await page.click('#toggle-flag-invoices-auto_reminders');
+  await page.wait(`document.querySelector("#toggle-flag-invoices-auto_reminders")?.textContent.trim() !== ${JSON.stringify(beforeFlagLabel)}`, 'Feature flag state toggled');
+  await page.click('#toggle-flag-invoices-auto_reminders');
+  await page.wait(`document.querySelector("#toggle-flag-invoices-auto_reminders")?.textContent.trim() === ${JSON.stringify(beforeFlagLabel)}`, 'Feature flag restored');
   assert.deepEqual(await checkPage(), []);
   assert.deepEqual(unexpectedErrors(), []);
+});
+
+test('6. Responsive layout at 1024px desktop and 390px phone with zero horizontal overflow', { timeout: 120000 }, async () => {
+  try {
+    for (const vp of [
+      { width: 1024, height: 768, mobile: false },
+      { width: 390, height: 844, mobile: true },
+    ]) {
+      await page.setViewport(vp.width, vp.height, { mobile: vp.mobile });
+
+      await page.evaluate('location.hash = "#/invoices"');
+      await page.wait('!!document.querySelector("#invoices-card")', `workspace loaded at ${vp.width}px`);
+      const wsMetrics = await page.evaluate(`({
+        docScroll: document.documentElement.scrollWidth,
+        winInner: window.innerWidth,
+        barScroll: document.querySelector('.klar-app-shell__bar')?.scrollWidth || 0,
+        barClient: document.querySelector('.klar-app-shell__bar')?.clientWidth || 0
+      })`);
+      assert.ok(wsMetrics.docScroll <= wsMetrics.winInner, `workspace ${vp.width}px doc overflow: ${JSON.stringify(wsMetrics)}`);
+      assert.ok(wsMetrics.barScroll <= wsMetrics.barClient + 2, `workspace ${vp.width}px bar overflow: ${JSON.stringify(wsMetrics)}`);
+      assert.deepEqual(await checkPage(), []);
+
+      await page.evaluate('location.hash = "#/platform/tenants"');
+      await page.wait('!!document.querySelector("#platform-tenants-card")', `platform loaded at ${vp.width}px`);
+      const plMetrics = await page.evaluate(`({
+        docScroll: document.documentElement.scrollWidth,
+        winInner: window.innerWidth,
+        barScroll: document.querySelector('.klar-app-shell__bar')?.scrollWidth || 0,
+        barClient: document.querySelector('.klar-app-shell__bar')?.clientWidth || 0
+      })`);
+      assert.ok(plMetrics.docScroll <= plMetrics.winInner, `platform ${vp.width}px doc overflow: ${JSON.stringify(plMetrics)}`);
+      assert.ok(plMetrics.barScroll <= plMetrics.barClient + 2, `platform ${vp.width}px bar overflow: ${JSON.stringify(plMetrics)}`);
+      assert.deepEqual(await checkPage(), []);
+    }
+    assert.deepEqual(unexpectedErrors(), []);
+  } finally {
+    await page.resetViewport().catch(() => {});
+  }
 });

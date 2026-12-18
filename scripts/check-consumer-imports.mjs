@@ -30,8 +30,10 @@ function walk(dir) {
 const preview = new Set([]);
 const websiteSrc = path.join(root, 'website', 'src');
 
+const appsManifest = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'apps.json'), 'utf8'));
+const appDirs = appsManifest.apps.map(app => `apps/${app.name}/src`);
 const problems = [];
-for (const file of ['website/src', 'apps/calendar/src', 'apps/kitchen-sink/src', 'apps/realworld/src', 'apps/harbor/src', 'apps/saas/src'].flatMap(dir => walk(path.join(root, dir)))) {
+for (const file of ['website/src', ...appDirs].flatMap(dir => walk(path.join(root, dir)))) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n');
   lines.forEach((line, index) => {

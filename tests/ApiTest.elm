@@ -12,6 +12,7 @@ import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Table as Table
 import Test exposing (Test, describe, test)
+import Url.Builder
 
 
 suite : Test
@@ -89,7 +90,10 @@ suite =
                     [ ( 401, Remote.unauthorized )
                     , ( 403, Remote.forbidden )
                     , ( 404, Remote.notFound )
+                    , ( 408, Remote.timeout )
                     , ( 409, Remote.conflict )
+                    , ( 413, Remote.validation )
+                    , ( 415, Remote.validation )
                     , ( 422, Remote.validation )
                     , ( 429, Remote.tooManyRequests )
                     , ( 500, Remote.server )
@@ -100,12 +104,33 @@ suite =
                             [ ( Remote.unauthorized, Remote.unauthorized )
                             , ( Remote.forbidden, Remote.forbidden )
                             , ( Remote.notFound, Remote.notFound )
+                            , ( Remote.timeout, Remote.timeout )
                             , ( Remote.conflict, Remote.conflict )
+                            , ( Remote.validation, Remote.validation )
+                            , ( Remote.validation, Remote.validation )
                             , ( Remote.validation, Remote.validation )
                             , ( Remote.tooManyRequests, Remote.tooManyRequests )
                             , ( Remote.server, Remote.server )
                             , ( Remote.server, Remote.server )
                             ]
+            , test "problemFromStatus falls back to RFC 9457 detail/title and http status code" <|
+                \_ ->
+                    let
+                        rfc =
+                            Api.problemFromStatus 403 """{"title":"Forbidden","detail":"Scope mismatch."}"""
+
+                        plain =
+                            Api.problemFromStatus 502 "bad gateway"
+                    in
+                    Expect.all
+                        [ \_ -> Api.isForbidden rfc |> Expect.equal True
+                        , \_ -> Api.hasCode "http403" rfc |> Expect.equal True
+                        , \_ -> Api.errorMessage Locale.en rfc |> Expect.equal "Scope mismatch."
+                        , \_ -> Api.hasCode "http502" plain |> Expect.equal True
+                        , \_ -> Remote.isRetryable plain |> Expect.equal True
+                        , \_ -> Remote.isRetryable (Api.problemFromStatus 413 "{}") |> Expect.equal False
+                        ]
+                        ()
             ]
         , describe "Idempotency"
             [ test "generates monotone keys with normalized prefix" <|
@@ -187,33 +212,56 @@ suite =
                 \_ ->
                     Api.scrollUrl "/events" { offset = 100, limit = 50, search = "warn" }
                         |> Expect.equal "/events?offset=100&limit=50&q=warn"
+            , test "withQuery appends with & when path already has ?" <|
+                \_ ->
+                    Api.withQuery "/invoices?archived=true" [ Url.Builder.int "page" 2, Url.Builder.string "sort" "id" ]
+                        |> Expect.equal "/invoices?archived=true&page=2&sort=id"
             ]
         , describe "Changes and notifications"
-            [ test "decodes changes feed batch" <|
+            [ test "decodes changes feed batch with ChangeEvent" <|
                 \_ ->
                     let
                         raw =
-                            """{"items":[{"entity":"order","id":7}],"cursor":19,"hasMore":true}"""
+                            """{"items":[{"seq":7,"entity":"order","entityId":"12","action":"update","summary":"ORD-12","actor":"Ada","at":"2026-12-18T10:00:00Z"}],"cursor":19,"hasMore":true}"""
                     in
-                    Decode.decodeString (Api.changesDecoder (Decode.field "id" Decode.int)) raw
-                        |> Expect.equal (Ok { items = [ 7 ], cursor = 19, hasMore = True })
-            , test "decodes notification item" <|
-                \_ ->
-                    let
-                        raw =
-                            """{"id":5,"kind":"warning","title":"Low stock","body":"SKU-1","entity":"item","entityId":"1","readAt":null,"createdAt":"2026-12-18T00:00:00Z"}"""
-                    in
-                    Decode.decodeString Api.notificationDecoder raw
+                    Decode.decodeString (Api.changesDecoder Api.changeEventDecoder) raw
                         |> Expect.equal
                             (Ok
-                                { id = 5
-                                , kind = "warning"
-                                , title = "Low stock"
-                                , body = "SKU-1"
-                                , entity = "item"
-                                , entityId = "1"
-                                , readAt = Nothing
-                                , createdAt = "2026-12-18T00:00:00Z"
+                                { items =
+                                    [ { seq = 7
+                                      , entity = "order"
+                                      , entityId = "12"
+                                      , action = "update"
+                                      , summary = "ORD-12"
+                                      , actor = "Ada"
+                                      , at = "2026-12-18T10:00:00Z"
+                                      }
+                                    ]
+                                , cursor = 19
+                                , hasMore = True
+                                }
+                            )
+            , test "decodes Notifications envelope and normalizes empty readAt" <|
+                \_ ->
+                    let
+                        raw =
+                            """{"items":[{"id":5,"kind":"warning","title":"Low stock","body":"SKU-1","entity":"item","entityId":"1","readAt":"","createdAt":"2026-12-18T00:00:00Z"}],"unreadCount":3}"""
+                    in
+                    Decode.decodeString Api.notificationsDecoder raw
+                        |> Expect.equal
+                            (Ok
+                                { items =
+                                    [ { id = 5
+                                      , kind = "warning"
+                                      , title = "Low stock"
+                                      , body = "SKU-1"
+                                      , entity = "item"
+                                      , entityId = "1"
+                                      , readAt = Nothing
+                                      , createdAt = "2026-12-18T00:00:00Z"
+                                      }
+                                    ]
+                                , unreadCount = 3
                                 }
                             )
             ]

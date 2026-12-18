@@ -100,6 +100,10 @@ type Config[U Account] struct {
 	// but is neither stored nor replayed. A key it does send works as for the cookie, which
 	// always needs one (no page of another site can set the header).
 	SessionHeader bool
+	// CookieSecure sets the Secure attribute on session cookies and enables
+	// Strict-Transport-Security headers. Enable this in production behind TLS termination
+	// (nginx/Caddy/ALB) where r.TLS is nil on the backend hop.
+	CookieSecure bool
 
 	// ErrorBody shapes the body of every error answer of the API, for an API whose public
 	// spec has its own: RealWorld's {"errors":{"title":["can't be blank"]}}. It gets the
@@ -203,9 +207,10 @@ type App[U Account] struct {
 	mux    *http.ServeMux
 	routes []Route
 
-	mu       sync.Mutex
-	failures map[string][]time.Time // failed sign-ins by email address
-	pruned   time.Time              // when old idempotency keys were last deleted
+	mu         sync.Mutex
+	failures   map[string][]time.Time // failed sign-ins by email address
+	ipFailures map[string][]time.Time // failed sign-ins by client host
+	pruned     time.Time              // when old idempotency keys were last deleted
 }
 
 // Open opens the database, brings its schema up to date and returns the application with
@@ -241,9 +246,19 @@ func Open[U Account](cfg Config[U]) (*App[U], error) {
 		}
 		return nil, err
 	}
-	a := &App[U]{cfg: cfg, db: db, ownsDB: ownsDB, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	a := &App[U]{cfg: cfg, db: db, ownsDB: ownsDB, mux: http.NewServeMux(), failures: map[string][]time.Time{}, ipFailures: map[string][]time.Time{}}
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		a.writeProblem(w, r, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
+	})
+	a.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	})
+	a.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.db.PingContext(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
 	})
 	a.Route("GET /api/health", Public, a.health)
 	if cfg.Authenticate == nil || (cfg.Credentials != nil && cfg.Session != nil) {
@@ -350,7 +365,10 @@ func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+	if a.cfg.CookieSecure {
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 		h.Set("Cache-Control", "no-store")
 		a.mux.ServeHTTP(w, r)
 		return
@@ -362,6 +380,11 @@ func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // static serves a file of the client, or index.html for a path that is not a file. A
 // missing file with an extension is a 404, so a wrong script name does not get HTML.
 func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
 	if a.cfg.Files == nil {
 		http.NotFound(w, r)
 		return

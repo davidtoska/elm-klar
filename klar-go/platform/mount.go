@@ -61,17 +61,15 @@ func (p *Platform) Mount(spec AppSpec) error {
 	}
 	spec.Prefix = prefix
 
-	p.appsMu.Lock()
-	if _, exists := p.apps[spec.Name]; exists {
-		p.appsMu.Unlock()
+	p.appsMu.RLock()
+	_, exists := p.apps[spec.Name]
+	p.appsMu.RUnlock()
+	if exists {
 		return fmt.Errorf("platform: app %q is already mounted", spec.Name)
 	}
 	copied := spec
 	copied.Permissions = append([]string(nil), spec.Permissions...)
 	copied.Migrations = append([]klar.Migration(nil), spec.Migrations...)
-	p.apps[spec.Name] = &copied
-	p.appOrder = append(p.appOrder, spec.Name)
-	p.appsMu.Unlock()
 
 	if err := p.pool.RegisterMigrations(spec.Name, copied.Migrations); err != nil {
 		return err
@@ -79,6 +77,15 @@ func (p *Platform) Mount(spec AppSpec) error {
 	if err := p.pool.MigrateExisting(spec.Name); err != nil {
 		return err
 	}
+
+	p.appsMu.Lock()
+	if _, exists := p.apps[spec.Name]; exists {
+		p.appsMu.Unlock()
+		return fmt.Errorf("platform: app %q is already mounted", spec.Name)
+	}
+	p.apps[spec.Name] = &copied
+	p.appOrder = append(p.appOrder, spec.Name)
+	p.appsMu.Unlock()
 
 	appRef := &copied
 	p.mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
@@ -306,7 +313,13 @@ func (p *Platform) enforceTenantSessionPolicy(r *http.Request, user PlatformUser
 // --- Unified user session routes (/api/health, /api/session, /api/session/totp, /api/session/tenant) ---
 
 func (p *Platform) registerSessionRoutes() {
-	p.mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
+		var one int
+		if err := p.db.QueryRow(`SELECT 1`).Scan(&one); err != nil {
+			writeProblem(w, r, newProblem(r, http.StatusServiceUnavailable, "unavailable",
+				"Database unavailable.", "Databasen er utilgjengelig."))
+			return
+		}
 		mounted := p.MountedApps()
 		names := make([]string, 0, len(mounted))
 		for _, a := range mounted {
@@ -316,7 +329,12 @@ func (p *Platform) registerSessionRoutes() {
 			"status": "ok",
 			"apps":   names,
 		})
+	}
+	p.mux.HandleFunc("GET /api/health", healthHandler)
+	p.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	p.mux.HandleFunc("GET /readyz", healthHandler)
 
 	p.mux.HandleFunc("POST /api/session", p.handleUserSignIn)
 	p.mux.HandleFunc("GET /api/session", p.handleUserSessionGet)
@@ -365,7 +383,8 @@ func (p *Platform) handleUserSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := p.now()
-	if p.userThrottle.tooMany(email, now) {
+	ip := clientIP(r)
+	if p.userThrottle.tooMany(email, now) || (ip != "" && p.ipThrottle.tooMany(ip, now)) {
 		writeProblem(w, r, newProblem(r, http.StatusTooManyRequests, "tooManyAttempts",
 			"Too many attempts. Wait a minute and try again.",
 			"For mange forsøk. Vent ett minutt og prøv igjen."))
@@ -389,6 +408,9 @@ func (p *Platform) handleUserSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	if !klar.CheckPassword(in.Password, pwHash) || !known {
 		p.userThrottle.record(email, now)
+		if ip != "" {
+			p.ipThrottle.record(ip, now)
+		}
 		_ = p.WriteAudit(p.db, "user", 0, email, nil, "", "auth.failed", "user", "0", "", map[string]string{"email": email})
 		writeProblem(w, r, newProblem(r, http.StatusUnauthorized, "badCredentials",
 			"The email or password is wrong.",
@@ -443,11 +465,19 @@ func (p *Platform) handleUserSessionGet(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if tenantID > 0 {
-		if t, err := p.GetTenant(tenantID); err == nil {
-			if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
-				writeProblem(w, r, err)
+		t, err := p.GetTenant(tenantID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeProblem(w, r, newProblem(r, http.StatusUnauthorized, "unauthenticated",
+					"Tenant is unavailable.", "Leietakeren er utilgjengelig."))
 				return
 			}
+			writeProblem(w, r, err)
+			return
+		}
+		if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
+			writeProblem(w, r, err)
+			return
 		}
 	}
 	payload, err := p.buildUserSessionPayload(user.ID, tenantID, !sess.SecondFactor.IsZero())
@@ -494,11 +524,19 @@ func (p *Platform) handleUserVerifyTOTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if tenantID > 0 {
-		if t, err := p.GetTenant(tenantID); err == nil {
-			if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
-				writeProblem(w, r, err)
+		t, err := p.GetTenant(tenantID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeProblem(w, r, newProblem(r, http.StatusUnauthorized, "unauthenticated",
+					"Tenant is unavailable.", "Leietakeren er utilgjengelig."))
 				return
 			}
+			writeProblem(w, r, err)
+			return
+		}
+		if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
+			writeProblem(w, r, err)
+			return
 		}
 	}
 	var in struct {
@@ -745,8 +783,8 @@ func (p *Platform) authenticateUserCookie(r *http.Request) (PlatformUser, UserSe
 
 func (p *Platform) authenticateUserOrAPIKey(r *http.Request) (PlatformUser, UserSessionInfo, int64, int64, []string, error) {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-		rawKey := strings.TrimSpace(auth[7:])
+	if len(auth) >= 6 && strings.EqualFold(auth[:6], "bearer") && (len(auth) == 6 || auth[6] == ' ' || auth[6] == '\t') {
+		rawKey := strings.TrimSpace(auth[6:])
 		if rawKey == "" {
 			return PlatformUser{}, UserSessionInfo{}, 0, 0, nil, newProblem(r, http.StatusUnauthorized, "unauthenticated",
 				"Invalid API key.", "Ugyldig API-nøkkel.")
@@ -754,19 +792,22 @@ func (p *Platform) authenticateUserOrAPIKey(r *http.Request) (PlatformUser, User
 		var keyID, tenantID int64
 		var userID sql.NullInt64
 		var scopesRaw string
-		var expiresAt, revokedAt sql.NullString
+		var expiresAt, revokedAt, lastUsedAt sql.NullString
+		nowTime := p.now()
 		err := p.db.QueryRow(
-			`SELECT id, tenant_id, user_id, scopes_json, expires_at, revoked_at FROM platform_api_keys WHERE key_hash=?`,
+			`SELECT id, tenant_id, user_id, scopes_json, expires_at, revoked_at, last_used_at FROM platform_api_keys WHERE key_hash=?`,
 			hashToken(rawKey),
-		).Scan(&keyID, &tenantID, &userID, &scopesRaw, &expiresAt, &revokedAt)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && (revokedAt.String != "" || (expiresAt.String != "" && expiresAt.String <= stamp(p.now())))) {
+		).Scan(&keyID, &tenantID, &userID, &scopesRaw, &expiresAt, &revokedAt, &lastUsedAt)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && (revokedAt.String != "" || (expiresAt.String != "" && expiresAt.String <= stamp(nowTime)))) {
 			return PlatformUser{}, UserSessionInfo{}, 0, 0, nil, newProblem(r, http.StatusUnauthorized, "unauthenticated",
 				"Invalid or expired API key.", "Ugyldig eller utløpt API-nøkkel.")
 		}
 		if err != nil {
 			return PlatformUser{}, UserSessionInfo{}, 0, 0, nil, err
 		}
-		_, _ = p.db.Exec(`UPDATE platform_api_keys SET last_used_at=? WHERE id=?`, stamp(p.now()), keyID)
+		if lastUsedAt.String == "" || lastUsedAt.String <= stamp(nowTime.Add(-time.Minute)) {
+			_, _ = p.db.Exec(`UPDATE platform_api_keys SET last_used_at=? WHERE id=?`, stamp(nowTime), keyID)
+		}
 		var scopes []string
 		_ = json.Unmarshal([]byte(scopesRaw), &scopes)
 

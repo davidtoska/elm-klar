@@ -127,7 +127,7 @@ func ParseCSVImport(r io.Reader, maxRows int, validate func(rowNum int, row map[
 		return nil, err
 	}
 	if int64(len(raw)) > maxCSVImportBytes {
-		return nil, fmt.Errorf("klar: CSV exceeds maximum size of %d bytes", maxCSVImportBytes)
+		return nil, fail(422, "invalidCSV", fmt.Sprintf("CSV exceeds maximum size of %d bytes.", maxCSVImportBytes))
 	}
 	raw = bytes.TrimPrefix(raw, utf8BOM)
 
@@ -136,20 +136,20 @@ func ParseCSVImport(r io.Reader, maxRows int, validate func(rowNum int, row map[
 
 	headerRec, err := cr.Read()
 	if err == io.EOF {
-		return nil, fmt.Errorf("klar: CSV has no header row")
+		return nil, fail(422, "invalidCSV", "CSV has no header row.")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("klar: CSV header error: %w", err)
+		return nil, fail(422, "invalidCSV", fmt.Sprintf("CSV header is invalid: %v", err))
 	}
 	headers := make([]string, len(headerRec))
 	seen := make(map[string]bool, len(headerRec))
 	for i, h := range headerRec {
 		h = strings.TrimSpace(h)
 		if h == "" {
-			return nil, fmt.Errorf("klar: CSV header column %d is empty", i+1)
+			return nil, fail(422, "invalidCSV", fmt.Sprintf("CSV header column %d is empty.", i+1))
 		}
 		if seen[h] {
-			return nil, fmt.Errorf("klar: duplicate CSV header %q", h)
+			return nil, fail(422, "invalidCSV", fmt.Sprintf("Duplicate CSV header %q.", h))
 		}
 		seen[h] = true
 		headers[i] = h
@@ -167,14 +167,14 @@ func ParseCSVImport(r io.Reader, maxRows int, validate func(rowNum int, row map[
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("klar: CSV parse error at row %d: %w", rowNum+1, err)
+			return nil, fail(422, "invalidCSV", fmt.Sprintf("CSV parse error at row %d: %v", rowNum+1, err))
 		}
 		if isBlankCSVRecord(rec) {
 			continue
 		}
 		rowNum++
 		if rowNum > maxRows {
-			return nil, fmt.Errorf("klar: CSV exceeds maximum of %d rows", maxRows)
+			return nil, fail(422, "invalidCSV", fmt.Sprintf("CSV exceeds maximum of %d rows.", maxRows))
 		}
 		rowMap := make(map[string]string, len(headers))
 		for i, h := range headers {

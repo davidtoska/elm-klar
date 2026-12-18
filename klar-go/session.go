@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	sessionLifetime = 12 * time.Hour
-	failuresAllowed = 5 // wrong passwords for one address inside a minute
+	sessionLifetime    = 12 * time.Hour
+	failuresAllowed    = 5 // wrong passwords for one address inside a minute
+	ipFailuresAllowed  = 20
+	maxThrottleEntries = 4096
 )
 
 // PasswordRounds is the work HashPassword puts into a new hash (PBKDF2 with SHA-256). A
@@ -106,7 +108,7 @@ func (a *App[U]) cookieName() string { return a.cfg.Name + "_session" }
 func (c *Ctx[U]) setCookie(value string, maxAge int) {
 	http.SetCookie(c.W, &http.Cookie{
 		Name: c.app.cookieName(), Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: c.R.TLS != nil,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: c.app.cfg.CookieSecure || c.R.TLS != nil,
 	})
 }
 
@@ -352,7 +354,7 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
-	if a.tooManyFailures(email, c.Now()) {
+	if a.tooManyFailures(email, remoteHost(c.R), c.Now()) {
 		return nil, c.Fail(429, "tooManyAttempts", "Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent ett minutt og prøv igjen.")
 	}
 	id, hash, err := a.cfg.Credentials(c.DB, email)
@@ -364,8 +366,9 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 		// An unknown address costs one check too, so timing does not show whether it exists.
 		hash = decoyHash()
 	}
+	ip := remoteHost(c.R)
 	if !CheckPassword(in.Password, hash) || !known {
-		a.recordFailure(email, c.Now())
+		a.recordFailure(email, ip, c.Now())
 		_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 		return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 	}
@@ -373,7 +376,7 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			// The account or its tenant may not sign in: the same answer and row as a
 			// wrong password, so the answer does not tell that the password was right.
-			a.recordFailure(email, c.Now())
+			a.recordFailure(email, ip, c.Now())
 			_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 			return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 		}
@@ -381,7 +384,7 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 		if c.policyRefused && errors.As(err, &p) {
 			// Config.SessionPolicy refused the session (an address outside the allow-list):
 			// a failure like a wrong password, with the policy's code in the trail.
-			a.recordFailure(email, c.Now())
+			a.recordFailure(email, ip, c.Now())
 			_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email+": "+p.Code, map[string]string{"code": p.Code}, "")
 		}
 		return nil, err
@@ -435,36 +438,64 @@ func (a *App[U]) signOut(c *Ctx[U]) (any, error) {
 
 // The throttle runs on Config.Now, so a test can step past its minute. A moment before the
 // last failure (a clock set back) counts as inside the minute.
-func (a *App[U]) tooManyFailures(email string, now time.Time) bool {
+func (a *App[U]) tooManyFailures(email, ip string, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if throttleTooMany(a.failures, email, failuresAllowed, now) {
+		return true
+	}
+	if ip != "" && throttleTooMany(a.ipFailures, ip, ipFailuresAllowed, now) {
+		return true
+	}
+	return false
+}
+
+func (a *App[U]) recordFailure(email, ip string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	throttleRecord(a.failures, email, maxThrottleEntries, now)
+	if ip != "" {
+		throttleRecord(a.ipFailures, ip, maxThrottleEntries, now)
+	}
+}
+
+func throttleTooMany(m map[string][]time.Time, key string, limit int, now time.Time) bool {
 	cut := now.Add(-time.Minute)
-	recent := a.failures[email][:0]
-	for _, t := range a.failures[email] {
+	recent := m[key][:0]
+	for _, t := range m[key] {
 		if t.After(cut) {
 			recent = append(recent, t)
 		}
 	}
 	if len(recent) == 0 {
-		delete(a.failures, email)
+		delete(m, key)
 	} else {
-		a.failures[email] = recent
+		m[key] = recent
 	}
-	return len(recent) >= failuresAllowed
+	return len(recent) >= limit
 }
 
-func (a *App[U]) recordFailure(email string, now time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	// Made-up addresses must not fill the memory: past a bound, forget the old ones.
-	if len(a.failures) >= 10_000 {
-		for e, at := range a.failures {
-			if now.Sub(at[len(at)-1]) > time.Minute {
-				delete(a.failures, e)
+func throttleRecord(m map[string][]time.Time, key string, maxEntries int, now time.Time) {
+	if _, exists := m[key]; !exists && len(m) >= maxEntries {
+		cut := now.Add(-time.Minute)
+		var oldestKey string
+		var oldestAt time.Time
+		for k, at := range m {
+			if len(at) == 0 || !at[len(at)-1].After(cut) {
+				delete(m, k)
+				continue
+			}
+			last := at[len(at)-1]
+			if oldestKey == "" || last.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = last
 			}
 		}
+		if len(m) >= maxEntries && oldestKey != "" {
+			delete(m, oldestKey)
+		}
 	}
-	a.failures[email] = append(a.failures[email], now)
+	m[key] = append(m[key], now)
 }
 
 // Session is what the package knows of the request's session, for Config.SessionPolicy and

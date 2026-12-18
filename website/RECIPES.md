@@ -757,7 +757,7 @@ Traps:
 Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Remote`,
 `elm/url`, `elm/browser`.
 
-Fleet, People and Tracker each wired a plain `Table.server` by hand: a ticket counter, a
+Earlier applications wired a plain `Table.server` by hand: a ticket counter, a
 comparison of `Table.query` before and after `update`, `Table.setPage 1` whenever a filter outside the table
 changed, the query written into the address, and a guard against `Nav.replaceUrl` calling
 `UrlChanged` again. `ServerList` does every one of those steps, the guard too. Pick by what
@@ -1151,8 +1151,7 @@ Traps:
 - A refresh after you changed a row on the server is `ServerList.refresh`; a change on the screen is `ServerList.mapRows`.
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
-saved views. Fleet, People and Tracker ([apps](../apps/README.md)) still wire `Table.server` by hand
-and are the before picture of this recipe.
+saved views rather than wiring `Table.server` by hand.
 
 ## 12. A detail page whose title is remote data
 
@@ -2604,7 +2603,7 @@ Traps:
 - Ask `Browser.Dom.getViewport` once at start: `onResize` fires only when the window changes,
   so without it the first frame is drawn "wide" on a phone.
 - The window is wider than the content area (a sidebar takes about 240px at 900px and up),
-  so choose the threshold for the content; one number (700 in Campus) is enough. Keep `narrow`
+  so choose the threshold for the content; one number (700 in a typical workspace) is enough. Keep `narrow`
   a `Bool` in the model, not the width, so that a window drag changes the model only when it
   crosses the number.
 - Do not use it for what CSS already does (the grid, the shell, the table's scroll): a

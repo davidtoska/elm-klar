@@ -21,7 +21,7 @@ preview : Html msg
 preview =
     Layout.stack [ Layout.gap 4 ]
         [ Text.heading "Real applications"
-        , Text.paragraph "Three independent consumers of the public Klar API. Each has an Elm client, a Go HTTP backend and persistent SQLite data. Run npm run dev in the repository to start the website and all applications together. Hosted documentation links to their source; the applications run locally."
+        , Text.paragraph "Five independent consumers of the public Klar API. Each has an Elm client, a Go HTTP backend and persistent SQLite data. Run npm run dev in the repository to start the website and all applications together. Hosted documentation links to their source; the applications run locally."
         , Layout.grid [ Layout.minColumn 300, Layout.gap 4 ]
             [ application "Northstar / Calendar"
                 "A company workspace with 5,006 employees, 30,000 tasks, roles, approvals, shared calendars, invitations, notifications and Google Calendar synchronization."
@@ -33,6 +33,8 @@ preview =
                 ]
             , application "Kitchen Sink" "A broad API exercise: server queries, forms, file uploads, dashboards, review, collaboration and workflow definitions. Real persistence, explicit failure cases and retained remote data." "kitchen-sink" "/kitchen-sink-app/" []
             , application "Conduit / RealWorld" "A publishing community with articles, Markdown editing, comments, favorites, author feeds and profiles. Choose a demo identity with one click; no real login required." "realworld" "/realworld-app/" []
+            , application "Harbor" "A persistent operations simulation connecting quotations, independent approvals, purchasing, stock, deliveries, settlement, quality, reviewed AI suggestions and versioned processes." "harbor" "/harbor-app/" []
+            , application "SaaS Suite" "A fullstack multi-tenant SaaS flagship: Klar.Api, Klar.Entity, klar-go (invoices, state machine, outbox, 409 conflicts), and klar-go/platform (DB-per-tenant, Tenant Admin, Platform Console with TOTP 2FA and dual approvals)." "saas" "/saas-app/" []
             ]
         ]
 

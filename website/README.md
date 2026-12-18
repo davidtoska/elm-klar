@@ -5,7 +5,7 @@ for the Klar Elm library. This is one Elm application, separate from the complet
 consumers in [apps/](../apps/README.md). Component fixtures illustrate visual
 states locally; there is no Elm application server or dummy API layer.
 
-From the root, `npm run dev` (or `npm start`) builds the website and all four standalone apps, starts
+From the root, `npm run dev` (or `npm start`) builds the website and all five standalone apps, starts
 their Go servers and serves the website on `http://localhost:8000`. Application
 links appear on loopback hosts. Ctrl+C stops the child processes too.
 

@@ -136,17 +136,25 @@ func (p *Platform) userHandler(allowBefore2FA bool, fn func(w http.ResponseWrite
 			return
 		}
 		if tenantID > 0 {
-			if t, err := p.GetTenant(tenantID); err == nil {
-				if allowBefore2FA {
-					if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
-						writeProblem(w, r, err)
-						return
-					}
-				} else {
-					if err := p.enforceTenantSessionPolicy(r, user, t, sess); err != nil {
-						writeProblem(w, r, err)
-						return
-					}
+			t, err := p.GetTenant(tenantID)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					writeProblem(w, r, newProblem(r, http.StatusUnauthorized, "unauthenticated",
+						"Tenant is unavailable.", "Leietakeren er utilgjengelig."))
+					return
+				}
+				writeProblem(w, r, err)
+				return
+			}
+			if allowBefore2FA {
+				if err := p.enforceTenantSessionTTL(r, t, sess); err != nil {
+					writeProblem(w, r, err)
+					return
+				}
+			} else {
+				if err := p.enforceTenantSessionPolicy(r, user, t, sess); err != nil {
+					writeProblem(w, r, err)
+					return
 				}
 			}
 		} else if !allowBefore2FA && user.TOTPEnabled && sess.SecondFactor.IsZero() {
@@ -531,6 +539,9 @@ func (p *Platform) handleMeCreateAPIKey(w http.ResponseWriter, r *http.Request, 
 	if len(cleanedScopes) == 0 && fields["scopes"] == "" {
 		fields["scopes"] = say(r, "At least one scope is required.", "Minst ett omfang er påkrevd.")
 	}
+	if in.ExpiresInDays < 0 || in.ExpiresInDays > 3650 {
+		fields["expiresInDays"] = say(r, "Expiration must be between 0 and 3650 days.", "Utløpstid må være mellom 0 og 3650 dager.")
+	}
 	if len(fields) > 0 {
 		writeProblem(w, r, validationProblem(r, fields))
 		return
@@ -700,14 +711,18 @@ func (p *Platform) handleTenantListUsers(w http.ResponseWriter, r *http.Request,
 
 func (p *Platform) handleTenantCreateInvitation(w http.ResponseWriter, r *http.Request, admin PlatformUser, tenant TenantInfo) {
 	var in struct {
-		Email   string  `json:"email"`
-		RoleIDs []int64 `json:"roleIds"`
+		Email      string  `json:"email"`
+		RoleIDs    []int64 `json:"roleIds"`
+		Department string  `json:"department"`
+		Team       string  `json:"team"`
 	}
 	if err := decodeJSON(w, r, &in, maxJSONBody); err != nil {
 		writeProblem(w, r, err)
 		return
 	}
 	in.Email = normalizeEmail(in.Email)
+	in.Department = strings.TrimSpace(in.Department)
+	in.Team = strings.TrimSpace(in.Team)
 	if in.Email == "" {
 		writeProblem(w, r, validationProblem(r, map[string]string{"email": say(r, "Email is required.", "E-post er påkrevd.")}))
 		return
@@ -737,9 +752,9 @@ func (p *Platform) handleTenantCreateInvitation(w http.ResponseWriter, r *http.R
 	expiresAt := now.Add(7 * 24 * time.Hour)
 
 	res, err := p.db.Exec(
-		`INSERT INTO platform_invitations(tenant_id, email, role_ids_json, token_hash, expires_at, created_by, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		tenant.ID, in.Email, string(rolesJSON), hashToken(token), stamp(expiresAt), admin.ID, stamp(now),
+		`INSERT INTO platform_invitations(tenant_id, email, role_ids_json, department, team, token_hash, expires_at, created_by, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tenant.ID, in.Email, string(rolesJSON), in.Department, in.Team, hashToken(token), stamp(expiresAt), admin.ID, stamp(now),
 	)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -747,16 +762,18 @@ func (p *Platform) handleTenantCreateInvitation(w http.ResponseWriter, r *http.R
 	}
 	invID, _ := res.LastInsertId()
 	_ = p.WriteAudit(p.db, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), "account", "tenant.invite", "invitation", fmt.Sprintf("%d", invID), "", map[string]any{
-		"email": in.Email, "roleIds": in.RoleIDs,
+		"email": in.Email, "roleIds": in.RoleIDs, "department": in.Department, "team": in.Team,
 	})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":        invID,
-		"tenantId":  tenant.ID,
-		"email":     in.Email,
-		"roleIds":   in.RoleIDs,
-		"token":     token, // Plaintext invite token returned once
-		"expiresAt": stamp(expiresAt),
-		"createdAt": stamp(now),
+		"id":         invID,
+		"tenantId":   tenant.ID,
+		"email":      in.Email,
+		"roleIds":    in.RoleIDs,
+		"department": in.Department,
+		"team":       in.Team,
+		"token":      token, // Plaintext invite token returned once
+		"expiresAt":  stamp(expiresAt),
+		"createdAt":  stamp(now),
 	})
 }
 
@@ -769,8 +786,8 @@ func (p *Platform) handleAcceptInvitation(w http.ResponseWriter, r *http.Request
 		Token      string `json:"token"`
 		Name       string `json:"name"`
 		Password   string `json:"password"`
-		Department string `json:"department"`
-		Team       string `json:"team"`
+		Department string `json:"department"` // ignored: taken strictly from invitation record
+		Team       string `json:"team"`       // ignored: taken strictly from invitation record
 	}
 	if err := decodeJSON(w, r, &in, maxJSONBody); err != nil {
 		writeProblem(w, r, err)
@@ -795,13 +812,13 @@ func (p *Platform) handleAcceptInvitation(w http.ResponseWriter, r *http.Request
 	now := stamp(nowTime)
 
 	var invID, tenantID int64
-	var email, roleIDsRaw, expiresAt string
+	var email, roleIDsRaw, invDept, invTeam, expiresAt string
 	var acceptedAt sql.NullString
 	err = tx.QueryRow(
-		`SELECT id, tenant_id, email, role_ids_json, expires_at, accepted_at
+		`SELECT id, tenant_id, email, role_ids_json, COALESCE(department, ''), COALESCE(team, ''), expires_at, accepted_at
 		 FROM platform_invitations WHERE token_hash=?`,
 		hashToken(in.Token),
-	).Scan(&invID, &tenantID, &email, &roleIDsRaw, &expiresAt, &acceptedAt)
+	).Scan(&invID, &tenantID, &email, &roleIDsRaw, &invDept, &invTeam, &expiresAt, &acceptedAt)
 	if errors.Is(err, sql.ErrNoRows) || acceptedAt.String != "" || expiresAt <= now {
 		writeProblem(w, r, newProblem(r, http.StatusBadRequest, "invalidInvitation",
 			"The invitation is invalid or has expired.", "Invitasjonen er ugyldig eller utløpt."))
@@ -939,7 +956,7 @@ func (p *Platform) handleAcceptInvitation(w http.ResponseWriter, r *http.Request
 		`INSERT INTO platform_memberships(tenant_id, user_id, status, department, team, created_at)
 		 VALUES(?, ?, 'active', ?, ?, ?)
 		 ON CONFLICT(tenant_id, user_id) DO UPDATE SET status='active', department=excluded.department, team=excluded.team`,
-		tenantID, userID, strings.TrimSpace(in.Department), strings.TrimSpace(in.Team), now,
+		tenantID, userID, invDept, invTeam, now,
 	); err != nil {
 		writeProblem(w, r, err)
 		return
@@ -1000,7 +1017,31 @@ func (p *Platform) handleTenantDeactivateUser(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Enforce last active admin invariant!
+	// Enforce last active admin and wildcard owner protection!
+	wildAdmins, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	if containsInt64(wildAdmins, targetID) {
+		wildCaller, err := p.callerHasWildcardAdminDB(tx, tenant.ID, admin.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if !wildCaller {
+			writeProblem(w, r, newProblem(r, http.StatusForbidden, "privilegeEscalation",
+				"Only a wildcard administrator can deactivate a wildcard administrator.",
+				"Bare en global administrator kan deaktivere en global administrator."))
+			return
+		}
+		if len(wildAdmins) == 1 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.",
+				"Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
+	}
 	adminIDs, err := p.activeTenantAdminIDs(tx, tenant.ID)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -1135,6 +1176,26 @@ func (p *Platform) handleTenantSetUserRoles(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Prevent non-wildcard admins from stripping wildcard owner roles and preserve last wildcard admin.
+	wildBefore, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	if containsInt64(wildBefore, targetID) {
+		wildCaller, err := p.callerHasWildcardAdminDB(tx, tenant.ID, admin.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if !wildCaller {
+			writeProblem(w, r, newProblem(r, http.StatusForbidden, "privilegeEscalation",
+				"Only a wildcard administrator can modify roles of a wildcard administrator.",
+				"Bare en global administrator kan endre roller for en global administrator."))
+			return
+		}
+	}
+
 	// Verify every role belongs to caller's tenant and does not exceed caller's own permissions.
 	for _, rid := range in.RoleIDs {
 		if _, err := p.validateRoleAssignment(r, tx, admin, tenant, rid); err != nil {
@@ -1154,7 +1215,7 @@ func (p *Platform) handleTenantSetUserRoles(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	// Verify tenant still has at least 1 active admin after the change!
+	// Verify tenant still has at least 1 active admin (and wildcard admin if one existed) after the change!
 	adminsAfter, err := p.activeTenantAdminIDs(tx, tenant.ID)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -1165,6 +1226,19 @@ func (p *Platform) handleTenantSetUserRoles(w http.ResponseWriter, r *http.Reque
 			"At least one active administrator is required per tenant.",
 			"Minst én aktiv administrator er påkrevd per leietaker."))
 		return
+	}
+	if len(wildBefore) > 0 {
+		wildAfter, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if len(wildAfter) == 0 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.",
+				"Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
 	}
 
 	if err := p.WriteAudit(tx, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), "account", "tenant.user_roles_set", "user", fmt.Sprintf("%d", targetID), "", map[string]any{"roleIds": in.RoleIDs}); err != nil {
@@ -1182,10 +1256,22 @@ func (p *Platform) handleTenantSetUserRoles(w http.ResponseWriter, r *http.Reque
 // Tenant Admin — Roles (with privilege escalation prevention!)
 // =========================================================================
 
-// callerHasWildcardAdmin reports whether user holds a tenant-wide '*' admin role.
-func (p *Platform) callerHasWildcardAdmin(tenantID, userID int64) (bool, error) {
+func containsInt64(ids []int64, target int64) bool {
+	for _, id := range ids {
+		if id == target {
+			return true
+		}
+	}
+	return false
+}
+
+// callerHasWildcardAdminDB reports whether user holds a tenant-wide '*' admin role using db.
+func (p *Platform) callerHasWildcardAdminDB(db klar.DB, tenantID, userID int64) (bool, error) {
+	if db == nil {
+		db = p.db
+	}
 	var cnt int
-	err := p.db.QueryRow(`
+	err := db.QueryRow(`
 		SELECT COUNT(*) FROM platform_roles r
 		WHERE r.tenant_id=? AND r.app_name='*' AND r.is_admin=1
 		  AND (
@@ -1200,9 +1286,17 @@ func (p *Platform) callerHasWildcardAdmin(tenantID, userID int64) (bool, error) 
 	return cnt > 0, err
 }
 
-func (p *Platform) validateCustomRole(r *http.Request, admin PlatformUser, tenant TenantInfo, appName string, permissions []string, scopes map[string]AccessScope, isAdmin bool) error {
+// callerHasWildcardAdmin reports whether user holds a tenant-wide '*' admin role.
+func (p *Platform) callerHasWildcardAdmin(tenantID, userID int64) (bool, error) {
+	return p.callerHasWildcardAdminDB(p.db, tenantID, userID)
+}
+
+func (p *Platform) validateCustomRole(r *http.Request, db klar.DB, admin PlatformUser, tenant TenantInfo, appName string, permissions []string, scopes map[string]AccessScope, isAdmin bool) error {
+	if db == nil {
+		db = p.db
+	}
 	if appName == "*" || appName == "account" {
-		wild, err := p.callerHasWildcardAdmin(tenant.ID, admin.ID)
+		wild, err := p.callerHasWildcardAdminDB(db, tenant.ID, admin.ID)
 		if err != nil {
 			return err
 		}
@@ -1222,11 +1316,11 @@ func (p *Platform) validateCustomRole(r *http.Request, admin PlatformUser, tenan
 	}
 	// Verify tenant has app enabled and plan allows it.
 	var enabled int
-	if err := p.db.QueryRow(`SELECT enabled FROM platform_tenant_apps WHERE tenant_id=? AND app_name=?`, tenant.ID, appName).Scan(&enabled); err != nil || enabled == 0 {
+	if err := db.QueryRow(`SELECT enabled FROM platform_tenant_apps WHERE tenant_id=? AND app_name=?`, tenant.ID, appName).Scan(&enabled); err != nil || enabled == 0 {
 		return newProblem(r, http.StatusForbidden, "appNotEnabled",
 			"This application is not enabled for your tenant.", "Denne applikasjonen er ikke aktivert for leietakeren.")
 	}
-	allowedByPlan, err := p.planAllowsApp(tenant.ID, appName)
+	allowedByPlan, err := p.planAllowsAppDB(db, tenant.ID, appName)
 	if err != nil {
 		return err
 	}
@@ -1261,7 +1355,7 @@ func (p *Platform) validateCustomRole(r *http.Request, admin PlatformUser, tenan
 	}
 
 	// Privilege escalation check: caller CANNOT grant permissions or wider scopes than caller holds!
-	callerAccess, err := p.ResolveAccess(tenant.ID, admin.ID, appName)
+	callerAccess, err := p.resolveAccessDB(db, tenant.ID, admin.ID, appName, false, nil)
 	if err != nil {
 		return err
 	}
@@ -1315,7 +1409,7 @@ func (p *Platform) validateRoleAssignment(r *http.Request, db klar.DB, admin Pla
 	_ = json.Unmarshal([]byte(rPermsRaw), &rPerms)
 	var rScopes map[string]AccessScope
 	_ = json.Unmarshal([]byte(rScopesRaw), &rScopes)
-	if err := p.validateCustomRole(r, admin, tenant, rApp, rPerms, rScopes, rAdmin != 0); err != nil {
+	if err := p.validateCustomRole(r, db, admin, tenant, rApp, rPerms, rScopes, rAdmin != 0); err != nil {
 		return "", err
 	}
 	return rApp, nil
@@ -1380,7 +1474,7 @@ func (p *Platform) handleTenantCreateRole(w http.ResponseWriter, r *http.Request
 	if in.Scopes == nil {
 		in.Scopes = map[string]AccessScope{}
 	}
-	if err := p.validateCustomRole(r, admin, tenant, in.AppName, in.Permissions, in.Scopes, in.IsAdmin); err != nil {
+	if err := p.validateCustomRole(r, p.db, admin, tenant, in.AppName, in.Permissions, in.Scopes, in.IsAdmin); err != nil {
 		writeProblem(w, r, err)
 		return
 	}
@@ -1444,7 +1538,18 @@ func (p *Platform) handleTenantUpdateRole(w http.ResponseWriter, r *http.Request
 	if in.Scopes == nil {
 		in.Scopes = map[string]AccessScope{}
 	}
-	if err := p.validateCustomRole(r, admin, tenant, appName, in.Permissions, in.Scopes, in.IsAdmin); err != nil {
+	tx, err := p.db.Begin()
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := p.validateCustomRole(r, tx, admin, tenant, appName, in.Permissions, in.Scopes, in.IsAdmin); err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	wildBefore, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
 		writeProblem(w, r, err)
 		return
 	}
@@ -1455,12 +1560,6 @@ func (p *Platform) handleTenantUpdateRole(w http.ResponseWriter, r *http.Request
 		adm = 1
 	}
 
-	tx, err := p.db.Begin()
-	if err != nil {
-		writeProblem(w, r, err)
-		return
-	}
-	defer tx.Rollback()
 	if _, err := tx.Exec(
 		`UPDATE platform_roles SET name=?, permissions_json=?, scopes_json=?, is_admin=? WHERE id=? AND tenant_id=?`,
 		strings.TrimSpace(in.Name), string(permsJSON), string(scopesJSON), adm, roleID, tenant.ID,
@@ -1477,6 +1576,18 @@ func (p *Platform) handleTenantUpdateRole(w http.ResponseWriter, r *http.Request
 		writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
 			"At least one active administrator is required per tenant.", "Minst én aktiv administrator er påkrevd per leietaker."))
 		return
+	}
+	if len(wildBefore) > 0 {
+		wildAfter, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if len(wildAfter) == 0 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.", "Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
 	}
 	if err := p.WriteAudit(tx, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), appName, "role.update", "role", fmt.Sprintf("%d", roleID), "", in); err != nil {
 		writeProblem(w, r, err)
@@ -1508,6 +1619,11 @@ func (p *Platform) handleTenantDeleteRole(w http.ResponseWriter, r *http.Request
 		writeProblem(w, r, err)
 		return
 	}
+	wildBefore, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
 	res, err := tx.Exec(`DELETE FROM platform_roles WHERE id=? AND tenant_id=?`, roleID, tenant.ID)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -1526,6 +1642,18 @@ func (p *Platform) handleTenantDeleteRole(w http.ResponseWriter, r *http.Request
 		writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
 			"At least one active administrator is required per tenant.", "Minst én aktiv administrator er påkrevd per leietaker."))
 		return
+	}
+	if len(wildBefore) > 0 {
+		wildAfter, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if len(wildAfter) == 0 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.", "Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
 	}
 	if err := p.WriteAudit(tx, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), "account", "role.delete", "role", fmt.Sprintf("%d", roleID), "", nil); err != nil {
 		writeProblem(w, r, err)
@@ -1694,6 +1822,24 @@ func (p *Platform) handleTenantRemoveGroupMember(w http.ResponseWriter, r *http.
 		writeProblem(w, r, notFoundProblem(r))
 		return
 	}
+	wildBefore, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	if containsInt64(wildBefore, uid) {
+		wildCaller, err := p.callerHasWildcardAdminDB(tx, tenant.ID, admin.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if !wildCaller {
+			writeProblem(w, r, newProblem(r, http.StatusForbidden, "privilegeEscalation",
+				"Only a wildcard administrator can remove a wildcard administrator from a group.",
+				"Bare en global administrator kan fjerne en global administrator fra en gruppe."))
+			return
+		}
+	}
 	res, err := tx.Exec(`DELETE FROM platform_group_members WHERE group_id=? AND user_id=?`, gid, uid)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -1712,6 +1858,18 @@ func (p *Platform) handleTenantRemoveGroupMember(w http.ResponseWriter, r *http.
 		writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
 			"At least one active administrator is required per tenant.", "Minst én aktiv administrator er påkrevd per leietaker."))
 		return
+	}
+	if len(wildBefore) > 0 {
+		wildAfter, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if len(wildAfter) == 0 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.", "Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
 	}
 	if err := p.WriteAudit(tx, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), "account", "group.member_remove", "group", fmt.Sprintf("%d", gid), "", map[string]any{"userId": uid}); err != nil {
 		writeProblem(w, r, err)
@@ -1778,6 +1936,15 @@ func (p *Platform) handleTenantRemoveGroupRole(w http.ResponseWriter, r *http.Re
 		writeProblem(w, r, notFoundProblem(r))
 		return
 	}
+	if _, err := p.validateRoleAssignment(r, tx, admin, tenant, rid); err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	wildBefore, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
 	res, err := tx.Exec(`DELETE FROM platform_group_roles WHERE group_id=? AND role_id=?`, gid, rid)
 	if err != nil {
 		writeProblem(w, r, err)
@@ -1796,6 +1963,18 @@ func (p *Platform) handleTenantRemoveGroupRole(w http.ResponseWriter, r *http.Re
 		writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
 			"At least one active administrator is required per tenant.", "Minst én aktiv administrator er påkrevd per leietaker."))
 		return
+	}
+	if len(wildBefore) > 0 {
+		wildAfter, err := p.activeWildcardAdminIDs(tx, tenant.ID)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		if len(wildAfter) == 0 {
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "lastAdmin",
+				"At least one active wildcard administrator is required per tenant.", "Minst én aktiv global administrator er påkrevd per leietaker."))
+			return
+		}
 	}
 	if err := p.WriteAudit(tx, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), "account", "group.role_remove", "group", fmt.Sprintf("%d", gid), "", map[string]any{"roleId": rid}); err != nil {
 		writeProblem(w, r, err)
@@ -1818,19 +1997,31 @@ func (p *Platform) handleTenantListApps(w http.ResponseWriter, r *http.Request, 
 		writeProblem(w, r, err)
 		return
 	}
-	defer rows.Close()
-	items := []map[string]any{}
+	var enabledApps []string
 	for rows.Next() {
 		var appName string
 		var en int
 		if err := rows.Scan(&appName, &en); err != nil {
+			rows.Close()
 			writeProblem(w, r, err)
 			return
 		}
-		if en == 0 {
-			continue
+		if en != 0 {
+			enabledApps = append(enabledApps, appName)
 		}
-		allowed, _ := p.planAllowsApp(tenant.ID, appName)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(enabledApps))
+	for _, appName := range enabledApps {
+		allowed, err := p.planAllowsApp(tenant.ID, appName)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
 		items = append(items, map[string]any{
 			"appName":       appName,
 			"enabled":       true,
@@ -1877,6 +2068,12 @@ func (p *Platform) handleTenantGrantAppAccess(w http.ResponseWriter, r *http.Req
 		writeProblem(w, r, err)
 		return
 	}
+	if in.UserID <= 0 && in.GroupID <= 0 {
+		writeProblem(w, r, validationProblem(r, map[string]string{
+			"target": say(r, "Specify a valid userId or groupId.", "Oppgi en gyldig userId eller groupId."),
+		}))
+		return
+	}
 	for _, rid := range in.RoleIDs {
 		roleApp, err := p.validateRoleAssignment(r, p.db, admin, tenant, rid)
 		if err != nil {
@@ -1897,7 +2094,10 @@ func (p *Platform) handleTenantGrantAppAccess(w http.ResponseWriter, r *http.Req
 			return
 		}
 		for _, rid := range in.RoleIDs {
-			_, _ = p.db.Exec(`INSERT OR IGNORE INTO platform_member_roles(tenant_id, user_id, role_id) VALUES(?, ?, ?)`, tenant.ID, in.UserID, rid)
+			if _, err := p.db.Exec(`INSERT OR IGNORE INTO platform_member_roles(tenant_id, user_id, role_id) VALUES(?, ?, ?)`, tenant.ID, in.UserID, rid); err != nil {
+				writeProblem(w, r, err)
+				return
+			}
 		}
 	}
 	if in.GroupID > 0 {
@@ -1908,7 +2108,10 @@ func (p *Platform) handleTenantGrantAppAccess(w http.ResponseWriter, r *http.Req
 			return
 		}
 		for _, rid := range in.RoleIDs {
-			_, _ = p.db.Exec(`INSERT OR IGNORE INTO platform_group_roles(group_id, role_id) VALUES(?, ?)`, in.GroupID, rid)
+			if _, err := p.db.Exec(`INSERT OR IGNORE INTO platform_group_roles(group_id, role_id) VALUES(?, ?)`, in.GroupID, rid); err != nil {
+				writeProblem(w, r, err)
+				return
+			}
 		}
 	}
 	_ = p.WriteAudit(p.db, "user", admin.ID, admin.Name, ptrInt64(tenant.ID), appName, "app.access_grant", "app", appName, "", in)
@@ -1925,8 +2128,15 @@ func (p *Platform) handleTenantUpdateSecurityPolicy(w http.ResponseWriter, r *ht
 		writeProblem(w, r, err)
 		return
 	}
-	if pol.SessionTTLMinutes < 0 || pol.MinPasswordLength < 0 {
-		writeProblem(w, r, validationProblem(r, map[string]string{"policy": say(r, "Policy values cannot be negative.", "Verdier kan ikke være negative.")}))
+	fields := map[string]string{}
+	if pol.SessionTTLMinutes != 0 && (pol.SessionTTLMinutes < 5 || pol.SessionTTLMinutes > 43200) {
+		fields["sessionTTLMinutes"] = say(r, "Session timeout must be 0 or between 5 and 43200 minutes.", "Sesjonsutløp må være 0 eller mellom 5 og 43200 minutter.")
+	}
+	if pol.MinPasswordLength != 0 && (pol.MinPasswordLength < 8 || pol.MinPasswordLength > 128) {
+		fields["minPasswordLength"] = say(r, "Minimum password length must be 0 or between 8 and 128.", "Minimum passordlengde må være 0 eller mellom 8 og 128.")
+	}
+	if len(fields) > 0 {
+		writeProblem(w, r, validationProblem(r, fields))
 		return
 	}
 	polJSON, _ := json.Marshal(pol)
@@ -2043,6 +2253,9 @@ func (p *Platform) handleTenantCreateAPIKey(w http.ResponseWriter, r *http.Reque
 	}
 	if len(cleanedScopes) == 0 && fields["scopes"] == "" {
 		fields["scopes"] = say(r, "At least one scope is required.", "Minst ett omfang er påkrevd.")
+	}
+	if in.ExpiresInDays < 0 || in.ExpiresInDays > 3650 {
+		fields["expiresInDays"] = say(r, "Expiration must be between 0 and 3650 days.", "Utløpstid må være mellom 0 og 3650 dager.")
 	}
 	if len(fields) > 0 {
 		writeProblem(w, r, validationProblem(r, fields))

@@ -327,6 +327,10 @@ html:has(.klar-modal-lock) {
     right: 0;
     margin-inline: auto;
   }
+}/* When a page has bottom-right form or table action controls and no dialog is open, move toasts to the bottom-left so they never cover Save, Submit or row action buttons. */
+:root:not(:has(.klar-modal-lock)):has(.klar-form-actions, .klar-table__controls) .klar-toasts {
+  left: var(--klar-space-4);
+  right: auto;
 }
 .klar-toast {
   --_accent: var(--klar-blue-600);

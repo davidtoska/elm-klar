@@ -73,6 +73,7 @@ import Json.Encode as Encode
 import Klar.Api as Api
 import Klar.Entity as Entity exposing (Entity, Field)
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.Remote as Remote
 
@@ -176,7 +177,7 @@ check flags =
         valRes =
             case Api.toSubmissionError valProblem of
                 Submission.Rejected errs ->
-                    if List.length errs >= 2 then
+                    if List.length errs >= 2 && Api.isValidation valProblem && not (String.isEmpty (Api.errorMessage Locale.en valProblem)) then
                         Ok ("422 rejected " ++ String.fromInt (List.length errs) ++ " fields")
 
                     else
@@ -203,7 +204,7 @@ check flags =
         conflictRes =
             case Api.conflictCurrent customerDecoder conflictProblem of
                 Just current ->
-                    if Entity.version current == 2 && current.fields.name == "Nordic Supply ASA" then
+                    if Entity.version current == 2 && current.fields.name == "Nordic Supply ASA" && Api.isConflict conflictProblem then
                         Ok "409 conflict current ok"
 
                     else
@@ -229,7 +230,7 @@ check flags =
                     )
 
         changesRes =
-            Decode.decodeString (Api.changesDecoder (Decode.field "entity" Decode.string)) flags.changes
+            Decode.decodeString (Api.changesDecoder Api.changeEventDecoder) flags.changes
                 |> Result.mapError Decode.errorToString
                 |> Result.andThen
                     (\\ch ->
@@ -241,11 +242,11 @@ check flags =
                     )
 
         notifRes =
-            Decode.decodeString (Decode.field "items" (Decode.list Api.notificationDecoder)) flags.notifications
+            Decode.decodeString Api.notificationsDecoder flags.notifications
                 |> Result.mapError Decode.errorToString
                 |> Result.andThen
-                    (\\list ->
-                        if List.length list >= 1 then
+                    (\\box ->
+                        if List.length box.items >= 1 && box.unreadCount >= 1 then
                             Ok "notifications ok"
 
                         else
@@ -334,12 +335,20 @@ main =
     const gf = goContract.fields[i];
     const ef = elmContract.fields[i];
     assert.equal(gf.jsonName, ef.name, `field[${i}] jsonName parity`);
+    assert.equal(
+      ef.type === gf.type || (ef.type === 'choice' && gf.type === 'string') || (ef.type === 'date' && gf.type === 'string'),
+      true,
+      `${ef.name} type parity (go=${gf.type}, elm=${ef.type})`,
+    );
     assert.equal(Boolean(gf.required), Boolean(ef.required), `${ef.name} required parity`);
     assert.equal(Boolean(gf.readOnly), Boolean(ef.readOnly), `${ef.name} readOnly parity`);
     assert.equal(Boolean(gf.detailOnly), Boolean(ef.detailOnly), `${ef.name} detailOnly parity`);
     assert.equal(Boolean(gf.sortable), Boolean(ef.sortable), `${ef.name} sortable parity`);
     assert.equal(Boolean(gf.searchable), Boolean(ef.searchable), `${ef.name} searchable parity`);
     assert.equal(Boolean(gf.filterable), Boolean(ef.filterable), `${ef.name} filterable parity`);
+    assert.equal(gf.min ?? null, ef.minLength ?? null, `${ef.name} min/minLength parity`);
+    assert.equal(gf.max ?? null, ef.maxLength ?? null, `${ef.name} max/maxLength parity`);
+    assert.equal(Boolean(gf.email), Boolean(ef.email), `${ef.name} email parity`);
     assert.deepEqual(gf.enum || [], ef.enum || [], `${ef.name} enum parity`);
   }
 

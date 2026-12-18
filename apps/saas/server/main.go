@@ -12,22 +12,20 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
-	klar "github.com/davidtoska/elm-klar/klar-go"
 	"github.com/davidtoska/elm-klar/klar-go/platform"
 	"klar-saas/public"
 )
 
-func buildServer(dataDir string, files fs.FS, demo bool, nowFn func() time.Time) (*platform.Platform, http.Handler, error) {
-	if demo {
-		klar.PasswordRounds = 100
-	}
+func buildServer(dataDir string, files fs.FS, demo, cookieSecure bool, nowFn func() time.Time) (*platform.Platform, http.Handler, error) {
 	p, err := platform.Open(platform.Config{
-		DataDir: dataDir,
-		Files:   files,
-		Now:     nowFn,
+		DataDir:      dataDir,
+		Files:        files,
+		CookieSecure: cookieSecure,
+		Now:          nowFn,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -51,6 +49,12 @@ func buildServer(dataDir string, files fs.FS, demo bool, nowFn func() time.Time)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'")
+			if cookieSecure {
+				w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+			}
 			if !demo {
 				_ = json.NewEncoder(w).Encode(map[string]any{"enabled": false, "users": []any{}, "staff": []any{}})
 				return
@@ -91,9 +95,11 @@ func buildServer(dataDir string, files fs.FS, demo bool, nowFn func() time.Time)
 }
 
 func main() {
+	defaultCookieSecure := os.Getenv("KLAR_COOKIE_SECURE") == "1" || strings.EqualFold(os.Getenv("KLAR_COOKIE_SECURE"), "true")
 	addr := flag.String("addr", "127.0.0.1:8094", "listen address")
 	dataDir := flag.String("data", "data", "data directory")
 	demo := flag.Bool("demo", false, "seed demo tenants, users, staff, and sample invoices")
+	cookieSecure := flag.Bool("cookie-secure", defaultCookieSecure, "set Secure attribute on cookies and HSTS header (use behind HTTPS)")
 	publicDir := flag.String("public", "", "serve client files from directory instead of embedded assets")
 	flag.Parse()
 
@@ -102,7 +108,7 @@ func main() {
 		files = os.DirFS(*publicDir)
 	}
 
-	p, handler, err := buildServer(*dataDir, files, *demo, nil)
+	p, handler, err := buildServer(*dataDir, files, *demo, *cookieSecure, nil)
 	if err != nil {
 		log.Fatal(err)
 	}

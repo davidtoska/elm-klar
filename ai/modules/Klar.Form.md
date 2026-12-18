@@ -323,7 +323,7 @@ control:
                 Form.finish ticket result form model.form
                     |> Tuple.mapBoth (\state -> { model | form = state }) (Cmd.map FormMsg)
 
-    -- your request to the server; this package has no HTTP
+    -- send the validated values to your server via `Klar.Api`
     send : Submission.Ticket -> Values -> Cmd Msg
     send _ _ =
         Cmd.none

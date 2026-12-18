@@ -51,7 +51,7 @@ func (a *App[U]) EnableTags(readPerm, writePerm string) error {
 
 	a.Route("GET /api/tags", readPerm, func(c *Ctx[U]) (any, error) {
 		rows, err := c.DB.Query(
-			`SELECT id, name, color FROM klar_tags WHERE tenant_id = ? ORDER BY name ASC, id ASC`,
+			`SELECT id, name, color FROM klar_tags WHERE tenant_id = ? ORDER BY name ASC, id ASC LIMIT 1000`,
 			c.Tenant(),
 		)
 		if err != nil {

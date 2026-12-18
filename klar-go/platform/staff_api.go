@@ -649,7 +649,8 @@ func (p *Platform) handleStaffSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := p.now()
-	if p.staffThrottle.tooMany(email, now) {
+	ip := clientIP(r)
+	if p.staffThrottle.tooMany(email, now) || (ip != "" && p.ipThrottle.tooMany(ip, now)) {
 		writeProblem(w, r, newProblem(r, http.StatusTooManyRequests, "tooManyAttempts",
 			"Too many attempts. Wait a minute and try again.",
 			"For mange forsøk. Vent ett minutt og prøv igjen."))
@@ -673,6 +674,9 @@ func (p *Platform) handleStaffSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	if !klar.CheckPassword(in.Password, pwHash) || !known {
 		p.staffThrottle.record(email, now)
+		if ip != "" {
+			p.ipThrottle.record(ip, now)
+		}
 		_ = p.WriteAudit(p.db, "staff", 0, email, nil, "", "staff.auth_failed", "staff", "0", "", map[string]string{"email": email})
 		writeProblem(w, r, newProblem(r, http.StatusUnauthorized, "badCredentials",
 			"The email or password is wrong.",
@@ -990,7 +994,12 @@ func (p *Platform) handleStaffListTenants(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer rows.Close()
-	out := []any{}
+	type scannedTenant struct {
+		tenant      TenantInfo
+		settingsRaw string
+		policyRaw   string
+	}
+	var scanned []scannedTenant
 	for rows.Next() {
 		var t TenantInfo
 		var stateStr, settingsRaw, policyRaw string
@@ -1001,6 +1010,17 @@ func (p *Platform) handleStaffListTenants(w http.ResponseWriter, r *http.Request
 		}
 		t.State = TenantState(stateStr)
 		t.DeletedAt = deletedAt.String
+		scanned = append(scanned, scannedTenant{tenant: t, settingsRaw: settingsRaw, policyRaw: policyRaw})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+
+	out := make([]any, 0, len(scanned))
+	for _, s := range scanned {
+		t := s.tenant
 		hasFull := staff.Role == "owner"
 		if !hasFull {
 			if ok, _ := p.staffHasPermission(staff, "tenant.write", t.ID, ""); ok {
@@ -1011,8 +1031,8 @@ func (p *Platform) handleStaffListTenants(w http.ResponseWriter, r *http.Request
 		}
 		if hasFull {
 			t.Settings = map[string]any{}
-			_ = json.Unmarshal([]byte(settingsRaw), &t.Settings)
-			_ = json.Unmarshal([]byte(policyRaw), &t.SecurityPolicy)
+			_ = json.Unmarshal([]byte(s.settingsRaw), &t.Settings)
+			_ = json.Unmarshal([]byte(s.policyRaw), &t.SecurityPolicy)
 			out = append(out, t)
 		} else {
 			out = append(out, tenantPlatformMetadata(t))
@@ -1225,6 +1245,12 @@ func (p *Platform) handleStaffUpdateTenant(w http.ResponseWriter, r *http.Reques
 		newPlan = *in.PlanKey
 	}
 	if _, err := tx.Exec(`UPDATE platform_tenants SET name=?, plan_key=?, updated_at=? WHERE id=?`, newName, newPlan, stamp(p.now()), id); err != nil {
+		if strings.Contains(err.Error(), "FOREIGN KEY") {
+			writeProblem(w, r, validationProblem(r, map[string]string{
+				"planKey": say(r, "Unknown plan key.", "Ukjent plannøkkel."),
+			}))
+			return
+		}
 		writeProblem(w, r, err)
 		return
 	}
@@ -1330,6 +1356,10 @@ func (p *Platform) handleStaffSetTenantApp(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := p.EnableTenantApp(id, in.AppName, in.Enabled); err != nil {
+		if strings.Contains(err.Error(), "FOREIGN KEY") {
+			writeProblem(w, r, notFoundProblem(r))
+			return
+		}
 		writeProblem(w, r, err)
 		return
 	}
@@ -1690,6 +1720,21 @@ func (p *Platform) handleStaffApprove(w http.ResponseWriter, r *http.Request, st
 			writeProblem(w, r, err)
 			return
 		}
+		if _, err := tx.Exec(`UPDATE platform_api_keys SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL`, now, targetTenant); err != nil {
+			revertClaim()
+			writeProblem(w, r, err)
+			return
+		}
+		if _, err := tx.Exec(`DELETE FROM platform_invitations WHERE tenant_id=?`, targetTenant); err != nil {
+			revertClaim()
+			writeProblem(w, r, err)
+			return
+		}
+		if _, err := tx.Exec(`UPDATE platform_support_requests SET status='expired', decided_at=COALESCE(decided_at, ?) WHERE tenant_id=? AND status IN ('pending', 'approved')`, now, targetTenant); err != nil {
+			revertClaim()
+			writeProblem(w, r, err)
+			return
+		}
 		if _, err := tx.Exec(`UPDATE platform_tenants SET state='deleted', deleted_at=?, updated_at=? WHERE id=?`, now, now, targetTenant); err != nil {
 			revertClaim()
 			writeProblem(w, r, err)
@@ -1716,6 +1761,31 @@ func (p *Platform) handleStaffApprove(w http.ResponseWriter, r *http.Request, st
 		}
 
 	case "database.restore":
+		t, err := p.GetTenant(targetTenant)
+		if errors.Is(err, sql.ErrNoRows) {
+			revertClaim()
+			writeProblem(w, r, notFoundProblem(r))
+			return
+		}
+		if err != nil {
+			revertClaim()
+			writeProblem(w, r, err)
+			return
+		}
+		if t.State == TenantDeleted {
+			revertClaim()
+			writeProblem(w, r, newProblem(r, http.StatusConflict, "tenantDeleted",
+				"Cannot restore a database for a deleted tenant.",
+				"Kan ikke gjenopprette en database for en slettet leietaker."))
+			return
+		}
+		if _, mounted := p.getMountedApp(targetApp); !mounted {
+			revertClaim()
+			writeProblem(w, r, newProblem(r, http.StatusUnprocessableEntity, "appNotMounted",
+				"Application is not mounted on this server.",
+				"Applikasjonen er ikke montert på denne serveren."))
+			return
+		}
 		var payload struct {
 			DataBase64 string `json:"dataBase64"`
 		}
@@ -1738,8 +1808,8 @@ func (p *Platform) handleStaffApprove(w http.ResponseWriter, r *http.Request, st
 				return
 			}
 			writeProblem(w, r, newProblem(r, http.StatusUnprocessableEntity, "restoreFailed",
-				"Database restore failed: "+err.Error(),
-				"Gjenoppretting av databasen feilet: "+err.Error()))
+				"Database restore failed. Verify that the file is a valid SQLite backup matching the app schema.",
+				"Gjenoppretting av databasen feilet. Kontroller at filen er en gyldig SQLite-sikkerhetskopi som passer til appskjemaet."))
 			return
 		}
 		tx, err := p.db.Begin()
@@ -2137,6 +2207,12 @@ func (p *Platform) handleStaffListPlans(w http.ResponseWriter, r *http.Request, 
 }
 
 func (p *Platform) handleStaffUpsertPlan(w http.ResponseWriter, r *http.Request, staff StaffMember) {
+	if len(staff.ScopedTenants) > 0 || len(staff.ScopedApps) > 0 {
+		writeProblem(w, r, newProblem(r, http.StatusForbidden, "forbidden",
+			"Scoped staff members cannot modify global subscription plans.",
+			"Avgrensede ansatte kan ikke endre globale abonnementsplaner."))
+		return
+	}
 	key := strings.TrimSpace(r.PathValue("key"))
 	if key == "" {
 		writeProblem(w, r, notFoundProblem(r))
@@ -2251,6 +2327,10 @@ func (p *Platform) handleStaffSetFlagOverride(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err := p.SetFlagOverride(appName, key, tenantID, in.Enabled); err != nil {
+		if strings.Contains(err.Error(), "FOREIGN KEY") {
+			writeProblem(w, r, notFoundProblem(r))
+			return
+		}
 		writeProblem(w, r, err)
 		return
 	}
@@ -2390,14 +2470,18 @@ func (p *Platform) handleStaffListSupportRequests(w http.ResponseWriter, r *http
 		inSQL, args := sqlInInt64(staff.ScopedTenants)
 		args = append(args, limit)
 		rows, err = p.db.Query(
-			`SELECT id, staff_id, tenant_id, reason, duration_minutes, status, approved_by, expires_at, created_at, decided_at
-			 FROM platform_support_requests WHERE tenant_id IN `+inSQL+` ORDER BY id DESC LIMIT ?`,
+			`SELECT sr.id, sr.staff_id, COALESCE(st.name, ''), COALESCE(st.email, ''), sr.tenant_id, sr.reason, sr.duration_minutes, sr.status, sr.approved_by, sr.expires_at, sr.created_at, sr.decided_at
+			 FROM platform_support_requests sr
+			 LEFT JOIN platform_staff st ON st.id = sr.staff_id
+			 WHERE sr.tenant_id IN `+inSQL+` ORDER BY sr.id DESC LIMIT ?`,
 			args...,
 		)
 	} else {
 		rows, err = p.db.Query(
-			`SELECT id, staff_id, tenant_id, reason, duration_minutes, status, approved_by, expires_at, created_at, decided_at
-			 FROM platform_support_requests ORDER BY id DESC LIMIT ?`,
+			`SELECT sr.id, sr.staff_id, COALESCE(st.name, ''), COALESCE(st.email, ''), sr.tenant_id, sr.reason, sr.duration_minutes, sr.status, sr.approved_by, sr.expires_at, sr.created_at, sr.decided_at
+			 FROM platform_support_requests sr
+			 LEFT JOIN platform_staff st ON st.id = sr.staff_id
+			 ORDER BY sr.id DESC LIMIT ?`,
 			limit,
 		)
 	}
@@ -2410,10 +2494,10 @@ func (p *Platform) handleStaffListSupportRequests(w http.ResponseWriter, r *http
 	for rows.Next() {
 		var id, sid, tid int64
 		var dur int
-		var reason, status, createdAt string
+		var staffName, staffEmail, reason, status, createdAt string
 		var approvedBy sql.NullInt64
 		var expiresAt, decidedAt sql.NullString
-		if err := rows.Scan(&id, &sid, &tid, &reason, &dur, &status, &approvedBy, &expiresAt, &createdAt, &decidedAt); err != nil {
+		if err := rows.Scan(&id, &sid, &staffName, &staffEmail, &tid, &reason, &dur, &status, &approvedBy, &expiresAt, &createdAt, &decidedAt); err != nil {
 			writeProblem(w, r, err)
 			return
 		}
@@ -2423,6 +2507,8 @@ func (p *Platform) handleStaffListSupportRequests(w http.ResponseWriter, r *http
 		item := map[string]any{
 			"id":              id,
 			"staffId":         sid,
+			"staffName":       staffName,
+			"staffEmail":      staffEmail,
 			"tenantId":        tid,
 			"reason":          reason,
 			"durationMinutes": dur,
@@ -2439,6 +2525,10 @@ func (p *Platform) handleStaffListSupportRequests(w http.ResponseWriter, r *http
 			item["decidedAt"] = decidedAt.String
 		}
 		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		writeProblem(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
 }
@@ -3010,6 +3100,58 @@ func (p *Platform) handleStaffRevokeGrant(w http.ResponseWriter, r *http.Request
 		writeProblem(w, r, err)
 		return
 	}
+	if targetID == staff.ID {
+		writeProblem(w, r, newProblem(r, http.StatusForbidden, "selfGrantForbidden",
+			"Staff members cannot revoke their own temporary grants.",
+			"Ansatte kan ikke trekke tilbake sine egne midlertidige rettigheter."))
+		return
+	}
+	target, err := p.loadStaff(p.db, targetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeProblem(w, r, notFoundProblem(r))
+		return
+	}
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	var perm string
+	var grantTID sql.NullInt64
+	var revokedAt sql.NullString
+	err = p.db.QueryRow(
+		`SELECT permission, tenant_id, revoked_at FROM platform_staff_grants WHERE id=? AND staff_id=?`,
+		grantID, targetID,
+	).Scan(&perm, &grantTID, &revokedAt)
+	if errors.Is(err, sql.ErrNoRows) || revokedAt.String != "" {
+		writeProblem(w, r, notFoundProblem(r))
+		return
+	}
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	callerPerms := staffPermanentPermissions(staff)
+	if !callerPerms[perm] {
+		writeProblem(w, r, newProblem(r, http.StatusForbidden, "privilegeEscalation",
+			"You cannot revoke grant "+perm+" that you do not permanently hold.",
+			"Du kan ikke trekke tilbake rettigheten "+perm+" som du ikke permanent har selv."))
+		return
+	}
+	if len(staff.ScopedTenants) > 0 {
+		if !grantTID.Valid || grantTID.Int64 <= 0 || !p.staffCanScopeTenant(staff, grantTID.Int64) {
+			writeProblem(w, r, newProblem(r, http.StatusForbidden, "privilegeEscalation",
+				"Grant is outside your tenant scope.",
+				"Rettigheten er utenfor ditt leietakerområde."))
+			return
+		}
+	}
+	if len(staff.ScopedApps) > 0 {
+		if err := validateStaffScopeSubset(r, StaffMember{ScopedApps: staff.ScopedApps}, nil, target.ScopedApps); err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+	}
+
 	now := stamp(p.now())
 	res, err := p.db.Exec(
 		`UPDATE platform_staff_grants SET revoked_at=? WHERE id=? AND staff_id=? AND revoked_at IS NULL`,
@@ -3052,6 +3194,11 @@ func (p *Platform) handleStaffListAudit(w http.ResponseWriter, r *http.Request, 
 		where = append(where, "tenant_id IN "+inSQL)
 		args = append(args, tArgs...)
 	}
+	if len(staff.ScopedApps) > 0 {
+		inSQL, aArgs := sqlInString(staff.ScopedApps)
+		where = append(where, "app_name IN "+inSQL)
+		args = append(args, aArgs...)
+	}
 	limit := parseListLimit(r, 100, 1000)
 	args = append(args, limit)
 	rows, err := p.db.Query(
@@ -3082,8 +3229,15 @@ func (p *Platform) handleStaffListAudit(w http.ResponseWriter, r *http.Request, 
 		} else if len(staff.ScopedTenants) > 0 {
 			continue
 		}
+		if len(staff.ScopedApps) > 0 && !p.staffCanScopeApp(staff, e.AppName) {
+			continue
+		}
 		e.Detail = json.RawMessage(detail)
 		items = append(items, e)
+	}
+	if err := rows.Err(); err != nil {
+		writeProblem(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
 }

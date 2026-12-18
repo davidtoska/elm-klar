@@ -38,7 +38,13 @@ func (a *Account) AuditName() string {
 	if a.User.Name != "" {
 		return a.User.Name
 	}
-	return a.User.Email
+	if a.User.Email != "" {
+		return a.User.Email
+	}
+	if a.APIKeyID > 0 {
+		return fmt.Sprintf("api-key:%d", a.APIKeyID)
+	}
+	return ""
 }
 
 // KlarAppSpec describes a full klar.App[*Account] mounted into the modular monolith platform.
@@ -80,6 +86,16 @@ func (p *Platform) MountKlarApp(spec KlarAppSpec) error {
 		mu    sync.Mutex
 		cache = map[int64]*cachedKlarApp{}
 	)
+	if p.pool != nil {
+		p.pool.OnEvict(func(appName string, tenantID int64) {
+			if appName != spec.Name {
+				return
+			}
+			mu.Lock()
+			delete(cache, tenantID)
+			mu.Unlock()
+		})
+	}
 
 	getOrBuild := func(rc *RequestContext) (*klar.App[*Account], error) {
 		mu.Lock()
@@ -96,8 +112,12 @@ func (p *Platform) MountKlarApp(spec KlarAppSpec) error {
 			SessionHeader: true,
 			Authenticate: func(r *http.Request) (*Account, int64, error) {
 				reqCtx, ok := r.Context().Value(requestContextKey{}).(*RequestContext)
-				if !ok || reqCtx == nil || reqCtx.User.ID <= 0 {
+				if !ok || reqCtx == nil || (reqCtx.User.ID <= 0 && reqCtx.APIKeyID <= 0) {
 					return nil, 0, sql.ErrNoRows
+				}
+				uid := reqCtx.User.ID
+				if uid <= 0 && reqCtx.APIKeyID > 0 {
+					uid = -(reqCtx.APIKeyID + 1)
 				}
 				return &Account{
 					User:     reqCtx.User,
@@ -106,7 +126,7 @@ func (p *Platform) MountKlarApp(spec KlarAppSpec) error {
 					Session:  reqCtx.Session,
 					APIKeyID: reqCtx.APIKeyID,
 					Platform: reqCtx.Platform,
-				}, reqCtx.User.ID, nil
+				}, uid, nil
 			},
 		})
 		if err != nil {
@@ -154,19 +174,25 @@ func ResourceScopeList(permission, ownerCol, teamCol, deptCol string) func(c *kl
 
 // ResourceScopeRecord returns a klar.ResourceOptions.ScopeRecord hook that enforces
 // Level-3 record isolation (own vs all) on GET/{id}, PUT/{id}, archive, and restore.
-// Records outside the caller's scope answer 404 to avoid leaking record existence.
-func ResourceScopeRecord[T any](permission string) func(c *klar.Ctx[*Account], id int64, meta klar.Meta, item T) error {
-	return ResourceScopeRecordWith[T](permission, nil, nil)
+// Optional writePerm specifies the write permission checked for non-GET/HEAD requests
+// (defaults to readPerm when omitted). Records outside the caller's scope answer 404
+// to avoid leaking record existence.
+func ResourceScopeRecord[T any](readPerm string, writePerm ...string) func(c *klar.Ctx[*Account], id int64, meta klar.Meta, item T) error {
+	return ResourceScopeRecordWith[T](readPerm, nil, nil, writePerm...)
 }
 
 // ResourceScopeRecordWith returns a klar.ResourceOptions.ScopeRecord hook supporting
 // own, team, department, and all scopes on single-record reads and mutations.
-func ResourceScopeRecordWith[T any](permission string, teamOf, deptOf func(T) string) func(c *klar.Ctx[*Account], id int64, meta klar.Meta, item T) error {
+func ResourceScopeRecordWith[T any](readPerm string, teamOf, deptOf func(T) string, writePerm ...string) func(c *klar.Ctx[*Account], id int64, meta klar.Meta, item T) error {
 	return func(c *klar.Ctx[*Account], _ int64, meta klar.Meta, item T) error {
 		if c.User == nil || c.User.Access == nil {
 			return c.Fail(403, "forbidden", "No access.", "Ingen tilgang.")
 		}
-		scope := c.User.Access.ScopeOf(permission)
+		perm := readPerm
+		if c.R != nil && c.R.Method != http.MethodGet && c.R.Method != http.MethodHead && len(writePerm) > 0 && writePerm[0] != "" {
+			perm = writePerm[0]
+		}
+		scope := c.User.Access.ScopeOf(perm)
 		switch scope {
 		case ScopeAll:
 			return nil

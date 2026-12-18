@@ -3,8 +3,8 @@ module View.Invoices exposing
     , EditInvoiceForm
     , ListProps
     , NewInvoiceForm
-    , editInvoiceFormSpec
-    , newInvoiceFormSpec
+    , editInvoiceForm
+    , newInvoiceForm
     , viewDetail
     , viewList
     , viewNewModal
@@ -21,7 +21,8 @@ import Klar.Button as Button
 import Klar.ButtonGroup as ButtonGroup
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
-import Klar.Date as Date
+import Klar.Date as Date exposing (Date)
+import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
 import Klar.Entity as Entity
 import Klar.Form as Form
@@ -56,40 +57,40 @@ type alias NewInvoiceForm =
     { customer : Form.Field String
     , notes : Form.Field String
     , total : Form.Field (Maybe Money)
-    , dueDate : Form.Field String
+    , dueDate : Form.Field (Maybe Date)
     }
 
 
-newInvoiceFormSpec :
-    Locale
-    -> Form.Form () NewInvoiceForm { customer : String, notes : Maybe String, total : Maybe Money, dueDate : String }
-newInvoiceFormSpec locale =
+newInvoiceForm : Form.Form () NewInvoiceForm { customer : String, notes : Maybe String, total : Maybe Money, dueDate : Maybe Date }
+newInvoiceForm =
     Spec.define "new-invoice-form"
         NewInvoiceForm
         (\customer notes total dueDate ->
             { customer = customer
             , notes = notes
             , total = total
-            , dueDate = Maybe.withDefault "" dueDate
+            , dueDate = dueDate
             }
         )
         |> Spec.with
-            (Spec.text
-                (Locale.pick locale { en = "Customer", nb = "Kunde" })
+            (Spec.text "Customer"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Customer", nb = "Kunde" })
                 |> Spec.required
                 |> Spec.serverKey "customer"
             )
         |> Spec.with
-            (Spec.text (Locale.pick locale { en = "Notes", nb = "Notater" })
+            (Spec.text "Notes"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Notes", nb = "Notater" })
                 |> Spec.serverKey "notes"
             )
         |> Spec.with
-            (Spec.money Money.nok (Locale.pick locale { en = "Amount (NOK)", nb = "Beløp (NOK)" })
+            (Spec.money Money.nok "Amount (NOK)"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Amount (NOK)", nb = "Beløp (NOK)" })
                 |> Spec.serverKey "total"
             )
         |> Spec.with
-            (Spec.text (Locale.pick locale { en = "Due date (YYYY-MM-DD)", nb = "Forfallsdato (ÅÅÅÅ-MM-DD)" })
-                |> Spec.initial "2027-01-31"
+            (Spec.date "Due date"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Due date", nb = "Forfallsdato" })
                 |> Spec.serverKey "dueDate"
             )
         |> Spec.build
@@ -99,39 +100,40 @@ type alias EditInvoiceForm =
     { customer : Form.Field String
     , notes : Form.Field String
     , total : Form.Field (Maybe Money)
-    , dueDate : Form.Field String
+    , dueDate : Form.Field (Maybe Date)
     }
 
 
-editInvoiceFormSpec :
-    Locale
-    -> Form.Form () EditInvoiceForm { customer : String, notes : Maybe String, total : Maybe Money, dueDate : String }
-editInvoiceFormSpec locale =
+editInvoiceForm : Form.Form () EditInvoiceForm { customer : String, notes : Maybe String, total : Maybe Money, dueDate : Maybe Date }
+editInvoiceForm =
     Spec.define "edit-invoice-form"
         EditInvoiceForm
         (\customer notes total dueDate ->
             { customer = customer
             , notes = notes
             , total = total
-            , dueDate = Maybe.withDefault "" dueDate
+            , dueDate = dueDate
             }
         )
         |> Spec.with
-            (Spec.text
-                (Locale.pick locale { en = "Customer", nb = "Kunde" })
+            (Spec.text "Customer"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Customer", nb = "Kunde" })
                 |> Spec.required
                 |> Spec.serverKey "customer"
             )
         |> Spec.with
-            (Spec.text (Locale.pick locale { en = "Notes", nb = "Notater" })
+            (Spec.text "Notes"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Notes", nb = "Notater" })
                 |> Spec.serverKey "notes"
             )
         |> Spec.with
-            (Spec.money Money.nok (Locale.pick locale { en = "Amount (NOK)", nb = "Beløp (NOK)" })
+            (Spec.money Money.nok "Amount (NOK)"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Amount (NOK)", nb = "Beløp (NOK)" })
                 |> Spec.serverKey "total"
             )
         |> Spec.with
-            (Spec.text (Locale.pick locale { en = "Due date (YYYY-MM-DD)", nb = "Forfallsdato (ÅÅÅÅ-MM-DD)" })
+            (Spec.date "Due date"
+                |> Spec.label (\loc -> Locale.pick loc { en = "Due date", nb = "Forfallsdato" })
                 |> Spec.serverKey "dueDate"
             )
         |> Spec.build
@@ -168,7 +170,10 @@ type alias DetailProps msg =
     , commentDraft : String
     , commentSaving : Bool
     , transitioning : Bool
+    , archiving : Bool
     , onTransition : String -> msg
+    , onArchive : Int -> Int -> msg
+    , onRestore : Int -> Int -> msg
     , onSaveEdit : msg
     , onApplyConflict : List ( String, Maybe String ) -> msg
     , onDismissConflict : msg
@@ -252,7 +257,14 @@ viewList props =
             [ PageHeader.title (pick props.settings "Invoices" "Fakturaer")
             , PageHeader.subtitle props.tenantName
             , PageHeader.actions
-                [ Button.view
+                [ Link.view
+                    [ Link.id "export-invoices-csv-link"
+                    , Link.settings props.settings
+                    , Link.icon Icon.download
+                    ]
+                    (Link.serverFile { url = Invoice.exportUrl, fileName = "invoices.csv" })
+                    (pick props.settings "Export CSV" "Eksporter CSV")
+                , Button.view
                     [ Button.id "new-invoice-btn"
                     , Button.primary
                     , Button.icon Icon.plus
@@ -290,7 +302,7 @@ viewList props =
                     , Table.text (Table.columnId "subject") (pick props.settings "Subject" "Emne") .subject []
                     , Table.status (Table.columnId "outboxStatus")
                         (pick props.settings "Status" "Status")
-                        (\row -> ( Info, row.status ))
+                        (\row -> outboxStatusBadge props.settings row.status)
                         []
                     ]
                 , Table.remote (Remote.map .items props.outbox)
@@ -318,7 +330,7 @@ viewNewModal props =
             Settings.locale props.settings
 
         spec =
-            newInvoiceFormSpec locale
+            newInvoiceForm
 
         f =
             Form.fields spec
@@ -358,14 +370,39 @@ viewNewModal props =
             , FormLayout.settings props.settings
             , FormLayout.onSubmit props.onSubmit
             ]
-            [ FormLayout.errorSummary [ FormLayout.settings props.settings ] (List.map (\p -> { field = p.field, message = p.message }) (Form.problems locale spec props.form))
+            [ Form.summary bound
             , Submission.view [ FormLayout.settings props.settings, FormLayout.onRetry props.onSubmit ] (Form.submission props.form)
             , Form.textInput bound f.customer [ TextInput.settings props.settings ]
             , Form.moneyInput bound f.total [ MoneyInput.settings props.settings ]
-            , Form.textInput bound f.dueDate [ TextInput.settings props.settings ]
+            , Form.datePicker bound f.dueDate [ DatePicker.settings props.settings ]
             , Form.textArea bound f.notes [ TextArea.settings props.settings ]
             ]
         ]
+
+
+outboxStatusBadge : Settings -> String -> ( Tone, String )
+outboxStatusBadge settings raw =
+    case String.toLower (String.trim raw) of
+        "sent" ->
+            ( Success, pick settings "Sent" "Sendt" )
+
+        "delivered" ->
+            ( Success, pick settings "Delivered" "Levert" )
+
+        "failed" ->
+            ( Danger, pick settings "Failed" "Feilet" )
+
+        "dead" ->
+            ( Danger, pick settings "Dead letter" "Feilet permanent" )
+
+        "pending" ->
+            ( Warning, pick settings "Pending" "Venter" )
+
+        "sending" ->
+            ( Info, pick settings "Sending" "Sender" )
+
+        _ ->
+            ( Neutral, raw )
 
 
 viewDetail : DetailProps msg -> Html msg
@@ -389,43 +426,67 @@ viewDetail props =
                 Nothing ->
                     []
 
-                Just _ ->
-                    case String.toLower currentStatus of
-                        "draft" ->
-                            [ ButtonGroup.view []
-                                (pick props.settings "Workflow actions" "Arbeidsflythandlinger")
+                Just inv ->
+                    if Entity.isArchived inv then
+                        [ Button.view
+                            [ Button.id "invoice-restore-btn"
+                            , Button.primary
+                            , Button.loading props.archiving
+                            , Button.settings props.settings
+                            , Button.onClick (props.onRestore inv.meta.id inv.meta.version)
+                            ]
+                            (pick props.settings "Restore invoice" "Gjenopprett faktura")
+                        ]
+
+                    else
+                        let
+                            archiveBtn =
+                                Button.view
+                                    [ Button.id "invoice-archive-btn"
+                                    , Button.loading props.archiving
+                                    , Button.settings props.settings
+                                    , Button.onClick (props.onArchive inv.meta.id inv.meta.version)
+                                    ]
+                                    (pick props.settings "Archive" "Arkiver")
+                        in
+                        case String.toLower currentStatus of
+                            "draft" ->
+                                [ ButtonGroup.view []
+                                    (pick props.settings "Workflow actions" "Arbeidsflythandlinger")
+                                    [ Button.view
+                                        [ Button.id "invoice-send-btn"
+                                        , Button.primary
+                                        , Button.loading props.transitioning
+                                        , Button.settings props.settings
+                                        , Button.onClick (props.onTransition "send")
+                                        ]
+                                        (pick props.settings "Send invoice" "Send faktura")
+                                    , Button.view
+                                        [ Button.id "invoice-void-btn"
+                                        , Button.danger
+                                        , Button.ariaDisabled props.transitioning
+                                        , Button.settings props.settings
+                                        , Button.onClick (props.onTransition "void")
+                                        ]
+                                        (pick props.settings "Void" "Krediter")
+                                    ]
+                                , archiveBtn
+                                ]
+
+                            "sent" ->
                                 [ Button.view
-                                    [ Button.id "invoice-send-btn"
+                                    [ Button.id "invoice-pay-btn"
                                     , Button.primary
                                     , Button.loading props.transitioning
                                     , Button.settings props.settings
-                                    , Button.onClick (props.onTransition "send")
+                                    , Button.onClick (props.onTransition "pay")
                                     ]
-                                    (pick props.settings "Send invoice" "Send faktura")
-                                , Button.view
-                                    [ Button.id "invoice-void-btn"
-                                    , Button.danger
-                                    , Button.ariaDisabled props.transitioning
-                                    , Button.settings props.settings
-                                    , Button.onClick (props.onTransition "void")
-                                    ]
-                                    (pick props.settings "Void" "Krediter")
+                                    (pick props.settings "Mark paid" "Marker som betalt")
+                                , archiveBtn
                                 ]
-                            ]
 
-                        "sent" ->
-                            [ Button.view
-                                [ Button.id "invoice-pay-btn"
-                                , Button.primary
-                                , Button.loading props.transitioning
-                                , Button.settings props.settings
-                                , Button.onClick (props.onTransition "pay")
-                                ]
-                                (pick props.settings "Mark paid" "Marker som betalt")
-                            ]
-
-                        _ ->
-                            []
+                            _ ->
+                                [ archiveBtn ]
     in
     Layout.stack [ Layout.gap 5 ]
         [ PageHeader.view
@@ -440,13 +501,19 @@ viewDetail props =
                 )
             , PageHeader.title headerTitle
             , PageHeader.badges
-                [ case loaded of
-                    Just _ ->
-                        Ui.statusBadge props.settings currentStatus
+                (case loaded of
+                    Just inv ->
+                        if Entity.isArchived inv then
+                            [ Ui.statusBadge props.settings currentStatus
+                            , Badge.view [ Badge.settings props.settings, Badge.tone Warning ] (pick props.settings "Archived" "Arkivert")
+                            ]
+
+                        else
+                            [ Ui.statusBadge props.settings currentStatus ]
 
                     Nothing ->
-                        Badge.view [ Badge.settings props.settings, Badge.tone Neutral ] "..."
-                ]
+                        [ Badge.view [ Badge.settings props.settings, Badge.tone Neutral ] "..." ]
+                )
             , PageHeader.actions actionButtons
             ]
         , viewConflictCard props
@@ -483,9 +550,9 @@ viewConflictCard props =
                         }
                     , ConflictResolver.field "dueDate"
                         (pick props.settings "Due date" "Forfallsdato")
-                        { base = Just c.base.fields.dueDate
-                        , yours = Just c.yours.dueDate
-                        , theirs = Just c.theirs.fields.dueDate
+                        { base = Maybe.map Date.toIso c.base.fields.dueDate
+                        , yours = Maybe.map Date.toIso c.yours.dueDate
+                        , theirs = Maybe.map Date.toIso c.theirs.fields.dueDate
                         }
                     , ConflictResolver.field "notes"
                         (pick props.settings "Notes" "Notater")
@@ -526,7 +593,7 @@ viewOverviewTab props =
             Settings.locale props.settings
 
         spec =
-            editInvoiceFormSpec locale
+            editInvoiceForm
 
         f =
             Form.fields spec
@@ -551,6 +618,7 @@ viewOverviewTab props =
                         , DescriptionList.text (pick props.settings "Customer" "Kunde") inv.fields.customer
                         , DescriptionList.text (pick props.settings "Total" "Sum") (Money.toString locale inv.fields.total)
                         , DescriptionList.text (pick props.settings "Version" "Versjon") ("v" ++ String.fromInt inv.meta.version)
+                        , DescriptionList.maybe (pick props.settings "Due date" "Forfallsdato") (Maybe.map Date.toIso inv.fields.dueDate)
                         , DescriptionList.maybe (pick props.settings "Created by" "Opprettet av") inv.meta.createdBy
                         , DescriptionList.maybe (pick props.settings "Notes" "Notater") inv.fields.notes
                             |> DescriptionList.fullWidth
@@ -564,11 +632,11 @@ viewOverviewTab props =
                 , FormLayout.settings props.settings
                 , FormLayout.onSubmit props.onSaveEdit
                 ]
-                [ FormLayout.errorSummary [ FormLayout.settings props.settings ] (List.map (\p -> { field = p.field, message = p.message }) (Form.problems locale spec props.editForm))
+                [ Form.summary bound
                 , Submission.view [ FormLayout.settings props.settings, FormLayout.onRetry props.onSaveEdit ] (Form.submission props.editForm)
                 , Form.textInput bound f.customer [ TextInput.settings props.settings ]
                 , Form.moneyInput bound f.total [ MoneyInput.settings props.settings ]
-                , Form.textInput bound f.dueDate [ TextInput.settings props.settings ]
+                , Form.datePicker bound f.dueDate [ DatePicker.settings props.settings ]
                 , Form.textArea bound f.notes [ TextArea.settings props.settings ]
                 , FormLayout.actions
                     [ Button.view
@@ -632,22 +700,30 @@ viewCommentsTab props =
                     ]
                     (pick props.settings "Post" "Publiser")
                 ]
-            , ListItem.list
-                [ ListItem.settings props.settings
-                , ListItem.ariaLabel (pick props.settings "Comments" "Kommentarer")
-                , ListItem.bordered
+            , RemoteView.view
+                [ RemoteView.settings props.settings
+                , RemoteView.onRetry props.onRetryComments
+                , RemoteView.loadingLabel (pick props.settings "Loading comments" "Laster kommentarer")
                 ]
-                (props.comments
-                    |> Remote.toMaybe
-                    |> Maybe.withDefault []
-                    |> List.map
-                        (\c ->
-                            ListItem.view
-                                [ ListItem.secondary c.body
-                                , ListItem.meta c.createdAt
-                                ]
-                                c.authorName
+                props.comments
+                (\items ->
+                    [ ListItem.list
+                        [ ListItem.settings props.settings
+                        , ListItem.ariaLabel (pick props.settings "Comments" "Kommentarer")
+                        , ListItem.bordered
+                        ]
+                        (List.map
+                            (\c ->
+                                ListItem.view
+                                    [ ListItem.secondary c.body
+                                    , ListItem.meta c.createdAt
+                                    ]
+                                    c.authorName
+                            )
+                            items
                         )
+                    ]
                 )
+                |> Layout.stack [ Layout.gap 0 ]
             ]
         ]

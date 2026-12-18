@@ -36,10 +36,16 @@
 //                             some file imports Klar.Settings (a helper module counts too, also one that
 //                             does not import it itself): the component stays English and unformatted.
 //                             A list that is not a literal (`X.view attrs`) is the caller's to complete.
-// - table-without-aria-label  (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
-// - tabs-without-aria-label   (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
-// - hardcoded-idempotency-key (WARNING) `Api.keyFromString "<literal>"` — hardcoded idempotency keys
-//                             cause `klar-go` to replay or reject distinct writes; use `Api.nextKey`.
+// - table-without-aria-label      (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
+// - tabs-without-aria-label       (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
+// - hardcoded-idempotency-key     `Api.keyFromString "<literal>"` — hardcoded idempotency keys
+//                                 cause `klar-go` to replay or reject distinct writes; use `Api.nextKey`.
+// - form-spec-takes-locale        A `Form.Form` type signature taking `Locale` forces `Form` specs to rebuild
+//                                 per render; declare forms at module level and translate via `Spec.label`.
+// - appshell-without-page-key     (WARNING) `AppShell.view` without `AppShell.pageKey` (focused inputs can crash route changes).
+// - init-idempotency-literal      (WARNING) `Api.initIdempotency "<literal>"` — pass a per-session random seed via flags.
+// - error-summary-on-declared-form (WARNING) `FormLayout.errorSummary` used alongside `Form.problems`; prefer `Form.summary`.
+// - stylesheet-ignores-settings   (WARNING) `Klar.stylesheet` instead of `Klar.stylesheetFor` when `Settings` is used.
 //
 // WARNING rules print `file:line warning rule ...` and do not change the exit code.
 //
@@ -71,10 +77,23 @@ export const RULES = [
   'table-without-aria-label',
   'tabs-without-aria-label',
   'hardcoded-idempotency-key',
+  'form-spec-takes-locale',
+  'appshell-without-page-key',
+  'init-idempotency-literal',
+  'error-summary-on-declared-form',
+  'stylesheet-ignores-settings',
 ];
 
 // Rules that report but do not fail the run.
-export const WARN_RULES = new Set(['missing-settings', 'table-without-aria-label', 'tabs-without-aria-label', 'hardcoded-idempotency-key']);
+export const WARN_RULES = new Set([
+  'missing-settings',
+  'table-without-aria-label',
+  'tabs-without-aria-label',
+  'appshell-without-page-key',
+  'init-idempotency-literal',
+  'error-summary-on-declared-form',
+  'stylesheet-ignores-settings',
+]);
 
 // ---- Source reading
 
@@ -543,7 +562,7 @@ function missingSettings(files) {
           index: call.index,
           rule: 'missing-settings',
           message: `${module.replace('Klar.', '')}.${call.fn} has no ${module.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
-          fix: `AI.md "Locale and settings": add ${module.replace('Klar.', '')}.settings settings to the attribute list`,
+          fix: `AI.md "Component conventions": add ${module.replace('Klar.', '')}.settings settings to the attribute list`,
         });
       }
     }
@@ -595,6 +614,111 @@ function hardcodedIdempotencyKey(files) {
   return out;
 }
 
+function formSpecTakesLocale(files) {
+  const out = [];
+  for (const src of files) {
+    const formQuals = qualifiers(src, 'Klar.Form');
+    const localeQuals = qualifiers(src, 'Klar.Locale');
+    if (formQuals.length === 0 || localeQuals.length === 0) continue;
+    const formTypes = formQuals.map((q) => `${esc(q)}\\.Form`);
+    if (src.imports.some((i) => i.module === 'Klar.Form' && /\.\.|\bForm\b/.test(i.exposing))) formTypes.push('Form');
+    const localeTypes = localeQuals.map((q) => `${esc(q)}\\.Locale`);
+    if (src.imports.some((i) => i.module === 'Klar.Locale' && /\.\.|\bLocale\b/.test(i.exposing))) localeTypes.push('Locale');
+    const sigRe = /(?:^|\n)([a-z]\w*\s*:(?:[^\n]|\n[ \t]+)+)/g;
+    const localeRe = new RegExp(`(?<![\\w.])(?:${localeTypes.join('|')})(?![\\w'])`);
+    const formRe = new RegExp(`->\\s*(?:${formTypes.join('|')})(?![\\w'])`);
+    for (const m of src.text.matchAll(sigRe)) {
+      const sig = m[1];
+      const ret = sig.match(formRe);
+      if (!ret) continue;
+      if (!localeRe.test(sig.slice(0, ret.index))) continue;
+      const offset = m.index + (m[0].startsWith('\n') ? 1 : 0);
+      out.push({
+        src,
+        index: offset,
+        rule: 'form-spec-takes-locale',
+        message: 'form specification takes a Locale parameter and rebuilds Spec definitions on every call',
+        fix: 'AI.md "Requests, forms and overlays": define the Form as a module-level constant and translate labels with Spec.label',
+      });
+    }
+  }
+  return out;
+}
+
+function appshellWithoutPageKey(files) {
+  const out = [];
+  for (const src of files) {
+    const quals = qualifiers(src, 'Klar.AppShell');
+    if (quals.length === 0) continue;
+    const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|')})\\.pageKey(?![\\w'])`);
+    for (const call of literalViewCalls(src, 'Klar.AppShell')) {
+      if (has.test(call.list)) continue;
+      out.push({
+        src,
+        index: call.index,
+        rule: 'appshell-without-page-key',
+        message: 'AppShell.view has no AppShell.pageKey, so switching routes while an input holds focus may reuse or crash DOM state',
+        fix: 'AI.md "Application frame and common traps": add AppShell.pageKey with the current route key',
+      });
+    }
+  }
+  return out;
+}
+
+function initIdempotencyLiteral(files) {
+  const out = [];
+  for (const src of files) {
+    for (const site of uses(src, 'Klar.Api', ['initIdempotency'])) {
+      const after = src.text.slice(site.end, site.end + 120);
+      if (/^\s*"[^"]*"/.test(after)) {
+        out.push({
+          src,
+          index: site.index,
+          rule: 'init-idempotency-literal',
+          message: 'Api.initIdempotency is initialized with a constant string literal; reloads replay identical idempotency keys',
+          fix: 'FULLSTACK.md: pass a per-session random seed from JS flags (crypto.randomUUID()) to Api.initIdempotency',
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function errorSummaryOnDeclaredForm(files) {
+  const out = [];
+  for (const src of files) {
+    if (uses(src, 'Klar.Form', ['problems']).length === 0) continue;
+    for (const site of uses(src, 'Klar.Form.Layout', ['errorSummary'])) {
+      out.push({
+        src,
+        index: site.index,
+        rule: 'error-summary-on-declared-form',
+        message: 'FormLayout.errorSummary is used next to Form.problems; declared Klar.Form forms provide Form.summary bound',
+        fix: 'AI.md "Requests, forms and overlays": render Form.summary bound instead of manual FormLayout.errorSummary',
+      });
+    }
+  }
+  return out;
+}
+
+function stylesheetIgnoresSettings(files) {
+  const out = [];
+  if (!files.some((f) => f.imports.some((i) => i.module === 'Klar.Settings'))) return out;
+  for (const src of files) {
+    if (!src.imports.some((i) => i.module === 'Klar.Settings') && !/\bsettings\b/.test(src.text)) continue;
+    for (const site of uses(src, 'Klar', ['stylesheet'])) {
+      out.push({
+        src,
+        index: site.index,
+        rule: 'stylesheet-ignores-settings',
+        message: 'Klar.stylesheet ignores user theme, dark mode and density in Settings',
+        fix: 'AI.md "Component conventions": use Klar.stylesheetFor model.settings',
+      });
+    }
+  }
+  return out;
+}
+
 const CHECKS = [
   overlayNotHosted,
   shortcutWithoutListen,
@@ -609,6 +733,11 @@ const CHECKS = [
   tableWithoutAriaLabel,
   tabsWithoutAriaLabel,
   hardcodedIdempotencyKey,
+  formSpecTakesLocale,
+  appshellWithoutPageKey,
+  initIdempotencyLiteral,
+  errorSummaryOnDeclaredForm,
+  stylesheetIgnoresSettings,
 ];
 
 // ---- Running

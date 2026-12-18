@@ -142,27 +142,33 @@ func (f *FTSIndex) Delete(db DB, tenantID int64, entityID any) error {
 }
 
 // maxFTSTokens caps the number of search tokens produced by SanitizeFTSQuery.
-const maxFTSTokens = 20
+const (
+	maxFTSTokens   = 20
+	maxFTSTokenLen = 64
+)
 
 // SanitizeFTSQuery turns raw user search input into a safe FTS5 prefix query.
-// Only Unicode letters and digits are kept as token characters; quotes, operators,
-// column filters and punctuation are stripped and each token is double-quoted with
-// a trailing prefix wildcard so FTS5 keywords (AND, OR, NOT, NEAR) are matched as
-// ordinary words and never cause syntax errors or query injection.
+// Only Unicode letters, combining marks (for NFD accented text), and digits are kept
+// as token characters; quotes, operators, column filters and punctuation are stripped and
+// each token is double-quoted with a trailing prefix wildcard so FTS5 keywords (AND, OR,
+// NOT, NEAR) are matched as ordinary words and never cause syntax errors or injection.
 func SanitizeFTSQuery(raw string) string {
 	var tokens []string
 	var cur strings.Builder
+	runeLen := 0
 	flush := func() {
 		if cur.Len() > 0 && len(tokens) < maxFTSTokens {
 			tokens = append(tokens, `"`+cur.String()+`"*`)
-			cur.Reset()
-		} else {
-			cur.Reset()
 		}
+		cur.Reset()
+		runeLen = 0
 	}
 	for _, r := range raw {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			cur.WriteRune(r)
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || (runeLen > 0 && unicode.IsMark(r)) {
+			if runeLen < maxFTSTokenLen {
+				cur.WriteRune(r)
+				runeLen++
+			}
 		} else {
 			flush()
 		}

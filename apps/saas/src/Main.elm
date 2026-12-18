@@ -14,13 +14,15 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
 import Klar.CopyField as CopyField
+import Klar.Date as Date
+import Klar.Entity as Entity
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale as Locale
 import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.Overlay as Overlay
@@ -93,6 +95,7 @@ type alias Model =
     , invoiceConflict : Maybe { base : Invoice.Invoice, yours : Invoice.InvoiceFields, theirs : Invoice.Invoice }
     , conflictState : ConflictResolver.State
     , transitioning : Bool
+    , archiving : Bool
     , commentDraft : String
     , commentSaving : Bool
     , meSessions : Remote (List UserSessionItem)
@@ -100,6 +103,9 @@ type alias Model =
     , meApps : Remote (List MeAppAccess)
     , createdApiKey : Maybe CreatedApiKey
     , copyField : CopyField.State
+    , totpSetup : Maybe TotpSetup
+    , meTotpPin : PinInput.State
+    , meTotpBusy : Bool
     , apiKeyModal : Modal.State
     , newApiKeyName : String
     , newApiKeyScopes : String
@@ -161,6 +167,7 @@ type alias Model =
     , staffCreateBusy : Bool
     , supportTenantIdInput : String
     , supportReasonInput : String
+    , inspectedTenant : Maybe InspectedTenant
     , tenantsTable : Table.State Int
     , approvalsTable : Table.State Int
     , dbsTable : Table.State String
@@ -214,6 +221,9 @@ type Msg
     | DismissConflict
     | TransitionInvoice String
     | TransitionedInvoice (Result Remote.Problem Invoice.Invoice)
+    | ArchiveInvoice Int Int
+    | RestoreInvoice Int Int
+    | ArchivedOrRestoredInvoice (Result Remote.Problem Invoice.Invoice)
     | CommentDraftInput String
     | PostComment
     | PostedComment (Result Remote.Problem Invoice.CommentRow)
@@ -237,6 +247,12 @@ type Msg
     | RevokedApiKey (Result Remote.Problem ())
     | RevokeSession String
     | RevokedSession (Result Remote.Problem ())
+    | StartMeTotpSetup
+    | GotMeTotpSetup (Result Remote.Problem TotpSetup)
+    | MeTotpPinMsg PinInput.Msg
+    | ConfirmMeTotpSetup
+    | ConfirmedMeTotpSetup (Result Remote.Problem Bool)
+    | CancelMeTotpSetup
     | GotUsers (Result Remote.Problem (List TenantUser))
     | GotRoles (Result Remote.Problem (List AccountRole))
     | GotGroups (Result Remote.Problem (List GroupItem))
@@ -268,7 +284,6 @@ type Msg
     | RetryAccount
     | DismissAccountError
     | AccountIntTableMsg String Table.Msg
-    | SessionsTableMsg Table.Msg
     | StaffEmailInput String
     | StaffPasswordMsg PasswordInput.Msg
     | FillDemoStaff DemoStaff
@@ -323,6 +338,10 @@ type Msg
     | SupportReasonInput String
     | SubmitSupportRequest
     | CreatedSupportRequest (Result Remote.Problem ())
+    | ToggleFlag FeatureFlag
+    | ToggledFlag (Result Remote.Problem FeatureFlag)
+    | InspectSupportTenant Int
+    | GotInspectedTenant (Result Remote.Problem InspectedTenant)
     | PlatformIntTableMsg String Table.Msg
 
 
@@ -361,9 +380,6 @@ init flags url key =
                 Nothing ->
                     baseSettings
 
-        locale =
-            Settings.locale settings
-
         route =
             Route.fromUrl url
 
@@ -390,19 +406,20 @@ init flags url key =
             , invoices = Loading
             , outbox = Loading
             , newInvoiceModal = Modal.init "new-invoice-modal"
-            , newInvoiceForm = Form.init (ViewInvoices.newInvoiceFormSpec locale)
+            , newInvoiceForm = Form.init ViewInvoices.newInvoiceForm
             , newInvoiceCreateKey = Nothing
             , detailTabs = Tabs.init "invoice-detail-tabs" "overview"
             , detailInvoice = NotAsked
             , detailHistory = NotAsked
             , detailComments = NotAsked
-            , editInvoiceForm = Form.init (ViewInvoices.editInvoiceFormSpec locale)
+            , editInvoiceForm = Form.init ViewInvoices.editInvoiceForm
             , editInvoiceOriginal = Nothing
             , editInvoiceKey = Nothing
             , editInvoiceDraft = Nothing
             , invoiceConflict = Nothing
             , conflictState = ConflictResolver.init "invoice-conflict"
             , transitioning = False
+            , archiving = False
             , commentDraft = ""
             , commentSaving = False
             , meSessions = NotAsked
@@ -410,6 +427,9 @@ init flags url key =
             , meApps = NotAsked
             , createdApiKey = Nothing
             , copyField = CopyField.init "api-key-copy"
+            , totpSetup = Nothing
+            , meTotpPin = PinInput.init "me-totp-pin"
+            , meTotpBusy = False
             , apiKeyModal = Modal.init "create-apikey-modal"
             , newApiKeyName = ""
             , newApiKeyScopes = "invoice.read"
@@ -471,6 +491,7 @@ init flags url key =
             , staffCreateBusy = False
             , supportTenantIdInput = "1"
             , supportReasonInput = "Inspect customer billing issue"
+            , inspectedTenant = Nothing
             , tenantsTable = Table.init "platform-tenants-table"
             , approvalsTable = Table.init "platform-approvals-table"
             , dbsTable = Table.init "platform-dbs-table"
@@ -648,11 +669,11 @@ isStaffReady rem =
             False
 
 
-hydrateEditForm : Locale -> Invoice.Invoice -> Form.State ()
-hydrateEditForm locale inv =
+hydrateEditForm : Invoice.Invoice -> Form.State ()
+hydrateEditForm inv =
     let
         spec =
-            ViewInvoices.editInvoiceFormSpec locale
+            ViewInvoices.editInvoiceForm
 
         f =
             Form.fields spec
@@ -762,8 +783,22 @@ update msg model =
                     ( m2, routeCmd )
 
                 Err err ->
+                    let
+                        keepTotpSession =
+                            case Remote.toMaybe model.session of
+                                Just s ->
+                                    s.secondFactorRequired && model.userSigningIn && not (Api.hasCode "unauthenticated" err)
+
+                                Nothing ->
+                                    False
+                    in
                     ( { model
-                        | session = Remote.Failed err
+                        | session =
+                            if keepTotpSession then
+                                model.session
+
+                            else
+                                Remote.Failed err
                         , userSigningIn = False
                         , userAuthError =
                             if model.userSigningIn then
@@ -838,7 +873,32 @@ update msg model =
             ( { model | idempotency = idemp, userPassword = PasswordInput.clear model.userPassword }, PlatformApi.signOut model.settings key SignedOut )
 
         SignedOut _ ->
-            ( { model | session = Failed (Remote.problem Remote.unauthorized), invoices = NotAsked, outbox = NotAsked }
+            ( { model
+                | session = Failed (Remote.problem Remote.unauthorized)
+                , userPin = PinInput.clear model.userPin
+                , userAuthError = Nothing
+                , accountError = Nothing
+                , createdApiKey = Nothing
+                , totpSetup = Nothing
+                , meTotpPin = PinInput.clear model.meTotpPin
+                , meTotpBusy = False
+                , invoices = NotAsked
+                , outbox = NotAsked
+                , detailInvoice = NotAsked
+                , detailHistory = NotAsked
+                , detailComments = NotAsked
+                , meSessions = NotAsked
+                , meApiKeys = NotAsked
+                , meApps = NotAsked
+                , users = NotAsked
+                , roles = NotAsked
+                , groups = NotAsked
+                , policy = NotAsked
+                , planUsage = NotAsked
+                , supportRequests = NotAsked
+                , accountAudit = NotAsked
+                , accessOverview = NotAsked
+              }
             , PlatformApi.getDemoInfo model.settings GotDemoInfo
             )
 
@@ -847,7 +907,30 @@ update msg model =
                 ( key, idemp ) =
                     Api.nextKey model.idempotency
             in
-            ( { model | idempotency = idemp, invoices = Loading, outbox = Loading }
+            ( { model
+                | idempotency = idemp
+                , accountError = Nothing
+                , createdApiKey = Nothing
+                , totpSetup = Nothing
+                , meTotpPin = PinInput.clear model.meTotpPin
+                , meTotpBusy = False
+                , invoices = Loading
+                , outbox = Loading
+                , detailInvoice = NotAsked
+                , detailHistory = NotAsked
+                , detailComments = NotAsked
+                , meSessions = NotAsked
+                , meApiKeys = NotAsked
+                , meApps = NotAsked
+                , users = NotAsked
+                , roles = NotAsked
+                , groups = NotAsked
+                , policy = NotAsked
+                , planUsage = NotAsked
+                , supportRequests = NotAsked
+                , accountAudit = NotAsked
+                , accessOverview = NotAsked
+              }
             , PlatformApi.switchTenant model.settings key tid GotSession
             )
 
@@ -888,9 +971,6 @@ update msg model =
 
         OpenNewInvoiceModal ->
             let
-                locale =
-                    Settings.locale model.settings
-
                 ( m, cmd ) =
                     Modal.open "new-invoice-btn" model.newInvoiceModal
 
@@ -899,7 +979,7 @@ update msg model =
             in
             ( { model
                 | newInvoiceModal = m
-                , newInvoiceForm = Form.init (ViewInvoices.newInvoiceFormSpec locale)
+                , newInvoiceForm = Form.init ViewInvoices.newInvoiceForm
                 , newInvoiceCreateKey = Just key
                 , idempotency = idemp
               }
@@ -922,11 +1002,8 @@ update msg model =
 
         NewInvoiceFormMsg inner ->
             let
-                locale =
-                    Settings.locale model.settings
-
                 ( nextForm, cmd ) =
-                    Form.update (ViewInvoices.newInvoiceFormSpec locale) inner model.newInvoiceForm
+                    Form.update ViewInvoices.newInvoiceForm inner model.newInvoiceForm
             in
             ( { model | newInvoiceForm = nextForm }, Cmd.map NewInvoiceFormMsg cmd )
 
@@ -935,11 +1012,8 @@ update msg model =
                 locale =
                     Settings.locale model.settings
 
-                spec =
-                    ViewInvoices.newInvoiceFormSpec locale
-
                 attempted =
-                    Form.submit locale spec model.newInvoiceForm
+                    Form.submit locale ViewInvoices.newInvoiceForm model.newInvoiceForm
             in
             case attempted.request of
                 Just req ->
@@ -972,18 +1046,11 @@ update msg model =
                     ( { model | newInvoiceForm = attempted.state }, Cmd.map NewInvoiceFormMsg attempted.cmd )
 
         CreatedInvoice ticket res ->
-            let
-                locale =
-                    Settings.locale model.settings
-
-                spec =
-                    ViewInvoices.newInvoiceFormSpec locale
-            in
             case res of
                 Ok created ->
                     let
                         ( nextForm, fCmd ) =
-                            Form.finish ticket (Ok created.fields.number) spec model.newInvoiceForm
+                            Form.finish ticket (Ok created.fields.number) ViewInvoices.newInvoiceForm model.newInvoiceForm
 
                         ( nextModal, mCmd ) =
                             Modal.close model.newInvoiceModal
@@ -1008,7 +1075,7 @@ update msg model =
                 Err prob ->
                     let
                         ( nextForm, fCmd ) =
-                            Form.finish ticket (Err (Api.toSubmissionError prob)) spec model.newInvoiceForm
+                            Form.finish ticket (Err (Api.toSubmissionError prob)) ViewInvoices.newInvoiceForm model.newInvoiceForm
                     in
                     ( { model | newInvoiceForm = nextForm }, Cmd.map NewInvoiceFormMsg fCmd )
 
@@ -1025,7 +1092,8 @@ update msg model =
                     ( { model
                         | detailInvoice = Loaded inv
                         , editInvoiceOriginal = Just inv
-                        , editInvoiceForm = hydrateEditForm (Settings.locale model.settings) inv
+                        , editInvoiceForm = hydrateEditForm inv
+                        , editInvoiceKey = Nothing
                         , invoiceConflict = Nothing
                       }
                     , Cmd.none
@@ -1042,11 +1110,8 @@ update msg model =
 
         EditInvoiceFormMsg inner ->
             let
-                locale =
-                    Settings.locale model.settings
-
                 ( nextForm, cmd ) =
-                    Form.update (ViewInvoices.editInvoiceFormSpec locale) inner model.editInvoiceForm
+                    Form.update ViewInvoices.editInvoiceForm inner model.editInvoiceForm
             in
             ( { model | editInvoiceForm = nextForm }, Cmd.map EditInvoiceFormMsg cmd )
 
@@ -1055,17 +1120,19 @@ update msg model =
                 locale =
                     Settings.locale model.settings
 
-                spec =
-                    ViewInvoices.editInvoiceFormSpec locale
-
                 attempted =
-                    Form.submit locale spec model.editInvoiceForm
+                    Form.submit locale ViewInvoices.editInvoiceForm model.editInvoiceForm
             in
             case ( attempted.request, Remote.toMaybe model.detailInvoice ) of
                 ( Just req, Just curInv ) ->
                     let
                         ( key, idemp ) =
-                            Api.nextKey model.idempotency
+                            case model.editInvoiceKey of
+                                Just k ->
+                                    ( k, model.idempotency )
+
+                                Nothing ->
+                                    Api.nextKey model.idempotency
 
                         fields : Invoice.InvoiceFields
                         fields =
@@ -1092,18 +1159,11 @@ update msg model =
                     ( { model | editInvoiceForm = attempted.state }, Cmd.map EditInvoiceFormMsg attempted.cmd )
 
         UpdatedInvoice ticket res ->
-            let
-                locale =
-                    Settings.locale model.settings
-
-                spec =
-                    ViewInvoices.editInvoiceFormSpec locale
-            in
             case res of
                 Ok updated ->
                     let
                         ( nextForm, fCmd ) =
-                            Form.finish ticket (Ok updated.fields.number) spec model.editInvoiceForm
+                            Form.finish ticket (Ok updated.fields.number) ViewInvoices.editInvoiceForm model.editInvoiceForm
 
                         ( mToasted, tCmd ) =
                             pushToast Success (pick model.settings "Invoice saved" "Faktura lagret") model
@@ -1111,7 +1171,7 @@ update msg model =
                     ( { mToasted
                         | detailInvoice = Loaded updated
                         , editInvoiceOriginal = Just updated
-                        , editInvoiceForm = hydrateEditForm locale updated
+                        , editInvoiceForm = hydrateEditForm updated
                         , editInvoiceKey = Nothing
                         , editInvoiceDraft = Nothing
                         , invoiceConflict = Nothing
@@ -1125,14 +1185,19 @@ update msg model =
                     )
 
                 Err prob ->
+                    let
+                        clearKey =
+                            Api.isConflict prob || Api.isValidation prob
+                    in
                     case ( Api.conflictCurrent Invoice.decoder prob, model.editInvoiceOriginal, model.editInvoiceDraft ) of
                         ( Just theirs, Just base, Just yours ) ->
                             let
                                 ( nextForm, fCmd ) =
-                                    Form.finish ticket (Err (Api.toSubmissionError prob)) spec model.editInvoiceForm
+                                    Form.finish ticket (Err (Api.toSubmissionError prob)) ViewInvoices.editInvoiceForm model.editInvoiceForm
                             in
                             ( { model
                                 | editInvoiceForm = nextForm
+                                , editInvoiceKey = Nothing
                                 , invoiceConflict = Just { base = base, yours = yours, theirs = theirs }
                                 , conflictState = ConflictResolver.reset model.conflictState
                               }
@@ -1142,9 +1207,19 @@ update msg model =
                         _ ->
                             let
                                 ( nextForm, fCmd ) =
-                                    Form.finish ticket (Err (Api.toSubmissionError prob)) spec model.editInvoiceForm
+                                    Form.finish ticket (Err (Api.toSubmissionError prob)) ViewInvoices.editInvoiceForm model.editInvoiceForm
                             in
-                            ( { model | editInvoiceForm = nextForm }, Cmd.map EditInvoiceFormMsg fCmd )
+                            ( { model
+                                | editInvoiceForm = nextForm
+                                , editInvoiceKey =
+                                    if clearKey then
+                                        Nothing
+
+                                    else
+                                        model.editInvoiceKey
+                              }
+                            , Cmd.map EditInvoiceFormMsg fCmd
+                            )
 
         ConflictMsg inner ->
             let
@@ -1179,11 +1254,18 @@ update msg model =
                                 |> Maybe.andThen identity
                                 |> Maybe.withDefault c.theirs.fields.total
 
+                        resolvedDueDate =
+                            pairs
+                                |> List.filter (\( k, _ ) -> k == "dueDate")
+                                |> List.head
+                                |> Maybe.map (Tuple.second >> Maybe.andThen Date.fromIso)
+                                |> Maybe.withDefault c.theirs.fields.dueDate
+
                         mergedFields : Invoice.InvoiceFields
                         mergedFields =
                             { number = c.theirs.fields.number
                             , customer = dictGet "customer" c.theirs.fields.customer
-                            , dueDate = dictGet "dueDate" c.theirs.fields.dueDate
+                            , dueDate = resolvedDueDate
                             , notes =
                                 pairs
                                     |> List.filter (\( k, _ ) -> k == "notes")
@@ -1199,14 +1281,11 @@ update msg model =
                         locale =
                             Settings.locale model.settings
 
-                        spec =
-                            ViewInvoices.editInvoiceFormSpec locale
-
                         hydrated =
-                            hydrateEditForm locale { meta = c.theirs.meta, fields = mergedFields }
+                            hydrateEditForm { meta = c.theirs.meta, fields = mergedFields }
 
                         attempted =
-                            Form.submit locale spec hydrated
+                            Form.submit locale ViewInvoices.editInvoiceForm hydrated
                     in
                     case attempted.request of
                         Just req ->
@@ -1214,13 +1293,17 @@ update msg model =
                                 | idempotency = idemp
                                 , editInvoiceForm = attempted.state
                                 , editInvoiceOriginal = Just c.theirs
+                                , editInvoiceKey = Just key
                                 , editInvoiceDraft = Just mergedFields
                               }
-                            , Invoice.update model.settings key c.theirs.meta.id c.theirs.meta.version mergedFields (UpdatedInvoice req.ticket)
+                            , Cmd.batch
+                                [ Cmd.map EditInvoiceFormMsg attempted.cmd
+                                , Invoice.update model.settings key c.theirs.meta.id c.theirs.meta.version mergedFields (UpdatedInvoice req.ticket)
+                                ]
                             )
 
                         Nothing ->
-                            ( model, Cmd.none )
+                            ( { model | editInvoiceForm = attempted.state }, Cmd.map EditInvoiceFormMsg attempted.cmd )
 
         DismissConflict ->
             ( { model | invoiceConflict = Nothing }, Cmd.none )
@@ -1250,7 +1333,7 @@ update msg model =
                         | transitioning = False
                         , detailInvoice = Loaded updated
                         , editInvoiceOriginal = Just updated
-                        , editInvoiceForm = hydrateEditForm (Settings.locale model.settings) updated
+                        , editInvoiceForm = hydrateEditForm updated
                         , detailHistory = Remote.refresh mToasted.detailHistory
                         , outbox = Remote.refresh mToasted.outbox
                       }
@@ -1263,6 +1346,54 @@ update msg model =
 
                 Err prob ->
                     pushToast Danger (Remote.title (Settings.locale model.settings) prob) { model | transitioning = False }
+
+        ArchiveInvoice invId ver ->
+            let
+                ( key, idemp ) =
+                    Api.nextKey model.idempotency
+            in
+            ( { model | idempotency = idemp, archiving = True }
+            , Invoice.archive model.settings key invId ver ArchivedOrRestoredInvoice
+            )
+
+        RestoreInvoice invId ver ->
+            let
+                ( key, idemp ) =
+                    Api.nextKey model.idempotency
+            in
+            ( { model | idempotency = idemp, archiving = True }
+            , Invoice.restore model.settings key invId ver ArchivedOrRestoredInvoice
+            )
+
+        ArchivedOrRestoredInvoice res ->
+            case res of
+                Ok updated ->
+                    let
+                        notice =
+                            if Entity.isArchived updated then
+                                pick model.settings "Invoice archived" "Faktura arkivert"
+
+                            else
+                                pick model.settings "Invoice restored" "Faktura gjenopprettet"
+
+                        ( mToasted, tCmd ) =
+                            pushToast Success notice model
+                    in
+                    ( { mToasted
+                        | archiving = False
+                        , detailInvoice = Loaded updated
+                        , editInvoiceOriginal = Just updated
+                        , editInvoiceForm = hydrateEditForm updated
+                        , detailHistory = Remote.refresh mToasted.detailHistory
+                      }
+                    , Cmd.batch
+                        [ tCmd
+                        , Invoice.listHistory model.settings updated.meta.id GotInvoiceHistory
+                        ]
+                    )
+
+                Err prob ->
+                    pushToast Danger (Remote.title (Settings.locale model.settings) prob) { model | archiving = False }
 
         CommentDraftInput val ->
             ( { model | commentDraft = val }, Cmd.none )
@@ -1344,7 +1475,7 @@ update msg model =
                 ( m, cmd ) =
                     Modal.open "new-me-apikey-btn" model.apiKeyModal
             in
-            ( { model | apiKeyModal = m, newApiKeyName = "", newApiKeyScopes = "invoice.read" }, Cmd.map ApiKeyModalMsg cmd )
+            ( { model | apiKeyModal = m, newApiKeyName = "", newApiKeyScopes = "invoice.read", accountError = Nothing }, Cmd.map ApiKeyModalMsg cmd )
 
         CloseCreateApiKeyModal ->
             let
@@ -1423,6 +1554,71 @@ update msg model =
                 Err prob ->
                     ( { model | accountError = Just prob }, Cmd.none )
 
+        StartMeTotpSetup ->
+            let
+                ( key, idemp ) =
+                    Api.nextKey model.idempotency
+            in
+            ( { model | idempotency = idemp, meTotpBusy = True, accountError = Nothing }
+            , PlatformApi.meTotpSetup model.settings key GotMeTotpSetup
+            )
+
+        GotMeTotpSetup res ->
+            case res of
+                Ok setup ->
+                    ( { model
+                        | meTotpBusy = False
+                        , totpSetup = Just setup
+                        , meTotpPin = PinInput.clear model.meTotpPin
+                      }
+                    , Cmd.none
+                    )
+
+                Err prob ->
+                    ( { model | meTotpBusy = False, accountError = Just prob }, Cmd.none )
+
+        MeTotpPinMsg inner ->
+            let
+                ( next, cmd ) =
+                    PinInput.update inner model.meTotpPin
+            in
+            ( { model | meTotpPin = next }, Cmd.map MeTotpPinMsg cmd )
+
+        ConfirmMeTotpSetup ->
+            case PinInput.value model.meTotpPin of
+                Just code ->
+                    let
+                        ( key, idemp ) =
+                            Api.nextKey model.idempotency
+                    in
+                    ( { model | idempotency = idemp, meTotpBusy = True, accountError = Nothing }
+                    , PlatformApi.meTotpConfirm model.settings key code ConfirmedMeTotpSetup
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ConfirmedMeTotpSetup res ->
+            case res of
+                Ok _ ->
+                    let
+                        ( m2, tCmd ) =
+                            pushToast Success
+                                (pick model.settings "Two-factor authentication enabled" "Tofaktorautentisering aktivert")
+                                { model
+                                    | meTotpBusy = False
+                                    , totpSetup = Nothing
+                                    , meTotpPin = PinInput.clear model.meTotpPin
+                                }
+                    in
+                    ( m2, Cmd.batch [ tCmd, PlatformApi.getSession model.settings GotSession ] )
+
+                Err prob ->
+                    ( { model | meTotpBusy = False, accountError = Just prob }, Cmd.none )
+
+        CancelMeTotpSetup ->
+            ( { model | totpSetup = Nothing, meTotpPin = PinInput.clear model.meTotpPin }, Cmd.none )
+
         GotUsers res ->
             ( { model | users = Remote.fromResult res }, Cmd.none )
 
@@ -1464,7 +1660,7 @@ update msg model =
                 ( m, cmd ) =
                     Modal.open "invite-user-btn" model.inviteModal
             in
-            ( { model | inviteModal = m, inviteEmail = "" }, Cmd.map InviteModalMsg cmd )
+            ( { model | inviteModal = m, inviteEmail = "", accountError = Nothing }, Cmd.map InviteModalMsg cmd )
 
         CloseInviteModal ->
             let
@@ -1645,19 +1841,19 @@ update msg model =
                     in
                     ( { model | accountAuditTable = t }, Cmd.map (AccountIntTableMsg which) cmd )
 
+                "sessions" ->
+                    let
+                        ( t, cmd ) =
+                            Table.update inner model.sessionsTable
+                    in
+                    ( { model | sessionsTable = t }, Cmd.map (AccountIntTableMsg which) cmd )
+
                 _ ->
                     let
                         ( t, cmd ) =
                             Table.update inner model.overviewTable
                     in
                     ( { model | overviewTable = t }, Cmd.map (AccountIntTableMsg which) cmd )
-
-        SessionsTableMsg inner ->
-            let
-                ( t, cmd ) =
-                    Table.update inner model.sessionsTable
-            in
-            ( { model | sessionsTable = t }, Cmd.map SessionsTableMsg cmd )
 
         StaffEmailInput val ->
             ( { model | staffEmail = val }, Cmd.none )
@@ -1701,11 +1897,28 @@ update msg model =
                         ( m2, Cmd.none )
 
                 Err prob ->
+                    let
+                        keepTotpSession =
+                            case Remote.toMaybe model.staffSession of
+                                Just s ->
+                                    s.secondFactorRequired && model.staffSigningIn && not (Api.hasCode "unauthenticated" prob)
+
+                                Nothing ->
+                                    False
+                    in
                     ( { model
-                        | staffSession = Failed prob
+                        | staffSession =
+                            if keepTotpSession then
+                                model.staffSession
+
+                            else
+                                Failed prob
                         , staffSigningIn = False
                         , platformError =
-                            if Remote.kind prob == Remote.unauthorized then
+                            if model.staffSigningIn then
+                                Just prob
+
+                            else if Remote.kind prob == Remote.unauthorized then
                                 model.platformError
 
                             else
@@ -1748,6 +1961,16 @@ update msg model =
                 , staffPassword = PasswordInput.clear model.staffPassword
                 , staffPin = PinInput.clear model.staffPin
                 , platformError = Nothing
+                , inspectedTenant = Nothing
+                , platformOverview = NotAsked
+                , platformTenants = NotAsked
+                , platformApprovals = NotAsked
+                , platformDatabases = NotAsked
+                , platformPlans = NotAsked
+                , platformFlags = NotAsked
+                , platformStaff = NotAsked
+                , platformSupport = NotAsked
+                , platformAudit = NotAsked
               }
             , PlatformApi.getDemoInfo model.settings GotDemoInfo
             )
@@ -1790,7 +2013,7 @@ update msg model =
                 ( m, cmd ) =
                     Modal.open "new-tenant-btn" model.createTenantModal
             in
-            ( { model | createTenantModal = m, tenantSlugInput = "", tenantNameInput = "", tenantPlanInput = "starter" }, Cmd.map CreateTenantModalMsg cmd )
+            ( { model | createTenantModal = m, tenantSlugInput = "", tenantNameInput = "", tenantPlanInput = "starter", platformError = Nothing }, Cmd.map CreateTenantModalMsg cmd )
 
         CloseCreateTenantModal ->
             let
@@ -1879,7 +2102,7 @@ update msg model =
                 ( m, cmd ) =
                     Modal.open "" model.deleteTenantModal
             in
-            ( { model | deleteTenantModal = m, deleteTenantId = Just tid, deleteTenantReason = "" }, Cmd.map DeleteTenantModalMsg cmd )
+            ( { model | deleteTenantModal = m, deleteTenantId = Just tid, deleteTenantReason = "", platformError = Nothing }, Cmd.map DeleteTenantModalMsg cmd )
 
         CloseDeleteTenantModal ->
             let
@@ -1968,7 +2191,7 @@ update msg model =
                 ( m, cmd ) =
                     Modal.open "new-staff-btn" model.createStaffModal
             in
-            ( { model | createStaffModal = m, newStaffEmail = "", newStaffName = "", newStaffPassword = PasswordInput.clear model.newStaffPassword, newStaffRole = "support" }, Cmd.map CreateStaffModalMsg cmd )
+            ( { model | createStaffModal = m, newStaffEmail = "", newStaffName = "", newStaffPassword = PasswordInput.clear model.newStaffPassword, newStaffRole = "support", platformError = Nothing }, Cmd.map CreateStaffModalMsg cmd )
 
         CloseCreateStaffModal ->
             let
@@ -2048,6 +2271,42 @@ update msg model =
 
                 Err prob ->
                     ( { model | platformError = Just prob }, Cmd.none )
+
+        ToggleFlag fl ->
+            let
+                ( key, idemp ) =
+                    Api.nextKey model.idempotency
+            in
+            ( { model | idempotency = idemp, platformError = Nothing }
+            , PlatformApi.staffUpsertFlag model.settings key fl.appName fl.key fl.description fl.rolloutPct (not fl.defaultOn) ToggledFlag
+            )
+
+        ToggledFlag res ->
+            case res of
+                Ok fl ->
+                    let
+                        ( m2, tCmd ) =
+                            pushToast Success
+                                (pick model.settings ("Flag updated: " ++ fl.key) ("Flagg oppdatert: " ++ fl.key))
+                                model
+                    in
+                    ( m2, Cmd.batch [ tCmd, PlatformApi.staffListFlags model.settings GotPlatformFlags ] )
+
+                Err prob ->
+                    ( { model | platformError = Just prob }, Cmd.none )
+
+        InspectSupportTenant tid ->
+            ( { model | platformError = Nothing }
+            , PlatformApi.staffInspectTenant model.settings tid GotInspectedTenant
+            )
+
+        GotInspectedTenant res ->
+            case res of
+                Ok insp ->
+                    ( { model | inspectedTenant = Just insp }, Cmd.none )
+
+                Err prob ->
+                    ( { model | inspectedTenant = Nothing, platformError = Just prob }, Cmd.none )
 
         PlatformIntTableMsg which inner ->
             case which of
@@ -2188,32 +2447,102 @@ view model =
     }
 
 
+pageTitleFor : Settings -> Route -> String
+pageTitleFor settings route =
+    case route of
+        Invoices ->
+            pick settings "Invoices" "Fakturaer"
+
+        InvoiceDetail invId ->
+            pick settings ("Invoice #" ++ String.fromInt invId) ("Faktura #" ++ String.fromInt invId)
+
+        Me ->
+            pick settings "My Account" "Min konto"
+
+        AccountUsers ->
+            pick settings "Users & Invitations" "Brukere og invitasjoner"
+
+        AccountRoles ->
+            pick settings "Roles & Groups" "Roller og grupper"
+
+        AccountSecurity ->
+            pick settings "Security Policy & Plan" "Sikkerhetspolicy og plan"
+
+        AccountSupport ->
+            pick settings "Support Consent" "Supportsamtykke"
+
+        AccountAudit ->
+            pick settings "Audit & Access Overview" "Revisjon og tilgangsoversikt"
+
+        Route.PlatformOverview ->
+            pick settings "Platform Overview" "Plattformoversikt"
+
+        PlatformTenants ->
+            pick settings "Tenants" "Leietakere"
+
+        PlatformApprovals ->
+            pick settings "Two-Person Approvals" "To-persons godkjenninger"
+
+        PlatformDatabases ->
+            pick settings "Per-Tenant Databases" "Databaser per leietaker"
+
+        PlatformPlans ->
+            pick settings "Plans & Feature Flags" "Planer og funksjonsflagg"
+
+        PlatformStaff ->
+            pick settings "Staff & Support Access" "Plattformansatte og supporttilgang"
+
+        PlatformAudit ->
+            pick settings "Platform Audit Log" "Plattform-revisjonslogg"
+
+
 shellActions : Model -> List (Html Msg)
 shellActions model =
+    let
+        isNb =
+            Settings.locale model.settings == Locale.nb
+
+        isDark =
+            Settings.mode model.settings == Theme.Dark
+    in
     [ Button.view
         [ Button.id "toggle-locale-btn"
         , Button.small
+        , Button.ghost
+        , Button.ariaLabel
+            (if isNb then
+                "Switch language to English"
+
+             else
+                "Bytt språk til norsk"
+            )
         , Button.settings model.settings
         , Button.onClick ToggleLocale
         ]
-        (if Settings.locale model.settings == Locale.nb then
-            "English"
+        (if isNb then
+            "EN"
 
          else
-            "Norsk"
+            "NB"
         )
-    , Button.view
+    , Button.iconOnly
         [ Button.id "toggle-mode-btn"
         , Button.small
+        , Button.ghost
         , Button.settings model.settings
         , Button.onClick ToggleMode
         ]
-        (case Settings.mode model.settings of
-            Theme.Dark ->
-                pick model.settings "Light" "Lys"
+        (if isDark then
+            Icon.sun
 
-            _ ->
-                pick model.settings "Dark" "Mørk"
+         else
+            Icon.moon
+        )
+        (if isDark then
+            pick model.settings "Switch to light mode" "Bytt til lyst tema"
+
+         else
+            pick model.settings "Switch to dark mode" "Bytt til mørkt tema"
         )
     ]
 
@@ -2237,6 +2566,8 @@ allOverlays model =
         , name = model.newApiKeyName
         , scopes = model.newApiKeyScopes
         , busy = model.apiKeyBusy
+        , error = model.accountError
+        , onDismissError = DismissAccountError
         , onName = ApiKeyNameInput
         , onScopes = ApiKeyScopesInput
         , onSubmit = SubmitCreateApiKey
@@ -2248,6 +2579,8 @@ allOverlays model =
         , modalMsg = InviteModalMsg
         , email = model.inviteEmail
         , busy = model.inviteBusy
+        , error = model.accountError
+        , onDismissError = DismissAccountError
         , onEmail = InviteEmailInput
         , onSubmit = SubmitInvite
         , onCancel = CloseInviteModal
@@ -2260,6 +2593,8 @@ allOverlays model =
         , name = model.tenantNameInput
         , planKey = model.tenantPlanInput
         , busy = model.tenantBusy
+        , error = model.platformError
+        , onDismissError = DismissPlatformError
         , onSlug = TenantSlugInput
         , onName = TenantNameInput
         , onPlanKey = TenantPlanInput
@@ -2272,6 +2607,8 @@ allOverlays model =
         , modalMsg = DeleteTenantModalMsg
         , reason = model.deleteTenantReason
         , busy = model.deleteTenantBusy
+        , error = model.platformError
+        , onDismissError = DismissPlatformError
         , onReason = DeleteTenantReasonInput
         , onSubmit = SubmitDeleteTenant
         , onCancel = CloseDeleteTenantModal
@@ -2286,6 +2623,8 @@ allOverlays model =
         , passwordMsg = NewStaffPasswordMsg
         , role = model.newStaffRole
         , busy = model.staffCreateBusy
+        , error = model.platformError
+        , onDismissError = DismissPlatformError
         , onEmail = NewStaffEmailInput
         , onName = NewStaffNameInput
         , onRole = NewStaffRoleInput
@@ -2345,6 +2684,15 @@ viewWorkspaceRoot model =
                         else
                             []
 
+                    tenantSwitcherBar =
+                        if List.isEmpty tenantSwitchButtons then
+                            []
+
+                        else
+                            [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+                                (Text.muted (pick model.settings "Organization:" "Organisasjon:") :: tenantSwitchButtons)
+                            ]
+
                     signOutBtn =
                         Button.view
                             [ Button.id "user-signout-btn"
@@ -2358,14 +2706,22 @@ viewWorkspaceRoot model =
                 AppShell.view
                     [ AppShell.state ShellMsg model.shell
                     , AppShell.settings model.settings
-                    , AppShell.brand (AppShell.brandLink { name = "Klar SaaS", href = "#/invoices", logo = Nothing })
+                    , AppShell.pageKey (Route.toHref model.route)
+                    , AppShell.pageTitle (pageTitleFor model.settings model.route)
+                    , AppShell.onStrayDrop NoOp
+                    , AppShell.brand (AppShell.brandLink { name = "Klar SaaS", href = "#/invoices", logo = Just (Icon.view Icon.shield) })
                     , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (activeMenu model), SideNav.settings model.settings ] model.shell)
                     , AppShell.userName sess.name
                     , AppShell.userRole activeTenantName
-                    , AppShell.actions (tenantSwitchButtons ++ shellActions model ++ [ signOutBtn ])
+                    , AppShell.actions (shellActions model ++ [ signOutBtn ])
                     , AppShell.overlays (allOverlays model)
                     ]
-                    [ viewWorkspacePage model sess activeTenantName ]
+                    (if List.isEmpty tenantSwitcherBar then
+                        [ viewWorkspacePage model sess activeTenantName ]
+
+                     else
+                        [ Layout.stack [ Layout.gap 4 ] (tenantSwitcherBar ++ [ viewWorkspacePage model sess activeTenantName ]) ]
+                    )
 
 
 viewPlatformRoot : Model -> Html Msg
@@ -2405,7 +2761,10 @@ viewPlatformRoot model =
                 AppShell.view
                     [ AppShell.state ShellMsg model.shell
                     , AppShell.settings model.settings
-                    , AppShell.brand (AppShell.brandLink { name = "Klar Platform Admin", href = "#/platform", logo = Nothing })
+                    , AppShell.pageKey (Route.toHref model.route)
+                    , AppShell.pageTitle (pageTitleFor model.settings model.route)
+                    , AppShell.onStrayDrop NoOp
+                    , AppShell.brand (AppShell.brandLink { name = "Klar Platform Admin", href = "#/platform", logo = Just (Icon.view Icon.shield) })
                     , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (activeMenu model), SideNav.settings model.settings ] model.shell)
                     , AppShell.userName sess.staff.name
                     , AppShell.userRole sess.staff.role
@@ -2551,7 +2910,10 @@ viewWorkspacePage model sess tenantName =
                 , commentDraft = model.commentDraft
                 , commentSaving = model.commentSaving
                 , transitioning = model.transitioning
+                , archiving = model.archiving
                 , onTransition = TransitionInvoice
+                , onArchive = ArchiveInvoice
+                , onRestore = RestoreInvoice
                 , onSaveEdit = SubmitEditInvoice
                 , onApplyConflict = ApplyConflict
                 , onDismissConflict = DismissConflict
@@ -2622,6 +2984,13 @@ accountProps model sess =
     , createdApiKey = model.createdApiKey
     , copyFieldState = model.copyField
     , copyFieldMsg = CopyFieldMsg
+    , totpSetup = model.totpSetup
+    , totpPin = model.meTotpPin
+    , totpPinMsg = MeTotpPinMsg
+    , totpBusy = model.meTotpBusy
+    , onStartTotpSetup = StartMeTotpSetup
+    , onConfirmTotpSetup = ConfirmMeTotpSetup
+    , onCancelTotpSetup = CancelMeTotpSetup
     , users = model.users
     , roles = model.roles
     , groups = model.groups
@@ -2711,8 +3080,11 @@ platformProps model =
     , onOpenCreateStaff = OpenCreateStaffModal
     , supportTenantIdInput = model.supportTenantIdInput
     , supportReasonInput = model.supportReasonInput
+    , inspectedTenant = model.inspectedTenant
     , onSupportTenantId = SupportTenantIdInput
     , onSupportReason = SupportReasonInput
     , onCreateSupportRequest = SubmitSupportRequest
+    , onToggleFlag = ToggleFlag
+    , onInspectTenant = InspectSupportTenant
     , onRetry = RetryPlatform
     }

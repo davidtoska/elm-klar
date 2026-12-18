@@ -199,8 +199,8 @@ while a request is running, so ignore it then. When there are problems, show
 them and move the focus to the summary, where a screen reader reads them; each
 problem is a button that sends `FocusField` with the id of its control, which
 `Klar.focus` turns into the focus. When there are none, start the request
-(`sendOrder` is your own function, this package has no HTTP) and answer the
-status with `Succeeded` or `Failed` when it comes back.
+(`sendOrder` sends your request via [Klar.Api](Klar.Api.md)) and answer the status with
+`Succeeded` or `Failed` when it comes back.
 
     update : Msg -> Model -> ( Model, Cmd Msg )
     update msg model =

@@ -18,6 +18,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ButtonGroup as ButtonGroup
 import Klar.Card as Card
+import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -36,7 +37,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme exposing (Tone(..))
-import PlatformApi exposing (ApprovalItem, DatabaseStat, DemoStaff, FeatureFlag, PlanItem, PlatformAuditItem, PlatformOverview, StaffMember, StaffSession, SupportRequestItem, TenantDetail)
+import PlatformApi exposing (ApprovalItem, DatabaseStat, DemoStaff, FeatureFlag, InspectedTenant, PlanItem, PlatformAuditItem, PlatformOverview, StaffMember, StaffSession, SupportRequestItem, TenantDetail)
 import Ui exposing (pick)
 
 
@@ -85,9 +86,12 @@ type alias PlatformProps msg =
     , onOpenCreateStaff : msg
     , supportTenantIdInput : String
     , supportReasonInput : String
+    , inspectedTenant : Maybe InspectedTenant
     , onSupportTenantId : String -> msg
     , onSupportReason : String -> msg
     , onCreateSupportRequest : msg
+    , onToggleFlag : FeatureFlag -> msg
+    , onInspectTenant : Int -> msg
     , onRetry : msg
     }
 
@@ -494,7 +498,16 @@ viewPlansAndFlags props =
                     [ Table.text (Table.columnId "key") (pick props.settings "Key" "Nøkkel") .key []
                     , Table.text (Table.columnId "name") (pick props.settings "Name" "Navn") .name []
                     , Table.text (Table.columnId "apps") (pick props.settings "Allowed apps" "Tillatte apper") (\pl -> String.join ", " pl.apps) []
-                    , Table.money (Table.columnId "price") (pick props.settings "Monthly" "Månedspris") (\pl -> Money.fromMinor Money.nok pl.priceMinor |> Maybe.withDefault (Money.zero Money.nok)) []
+                    , Table.money (Table.columnId "price")
+                        (pick props.settings "Monthly" "Månedspris")
+                        (\pl ->
+                            let
+                                cur =
+                                    Money.currency pl.currency |> Maybe.withDefault Money.nok
+                            in
+                            Money.fromMinor cur pl.priceMinor |> Maybe.withDefault (Money.zero cur)
+                        )
+                        []
                     ]
                 , Table.remote props.plans
                 , Table.unpaged
@@ -514,6 +527,24 @@ viewPlansAndFlags props =
                     , Table.text (Table.columnId "desc") (pick props.settings "Description" "Beskrivelse") .description []
                     , Table.int (Table.columnId "pct") (pick props.settings "Rollout %" "Utrulling %") .rolloutPct []
                     , Table.bool (Table.columnId "def") (pick props.settings "Default on" "På som standard") .defaultOn []
+                    , Table.actions (Table.columnId "flagActions")
+                        (pick props.settings "Toggle" "Endre")
+                        (\fl ->
+                            [ Button.view
+                                [ Button.id ("toggle-flag-" ++ fl.appName ++ "-" ++ fl.key)
+                                , Button.small
+                                , Button.settings props.settings
+                                , Button.onClick (props.onToggleFlag fl)
+                                ]
+                                (if fl.defaultOn then
+                                    pick props.settings "Disable" "Slå av"
+
+                                 else
+                                    pick props.settings "Enable" "Slå på"
+                                )
+                            ]
+                        )
+                        [ Table.unsortable ]
                     ]
                 , Table.remote props.flags
                 , Table.unpaged
@@ -598,12 +629,49 @@ viewStaffAndSupport props =
                             (pick props.settings "Status" "Status")
                             (\s -> Ui.approvalStatusBadge props.settings s.status)
                             []
+                        , Table.actions (Table.columnId "inspect")
+                            (pick props.settings "Inspect" "Inspiser")
+                            (\s ->
+                                let
+                                    viewerEmail =
+                                        Remote.toMaybe props.staffSession
+                                            |> Maybe.map (.staff >> .email)
+                                            |> Maybe.withDefault ""
+                                in
+                                if String.toLower s.status == "approved" && String.toLower s.staffEmail == String.toLower viewerEmail then
+                                    [ Button.view
+                                        [ Button.id ("inspect-support-" ++ String.fromInt s.tenantId)
+                                        , Button.small
+                                        , Button.primary
+                                        , Button.settings props.settings
+                                        , Button.onClick (props.onInspectTenant s.tenantId)
+                                        ]
+                                        (pick props.settings "Inspect tenant" "Inspiser leietaker")
+                                    ]
+
+                                else
+                                    []
+                            )
+                            [ Table.unsortable ]
                         ]
                     , Table.remote props.supportRequests
                     , Table.unpaged
                     , Table.onRetry props.onRetry
                     ]
                     props.supportTable
+                , case props.inspectedTenant of
+                    Nothing ->
+                        Html.text ""
+
+                    Just insp ->
+                        Card.view [ Card.title (pick props.settings ("Inspected Tenant: " ++ insp.tenant.name) ("Inspisert leietaker: " ++ insp.tenant.name)), Card.id "support-inspect-card" ]
+                            [ DescriptionList.view [ DescriptionList.settings props.settings, DescriptionList.columns 2 ]
+                                [ DescriptionList.text (pick props.settings "Slug" "Slug") insp.tenant.slug
+                                , DescriptionList.text (pick props.settings "Plan" "Plan") insp.tenant.planKey
+                                , DescriptionList.html (pick props.settings "State" "Tilstand") (Ui.tenantStateBadge props.settings insp.tenant.state)
+                                , DescriptionList.text (pick props.settings "Created" "Opprettet") insp.tenant.createdAt
+                                ]
+                            ]
                 ]
             ]
         ]
@@ -647,6 +715,8 @@ viewCreateTenantModal :
     , name : String
     , planKey : String
     , busy : Bool
+    , error : Maybe Remote.Problem
+    , onDismissError : msg
     , onSlug : String -> msg
     , onName : String -> msg
     , onPlanKey : String -> msg
@@ -668,7 +738,8 @@ viewCreateTenantModal props =
         props.modal
         (pick props.settings "Create Tenant" "Opprett leietaker")
         [ Layout.stack [ Layout.gap 3 ]
-            [ TextInput.view
+            [ Ui.problemAlert props.settings props.error props.onDismissError
+            , TextInput.view
                 [ TextInput.id "tenant-slug-input"
                 , TextInput.label (pick props.settings "Slug (lowercase, digits, hyphens)" "Slug (små bokstaver, tall, bindestrek)")
                 , TextInput.required
@@ -705,6 +776,8 @@ viewCreateStaffModal :
     , passwordMsg : PasswordInput.Msg -> msg
     , role : String
     , busy : Bool
+    , error : Maybe Remote.Problem
+    , onDismissError : msg
     , onEmail : String -> msg
     , onName : String -> msg
     , onRole : String -> msg
@@ -726,7 +799,8 @@ viewCreateStaffModal props =
         props.modal
         (pick props.settings "Add Platform Staff" "Legg til plattformansatt")
         [ Layout.stack [ Layout.gap 3 ]
-            [ TextInput.view
+            [ Ui.problemAlert props.settings props.error props.onDismissError
+            , TextInput.view
                 [ TextInput.id "new-staff-email-input"
                 , TextInput.label (pick props.settings "Email" "E-post")
                 , TextInput.email
@@ -766,6 +840,8 @@ viewDeleteTenantModal :
     , modalMsg : Modal.Msg -> msg
     , reason : String
     , busy : Bool
+    , error : Maybe Remote.Problem
+    , onDismissError : msg
     , onReason : String -> msg
     , onSubmit : msg
     , onCancel : msg
@@ -785,7 +861,8 @@ viewDeleteTenantModal props =
         props.modal
         (pick props.settings "Request Tenant Deletion" "Be om sletting av leietaker")
         [ Layout.stack [ Layout.gap 3 ]
-            [ Alert.view [ Alert.settings props.settings, Alert.tone Warning ]
+            [ Ui.problemAlert props.settings props.error props.onDismissError
+            , Alert.view [ Alert.settings props.settings, Alert.tone Warning ]
                 (pick props.settings "Deleting a tenant requires a written reason and approval from a second staff owner." "Sletting av en leietaker krever skriftlig begrunnelse og godkjenning av en annen ansatt.")
             , TextInput.view
                 [ TextInput.id "delete-reason-input"

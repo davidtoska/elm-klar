@@ -1129,6 +1129,7 @@
         "Klar.Form",
         "Klar.LeaveGuard",
         "Klar.Validate",
+        "Klar.Api",
         "Klar.Remote"
       ],
       "keywords": [
@@ -6712,9 +6713,9 @@
         "withSettings",
         "withTimeout",
         "withHeader",
+        "withCredentials",
         "initIdempotency",
-        "nextKey",
-        "keyFromString"
+        "nextKey"
       ],
       "related": [],
       "keywords": [

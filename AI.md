@@ -17,8 +17,8 @@ Klar (`Klar.*`), wire Go+SQLite backends with [FULLSTACK.md](FULLSTACK.md) (`Kla
    examples and the public contract, generated from Elm docs.
 4. Use the [standalone applications](apps/README.md) for complete consumer wiring:
    [Kitchen Sink](apps/kitchen-sink/README.md) (broad API), [Calendar](apps/calendar/README.md),
-   [RealWorld](apps/realworld/README.md) and [Harbor](apps/harbor/README.md), each with an
-   Elm client, a Go HTTP server and SQLite.
+   [RealWorld](apps/realworld/README.md), [Harbor](apps/harbor/README.md) and [SaaS Suite](apps/saas/README.md),
+   each with an Elm client, a Go HTTP server and SQLite.
 
 Do not depend on library internals or copy its implementation.
 For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
@@ -68,9 +68,9 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   (or `Remote.refreshWith old result at` when recording the answer's time).
   `Remote.Kept` preserves data during refresh and after a failed refresh.
   Never replace retained data with `Remote.fromResult` or separate stale/loading flags.
-- Klar sends no requests. Map transport failures to `Remote.Problem` once at the
-  application boundary (`Remote.problem Remote.network`; a fake `Api.elm` is in recipe 3).
-  Start a list you request in `init` as `Remote.Loading`. Correlate replies with the request.
+- UI components are transport-neutral; use `Klar.Api` for `klar-go` contracts, or map custom
+  HTTP errors to `Remote.Problem` at the boundary (`Remote.problem Remote.network`).
+  Start initial lists as `Remote.Loading` and correlate replies with the request.
 - Use `ServerList` for a server table with filters and saved views (it owns queries and
   reply tickets; outside filters go through `setRule`, recipe 11 in `website/RECIPES.md`, whose first
   table chooses between `ServerList` and a plain `Table.server`, see `Klar.Table`). Add no extra debounce.
@@ -145,6 +145,6 @@ An application's `elm-version` is one exact version and must equal `elm --versio
     }
 
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
-Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. The HTML page is `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script src="main.js"></script><script>Elm.Main.init();</script></body></html>`; Klar supplies the page styles. Without the charset line the built-in arrows, ellipses and dashes show as garbage. Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
+Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. The HTML page loads `<script src="main.js"></script><script src="boot.js"></script>` (an external `boot.js` calling `Elm.Main.init()` keeps strict CSP `script-src 'self'`) with `<meta charset="utf-8">` (without it, arrows and dashes break); Klar supplies styles. Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape. New repository applications belong in `apps/`, with their own Elm client,
 Go HTTP server and SQLite database. In the application's own agent instructions, point to this guide; do not copy it.

@@ -84,11 +84,13 @@ Local startup also builds and launches Calendar, Kitchen Sink, RealWorld, Harbor
 separate Go processes, with persistent SQLite databases. Open them from Applications;
 Ctrl+C stops all processes. `npm start` runs the same launcher. To choose another
 port, use `npm run dev -- 8001`. The terminal prints links to Calendar, the company
-workspace, invitations, Google connections, Kitchen Sink, RealWorld and Harbor; the website's
+workspace, invitations, Google connections, Kitchen Sink, RealWorld, Harbor and SaaS Suite; the website's
 Applications page links to them too. See [website/](https://github.com/davidtoska/elm-klar/blob/main/website/README.md) for static hosting.
 
 Useful walkthroughs:
 
+- [Fullstack SaaS guide (`Klar.Api`, `Klar.Entity`, `klar-go`, `klar-go/platform`)](https://github.com/davidtoska/elm-klar/blob/main/FULLSTACK.md).
+- [SaaS Suite multi-tenant flagship consumer](https://github.com/davidtoska/elm-klar/blob/main/apps/saas/README.md).
 - [Application architecture and scenario migration](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
 - [Real Elm/Go/SQLite consumer and its findings](https://github.com/davidtoska/elm-klar/blob/main/apps/kitchen-sink/README.md).
 - [RealWorld publishing app with demo identities and consumer findings](https://github.com/davidtoska/elm-klar/blob/main/apps/realworld/README.md).

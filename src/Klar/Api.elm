@@ -1,11 +1,13 @@
 module Klar.Api exposing
-    ( Client, defaultClient, withBasePath, withSettings, withTimeout, withHeader
+    ( Client, defaultClient, withBasePath, withSettings, withTimeout, withHeader, withCredentials
     , Idempotency, Key, initIdempotency, nextKey, keyFromString, keyToString
-    , get, query, post, put, patch, delete, deleteNoContent, upload
+    , get, query, post, postNoContent, put, putNoContent, patch, patchNoContent, delete, deleteNoContent, upload, uploadTracked
     , Session, sessionDecoder, can, canAny, canAll, loadSession, signIn, signOut
     , problemFromStatus, fieldErrors, toSubmissionError, conflictCurrent
-    , Page, pageDecoder, toServerListAnswer, tableQueryParams, listUrl, serverListUrl, scrollUrl
-    , Changes, changesDecoder, Notification, notificationDecoder
+    , isUnauthorized, isForbidden, isNotFound, isConflict, isValidation, hasCode, errorMessage
+    , Page, pageDecoder, itemsDecoder, toServerListAnswer, tableQueryParams, withQuery, listUrl, serverListUrl, scrollUrl
+    , Changes, changesDecoder, ChangeEvent, changeEventDecoder
+    , Notifications, notificationsDecoder, Notification, notificationDecoder
     )
 
 {-| The shared HTTP contract between a Klar Elm client and a `klar-go` backend:
@@ -36,11 +38,12 @@ map its failures to `Klar.Remote.Problem` yourself.
     saveOrder client key input =
         Api.post client key "/orders" (encodeOrder input) orderDecoder SavedOrder
 
-Every write (`post`, `put`, `patch`, `delete`, `deleteNoContent`, `upload`) requires
-an `Api.Key` and sends it in the `Idempotency-Key` header. Keep an `Api.Idempotency`
-counter in your model, generate a fresh key with `nextKey` when a user starts a new
-write, and reuse that same key when retrying the failed write so the server replays
-the first answer instead of duplicating the change.
+Every write (`post`, `postNoContent`, `put`, `putNoContent`, `patch`, `patchNoContent`,
+`delete`, `deleteNoContent`, `upload`, `uploadTracked`) requires an `Api.Key` and sends
+it in the `Idempotency-Key` header. Keep an `Api.Idempotency` counter in your model,
+generate a fresh key with `nextKey` when a user starts a new write, and reuse that same
+key when retrying the failed write so the server replays the first answer instead of
+duplicating the change.
 
 On any 4xx or 5xx response, the response body is decoded as `{ code, message, fields, current }`
 and kept on the returned `Remote.Problem` (via `Remote.withBody`), so `fieldErrors`,
@@ -50,7 +53,7 @@ a second error type in your model.
 
 # Client configuration
 
-@docs Client, defaultClient, withBasePath, withSettings, withTimeout, withHeader
+@docs Client, defaultClient, withBasePath, withSettings, withTimeout, withHeader, withCredentials
 
 
 # Idempotency keys
@@ -60,7 +63,7 @@ a second error type in your model.
 
 # Requests
 
-@docs get, query, post, put, patch, delete, deleteNoContent, upload
+@docs get, query, post, postNoContent, put, putNoContent, patch, patchNoContent, delete, deleteNoContent, upload, uploadTracked
 
 
 # Sessions and permissions
@@ -71,16 +74,18 @@ a second error type in your model.
 # Errors, forms and conflicts
 
 @docs problemFromStatus, fieldErrors, toSubmissionError, conflictCurrent
+@docs isUnauthorized, isForbidden, isNotFound, isConflict, isValidation, hasCode, errorMessage
 
 
 # Lists and paging
 
-@docs Page, pageDecoder, toServerListAnswer, tableQueryParams, listUrl, serverListUrl, scrollUrl
+@docs Page, pageDecoder, itemsDecoder, toServerListAnswer, tableQueryParams, withQuery, listUrl, serverListUrl, scrollUrl
 
 
 # SaaS services (changes and notifications)
 
-@docs Changes, changesDecoder, Notification, notificationDecoder
+@docs Changes, changesDecoder, ChangeEvent, changeEventDecoder
+@docs Notifications, notificationsDecoder, Notification, notificationDecoder
 
 -}
 
@@ -101,20 +106,21 @@ import Url.Builder
 -- CLIENT CONFIGURATION
 
 
-{-| Configuration shared across API calls: base path, `Accept-Language`, request timeout
-and any extra headers. Defaults come from `defaultClient`.
+{-| Configuration shared across API calls: base path, `Accept-Language`, request timeout,
+credential inclusion and any extra headers. Defaults come from `defaultClient`.
 -}
 type Client
     = Client
         { basePath : String
         , acceptLanguage : String
         , timeout : Maybe Float
+        , withCredentials : Bool
         , headers : List ( String, String )
         }
 
 
 {-| Default client pointing at `"/api"`, English (`Accept-Language: en`), a 30 second
-timeout and no extra headers.
+timeout, same-origin credentials (`withCredentials = False`) and no extra headers.
 -}
 defaultClient : Client
 defaultClient =
@@ -122,16 +128,29 @@ defaultClient =
         { basePath = "/api"
         , acceptLanguage = "en"
         , timeout = Just 30000
+        , withCredentials = False
         , headers = []
         }
 
 
-{-| Changes the URL prefix prepended to relative paths (default `"/api"`). Leading or
-trailing slashes are normalized so `"/orders"` and `"orders"` produce the same URL.
+{-| Changes the URL prefix prepended to relative paths (default `"/api"`). Leading and
+trailing slashes are normalized so `"/orders"` and `"orders"` produce the same URL, and
+`""` sends relative paths directly from root.
 -}
 withBasePath : String -> Client -> Client
 withBasePath base (Client cfg) =
-    Client { cfg | basePath = trimTrailingSlash (String.trim base) }
+    let
+        trimmed =
+            trimTrailingSlash (String.trim base)
+
+        normalized =
+            if String.isEmpty trimmed || String.startsWith "/" trimmed || String.startsWith "http://" trimmed || String.startsWith "https://" trimmed then
+                trimmed
+
+            else
+                "/" ++ trimmed
+    in
+    Client { cfg | basePath = normalized }
 
 
 {-| Sets the `Accept-Language` header from the application's `Klar.Settings` (`"nb"`
@@ -160,14 +179,27 @@ the earlier value.
 -}
 withHeader : String -> String -> Client -> Client
 withHeader name value (Client cfg) =
+    Client { cfg | headers = upsertHeader name value cfg.headers }
+
+
+{-| Controls whether requests include cross-origin credentials (`Http.riskyRequest`,
+sending cookies across origins or subdomains). Defaults to `False`.
+-}
+withCredentials : Bool -> Client -> Client
+withCredentials enabled (Client cfg) =
+    Client { cfg | withCredentials = enabled }
+
+
+upsertHeader : String -> String -> List ( String, String ) -> List ( String, String )
+upsertHeader name value existing =
     let
         lower =
             String.toLower name
 
         kept =
-            List.filter (\( k, _ ) -> String.toLower k /= lower) cfg.headers
+            List.filter (\( k, _ ) -> String.toLower k /= lower) existing
     in
-    Client { cfg | headers = kept ++ [ ( name, value ) ] }
+    kept ++ [ ( name, value ) ]
 
 
 
@@ -241,7 +273,7 @@ URL starting with `"http://"` or `"https://"`) and decodes the JSON response.
 -}
 get : Client -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 get client path decoder toMsg =
-    sendJson client Nothing "GET" path Http.emptyBody decoder toMsg
+    sendJson Nothing client Nothing "GET" path Http.emptyBody decoder toMsg
 
 
 {-| Sends a read-only `POST` query (matching `klar-go`'s `App.Query`): carries a JSON
@@ -249,35 +281,56 @@ body without an `Idempotency-Key`.
 -}
 query : Client -> String -> Encode.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 query client path body decoder toMsg =
-    sendJson client Nothing "POST" path (Http.jsonBody body) decoder toMsg
+    sendJson Nothing client Nothing "POST" path (Http.jsonBody body) decoder toMsg
 
 
 {-| Sends a `POST` write with an `Idempotency-Key` and JSON body.
 -}
 post : Client -> Key -> String -> Encode.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 post client key path body decoder toMsg =
-    sendJson client (Just key) "POST" path (Http.jsonBody body) decoder toMsg
+    sendJson Nothing client (Just key) "POST" path (Http.jsonBody body) decoder toMsg
+
+
+{-| Sends a `POST` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
+-}
+postNoContent : Client -> Key -> String -> Encode.Value -> (Result Remote.Problem () -> msg) -> Cmd msg
+postNoContent client key path body toMsg =
+    sendNoContent client (Just key) "POST" path (Http.jsonBody body) toMsg
 
 
 {-| Sends a `PUT` write with an `Idempotency-Key` and JSON body.
 -}
 put : Client -> Key -> String -> Encode.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 put client key path body decoder toMsg =
-    sendJson client (Just key) "PUT" path (Http.jsonBody body) decoder toMsg
+    sendJson Nothing client (Just key) "PUT" path (Http.jsonBody body) decoder toMsg
+
+
+{-| Sends a `PUT` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
+-}
+putNoContent : Client -> Key -> String -> Encode.Value -> (Result Remote.Problem () -> msg) -> Cmd msg
+putNoContent client key path body toMsg =
+    sendNoContent client (Just key) "PUT" path (Http.jsonBody body) toMsg
 
 
 {-| Sends a `PATCH` write with an `Idempotency-Key` and JSON body.
 -}
 patch : Client -> Key -> String -> Encode.Value -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 patch client key path body decoder toMsg =
-    sendJson client (Just key) "PATCH" path (Http.jsonBody body) decoder toMsg
+    sendJson Nothing client (Just key) "PATCH" path (Http.jsonBody body) decoder toMsg
+
+
+{-| Sends a `PATCH` write with an `Idempotency-Key` and JSON body expecting `204 No Content`.
+-}
+patchNoContent : Client -> Key -> String -> Encode.Value -> (Result Remote.Problem () -> msg) -> Cmd msg
+patchNoContent client key path body toMsg =
+    sendNoContent client (Just key) "PATCH" path (Http.jsonBody body) toMsg
 
 
 {-| Sends a `DELETE` write with an `Idempotency-Key` and decodes a JSON response body.
 -}
 delete : Client -> Key -> String -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 delete client key path decoder toMsg =
-    sendJson client (Just key) "DELETE" path Http.emptyBody decoder toMsg
+    sendJson Nothing client (Just key) "DELETE" path Http.emptyBody decoder toMsg
 
 
 {-| Sends a `DELETE` write with an `Idempotency-Key` that expects an empty (`204 No Content`)
@@ -293,25 +346,49 @@ deleteNoContent client key path toMsg =
 -}
 upload : Client -> Key -> String -> List Http.Part -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
 upload client key path parts decoder toMsg =
-    sendJson client (Just key) "POST" path (Http.multipartBody parts) decoder toMsg
+    sendJson Nothing client (Just key) "POST" path (Http.multipartBody parts) decoder toMsg
 
 
-sendJson : Client -> Maybe Key -> String -> String -> Http.Body -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
-sendJson (Client cfg) maybeKey method path body decoder toMsg =
-    Http.request
+{-| Sends a `POST` multipart upload with a named `Http.track` progress tracker and an
+`Idempotency-Key`, so the UI can subscribe to `Http.track trackerName ...` for progress.
+-}
+uploadTracked : String -> Client -> Key -> String -> List Http.Part -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+uploadTracked trackerName client key path parts decoder toMsg =
+    sendJson (Just trackerName) client (Just key) "POST" path (Http.multipartBody parts) decoder toMsg
+
+
+sendJson : Maybe String -> Client -> Maybe Key -> String -> String -> Http.Body -> Decoder a -> (Result Remote.Problem a -> msg) -> Cmd msg
+sendJson tracker (Client cfg) maybeKey method path body decoder toMsg =
+    let
+        sender =
+            if cfg.withCredentials then
+                Http.riskyRequest
+
+            else
+                Http.request
+    in
+    sender
         { method = method
         , headers = requestHeaders cfg maybeKey
         , url = buildUrl cfg.basePath path
         , body = body
         , expect = Http.expectStringResponse toMsg (decodeResponse decoder)
         , timeout = cfg.timeout
-        , tracker = Nothing
+        , tracker = tracker
         }
 
 
 sendNoContent : Client -> Maybe Key -> String -> String -> Http.Body -> (Result Remote.Problem () -> msg) -> Cmd msg
 sendNoContent (Client cfg) maybeKey method path body toMsg =
-    Http.request
+    let
+        sender =
+            if cfg.withCredentials then
+                Http.riskyRequest
+
+            else
+                Http.request
+    in
+    sender
         { method = method
         , headers = requestHeaders cfg maybeKey
         , url = buildUrl cfg.basePath path
@@ -326,27 +403,35 @@ requestHeaders :
     { basePath : String
     , acceptLanguage : String
     , timeout : Maybe Float
+    , withCredentials : Bool
     , headers : List ( String, String )
     }
     -> Maybe Key
     -> List Http.Header
 requestHeaders cfg maybeKey =
     let
-        langHeader =
-            Http.header "Accept-Language" cfg.acceptLanguage
+        withExtras =
+            List.foldl (\( k, v ) acc -> upsertHeader k v acc)
+                [ ( "Accept-Language", cfg.acceptLanguage ) ]
+                cfg.headers
 
-        extraHeaders =
-            List.map (\( k, v ) -> Http.header k v) cfg.headers
-
-        keyHeader =
+        withKey =
             case maybeKey of
                 Just (Key k) ->
-                    [ Http.header "Idempotency-Key" k ]
+                    let
+                        cleaned =
+                            String.trim k
+                    in
+                    if String.isEmpty cleaned then
+                        withExtras
+
+                    else
+                        upsertHeader "Idempotency-Key" cleaned withExtras
 
                 Nothing ->
-                    []
+                    withExtras
     in
-    langHeader :: (extraHeaders ++ keyHeader)
+    List.map (\( k, v ) -> Http.header k v) withKey
 
 
 buildUrl : String -> String -> String
@@ -354,7 +439,17 @@ buildUrl base path =
     if String.startsWith "http://" path || String.startsWith "https://" path then
         path
 
-    else if String.startsWith (base ++ "/") path || path == base then
+    else if String.isEmpty path then
+        if String.isEmpty base then
+            "/"
+
+        else
+            base
+
+    else if String.startsWith "?" path then
+        base ++ path
+
+    else if String.startsWith (base ++ "/") path || String.startsWith (base ++ "?") path || path == base then
         path
 
     else if String.startsWith "/" path then
@@ -517,22 +612,50 @@ problemFromStatus status raw =
             Remote.problem (statusToKind status)
                 |> attachRawBody raw
 
+        fallbackCode =
+            Just ("http" ++ String.fromInt status)
+
         parsed =
             Decode.decodeString
-                (Decode.map2 Tuple.pair
+                (Decode.map4 (\c m d t -> { code = c, message = m, detail = d, title = t })
                     (Decode.maybe (Decode.field "code" Decode.string))
                     (Decode.maybe (Decode.field "message" Decode.string))
+                    (Decode.maybe (Decode.field "detail" Decode.string))
+                    (Decode.maybe (Decode.field "title" Decode.string))
                 )
                 raw
     in
     case parsed of
-        Ok ( maybeCode, maybeMessage ) ->
+        Ok p ->
+            let
+                chosenCode =
+                    firstNonEmpty [ p.code, fallbackCode ]
+
+                chosenDetail =
+                    firstNonEmpty [ p.message, p.detail, p.title ]
+            in
             base
-                |> applyMaybe Remote.withCode (nonEmptyMaybe maybeCode)
-                |> applyMaybe Remote.withDetail (nonEmptyMaybe maybeMessage)
+                |> applyMaybe Remote.withCode chosenCode
+                |> applyMaybe Remote.withDetail chosenDetail
 
         Err _ ->
             base
+                |> applyMaybe Remote.withCode fallbackCode
+
+
+firstNonEmpty : List (Maybe String) -> Maybe String
+firstNonEmpty candidates =
+    case candidates of
+        [] ->
+            Nothing
+
+        head :: rest ->
+            case nonEmptyMaybe head of
+                Just s ->
+                    Just s
+
+                Nothing ->
+                    firstNonEmpty rest
 
 
 attachRawBody : String -> Remote.Problem -> Remote.Problem
@@ -560,8 +683,17 @@ statusToKind status =
         404 ->
             Remote.notFound
 
+        408 ->
+            Remote.timeout
+
         409 ->
             Remote.conflict
+
+        413 ->
+            Remote.validation
+
+        415 ->
+            Remote.validation
 
         422 ->
             Remote.validation
@@ -646,6 +778,93 @@ conflictCurrent decoder problem =
         Nothing
 
 
+{-| `True` when the problem represents HTTP `401 Unauthorized`.
+-}
+isUnauthorized : Remote.Problem -> Bool
+isUnauthorized problem =
+    Remote.kind problem == Remote.unauthorized
+
+
+{-| `True` when the problem represents HTTP `403 Forbidden`.
+-}
+isForbidden : Remote.Problem -> Bool
+isForbidden problem =
+    Remote.kind problem == Remote.forbidden
+
+
+{-| `True` when the problem represents HTTP `404 Not Found`.
+-}
+isNotFound : Remote.Problem -> Bool
+isNotFound problem =
+    Remote.kind problem == Remote.notFound
+
+
+{-| `True` when the problem represents HTTP `409 Conflict`.
+-}
+isConflict : Remote.Problem -> Bool
+isConflict problem =
+    Remote.kind problem == Remote.conflict
+
+
+{-| `True` when the problem represents HTTP `400`, `413`, `415`, or `422` validation errors.
+-}
+isValidation : Remote.Problem -> Bool
+isValidation problem =
+    Remote.kind problem == Remote.validation
+
+
+{-| `True` when the server error `"code"` (or `"http<status>"` fallback) matches `expected`.
+-}
+hasCode : String -> Remote.Problem -> Bool
+hasCode expected problem =
+    Remote.code problem == Just expected
+
+
+{-| Extracts the localized error message for display (`Remote.detail` when non-empty,
+falling back to a translated message for the problem's `Remote.kind`).
+-}
+errorMessage : Locale.Locale -> Remote.Problem -> String
+errorMessage locale problem =
+    case nonEmptyMaybe (Remote.detail locale problem) of
+        Just msg ->
+            msg
+
+        Nothing ->
+            let
+                k =
+                    Remote.kind problem
+            in
+            if k == Remote.unauthorized then
+                Locale.pick locale { en = "You must sign in to continue.", nb = "Du må logge inn for å fortsette." }
+
+            else if k == Remote.forbidden then
+                Locale.pick locale { en = "You do not have permission for this action.", nb = "Du har ikke tilgang til denne handlingen." }
+
+            else if k == Remote.notFound then
+                Locale.pick locale { en = "The requested item was not found.", nb = "Finner ikke det forespurte elementet." }
+
+            else if k == Remote.conflict then
+                Locale.pick locale { en = "The record was modified by someone else.", nb = "Posten ble endret av noen andre." }
+
+            else if k == Remote.validation then
+                Locale.pick locale { en = "Check the highlighted fields.", nb = "Kontroller de markerte feltene." }
+
+            else if k == Remote.timeout then
+                Locale.pick locale { en = "The request timed out. Try again.", nb = "Forespørselen tok for lang tid. Prøv igjen." }
+
+            else if k == Remote.network then
+                Locale.pick locale { en = "Could not reach the server.", nb = "Får ikke kontakt med serveren." }
+
+            else if k == Remote.tooManyRequests then
+                Locale.pick locale { en = "Too many requests. Wait a moment and try again.", nb = "For mange forespørsler. Vent litt og prøv igjen." }
+
+            else if k == Remote.server then
+                Locale.pick locale { en = "A server error occurred. Try again shortly.", nb = "Det oppstod en serverfeil. Prøv igjen straks." }
+
+            else
+                Locale.pick locale { en = "Something went wrong.", nb = "Noe gikk galt." }
+
+
 
 -- LISTS AND PAGING
 
@@ -665,10 +884,17 @@ type alias Page a =
 pageDecoder : Decoder a -> Decoder (Page a)
 pageDecoder itemDecoder =
     Decode.map4 Page
-        (Decode.field "items" (Decode.list itemDecoder))
+        (itemsDecoder itemDecoder)
         (Decode.field "total" Decode.int)
         (Decode.oneOf [ Decode.field "page" Decode.int, Decode.succeed 1 ])
         (Decode.oneOf [ Decode.field "pageSize" Decode.int, Decode.succeed 25 ])
+
+
+{-| Decodes a `{ items : [...] }` list envelope returned by platform and SaaS list endpoints.
+-}
+itemsDecoder : Decoder a -> Decoder (List a)
+itemsDecoder itemDecoder =
+    Decode.field "items" (Decode.list itemDecoder)
 
 
 {-| Adapts a decoded `Page a` directly into a `Klar.ServerList.Answer a`.
@@ -716,12 +942,34 @@ tableQueryParams q =
            ]
 
 
+{-| Safely appends query parameters to `path`, using `"&"` when `path` already contains `"?"`.
+-}
+withQuery : String -> List Url.Builder.QueryParameter -> String
+withQuery path params =
+    let
+        qs =
+            Url.Builder.toQuery params
+    in
+    if String.isEmpty qs then
+        path
+
+    else if String.contains "?" path then
+        if String.endsWith "?" path || String.endsWith "&" path then
+            path ++ String.dropLeft 1 qs
+
+        else
+            path ++ "&" ++ String.dropLeft 1 qs
+
+    else
+        path ++ qs
+
+
 {-| Builds a `klar-go` list endpoint path with query parameters from a `Table.Query`
 (for example `Api.listUrl "/orders" query`).
 -}
 listUrl : String -> Table.Query -> String
 listUrl path q =
-    path ++ Url.Builder.toQuery (tableQueryParams q)
+    withQuery path (tableQueryParams q)
 
 
 {-| Builds a `klar-go` list endpoint path with query parameters from a `ServerList.Request`,
@@ -734,7 +982,7 @@ serverListUrl path req =
         extra =
             List.map (\( k, v ) -> Url.Builder.string k v) req.params
     in
-    path ++ Url.Builder.toQuery (tableQueryParams req.query ++ extra)
+    withQuery path (tableQueryParams req.query ++ extra)
 
 
 {-| Builds a scrolling block URL with `offset`, `limit` and optional `q`.
@@ -749,13 +997,12 @@ scrollUrl path block =
             else
                 [ Url.Builder.string "q" block.search ]
     in
-    path
-        ++ Url.Builder.toQuery
-            ([ Url.Builder.int "offset" block.offset
-             , Url.Builder.int "limit" block.limit
-             ]
-                ++ searchParam
-            )
+    withQuery path
+        ([ Url.Builder.int "offset" block.offset
+         , Url.Builder.int "limit" block.limit
+         ]
+            ++ searchParam
+        )
 
 
 
@@ -776,9 +1023,53 @@ type alias Changes a =
 changesDecoder : Decoder a -> Decoder (Changes a)
 changesDecoder itemDecoder =
     Decode.map3 Changes
-        (Decode.field "items" (Decode.list itemDecoder))
+        (itemsDecoder itemDecoder)
         (Decode.field "cursor" Decode.int)
         (Decode.oneOf [ Decode.field "hasMore" Decode.bool, Decode.succeed False ])
+
+
+{-| One event emitted by `klar-go`'s `EnableChanges` / `EmitChange` log (`GET /api/changes`).
+-}
+type alias ChangeEvent =
+    { seq : Int
+    , entity : String
+    , entityId : String
+    , action : String
+    , summary : String
+    , actor : String
+    , at : String
+    }
+
+
+{-| Decodes one `ChangeEvent` from `klar-go`'s `GET /api/changes` feed.
+-}
+changeEventDecoder : Decoder ChangeEvent
+changeEventDecoder =
+    Decode.map7 ChangeEvent
+        (Decode.field "seq" Decode.int)
+        (Decode.field "entity" Decode.string)
+        (Decode.field "entityId" Decode.string)
+        (Decode.field "action" Decode.string)
+        (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "actor" Decode.string, Decode.succeed "" ])
+        (Decode.field "at" Decode.string)
+
+
+{-| Notification inbox envelope returned by `klar-go`'s `GET /api/notifications`.
+-}
+type alias Notifications =
+    { items : List Notification
+    , unreadCount : Int
+    }
+
+
+{-| Decodes the full `GET /api/notifications` inbox response `{ items, unreadCount }`.
+-}
+notificationsDecoder : Decoder Notifications
+notificationsDecoder =
+    Decode.map2 Notifications
+        (itemsDecoder notificationDecoder)
+        (Decode.oneOf [ Decode.field "unreadCount" Decode.int, Decode.succeed 0 ])
 
 
 {-| One notification item returned by `klar-go`'s `GET /api/notifications`.
@@ -795,7 +1086,8 @@ type alias Notification =
     }
 
 
-{-| Decodes a notification item from `klar-go`'s notifications service.
+{-| Decodes a notification item from `klar-go`'s notifications service, normalizing
+empty or missing `readAt` timestamps to `Nothing`.
 -}
 notificationDecoder : Decoder Notification
 notificationDecoder =
@@ -806,5 +1098,12 @@ notificationDecoder =
         (Decode.oneOf [ Decode.field "body" Decode.string, Decode.succeed "" ])
         (Decode.oneOf [ Decode.field "entity" Decode.string, Decode.succeed "" ])
         (Decode.oneOf [ Decode.field "entityId" Decode.string, Decode.succeed "" ])
-        (Decode.oneOf [ Decode.field "readAt" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.oneOf
+            [ Decode.field "readAt"
+                (Decode.nullable Decode.string
+                    |> Decode.map (Maybe.andThen (\s -> nonEmptyMaybe (Just s)))
+                )
+            , Decode.succeed Nothing
+            ]
+        )
         (Decode.field "createdAt" Decode.string)

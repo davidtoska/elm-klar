@@ -17,12 +17,15 @@ import (
 
 func newTestSaas(t *testing.T) (*platform.Platform, http.Handler) {
 	t.Helper()
+	oldRounds := klar.PasswordRounds
+	klar.PasswordRounds = 100
+	t.Cleanup(func() { klar.PasswordRounds = oldRounds })
 	files := fstest.MapFS{
 		"index.html": {Data: []byte("<!doctype html><html><body>Klar SaaS</body></html>")},
 		"main.js":    {Data: []byte("window.Elm = {};")},
 	}
 	fixed := time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
-	p, h, err := buildServer(t.TempDir(), files, true, func() time.Time { return fixed })
+	p, h, err := buildServer(t.TempDir(), files, true, false, func() time.Time { return fixed })
 	if err != nil {
 		t.Fatalf("buildServer: %v", err)
 	}
@@ -171,5 +174,36 @@ func TestSaasVerticalSliceServer(t *testing.T) {
 	_ = json.Unmarshal(demoRec.Body.Bytes(), &demoPayload)
 	if len(demoPayload.Staff) < 2 || len(demoPayload.Staff[0].Code) != 6 {
 		t.Fatalf("expected 2 demo staff accounts with 6-digit TOTP codes, got %+v", demoPayload)
+	}
+
+	// ScopeRecord enforced on invoice history & comments: Bob (ScopeOwn) gets 404 on Alice's invoice #1.
+	if rec := doHTTP(t, h, http.MethodGet, "/apps/invoices/api/history/invoice/1", "", nil, bob); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected Bob GET Alice invoice history -> 404, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doHTTP(t, h, http.MethodGet, "/apps/invoices/api/comments/invoice/1", "", nil, bob); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected Bob GET Alice invoice comments -> 404, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doHTTP(t, h, http.MethodPost, "/apps/invoices/api/comments/invoice/1", "bob-comment-hijack", map[string]any{"body": "hijack"}, bob); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected Bob POST Alice invoice comment -> 404, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// CSV export honors ResourceScopeList (Alice gets 4 invoices incl INV-2026-0004, Bob gets 1).
+	expA := doHTTP(t, h, http.MethodGet, "/apps/invoices/api/invoices/export", "", nil, alice)
+	if expA.Code != http.StatusOK || !strings.Contains(expA.Body.String(), "INV-2026-0004") || !strings.Contains(expA.Body.String(), "Nordic Freight AS") {
+		t.Fatalf("Alice CSV export failed: %d %s", expA.Code, expA.Body.String())
+	}
+	expB := doHTTP(t, h, http.MethodGet, "/apps/invoices/api/invoices/export", "", nil, bob)
+	if expB.Code != http.StatusOK || strings.Contains(expB.Body.String(), "Nordic Freight AS") || !strings.Contains(expB.Body.String(), "INV-2026-0003") {
+		t.Fatalf("Bob CSV export must only include Bob's invoice: %d %s", expB.Code, expB.Body.String())
+	}
+
+	// Archiving an invoice blocks state transitions (409 archived).
+	archRec := doHTTP(t, h, http.MethodPost, "/apps/invoices/api/invoices/2/archive", "arch-2", map[string]any{"version": 1}, alice)
+	if archRec.Code != http.StatusOK {
+		t.Fatalf("archive invoice 2: %d %s", archRec.Code, archRec.Body.String())
+	}
+	archTrans := doHTTP(t, h, http.MethodPost, "/apps/invoices/api/invoices/2/transition", "tr-arch-2", map[string]any{"event": "send", "version": 2}, alice)
+	if archTrans.Code != http.StatusConflict {
+		t.Fatalf("expected transitioning archived invoice -> 409, got %d %s", archTrans.Code, archTrans.Body.String())
 	}
 }

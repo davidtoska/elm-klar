@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const attachmentsSchema = `
@@ -269,15 +270,13 @@ func (a *App[U]) EnableAttachments(cfg AttachmentConfig) error {
 		}); err != nil {
 			return nil, err
 		}
-		var remaining int
-		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM klar_attachments WHERE sha256 = ?`, att.SHA256).Scan(&remaining); err != nil {
-			return nil, err
-		}
-		if remaining == 0 {
-			if err := removeCASBlob(baseDir, att.SHA256); err != nil {
-				return nil, err
+		digest := att.SHA256
+		c.OnCommit(func() {
+			var remaining int
+			if err := a.db.QueryRow(`SELECT COUNT(*) FROM klar_attachments WHERE sha256 = ?`, digest).Scan(&remaining); err == nil && remaining == 0 {
+				_ = removeCASBlob(baseDir, digest)
 			}
-		}
+		})
 		c.Status = http.StatusNoContent
 		return nil, nil
 	})
@@ -377,10 +376,46 @@ func sanitizeAttachmentName(name string) string {
 	clean := strings.TrimSpace(b.String())
 	clean = strings.TrimLeft(clean, ".")
 	if len(clean) > 255 {
-		clean = clean[:255]
+		clean = truncateUTF8Bytes(clean, 255)
 	}
 	if clean == "" {
 		return "file"
+	}
+	return clean
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := 0
+	for idx, r := range s {
+		rl := utf8.RuneLen(r)
+		if idx+rl > maxBytes {
+			break
+		}
+		n = idx + rl
+	}
+	return s[:n]
+}
+
+// safeDispositionFilename strips path separators and control characters from a
+// Content-Disposition filename so mime.FormatMediaType never falls back to inline.
+func safeDispositionFilename(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	var b strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	clean := truncateUTF8Bytes(strings.TrimSpace(b.String()), 255)
+	if clean == "" {
+		return "download"
 	}
 	return clean
 }

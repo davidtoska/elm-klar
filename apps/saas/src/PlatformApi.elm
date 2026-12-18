@@ -10,6 +10,7 @@ module PlatformApi exposing
     , DemoUser
     , FeatureFlag
     , GroupItem
+    , InspectedTenant
     , MeAppAccess
     , PlanItem
     , PlatformAuditItem
@@ -22,6 +23,7 @@ module PlatformApi exposing
     , TenantDetail
     , TenantPlanUsage
     , TenantUser
+    , TotpSetup
     , UserSessionItem
     , accountApproveSupport
     , accountCreateInvitation
@@ -45,6 +47,8 @@ module PlatformApi exposing
     , meListSessions
     , meRevokeApiKey
     , meRevokeSession
+    , meTotpConfirm
+    , meTotpSetup
     , signIn
     , signOut
     , staffApprove
@@ -52,6 +56,7 @@ module PlatformApi exposing
     , staffCreateStaff
     , staffCreateSupportRequest
     , staffCreateTenant
+    , staffInspectTenant
     , staffListApprovals
     , staffListAudit
     , staffListDatabases
@@ -299,6 +304,18 @@ type alias PlanItem =
     }
 
 
+type alias TotpSetup =
+    { secret : String
+    , uri : String
+    }
+
+
+type alias InspectedTenant =
+    { tenant : TenantDetail
+    , supportAccess : Bool
+    }
+
+
 type alias FeatureFlag =
     { appName : String
     , key : String
@@ -403,6 +420,16 @@ meCreateApiKey settings key name scopeStr msg =
 meRevokeApiKey : Settings -> Api.Key -> Int -> (Result Remote.Problem () -> msg) -> Cmd msg
 meRevokeApiKey settings key keyId msg =
     Api.deleteNoContent (accountClient settings) key ("/me/api-keys/" ++ String.fromInt keyId) msg
+
+
+meTotpSetup : Settings -> Api.Key -> (Result Remote.Problem TotpSetup -> msg) -> Cmd msg
+meTotpSetup settings key msg =
+    Api.post (accountClient settings) key "/me/totp/setup" (Encode.object []) totpSetupDecoder msg
+
+
+meTotpConfirm : Settings -> Api.Key -> String -> (Result Remote.Problem Bool -> msg) -> Cmd msg
+meTotpConfirm settings key code msg =
+    Api.post (accountClient settings) key "/me/totp/confirm" (Encode.object [ ( "code", Encode.string code ) ]) (Decode.field "totpEnabled" Decode.bool) msg
 
 
 meApps : Settings -> (Result Remote.Problem (List MeAppAccess) -> msg) -> Cmd msg
@@ -624,6 +651,25 @@ staffUpsertFlag settings key appName flagKey desc pct defOn msg =
                 ]
     in
     Api.put (platformClient settings) key ("/flags/" ++ appName ++ "/" ++ flagKey) body featureFlagDecoder msg
+
+
+staffInspectTenant : Settings -> Int -> (Result Remote.Problem InspectedTenant -> msg) -> Cmd msg
+staffInspectTenant settings tenantId msg =
+    Api.get (platformClient settings) ("/support/tenants/" ++ String.fromInt tenantId) inspectedTenantDecoder msg
+
+
+totpSetupDecoder : Decoder TotpSetup
+totpSetupDecoder =
+    Decode.map2 TotpSetup
+        (Decode.field "secret" Decode.string)
+        (Decode.field "uri" Decode.string)
+
+
+inspectedTenantDecoder : Decoder InspectedTenant
+inspectedTenantDecoder =
+    Decode.map2 InspectedTenant
+        (Decode.field "tenant" tenantDetailDecoder)
+        (optBool "supportAccess")
 
 
 staffListStaff : Settings -> (Result Remote.Problem (List StaffMember) -> msg) -> Cmd msg

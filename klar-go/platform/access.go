@@ -115,6 +115,13 @@ func (p *Platform) ResolveAccess(tenantID, userID int64, appName string) (*Acces
 }
 
 func (p *Platform) resolveAccess(tenantID, userID int64, appName string, isAPIKey bool, keyScopes []string) (*Access, error) {
+	return p.resolveAccessDB(p.db, tenantID, userID, appName, isAPIKey, keyScopes)
+}
+
+func (p *Platform) resolveAccessDB(db klar.DB, tenantID, userID int64, appName string, isAPIKey bool, keyScopes []string) (*Access, error) {
+	if db == nil {
+		db = p.db
+	}
 	acc := &Access{
 		UserID:      userID,
 		TenantID:    tenantID,
@@ -129,7 +136,7 @@ func (p *Platform) resolveAccess(tenantID, userID int64, appName string, isAPIKe
 
 	// Level 1a: verify active membership.
 	var status, dept, team string
-	err := p.db.QueryRow(
+	err := db.QueryRow(
 		`SELECT status, department, team FROM platform_memberships WHERE tenant_id=? AND user_id=?`,
 		tenantID, userID,
 	).Scan(&status, &dept, &team)
@@ -147,7 +154,7 @@ func (p *Platform) resolveAccess(tenantID, userID int64, appName string, isAPIKe
 
 	// Level 1b: verify tenant has app enabled and plan allows it.
 	var enabled int
-	err = p.db.QueryRow(
+	err = db.QueryRow(
 		`SELECT enabled FROM platform_tenant_apps WHERE tenant_id=? AND app_name=?`,
 		tenantID, appName,
 	).Scan(&enabled)
@@ -157,7 +164,7 @@ func (p *Platform) resolveAccess(tenantID, userID int64, appName string, isAPIKe
 	if err != nil {
 		return nil, err
 	}
-	allowedByPlan, err := p.planAllowsApp(tenantID, appName)
+	allowedByPlan, err := p.planAllowsAppDB(db, tenantID, appName)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +180,7 @@ func (p *Platform) resolveAccess(tenantID, userID int64, appName string, isAPIKe
 	}
 
 	// Fetch all roles assigned to user directly OR via groups for this (tenant, app) or wildcard '*'.
-	rows, err := p.db.Query(`
+	rows, err := db.Query(`
 		SELECT DISTINCT r.id, r.app_name, r.name, r.permissions_json, r.scopes_json, r.is_admin
 		FROM platform_roles r
 		WHERE r.tenant_id = ?
@@ -312,6 +319,15 @@ func (p *Platform) IsTenantAdmin(tenantID, userID int64) (bool, error) {
 
 // activeTenantAdminIDs returns the set of active user IDs who hold a tenant admin role in tenantID.
 func (p *Platform) activeTenantAdminIDs(db klar.DB, tenantID int64) ([]int64, error) {
+	return p.activeAdminIDsQuery(db, tenantID, `(r.app_name = '*' OR r.app_name = 'account')`)
+}
+
+// activeWildcardAdminIDs returns the set of active user IDs who hold a full wildcard '*' admin role in tenantID.
+func (p *Platform) activeWildcardAdminIDs(db klar.DB, tenantID int64) ([]int64, error) {
+	return p.activeAdminIDsQuery(db, tenantID, `r.app_name = '*'`)
+}
+
+func (p *Platform) activeAdminIDsQuery(db klar.DB, tenantID int64, appFilter string) ([]int64, error) {
 	if db == nil {
 		db = p.db
 	}
@@ -323,7 +339,7 @@ func (p *Platform) activeTenantAdminIDs(db klar.DB, tenantID int64) ([]int64, er
 		WHERE m.tenant_id = ? AND m.status = 'active'
 		  AND u.disabled_at IS NULL AND u.locked_at IS NULL
 		  AND r.is_admin = 1
-		  AND (r.app_name = '*' OR r.app_name = 'account')
+		  AND `+appFilter+`
 		  AND (
 		    r.id IN (SELECT role_id FROM platform_member_roles WHERE tenant_id = ? AND user_id = m.user_id)
 		    OR r.id IN (

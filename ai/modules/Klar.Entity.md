@@ -36,11 +36,20 @@ type Field record value  -- opaque: no constructors are exposed
 text : String -> (record -> String) -> Field record String
 optionalText : String -> (record -> Maybe String) -> Field record (Maybe String)
 int : String -> (record -> Int) -> Field record Int
+optionalInt : String -> (record -> Maybe Int) -> Field record (Maybe Int)
 float : String -> (record -> Float) -> Field record Float
+optionalFloat : String -> (record -> Maybe Float) -> Field record (Maybe Float)
 bool : String -> (record -> Bool) -> Field record Bool
+optionalBool : String -> (record -> Maybe Bool) -> Field record (Maybe Bool)
 money : String -> (record -> Money.Money) -> Field record Money.Money
+optionalMoney : String -> (record -> Maybe Money.Money) -> Field record (Maybe Money.Money)
 date : String -> (record -> Date.Date) -> Field record Date.Date
+optionalDate : String -> (record -> Maybe Date.Date) -> Field record (Maybe Date.Date)
 choice : String -> List String -> (record -> String) -> Field record String
+optionalChoice : String -> List String -> (record -> Maybe String) -> Field record (Maybe String)
+ref : String -> (record -> Int) -> Field record Int
+optionalRef : String -> (record -> Maybe Int) -> Field record (Maybe Int)
+email : String -> (record -> String) -> Field record String
 
 -- Field modifiers
 label : { en : String, nb : String } -> Field record value -> Field record value
@@ -63,12 +72,18 @@ encodeVersionedInput :
     -> record
     -> Json.Encode.Value
 column : Locale.Locale -> Field record value -> Table.Column (Entity record) msg
+columnWith :
+    Locale.Locale
+    -> List (Table.ColumnAttribute (Entity record) msg)
+    -> Field record value
+    -> Table.Column (Entity record) msg
 
 -- Go-to-Elm contract verification
 type alias FieldContract =
     { name : String
     , fieldType : String
     , required : Bool
+    , email : Bool
     , readOnly : Bool
     , detailOnly : Bool
     , sortable : Bool
@@ -239,6 +254,14 @@ int : String -> (record -> Int) -> Field record Int
 
 A whole-number field (`"int"` in contract JSON).
 
+### `optionalInt`
+
+```elm
+optionalInt : String -> (record -> Maybe Int) -> Field record (Maybe Int)
+```
+
+An optional whole-number field (`"int"` in contract JSON) decoding `null` or missing keys as `Nothing`.
+
 ### `float`
 
 ```elm
@@ -246,6 +269,14 @@ float : String -> (record -> Float) -> Field record Float
 ```
 
 A floating-point number field (`"float"` in contract JSON).
+
+### `optionalFloat`
+
+```elm
+optionalFloat : String -> (record -> Maybe Float) -> Field record (Maybe Float)
+```
+
+An optional floating-point number field (`"float"` in contract JSON) decoding `null` or missing keys as `Nothing`.
 
 ### `bool`
 
@@ -255,6 +286,14 @@ bool : String -> (record -> Bool) -> Field record Bool
 
 A boolean field (`"bool"` in contract JSON).
 
+### `optionalBool`
+
+```elm
+optionalBool : String -> (record -> Maybe Bool) -> Field record (Maybe Bool)
+```
+
+An optional boolean field (`"bool"` in contract JSON) decoding `null` or missing keys as `Nothing`.
+
 ### `money`
 
 ```elm
@@ -262,6 +301,15 @@ money : String -> (record -> Money.Money) -> Field record Money.Money
 ```
 
 An exact money field matching `klar.Money` (`{ "amount": <minor>, "currency": "NOK" }`).
+
+### `optionalMoney`
+
+```elm
+optionalMoney : String -> (record -> Maybe Money.Money) -> Field record (Maybe Money.Money)
+```
+
+An optional money field matching `klar.Money`, decoding `null`, missing keys, or a zero
+struct `{ "amount": 0, "currency": "" }` as `Nothing`, and encoding `Nothing` as `{ "amount": 0, "currency": "" }`.
 
 ### `date`
 
@@ -271,6 +319,15 @@ date : String -> (record -> Date.Date) -> Field record Date.Date
 
 A calendar date field encoded as ISO 8601 `"YYYY-MM-DD"`.
 
+### `optionalDate`
+
+```elm
+optionalDate : String -> (record -> Maybe Date.Date) -> Field record (Maybe Date.Date)
+```
+
+An optional calendar date field decoding `null`, missing keys, or `""` as `Nothing`,
+and encoding `Nothing` as `""`. Uses `Table.maybeDate` when projected into a table column.
+
 ### `choice`
 
 ```elm
@@ -278,6 +335,40 @@ choice : String -> List String -> (record -> String) -> Field record String
 ```
 
 A constrained string enum field whose allowed values are recorded in the contract.
+Decodes `null` as `""`.
+
+### `optionalChoice`
+
+```elm
+optionalChoice : String -> List String -> (record -> Maybe String) -> Field record (Maybe String)
+```
+
+An optional constrained string enum field decoding `null`, missing keys, or `""` as `Nothing`.
+
+### `ref`
+
+```elm
+ref : String -> (record -> Int) -> Field record Int
+```
+
+A foreign-key or entity reference id field (`"id"` in contract JSON, matching `klar.ID[T]`).
+
+### `optionalRef`
+
+```elm
+optionalRef : String -> (record -> Maybe Int) -> Field record (Maybe Int)
+```
+
+An optional foreign-key or entity reference id field (`"id"` in contract JSON, matching `*klar.ID[T]`).
+
+### `email`
+
+```elm
+email : String -> (record -> String) -> Field record String
+```
+
+An email address string field (`"string"` with `email = True` in the field contract,
+matching Go `klar:",email"` tags).
 
 ## Field modifiers
 
@@ -409,6 +500,19 @@ Derives a typed `Klar.Table.Column` for an `Entity record` from a single field
 definition, with translated label, type-aware formatting and `Table.unsortable` when
 the field is not marked `sortable`.
 
+### `columnWith`
+
+```elm
+columnWith :
+    Locale.Locale
+    -> List (Table.ColumnAttribute (Entity record) msg)
+    -> Field record value
+    -> Table.Column (Entity record) msg
+```
+
+Like `column`, and appends extra `Klar.Table.ColumnAttribute` values (for example
+`Table.width` or `Table.filterText`) after the field's default attributes.
+
 ## Go-to-Elm contract verification
 
 ### `FieldContract`
@@ -418,6 +522,7 @@ type alias FieldContract =
     { name : String
     , fieldType : String
     , required : Bool
+    , email : Bool
     , readOnly : Bool
     , detailOnly : Bool
     , sortable : Bool

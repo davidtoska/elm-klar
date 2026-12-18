@@ -559,7 +559,7 @@ tabsSection playground locale model =
             [ "Tabs" ]
             { title = "Boxed tabs"
             , description = Just "The tabs are joined to the panel below them. Counts are shown whole, grouped the way the language writes numbers."
-            , code = Just "Tabs.view TabsMsg [ Tabs.boxed, Tabs.tabs tabs ] model.tabs"
+            , code = Just "Tabs.view TabsMsg [ Tabs.boxed, Tabs.ariaLabel \"Order details\", Tabs.tabs tabs ] model.tabs"
             }
             (Tabs.view BoxedTabsMsg
                 (Options.klarTabs playground
@@ -613,7 +613,7 @@ tabsSection playground locale model =
             [ "Tabs" ]
             { title = "Vertical tabs"
             , description = Just "The tabs stacked beside their panel, for settings pages and detail panes. Arrow Up and Down move between them, and the list says aria-orientation vertical."
-            , code = Just "Tabs.view TabsMsg [ Tabs.vertical, Tabs.tabs tabs ] model.tabs"
+            , code = Just "Tabs.view TabsMsg [ Tabs.vertical, Tabs.ariaLabel \"Order settings\", Tabs.tabs tabs ] model.tabs"
             }
             (Tabs.view VerticalTabsMsg
                 (Options.klarTabs playground
@@ -695,7 +695,7 @@ tabsSection playground locale model =
             [ "Tabs" ]
             { title = "Manual activation"
             , description = Just "Arrow Right and Left only move focus. Enter or Space selects the tab. Good when switching is expensive."
-            , code = Just "Tabs.view TabsMsg [ Tabs.manual, Tabs.tabs tabs ] model.tabs"
+            , code = Just "Tabs.view TabsMsg [ Tabs.manual, Tabs.ariaLabel \"Steps\", Tabs.tabs tabs ] model.tabs"
             }
             (Tabs.view ManualTabsMsg
                 (Options.klarTabs playground

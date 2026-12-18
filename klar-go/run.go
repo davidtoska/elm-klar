@@ -60,6 +60,15 @@ type Job struct {
 //		}
 //	}()
 func (a *App[U]) Run(job Job, h Handler[U]) error {
+	return a.RunContext(context.Background(), job, h)
+}
+
+// RunContext is like [App.Run] but attaches ctx to the synthetic request so handlers and
+// durable jobs observe shutdown cancellation via c.R.Context().
+func (a *App[U]) RunContext(ctx context.Context, job Job, h Handler[U]) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if len(job.Key) > 120 {
 		return fmt.Errorf("klar: Job.Key is %d characters; at most 120", len(job.Key))
 	}
@@ -71,7 +80,7 @@ func (a *App[U]) Run(job Job, h Handler[U]) error {
 		actor = "system"
 	}
 	r := &http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/system"}, Header: http.Header{}, Host: "system"}
-	r = r.WithContext(context.Background())
+	r = r.WithContext(ctx)
 	c := &Ctx[U]{W: nowhere{}, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: "en",
 		userID: systemUser, system: actor, key: job.Key, tenant: job.Tenant, tenanted: true}
 	_, err := a.change(c, func(c *Ctx[U]) (out any, err error) {
