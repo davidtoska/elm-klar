@@ -29,10 +29,12 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Sprints.Form exposing (fields, form)
 import Page.Sprints.Plan as Plan
 import Page.Sprints.Print as Print
 import Page.Sprints.Report as Report
-import Page.Sprints.Types exposing (Event(..), Model, Msg(..), fields, form)
+import Page.Sprints.Suggestion as Suggestion
+import Page.Sprints.Types exposing (Event(..), Model, Msg(..))
 import Page.Sprints.View as View
 import Route exposing (SprintsTarget(..))
 import Url.Builder
@@ -49,6 +51,7 @@ init ctx target =
 
         list =
             (ServerList.init "sprints" []).state
+                |> ServerList.setParamNames [ "project" ]
                 |> ServerList.setParams (projectParams projectKey)
                 |> .state
 
@@ -76,6 +79,7 @@ init ctx target =
             , closeDialog = ConfirmDialog.init "sprint-close-dialog"
             , actionProblem = Nothing
             , form = Form.init form
+            , suggestion = Nothing
             , keys = Api.newKeyBook prefix
             , generation = 0
             , report = report
@@ -398,7 +402,7 @@ update ctx msg model =
                             fill sprint fresh_
 
                         Nothing ->
-                            Form.set fields.project projectId fresh_
+                            Form.set fields.project projectId fresh_ |> Form.markClean
 
                 ( modal, cmd ) =
                     Modal.open
@@ -410,7 +414,18 @@ update ctx msg model =
                         )
                         model.formModal
             in
-            ( { model | form = state, editing = record, formModal = modal }, Cmd.map FormModalMsg cmd, Nothing )
+            ( { model | form = state, editing = record, formModal = modal, suggestion = Nothing }
+            , Cmd.batch
+                [ Cmd.map FormModalMsg cmd
+                , case ( record, projectId ) of
+                    ( Nothing, Just id ) ->
+                        Suggestion.get id Suggested
+
+                    _ ->
+                        Cmd.none
+                ]
+            , Nothing
+            )
 
         FormModalMsg inner ->
             let
@@ -423,8 +438,33 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.update form inner model.form
+
+                project =
+                    Form.get fields.project state
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, Nothing )
+            ( { model | form = state }
+            , Cmd.batch
+                [ Cmd.map FormMsg cmd
+                , case ( model.editing, project, project == Form.get fields.project model.form ) of
+                    ( Nothing, Just id, False ) ->
+                        Suggestion.get id Suggested
+
+                    _ ->
+                        Cmd.none
+                ]
+            , Nothing
+            )
+
+        Suggested (Ok next) ->
+            if model.editing == Nothing then
+                ( { model | form = Suggestion.apply model.suggestion next model.form, suggestion = Just next }, Cmd.none, Nothing )
+
+            else
+                ( model, Cmd.none, Nothing )
+
+        Suggested (Err failure) ->
+            -- The suggestion is a help, not a need: the form stays empty and says nothing.
+            ( model, Cmd.none, expiredOf (Err failure) )
 
         Save ->
             let

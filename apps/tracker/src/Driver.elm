@@ -357,7 +357,7 @@ storeProject model key =
     Api.send
         { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]), key = Just (model.seed ++ "-proj" ++ String.fromInt model.sequence ++ key) }
         (D.succeed ())
-        ProjectStored
+        (ProjectStored (Maybe.andThen .currentProject (sessionOf model)))
 
 
 {-| A project route for another project than the current one makes it current, here and on the server.

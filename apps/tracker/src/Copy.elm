@@ -1,6 +1,7 @@
 module Copy exposing
     ( accountMenu
     , activityLine
+    , allIssues
     , appName
     , apply
     , assignee
@@ -168,6 +169,11 @@ email l =
 password : Locale -> String
 password l =
     pick l "Password" "Passord"
+
+
+allIssues : Locale -> String
+allIssues l =
+    pick l "All issues" "Alle saker"
 
 
 backlog : Locale -> String

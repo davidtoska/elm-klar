@@ -325,7 +325,7 @@ title : Locale -> Route -> String
 title l route =
     case route of
         BacklogRoute ->
-            Copy.backlog l
+            Copy.allIssues l
 
         ProjectBacklogRoute ->
             Copy.backlog l

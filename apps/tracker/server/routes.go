@@ -50,6 +50,7 @@ func (s *Server) routes() {
 	route("GET /api/projects/{id}/workflow", readIssues, s.getWorkflow)
 	route("GET /api/projects/{id}/backlog", readIssues, s.backlog)
 	route("GET /api/projects/{id}/overview", readIssues, s.projectOverview)
+	route("GET /api/projects/{id}/next-sprint", "sprint.manage", s.nextSprint)
 	list("GET /api/projects/{id}/activity", reports, activityRule, s.projectActivity)
 	route("PATCH /api/labels/{id}", "project.manage", s.patchLabel)
 	route("POST /api/projects", "project.create", s.createProject)

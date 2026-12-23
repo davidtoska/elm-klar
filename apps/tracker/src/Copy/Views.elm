@@ -192,7 +192,7 @@ scopeName l scope =
         myIssues l
 
     else
-        Copy.backlog l
+        Copy.allIssues l
 
 
 shared : Locale -> String

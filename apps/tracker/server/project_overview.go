@@ -158,8 +158,8 @@ func (s *Server) projectOverview(c *Ctx) (any, error) {
 		if err = fill(`SELECT substr(created_at,1,10),count(*) FROM issues WHERE project=? AND deleted_at='' AND substr(created_at,1,10)>=? GROUP BY 1`, func(d *OverviewDay, n int) { d.Created = n }); err != nil {
 			return nil, err
 		}
-		if err = fill(`SELECT substr(i.updated_at,1,10),count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status
- WHERE i.project=? AND i.deleted_at='' AND w.category='done' AND substr(i.updated_at,1,10)>=? GROUP BY 1`, func(d *OverviewDay, n int) { d.Closed = n }); err != nil {
+		if err = fill(`SELECT substr(i.closed_at,1,10),count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status
+ WHERE i.project=? AND i.deleted_at='' AND w.category='done' AND substr(i.closed_at,1,10)>=? GROUP BY 1`, func(d *OverviewDay, n int) { d.Closed = n }); err != nil {
 			return nil, err
 		}
 	}

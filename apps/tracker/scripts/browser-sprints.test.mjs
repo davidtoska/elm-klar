@@ -75,6 +75,7 @@ test('J8 sprint: the closed report of API shows commitment, added after start an
   assert.equal(ordered.length, before.length + 2);
   // The order, with the keys: pick up the last issue, move it to the top, drop it.
   const last = ordered[ordered.length - 1];
+  await page.wait(`Array.from(document.querySelectorAll('button')).some(b => (b.getAttribute('aria-label') || '').startsWith(${JSON.stringify(last.key)}) && !(b.getAttribute('aria-label') || '').startsWith('Move'))`, 'the handle of the added issue');
   await page.evaluate(`(() => { const h = Array.from(document.querySelectorAll('button')).find(b => (b.getAttribute('aria-label') || '').startsWith(${JSON.stringify(last.key)}) && !(b.getAttribute('aria-label') || '').startsWith('Move')); h.focus(); })()`);
   await page.key(' ');
   for (let i = 0; i < ordered.length; i++) await page.key('ArrowUp');
@@ -163,6 +164,10 @@ test('S19 list: sprints of the current project in a server list, the form in a m
   await signIn(page, server.url, people.ada);
   await goto(page, `${server.url}/sprints`);
   await page.wait('document.querySelectorAll("table tbody tr, [role=row]").length > 2', 'the rows of the list');
+  // Only the sprints of the project in the filter: a list that forgets its parameter shows them all.
+  const current = (await api(server.url, ada, 'GET', '/api/session')).body.currentProject;
+  const keys = await page.evaluate(`Array.from(document.querySelectorAll('tbody a[href^="/sprints/"]')).map(a => a.closest('tr').innerText).join(' ')`);
+  for (const other of ['WEB', 'API'].filter(k => k !== current)) assert.ok(!keys.includes(other), `the list of ${current} shows no sprint of ${other}`);
   const listed = (await api(server.url, ada, 'GET', '/api/sprints?pageSize=100')).body;
   assert.ok(listed.items.every(s => typeof s.version === 'number'), 'the sprints carry a version');
   assert.equal(await page.evaluate('!!document.querySelector("[role=progressbar], [role=img], svg")'), true, 'a sparkline or progress is drawn');

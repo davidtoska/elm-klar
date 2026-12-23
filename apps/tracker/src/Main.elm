@@ -374,8 +374,18 @@ update msg model =
         SearchMsg inner ->
             step .search (\p s -> { s | search = Just p }) SearchMsg (\ctx i p -> Events.outs Search.update ctx i p Events.searchOuts) inner model
 
-        ProjectStored _ ->
+        ProjectStored _ (Ok _) ->
             ( model, Cmd.none )
+
+        ProjectStored before (Err failure) ->
+            -- The server knows no such project (a mistyped address, an archived one): the one before stays.
+            ( if failure.status == 422 then
+                withNav { model | session = Maybe.map (\s -> SignedIn { s | currentProject = before }) (sessionOf model) |> Maybe.withDefault model.session }
+
+              else
+                model
+            , Cmd.none
+            )
 
         NoOp ->
             ( model, Cmd.none )

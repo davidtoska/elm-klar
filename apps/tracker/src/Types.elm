@@ -118,7 +118,7 @@ type Msg
     | FocusSearch
     | UndoNewest
     | SearchMsg Search.Msg
-    | ProjectStored (Result Failure ())
+    | ProjectStored (Maybe String) (Result Failure ())
     | NoOp
     | ProjectsMsg Projects.Msg
     | SprintsMsg SprintsT.Msg

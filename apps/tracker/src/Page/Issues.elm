@@ -625,7 +625,7 @@ view ctx model =
             Settings.locale ctx.settings
     in
     viewWith
-        { title = guestOr ctx (CopyForm.myRequests l) (Copy.backlog l)
+        { title = guestOr ctx (CopyForm.myRequests l) (Copy.allIssues l)
         , subtitle = guestOr ctx (CopyForm.myRequestsHint l) (Copy.backlogHint l)
         , above = Html.text ""
         }

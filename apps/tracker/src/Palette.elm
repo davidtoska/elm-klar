@@ -249,6 +249,19 @@ overlay ctx input model =
                 Nothing ->
                     []
 
+        -- An issue key opens its issue without waiting for the search, until the search says there is none.
+        typedKey =
+            issueKeyOf typed
+                |> Maybe.andThen
+                    (\key ->
+                        case Remote.toMaybe model.hits of
+                            Just _ ->
+                                Nothing
+
+                            Nothing ->
+                                Just (pick key (GoRoute (IssueRoute key)) |> CommandPalette.withIcon Icon.arrowUpRight |> CommandPalette.withId ("typed-" ++ key))
+                    )
+
         found =
             if command (F.assignWord l) || command (F.statusWord l) || command (F.switchWord l) then
                 []
@@ -276,7 +289,8 @@ overlay ctx input model =
     in
     CommandPalette.view Inner
         [ CommandPalette.sections
-            (issueSection
+            (CommandPalette.section (F.sectionIssues l) (List.filterMap identity [ typedKey ])
+                :: issueSection
                 ++ [ CommandPalette.section (F.groupGoTo l) navigation
                    , CommandPalette.section (F.groupCreate l) (create ++ [ help ])
                    , CommandPalette.section (F.sectionProjects l) switch
@@ -289,3 +303,19 @@ overlay ctx input model =
         , CommandPalette.settings ctx.settings
         ]
         model.state
+
+
+{-| `web-12` is the key `WEB-12`; anything else is no issue key.
+-}
+issueKeyOf : String -> Maybe String
+issueKeyOf text =
+    case String.split "-" (String.toUpper (String.trim text)) of
+        [ project, number ] ->
+            if String.length project >= 2 && String.length project <= 6 && String.all Char.isAlphaNum project && String.toInt number /= Nothing then
+                Just (project ++ "-" ++ number)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

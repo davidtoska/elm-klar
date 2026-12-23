@@ -12,10 +12,12 @@ import Copy.Live as CopyLive
 import Copy.Views as CopyViews
 import CopyReports
 import Klar.Icon as Icon
+import Klar.Icon.Calendar as Calendar
+import Klar.Icon.People as People
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
-import Route exposing (AdminTab(..), MyTab(..), Route(..))
+import Route exposing (AdminTab(..), MyTab(..), ProjectsTarget(..), Route(..))
 import Url
 
 
@@ -179,36 +181,50 @@ entries : Locale -> Session -> List Api.Views.Record -> Int -> List (SideNav.Ent
 entries l session views unread =
     [ SideNav.section "Tracker"
         (List.filterMap identity
-            [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/" Icon.list)
-            , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.list)
-            , Just (counted unread (item EntryInbox (CopyLive.inbox l) "/inbox" Icon.bell))
+            [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/" Icon.home)
+            , Just (counted unread (item EntryInbox (CopyLive.inbox l) "/inbox" Icon.inbox))
+            , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.checkSquare)
             , Just
                 (item EntryBacklog
                     (if isGuest session then
                         CopyForm.myRequests l
 
                      else
-                        Copy.backlog l
+                        Copy.allIssues l
                     )
                     "/issues"
                     Icon.list
                 )
-            , whenTeam session (item EntryProjectBacklog (Copy.backlog l ++ " (" ++ Copy.projects l ++ ")") "/backlog" Icon.list)
-            , whenTeam session (item EntryBoard (CopyReports.boardTitle l) "/board" Icon.list)
-            , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.list)
-            , whenTeam session (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
-            , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.list)
-            , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.list)
+            , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.folder)
+            , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.activity)
+            , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.trendUp)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]
         )
     ]
+        ++ projectSection l session
         ++ adminSection l session
         ++ [ SideNav.section (CopyViews.navViews l)
-                (List.map (\r -> item (EntryView r.id) r.name ("/issues?view=" ++ Url.percentEncode r.name) Icon.list) (Api.Views.navigation session.user.id views)
-                    ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.list ]
+                (List.map (\r -> item (EntryView r.id) r.name ("/issues?view=" ++ Url.percentEncode r.name) Icon.bookmark) (Api.Views.navigation session.user.id views)
+                    ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.bookmark ]
                 )
            ]
+
+
+{-| The screens of the project the person works in, under its key; a customer has none.
+-}
+projectSection : Locale -> Session -> List (SideNav.Entry Entry msg)
+projectSection l session =
+    if isGuest session then
+        []
+
+    else
+        [ SideNav.section (Copy.project l ++ Maybe.withDefault "" (Maybe.map ((++) " ") session.currentProject))
+            [ item EntryBoard (CopyReports.boardTitle l) "/board" Icon.columns
+            , item EntryProjectBacklog (Copy.backlog l) "/backlog" Icon.layers
+            , item EntrySprints (Copy.sprints l) "/sprints" Calendar.timer
+            ]
+        ]
 
 
 {-| The Administration section; nobody without a permission of it sees the heading.
@@ -217,9 +233,9 @@ adminSection : Locale -> Session -> List (SideNav.Entry Entry msg)
 adminSection l session =
     case
         List.filterMap identity
-            [ whenCan "user.manage" session (item EntryUsers (CopyAdmin.usersTitle l) "/admin/users" Icon.list)
-            , whenCan "user.manage" session (item EntryRoles (CopyAdmin.rolesTitle l) "/admin/roles" Icon.list)
-            , whenCan "audit.read" session (item EntryAudit (CopyAdmin.auditTitle l) "/admin/audit" Icon.list)
+            [ whenCan "user.manage" session (item EntryUsers (CopyAdmin.usersTitle l) "/admin/users" Icon.users)
+            , whenCan "user.manage" session (item EntryRoles (CopyAdmin.rolesTitle l) "/admin/roles" People.userShield)
+            , whenCan "audit.read" session (item EntryAudit (CopyAdmin.auditTitle l) "/admin/audit" Icon.history)
             ]
     of
         [] ->
@@ -324,8 +340,8 @@ routeAllowed session route =
             True
 
 
-{-| The project a route works in: an issue of project `WEB` makes `WEB` the current project; any
-other route leaves it as it was.
+{-| The project a route works in: an issue of project `WEB` or a page under `/projects/WEB` makes
+`WEB` the current project; any other route leaves it as it was.
 -}
 currentProject : Maybe String -> Route -> Maybe String
 currentProject current route =
@@ -335,6 +351,15 @@ currentProject current route =
 
         EditIssueRoute key ->
             projectOfKey key |> orElse current
+
+        ProjectsRoute (ProjectsOverview key) ->
+            Just key
+
+        ProjectsRoute (ProjectsSettings key _) ->
+            Just key
+
+        ProjectsRoute (ProjectsWorkflow key) ->
+            Just key
 
         _ ->
             current

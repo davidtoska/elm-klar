@@ -39,8 +39,9 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Sprints.Form exposing (fields, form)
 import Page.Sprints.Plan as Plan
-import Page.Sprints.Types exposing (Model, Msg(..), fields, form)
+import Page.Sprints.Types exposing (Model, Msg(..))
 import Route exposing (SprintsTarget(..))
 
 

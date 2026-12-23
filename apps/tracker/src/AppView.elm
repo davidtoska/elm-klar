@@ -94,7 +94,7 @@ appView ctx model session =
     AppShell.view
         [ AppShell.state ShellMsg model.shell
         , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = "/issues", logo = Just (Icon.sized Icon.Large Icon.list) })
+        , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = Route.href (Navigation.home session), logo = Just (Icon.sized Icon.Large Icon.list) })
         , AppShell.userName session.user.name
         , AppShell.userRole session.user.role
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views model.live.unread), SideNav.settings model.settings ] model.shell)
