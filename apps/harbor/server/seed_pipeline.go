@@ -374,28 +374,72 @@ func (g *gen) supplierInvoicesToMatch() {
 	if len(found) == 0 {
 		return
 	}
-	wanted = min(wanted, len(found)+duplicates)
+	variances = max(variances, freight+2) // at least one of price and one of quantity
+	wanted = min(max(wanted, variances+duplicates+1), len(found)+duplicates)
 	for i := 0; i < wanted && g.err == nil; i++ {
-		c := found[i%len(found)]
+		c, duplicate := found[i%len(found)], i > 0 && i >= wanted-duplicates
+		if duplicate {
+			c = found[0] // the reference of the first invoice again, from the same supplier
+		}
 		ref := fmt.Sprintf("SINV-%d", 8000+i)
-		data := Object{"direction": "supplier", "purchase": c.id, "total": c.total, "currency": c.currency, "issued": g.wd(-(i % 8)), "price": c.total}
+		lines, shipping := g.purchaseInvoiceLines(c.id)
+		data := Object{"direction": "supplier", "purchase": c.id, "currency": c.currency, "issued": g.wd(-(i % 8))}
 		data["due"] = mustDay(str(data, "issued")).AddDate(0, 0, 30).Format("2006-01-02")
 		data["paid"] = int64(0)
 		switch {
-		case i < freight:
-			data["variance"], data["total"] = "charge", c.total+int64(g.between(1, 5)*50000)
-		case i < variances:
-			data["variance"] = []string{"price", "quantity"}[i%2]
-			data["total"] = c.total + c.total/20
-		case i >= wanted-duplicates && i > 0:
+		case duplicate:
 			ref, data["duplicate"] = first, true
+		case i < 2*freight && i%2 == 1:
+			// An unordered freight line, on the first one over the tolerance.
+			data["variance"], shipping = "charge", shipping+int64(4-i/2)*50000+50000
+		case i < variances:
+			// One line differs: 3.1 percent over the agreed price, or two units over what arrived.
+			line := lines[i%len(lines)]
+			if i%2 == 0 {
+				data["variance"], line["price"] = "price", num(line, "price")+roundHalfAway(num(line, "price")*310, 10000)
+			} else {
+				data["variance"], line["quantity"] = "quantity", num(line, "quantity")+2
+			}
 		}
 		if i == 0 {
 			first = ref
 		}
-		data["reference"] = ref
+		data["reference"], data["lines"], data["charges"] = ref, lines, []Object{}
+		total := shipping
+		if shipping > 0 {
+			data["charges"] = []Object{{"label": "Freight", "amount": shipping}}
+		}
+		for _, l := range lines {
+			total += num(l, "quantity") * num(l, "price")
+		}
+		data["total"] = total
 		g.put(fmt.Sprintf("invoice-open-s%03d", i), "invoices", "Supplier invoice · "+ref, "issued", c.id, "", c.supplier, data)
 	}
+}
+
+// purchaseInvoiceLines are a received purchase's lines as its supplier invoices them, and its shipping.
+func (g *gen) purchaseInvoiceLines(purchase string) ([]Object, int64) {
+	var shipping int64
+	if e := g.tx.QueryRow(`SELECT COALESCE(json_extract(data,'$.shipping'),0) FROM records WHERE id=?`, purchase).Scan(&shipping); e != nil {
+		g.fail(e)
+	}
+	rows, e := g.tx.Query(`SELECT line,received,cost FROM purchase_lines WHERE org=? AND purchase_id=? AND received>0 ORDER BY length(line),line`, g.org, purchase)
+	if e != nil {
+		g.fail(e)
+		return nil, 0
+	}
+	defer rows.Close()
+	out := []Object{}
+	for rows.Next() {
+		var line string
+		var received, cost int64
+		if e = rows.Scan(&line, &received, &cost); e != nil {
+			g.fail(e)
+			return nil, 0
+		}
+		out = append(out, Object{"purchaseLine": line, "quantity": received, "price": cost})
+	}
+	return out, shipping
 }
 
 // openReturns writes returns that are requested, authorized or received but not yet resolved.

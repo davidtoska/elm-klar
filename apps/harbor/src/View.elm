@@ -11,6 +11,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Shell as Shell
+import Desk
 import Html
 import Klar
 import Klar.AppShell as AppShell
@@ -284,8 +285,14 @@ screenView model ctx =
         ShowShipment ->
             ctxShipment ctx model
 
+        ShowInvoice ->
+            deskView model ctx
+
+        ShowMatching ->
+            deskView model ctx
+
         ShowInvoices ->
-            Page.Invoices.view ctx { toMsg = InvoicesMsg >> PagesMsg } model.pages.invoices
+            Page.Invoices.view ctx { toMsg = InvoicesMsg >> PagesMsg, command = CommandMsg, editor = editor model, blocked = Command.isOpen model.command || Command.isBusy model.command, scope = scoped model } model.pages.invoices
 
         ShowShipments ->
             Page.Shipments.view ctx { toMsg = ShipmentsMsg >> PagesMsg } model.pages.shipments
@@ -365,3 +372,17 @@ screenView model ctx =
 ctxShipment : Context -> Model -> Html.Html Msg
 ctxShipment ctx model =
     Page.Shipment.view ctx { toMsg = ShipmentMsg >> PagesMsg, refresh = Refresh } model.pages.shipment
+
+
+deskView : Model -> Context -> Html.Html Msg
+deskView model ctx =
+    Desk.view ctx
+        (DeskMsg >> PagesMsg)
+        { command = CommandMsg
+        , refresh = Refresh
+        , editor = editor model
+        , blocked = Command.isOpen model.command || Command.isBusy model.command
+        , noOp = NoOp
+        }
+        (screenOf ctx.user model.route)
+        model.pages.desk

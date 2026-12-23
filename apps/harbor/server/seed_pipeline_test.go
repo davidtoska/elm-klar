@@ -20,6 +20,7 @@ var queueCounts = []struct{ name, query string }{
 	{"purchases placed", `SELECT count(*) FROM records WHERE org='harbor' AND kind='purchases' AND status='placed'`},
 	{"purchases due to receive", `SELECT count(*) FROM records WHERE org='harbor' AND kind='purchases' AND status='placed' AND date=?`},
 	{"deliveries this week", `SELECT count(*) FROM records WHERE org='harbor' AND kind='shipments' AND status='planned' AND date>=?`},
+	{"orders to invoice", `SELECT count(*) FROM records WHERE org='harbor' AND kind='orders' AND status='fulfilled' AND json_extract(data,'$.financial')='not invoiced'`},
 	{"supplier invoices to match", `SELECT count(*) FROM records WHERE org='harbor' AND kind='invoices' AND status='issued' AND flags LIKE '% dir:supplier %'`},
 	{"supplier invoices with a variance", `SELECT count(*) FROM records WHERE org='harbor' AND kind='invoices' AND flags LIKE '% var:%'`},
 	{"duplicate invoices", `SELECT count(*) FROM records WHERE org='harbor' AND kind='invoices' AND flags LIKE '% dup %'`},

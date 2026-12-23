@@ -36,7 +36,7 @@ func (g *gen) pickDistinct(pool []gProduct, n int) []gProduct {
 // (the open pipeline is H8).
 func (g *gen) supply() {
 	n := g.size.Purchases
-	receipts, batchNo, invoices := 0, 0, 0
+	receipts, batchNo, invoices, unbilled := 0, 0, 0, 0
 	for i := 0; i < n && g.err == nil; i++ {
 		local := fmt.Sprintf("purchase-%03d", i)
 		supplier := g.suppliers[g.intn(len(g.suppliers))]
@@ -132,8 +132,20 @@ func (g *gen) supply() {
 		}
 		invoiceDay := received.AddDate(0, 0, 3+(len(fractions)-1)*4)
 		invoiced := !invoiceDay.After(workday(g.today, -8))
+		if g.size.Name != "full" && invoiced && len(plines) > 1 && unbilled < 5 && placed.After(g.today.AddDate(0, 0, -300)) {
+			// The small set has a queue to match too.
+			unbilled++
+			invoiced = false
+		}
 		var billed int64
+		billedLines, charges := []Object{}, []Object{}
+		if shipping > 0 {
+			charges = append(charges, Object{"label": "Freight", "amount": shipping})
+		}
 		for k, pl := range plines {
+			if pl.in > 0 {
+				billedLines = append(billedLines, Object{"purchaseLine": fmt.Sprintf("line-%d", k+1), "quantity": pl.in, "price": pl.cost})
+			}
 			done += pl.in
 			var inv int64
 			if invoiced {
@@ -177,11 +189,12 @@ func (g *gen) supply() {
 				invoiceStatus, paid = "settled", billed+shipping
 			}
 			g.put(fmt.Sprintf("invoice-s%03d", invoices), "invoices", fmt.Sprintf("Supplier invoice · SINV-%d", 5000+invoices), invoiceStatus, g.id(local), "", supplier.id, Object{"reference": fmt.Sprintf("SINV-%d", 5000+invoices), "direction": "supplier", "purchase": g.id(local),
-				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed})
+				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed, "lines": billedLines, "charges": charges})
 			ref := fmt.Sprintf("SINV-%d", 5000+invoices)
 			g.event(issued, 14, "priya", "match", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Matched "+ref, "issued", "matched")
 			if invoiceStatus == "settled" {
 				g.event(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, "priya", "settle", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Settled "+ref, "matched", "settled")
+				g.put(fmt.Sprintf("payment-s%03d", invoices), "payments", "Settlement · Supplier invoice "+ref, "posted", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "", supplier.id, Object{"amount": paid, "currency": currency, "paidAt": g.at(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, 0), "reason": "Bank transfer"})
 			}
 		}
 	}

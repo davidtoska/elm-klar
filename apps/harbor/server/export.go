@@ -94,7 +94,7 @@ func (c *Ctx) exportList() (any, error) {
 	var search, header []string
 	var scan func(*sql.Rows) (any, error)
 	var cells func(any) []string
-	nb := norwegian(r)
+	nb := s.languageOf(r, a) == "nb"
 	pick := func(en, no string) string {
 		if nb {
 			return no

@@ -1,21 +1,4 @@
-module Copy.Finance exposing
-    ( allInvoices
-    , amount
-    , clearFilters
-    , customerSide
-    , date
-    , direction
-    , invoice
-    , invoices
-    , invoicesIntro
-    , invoicesList
-    , noInvoices
-    , numberLabel
-    , searchInvoices
-    , stateLabel
-    , stateName
-    , supplierSide
-    )
+module Copy.Finance exposing (..)
 
 {-| The words of the finance screens (H20): the invoice list.
 -}
@@ -66,6 +49,12 @@ stateName locale state =
 
         "settled" ->
             pick locale "Settled" "Oppgjort"
+
+        "voided" ->
+            pick locale "Voided" "Annullert"
+
+        "credited" ->
+            pick locale "Credited" "Kreditert"
 
         other ->
             other
@@ -119,3 +108,48 @@ noInvoices locale =
 clearFilters : Locale -> String
 clearFilters locale =
     pick locale "Clear filters" "Fjern filtre"
+
+
+toCustomers : Locale -> String
+toCustomers locale =
+    pick locale "To customers" "Til kunder"
+
+
+fromSuppliers : Locale -> String
+fromSuppliers locale =
+    pick locale "From suppliers" "Fra leverandører"
+
+
+overdueOnly : Locale -> String
+overdueOnly locale =
+    pick locale "Overdue only" "Bare forfalte"
+
+
+varianceOnly : Locale -> String
+varianceOnly locale =
+    pick locale "With a variance only" "Bare med avvik"
+
+
+exportCsv : Locale -> String
+exportCsv locale =
+    pick locale "Export CSV" "Eksporter CSV"
+
+
+partyLabel : Locale -> String
+partyLabel locale =
+    pick locale "Customer or supplier" "Kunde eller leverandør"
+
+
+dueLabel : Locale -> String
+dueLabel locale =
+    pick locale "Due" "Forfall"
+
+
+netLabel : Locale -> String
+netLabel locale =
+    pick locale "Net" "Netto"
+
+
+openLabel : Locale -> String
+openLabel locale =
+    pick locale "Open amount" "Åpent beløp"

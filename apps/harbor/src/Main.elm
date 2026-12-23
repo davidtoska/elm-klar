@@ -30,6 +30,7 @@ import Page.Quotations as Quotations
 import Page.Record
 import Page.SignIn as SignIn
 import Pages
+import PagesUpdate
 import Preferences
 import Route
 import Screen exposing (Screen(..), isNoAccess, screenOf)
@@ -160,7 +161,7 @@ refresh model =
                                 ( base, workspaceCmd )
 
                     ( screen, _ ) ->
-                        App.refreshPages (Just screen) base workspaceCmd
+                        PagesUpdate.refreshPages (Just screen) base workspaceCmd
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -190,7 +191,7 @@ update msg model =
                                             Quotations.enter (scoped next) next.query next.quotations |> quotationsDid next
 
                                         screen ->
-                                            App.sameRoutePages screen next
+                                            PagesUpdate.sameRoutePages screen next
                                )
                             |> Tuple.mapSecond (\c -> Cmd.batch [ Cmd.map ShellMsg cmd, c ])
 
@@ -396,6 +397,10 @@ update msg model =
                 ]
             )
 
+        LanguageSaved ->
+            -- The labels of the actions come from the server, in the language it now knows.
+            refresh model
+
         Tick instant ->
             let
                 next =
@@ -479,7 +484,7 @@ update msg model =
             App.shortcutMsg inner model
 
         PagesMsg inner ->
-            App.pagesMsg inner model
+            PagesUpdate.pagesMsg inner model
 
         CustomerMsg inner ->
             Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)
@@ -579,7 +584,11 @@ applyOut out ( model, cmds ) =
             refresh model |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Go kind record ->
-            ( model, Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)) :: cmds )
+            PagesUpdate.afterCommand
+                (currentUser model |> Maybe.map (\user -> screenOf user model.route) |> Maybe.withDefault ShowHome)
+                (Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)))
+                model
+                |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Close ->
             case LeaveGuard.request model.route model.guard of

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"time"
 )
 
 // defaultPreferences are the three tokens of COMMON 1.14 before a person has chosen.
+// The language is then the browser's.
 const defaultPreferences = `{"locale":"en","mode":"system","density":"normal"}`
 
 var preferenceTokens = map[string][]string{
@@ -17,17 +20,27 @@ var preferenceTokens = map[string][]string{
 	"density": {"compact", "normal", "comfortable"},
 }
 
-func (st *Store) preferencesOf(a Actor) (json.RawMessage, error) {
+func (st *Store) preferencesOf(r *http.Request, a Actor) (json.RawMessage, error) {
 	var text string
 	e := st.db.QueryRow(`SELECT json FROM preferences WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&text)
 	if errors.Is(e, sql.ErrNoRows) {
-		return json.RawMessage(defaultPreferences), nil
+		return json.RawMessage(strings.Replace(defaultPreferences, `"en"`, `"`+language(r)+`"`, 1)), nil
 	}
 	return json.RawMessage(text), e
 }
 
+// languageOf is the language a person reads: the one they chose in the app ("nb" or "en"), else
+// the browser's.
+func (s *Server) languageOf(r *http.Request, a Actor) string {
+	var stored struct{ Locale string }
+	if prefs, e := s.store.preferencesOf(r, a); e == nil && json.Unmarshal(prefs, &stored) == nil && stored.Locale != "" {
+		return stored.Locale
+	}
+	return language(r)
+}
+
 func (c *Ctx) getPreferences() (any, error) {
-	prefs, e := c.s.store.preferencesOf(c.a)
+	prefs, e := c.s.store.preferencesOf(c.r, c.a)
 	if e != nil {
 		return nil, e
 	}
@@ -41,7 +54,7 @@ func (c *Ctx) putPreferences() (any, error) {
 	if e := c.decode(&input); e != nil {
 		return nil, e
 	}
-	stored, e := c.s.store.preferencesOf(c.a)
+	stored, e := c.s.store.preferencesOf(c.r, c.a)
 	if e != nil {
 		return nil, e
 	}

@@ -94,7 +94,7 @@ func (g *gen) sales() {
 	}
 	acceptedQuotes := size.Quotations - size.Quotations*22/100
 	var quotes []string
-	orders, shipments, invoices, payments := 2, 0, 0, 0
+	orders, shipments, invoices, payments, waiting := 2, 0, 0, 0, 0
 	var sold []soldOrder
 	for _, spec := range specs {
 		if g.err != nil {
@@ -212,7 +212,7 @@ func (g *gen) sales() {
 			}
 			lineData = append(lineData, Object{"id": fmt.Sprintf("line-%d", i+1), "product": l.p.id, "site": l.site, "quantity": l.quantity, "price": l.price, "discount": l.discount, "vat": l.vat, "cost": l.p.cost, "delivered": delivered, "due": due})
 		}
-		status, financial := "draft", "not invoiced"
+		status, financial, toInvoice := "draft", "not invoiced", false
 		var invoiceID string
 		if kind == "cancelled" {
 			status = "cancelled"
@@ -237,8 +237,16 @@ func (g *gen) sales() {
 			} else if invoiceStatus == "partially settled" {
 				financial = "partially settled"
 			}
-			ref := g.number("INV-", 30001)
-			g.put(invoiceID, "invoices", "Invoice · "+ref, invoiceStatus, g.id(local), c.id, "", Object{"reference": ref, "direction": "customer", "order": g.id(local), "total": total, "vat": vatTotal, "gross": gross, "currency": currency, "issued": issued, "due": dueDay, "paid": paid})
+			if invoiceStatus == "issued" && waiting < g.scaled(24) && dueDay >= g.date(0) {
+				// Delivered and still to be invoiced: the work of "Create invoices".
+				waiting++
+				toInvoice, financial = true, "not invoiced"
+			}
+			ref := ""
+			if !toInvoice {
+				ref = g.number("INV-", 30001)
+				g.put(invoiceID, "invoices", "Invoice · "+ref, invoiceStatus, g.id(local), c.id, "", Object{"reference": ref, "direction": "customer", "order": g.id(local), "total": total, "vat": vatTotal, "gross": gross, "currency": currency, "issued": issued, "due": dueDay, "paid": paid})
+			}
 			if invoiceStatus == "settled" {
 				paidOn := workday(mustDay(dueDay), -g.intn(4)).Format("2006-01-02")
 				if paidOn > g.date(-1) {
@@ -246,27 +254,29 @@ func (g *gen) sales() {
 				}
 				g.event(paidOn, 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Settled "+ref, "issued", "settled")
 				g.event(paidOn, 13, "system", "close", g.id(local), "orders", number, "Closed "+number, "fulfilled", "closed")
-				if paidOn >= g.date(-90) {
-					payments++
-					g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
-				}
+				payments++
+				g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
 			}
 			g.event(lastDelivery, 15, "alex", "fulfil", g.id(local), "orders", number, "Fulfilled "+number, "fulfilling", "fulfilled")
-			g.event(issued, 11, "priya", "issue", g.id(invoiceID), "invoices", ref, "Issued "+ref, "draft", "issued")
-			if invoiceStatus == "partially settled" {
-				g.event(max(issued, g.date(-1-g.intn(10))), 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Part payment on "+ref, "issued", "partially settled")
+			if !toInvoice {
+				g.event(issued, 11, "priya", "issue", g.id(invoiceID), "invoices", ref, "Issued "+ref, "draft", "issued")
 			}
-			g.invoiceOf[g.id(local)] = g.id(invoiceID)
+			if invoiceStatus == "partially settled" {
+				paidOn := max(issued, g.date(-1-g.intn(10)))
+				g.event(paidOn, 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Part payment on "+ref, "issued", "partially settled")
+				payments++
+				g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": paid, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer, first part"})
+			}
 		}
 		data := Object{"number": number, "lines": lineData, "currency": currency, "total": total, "due": due, "warehouse": g.whs[spec.wh], "financial": financial, "exception": "none", "owner": c.manager, "placedAt": g.at(orderDay, 10, 0)}
-		if kind == "delivered" && len(sold) < acceptedQuotes {
+		if kind == "delivered" && !toInvoice && len(sold) < acceptedQuotes {
 			quote := fmt.Sprintf("quotation-%03d", len(sold)+1)
 			quotes = append(quotes, quote)
 			data["quotation"], data["quotationRevision"] = g.id(quote), 1
 		}
 		g.put(local, "orders", number+" · "+c.name, status, "", c.id, "", data)
 		g.event(orderDay, 10, c.manager, "confirm", g.id(local), "orders", number, "Confirmed "+number, "draft", "confirmed")
-		if kind == "delivered" {
+		if kind == "delivered" && !toInvoice {
 			sold = append(sold, soldOrder{id: g.id(local), customer: c.id, lines: lineData, invoice: g.id(invoiceID), invoiceTotal: total, date: orderDay, currency: currency})
 		}
 	}

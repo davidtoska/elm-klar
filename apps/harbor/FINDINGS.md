@@ -78,3 +78,10 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: the confirm button of a `ConfirmDialog` gets the id `<dialog id>-confirm` by convention only; the docs do not say so, a browser test has to read it from the page.
 - The bulk plan of the plan text (`bulk-jobs` plan `release-to-warehouse`) is a plain route, `POST P/orders/bulk/release`: one request, a savepoint per order, one line per order in the answer. The old `bulk-jobs` kind stays the task reassignment of the admin area.
 - `harborSignIn` waits for the person's name, which the print screen (no shell) does not show: a print case signs in on another screen and then navigates.
+
+## H20 notes (invoices, matching)
+
+- The action labels followed the browser's `Accept-Language` and not the language chosen in the app, so a person who pressed "Norsk" in an English browser read "Match" and "Record settlement". The server now reads the stored preference, and the client asks for the page again after the language is saved. Not a library gap.
+- Library request: `Compare` marks a cell that is empty for a good reason ("no freight on a receipt") as different from the baseline. A field without a comparison (`Compare.plain`) would let such a row stay; the page leaves the row out and writes the freight as a sentence.
+- Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
+- `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).

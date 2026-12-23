@@ -90,7 +90,7 @@ func openStore(path string) (*Store, error) {
 		// (POST /api/v1/session) calling Ctx.SignIn; the package's POST /api/session finds nobody.
 		Credentials: func(klar.DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
 		Session: func(c *klar.Ctx[*Member]) (any, error) {
-			return store.sessionFor(c.User.Actor)
+			return store.sessionFor(c.R, c.User.Actor)
 		},
 		Tenant: memberTenant,
 	})

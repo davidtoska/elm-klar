@@ -135,6 +135,9 @@ kind locale name =
         "invoices" ->
             pick locale "Invoices" "Fakturaer"
 
+        "matching" ->
+            pick locale "Invoice matching" "Fakturaavstemming"
+
         "credits" ->
             pick locale "Credits" "Kreditnotaer"
 

@@ -30,7 +30,7 @@ type handler func(*Ctx) (any, error)
 func (s *Store) registerRoutes() {
 	app := s.app
 	app.Query("POST /api/v1/session", klar.Public, s.signIn)
-	app.Route("GET /api/v1/session", klar.SignedIn, func(c *klar.Ctx[*Member]) (any, error) { return s.sessionFor(c.User.Actor) })
+	app.Route("GET /api/v1/session", klar.SignedIn, func(c *klar.Ctx[*Member]) (any, error) { return s.sessionFor(c.R, c.User.Actor) })
 	app.Query("POST /api/v1/demo-session", klar.SignedIn, s.demoSwitch)
 	app.Route("DELETE /api/v1/session", klar.SignedIn, signOut)
 	app.Route("GET /api/v1/contract", klar.Public, func(*klar.Ctx[*Member]) (any, error) { return contract(), nil })
@@ -63,6 +63,7 @@ func (s *Store) registerRoutes() {
 		app.Route("POST "+p+"deliveries/{number}/commands", klar.SignedIn, s.deliveryCommand)
 		app.Route("POST "+p+"orders/bulk/release", klar.SignedIn, s.bulkOrders("release"))
 		app.Route("POST "+p+"orders/bulk/invoice", klar.SignedIn, s.bulkOrders("invoice"))
+		app.Route("GET "+p+"settings/matching", "finance.read", s.matchingSettings)
 		app.Route("GET "+p+"scan", "stock.read", s.h((*Ctx).scanRoute))
 		app.Route("GET "+p+"portal", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalHome(c.a) }))
 		app.Route("GET "+p+"portal-offer/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOffer(c.r, c.a, c.kc.R.PathValue("id")) }))

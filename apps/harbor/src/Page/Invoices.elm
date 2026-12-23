@@ -6,19 +6,26 @@ query in the address. A row opens the invoice page.
 -}
 
 import Api exposing (Failure)
+import Api.Finance
+import Api.Records exposing (Action)
+import Command
 import Context exposing (Context)
 import Copy.Finance as T
+import Copy.Invoice as I
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Money as Money exposing (Money)
+import Klar.Locale exposing (Locale)
+import Klar.Money exposing (Money)
 import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
+import Klar.Switch as Switch
 import Klar.Table as Table
 import Route
 import Ui
@@ -33,35 +40,47 @@ type alias Row =
     , date : String
     , amount : Money
     , supplier : Bool
+    , open : Money
+    , party : String
+    , flags : List String
     }
 
 
 type alias Model =
     { list : ServerList.State String Row
     , asked : Bool
+    , create : Maybe Action
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
-    | SetStatus String
+    | Answered ServerList.Request (Result Failure Answer)
+    | SetParam String String
     | ClearFilters
+
+
+{-| The list's own filters: the state, whose invoice, past due and a difference found by the match.
+-}
+filterNames : List String
+filterNames =
+    [ "status", "direction", "overdue", "variance", "customer" ]
 
 
 statuses : List String
 statuses =
-    [ "issued", "matched", "disputed", "partially settled", "settled" ]
+    [ "issued", "matched", "disputed", "partially settled", "settled", "voided" ]
 
 
 init : Model
 init =
     { list =
         (ServerList.init "invoices" []).state
-            |> ServerList.setParamNames [ "status" ]
+            |> ServerList.setParamNames filterNames
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Descending ) ]
             |> .state
     , asked = False
+    , create = Nothing
     }
 
 
@@ -101,10 +120,10 @@ update scope msg model =
                         follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
                 Ok answer ->
-                    follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                    follow scope { model | create = answer.create } (ServerList.update (ServerList.got request (Ok answer.page)) model.list)
 
-        SetStatus value ->
-            follow scope model (ServerList.setParams [ ( "status", value ) ] model.list)
+        SetParam name value ->
+            follow scope model (ServerList.setParams (( name, value ) :: List.filter (\( n, _ ) -> n /= name) (ServerList.params model.list)) model.list)
 
         ClearFilters ->
             follow scope model (ServerList.fromQueryString "" model.list)
@@ -127,49 +146,77 @@ follow scope model step =
     )
 
 
-statusOf : List ( String, String ) -> String
-statusOf params =
-    params |> List.filter (\( n, _ ) -> n == "status") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+paramOf : String -> List ( String, String ) -> String
+paramOf name params =
+    params |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+
+filters : List ( String, String ) -> List Url.Builder.QueryParameter
+filters params =
+    List.filterMap
+        (\( name, value ) ->
+            case ( name, value ) of
+                ( _, "" ) ->
+                    Nothing
+
+                ( "direction", side ) ->
+                    Just (Url.Builder.string "flag" ("dir:" ++ side))
+
+                ( "variance", _ ) ->
+                    Just (Url.Builder.string "variance" "true")
+
+                _ ->
+                    Just (Url.Builder.string name value)
+        )
+        params
 
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case statusOf request.params of
-        "" ->
-            Api.listUrl "invoices" request.query
+    Api.listUrl "invoices" request.query
+        ++ (case Url.Builder.toQuery (filters request.params) of
+                "" ->
+                    ""
 
-        status ->
-            Api.listUrl "invoices" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery [ Url.Builder.string "status" status ])
+                query ->
+                    "&" ++ String.dropLeft 1 query
+           )
 
 
-answerDecoder : Decoder (ServerList.Answer Row)
+type alias Answer =
+    { page : ServerList.Answer Row, create : Maybe Action }
+
+
+answerDecoder : Decoder Answer
 answerDecoder =
-    D.map2 (\rows total -> { rows = rows, total = Just total })
+    D.map3 (\rows total create -> { page = { rows = rows, total = Just total }, create = create })
         (D.field "items" (D.list rowDecoder))
         (D.field "total" D.int)
+        (D.oneOf [ D.field "create" (D.nullable Api.Records.actionDecoder), D.succeed Nothing ])
 
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map7 Row
+    let
+        currency =
+            D.oneOf [ D.field "currency" D.string, D.succeed "NOK" ]
+    in
+    D.map8 (\id number title status date amount supplier ( open, party, flags ) -> Row id number title status date amount supplier open party flags)
         (D.field "id" D.string)
         (D.field "number" D.string)
         (D.field "title" D.string)
         (D.field "status" D.string)
         (D.field "date" D.string)
-        (D.map2 toMoney (D.oneOf [ D.field "currency" D.string, D.succeed "NOK" ]) (D.field "amount" D.int))
+        (D.map2 Api.Finance.money currency (D.field "amount" D.int))
         (D.map (\supplier -> supplier /= "") (D.oneOf [ D.field "supplier" D.string, D.succeed "" ]))
+        (D.map3 (\open party flags -> ( open, party, flags ))
+            (D.map2 Api.Finance.money currency (D.field "open" D.int))
+            (D.field "party" D.string)
+            (D.field "flags" (D.list D.string))
+        )
 
 
-toMoney : String -> Int -> Money
-toMoney code minor =
-    Money.currency code
-        |> Maybe.withDefault Money.nok
-        |> (\c -> Money.fromMinor c minor)
-        |> Maybe.withDefault (Money.zero Money.nok)
-
-
-view : Context -> { toMsg : Msg -> msg } -> Model -> Html msg
+view : Context -> { toMsg : Msg -> msg, command : Command.Msg -> msg, editor : Html msg, blocked : Bool, scope : String -> String } -> Model -> Html msg
 view ctx config model =
     let
         locale =
@@ -180,46 +227,77 @@ view ctx config model =
 
         org =
             ctx.user.actor.org
+
+        customer =
+            ctx.user.actor.role == "customer"
+
+        value name =
+            paramOf name (ServerList.params model.list)
+
+        segmented name label options =
+            SegmentedControl.view
+                [ SegmentedControl.id ("invoices-" ++ name)
+                , SegmentedControl.label label
+                , SegmentedControl.options options
+                , SegmentedControl.selected (value name)
+                , SegmentedControl.onChange (SetParam name >> config.toMsg)
+                , SegmentedControl.settings settings
+                ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (T.invoices locale)
             , PageHeader.subtitle (T.invoicesIntro locale)
+            , PageHeader.actions
+                (List.filterMap identity
+                    [ if ctx.can "export.csv" then
+                        Just (Button.view [ Button.secondary, Button.icon Icon.download, Button.newTab, Button.id "invoices-export", Button.settings settings, Button.href (Link.internal ("/api/v1/" ++ config.scope (exportPath model))) ] (T.exportCsv locale))
+
+                      else
+                        Nothing
+                    , model.create
+                        |> Maybe.map (\action -> Button.view [ Button.primary, Button.icon Icon.plus, Button.id "invoice-new", Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings settings ] action.label)
+                    ]
+                )
             ]
-        , SegmentedControl.view
-            [ SegmentedControl.id "invoices-status"
-            , SegmentedControl.label (T.stateLabel locale)
-            , SegmentedControl.options (SegmentedControl.option "" (T.allInvoices locale) :: List.map (\s -> SegmentedControl.option s (T.stateName locale s)) statuses)
-            , SegmentedControl.selected (statusOf (ServerList.params model.list))
-            , SegmentedControl.onChange (SetStatus >> config.toMsg)
-            , SegmentedControl.settings settings
-            ]
+        , config.editor
+        , if customer then
+            Html.text ""
+
+          else
+            segmented "direction"
+                (T.direction locale)
+                [ SegmentedControl.option "" (T.allInvoices locale), SegmentedControl.option "customer" (T.toCustomers locale), SegmentedControl.option "supplier" (T.fromSuppliers locale) ]
+        , segmented "status"
+            (T.stateLabel locale)
+            (SegmentedControl.option "" (T.allInvoices locale) :: List.map (\s -> SegmentedControl.option s (T.stateName locale s)) statuses)
+        , Layout.row [ Layout.gap 3, Layout.wrap ]
+            (toggle ctx config "overdue" (value "overdue") (T.overdueOnly locale)
+                :: (if customer then
+                        []
+
+                    else
+                        [ toggle ctx config "variance" (value "variance") (T.varianceOnly locale) ]
+                   )
+            )
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.invoicesList locale)
             , Table.settings settings
             , Table.columns
-                [ Table.text (Table.columnId "number") (T.numberLabel locale) .number [ Table.width 120 ]
-                , Table.link (Table.columnId "title") (T.invoice locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "invoices" r.id)) } [ Table.minWidth 240 ]
-                , Table.text (Table.columnId "direction")
-                    (T.direction locale)
-                    (\r ->
-                        if r.supplier then
-                            T.supplierSide locale
-
-                        else
-                            T.customerSide locale
-                    )
-                    [ Table.unsortable, Table.width 120 ]
-                , Table.text (Table.columnId "date") (T.date locale) .date [ Table.width 120 ]
-                , Table.money (Table.columnId "amount") (T.amount locale) .amount []
-                , Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.stateName locale r.status )) [ Table.width 140 ]
+                [ Table.link (Table.columnId "number") (T.numberLabel locale) { text = .number, target = \r -> Link.internal (Route.href (Route.forRecord org "invoices" r.id)) } [ Table.width 120 ]
+                , Table.text (Table.columnId "party") (T.partyLabel locale) .party [ Table.unsortable, Table.minWidth 160 ]
+                , Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.stateName locale r.status )) [ Table.width 150 ]
+                , Table.text (Table.columnId "date") (T.dueLabel locale) .date [ Table.width 120 ]
+                , Table.money (Table.columnId "amount") (T.netLabel locale) .amount []
+                , Table.money (Table.columnId "open") (T.openLabel locale) .open [ Table.unsortable ]
+                , Table.text (Table.columnId "variance") (I.variance locale) (.flags >> remark locale) [ Table.unsortable, Table.width 110 ]
                 ]
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
             , Table.searchable
             , Table.searchPlaceholder (T.searchInvoices locale)
             , Table.pageSizes [ 25, 50, 100 ]
-            , Table.sortableColumns (List.map Table.columnId [ "number", "title", "date", "amount", "status" ])
+            , Table.sortableColumns (List.map Table.columnId [ "number", "date", "amount", "status" ])
             , Table.emptyState
                 [ EmptyState.title (T.noInvoices locale)
                 , EmptyState.actions [ Button.view [ Button.secondary, Button.id "invoices-clear", Button.onClick (config.toMsg ClearFilters), Button.settings settings ] (T.clearFilters locale) ]
@@ -227,3 +305,45 @@ view ctx config model =
             ]
             model.list
         ]
+
+
+toggle : Context -> { config | toMsg : Msg -> msg } -> String -> String -> String -> Html msg
+toggle ctx config name value label =
+    Switch.view
+        [ Switch.id ("invoices-" ++ name)
+        , Switch.checked (value == "true")
+        , Switch.onCheck
+            (\on ->
+                config.toMsg
+                    (SetParam name
+                        (if on then
+                            "true"
+
+                         else
+                            ""
+                        )
+                    )
+            )
+        , Switch.label label
+        , Switch.settings ctx.settings
+        ]
+
+
+{-| The difference the match found, or that the reference is used before.
+-}
+remark : Locale -> List String -> String
+remark locale flags =
+    if List.member "dup" flags then
+        I.duplicate locale
+
+    else
+        flags
+            |> List.filter (String.startsWith "var:")
+            |> List.head
+            |> Maybe.map (String.dropLeft 4 >> I.varianceKind locale)
+            |> Maybe.withDefault ""
+
+
+exportPath : Model -> String
+exportPath model =
+    Url.Builder.relative [ "invoices", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: filters (ServerList.params model.list))

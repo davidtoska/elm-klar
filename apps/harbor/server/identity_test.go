@@ -282,3 +282,36 @@ func TestDemoSwitchOnlyWithDemoFlag(t *testing.T) {
 		t.Fatalf("auth.switch audit rows: %d %v", n, e)
 	}
 }
+
+// The words the server writes follow the language chosen in the app, not the browser's; only a
+// person who has not chosen reads the browser's.
+func TestActionLabelsFollowTheChosenLanguage(t *testing.T) {
+	_, server := identityServer(t, true)
+	client := clientFor(t, server.URL, "priya", "harbor")
+	label := func(header string) string {
+		request, _ := http.NewRequest("GET", server.URL+"/api/v1/scope/harbor/priya/invoices?page=1&pageSize=25", nil)
+		request.Header.Set("Accept-Language", header)
+		response, e := client.Do(request)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var list struct {
+			Create struct{ Label string } `json:"create"`
+		}
+		if e := json.Unmarshal([]byte(bodyText(t, response)), &list); e != nil {
+			t.Fatal(e)
+		}
+		return list.Create.Label
+	}
+	if got := label("nb-NO"); got != "Registrer leverandørfaktura" {
+		t.Fatalf("no choice, Norwegian browser: %q", got)
+	}
+	httpCall(t, client, "PUT", server.URL+"/api/v1/scope/harbor/priya/preferences", Object{"locale": "nb"}).Body.Close()
+	if got := label("en-GB"); got != "Registrer leverandørfaktura" {
+		t.Fatalf("Norwegian chosen, English browser: %q", got)
+	}
+	httpCall(t, client, "PUT", server.URL+"/api/v1/scope/harbor/priya/preferences", Object{"locale": "en"}).Body.Close()
+	if got := label("nb-NO"); got != "Register supplier invoice" {
+		t.Fatalf("English chosen, Norwegian browser: %q", got)
+	}
+}

@@ -91,7 +91,7 @@ func (s *Server) portalActions(r *http.Request, a Actor, record Record) []Action
 	for _, action := range actionCatalog(record.Kind) {
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
-			out = append(out, action.inLanguage(language(r)))
+			out = append(out, action.inLanguage(s.languageOf(r, a)))
 		}
 	}
 	return out

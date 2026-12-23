@@ -51,7 +51,7 @@ func TestJ01CommercialThroughSettlement(t *testing.T) {
 	}
 	invoice := command(t, s, "priya", order, "invoice", nil)
 	invoice = command(t, s, "priya", invoice, "match", fields("reason", "Accepted quotation and twelve delivery records reconcile."))
-	invoice = command(t, s, "priya", invoice, "pay", fields("amount", "22800000", "reason", "Simulated receipt of customer funds."))
+	invoice = command(t, s, "priya", invoice, "pay", fields("amount", "28500000", "reason", "Simulated receipt of customer funds."))
 	if invoice.Status != "settled" {
 		t.Fatal(invoice.Status)
 	}

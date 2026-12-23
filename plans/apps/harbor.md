@@ -1688,7 +1688,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   navigation and shows the batch numbers; a board move of a group with a held batch changes no
   shipment. Run: `-run 'TestRelease|TestPick|TestShortPick|TestDeliveryGroup|TestHeldBatch'`. Must
   not: rewrite the per-shipment actions.
-- [~] 0986469b (B30 L5: invoices list + Create invoices bulk only; LEFT: supplier invoice lines, matching settings and per-line match, pages 22/23, export) **H20 Invoices and the three-way match.** Goal: signature E. Needs: H18. Server: supplier
+- [x] (0986469b + the commit "Match supplier invoices per line") **H20 Invoices and the three-way match.** Goal: signature E. Needs: H18. Server: supplier
   invoice lines and charges, the `matching` settings record and `GET P/settings/matching`, the
   per-line match with reason codes, `dispute`, `accept-variance`, `void-duplicate`, the invoice
   `view`, the bulk plan `create-invoices`, `P/invoices/export.csv`. Client: `Api/Finance.elm`,

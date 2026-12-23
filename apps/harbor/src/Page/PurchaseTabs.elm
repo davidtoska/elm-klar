@@ -66,7 +66,7 @@ records ctx noOp kind empty rows extra =
         (Table.init ("purchase-" ++ kind))
 
 
-history : Context -> Purchase -> Html msg
+history : Context -> { a | history : List Event } -> Html msg
 history ctx purchase =
     if List.isEmpty purchase.history then
         EmptyState.view [ EmptyState.title (T.noHistory ctx.locale), EmptyState.settings ctx.settings ]

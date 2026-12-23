@@ -312,7 +312,7 @@ func (o Operation) order(r Record) (Record, error) {
 		if n > 0 {
 			return r, fail(409, "exists", "This order has already been invoiced.")
 		}
-		invoice, e := o.add("invoices", "Invoice · "+r.Title, "issued", r.ID, r.Customer, "", Object{"direction": "customer", "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID, "quotation": str(r.Data, "quotation"), "quotationRevision": num(r.Data, "quotationRevision")})
+		invoice, e := o.issueInvoice(&r)
 		if e != nil {
 			return r, e
 		}

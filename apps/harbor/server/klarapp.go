@@ -98,7 +98,7 @@ func (s *Store) signIn(c *klar.Ctx[*Member]) (any, error) {
 	if e = c.SignIn(m.UID); e != nil {
 		return nil, e
 	}
-	return s.sessionFor(c.User.Actor)
+	return s.sessionFor(c.R, c.User.Actor)
 }
 
 // demoSwitch answers POST /api/v1/demo-session: the "Switch demo user" menu. Only the address of
@@ -129,7 +129,7 @@ func (s *Store) demoSwitch(c *klar.Ctx[*Member]) (any, error) {
 	if e = writeAudit(c.DB, auditRow{Org: next.Org, Actor: before.ID, ActorName: before.Name, Command: newID("auth"), Action: "auth.switch", At: now(), Origin: "human", Summary: before.Name + " switched to " + next.Name + " (" + next.Role + ")"}, nil); e != nil {
 		return nil, e
 	}
-	return s.sessionFor(next.Actor)
+	return s.sessionFor(c.R, next.Actor)
 }
 
 // commandPath tells whether the request is a business command: POST P/{kind} (create) or

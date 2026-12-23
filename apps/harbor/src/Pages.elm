@@ -8,6 +8,7 @@ import Api exposing (Actor, DemoUser, Failure, User)
 import Api.Print
 import Api.Stock
 import Api.Supply
+import Desk
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Tabs as Tabs
 import Page.Invoices
@@ -49,6 +50,7 @@ type alias Pages =
     , purchase : Remote Api.Supply.Purchase
     , purchaseLines : Page.PurchaseLines.Model
     , purchaseTabs : Tabs.State String
+    , desk : Desk.Model
     }
 
 
@@ -72,8 +74,9 @@ type PagesMsg
     | PurchaseReply Int (Result Failure Api.Supply.Purchase)
     | PurchaseLinesMsg Page.PurchaseLines.Msg
     | PurchaseTabsMsg (Tabs.Msg String)
+    | DeskMsg Desk.Msg
 
 
 initPages : Pages
 initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, deliveryBoard = Page.ShipmentBoard.init, note = Remote.NotAsked, purchases = Page.Purchases.init, shipments = Page.Shipments.init, invoices = Page.Invoices.init, shipment = Page.Shipment.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
+    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, deliveryBoard = Page.ShipmentBoard.init, note = Remote.NotAsked, purchases = Page.Purchases.init, shipments = Page.Shipments.init, invoices = Page.Invoices.init, shipment = Page.Shipment.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines", desk = Desk.init }

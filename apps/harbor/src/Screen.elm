@@ -38,6 +38,8 @@ type Screen
     | ShowDeliveryBoard
     | ShowShipments
     | ShowInvoices
+    | ShowInvoice
+    | ShowMatching
     | ShowShipment
     | ShowPrint
     | ShowPurchases
@@ -123,6 +125,9 @@ allowedScreen user route =
         Route.Kind "invoices" ->
             ShowInvoices
 
+        Route.Kind "matching" ->
+            ShowMatching
+
         Route.Kind "purchases" ->
             ShowPurchases
 
@@ -149,6 +154,9 @@ allowedScreen user route =
 
         Route.Item "purchases" _ ->
             ShowPurchase
+
+        Route.Item "invoices" _ ->
+            ShowInvoice
 
         Route.Item "shipments" _ ->
             ShowShipment

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -449,6 +448,9 @@ func recordList(a Actor, kind string) *List {
 	if kind == "orders" {
 		l.Filters["quick"] = orderQuick
 	}
+	if kind == "invoices" {
+		l.Filters["variance"] = switchFilter(func() (string, []any) { return "instr(flags,' var:')>0", nil })
+	}
 	if kind == "quotations" {
 		l.Filters["quick"] = quotationQuick(a)
 	}
@@ -473,6 +475,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 			return nil, e
 		}
 	}
+	if kind == "invoices" {
+		if page.Items, e = invoiceRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "quotations" {
 		if page.Items, e = quotationRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
@@ -486,255 +493,8 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	var create *Action
 	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {
 		s.fillFields(a, Record{Org: a.Org, Kind: kind, Data: Object{}}, &action)
+		action = action.inLanguage(s.languageOf(kc.R, a))
 		create = &action
 	}
 	return Object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "snapshot": now(), "create": create}, nil
-}
-
-// ---- stock levels, batches, movements, audit --------------------------------------------------
-
-type stockLevelRow struct {
-	Product        string `json:"product"`
-	Number         string `json:"number"`
-	Title          string `json:"title"`
-	Category       string `json:"category"`
-	Warehouse      string `json:"warehouse"`
-	OnHand         int64  `json:"onHand"`
-	Held           int64  `json:"held"`
-	Reserved       int64  `json:"reserved"`
-	Incoming       int64  `json:"incoming"`
-	Available      int64  `json:"available"`
-	Value          int64  `json:"value"`
-	Point          int64  `json:"reorderPoint"`
-	Below          bool   `json:"belowReorder"`
-	WarehouseTitle string `json:"warehouseTitle"`
-}
-
-func levelsList(a Actor) *List {
-	l := &List{
-		Columns: `s.product,p.number,p.title,p.category,s.warehouse,s.on_hand,s.held,s.reserved,s.incoming,s.on_hand-s.held-s.reserved,s.value,coalesce(o.point,0),coalesce(o.point IS NOT NULL AND s.on_hand-s.held-s.reserved < o.point,0),coalesce(w.title,s.warehouse)`,
-		From:    `stock_levels s JOIN records p ON p.id=s.product LEFT JOIN reorder o ON o.org=s.org AND o.product=s.product AND o.warehouse=s.warehouse LEFT JOIN records w ON w.id=s.warehouse`,
-		Sorts: map[string]string{"title": "p.title", "number": "p.number", "warehouse": "s.warehouse", "onHand": "s.on_hand", "available": "s.on_hand-s.held-s.reserved",
-			"incoming": "s.incoming", "value": "s.value", "category": "p.category"},
-		Sort: "title", Key: "s.product, s.warehouse",
-		Filters: map[string]func(*List, []string) error{
-			"warehouse": equalsFilter("s.warehouse"), "product": equalsFilter("s.product"), "category": equalsFilter("p.category"),
-			"below": switchFilter(func() (string, []any) {
-				return `(o.point IS NOT NULL AND s.on_hand-s.held-s.reserved < o.point)`, nil
-			}),
-		}}
-	l.Where("s.org=?", a.Org)
-	return l
-}
-
-func scanLevel(rows *sql.Rows) (any, error) {
-	var r stockLevelRow
-	var below int
-	e := rows.Scan(&r.Product, &r.Number, &r.Title, &r.Category, &r.Warehouse, &r.OnHand, &r.Held, &r.Reserved, &r.Incoming, &r.Available, &r.Value, &r.Point, &below, &r.WarehouseTitle)
-	r.Below = below != 0
-	return r, e
-}
-
-type batchRow struct {
-	Row
-	OnHand int64 `json:"onHand"`
-}
-
-func batchesList(a Actor) *List {
-	l := recordList(a, "stock")
-	l.Columns = rowColumns + `,(SELECT coalesce(sum(m.quantity),0) FROM movements m WHERE m.org=records.org AND m.batch=records.id)`
-	return l
-}
-
-func scanBatch(a Actor) func(*sql.Rows) (any, error) {
-	return func(rows *sql.Rows) (any, error) {
-		var r batchRow
-		var flags string
-		e := rows.Scan(&r.ID, &r.Kind, &r.Number, &r.Title, &r.Status, &r.Revision, &r.Date, &r.Amount, &r.Currency, &r.Owner, &r.Customer, &r.Supplier, &r.Parent, &r.Warehouse, &r.Product, &r.Category, &flags, &r.Updated, &r.OnHand)
-		r.Flags = strings.Fields(flags)
-		if r.Flags == nil {
-			r.Flags = []string{}
-		}
-		return r, e
-	}
-}
-
-type movementRow struct {
-	ID             int64  `json:"id"`
-	At             string `json:"at"`
-	Batch          string `json:"batch"`
-	Product        string `json:"product"`
-	Number         string `json:"number"`
-	Title          string `json:"title"`
-	Warehouse      string `json:"warehouse"`
-	Record         string `json:"record"`
-	Kind           string `json:"kind"`
-	Quantity       int64  `json:"quantity"`
-	UnitCost       int64  `json:"unitCost"`
-	Reason         string `json:"reason"`
-	Actor          string `json:"actor"`
-	WarehouseTitle string `json:"warehouseTitle"`
-}
-
-func movementsList(a Actor) *List {
-	l := &List{
-		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse)`,
-		From:    `movements m LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
-		Sorts:   map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
-		Sort:    "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
-		Filters: map[string]func(*List, []string) error{
-			"product": equalsFilter("m.product"), "warehouse": equalsFilter("m.warehouse"), "kind": equalsFilter("m.kind"),
-			"batch": equalsFilter("m.batch"), "record": equalsFilter("m.record"),
-		}}
-	l.Where("m.org=?", a.Org)
-	return l
-}
-
-func scanMovement(rows *sql.Rows) (any, error) {
-	var r movementRow
-	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle)
-	return r, e
-}
-
-func auditList(a Actor) *List {
-	number, origin := `json_extract(k.detail,'$.number')`, `json_extract(k.detail,'$.origin')`
-	l := &List{
-		Columns: `k.id,k.at,` + auditActor + `,k.user_name,k.action,k.entity,` + number + `,k.entity_id,json_extract(k.detail,'$.revision'),k.summary,` + origin,
-		From:    auditFrom,
-		Sorts:   map[string]string{"at": "k.at", "actor": "k.user_name", "action": "k.action", "kind": "k.entity", "number": number, "id": "k.id"},
-		Sort:    "at", Desc: true, Key: "k.id", Dates: "substr(k.at,1,10)",
-		Filters: map[string]func(*List, []string) error{
-			"actor": equalsFilter(auditActor), "action": equalsFilter("k.action"), "kind": equalsFilter("k.entity"), "record": equalsFilter("k.entity_id"), "origin": equalsFilter(origin),
-		}}
-	l.Where(auditOwn)
-	l.Where(auditOrg+"=?", a.Org)
-	return l
-}
-
-// auditRow is one row of the audit list, and what writeAudit stores.
-type auditRow struct {
-	Org       string `json:"-"`
-	Command   string `json:"-"`
-	ID        int64  `json:"id"`
-	At        string `json:"at"`
-	Actor     string `json:"actor"`
-	ActorName string `json:"actorName"`
-	Action    string `json:"action"`
-	Kind      string `json:"kind"`
-	Number    string `json:"number"`
-	Record    string `json:"record"`
-	Revision  int    `json:"revision"`
-	Summary   string `json:"summary"`
-	Origin    string `json:"origin"`
-}
-
-func scanAuditRow(rows *sql.Rows) (any, error) {
-	var r auditRow
-	e := rows.Scan(&r.ID, &r.At, &r.Actor, &r.ActorName, &r.Action, &r.Kind, &r.Number, &r.Record, &r.Revision, &r.Summary, &r.Origin)
-	return r, e
-}
-
-var (
-	levelSearch    = []string{"p.title", "p.number", "s.warehouse"}
-	movementSearch = []string{"p.title", "p.number", "m.reason", "m.record", "m.batch"}
-	auditSearch    = []string{"k.summary", "json_extract(k.detail,'$.number')", "k.user_name", "k.entity_id"}
-)
-
-func (s *Server) levels(kc *klar.Ctx[*Member], a Actor) (any, error) {
-	l := levelsList(a)
-	if e := s.scopeWarehouses(l, a, "s.warehouse"); e != nil {
-		return nil, e
-	}
-	page, e := s.paged(kc, l, levelSearch, scanLevel)
-	return answer(page, e)
-}
-
-func (s *Server) batches(kc *klar.Ctx[*Member], a Actor) (any, error) {
-	l := batchesList(a)
-	if e := s.scopeWarehouses(l, a, "warehouse"); e != nil {
-		return nil, e
-	}
-	page, e := s.paged(kc, l, recordSearch, scanBatch(a))
-	return answer(page, e)
-}
-
-func (s *Server) auditPage(kc *klar.Ctx[*Member], a Actor) (any, error) {
-	page, e := s.paged(kc, auditList(a), auditSearch, scanAuditRow)
-	return answer(page, e)
-}
-
-// movements is the scrolling list (the stock ledger): blocks as offset and limit, and the sum of
-// the quantities it matches.
-func (s *Server) movements(kc *klar.Ctx[*Member], a Actor) (any, error) {
-	l := movementsList(a)
-	e := s.scopeWarehouses(l, a, "m.warehouse")
-	var block Object
-	if e == nil {
-		block, e = s.scrolled(kc, l, movementSearch, "m.quantity", scanMovement)
-	}
-	if e != nil {
-		return nil, e
-	}
-	return block, nil
-}
-
-func answer(page *Page, e error) (any, error) {
-	if e != nil {
-		return nil, e
-	}
-	return page, nil
-}
-
-// ---- lookup -----------------------------------------------------------------------------------
-
-// LookupOption is one choice of a lookup control.
-type LookupOption struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
-// lookup answers `P/lookup/{kind}?q=&ids=`: up to 25 options, or the labels of the ids named.
-func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
-	v := r.URL.Query()
-	for name := range v {
-		if name != "q" && name != "ids" {
-			return nil, invalid(name, "Unsupported query parameter.")
-		}
-	}
-	l := &List{Columns: `id,number,title,status`, From: "records", Sorts: map[string]string{"title": "title"}, Sort: "title", Key: "id"}
-	where, args := scopeSQL(a)
-	l.Where(where, args...)
-	l.Where("kind=?", kind)
-	limit := 25
-	if raw := v.Get("ids"); raw != "" {
-		ids := splitValues(raw)
-		if len(ids) > 200 {
-			return nil, invalid("ids", "At most 200 ids.")
-		}
-		l.In("id", ids)
-		limit = 200
-	} else {
-		l.Search(v.Get("q"), recordSearch...)
-	}
-	order, _ := l.orderBy(url.Values{})
-	rows, e := l.query(s.store.db, order, limit, 0)
-	if e != nil {
-		return nil, e
-	}
-	items, e := scanAll(rows, func(rows *sql.Rows) (any, error) {
-		var o LookupOption
-		var number, title, status string
-		e := rows.Scan(&o.ID, &number, &title, &status)
-		o.Label = title
-		if number != "" && !strings.Contains(title, number) {
-			o.Label = number + " " + title
-		}
-		o.Description = status
-		return o, e
-	})
-	if e != nil {
-		return nil, e
-	}
-	return Object{"items": items}, nil
 }

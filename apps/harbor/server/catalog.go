@@ -216,8 +216,11 @@ func actionCatalog(kind string) []Action {
 		}
 	case "invoices":
 		return []Action{
-			action("match", "Match evidence", "Check currency, purchase price, received quantity and duplicate invoice reference.", "finance", "issued|disputed", reasonField),
-			action("pay", "Record simulated settlement", "Append a payment up to the unpaid balance. No real banking is involved.", "finance", "matched|partially settled", field("amount", "Payment", "Explicit invoice currency; positive whole minor units.").money(""), reasonField),
+			entry("match", text("Match", "Avstem"), text("Compare the invoice with the purchase and what is received. Inside the tolerances it is matched; outside, it is disputed with a reason per line.", "Sammenlign fakturaen med innkjøpet og det som er mottatt. Innenfor toleransene blir den avstemt; utenfor blir den bestridt med en årsak per linje."), "finance", "issued|disputed", reasonField),
+			entry("dispute", text("Dispute", "Bestrid"), text("Hold the invoice back and say why. Nothing is paid while it is disputed.", "Hold fakturaen tilbake og si hvorfor. Ingenting betales mens den er bestridt."), "finance", "issued", field("reasonCode", "Reason code", "What does not agree.").is("choice"), reasonField),
+			entry("accept-variance", text("Accept variance", "Godta avvik"), text("Accept a price or freight difference. Over five times the tolerance a manager decides after finance.", "Godta et pris- eller fraktavvik. Over fem ganger toleransen avgjør en leder etter økonomi."), "finance manager", "disputed", reasonField),
+			entry("void-duplicate", text("Void duplicate", "Annuller duplikat"), text("Close an invoice whose reference is already registered for this supplier. It is never paid.", "Lukk en faktura med en referanse som alt er registrert på denne leverandøren. Den blir aldri betalt."), "finance", "issued|disputed", reasonField),
+			entry("pay", text("Record settlement", "Registrer oppgjør"), text("Append a payment up to the open amount. No bank is contacted.", "Legg til en betaling, høyst det åpne beløpet. Ingen bank kontaktes."), "finance", "matched|partially settled", field("amount", "Payment", "Explicit invoice currency; positive whole minor units.").money(""), reasonField),
 		}
 	case "work-items":
 		return []Action{
@@ -290,7 +293,8 @@ func createAction(kind string) (Action, bool) {
 	case "imports":
 		return action("create", "Prepare price import", "Review row errors and the captured target revisions before committing. Prices use whole minor units.", "sales procurement manager", "", multiline("csv", "CSV data", "Header: sku,price,currency. Decimal separators are not guessed.").is("multiline")), true
 	case "invoices":
-		return action("create", "Register supplier invoice", "Duplicate references remain disputed and cannot be settled.", "finance", "", field("purchase", "Purchase", "").lookup("purchases"), field("reference", "Supplier invoice reference", "").is("text"), quantityField, field("price", "Unit price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice")), true
+		return entry("create", text("Register supplier invoice", "Registrer leverandørfaktura"), text("Without quantity and price the invoice covers everything received and not yet invoiced, at the purchase's prices. A reference used before is disputed.", "Uten antall og pris gjelder fakturaen alt som er mottatt og ikke fakturert, til prisene i innkjøpet. En referanse som er brukt før, blir bestridt."), "finance", "", field("purchase", "Purchase", "").lookup("purchases"), field("reference", "Supplier invoice reference", "").is("text"),
+			optional("quantity", "Quantity", "Only for a purchase with one line.").is("quantity"), optional("price", "Unit price", "Only for a purchase with one line.").money(""), optional("freight", "Freight", "Charged beside the lines.").money(""), field("currency", "Currency", "NOK or EUR").is("choice"), optional("due", "Due date", "Empty: 30 days from today.").is("date"), optional("lines", "Lines (JSON)", "[{purchaseLine,quantity,price}]").is("json")), true
 	}
 	return Action{}, false
 }

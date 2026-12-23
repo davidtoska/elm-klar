@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -107,7 +108,7 @@ type sessionView struct {
 	Organizations []Option        `json:"organizations"`
 }
 
-func (s *Store) sessionFor(a Actor) (sessionView, error) {
+func (s *Store) sessionFor(r *http.Request, a Actor) (sessionView, error) {
 	v := sessionView{Actor: a, Demo: s.demo, Warehouses: []string{}, Permissions: permissionsOf(a), Organizations: []Option{}}
 	var warehouses, zone string
 	var limit sql.NullInt64
@@ -122,7 +123,7 @@ func (s *Store) sessionFor(a Actor) (sessionView, error) {
 	if limit.Valid {
 		v.ApprovalLimit = &limit.Int64
 	}
-	prefs, e := s.preferencesOf(a)
+	prefs, e := s.preferencesOf(r, a)
 	if e != nil {
 		return v, e
 	}

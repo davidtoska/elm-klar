@@ -31,7 +31,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	for _, action := range actionCatalog(kind) {
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
-			actions = append(actions, action.inLanguage(language(r)))
+			actions = append(actions, action.inLanguage(s.languageOf(r, a)))
 		}
 	}
 	where, args := scopeSQL(a)
@@ -83,6 +83,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "invoices" {
+		if out["view"], e = invoiceView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "orders" && a.Role != "customer" {
 		if out["view"], e = orderView(s.store.db, a.Org, record, clock()); e != nil {
 			return nil, e
@@ -124,7 +129,11 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 				f.Options = append(f.Options, Option{v, v})
 			}
 		case "reasonCode":
-			for _, v := range lostReasonCodes {
+			codes := lostReasonCodes
+			if r.Kind == "invoices" {
+				codes = disputeReasonCodes
+			}
+			for _, v := range codes {
 				f.Options = append(f.Options, Option{v, v})
 			}
 		case "disposition":
@@ -188,6 +197,9 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 		}
 		if f.Key == "amount" {
 			f.Value = describeInt(num(r.Data, "total") - num(r.Data, "paid"))
+			if open, e := openAmount(s.store.db, r); e == nil && r.Kind == "invoices" {
+				f.Value = describeInt(open)
+			}
 		}
 		if f.Type == "money" && f.Currency == "" {
 			f.Currency = str(r.Data, "currency")

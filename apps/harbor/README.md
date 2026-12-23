@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H20, invoices and the three-way match)
+
+Server: `server/matching.go` (tolerances, the match per line and per charge, dispute, accept variance, void duplicate, the invoice view) and `server/finance.go` (invoice from an order, supplier invoice with lines and charges, settlement up to the open gross amount). Client: `Page/Invoices.elm`, `Page/Invoice.elm`, `Page/Matching.elm`, `Page/InvoiceParts.elm`; the new back-office screens are one nested model in `Desk.elm`, so `Main` has one message for them all.
+Tests: `-run 'TestMatch|TestUnordered|TestAcceptVariance|TestVoid|TestSettlement|TestCreateInvoices|TestActionLabels'`, elm-test `FinanceTests` (4), `scripts/browser-finance.test.mjs` (3: the queue, the invoice page, the list with roles).
+
 ## Status (H19, picking and the delivery board: partly)
 
 Server (done, `server/picking.go`): order action `release` ("Release to warehouse": a planned shipment for every fully reserved line that has none; shipments of one order, site and day share `data.delivery`, a `DEL-` number); shipment `start-pick` (planned to picking, keeps the pick lines: reserved batches oldest first, with bin); `pack` from planned or picking with optional `picks` [{batch, quantity}] and `short=backorder` (below the quantity: 409 `shortPick`; with backorder the shipment keeps the picked sum, a new planned shipment holds the rest and the order flag `short` is set); a held reserved batch refuses `pack` with 409 `heldBatch`. Routes: `GET P/shipments/board?warehouse=&date=`, `GET P/shipments/pick?warehouse=&date=`, `GET P/deliveries/{number}` (delivery note: batch numbers, customer language), `POST P/deliveries/{number}/commands` (all or nothing; a shipment without a number is its own group, named by its id). Tests: `-run 'TestRelease|TestPick|TestShortPick|TestDeliveryGroup|TestHeldBatch|TestDeliveryNote'`.
