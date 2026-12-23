@@ -378,7 +378,7 @@ func (sd *seeder) seedRoute(offset int, day string, di, r int, v *sVehicle, x *s
 	}
 	var published, started, completed, actualKm any
 	if status != "draft" {
-		published = stamp(localInstant(addDays(day, -1), 900))
+		published = sd.publishedAt(day)
 	}
 	if status == "out" || status == "completed" {
 		started = departsAt

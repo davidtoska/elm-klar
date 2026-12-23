@@ -167,3 +167,32 @@ export function problems(page, allow = /^$/) {
     return JSON.stringify(entry).slice(0, 200);
   }).filter(text => !allow.test(text));
 }
+
+// Presses the first visible element of `selector` whose accessible name or text matches the pattern.
+export async function press(page, selector, pattern) {
+  const find = `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => e.getClientRects().length && !e.disabled && ${pattern}.test((e.getAttribute('aria-label') || e.textContent).trim()))`;
+  await page.wait(`!!(${find})`, `${selector} ${pattern}`);
+  await page.evaluate(`(() => { document.querySelectorAll('[data-probe]').forEach(e => e.removeAttribute('data-probe')); (${find}).setAttribute('data-probe', '1'); })()`);
+  await page.click('[data-probe="1"]');
+}
+
+// Opens the select field with the id and picks the option that matches.
+export async function choose(page, id, pattern) {
+  await page.click('#' + id);
+  await press(page, '[role=option]', pattern);
+}
+
+// Opens the action menu of the table row that holds the text and picks an item.
+export async function rowMenu(page, text, item) {
+  const button = `Array.from(document.querySelectorAll('tr')).find(r => r.textContent.includes(${JSON.stringify(text)}))?.querySelector('button[aria-haspopup=menu]')`;
+  await page.wait(`!!(${button})`, `the menu of the row ${text}`);
+  await page.evaluate(`(() => { document.querySelectorAll('[data-probe]').forEach(e => e.removeAttribute('data-probe')); (${button}).setAttribute('data-probe', '1'); })()`);
+  await page.click('[data-probe="1"]');
+  await press(page, '[role=menuitem]', item);
+}
+
+export const signOut = async page => {
+  await goto(page, new URL(await page.evaluate('location.href')).origin + '/settings');
+  await press(page, 'button', /^(Sign out|Logg ut)$/);
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+};

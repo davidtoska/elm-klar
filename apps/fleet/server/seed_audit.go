@@ -2,6 +2,14 @@ package main
 
 import "fmt"
 
+// publishedAt is 15:00 the day before the route, or this morning for a route after today.
+func (sd *seeder) publishedAt(day string) string {
+	if day > sd.today {
+		return stamp(localInstant(sd.today, 480))
+	}
+	return stamp(localInstant(addDays(day, -1), 900))
+}
+
 // seedAudit writes the audit trail of the recent past from the rows themselves, the
 // notifications of the two dispatchers and the three saved views of Dana.
 func (sd *seeder) seedAudit() {
@@ -21,8 +29,8 @@ func (sd *seeder) seedAudit() {
 		SELECT e.resolved_at,u.id,u.name,'exception.resolve','exception',e.id,'Resolved '||e.number||' as '||e.resolution,'{"resolution":"'||e.resolution||'"}','' FROM exceptions e JOIN depots d ON d.id=e.depot_id `+who+`
 		WHERE e.status='resolved' AND e.opened_at>=?`, stamp(localInstant(cut, 0)))
 	sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
-		SELECT s.starts_at,u.id,u.name,'shift.confirm','shift',s.id,'Confirmed shift of '||dr.name,'{}','' FROM shifts s JOIN drivers dr ON dr.id=s.driver_id JOIN depots d ON d.id=s.depot_id `+who+`
-		WHERE s.status='confirmed' AND s.starts_at>=?`, stamp(localInstant(cut, 0)))
+		SELECT MIN(s.starts_at,?),u.id,u.name,'shift.confirm','shift',s.id,'Confirmed shift of '||dr.name,'{}','' FROM shifts s JOIN drivers dr ON dr.id=s.driver_id JOIN depots d ON d.id=s.depot_id `+who+`
+		WHERE s.status='confirmed' AND s.starts_at>=?`, stamp(localInstant(addDays(sd.today, -1), 900)), stamp(localInstant(cut, 0)))
 
 	// Notifications: open and acknowledged exceptions are unread, older ones read.
 	limit := 12

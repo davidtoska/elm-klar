@@ -1,10 +1,11 @@
-module Kinds exposing (customers, drivers, orders, routes, vehicles)
+module Kinds exposing (audit, customers, drivers, orders, routes, vehicles)
 
 {-| What differs between the server lists of Fleet (`Lists.Kind`): the resource, the page's path,
 the parameters the list owns, the row decoder and what a quick filter does.
 -}
 
 import Api exposing (Order)
+import Api.Admin as Admin
 import Api.Customers as Customers
 import Api.Drivers as Drivers
 import Api.Routes as Routes
@@ -18,6 +19,45 @@ import Time
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
     { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer", "area" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders", keyBase = "orders-" ++ String.fromInt (Time.posixToMillis now) }
+
+
+{-| The audit log's filters are controls of the page: each sends `Lists.Quick "<name>=<value>"`,
+where the period is two dates, and an empty value clears the filter.
+-}
+audit : Lists.Kind Admin.AuditRow
+audit =
+    { name = "audit"
+    , path = Route.toPath Route.Audit
+    , params = [ "user", "action", "entity", "from", "to" ]
+    , decoder = Admin.auditRowDecoder
+    , ruled = False
+    , views = Nothing
+    , keyBase = "audit"
+    , quick =
+        \text params ->
+            let
+                given value =
+                    if value == "" then
+                        Nothing
+
+                    else
+                        Just value
+            in
+            case String.split "=" text of
+                [ "period", value ] ->
+                    case String.split "," value of
+                        [ from, to ] ->
+                            params |> Api.withParam "from" (Just from) |> Api.withParam "to" (Just to)
+
+                        _ ->
+                            params |> Api.withParam "from" Nothing |> Api.withParam "to" Nothing
+
+                [ name, value ] ->
+                    Api.withParam name (given value) params
+
+                _ ->
+                    params
+    }
 
 
 customers : Lists.Kind Customers.Row

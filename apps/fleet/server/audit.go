@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -84,4 +85,69 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 	}
 	l.Search(c.Param("q"), "a.user_name", "a.summary", "a.detail")
 	return c.paged(l, scanAudit)
+}
+
+// auditOptions is GET /api/audit/options: the users, entities and actions the trail holds,
+// for the filters of the audit screen (who reads the trail need not be a user administrator).
+func (s *Server) auditOptions(c *Ctx) (any, error) {
+	names := func(query string) ([]string, error) {
+		rows, err := c.db.Query(query)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []string{}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return nil, err
+			}
+			out = append(out, name)
+		}
+		return out, rows.Err()
+	}
+	entities, err := names("SELECT DISTINCT entity FROM klar_audit ORDER BY entity")
+	if err != nil {
+		return nil, err
+	}
+	actions, err := names("SELECT DISTINCT action FROM klar_audit ORDER BY action")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.db.Query("SELECT id,name FROM users ORDER BY name,id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		users = append(users, map[string]any{"id": id, "name": name})
+	}
+	return map[string]any{"entities": entities, "actions": actions, "users": users}, rows.Err()
+}
+
+// auditExport is GET /api/audit/export.csv: the trail as the query describes it. The route
+// needs audit.read; the file also needs export.csv.
+func (s *Server) auditExport(c *Ctx) (any, error) {
+	if !c.u.Can("export.csv") {
+		return nil, apiError(403, "forbidden", "You need the permission export.csv.", "Du trenger tillatelsen export.csv.")
+	}
+	lang := c.Say(langEN, langNB)
+	header := []string{
+		pick(lang, "Time", "Tidspunkt"), pick(lang, "User", "Bruker"), pick(lang, "Action", "Handling"),
+		pick(lang, "Entity", "Type"), pick(lang, "Id", "Id"), pick(lang, "Summary", "Sammendrag"), pick(lang, "Detail", "Detaljer"),
+	}
+	return c.exportList("audit", header, func() (any, error) { return s.auditList(c) }, func(item any) []string {
+		e := item.(auditEntry)
+		id := ""
+		if e.EntityID != nil {
+			id = strconv.FormatInt(*e.EntityID, 10)
+		}
+		return []string{time.UnixMilli(e.At).In(osloZone()).Format("2006-01-02 15:04:05"), e.UserName, e.Action, e.Entity, id, e.Summary, string(e.Detail)}
+	})
 }

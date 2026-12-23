@@ -333,7 +333,7 @@ func (sd *seeder) restage(routeID int64, day, status string, plan []string) {
 	}
 	published := any(nil)
 	if status != "draft" {
-		published = stamp(localInstant(addDays(day, -1), 900))
+		published = sd.publishedAt(day)
 	}
 	started := "NULL"
 	if status == "out" || status == "completed" {

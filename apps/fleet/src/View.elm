@@ -4,6 +4,7 @@ module View exposing (view)
 shell with the page of the address.
 -}
 
+import AdminScreens
 import Api exposing (User)
 import Browser
 import Context exposing (Context)
@@ -155,6 +156,9 @@ orderOverlays model ctx =
             else if Route.key model.route == "customers" then
                 List.map (Overlay.map CustomersMsg) (CustomerPages.overlays ctx model.route model.customers)
 
+            else if List.member model.route [ Route.Audit, Route.AdminUsers ] then
+                List.map (Overlay.map AdminMsg) (AdminScreens.overlays ctx model.route model.admin)
+
             else if List.member (Route.key model.route) [ "drivers", "schedule" ] then
                 List.map (Overlay.map DriversMsg) (DriverScreens.overlays ctx model.route model.drivers)
 
@@ -223,6 +227,9 @@ pageView model user =
         reportPage =
             only (List.member "report.read" user.permissions) (ReportScreens.view ctx model.route model.reports |> Html.map ReportsMsg)
 
+        adminPage permission =
+            only (List.member permission user.permissions) (AdminScreens.view ctx user.id model.route model.admin |> Html.map AdminMsg)
+
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
     in
@@ -249,16 +256,18 @@ pageView model user =
             only (List.member "maintenance.write" user.permissions) workOrderScreen
 
         Route.Orders ->
-            PageOrders.view
-                { context = ctx
-                , page = model.orders
-                , toMsg = OrdersMsg
-                , onOpen = Go
-                , canWrite = List.member "order.write" user.permissions
-                , canCancel = List.member "order.cancel" user.permissions
-                , bulk = model.ordersBulk
-                , toBulk = OrdersBulkMsg
-                }
+            only (staff && List.member "order.read" user.permissions)
+                (PageOrders.view
+                    { context = ctx
+                    , page = model.orders
+                    , toMsg = OrdersMsg
+                    , onOpen = Go
+                    , canWrite = List.member "order.write" user.permissions
+                    , canCancel = List.member "order.cancel" user.permissions
+                    , bulk = model.ordersBulk
+                    , toBulk = OrdersBulkMsg
+                    }
+                )
 
         Route.OrderNew ->
             formPage
@@ -342,6 +351,18 @@ pageView model user =
 
         Route.MyStop _ ->
             driverPage
+
+        Route.Audit ->
+            adminPage "audit.read"
+
+        Route.AdminUsers ->
+            adminPage "user.admin"
+
+        Route.AdminRoles ->
+            adminPage "user.admin"
+
+        Route.AdminRules ->
+            adminPage "user.admin"
 
         Route.Settings ->
             PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }

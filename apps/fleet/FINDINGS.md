@@ -296,3 +296,12 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Design: a control writes a new address (`Step.go`) and the page reads the query when it is entered (`Ui/ReportFrame`); no state is kept twice.
 - KLAR note: `DateRangePicker` has no change message; the page compares its value before and after each message to know a period was chosen.
 - Heat map weekdays are Monday to Saturday (Sunday has no deliveries in the seed and is left out).
+
+## F29 Administration and audit (24 Dec 2026)
+
+- The seed wrote orders, publications and confirmed shifts dated after the clock; nobody noticed until the
+  audit log, sorted newest first, opened on next week. `TestSeededAuditIsNotInTheFuture` guards it.
+- The mechanic saw Orders in the navigation without `order.read`; the entries now follow permissions.
+- `RemoteView.view` returns `List (Html msg)`, unlike every other `view`: inside a list of children it needs a
+  wrapping `Layout.stack`. The compile error points at the whole list, not at the call.
+- Klar gap: `PermissionMatrix` has fixed role columns, so "Administrator" is cut to "Administrat..." at 1280 px.

@@ -102,7 +102,13 @@ func (sd *seeder) save(o *sOrder) {
 	if o.deliveredAt != "" {
 		delivered = o.deliveredAt
 	}
-	created := stamp(localInstant(addDays(o.due, -1-sd.orderNo%2), 540))
+	// Placed one or two days before it is due, but never later than yesterday: the audit log and
+	// the history of an order due next week must not lie in the future.
+	placed := addDays(o.due, -1-sd.orderNo%2)
+	if placed >= sd.today {
+		placed = addDays(sd.today, -1-sd.orderNo%5)
+	}
+	created := stamp(localInstant(placed, 540))
 	res, err := sd.insOrder.Exec(o.number, o.cust.id, o.cust.name, o.addr.id, o.addr.city, o.addr.postal, o.recipient, o.phone, o.lang,
 		sd.depots[o.addr.depot].id, o.service, o.status, o.due, o.wfrom, o.wto, o.priority, o.weight, o.volume, o.parcels, b2i(o.cooled), b2i(o.tail),
 		b2i(o.pod), code, o.cod, o.price, o.ref, o.instr, o.attempts, route, delivered, created, created)

@@ -196,6 +196,8 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
 - `GET /api/vehicles` (`vehicle.read`)
 - `GET /api/reports/on-time|failures?from&to&depot&group` and `/export.csv` (`report.read` / `export.csv`; `{ summary, series, rows }`; at most 750 days; an unknown `group` is 422)
 - `GET /api/dashboard/tiles|on-time|status|hourly|at-risk|manager?depot=`, `GET /api/search?q=` (`report.read`; one endpoint per dashboard part, F16)
+- `GET|POST /api/users`, `PUT /api/users/{id}`, `POST /api/users/{id}/deactivate|reactivate|password`, `GET /api/roles` (`user.admin`)
+- `GET /api/audit/options` (`audit.read`: users and actions for the filters), `GET /api/audit/export.csv` (`export.csv` too)
 - `GET /api/audit` (`audit.read`: admin and manager)
 
 The route table is `server/routes.go`; each row names its permission and its wrapper.

@@ -1,5 +1,6 @@
 port module Main exposing (main)
 
+import AdminScreens
 import Api exposing (Failure, Order, User)
 import Browser
 import Browser.Navigation as Nav
@@ -29,12 +30,12 @@ import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
 import ReportScreens
-import Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
+import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
+import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
 import Url exposing (Url)
 import VehicleScreens
 import View
@@ -88,6 +89,7 @@ init flags url key =
       , maintenance = Maintenance.init
       , workOrders = WorkOrderScreens.init
       , reports = ReportScreens.init
+      , admin = AdminScreens.init
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -302,6 +304,9 @@ update msg model =
         ReportsMsg inner ->
             reportsUpdate inner model
 
+        AdminMsg inner ->
+            adminStep model (AdminScreens.update (adminEnv model) (context model) inner model.admin)
+
         VehiclesMsg inner ->
             vehiclesStep model (VehicleScreens.update (vehiclesEnv model) (context model) inner model.vehicles)
 
@@ -476,7 +481,11 @@ enter model =
                         ( model, Cmd.none )
 
                 Route.Orders ->
-                    ordersStep model (Lists.enter (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
+                    if user.role == "driver" || not (List.member "order.read" user.permissions) then
+                        ( model, Cmd.none )
+
+                    else
+                        ordersStep model (Lists.enter (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
 
                 Route.OrderShow id ->
                     openOrder id model

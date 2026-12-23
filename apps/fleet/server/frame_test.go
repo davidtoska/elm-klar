@@ -415,7 +415,7 @@ func TestDepotScopeRefusesOtherDepot(t *testing.T) {
 
 func TestEveryRouteIsHit(t *testing.T) {
 	app := newServer(t)
-	c := app.manager()
+	c := app.withRole("admin")
 	hit := map[string]bool{}
 	for _, rt := range app.routes() {
 		if rt.kind != kindRead {

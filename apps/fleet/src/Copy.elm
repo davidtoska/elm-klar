@@ -12,6 +12,7 @@ module Copy exposing
     , density
     , densityHint
     , email
+    , fleet
     , language
     , languageHint
     , light
@@ -25,6 +26,7 @@ module Copy exposing
     , pick
     , priority
     , refresh
+    , reports
     , role
     , sessionExpired
     , settingsTitle
@@ -93,6 +95,16 @@ settingsTitle locale =
 operations : Locale -> String
 operations locale =
     pick locale "Drift" "Operations"
+
+
+fleet : Locale -> String
+fleet locale =
+    pick locale "Bilpark" "Fleet"
+
+
+reports : Locale -> String
+reports locale =
+    pick locale "Rapporter" "Reports"
 
 
 administration : Locale -> String

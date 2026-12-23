@@ -1,13 +1,13 @@
 module Navigation exposing (afterSwitch, chrome, demoMenu, entries, languageToggle, userMenu)
 
-{-| The side navigation, by role. A driver has the run sheet and settings; the others
-see dashboard, orders and vehicles. Also the language
-button of the top bar.
+{-| The side navigation, by permission, and the parts of the top bar: the brand, the language
+button and the user menu.
 -}
 
 import Api exposing (DemoUser, User)
 import Context exposing (Context)
 import Copy
+import Copy.Admin as AdminWords
 import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
@@ -26,6 +26,7 @@ import Klar.Date as Date
 import Klar.Icon as Icon
 import Klar.Icon.Calendar as Calendar
 import Klar.Icon.Logistics as Logistics
+import Klar.Icon.People as People
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
@@ -129,74 +130,74 @@ afterSwitch role route =
         Route.Dashboard
 
 
-entries : Context -> String -> Maybe Int -> List (SideNav.Entry String msg)
-entries ctx role openCount =
+{-| The entries a person may open, by permission: an entry without its read permission is not
+built. A driver holds the read permissions only for the own route, so a driver has the run sheet.
+-}
+entries : Context -> User -> Maybe Int -> List (SideNav.Entry String msg)
+entries ctx user openCount =
     let
         locale =
             ctx.locale
 
-        item route label icon =
+        today =
+            Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso
+
+        item permission route label icon =
+            if List.member permission user.permissions then
+                Just (link route label icon)
+
+            else
+                Nothing
+
+        link route label icon =
             SideNav.item Ids.string { key = Route.key route, label = label, href = Route.toPath route }
                 |> SideNav.withIcon icon
 
+        counted entry =
+            Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry
+
+        section title items =
+            case List.filterMap identity items of
+                [] ->
+                    Nothing
+
+                some ->
+                    Just (SideNav.section title some)
+
         preferences =
-            SideNav.section (Copy.administration locale) [ item Route.Settings (Copy.settingsTitle locale) Icon.settings ]
+            SideNav.section (Copy.administration locale) [ link Route.Settings (Copy.settingsTitle locale) Icon.settings ]
     in
-    if role == "driver" then
-        [ SideNav.section (Copy.operations locale) [ item Route.MyRoute (Driver.myRoute locale) Logistics.route ]
+    if user.role == "driver" then
+        [ SideNav.section (Copy.operations locale) [ link Route.MyRoute (Driver.myRoute locale) Logistics.route ]
         , preferences
         ]
 
     else
-        [ SideNav.section (Copy.operations locale)
-            (List.concat
-                [ if role == "mechanic" then
-                    []
-
-                  else
-                    [ item Route.Dashboard (Copy.dashboard locale) Icon.home ]
-                , [ item Route.Orders (Copy.orders locale) Icon.package ]
-                , if role == "mechanic" then
-                    []
-
-                  else
-                    [ item Route.Routes (Words.routes locale) Logistics.route
-                    , item (Route.Plan (Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso) Nothing) (Plan.word locale "title") Calendar.calendarDays
-                    , item (Route.Dispatch (Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso) Nothing) (Dispatch.word locale "title") Icon.columns
-                    ]
-                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
-                    [ item Route.Exceptions (ExceptionWords.title locale) Icon.warning
-                        |> (\entry -> Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry)
-                    ]
-
-                  else
-                    []
-                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
-                    [ item Route.Customers (CustomerWords.word locale "title") Icon.users ]
-
-                  else
-                    []
-                , if List.member role [ "admin", "manager", "dispatcher", "mechanic", "viewer" ] then
-                    [ item Route.Drivers (DriverWords.word locale "title") Icon.userCheck
-                    , item Route.Schedule (ScheduleWords.word locale "title") Calendar.calendarDays
-                    ]
-
-                  else
-                    []
-                , [ item Route.Vehicles (Copy.vehicles locale) Icon.truck ]
-                , if List.member role [ "admin", "manager", "mechanic" ] then
-                    [ item Route.Maintenance (MaintenanceWords.word locale "title") Icon.wrench ]
-
-                  else
-                    []
-                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
-                    [ item Route.ReportOnTime (ReportWords.word locale "onTimeTitle") Icon.barChart
-                    , item Route.ReportFailures (ReportWords.word locale "failuresTitle") Icon.pieChart
-                    ]
-
-                  else
-                    []
+        List.filterMap identity
+            [ section (Copy.operations locale)
+                [ item "report.read" Route.Dashboard (Copy.dashboard locale) Icon.home
+                , item "order.read" Route.Orders (Copy.orders locale) Icon.package
+                , item "customer.read" Route.Customers (CustomerWords.word locale "title") Icon.users
+                , item "route.read" (Route.Plan today Nothing) (Plan.word locale "title") Calendar.calendarDays
+                , item "route.read" Route.Routes (Words.routes locale) Logistics.route
+                , item "route.read" (Route.Dispatch today Nothing) (Dispatch.word locale "title") Icon.columns
+                , item "exception.read" Route.Exceptions (ExceptionWords.title locale) Icon.warning |> Maybe.map counted
                 ]
-            )
-        , preferences
-        ]
+            , section (Copy.fleet locale)
+                [ item "maintenance.read" Route.Maintenance (MaintenanceWords.word locale "title") Icon.wrench
+                , item "vehicle.read" Route.Vehicles (Copy.vehicles locale) Icon.truck
+                , item "driver.read" Route.Drivers (DriverWords.word locale "title") Icon.userCheck
+                , item "shift.read" Route.Schedule (ScheduleWords.word locale "title") Calendar.calendarClock
+                ]
+            , section (Copy.reports locale)
+                [ item "report.read" Route.ReportOnTime (ReportWords.word locale "onTimeTitle") Icon.barChart
+                , item "report.read" Route.ReportFailures (ReportWords.word locale "failuresTitle") Icon.pieChart
+                ]
+            , section (AdminWords.word locale "section")
+                [ item "audit.read" Route.Audit (AdminWords.word locale "auditTitle") Icon.history
+                , item "user.admin" Route.AdminUsers (AdminWords.word locale "usersTitle") People.userCog
+                , item "user.admin" Route.AdminRoles (AdminWords.word locale "rolesTitle") Icon.shieldCheck
+                , item "user.admin" Route.AdminRules (AdminWords.word locale "rulesTitle") Icon.sliders
+                ]
+            , Just preferences
+            ]

@@ -1,8 +1,9 @@
-module Types exposing (Model, Msg(..), context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv, workOrdersEnv)
+module Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv, workOrdersEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
 
+import AdminScreens
 import Api exposing (DemoUser, Failure, Order, User)
 import Api.Exceptions as ApiExceptions
 import Browser
@@ -58,6 +59,7 @@ type alias Model =
     , maintenance : Maintenance.Model
     , workOrders : WorkOrderScreens.Model
     , reports : ReportScreens.Model
+    , admin : AdminScreens.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -97,6 +99,7 @@ type Msg
     | MaintenanceMsg Maintenance.Msg
     | WorkOrdersMsg WorkOrderScreens.Msg
     | ReportsMsg ReportScreens.Msg
+    | AdminMsg AdminScreens.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg
@@ -122,7 +125,12 @@ context model =
 
 navigation : Context -> Remote User -> Maybe Int -> List (SideNav.Entry String Msg)
 navigation ctx session openCount =
-    Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "") openCount
+    case Remote.toMaybe session of
+        Just user ->
+            Navigation.entries ctx user openCount
+
+        Nothing ->
+            []
 
 
 {-| Where a list stands: is its route the open one, and the address query.
@@ -151,6 +159,13 @@ driversEnv model =
 vehiclesEnv : Model -> VehicleScreens.Env
 vehiclesEnv model =
     { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Vehicles }
+
+
+{-| What the audit log and the administration screens need from Main (as for the customers).
+-}
+adminEnv : Model -> AdminScreens.Env
+adminEnv model =
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Audit }
 
 
 {-| What the work order screens need from Main.

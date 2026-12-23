@@ -11,6 +11,7 @@ that own those screens (F23, F25 and later).
 -}
 
 import Copy
+import Copy.Admin as AdminWords
 import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
@@ -145,6 +146,18 @@ title locale route =
         MyStop _ ->
             Driver.myRoute locale
 
+        Audit ->
+            AdminWords.word locale "auditTitle"
+
+        AdminUsers ->
+            AdminWords.word locale "usersTitle"
+
+        AdminRoles ->
+            AdminWords.word locale "rolesTitle"
+
+        AdminRules ->
+            AdminWords.word locale "rulesTitle"
+
         Settings ->
             Copy.settingsTitle locale
 
@@ -190,6 +203,10 @@ type Route
     | ExceptionShow Int
     | MyRoute
     | MyStop Int
+    | Audit
+    | AdminUsers
+    | AdminRoles
+    | AdminRules
     | Settings
     | NotFound
 
@@ -246,6 +263,10 @@ parser =
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
         , Parser.map MyRoute (Parser.s "my-route")
         , Parser.map MyStop (Parser.s "my-route" </> Parser.s "stops" </> Parser.int)
+        , Parser.map Audit (Parser.s "audit")
+        , Parser.map AdminUsers (Parser.s "admin" </> Parser.s "users")
+        , Parser.map AdminRoles (Parser.s "admin" </> Parser.s "roles")
+        , Parser.map AdminRules (Parser.s "admin" </> Parser.s "rules")
         , Parser.map Settings (Parser.s "settings")
         ]
 
@@ -363,6 +384,18 @@ toPath route =
 
         MyStop id ->
             "/my-route/stops/" ++ String.fromInt id
+
+        Audit ->
+            "/audit"
+
+        AdminUsers ->
+            "/admin/users"
+
+        AdminRoles ->
+            "/admin/roles"
+
+        AdminRules ->
+            "/admin/rules"
 
         Settings ->
             "/settings"
@@ -486,6 +519,18 @@ key route =
 
         MyStop _ ->
             "my-route"
+
+        Audit ->
+            "audit"
+
+        AdminUsers ->
+            "admin-users"
+
+        AdminRoles ->
+            "admin-roles"
+
+        AdminRules ->
+            "admin-rules"
 
         Settings ->
             "settings"

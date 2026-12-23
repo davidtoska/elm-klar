@@ -8,10 +8,15 @@ import (
 
 // The write routes; TestEveryRouteIsHit relies on the tests of each slice to hit them.
 var f2WriteRoutes = map[string]bool{
-	"PUT /api/preferences":         true,
-	"PUT /api/preferences/ui":      true,
-	"PUT /api/session/password":    true,
-	"POST /api/notifications/read": true, // notifications_test.go
+	"PUT /api/preferences":            true,
+	"POST /api/users":                 true, // the user writes are hit by admin_test.go
+	"PUT /api/users/{id}":             true,
+	"POST /api/users/{id}/deactivate": true,
+	"POST /api/users/{id}/reactivate": true,
+	"POST /api/users/{id}/password":   true,
+	"PUT /api/preferences/ui":         true,
+	"PUT /api/session/password":       true,
+	"POST /api/notifications/read":    true, // notifications_test.go
 	// the route writes of F7 are hit by routes_test.go
 	"POST /api/plan/{date}/suggest":      true, // plan_day_test.go
 	"POST /api/plan/{date}/publish":      true,

@@ -1,9 +1,10 @@
-module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
+module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
 -}
 
+import AdminScreens
 import Api exposing (Failure, User)
 import Browser.Navigation as Nav
 import CustomerPages
@@ -23,7 +24,7 @@ import ReportScreens
 import Route
 import RoutePages
 import Time
-import Types exposing (Model, Msg(..), customersEnv, driversEnv, vehiclesEnv, workOrdersEnv)
+import Types exposing (Model, Msg(..), adminEnv, customersEnv, driversEnv, vehiclesEnv, workOrdersEnv)
 import VehicleScreens
 import WorkOrderScreens
 
@@ -52,7 +53,9 @@ forgetLists model =
         , ordersBulk = OrdersBulk.init
         , vehicles = VehicleScreens.init
         , maintenance = Maintenance.init
+        , workOrders = WorkOrderScreens.init
         , reports = ReportScreens.init
+        , admin = AdminScreens.init
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -188,6 +191,13 @@ reportsStep model step =
     )
 
 
+{-| A step of the audit log and the administration screens.
+-}
+adminStep : Model -> AdminScreens.Step -> ( Model, Cmd Msg )
+adminStep model step =
+    landList step.out { model | admin = step.model } (Cmd.map AdminMsg step.cmd) |> Tuple.mapFirst (expireOnMaybe step.expired)
+
+
 {-| Opening the customer, driver and vehicle addresses, for a person who may read them.
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
@@ -209,6 +219,9 @@ enterScreens user model =
 
     else if Route.key model.route == "vehicles" && List.member "vehicle.read" user.permissions then
         Just (vehiclesStep model (VehicleScreens.enter (vehiclesEnv model) model.route model.vehicles))
+
+    else if (model.route == Route.Audit && List.member "audit.read" user.permissions) || (List.member model.route [ Route.AdminUsers, Route.AdminRoles, Route.AdminRules ] && List.member "user.admin" user.permissions) then
+        Just (adminStep model (AdminScreens.enter (adminEnv model) model.route model.admin))
 
     else
         Nothing
