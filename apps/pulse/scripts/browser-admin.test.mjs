@@ -261,5 +261,6 @@ test('J19 reports: viewer, range in the address, table equals the chart, no Aler
   await mark(`Array.from(document.querySelectorAll("tbody a")).find(a => a.textContent.trim() === ${JSON.stringify(first.name)})`);
   await page.click('[data-t="1"]');
   await page.wait(`location.pathname === "/alert-rules/${first.id}"`, 'the rule page');
-  assert.deepEqual(problems(/422/), []);
+  // 401: the case signs the viewer out while the page behind /sign-in is still loading
+  assert.deepEqual(problems(/422|401/), []);
 });

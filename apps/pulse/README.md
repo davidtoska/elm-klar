@@ -7,6 +7,10 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
+## Slice X2 (24 Dec 2026)
+
+X2 gives the store 24 months of incidents. Seed area 10 `history` (`seed_history.go`): the full seed derives them from the fault episodes older than 31 days (each reached service, each enabled paging rule, the model at the episode's middle minute, then rule G), the small seed makes 40 up. Measured on the full seed (24 Dec, other work on the machine): 545 incidents, 515 of them older than 31 days, 7 646 events, 645 pages; first start 57 s. Their numbers end at INC-999, so a lower number is always an older incident and the next declared one is unchanged. Alert events and metrics are kept 90 days: an older incident has no linked alerts and its chart card says so. An existing database gets the history at the next start. The audit log stays at the seed's own rows (the plan's 30 000 are cut). Go tests: `seed_past_test.go` (6, one gated by `PULSE_FULL=1`).
+
 ## Slice X11 (17 Dec 2026)
 
 X11 adds Deploys (screen 9, `/deploys`) and Dependencies (screen 6, `/dependencies`). Server: `GET /api/deploys` (`deploys_feed.go`: the list contract with `followedByFault`, filters team, service, author, status, version through `rule=`) and `GET /api/deploys/:id/impact` (two records, 30 minutes before and after, error rate, p95, requests, CPU read from the model, plus the incidents opened on the service within 90 minutes after). Client: `Page/Deploys` (ServerList, Drawer with Compare and only differences, incidents links, Roll back behind a ConfirmDialog) and `Page/Dependencies` (lazy Tree in both directions, SegmentedControl, Splitter, facts and blast radius). Browser file `scripts/browser-deploys.test.mjs` (J16 and the tree). Not built: the seeded shared saved view "Rolled back" and a SavedViews bar on the deploy list.

@@ -34,7 +34,7 @@ func (x *testServer) act(role string, number int64, verb string, body any) int {
 
 func TestSeedIncidents(t *testing.T) {
 	x := newTestServer(t)
-	if n := x.count("incidents"); n != 12 {
+	if n := x.scalar(`SELECT COUNT(*) FROM incidents WHERE number>=1000`); n != 12 {
 		t.Fatalf("incidents %d, want 12", n)
 	}
 	for _, sev := range incidentSeverities {
@@ -42,7 +42,7 @@ func TestSeedIncidents(t *testing.T) {
 			t.Errorf("%s: %d incidents", sev, n)
 		}
 	}
-	if n := x.scalar(`SELECT COUNT(DISTINCT title) FROM incidents`); n != 12 {
+	if n := x.scalar(`SELECT COUNT(DISTINCT title) FROM incidents WHERE number>=1000`); n != 12 {
 		t.Errorf("distinct titles %d", n)
 	}
 	if n := x.scalar(`SELECT COUNT(*) FROM incident_events WHERE incident_id=(SELECT id FROM incidents WHERE number=1000)`); n != 240 {
@@ -354,7 +354,7 @@ func TestIncidentListAndCSV(t *testing.T) {
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/incidents?pageSize=50")
 	expect(t, w, 200)
-	if asMap(t, w)["total"].(float64) != 12 {
+	if asMap(t, w)["total"].(float64) != float64(12+smallSeed.pastFaults) {
 		t.Errorf("total %v", asMap(t, w)["total"])
 	}
 	rule := `{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"anyOf","values":["acknowledged","mitigated"]}]}`

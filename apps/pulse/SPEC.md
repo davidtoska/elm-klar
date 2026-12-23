@@ -104,6 +104,10 @@ Decisions of S11 (16 Dec): the evaluator (`evaluate.go`, step 4 of the tick, als
 (Unix ms), `zone {name, offsets[{at, minutes}]}` (UTC offsets from 400 days before to 400 days
 after now, so the client needs no time zone database) and `teams` (every team with members).
 
+## Two years of incidents (X2, 24 Dec 2026)
+
+Seed area 10 `history` writes incidents below INC-1000 for the 24 months before the newest 31 days: derived from the fault episodes in the full seed, 40 made up in the small one. No migration. An incident older than 90 days has no `alerts` and its chart card names the retention. The reliability report covers the 24 months unchanged.
+
 ## Incidents on the server (S16, 16 Dec 2026)
 
 Migration 8 `incidents`: `incidents`, `incident_services` (the primary service is always one of them), `incident_alerts`, `incident_events`, `pages`. Reads: `GET /incidents` (rule= filter on status, severity, source, service, title, commander, opened; sort number, opened, title, service, severity, status, commander; q also matches `INC-n`), `/incidents/export.csv` (formula guard), `/incidents/:number` (detail: services, alerts, pages, policy, `suspectDeploy`, `runbooks`, `similar`, `postmortemId` always null until X3), `/incidents/:number/events?before=<event id>&limit=` (newest first, `hasMore`, `nextBefore`). Writes: `POST /incidents`, `/notes`, `/ack`, `/mitigate`, `/resolve` (`{force}`), `/escalate`, `/responders` (`{userId | scheduleId, message}`), `PATCH /incidents/:number` (title with `incident.respond`; severity, `commanderId`, `commsId`, `services` (keys) with `incident.manage`; `version` required), `/reopen`, `/merge` (`{intoNumber}`), `POST /incidents/bulk` (`{action: ack|mitigate|resolve, numbers | matching + rule + q + except, force}`, answers `{done, skipped: [{number, code, reason}]}`, 500 at most) and `POST /deploys/:id/rollback`.

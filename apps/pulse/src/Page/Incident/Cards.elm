@@ -291,7 +291,8 @@ windowLinks ctx row =
         ]
 
 
-{-| The error rate of the primary service from one hour before the incident opened.
+{-| The error rate of the primary service from one hour before the incident opened. Metrics are kept 90 days: an
+older incident says so instead of drawing an empty chart.
 -}
 chart : Context -> Detail -> Remote Query -> msg -> Html msg
 chart ctx d remote retry =
@@ -304,4 +305,9 @@ chart ctx d remote retry =
     in
     card ctx
         title
-        [ Signals.lineView ctx.settings { id = "incident-chart", title = title, unit = "%", retry = retry, onPick = Nothing } "" remote ]
+        [ if Time.posixToMillis (Signals.nowOf ctx.settings) - Time.posixToMillis d.row.openedAt > 90 * 86400000 then
+            Text.muted (Copy.metricsGone l)
+
+          else
+            Signals.lineView ctx.settings { id = "incident-chart", title = title, unit = "%", retry = retry, onPick = Nothing } "" remote
+        ]

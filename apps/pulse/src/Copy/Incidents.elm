@@ -31,6 +31,7 @@ module Copy.Incidents exposing
     , loadingEvents
     , logsInWindow
     , matchWords
+    , metricsGone
     , metricsInWindow
     , mitigateLabel
     , mitigatedColumn
@@ -109,6 +110,11 @@ label number =
 none : Locale -> String
 none l =
     pick l "None" "Ingen"
+
+
+metricsGone : Locale -> String
+metricsGone l =
+    pick l "Metrics and alert events are kept 90 days, and this incident is older." "Målinger og varselhendelser lagres i 90 dager, og denne hendelsen er eldre."
 
 
 cancel : Locale -> String

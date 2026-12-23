@@ -2022,7 +2022,7 @@ lane-run and leaves the app green without the ones after it. Those with server w
 follow the "Cut first" rule too; where no line is given, the cut order is the reverse of
 the order in which the slice lists its work.
 
-- [ ] X2 Twenty-four months of history. Needs S17. Server only: seed area 8 by the
+- [~] X2 (24 Dec: seed area 10 `history`, 515 older incidents in the full seed, 40 in the small, 6 Go tests; cut: the audit rows of the history) Twenty-four months of history. Needs S17. Server only: seed area 8 by the
   derivation rule (about 620 incidents, 9 500 events, 2 400 pages, audit to 30 000),
   titles and notes from `seed_text.go`; incidents older than 90 days carry no alert
   events and their detail says metrics are no longer kept. The reliability report of

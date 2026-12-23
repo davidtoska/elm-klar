@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -42,6 +43,14 @@ type derivedIncident struct {
 
 func (d *derivedIncident) resolvedAt() time.Time { return d.end.Add(d.gap) }
 
+// pagedAlert is one firing of a rule that pages: what rule G groups into incidents.
+type pagedAlert struct {
+	a        derivedAlert
+	key      string
+	policy   sql.NullInt64
+	severity string
+}
+
 func seedPagingIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, next int) (int, error) {
 	from, to := now.Add(-30*24*time.Hour), now.Add(-26*time.Hour)
 	rows, err := tx.Query(`SELECT e.id,e.at,r.name,e.rule_id,e.service_id,s.key,s.name,s.policy_id,COALESCE(r.incident_severity,'sev3'),
@@ -51,15 +60,9 @@ WHERE e.to_state='firing' AND r.action='page' AND e.incident_id IS NULL AND e.at
 	if err != nil {
 		return next, err
 	}
-	type found struct {
-		a        derivedAlert
-		key      string
-		policy   sql.NullInt64
-		severity string
-	}
-	var events []found
+	var events []pagedAlert
 	for rows.Next() {
-		var f found
+		var f pagedAlert
 		var at, rec string
 		if err = rows.Scan(&f.a.id, &at, &f.a.rule, &f.a.ruleID, &f.a.serviceID, &f.key, &f.a.service, &f.policy, &f.severity, &rec); err != nil {
 			rows.Close()
@@ -72,16 +75,25 @@ WHERE e.to_state='firing' AND r.action='page' AND e.incident_id IS NULL AND e.at
 		events = append(events, f)
 	}
 	rows.Close()
+	incs, err := groupPaging(tx, rng, events)
+	if err != nil {
+		return next, err
+	}
+	return writePagingIncidents(tx, rng, next, incs)
+}
+
+// groupPaging is rule G over firings in time order.
+func groupPaging(tx *sql.Tx, rng *rand.Rand, events []pagedAlert) ([]*derivedIncident, error) {
 	deps := map[int64]map[int64]bool{}
 	drows, err := tx.Query(`SELECT service_id,depends_on_id FROM service_dependencies WHERE critical=1`)
 	if err != nil {
-		return next, err
+		return nil, err
 	}
 	for drows.Next() {
 		var a, b int64
 		if err = drows.Scan(&a, &b); err != nil {
 			drows.Close()
-			return next, err
+			return nil, err
 		}
 		if deps[a] == nil {
 			deps[a] = map[int64]bool{}
@@ -137,7 +149,7 @@ WHERE e.to_state='firing' AND r.action='page' AND e.incident_id IS NULL AND e.at
 			home.end = end
 		}
 	}
-	return writePagingIncidents(tx, rng, now, next, incs)
+	return incs, nil
 }
 
 // faultKindOf picks the title family of a rule from its name.
@@ -154,7 +166,7 @@ func faultKindOf(rule string) string {
 	return "outage"
 }
 
-func writePagingIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, next int, incs []*derivedIncident) (int, error) {
+func writePagingIncidents(tx *sql.Tx, rng *rand.Rand, next int, incs []*derivedIncident) (int, error) {
 	sys, _ := systemUser(tx)
 	userByName := func(name string) int64 {
 		var id int64
@@ -168,7 +180,8 @@ func writePagingIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, next int, i
 	}
 	responders := []int64{userByName("Aisha Rahman"), userByName("Marcus Lindqvist"), userByName("Jonas Økland"), userByName("Ingrid Solberg")}
 	hyp, act, ver := notesOf("hypothesis"), notesOf("action"), notesOf("verification")
-	var recent []string // the newest 20 titles must differ: start from the scripted ones
+	// Titles within 20 numbers of each other differ, on both sides of the incidents that exist already.
+	var recent, following []string
 	if trows, err := tx.Query(`SELECT title FROM incidents ORDER BY number`); err == nil {
 		for trows.Next() {
 			var t string
@@ -178,7 +191,10 @@ func writePagingIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, next int, i
 		}
 		trows.Close()
 	}
-	for _, in := range incs {
+	if next < 1000 {
+		recent, following = nil, recent[:min(20, len(recent))]
+	}
+	for i, in := range incs {
 		number := int64(next)
 		next++
 		var title string
@@ -193,6 +209,9 @@ func writePagingIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, next int, i
 			dup := false
 			for _, r := range recent {
 				dup = dup || r == title
+			}
+			if len(incs)-i <= 20 {
+				dup = dup || slices.Contains(following, title)
 			}
 			if !dup {
 				break
@@ -262,9 +281,16 @@ VALUES(?,?,?,'resolved',?,?,?,?,'alert',?,?,?,?,?,?,?)`,
 		}
 		ev := []seedEvent{{at: opened, kind: "opened", body: "Opened by alert: " + in.alerts[0].rule + " is firing on " + in.alerts[0].service, data: map[string]any{"source": "alert", "severity": in.severity}}}
 		for _, a := range in.alerts {
-			ev = append(ev, seedEvent{at: a.at, kind: "alert", body: a.rule + " is firing on " + a.service, data: map[string]any{"alertEventId": a.id}})
+			firing := seedEvent{at: a.at, kind: "alert", body: a.rule + " is firing on " + a.service}
+			if a.id != 0 {
+				firing.data = map[string]any{"alertEventId": a.id}
+			}
+			ev = append(ev, firing)
 			if !a.recovered.IsZero() && a.recovered.Before(resolved) {
 				ev = append(ev, seedEvent{at: a.recovered, kind: "recovered", body: a.rule + " has recovered on " + a.service, data: map[string]any{"ruleId": a.ruleID, "serviceId": a.serviceID}})
+			}
+			if a.id == 0 { // older than the alert events are kept
+				continue
 			}
 			if _, err = tx.Exec(`INSERT OR IGNORE INTO incident_alerts(incident_id,alert_event_id) VALUES(?,?)`, id, a.id); err != nil {
 				return next, err

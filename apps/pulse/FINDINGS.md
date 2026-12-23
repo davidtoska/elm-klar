@@ -169,4 +169,6 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 - X11 (B27): no KLAR GAP marker. Notes: (1) `ServerList.State` carries the row id type, so a list of rows with an int id is `State Int row` (the services list uses String); (2) `Tree` node ids must be unique, so a service reachable two ways needs a path id (`orders/orders-db`); the lazy children of every level are kept by that id in the page model.
 
+- X2 (24 Dec): no KLAR GAP marker; server and seed only, plus one sentence in the incident's chart card.
+
 - X12 client (B30): no KLAR GAP marker left (the burn-rate fields arrived on the server in the same run). Notes: (1) a `Form.select` is a button with a listbox, not a text box (the browser case clicks it, then the option); (2) `Spec.shownWhen` hides the latency threshold until Kind is Latency, and the server key `targetPpm` is used for the percent field so a server problem lands on it; (3) the form is one module (`Page/SloForm.elm`) shared by the list and the detail, answering with an `Event`.
