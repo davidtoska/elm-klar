@@ -28,6 +28,9 @@ func TestSeedHistoryCounts(t *testing.T) {
 	if n := x.scalar(`SELECT next FROM sequences WHERE name='incident'`); n != 1012 {
 		t.Errorf("the next number moved to %d", n)
 	}
+	if n := x.scalar(`SELECT COUNT(DISTINCT entity_id) FROM klar_audit WHERE action='incident.ack' AND CAST(entity_id AS INTEGER)<1000`); n != int64(smallSeed.pastFaults) {
+		t.Errorf("%d older incidents have an acknowledge in the audit log", n)
+	}
 	r := asMap(t, x.get("viewer", "/api/reports/reliability?from=2024-12-13&to=2026-12-13"))
 	if n := int(r["tiles"].(map[string]any)["incidents"].(float64)); n < 50 {
 		t.Errorf("24 months of the reliability report hold %d incidents", n)

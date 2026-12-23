@@ -22,6 +22,7 @@ func TestNorwegianMessagesPerArea(t *testing.T) {
 		{"schedules", "engineer", "GET", "/api/schedules/999999", nil},
 		{"logs", "engineer", "GET", "/api/logs?q=nokey:1", nil},
 		{"status", "admin", "POST", "/api/status-posts", map[string]any{}},
+		{"postmortems", "engineer", "PATCH", "/api/action-items/1", map[string]any{"title": "", "version": 1}},
 		{"forbidden", "viewer", "GET", "/api/logs", nil},
 	}
 	english := []string{" is required", "must be", "not found", "Not found", "You need", "Enter ", "Choose "}

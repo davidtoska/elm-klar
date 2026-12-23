@@ -108,6 +108,21 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 
 Seed area 10 `history` writes incidents below INC-1000 for the 24 months before the newest 31 days: derived from the fault episodes in the full seed, 40 made up in the small one. No migration. An incident older than 90 days has no `alerts` and its chart card names the retention. The reliability report covers the 24 months unchanged.
 
+## Postmortems on the server (X3, 24 Dec 2026)
+
+Migration 11 `postmortems` (`postmortems`, `postmortem_reviews`, `postmortem_comments`, `action_items`), seed area 11. One postmortem per resolved incident. States: `draft -> in_review -> published`, or back to `draft` when a reviewer rejects; the reason is then a comment. Publishing needs every named reviewer's approval (409 `needsApproval`) and no open thread (409 `openComments`); an edit outside `draft` is 409 `notDraft`. The body of a 409 has the postmortem as it is now. A reviewer is an active person who may comment and is not the author; a named reviewer needs no `postmortem.review`. Asking for a review again drops the older decisions. Action items stay editable after publishing; `wontfix` needs a reason; overdue means open with a due date before today in the reader's time zone.
+
+| Route | Permission |
+|---|---|
+| `GET /postmortems`, `/postmortems/:id`, `/action-items`, `/action-items/summary` | `incident.read` |
+| `GET /action-items/export.csv` | `export.csv` |
+| `POST /incidents/:number/postmortem`, `PUT /postmortems/:id`, `POST /postmortems/:id/request-review`, `PATCH /action-items/:id`, `POST /action-items/bulk` | `postmortem.edit` |
+| `POST /postmortems/:id/review` | `incident.note`, and a named reviewer or `postmortem.review` |
+| `POST /postmortems/:id/publish` | `postmortem.publish` |
+| `POST /postmortems/:id/comments`, `/postmortem-comments/:id/resolve` | `incident.note` |
+
+`/overview/me` has `reviews` and `actionItems` (due within seven days); `/search` has `postmortems`.
+
 ## Incidents on the server (S16, 16 Dec 2026)
 
 Migration 8 `incidents`: `incidents`, `incident_services` (the primary service is always one of them), `incident_alerts`, `incident_events`, `pages`. Reads: `GET /incidents` (rule= filter on status, severity, source, service, title, commander, opened; sort number, opened, title, service, severity, status, commander; q also matches `INC-n`), `/incidents/export.csv` (formula guard), `/incidents/:number` (detail: services, alerts, pages, policy, `suspectDeploy`, `runbooks`, `similar`, `postmortemId` always null until X3), `/incidents/:number/events?before=<event id>&limit=` (newest first, `hasMore`, `nextBefore`). Writes: `POST /incidents`, `/notes`, `/ack`, `/mitigate`, `/resolve` (`{force}`), `/escalate`, `/responders` (`{userId | scheduleId, message}`), `PATCH /incidents/:number` (title with `incident.respond`; severity, `commanderId`, `commsId`, `services` (keys) with `incident.manage`; `version` required), `/reopen`, `/merge` (`{intoNumber}`), `POST /incidents/bulk` (`{action: ack|mitigate|resolve, numbers | matching + rule + q + except, force}`, answers `{done, skipped: [{number, code, reason}]}`, 500 at most) and `POST /deploys/:id/rollback`.

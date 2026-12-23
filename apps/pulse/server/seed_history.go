@@ -41,7 +41,25 @@ func seedHistory(tx *sql.Tx, rng *rand.Rand, now time.Time, size seedSize) error
 	if err != nil {
 		return err
 	}
-	_, err = writePagingIncidents(tx, rng, 1000-len(incs), incs)
+	if _, err = writePagingIncidents(tx, rng, 1000-len(incs), incs); err != nil {
+		return err
+	}
+	return auditHistory(tx, until)
+}
+
+// auditHistory writes the audit rows people's own actions would have left: the deploys before a
+// moment, and who acknowledged, noted and mitigated the older incidents.
+func auditHistory(tx *sql.Tx, until time.Time) error {
+	if _, err := tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary)
+SELECT d.at,d.author_id,u.name,'deploy.create','deploy',CAST(d.id AS TEXT),u.name||' deployed '||d.version_tag||' of '||s.name
+FROM deploys d JOIN users u ON u.id=d.author_id JOIN services s ON s.id=d.service_id WHERE d.at<? ORDER BY d.at,d.id`, stamp(until)); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary)
+SELECT e.at,e.actor_id,u.name,CASE e.kind WHEN 'ack' THEN 'incident.ack' WHEN 'note' THEN 'incident.note' ELSE 'incident.mitigate' END,'incident',CAST(i.number AS TEXT),
+u.name||CASE e.kind WHEN 'ack' THEN ' acknowledged INC-' WHEN 'note' THEN ' added a note to INC-' ELSE ' mitigated INC-' END||i.number
+FROM incident_events e JOIN incidents i ON i.id=e.incident_id JOIN users u ON u.id=e.actor_id
+WHERE i.number<1000 AND (e.kind IN('ack','note') OR (e.kind='status' AND e.body_md='Mitigated')) ORDER BY e.at,e.id`)
 	return err
 }
 

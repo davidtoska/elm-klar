@@ -344,7 +344,7 @@ func (x *testServer) permitted(role, permission string) bool {
 
 func (x *testServer) rowCounts() string {
 	var sb strings.Builder
-	for _, tbl := range []string{"users", "klar_sessions", "preferences", "klar_idempotency", "klar_audit", "saved_views", "teams"} {
+	for _, tbl := range []string{"users", "klar_sessions", "preferences", "klar_idempotency", "klar_audit", "saved_views", "teams", "postmortems", "action_items"} {
 		sb.WriteString(tbl + ":" + itoa(x.count(tbl)) + " ")
 	}
 	return sb.String()

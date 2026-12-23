@@ -7,6 +7,10 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
+## Slice X3 (24 Dec 2026)
+
+Postmortems on the server: `postmortems.go` (list, detail, the draft with impact numbers and the timeline), `postmortems_write.go` (the state machine and comments), `action_items.go` (list, tiles, CSV, change, bulk). Seed area 11 (`seed_postmortems.go`) writes one for each resolved SEV1-2 incident except the newest, at most 180: one waits for Marcus Lindqvist's review with an open comment, one is a draft of Aisha Rahman, one action item was due yesterday.
+
 ## Slice X2 (24 Dec 2026)
 
 X2 gives the store 24 months of incidents. Seed area 10 `history` (`seed_history.go`): the full seed derives them from the fault episodes older than 31 days (each reached service, each enabled paging rule, the model at the episode's middle minute, then rule G), the small seed makes 40 up. Measured on the full seed (24 Dec, other work on the machine): 545 incidents, 515 of them older than 31 days, 7 646 events, 645 pages; first start 57 s. Their numbers end at INC-999, so a lower number is always an older incident and the next declared one is unchanged. Alert events and metrics are kept 90 days: an older incident has no linked alerts and its chart card says so. An existing database gets the history at the next start. The audit log stays at the seed's own rows (the plan's 30 000 are cut). Go tests: `seed_past_test.go` (6, one gated by `PULSE_FULL=1`).

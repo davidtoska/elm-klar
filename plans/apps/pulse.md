@@ -2022,7 +2022,7 @@ lane-run and leaves the app green without the ones after it. Those with server w
 follow the "Cut first" rule too; where no line is given, the cut order is the reverse of
 the order in which the slice lists its work.
 
-- [~] X2 (24 Dec: seed area 10 `history`, 515 older incidents in the full seed, 40 in the small, 6 Go tests; cut: the audit rows of the history) Twenty-four months of history. Needs S17. Server only: seed area 8 by the
+- [x] 0ea9e43b (24 Dec: seed area 10 `history`, 515 older incidents in the full seed, 40 in the small, 6 Go tests; the audit rows came with X3: 13 364 in the full seed) X2 Twenty-four months of history. Needs S17. Server only: seed area 8 by the
   derivation rule (about 620 incidents, 9 500 events, 2 400 pages, audit to 30 000),
   titles and notes from `seed_text.go`; incidents older than 90 days carry no alert
   events and their detail says metrics are no longer kept. The reliability report of
@@ -2034,7 +2034,7 @@ the order in which the slice lists its work.
   `TestReliabilityReportAgrees` still passes, if X10 is built.
   Cut first: (1) the audit rows of the history (audit stays at about 12 000); (2) notes
   on historic incidents (events and pages stay).
-- [ ] X3 Postmortems on the server. Needs S17. Migration `postmortems`,
+- [x] X3HASH (24 Dec: migration 11, 14 routes, seed area 11, 7 Go tests) X3 Postmortems on the server. Needs S17. Migration `postmortems`,
   `postmortems.go` (draft from the template with impact numbers and timeline, edit,
   review, comments, publish, action items with summary, bulk and export), seed area 10
   (postmortems for resolved SEV1-2 incidents: 180 with X2, else what exists; the 6

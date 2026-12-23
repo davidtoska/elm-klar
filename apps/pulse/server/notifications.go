@@ -200,5 +200,9 @@ func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 			next = &ahead[i]
 		}
 	}
-	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall, "nextShift": next}, nil
+	reviews, items, err := c.postmortemsForMe()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall, "nextShift": next, "reviews": reviews, "actionItems": items}, nil
 }

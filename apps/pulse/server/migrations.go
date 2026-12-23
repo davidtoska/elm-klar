@@ -213,4 +213,26 @@ CREATE TABLE slos(id INTEGER PRIMARY KEY, name TEXT NOT NULL, service_id INTEGER
   target_ppm INTEGER NOT NULL CHECK(target_ppm BETWEEN 900000 AND 999990),
   window_days INTEGER NOT NULL CHECK(window_days IN(7,28,30)), version INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX slos_service ON slos(service_id);`},
+	{Version: 11, Name: "postmortems", SQL: `
+CREATE TABLE postmortems(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL UNIQUE REFERENCES incidents(id),
+  status TEXT NOT NULL CHECK(status IN('draft','in_review','published')), body_md TEXT NOT NULL,
+  root_cause TEXT NOT NULL CHECK(root_cause IN('deploy','capacity','dependency','config','external','unknown')),
+  author_id INTEGER NOT NULL REFERENCES users(id), published_at TEXT, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX postmortems_status ON postmortems(status);
+CREATE TABLE postmortem_reviews(postmortem_id INTEGER NOT NULL REFERENCES postmortems(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id), decision TEXT NOT NULL CHECK(decision IN('pending','approved','rejected')),
+  comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, PRIMARY KEY(postmortem_id, user_id));
+CREATE INDEX postmortem_reviews_user ON postmortem_reviews(user_id, decision);
+CREATE TABLE postmortem_comments(id INTEGER PRIMARY KEY, postmortem_id INTEGER NOT NULL REFERENCES postmortems(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES postmortem_comments(id), author_id INTEGER NOT NULL REFERENCES users(id),
+  body_md TEXT NOT NULL, at TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX postmortem_comments_postmortem ON postmortem_comments(postmortem_id, at, id);
+CREATE TABLE action_items(id INTEGER PRIMARY KEY, postmortem_id INTEGER NOT NULL REFERENCES postmortems(id),
+  incident_id INTEGER NOT NULL REFERENCES incidents(id), title TEXT NOT NULL, owner_id INTEGER NOT NULL REFERENCES users(id),
+  due TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN('high','medium','low')),
+  status TEXT NOT NULL CHECK(status IN('open','done','wontfix')), reason TEXT, done_at TEXT, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX action_items_status ON action_items(status, due);
+CREATE INDEX action_items_due ON action_items(due, id);
+CREATE INDEX action_items_owner ON action_items(owner_id);
+CREATE INDEX action_items_postmortem ON action_items(postmortem_id);`},
 }

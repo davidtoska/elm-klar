@@ -410,8 +410,12 @@ func (c *Ctx) incidentDetailOf(o incidentOut) (*incidentDetail, error) {
 	if d.SuspectDeploy, err = suspectDeployOf(db, &o, ids); err != nil {
 		return nil, err
 	}
-	err = db.QueryRow(`SELECT COUNT(*) FROM incident_events WHERE incident_id=?`, o.id).Scan(&d.EventCount)
-	return d, err
+	var postmortem sql.NullInt64
+	if err = db.QueryRow(`SELECT (SELECT id FROM postmortems WHERE incident_id=?1),(SELECT COUNT(*) FROM incident_events WHERE incident_id=?1)`, o.id).Scan(&postmortem, &d.EventCount); err != nil {
+		return nil, err
+	}
+	d.PostmortemID = optInt(postmortem)
+	return d, nil
 }
 
 func (s *Server) getIncident(c *Ctx) (any, error) {
