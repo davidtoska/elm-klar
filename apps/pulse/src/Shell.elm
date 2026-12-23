@@ -91,6 +91,11 @@ navigation ctx =
 
               else
                 []
+            , if ctx.can "slo.read" then
+                [ item Route.Slos (Route.title l Route.Slos) Icon.barChart ]
+
+              else
+                []
             , if ctx.can "incident.read" then
                 [ item Route.Incidents (Incidents.navIncidents l) Icon.alertOctagon ]
 

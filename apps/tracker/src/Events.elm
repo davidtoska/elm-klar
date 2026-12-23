@@ -89,6 +89,9 @@ projectsOuts event =
         Just ProjectsEvent.Expired ->
             [ SessionEnded ]
 
+        Just (ProjectsEvent.ExpiredWith draft) ->
+            [ KeepDraft draft, SessionEnded ]
+
         Nothing ->
             []
 

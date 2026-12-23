@@ -278,6 +278,7 @@ DROP INDEX invoices_number;
 	{Version: 18, Name: "notifications", SQL: notificationsSQL},
 	{Version: 19, Name: "budgets", SQL: budgetSQL},
 	{Version: 20, Name: "suppliers", SQL: suppliersSQL},
+	{Version: 21, Name: "bills", SQL: billsSQL},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

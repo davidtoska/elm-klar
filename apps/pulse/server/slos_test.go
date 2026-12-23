@@ -102,3 +102,66 @@ func TestSloLatencyAndRules(t *testing.T) {
 	expect(t, x.send("admin", "DELETE", "/api/slos/"+itoa(int(m["id"].(float64))), nil), 204)
 	expect(t, x.get("viewer", "/api/slos/"+itoa(int(m["id"].(float64)))), 404)
 }
+
+// TestBurnRateRuleFires: an SLO allowing 1 % errors (target 99 %). Requests are 100 a minute for 6 hours.
+// With 0.5 errors a minute over the last hour the 1 h burn is 0.005 / 0.01 = 0.5 and the 6 h burn
+// (30 errors over 36 000 requests) 0.000833 / 0.01 = 0.0833; with 15 errors a minute the 1 h burn is
+// 0.15 / 0.01 = 15, so a rule "burn_rate_1h > 10" fires, and the 6 h burn is 900 / 36 000 / 0.01 = 2.5.
+func TestBurnRateRuleFires(t *testing.T) {
+	x := newTestServer(t)
+	var sid int64
+	if err := x.store.db.QueryRow(`SELECT id FROM services WHERE key='payments'`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	nowMin := minuteOf(testNow)
+	req, errs := map[int64]float64{}, map[int64]float64{}
+	for m := nowMin - 359; m <= nowMin; m++ {
+		req[m], errs[m] = 100, 0
+	}
+	pts := pointCache{{sid, "requests"}: req, {sid, "errors"}: errs, {sid, sloAllowedMetric}: {0: 0.01}}
+	for m := nowMin - 59; m <= nowMin; m++ {
+		errs[m] = 0.5
+	}
+	if got, ok := pts.windowValue(sid, "burn_rate_1h", "avg", nowMin, 5); !ok || !near(got, 0.5) {
+		t.Fatalf("1 h burn: %v %v, want 0.5", got, ok)
+	}
+	if got, ok := pts.windowValue(sid, "burn_rate_6h", "avg", nowMin, 5); !ok || !near(got, 30.0/36000/0.01) {
+		t.Fatalf("6 h burn: %v %v, want 0.0833", got, ok)
+	}
+	if _, ok := pts.windowValue(sid+1000, "burn_rate_1h", "avg", nowMin, 5); ok {
+		t.Fatal("a service without an availability SLO has no burn rate")
+	}
+	id := x.createRule("admin", ruleBody("Burn test", scopeOn("payments"), ruleJSON("all", condJSON("burn_rate_1h", "gt", "10")), nil))
+	rules, err := loadAlertRules(x.store.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine []*alertRule
+	for _, r := range rules {
+		if r.id == id {
+			mine = append(mine, r)
+		}
+	}
+	e, err := newEvaluator(x.store.db, mine, pts, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = e.step(testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.stateOf("Burn test", "payments"); got != "ok" {
+		t.Fatalf("at a burn of 0.5: %s", got)
+	}
+	for m := nowMin - 59; m <= nowMin; m++ {
+		errs[m] = 15
+	}
+	if got, _ := pts.windowValue(sid, "burn_rate_6h", "avg", nowMin, 5); !near(got, 2.5) {
+		t.Fatalf("6 h burn %v, want 2.5", got)
+	}
+	if err = e.step(testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.stateOf("Burn test", "payments"); got != "firing" {
+		t.Fatalf("at a burn of 15: %s", got)
+	}
+}

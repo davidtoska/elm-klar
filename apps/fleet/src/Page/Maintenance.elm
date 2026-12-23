@@ -22,12 +22,13 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
+import Klar.ServerList as ServerList
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
+import Lists
 import Ui
-import Url
 
 
 type Filter
@@ -45,9 +46,8 @@ type alias Model =
     { tiles : Remote Tiles
     , plans : Remote (List Plan)
     , filter : Filter
-    , orders : Remote (List WorkOrders.Row)
+    , orders : ServerList.State Int WorkOrders.Row
     , orderFilter : String
-    , ordersTable : Table.State Int
     , tabs : Tabs.State Tab
     , table : Table.State Int
     }
@@ -56,9 +56,9 @@ type alias Model =
 type Msg
     = GotTiles (Result Failure Tiles)
     | GotPlans (Result Failure (List Plan))
-    | GotOrders (Result Failure (List WorkOrders.Row))
+    | GotOrders ServerList.Request (Result Failure (Api.Paged WorkOrders.Row))
     | ShowOrders String
-    | OrdersMsg Table.Msg
+    | OrdersMsg (ServerList.Msg WorkOrders.Row)
     | Retry
     | Pick Filter
     | TabsMsg (Tabs.Msg Tab)
@@ -70,9 +70,8 @@ init =
     { tiles = Remote.Loading
     , plans = Remote.Loading
     , filter = All
-    , orders = Remote.Loading
+    , orders = (ServerList.init "work-orders" []).state |> ServerList.setParamNames [ "filter" ]
     , orderFilter = "active"
-    , ordersTable = Table.init "maintenance-orders"
     , tabs = Tabs.init "maintenance-tabs" Due
     , table = Table.init "maintenance-due"
     }
@@ -80,19 +79,53 @@ init =
 
 open : ( Model, Cmd Msg )
 open =
-    ( init, load "active" )
+    let
+        ( orders, ask ) =
+            ordersStep "active" init.orders
+    in
+    ( { init | orders = orders }, Cmd.batch [ ask, load ] )
 
 
-loadOrders : String -> Cmd Msg
-loadOrders filter =
-    Api.get (WorkOrders.listUrl filter) (Api.itemsDecoder WorkOrders.rowDecoder) GotOrders
+{-| The Work orders list takes the filter as its own parameter (and goes back to page 1); the
+list is the tab's, so its query is not written to the address.
+-}
+ordersStep : String -> ServerList.State Int WorkOrders.Row -> ( ServerList.State Int WorkOrders.Row, Cmd Msg )
+ordersStep filter list =
+    let
+        first =
+            ServerList.setParams [ ( "filter", filter ) ] list
+
+        next =
+            if List.isEmpty first.requests then
+                ServerList.refresh first.state
+
+            else
+                first
+    in
+    ( next.state, ordersCmd next )
 
 
-load : String -> Cmd Msg
-load filter =
+ordersCmd : ServerList.Step Int WorkOrders.Row -> Cmd Msg
+ordersCmd next =
     Cmd.batch
-        [ loadOrders filter
-        , Api.get "/api/maintenance/tiles" Maintenance.tilesDecoder GotTiles
+        (Cmd.map OrdersMsg next.cmd
+            :: List.map (\request -> Api.get (Api.listUrl "work-orders" request) ordersDecoder (GotOrders request)) next.requests
+        )
+
+
+{-| The work orders answer has no day window: the paged decoder of the orders list is not used.
+-}
+ordersDecoder : D.Decoder (Api.Paged WorkOrders.Row)
+ordersDecoder =
+    D.map2 (\items total -> { items = items, total = total, page = 1, pageSize = 25, windowDays = 0, windowFrom = Nothing })
+        (D.field "items" (D.list WorkOrders.rowDecoder))
+        (D.field "total" D.int)
+
+
+load : Cmd Msg
+load =
+    Cmd.batch
+        [ Api.get "/api/maintenance/tiles" Maintenance.tilesDecoder GotTiles
         , Api.get "/api/maintenance/due" (D.list Maintenance.planDecoder) GotPlans
         ]
 
@@ -106,8 +139,12 @@ failure msg =
         GotPlans (Err f) ->
             Just f
 
-        GotOrders (Err f) ->
-            Just f
+        GotOrders _ (Err f) ->
+            if f.status == 401 then
+                Just f
+
+            else
+                Nothing
 
         _ ->
             Nothing
@@ -122,17 +159,30 @@ update msg model =
         GotPlans result ->
             ( { model | plans = Remote.settle model.plans (Result.mapError Api.failureProblem result) }, Cmd.none )
 
-        GotOrders result ->
-            ( { model | orders = Remote.settle model.orders (Result.mapError Api.failureProblem result) }, Cmd.none )
+        GotOrders request result ->
+            case Lists.answer request result of
+                Ok inner ->
+                    ordersFollow (ServerList.update inner model.orders) model
+
+                Err _ ->
+                    ( model, Cmd.none )
 
         ShowOrders filter ->
-            ( { model | orderFilter = filter, orders = Remote.Loading, tabs = Tabs.setActive Orders model.tabs }, loadOrders filter )
+            let
+                ( orders, cmd ) =
+                    ordersStep filter model.orders
+            in
+            ( { model | orderFilter = filter, orders = orders, tabs = Tabs.setActive Orders model.tabs }, cmd )
 
         OrdersMsg inner ->
-            Table.update inner model.ordersTable |> Tuple.mapBoth (\t -> { model | ordersTable = t }) (Cmd.map OrdersMsg)
+            ordersFollow (ServerList.update inner model.orders) model
 
         Retry ->
-            ( { model | tiles = Remote.Loading, plans = Remote.Loading, orders = Remote.Loading }, load model.orderFilter )
+            let
+                ( orders, cmd ) =
+                    ordersStep model.orderFilter model.orders
+            in
+            ( { model | tiles = Remote.Loading, plans = Remote.Loading, orders = orders }, Cmd.batch [ cmd, load ] )
 
         Pick filter ->
             ( { model | filter = filter }, Cmd.none )
@@ -142,6 +192,11 @@ update msg model =
 
         TableMsg inner ->
             Table.update inner model.table |> Tuple.mapBoth (\t -> { model | table = t }) (Cmd.map TableMsg)
+
+
+ordersFollow : ServerList.Step Int WorkOrders.Row -> Model -> ( Model, Cmd Msg )
+ordersFollow next model =
+    ( { model | orders = next.state }, ordersCmd next )
 
 
 view : Context -> Bool -> Model -> Html Msg
@@ -250,14 +305,7 @@ dueTable ctx canWrite model =
 -}
 bookTarget : Plan -> Link.Target
 bookTarget p =
-    Link.internal
-        ("/work-orders/new?vehicle="
-            ++ String.fromInt p.vehicleId
-            ++ "&plan="
-            ++ String.fromInt p.id
-            ++ "&title="
-            ++ Url.percentEncode p.title
-        )
+    Link.internal (WorkOrders.bookHref p.vehicleId p.id p.title)
 
 
 orderTone : String -> Theme.Tone
@@ -312,23 +360,23 @@ ordersTable ctx model =
             , choose "inProgress" "showInProgress"
             , choose "all" "showAllOrders"
             ]
-        , Table.view OrdersMsg
-            [ Table.remote model.orders
-            , Table.rowId Ids.int .id
+        , ServerList.viewTable OrdersMsg
+            [ Table.rowId Ids.int .id
             , Table.rowLabel .number
             , Table.columns
                 [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
                 , Table.text (Table.columnId "plate") (word "vehicle") .plate []
                 , Table.text (Table.columnId "title") (word "workOrderTitle") .title [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) []
-                , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> date o.dueOn) []
-                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.minWidth 170 ]
+                , Table.text (Table.columnId "due") (word "dueOn") (\o -> date o.dueOn) []
+                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.minWidth 170, Table.unsortable ]
                 , Table.status (Table.columnId "status") (word "status") (\o -> ( orderTone o.status, OrderWords.statusName ctx.locale o.status )) []
                 ]
             , Table.ariaLabel (word "tabWorkOrders")
             , Table.emptyState [ EmptyState.title (word "noOrders") ]
+            , Table.searchable
             , Table.onRetry Retry
             , Table.settings ctx.settings
             ]
-            model.ordersTable
+            model.orders
         ]

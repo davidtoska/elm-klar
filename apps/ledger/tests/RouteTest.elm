@@ -43,6 +43,10 @@ everyRoute =
     , SupplierNew
     , SupplierDetail 5
     , SupplierEdit 5
+    , Bills
+    , BillNew
+    , BillDetail 6
+    , BillEdit 6
     , Budget Nothing
     , Budget (Just 2026)
     , Audit

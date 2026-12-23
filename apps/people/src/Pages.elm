@@ -29,6 +29,8 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Org
 import Page.Org.State
+import Page.Pay
+import Page.PayBands
 import Page.PrintConfirmation
 import Page.ReportAbsence
 import Page.ReportWorkforce
@@ -65,6 +67,8 @@ type Page
     | Audit Page.Audit.Model
     | ReportWorkforce Page.ReportWorkforce.Model
     | ReportAbsence Page.ReportAbsence.Model
+    | Pay Page.Pay.Model
+    | PayBands Page.PayBands.Model
     | Search Page.Search.Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
@@ -95,6 +99,8 @@ type Msg
     | AuditMsg Page.Audit.Msg
     | ReportWorkforceMsg Page.ReportWorkforce.Msg
     | ReportAbsenceMsg Page.ReportAbsence.Msg
+    | PayMsg Page.Pay.Msg
+    | PayBandsMsg Page.PayBands.Msg
     | SearchMsg Page.Search.Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
@@ -114,6 +120,12 @@ requires route =
 
         Route.ReportAbsence ->
             Just "reports.view"
+
+        Route.Pay ->
+            Just "compensation.viewAll"
+
+        Route.PayBands ->
+            Just "compensation.viewAll"
 
         Route.AdminUsers ->
             Just "users.manage"
@@ -287,6 +299,12 @@ init ctx route query current =
             Route.ReportAbsence ->
                 wrap ReportAbsence ReportAbsenceMsg (Page.ReportAbsence.init ctx)
 
+            Route.Pay ->
+                wrap Pay PayMsg (Page.Pay.init ctx query)
+
+            Route.PayBands ->
+                wrap PayBands PayBandsMsg (Page.PayBands.init ctx query)
+
             Route.Search ->
                 wrap Search SearchMsg (Page.Search.init ctx query)
 
@@ -448,6 +466,20 @@ update ctx msg page =
             in
             ( Review next, Cmd.map ReviewMsg cmd, outs )
 
+        ( PayMsg inner, Pay pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Pay.update ctx inner pm
+            in
+            ( Pay next, Cmd.map PayMsg cmd, outs )
+
+        ( PayBandsMsg inner, PayBands pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.PayBands.update ctx inner pm
+            in
+            ( PayBands next, Cmd.map PayBandsMsg cmd, outs )
+
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
 
@@ -573,6 +605,12 @@ draw ctx page =
         Review pm ->
             Html.map ReviewMsg (Page.Review.view ctx pm)
 
+        Pay pm ->
+            Html.map PayMsg (Page.Pay.view ctx pm)
+
+        PayBands pm ->
+            Html.map PayBandsMsg (Page.PayBands.view ctx pm)
+
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
 
@@ -665,6 +703,9 @@ isDirty page =
 
         Review pm ->
             Page.Review.isDirty pm
+
+        PayBands pm ->
+            Page.PayBands.isDirty pm
 
         _ ->
             False

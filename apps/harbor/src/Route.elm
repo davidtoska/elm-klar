@@ -326,6 +326,9 @@ title locale route =
         Portal ->
             Copy.kind locale "portal"
 
+        Print "quotation" _ ->
+            Copy.kind locale "quotations"
+
         Print _ _ ->
             Copy.kind locale "delivery-board"
 
@@ -359,6 +362,9 @@ permission route =
 
         Audit ->
             Just "audit.read"
+
+        Print "quotation" _ ->
+            Just "sales.read"
 
         Print _ _ ->
             Just "delivery.read"

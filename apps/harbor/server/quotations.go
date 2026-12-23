@@ -346,7 +346,7 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 	return Object{
 		"lines": lines, "net": net, "vat": groups, "vatTotal": vat, "gross": net + vat, "cost": cost, "margin": net - cost,
 		"currency": firstNonEmpty(str(r.Data, "currency"), "NOK"), "warehouse": warehouse, "sites": sites,
-		"customerTitle": customer.Title, "priceList": str(customer.Data, "priceList"),
+		"customerTitle": customer.Title, "language": firstNonEmpty(str(customer.Data, "language"), "en"), "priceList": str(customer.Data, "priceList"),
 		"validUntil": firstNonEmpty(str(r.Data, "validUntil"), str(r.Data, "date")), "paymentTerms": num(r.Data, "paymentTerms"), "note": str(r.Data, "note"),
 		"availability": Object{"inStock": inStock, "short": short, "shortUnits": shortUnits, "earliest": earliest},
 		"approval":     approval, "changeRequest": objectOf(r.Data, "changeRequest"), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,

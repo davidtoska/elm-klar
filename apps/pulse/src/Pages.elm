@@ -37,6 +37,8 @@ import Page.ServiceForm as ServiceForm
 import Page.Services as Services
 import Page.Silences as Silences
 import Page.Simulator as Simulator
+import Page.Slo as Slo
+import Page.Slos as Slos
 import Page.Teams as Teams
 import Page.UserForm as UserForm
 import Page.Users as Users
@@ -57,6 +59,8 @@ type Page
     | SilencesPage Silences.Model
     | DeploysPage Deploys.Model
     | DependenciesPage Dependencies.Model
+    | SlosPage Slos.Model
+    | SloPage Slo.Model
     | IncidentsPage Incidents.Model
     | IncidentPage Incident.Model
     | PrintIncidentPage PrintIncident.Model
@@ -86,6 +90,8 @@ type Msg
     | SilencesMsg Silences.Msg
     | DeploysMsg Deploys.Msg
     | DependenciesMsg Dependencies.Msg
+    | SlosMsg Slos.Msg
+    | SloMsg Slo.Msg
     | IncidentsMsg Incidents.Msg
     | IncidentMsg Incident.Msg
     | PrintIncidentMsg PrintIncident.Msg
@@ -153,6 +159,12 @@ open ctx route query =
 
         Route.Dependencies ->
             Dependencies.init ctx |> step DependenciesPage DependenciesMsg
+
+        Route.Slos ->
+            Slos.init ctx query |> step SlosPage SlosMsg
+
+        Route.Slo id ->
+            Slo.init ctx id |> step SloPage SloMsg
 
         Route.Incidents ->
             Incidents.init ctx query |> step IncidentsPage IncidentsMsg
@@ -235,6 +247,16 @@ urlChanged ctx route query page =
         ( DeploysPage model, Route.Deploys ) ->
             Just (Deploys.urlChanged ctx query model |> step DeploysPage DeploysMsg)
 
+        ( SlosPage model, Route.Slos ) ->
+            Just (Slos.urlChanged ctx query model |> step SlosPage SlosMsg)
+
+        ( SloPage model, Route.Slo id ) ->
+            if id == model.id then
+                Just ( page, Cmd.none, [] )
+
+            else
+                Nothing
+
         ( IncidentsPage model, Route.Incidents ) ->
             Just (Incidents.urlChanged ctx query model |> step IncidentsPage IncidentsMsg)
 
@@ -297,6 +319,12 @@ update ctx msg page =
 
         ( DependenciesMsg inner, DependenciesPage model ) ->
             Dependencies.update ctx inner model |> step DependenciesPage DependenciesMsg
+
+        ( SlosMsg inner, SlosPage model ) ->
+            Slos.update ctx inner model |> step SlosPage SlosMsg
+
+        ( SloMsg inner, SloPage model ) ->
+            Slo.update ctx inner model |> step SloPage SloMsg
 
         ( IncidentsMsg inner, IncidentsPage model ) ->
             Incidents.update ctx inner model |> step IncidentsPage IncidentsMsg
@@ -448,6 +476,12 @@ view ctx page =
 
         DependenciesPage model ->
             Just (mapParts DependenciesMsg (Dependencies.view ctx model))
+
+        SlosPage model ->
+            Just (mapParts SlosMsg (Slos.view ctx model))
+
+        SloPage model ->
+            Just (mapParts SloMsg (Slo.view ctx model))
 
         AuditPage model ->
             Just (mapParts AuditMsg (Audit.view ctx model))

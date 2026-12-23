@@ -1,0 +1,166 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+
+// Pay and bands (S21): payroll reads everyone's pay with money columns, sorts it and sees totals
+// per currency; a band row with the minimum over the midpoint is refused in the grid before
+// anything is sent; HR reads the bands read only; a manager gets No access; the record's pay
+// chart is there with the compensation group and absent without it.
+let server;
+let page;
+let cookies;
+const users = {
+  payroll: { email: 'payroll@people.example', password: 'people-payroll-1' },
+  hr: { email: 'hr@people.example', password: 'people-hr-1' },
+  manager: { email: 'manager@people.example', password: 'people-manager-1' },
+};
+const allowed = /status of (401|403|404|409|422)|[/]api[/]pay/;
+
+before(async () => {
+  server = await startApp();
+  page = await browser({ waitMs: 20000 });
+  await page.navigate(server.url + '/');
+  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
+  cookies = {};
+  for (const [key, u] of Object.entries(users)) cookies[key] = await sessionCookie(server.url, u.email, u.password);
+});
+
+after(async () => {
+  await page?.close();
+  await server?.close();
+  cleanBuild();
+});
+
+const frames = () => page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+const cell = (row, column) => `document.querySelectorAll('#bands-grid [role=row]')[${row}].querySelectorAll('[role=gridcell]')[${column}]`;
+const MIN = 2;
+
+async function signOutAndIn(who, heading = 'Home') {
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-out")')) {
+    await page.click('#sign-out');
+    await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  }
+  await signIn(page, server.url, users[who], heading);
+}
+
+async function clickCell(row, column) {
+  const spot = await page.evaluate(`(() => { ${cell(row, column)}.scrollIntoView({ block: 'center', inline: 'center' }); const r = ${cell(row, column)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
+  await frames();
+}
+
+async function typeKey(character) {
+  const code = character.toUpperCase().charCodeAt(0);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: character, text: character, unmodifiedText: character, windowsVirtualKeyCode: code });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: character, windowsVirtualKeyCode: code });
+  await frames();
+}
+
+async function setMin(row, digits) {
+  await clickCell(row, MIN);
+  for (const d of digits) await typeKey(d);
+  await page.key('Enter');
+  await frames();
+}
+
+async function openBands() {
+  await page.navigate(server.url + '/pay/bands');
+  await page.wait('document.querySelectorAll("#bands-grid [role=gridcell]").length > 8', 'the bands grid');
+}
+
+test('J22 Pay: payroll reads salaries as money, sorts by them and sees one total per currency', { timeout: 300000 }, async () => {
+  await signOutAndIn('payroll');
+  await page.navigate(server.url + '/pay');
+  await page.wait('document.querySelectorAll("table tbody tr").length > 5', 'the pay table');
+  assert.deepEqual(await checkPage(page), []);
+  const text = await page.evaluate('document.body.innerText');
+  assert.match(text, /Pay and bands/);
+  assert.match(text, /NOK/, 'salaries carry their currency');
+  // a total tile per currency over everything the filter matches
+  const api1 = (await api(server.url, cookies.payroll, 'GET', '/api/pay/people?pageSize=100')).body;
+  assert.ok(api1.totals.length >= 2, 'several currencies in the seed');
+  for (const t of api1.totals) assert.ok(text.includes(t.currency + ': total annual salary'), 'a tile for ' + t.currency);
+  // the scatter per currency
+  assert.ok(await page.evaluate('!!document.querySelector("#pay-chart-NOK")'), 'a scatter for NOK');
+  // sort by salary: ascending then descending changes the first row
+  const first = () => page.evaluate('document.querySelector("table tbody tr")?.innerText');
+  const unsorted = await first();
+  await page.evaluate(`Array.from(document.querySelectorAll('th button, [role=columnheader] button')).find(b => b.innerText.includes('Annual salary'))?.click()`);
+  await page.wait(`location.search.includes('sort')`, 'the sort in the address');
+  await page.wait(`document.querySelector("table tbody tr")?.innerText !== ${JSON.stringify(unsorted)}`, 'the sorted first row');
+  const asc = await first();
+  await page.evaluate(`Array.from(document.querySelectorAll('th button, [role=columnheader] button')).find(b => b.innerText.includes('Annual salary'))?.click()`);
+  await page.wait(`document.querySelector("table tbody tr")?.innerText !== ${JSON.stringify(asc)}`, 'the reversed first row');
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('Outside band filter and the record chart: present with pay access, absent without', { timeout: 300000 }, async () => {
+  const outside = (await api(server.url, cookies.payroll, 'GET', '/api/pay/people?outside=1&pageSize=100')).body;
+  assert.ok(outside.total > 0, 'the seed has people outside their band');
+  const withBand = (await api(server.url, cookies.payroll, 'GET', '/api/pay/people?pageSize=1')).body.items[0];
+  await page.navigate(server.url + `/people/${withBand.id}/job`);
+  await page.wait('document.querySelector("#pay-chart-card")', 'the pay chart card');
+  assert.ok(await page.evaluate('!!document.querySelector("#pay-over-time")'), 'the line chart');
+  assert.ok(await page.evaluate('!!document.querySelector("#pay-band-card [role=progressbar], #pay-band-card progress")') || (await page.evaluate('document.querySelector("#pay-band-card")?.innerText')).includes('Compa-ratio'), 'the band position');
+  assert.deepEqual(await checkPage(page), []);
+  // a manager sees a report's record without the pay group: no chart card at all
+  await signOutAndIn('manager');
+  const reports = (await api(server.url, cookies.manager, 'GET', '/api/employees?managerId=me&pageSize=5')).body.items;
+  assert.ok(reports.length > 0, 'the manager has reports');
+  await page.navigate(server.url + `/people/${reports[0].id}/job`);
+  await page.wait('document.querySelectorAll("h1").length > 0 && document.body.innerText.includes("Job")', 'the job tab');
+  await frames();
+  assert.ok(await page.evaluate('!document.querySelector("#pay-chart-card") && !document.querySelector("#pay-over-time")'), 'no chart without the compensation group');
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('A manager gets No access on Pay and no entry in the navigation', { timeout: 300000 }, async () => {
+  await page.navigate(server.url + '/pay');
+  await see(page, 'No access');
+  await see(page, 'compensation.viewAll');
+  assert.ok(await page.evaluate('!document.querySelector("a[href=\\"/pay\\"]")'), 'no navigation entry');
+  assert.equal((await api(server.url, cookies.manager, 'GET', '/api/pay/people')).status, 403);
+});
+
+test('Bands: a minimum over the midpoint is refused in the grid before saving; a good change saves', { timeout: 300000 }, async () => {
+  await signOutAndIn('payroll');
+  await openBands();
+  assert.deepEqual(await checkPage(page), []);
+  const before = (await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows;
+  await page.evaluate(`window.__puts = 0; const o = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, ...rest) { if (m === 'PUT') window.__puts++; return o.call(this, m, ...rest); };`);
+  // far above the midpoint (a figure in whole kroner)
+  await setMin(1, '9999999');
+  await page.wait('document.body.innerText.includes("Unsaved changes")', 'the unsaved mark');
+  await page.click('#bands-save');
+  await see(page, 'in the wrong order');
+  await see(page, 'The minimum cannot be above the midpoint.');
+  assert.equal(await page.evaluate('window.__puts'), 0, 'nothing was sent');
+  assert.equal((await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows[0].minMinor, before[0].minMinor);
+  // the same request straight at the server is refused as well
+  const row = before[0];
+  const direct = await api(server.url, cookies.payroll, 'PUT', '/api/pay/bands', { currency: 'NOK', rows: [{ id: row.id, minMinor: row.midMinor + 100, midMinor: row.midMinor, maxMinor: row.maxMinor, version: row.version }] });
+  assert.equal(direct.status, 422);
+  // a good figure saves
+  await setMin(1, '1000');
+  await page.wait('document.querySelector("#bands-save") && !document.querySelector("#bands-save").disabled', 'save enabled');
+  await page.click('#bands-save');
+  await see(page, '1 bands saved.');
+  assert.equal(await page.evaluate('window.__puts'), 1);
+  const after = (await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows;
+  assert.equal(after[0].minMinor, 100000);
+  assert.equal(after[0].version, before[0].version + 1);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('HR reads the bands and cannot change them', { timeout: 300000 }, async () => {
+  await signOutAndIn('hr');
+  await openBands();
+  await see(page, 'You can see the bands but not change them.');
+  assert.ok(await page.evaluate('document.querySelector("#bands-save")?.disabled'), 'Save is off');
+  assert.equal((await api(server.url, cookies.hr, 'PUT', '/api/pay/bands', { currency: 'NOK', rows: [{ id: 1, minMinor: 1, midMinor: 2, maxMinor: 3, version: 1 }] })).status, 403);
+  assert.deepEqual(problems(page, allowed), []);
+});

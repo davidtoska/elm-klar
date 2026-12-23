@@ -5,7 +5,7 @@ Split out of Main in H10.
 -}
 
 import Api exposing (User)
-import App exposing (Model, Msg(..), PagesMsg(..), context, currentUser, scoped, shortcuts)
+import App exposing (Model, Msg(..), context, currentUser, scoped, shortcuts)
 import Browser
 import Command
 import Context exposing (Context)
@@ -30,6 +30,7 @@ import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
 import Page.Home
+import Page.Invoices
 import Page.Ledger
 import Page.NoAccess
 import Page.NotFound
@@ -50,9 +51,12 @@ import Page.Replenishment
 import Page.Request
 import Page.Requests as Requests
 import Page.Settings
+import Page.Shipment
 import Page.ShipmentBoard
+import Page.Shipments
 import Page.SignIn as SignIn
 import Page.StockLevels
+import Pages exposing (PagesMsg(..))
 import Route
 import Screen exposing (Screen(..), screenOf)
 import Ui
@@ -139,6 +143,9 @@ orderOverlays model ctx =
     case screenOf ctx.user model.route of
         ShowOrder ->
             Page.Order.overlays ctx OrderMsg model.order
+
+        ShowOrders ->
+            Orders.overlays ctx OrdersMsg model.orders
 
         ShowReceiving ->
             Page.Receiving.overlays ctx (ReceivingMsg >> PagesMsg) model.pages.receiving
@@ -274,6 +281,15 @@ screenView model ctx =
         ShowReplenishment ->
             Page.Replenishment.view ctx { toMsg = ReplenishmentMsg >> PagesMsg } model.pages.replenishment
 
+        ShowShipment ->
+            ctxShipment ctx model
+
+        ShowInvoices ->
+            Page.Invoices.view ctx { toMsg = InvoicesMsg >> PagesMsg } model.pages.invoices
+
+        ShowShipments ->
+            Page.Shipments.view ctx { toMsg = ShipmentsMsg >> PagesMsg } model.pages.shipments
+
         ShowPurchases ->
             Page.Purchases.view ctx { toMsg = PurchasesMsg >> PagesMsg } model.pages.purchases
 
@@ -344,3 +360,8 @@ screenView model ctx =
                 model.page
                 model.detail
                 model.table
+
+
+ctxShipment : Context -> Model -> Html.Html Msg
+ctxShipment ctx model =
+    Page.Shipment.view ctx { toMsg = ShipmentMsg >> PagesMsg, refresh = Refresh } model.pages.shipment

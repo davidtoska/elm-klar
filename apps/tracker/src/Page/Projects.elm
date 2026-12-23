@@ -19,6 +19,7 @@ import Copy
 import Copy.Project as CopyProject
 import Copy.ProjectPages as T
 import Html exposing (Html)
+import Json.Encode as E
 import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.CardList as CardList
@@ -73,8 +74,8 @@ type Msg
     | WorkflowMsg WorkflowEdit.Msg
 
 
-init : Context -> ProjectsTarget -> ( Model, Cmd Msg )
-init ctx target =
+init : Context -> ProjectsTarget -> Maybe E.Value -> ( Model, Cmd Msg )
+init ctx target draft =
     case target of
         ProjectsListing ->
             load { projects = Remote.NotAsked, search = SearchInput.init "projects-search", view = Active }
@@ -86,7 +87,7 @@ init ctx target =
             wrap Overview OverviewMsg (Project.init ctx key)
 
         ProjectsSettings key tab ->
-            wrap Settings SettingsMsg (ProjectSettings.init ctx key tab)
+            wrap Settings SettingsMsg (ProjectSettings.init ctx key tab draft)
 
         ProjectsWorkflow key ->
             wrap Workflow WorkflowMsg (WorkflowEdit.init ctx key)

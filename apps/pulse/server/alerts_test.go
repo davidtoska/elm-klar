@@ -517,7 +517,7 @@ func TestAlertRulesRuleFilter(t *testing.T) {
 	expect(t, x.get("comms", "/api/alert-rules?rule="+url.QueryEscape(bad)), 422)
 }
 
-// TestSeedRuleCatalogue checks the full catalogue of plan 3.4 without seeding a million lines: 46 rules,
+// TestSeedRuleCatalogue checks the full catalogue of plan 3.4 without seeding a million lines: 48 rules,
 // the long name at position 12 of the full seed, every scope and condition valid, and the 8 starred.
 func TestSeedRuleCatalogue(t *testing.T) {
 	var svcs []ruleSeedService
@@ -526,8 +526,8 @@ func TestSeedRuleCatalogue(t *testing.T) {
 		svcs = append(svcs, ruleSeedService{s.key, s.team, s.kind, s.tier})
 	}
 	list := buildSeedRules(svcs, teams)
-	if len(list) != 46 {
-		t.Fatalf("%d rules, want 46", len(list))
+	if len(list) != 48 {
+		t.Fatalf("%d rules, want 48", len(list))
 	}
 	small := 0
 	for _, r := range list {

@@ -10,9 +10,11 @@ still need the vehicle.
 import Api exposing (Failure)
 import Api.Customers exposing (TrailEntry)
 import Api.Vehicles as Vehicles exposing (Detail, Use)
+import Api.WorkOrders as WorkOrders
 import Context exposing (Context)
 import Copy.Maintenance as PlanWords
 import Copy.Vehicles as Words
+import Copy.WorkOrders as OrderWords
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -432,12 +434,23 @@ plansTable ctx canPlan model d =
         , Table.rowId Ids.int .id
         , Table.rowLabel .title
         , Table.columns
-            [ Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
-            , Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) []
-            , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.minWidth 220 ]
-            , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
-            , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight ]
-            ]
+            ([ Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
+             , Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) []
+             , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.minWidth 220 ]
+             , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
+             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight ]
+             ]
+                ++ (if canPlan then
+                        [ Table.link (Table.columnId "book")
+                            (OrderWords.word ctx.locale "bookWorkshop")
+                            { text = \_ -> OrderWords.word ctx.locale "bookWorkshop", target = \p -> Link.internal (WorkOrders.bookHref d.row.id p.id p.title) }
+                            []
+                        ]
+
+                    else
+                        []
+                   )
+            )
         , Table.ariaLabel (word "plans")
         , if canPlan then
             Table.onRowClick (\p -> EditPlan p.id)
@@ -486,7 +499,7 @@ ordersTable ctx model d =
         , Table.rowId Ids.int .id
         , Table.rowLabel .number
         , Table.columns
-            [ Table.text (Table.columnId "number") (word "number") .number [ Table.minWidth 110 ]
+            [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
             , Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
             , Table.text (Table.columnId "kind") (word "kind") (\o -> Words.orderKind ctx.locale o.kind) []
             , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> Ui.dateText ctx.settings o.dueOn) []

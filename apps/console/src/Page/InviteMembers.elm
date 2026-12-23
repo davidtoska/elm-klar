@@ -345,7 +345,7 @@ formView context model =
         roleOptions =
             case Remote.toMaybe model.offer of
                 Just offer ->
-                    Remote.Loaded (List.map (\r -> Select.option r.id r.name) offer.roles)
+                    Remote.Loaded (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) offer.roles)
 
                 Nothing ->
                     model.offer |> Remote.map (\_ -> [])

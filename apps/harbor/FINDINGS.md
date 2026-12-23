@@ -70,3 +70,11 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: no way to call `window.print` without a port (COMMON 3.8 forbids new ports), so the delivery note has no Print button; the person uses the browser's print command. A `Klar.Print` helper (or a documented print trigger) would close it.
 - Seeded open shipments have no `delivery` number; the board treats a shipment without one as its own group named by its id.
 - `Kanban.validateMove` refuses non-adjacent moves with a reason; there is no ContextMenu on the card yet.
+
+## H19 rest (B30)
+
+- Library request: `ServerList` has no `clearSelection`; after a bulk action the page does `ServerList.mapTable Table.clearSelection` and refreshes (works, but one call would do).
+- Library request: `Checkbox` has no `settings` attribute (every other field has one), so a checkbox cannot take the app's density or locale setting.
+- Library request: the confirm button of a `ConfirmDialog` gets the id `<dialog id>-confirm` by convention only; the docs do not say so, a browser test has to read it from the page.
+- The bulk plan of the plan text (`bulk-jobs` plan `release-to-warehouse`) is a plain route, `POST P/orders/bulk/release`: one request, a savepoint per order, one line per order in the answer. The old `bulk-jobs` kind stays the task reassignment of the admin area.
+- `harborSignIn` waits for the person's name, which the print screen (no shell) does not show: a print case signs in on another screen and then navigates.

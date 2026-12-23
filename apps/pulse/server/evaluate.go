@@ -55,7 +55,7 @@ type pointKey struct {
 }
 type pointCache map[pointKey]map[int64]float64
 
-func loadPointCache(db DB, fromMin, toMin int64) (pointCache, error) {
+func loadMinutePoints(db DB, fromMin, toMin int64) (pointCache, error) {
 	rows, err := db.Query(`SELECT m.service_id,m.metric,p.ts,p.value FROM metric_series m JOIN metric_points p ON p.series_id=m.id AND p.tier=? AND p.ts>=? AND p.ts<=?`,
 		tierMinute, fromMin*60, toMin*60)
 	if err != nil {
@@ -94,6 +94,9 @@ func (pc pointCache) sum(service int64, metric string, from, to int64) (float64,
 // when there is no data: no point in the window, or no requests for a rate.
 func (pc pointCache) windowValue(service int64, field, agg string, nowMin, window int64) (float64, bool) {
 	from := nowMin - window + 1
+	if v, ok, burnField := pc.burnRate(service, field, nowMin); burnField {
+		return v, ok
+	}
 	if field == "error_rate" {
 		errs, ok1 := pc.sum(service, "errors", from, nowMin)
 		reqs, ok2 := pc.sum(service, "requests", from, nowMin)
@@ -559,7 +562,7 @@ func evaluateAlerts(db DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	pts, err := loadPointCache(db, nowMin-59, nowMin)
+	pts, err := loadPointCache(db, nowMin-burnLookback+1, nowMin)
 	if err != nil {
 		return err
 	}

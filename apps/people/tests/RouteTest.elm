@@ -14,7 +14,7 @@ parse path =
 
 routes : List Route
 routes =
-    [ Dashboard, Directory, NewHire, PrintConfirmation 7, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Org, Department 3, Inbox, LeaveRequests, LeaveRequest 5, LeaveEdit 5, Reviews, ReviewCycleNew, ReviewCycle 4, ReviewCycleEdit 4, ReviewForm 9, Audit, ReportWorkforce, ReportAbsence, AdminUsers, AdminRoles Nothing, AdminRoles (Just 20), Settings, Search, NotFound ]
+    [ Dashboard, Directory, NewHire, PrintConfirmation 7, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Org, Department 3, Inbox, LeaveRequests, LeaveRequest 5, LeaveEdit 5, Reviews, ReviewCycleNew, ReviewCycle 4, ReviewCycleEdit 4, ReviewForm 9, Audit, ReportWorkforce, ReportAbsence, Pay, PayBands, AdminUsers, AdminRoles Nothing, AdminRoles (Just 20), Settings, Search, NotFound ]
 
 
 suite : Test
@@ -32,8 +32,8 @@ suite =
             \_ -> Expect.equal ( Inbox, False ) ( parse "/inbox", List.member "/inbox" Route.declared )
         , test "/leave/requests is the list and /leave/requests/9 is one request" <|
             \_ -> Expect.equal [ LeaveRequests, LeaveRequest 9 ] [ parse "/leave/requests", parse "/leave/requests/9" ]
-        , describe "declared but unbuilt screens are Not found"
-            (List.map (\path -> test path (\_ -> Expect.equal NotFound (parse path))) Route.declared)
+        , test "/pay and /pay/bands are built, and no tier 1 path is still declared" <|
+            \_ -> Expect.equal ( [ Pay, PayBands ], [] ) ( [ parse "/pay", parse "/pay/bands" ], Route.declared )
         , test "the document title is <page> - People in both languages" <|
             \_ ->
                 Expect.equal [ "Directory - People", "Ansatte - People" ]

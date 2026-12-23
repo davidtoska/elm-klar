@@ -76,6 +76,7 @@ type alias Model =
     , sequence : Int
     , pages : Pages
     , listKeys : List String
+    , listReturn : String
     , notice : Maybe String
     , guard : LeaveGuard.Guard () Route
     , draft : Maybe ( String, E.Value )
@@ -164,7 +165,7 @@ context model =
         made =
             Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-") model.query
     in
-    { made | listKeys = model.listKeys }
+    { made | listKeys = model.listKeys, listReturn = model.listReturn }
 
 
 {-| The one list of the keys of the frame (`Shortcuts.all`); the issue page adds its own.

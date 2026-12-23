@@ -38,6 +38,7 @@ import Page.Orders.Bulk as OrdersBulk
 import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
+import ReportScreens
 import Route
 import RoutePages
 import Types exposing (Model, Msg(..), context, navigation)
@@ -144,6 +145,9 @@ orderOverlays model ctx =
         ( Route.OrderShow _, Just page ) ->
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
+        ( Route.WorkOrderShow _, _ ) ->
+            List.map (Overlay.map WorkOrdersMsg) (WorkOrderScreens.overlays ctx model.route model.workOrders)
+
         _ ->
             if model.route == Route.Orders then
                 List.map (Overlay.map OrdersBulkMsg) (OrdersBulk.overlays ctx model.ordersBulk)
@@ -216,6 +220,9 @@ pageView model user =
         maintenancePage =
             only (List.member "maintenance.read" user.permissions) (PageMaintenance.view ctx (List.member "maintenance.write" user.permissions) model.maintenance |> Html.map MaintenanceMsg)
 
+        reportPage =
+            only (List.member "report.read" user.permissions) (ReportScreens.view ctx model.route model.reports |> Html.map ReportsMsg)
+
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
     in
@@ -225,6 +232,12 @@ pageView model user =
 
         Route.Maintenance ->
             maintenancePage
+
+        Route.ReportOnTime ->
+            reportPage
+
+        Route.ReportFailures ->
+            reportPage
 
         Route.WorkOrderShow _ ->
             workOrderScreen

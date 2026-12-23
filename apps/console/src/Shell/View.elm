@@ -121,7 +121,7 @@ viewShell model signedIn =
                 Copy.roleName locale (Maybe.withDefault "" signedIn.user.staffRole)
 
              else
-                signedIn.user.roleName
+                Copy.tenantRoleName locale signedIn.user.roleName
             )
          , AppShell.userMenu
             (Menu.view UserMenuMsg

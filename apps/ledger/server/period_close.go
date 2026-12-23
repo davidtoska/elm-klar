@@ -112,6 +112,11 @@ func periodChecklist(db DB, p *Period) ([]checkItem, error) {
 		return nil, err
 	}
 	add("earlier", "All earlier periods are closed", "Alle tidligere perioder er lukket", n, true, "/periods")
+	n, err = one(`SELECT COUNT(*) FROM bills WHERE status='submitted' AND bill_date>=? AND bill_date<=?`, p.Start, p.End)
+	if err != nil {
+		return nil, err
+	}
+	add("bills", "No bills awaiting approval dated in the period", "Ingen regninger venter på godkjenning datert i perioden", n, false, "/bills?status=submitted")
 	if m := parseDay(p.End).Month(); m%2 == 0 {
 		term := termContaining(parseDay(p.End))
 		n, err = one(`SELECT CASE WHEN EXISTS(SELECT 1 FROM vat_returns WHERE term=? AND status='filed') THEN 0 ELSE 1 END`, term.Label)

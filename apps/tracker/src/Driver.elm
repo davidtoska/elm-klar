@@ -8,6 +8,7 @@ module Driver exposing
     , guardIssue
     , guardProjects
     , listKeysAfter
+    , listReturnAfter
     , loadViews
     , step
     , storeProject
@@ -69,6 +70,33 @@ listKeysAfter model target =
 
         _ ->
             []
+
+
+{-| The address of that list with its query, for `u`.
+-}
+listReturnAfter : Model -> Route -> String
+listReturnAfter model target =
+    case ( model.route, target ) of
+        ( BacklogRoute, IssueRoute _ ) ->
+            withQuery model
+
+        ( MyRoute _, IssueRoute _ ) ->
+            withQuery model
+
+        ( IssueRoute _, IssueRoute _ ) ->
+            model.listReturn
+
+        _ ->
+            ""
+
+
+withQuery : Model -> String
+withQuery model =
+    if model.query == "" then
+        Route.href model.route
+
+    else
+        Route.href model.route ++ "?" ++ model.query
 
 
 clearPages : Model -> Model
@@ -137,7 +165,7 @@ enterRoute model0 =
             into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx (IssueForm.Edit issueKey) (draftFor model))
 
         ProjectsRoute target ->
-            into ProjectsMsg (\p s -> { s | projects = Just p }) model (Projects.init ctx target)
+            into ProjectsMsg (\p s -> { s | projects = Just p }) (draftTaken model) (Projects.init ctx target (draftFor model))
 
         SprintsRoute target ->
             into SprintsMsg (\p s -> { s | sprints = Just p }) model (Sprints.init ctx target)
@@ -167,7 +195,7 @@ enterRoute model0 =
             ( model, Cmd.none )
 
         SettingsRoute _ ->
-            into AccountMsg (\p s -> { s | account = Just p }) model (Account.init ctx.keySeed)
+            into AccountMsg (\p s -> { s | account = Just p }) (draftTaken model) (Account.init ctx.keySeed (draftFor model))
 
         InboxRoute ->
             Live.reload model.live |> (\( live, cmd ) -> ( { model | live = live }, Cmd.map LiveMsg cmd ))

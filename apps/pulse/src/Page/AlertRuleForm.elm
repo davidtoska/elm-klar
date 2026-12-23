@@ -42,6 +42,7 @@ import Process
 import Route
 import Task
 import Ui.Rules as Rules
+import Url
 
 
 
@@ -119,7 +120,9 @@ init ctx editing query =
       , form =
             case ( source, ctx.user.teams ) of
                 ( Nothing, first :: _ ) ->
-                    Form.set fields.team (Just first.key) blank |> Form.markClean
+                    Form.set fields.team (Just first.key) blank
+                        |> burnPrefill (Settings.locale ctx.settings) query
+                        |> Form.markClean
 
                 _ ->
                     blank
@@ -145,6 +148,49 @@ init ctx editing query =
         ]
     , []
     )
+
+
+{-| `?service=payments&burn=1h` (the SLO page's "Create burn-rate alert"): the scope is that service and the
+condition is the burn rate of that span over its usual threshold (14.4 for 1 h, 6 for 6 h).
+-}
+burnPrefill : Locale -> String -> Form.State () -> Form.State ()
+burnPrefill l query state =
+    case ( queryParam "service" query, queryParam "burn" query ) of
+        ( Just service, Just span ) ->
+            let
+                ( field, threshold, label ) =
+                    if span == "6h" then
+                        ( "burn_rate_6h", "6", pick l "slow burn" "langsom forbrenning" )
+
+                    else
+                        ( "burn_rate_1h", "14.4", pick l "fast burn" "rask forbrenning" )
+            in
+            state
+                |> Form.set fields.name (service ++ " " ++ label)
+                |> Form.set fields.scope (Rule.allOf [ Rule.is "service" service ])
+                |> Form.set fields.condition (Rule.allOf [ Rule.when field Rule.GreaterThan [ threshold ] ])
+
+        _ ->
+            state
+
+
+queryParam : String -> String -> Maybe String
+queryParam name query =
+    String.split "&" query
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ key, value ] ->
+                        if key == name then
+                            Url.percentDecode value
+
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
 
 
 duplicateOf : String -> Maybe Int

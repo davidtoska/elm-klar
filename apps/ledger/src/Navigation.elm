@@ -61,6 +61,9 @@ requiresSection section =
         Route.Suppliers ->
             Just "supplier.read"
 
+        Route.Bills ->
+            Just "bill.read"
+
         Route.Customers ->
             Just "customer.read"
 
@@ -107,6 +110,6 @@ entries settings permissions =
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
         , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ) ]
-        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ) ]
+        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ), ( Route.Bills, Icon.fileText ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

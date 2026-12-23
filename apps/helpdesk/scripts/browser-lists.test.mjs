@@ -75,7 +75,8 @@ test('O1 Organisations: MRR, breached and manager columns are drawn; the breache
   await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'organisation rows');
   const heads = await page.evaluate('Array.from(document.querySelectorAll("thead th")).map(h => h.textContent.trim()).join("|")');
   for (const name of ['MRR', 'Breached (30 d)', 'CSAT (90 d)', 'Account manager']) assert.ok(heads.includes(name), `${name} in ${heads}`);
-  assert.ok(/(NOK|kr)/.test(await page.evaluate('document.querySelector("tbody tr").innerText')), 'a money amount is drawn');
+  // Any currency, symbol or digit grouping: the MRR cell holds digits (not a dash) once the rows are drawn.
+  await page.wait('(() => { const hs = Array.from(document.querySelectorAll("thead th")); const i = hs.findIndex(h => h.textContent.trim().startsWith("MRR")); const r = document.querySelector("tbody tr"); return i >= 0 && r && r.children[i] && /[0-9]/.test(r.children[i].innerText); })()', 'a money amount is drawn');
   assert.deepEqual(await checkPage(page), [], 'the organisation list passes the page checks');
   await open(`/organisations?rule=${encodeURIComponent(ruleOf('breached', 'true'))}`);
   await page.wait(`/\\bof\\s+${breached}\\b/.test(document.body.innerText) || (${breached} <= 25 && document.querySelectorAll("tbody tr").length === ${breached})`, `${breached} organisations with breached tickets`);

@@ -1,54 +1,127 @@
 module Page.Print exposing (view)
 
 {-| Print documents (screen 36, H19): the delivery note of a delivery group with its batch numbers,
-in the customer's language. It is drawn without the application shell, so under print media there
-is no navigation; the Print button is the only chrome and is hidden when printing.
+the pick list of a day and a quotation, each in the counterpart's language. A document is drawn
+without the application shell, so under print media there is no navigation (a page prints without
+nav and with whole tables, RECIPES 15); there is no Print button, the browser's own print does it.
 -}
 
-import Api.Delivery exposing (Note, NoteLine)
+import Api.Delivery exposing (Note, NoteLine, PickRow)
+import Api.Print exposing (Document(..), Quote, QuoteLine)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Money as Money
 import PrintText as P exposing (Language, Word(..))
 
 
-view : Note -> Html msg
-view note =
-    let
-        language =
-            P.fromCode note.language
+view : Document -> Html msg
+view document =
+    case document of
+        NoteDoc note ->
+            noteView note
 
-        w =
-            P.word language
-    in
+        PickDoc day rows ->
+            pickView day rows
+
+        QuoteDoc quote ->
+            quoteView quote
+
+
+page : List (Html msg) -> Html msg
+page =
     Html.article [ Attr.id "print-document", Attr.class "print-page", Attr.style "padding" "24px", Attr.style "max-width" "820px" ]
-        [ Html.h1 [] [ Html.text (w DeliveryNote ++ " " ++ note.number) ]
-        , Html.dl []
-            [ Html.dt [] [ Html.text (w Order) ]
-            , Html.dd [] [ Html.text note.order ]
-            , Html.dt [] [ Html.text (w Customer) ]
-            , Html.dd [] [ Html.text note.customer ]
-            , Html.dt [] [ Html.text (w Site) ]
-            , Html.dd [] [ Html.text note.site ]
-            , Html.dt [] [ Html.text (w DeliveryDate) ]
-            , Html.dd [] [ Html.text note.due ]
+
+
+facts : List ( String, String ) -> Html msg
+facts items =
+    Html.dl []
+        (List.concatMap (\( label, value ) -> [ Html.dt [] [ Html.text label ], Html.dd [] [ Html.text value ] ]) items)
+
+
+table : List ( String, Bool ) -> List (List String) -> Html msg
+table heads rows =
+    Html.table [ Attr.style "width" "100%", Attr.style "border-collapse" "collapse" ]
+        [ Html.thead []
+            [ Html.tr []
+                (List.map (\( text, right ) -> Html.th [ Attr.style "text-align" (align right) ] [ Html.text text ]) heads)
             ]
-        , Html.table [ Attr.style "width" "100%", Attr.style "border-collapse" "collapse" ]
-            [ Html.thead []
-                [ Html.tr []
-                    [ Html.th [ Attr.style "text-align" "left" ] [ Html.text (w Product) ]
-                    , Html.th [ Attr.style "text-align" "right" ] [ Html.text (w Quantity) ]
-                    , Html.th [ Attr.style "text-align" "left" ] [ Html.text (w Batches) ]
-                    ]
-                ]
-            , Html.tbody [] (List.map (row language) note.lines)
-            ]
+        , Html.tbody []
+            (List.map
+                (\cells ->
+                    Html.tr [ Attr.class "print-row" ]
+                        (List.map2 (\( _, right ) cell -> Html.td [ Attr.style "text-align" (align right) ] [ Html.text cell ]) heads cells)
+                )
+                rows
+            )
         ]
 
 
-row : Language -> NoteLine -> Html msg
-row _ line =
-    Html.tr [ Attr.class "print-row" ]
-        [ Html.td [] [ Html.text (line.sku ++ " · " ++ line.product) ]
-        , Html.td [ Attr.style "text-align" "right" ] [ Html.text (String.fromInt line.quantity) ]
-        , Html.td [] [ Html.text (String.join ", " (List.map (\( batch, q ) -> batch ++ " × " ++ String.fromInt q) line.batches)) ]
+align : Bool -> String
+align right =
+    if right then
+        "right"
+
+    else
+        "left"
+
+
+noteView : Note -> Html msg
+noteView note =
+    let
+        w =
+            P.word (P.fromCode note.language)
+    in
+    page
+        [ Html.h1 [] [ Html.text (w DeliveryNote ++ " " ++ note.number) ]
+        , facts [ ( w Order, note.order ), ( w Customer, note.customer ), ( w Site, note.site ), ( w DeliveryDate, note.due ) ]
+        , table [ ( w Product, False ), ( w Quantity, True ), ( w Batches, False ) ] (List.map noteRow note.lines)
+        ]
+
+
+noteRow : NoteLine -> List String
+noteRow line =
+    [ line.sku ++ " · " ++ line.product
+    , String.fromInt line.quantity
+    , String.join ", " (List.map (\( batch, q ) -> batch ++ " × " ++ String.fromInt q) line.batches)
+    ]
+
+
+pickView : String -> List PickRow -> Html msg
+pickView day rows =
+    let
+        w =
+            P.word P.En
+    in
+    page
+        [ Html.h1 [] [ Html.text (w PickList ++ " " ++ day) ]
+        , table [ ( w Bin, False ), ( w Product, False ), ( w Order, False ), ( w Batch, False ), ( w ToPick, True ) ]
+            (List.map (\r -> [ r.bin, r.sku ++ " · " ++ r.productTitle, r.delivery ++ " · " ++ r.orderTitle, r.batch, String.fromInt r.toPick ]) rows)
+        ]
+
+
+quoteView : Quote -> Html msg
+quoteView quote =
+    let
+        language : Language
+        language =
+            P.fromCode quote.language
+
+        w =
+            P.word language
+
+        currency =
+            Money.currency quote.currency |> Maybe.withDefault Money.nok
+
+        money minor =
+            Money.fromMinor currency minor |> Maybe.map (Money.toString (P.locale language)) |> Maybe.withDefault (String.fromInt minor)
+
+        row : QuoteLine -> List String
+        row line =
+            [ line.sku ++ " · " ++ line.product, String.fromInt line.quantity, money line.price, money line.net ]
+    in
+    page
+        [ Html.h1 [] [ Html.text (w Quotation ++ " " ++ quote.number) ]
+        , facts [ ( w Customer, quote.customer ), ( w ValidUntil, quote.validUntil ) ]
+        , table [ ( w Product, False ), ( w Quantity, True ), ( w Price, True ), ( w Net, True ) ] (List.map row quote.lines)
+        , facts [ ( w Net, money quote.net ), ( w Vat, money quote.vat ), ( w Total, money quote.gross ) ]
         ]

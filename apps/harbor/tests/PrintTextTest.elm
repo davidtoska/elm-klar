@@ -1,5 +1,6 @@
 module PrintTextTest exposing (suite)
 
+import Api.Print
 import Expect
 import PrintText exposing (Language(..), Word(..), fromCode, word)
 import Test exposing (Test, describe, test)
@@ -16,7 +17,7 @@ suite =
                 Expect.equal ( "Følgeseddel", "Delivery note" ) ( word Nb DeliveryNote, word En DeliveryNote )
         , test "every word differs between the two languages" <|
             \_ ->
-                [ DeliveryNote, Order, Customer, Site, DeliveryDate, Product, Quantity, Batches, Print ]
+                [ DeliveryNote, Order, Customer, Site, DeliveryDate, Product, Quantity, Batches, Print, Quotation, ValidUntil, Price, Net, Vat, Total, PickList, Bin, Batch, ToPick, Day ]
                     |> List.filter (\w -> word Nb w == word En w)
                     |> Expect.equal []
         ]

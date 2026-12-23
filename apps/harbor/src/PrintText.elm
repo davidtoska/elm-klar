@@ -1,8 +1,10 @@
-module PrintText exposing (Language(..), Word(..), fromCode, word)
+module PrintText exposing (Language(..), Word(..), fromCode, locale, word)
 
 {-| The language of a print document: the counterpart's (the customer's), not the reader's. The
 customer record's `language` is "nb" or "en"; anything else prints in English.
 -}
+
+import Klar.Locale
 
 
 type Language
@@ -20,6 +22,29 @@ type Word
     | Quantity
     | Batches
     | Print
+    | Quotation
+    | ValidUntil
+    | Price
+    | Net
+    | Vat
+    | Total
+    | PickList
+    | Bin
+    | Batch
+    | ToPick
+    | Day
+
+
+{-| The number format of the document's language.
+-}
+locale : Language -> Klar.Locale.Locale
+locale language =
+    case language of
+        Nb ->
+            Klar.Locale.nb
+
+        En ->
+            Klar.Locale.en
 
 
 fromCode : String -> Language
@@ -87,3 +112,69 @@ word language w =
 
         ( Nb, Print ) ->
             "Skriv ut"
+
+        ( En, Quotation ) ->
+            "Quotation"
+
+        ( Nb, Quotation ) ->
+            "Tilbud"
+
+        ( En, ValidUntil ) ->
+            "Valid until"
+
+        ( Nb, ValidUntil ) ->
+            "Gyldig til"
+
+        ( En, Price ) ->
+            "Unit price"
+
+        ( Nb, Price ) ->
+            "Enhetspris"
+
+        ( En, Net ) ->
+            "Net"
+
+        ( Nb, Net ) ->
+            "Netto"
+
+        ( En, Vat ) ->
+            "VAT"
+
+        ( Nb, Vat ) ->
+            "MVA"
+
+        ( En, Total ) ->
+            "Total"
+
+        ( Nb, Total ) ->
+            "Totalt"
+
+        ( En, PickList ) ->
+            "Pick list"
+
+        ( Nb, PickList ) ->
+            "Plukkliste"
+
+        ( En, Bin ) ->
+            "Bin"
+
+        ( Nb, Bin ) ->
+            "Hylle"
+
+        ( En, Batch ) ->
+            "Batch"
+
+        ( Nb, Batch ) ->
+            "Parti"
+
+        ( En, ToPick ) ->
+            "To pick"
+
+        ( Nb, ToPick ) ->
+            "Å plukke"
+
+        ( En, Day ) ->
+            "Day"
+
+        ( Nb, Day ) ->
+            "Dag"

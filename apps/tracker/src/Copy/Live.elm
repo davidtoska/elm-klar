@@ -29,6 +29,7 @@ module Copy.Live exposing
     , tabShortcuts
     , tabsLabel
     , title
+    , writeFailed
     , yourName
     )
 
@@ -197,6 +198,21 @@ saveProfile l =
 profileSaved : Locale -> String
 profileSaved l =
     pick l "Profile saved." "Profilen er lagret."
+
+
+{-| The sentence under a form whose save did not reach the server (`code` is the failure's code, `message` the server's own words).
+-}
+writeFailed : Locale -> String -> String -> String
+writeFailed l code message =
+    case code of
+        "network" ->
+            pick l "The connection was interrupted. Your changes are still here; try again." "Forbindelsen ble brutt. Endringene dine er fortsatt her; prøv igjen."
+
+        "timeout" ->
+            pick l "The reply took too long. Your changes are still here; try again." "Svaret tok for lang tid. Endringene dine er fortsatt her; prøv igjen."
+
+        _ ->
+            message
 
 
 profileConflict : Locale -> String

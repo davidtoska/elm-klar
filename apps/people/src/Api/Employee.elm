@@ -1,4 +1,4 @@
-module Api.Employee exposing (Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayRecord, Records, Report, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, seesPersonal, trailPageDecoder)
+module Api.Employee exposing (Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayBand, PayRecord, Records, Report, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, seesPersonal, trailPageDecoder)
 
 {-| The employee types of the server and their decoders.
 -}
@@ -167,11 +167,17 @@ type alias PayRecord =
     { id : Int, effectiveFrom : String, effectiveTo : Maybe String, salaryMinor : Int, currency : String, bonusPercent : Int, reason : String, state : String }
 
 
+{-| The salary band of the person's job family, level and currency (pay group only).
+-}
+type alias PayBand =
+    { minMinor : Int, midMinor : Int, maxMinor : Int, currency : String }
+
+
 {-| Job records need the employment group, pay records the compensation group: a
 group the viewer may not see is `Nothing`.
 -}
 type alias Records =
-    { job : Maybe (List JobRecord), pay : Maybe (List PayRecord) }
+    { job : Maybe (List JobRecord), pay : Maybe (List PayRecord), band : Maybe PayBand }
 
 
 recordsDecoder : Decoder Records
@@ -202,7 +208,10 @@ recordsDecoder =
                 |> andMap (D.field "reason" D.string)
                 |> andMap (D.field "state" D.string)
     in
-    D.map2 Records (optional "job" (D.list job)) (optional "pay" (D.list pay))
+    D.map3 Records
+        (optional "job" (D.list job))
+        (optional "pay" (D.list pay))
+        (optional "band" (D.map4 PayBand (D.field "minMinor" D.int) (D.field "midMinor" D.int) (D.field "maxMinor" D.int) (D.field "currency" D.string)))
 
 
 type alias Report =

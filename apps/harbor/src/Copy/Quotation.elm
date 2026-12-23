@@ -10,6 +10,7 @@ module Copy.Quotation exposing
     , preparer
     , priceSource
     , priceSourceOf
+    , printQuotation
     , problemLine
     , quantity
     , quickName
@@ -216,3 +217,8 @@ priceSourceOf locale line =
 lostReason : Locale -> String
 lostReason locale =
     pick locale "Lost reason" "Tapsårsak"
+
+
+printQuotation : Locale -> String
+printQuotation locale =
+    pick locale "Print quotation" "Skriv ut tilbud"

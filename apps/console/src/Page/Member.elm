@@ -230,7 +230,7 @@ update context msg model =
                 Ok detail ->
                     ( withDetail detail { model | keys = Api.settleKey result model.keys }
                     , Cmd.none
-                    , [ NotifyUndoRole (Texts.roleChanged locale detail.member.name detail.member.roleName)
+                    , [ NotifyUndoRole (Texts.roleChanged locale detail.member.name (Copy.tenantRoleName locale detail.member.roleName))
                             { tenantId = model.tenantId, memberId = model.id, roleId = previous }
                       ]
                     )
@@ -525,7 +525,7 @@ body context model detail =
     in
     [ Card.view [ Card.title (Texts.factRole locale) ]
         [ Select.view RoleMsg
-            [ Select.options (List.map (\r -> Select.option r.id r.name) detail.roles)
+            [ Select.options (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) detail.roles)
             , Select.label (Texts.factRole locale)
             , Select.disabled (not (Context.canInTenant context "member.update") || not member.active || model.roleBusy)
             , Select.settings context.settings

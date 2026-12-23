@@ -27,6 +27,7 @@ type NavPage
     | Audit
     | Workforce
     | Absence
+    | Pay
     | Users
     | Roles
     | Settings
@@ -73,6 +74,12 @@ pageOf route =
 
         Route.ReportAbsence ->
             Absence
+
+        Route.Pay ->
+            Pay
+
+        Route.PayBands ->
+            Pay
 
         Route.AdminUsers ->
             Users
@@ -162,6 +169,9 @@ keyOf page =
         Absence ->
             "report-absence"
 
+        Pay ->
+            "pay"
+
         Users ->
             "users"
 
@@ -178,7 +188,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, Inbox, Checklists, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Users, Roles, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, Checklists, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Pay, Users, Roles, Settings ] |> List.head
         }
 
 
@@ -219,6 +229,7 @@ entries lang permissions inbox =
             [ item Workforce (pick "Ansatte og turnover" "Headcount and turnover") Route.ReportWorkforce Icon.barChart
             , item Absence (pick "Fravær (rapport)" "Absence report") Route.ReportAbsence Icon.pieChart
             ]
+        ++ only "compensation.viewAll" [ item Pay (pick "Lønn og bånd" "Pay and bands") Route.Pay Icon.dollarSign ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
         ++ only "users.manage" [ item Users (pick "Brukere" "Users") Route.AdminUsers Icon.users ]
         ++ only "roles.manage" [ item Roles (pick "Roller og tillatelser" "Roles and permissions") (Route.AdminRoles Nothing) Icon.lock ]

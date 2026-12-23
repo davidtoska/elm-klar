@@ -1,6 +1,8 @@
 module Page.ProjectSettings.General exposing
     ( Fields
     , Values
+    , applyDraft
+    , draftOf
     , encode
     , fields
     , fill
@@ -11,6 +13,10 @@ module Page.ProjectSettings.General exposing
 -}
 
 import Api exposing (ProjectDetail)
+import Copy
+import Copy.Project as CopyProject
+import Copy.ProjectPages as T
+import Json.Decode as D
 import Json.Encode as E
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
@@ -37,10 +43,10 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "project-settings" Fields Values
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
-        |> Spec.with (Spec.text "Description" |> Spec.rules [ Validate.maxLength 2000 ])
-        |> Spec.with (Spec.choice Ids.int "Lead" |> Spec.serverKey "leadId")
-        |> Spec.with (Spec.choice Ids.string "Visibility")
+        |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
+        |> Spec.with (Spec.text "Description" |> Spec.label Copy.description |> Spec.rules [ Validate.maxLength 2000 ])
+        |> Spec.with (Spec.choice Ids.int "Lead" |> Spec.label CopyProject.lead |> Spec.serverKey "leadId")
+        |> Spec.with (Spec.choice Ids.string "Visibility" |> Spec.label T.visibility)
         |> Spec.build
 
 
@@ -57,6 +63,44 @@ fill detail state =
         |> Form.set fields.lead detail.leadId
         |> Form.set fields.visibility (Just detail.project.visibility)
         |> Form.markClean
+
+
+{-| The fields as typed, kept across a lost session.
+-}
+draftOf : Form.State () -> E.Value
+draftOf state =
+    E.object
+        [ ( "name", E.string (Form.get fields.name state) )
+        , ( "description", E.string (Form.get fields.description state) )
+        , ( "lead", Maybe.map E.int (Form.get fields.lead state) |> Maybe.withDefault E.null )
+        , ( "visibility", Maybe.map E.string (Form.get fields.visibility state) |> Maybe.withDefault E.null )
+        ]
+
+
+{-| Lay a kept draft over the server's values; one that does not decode leaves them.
+-}
+applyDraft : E.Value -> Form.State () -> Form.State ()
+applyDraft saved state =
+    let
+        text key =
+            D.oneOf [ D.field key D.string, D.succeed "" ]
+
+        choice key inner =
+            D.oneOf [ D.field key (D.nullable inner), D.succeed Nothing ]
+
+        decoder =
+            D.map4 (\n d l v -> { name = n, description = d, lead = l, visibility = v }) (D.field "name" D.string) (text "description") (choice "lead" D.int) (choice "visibility" D.string)
+    in
+    case D.decodeValue decoder saved of
+        Ok kept ->
+            state
+                |> Form.set fields.name kept.name
+                |> Form.set fields.description kept.description
+                |> Form.set fields.lead kept.lead
+                |> Form.set fields.visibility kept.visibility
+
+        Err _ ->
+            state
 
 
 encode : Values -> E.Value

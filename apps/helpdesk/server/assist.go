@@ -65,7 +65,7 @@ func topicAt(id int64) int {
 }
 
 type assistSource struct {
-	Kind    string `json:"kind"` // "ticket" or "macro"
+	Kind    string `json:"kind"` // "ticket", "macro" or "article"
 	ID      int64  `json:"id"`
 	Title   string `json:"title"`
 	Excerpt string `json:"excerpt"`
@@ -151,6 +151,16 @@ func (c *Ctx) similar(topicID, except int64) ([]assistSource, error) {
 	return out, rows.Err()
 }
 
+// bestArticle is the newest published article of a contact reason, in the reader's language
+// when there is one, as one more source (excerpt and address).
+func (c *Ctx) bestArticle(topicID int64) (assistSource, bool) {
+	var s assistSource
+	err := c.DB.QueryRow(`SELECT id,title,substr(replace(body,char(10),' '),1,160) FROM kb_articles
+	  WHERE topic_id=? AND status='published' ORDER BY locale=? DESC, published_at DESC, id DESC LIMIT 1`, topicID, c.Say("en", "nb")).Scan(&s.ID, &s.Title, &s.Excerpt)
+	s.Kind = "article"
+	return s, err == nil
+}
+
 // propose builds the proposals of one ticket and the sources they share.
 func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 	g := c.reasonOf(t)
@@ -192,6 +202,11 @@ func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 		if p, ok, err := c.replyProposal(t, def, matched); err != nil {
 			return nil, nil, err
 		} else if ok {
+			if a, found := c.bestArticle(topicID); found {
+				p.after += c.Say("\n\nThis article may help: ", "\n\nDenne artikkelen kan hjelpe: ") + a.Title + " (/kb/" + strconv.FormatInt(a.ID, 10) + ")"
+				p.value = p.after
+				sources = append(sources, a)
+			}
 			out = append(out, p)
 			sources = append(sources, assistSource{Kind: "macro", ID: p.macro, Title: macroNameOf(def)})
 		}

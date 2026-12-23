@@ -1,4 +1,4 @@
-module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, vehiclesStep, workOrdersStep, workOrdersUpdate)
+module Reset exposing (customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -19,6 +19,7 @@ import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Maintenance as Maintenance
 import Page.Orders.Bulk as OrdersBulk
+import ReportScreens
 import Route
 import RoutePages
 import Time
@@ -51,6 +52,7 @@ forgetLists model =
         , ordersBulk = OrdersBulk.init
         , vehicles = VehicleScreens.init
         , maintenance = Maintenance.init
+        , reports = ReportScreens.init
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -172,6 +174,20 @@ workOrdersUpdate inner model =
     workOrdersStep model (WorkOrderScreens.update (workOrdersEnv model) (Types.context model) inner model.workOrders)
 
 
+{-| A step of the report screens: a changed control writes the new address, a 401 ends the session.
+-}
+reportsUpdate : ReportScreens.Msg -> Model -> ( Model, Cmd Msg )
+reportsUpdate inner model =
+    reportsStep model (ReportScreens.update inner model.reports)
+
+
+reportsStep : Model -> ReportScreens.Step -> ( Model, Cmd Msg )
+reportsStep model step =
+    ( expireOnMaybe step.expired { model | reports = step.model }
+    , Cmd.batch [ Cmd.map ReportsMsg step.cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )
+
+
 {-| Opening the customer, driver and vehicle addresses, for a person who may read them.
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
@@ -184,6 +200,9 @@ enterScreens user model =
 
     else if Route.key model.route == "maintenance" && List.member "maintenance.read" user.permissions then
         Just (maintenanceStep model Maintenance.open)
+
+    else if List.member (Route.key model.route) [ "reports-on-time", "reports-failures" ] && List.member "report.read" user.permissions then
+        Just (reportsStep model (ReportScreens.enter (Types.context model) model.query model.route model.reports))
 
     else if Route.key model.route == "work-orders" && List.member "maintenance.read" user.permissions then
         Just (workOrdersStep model (WorkOrderScreens.enter (workOrdersEnv model) model.route model.workOrders))

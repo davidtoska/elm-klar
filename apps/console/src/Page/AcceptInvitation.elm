@@ -259,7 +259,7 @@ form settings model preview =
     in
     Card.view [ Card.title (Texts.acceptTitle locale), Card.id "accept-card" ]
         [ Layout.stack [ Layout.gap 3 ]
-            [ Text.paragraph (Texts.acceptIntro locale preview.tenantName preview.roleName preview.inviterName)
+            [ Text.paragraph (Texts.acceptIntro locale preview.tenantName (Copy.tenantRoleName locale preview.roleName) preview.inviterName)
             , Text.secondary (Texts.acceptedAs locale preview.email)
             , case model.failure of
                 Just failure ->

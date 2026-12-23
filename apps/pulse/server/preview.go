@@ -135,12 +135,15 @@ func (s *Server) previewRule(c *Ctx) (any, error) {
 	now := c.Now().UTC().Truncate(time.Minute)
 	nowMin := minuteOf(now)
 	startMin := nowMin - 1439
-	pc, err := loadPointCache(c.DB, startMin-r.window, nowMin)
+	pc, err := loadPointCache(c.DB, startMin-max(r.window, burnLookback), nowMin)
 	if err != nil {
 		return nil, err
 	}
 	earliest := map[int64]int64{}
 	for k, series := range pc {
+		if k.metric == sloAllowedMetric {
+			continue
+		}
 		for m := range series {
 			if e, ok := earliest[k.service]; !ok || m < e {
 				earliest[k.service] = m

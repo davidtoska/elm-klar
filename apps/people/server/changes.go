@@ -551,6 +551,7 @@ func (s *Server) employeeRecords(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		out["pay"] = pays
+		out["band"] = bandOfEmployee(db, e)
 		writeAccessLog(db, q.user.EmployeeID, id, "compensation", today)
 	}
 	return out, nil

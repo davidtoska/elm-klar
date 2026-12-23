@@ -9,7 +9,7 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
-import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, listKeysAfter, loadViews, step, storeProject, trackProject, withNav)
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
@@ -100,6 +100,7 @@ init flags url key =
       , sequence = 0
       , pages = Pages.none
       , listKeys = []
+      , listReturn = ""
       , notice = Nothing
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , draft = Nothing
@@ -448,7 +449,7 @@ enterAddress : Url -> Model -> AppShell.State Entry -> Cmd Msg -> ( Model, Cmd M
 enterAddress url model shell shellCmd =
     let
         moved =
-            withNav { model | recent = recentAfter model (Route.parse url), route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
+            withNav { model | recent = recentAfter model (Route.parse url), route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url), listReturn = listReturnAfter model (Route.parse url) }
 
         ( entered, enterCmd ) =
             if sessionOf model == Nothing then

@@ -202,9 +202,10 @@ func priceInvoice(b *books, t subTerms, start, end time.Time, usageMonth string,
 	ps, pe := start.Format("2006-01-02"), end.Format("2006-01-02")
 	var d draft
 	plan, seats := b.periodPrice(t)
-	d.Lines = append(d.Lines, invLine{Kind: "plan", Desc: "Plan " + t.PlanKey + ", " + map[string]string{"month": "monthly", "year": "yearly"}[t.Interval], Quantity: 1, UnitMicro: plan * 10000, Amount: plan, From: ps, To: pe})
+	lang := invoiceLang(t.Country)
+	d.Lines = append(d.Lines, invLine{Kind: "plan", Desc: lineText(lang, "plan", t.PlanKey, lineText(lang, t.Interval)), Quantity: 1, UnitMicro: plan * 10000, Amount: plan, From: ps, To: pe})
 	if t.CustomMinor == nil && t.Seats > 0 && seats > 0 {
-		d.Lines = append(d.Lines, invLine{Kind: "seats", Desc: fmt.Sprintf("Seats (%d)", t.Seats), Quantity: int64(t.Seats), UnitMicro: seats / int64(t.Seats) * 10000, Amount: seats, From: ps, To: pe})
+		d.Lines = append(d.Lines, invLine{Kind: "seats", Desc: lineText(lang, "seats", t.Seats), Quantity: int64(t.Seats), UnitMicro: seats / int64(t.Seats) * 10000, Amount: seats, From: ps, To: pe})
 	}
 	for _, metric := range usageMetrics {
 		q, ok := usage[metric]
@@ -217,7 +218,7 @@ func priceInvoice(b *books, t subTerms, start, end time.Time, usageMonth string,
 		if amount == 0 || len(lines) == 0 {
 			continue
 		}
-		d.Lines = append(d.Lines, invLine{Kind: "usage", Metric: metric, Desc: fmt.Sprintf("%s in %s above %d included", metric, usageMonth, inc),
+		d.Lines = append(d.Lines, invLine{Kind: "usage", Metric: metric, Desc: lineText(lang, "usage", lineText(lang, metric), usageMonth, inc),
 			Quantity: q - inc, UnitMicro: lines[0].UnitMicro, Amount: amount, From: usageMonth + "-01", To: addMonthsClamped(mustDay(usageMonth+"-01"), 1).AddDate(0, 0, -1).Format("2006-01-02")})
 	}
 	for _, l := range d.Lines {

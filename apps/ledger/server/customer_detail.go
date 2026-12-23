@@ -134,7 +134,7 @@ func customerStatement(c *Ctx) (any, error) {
 }
 
 // savedViewLists are the lists whose views a person may keep.
-var savedViewLists = map[string]bool{"journal": true, "customers": true, "invoices": true}
+var savedViewLists = map[string]bool{"journal": true, "customers": true, "invoices": true, "suppliers": true}
 
 type viewsBody struct {
 	Views json.RawMessage `json:"views"`

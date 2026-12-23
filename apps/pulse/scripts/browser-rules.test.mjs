@@ -122,7 +122,7 @@ test('S14 whitelist: neither builder offers an operator the server refuses', { t
   await page.click('[role=option]', '>');
   await page.click('#alert-rule-condition-n1-field');
   await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the metrics');
-  assert.equal((await options()).length, 7, JSON.stringify(await options()));
+  assert.equal((await options()).length, 9, JSON.stringify(await options())); // seven metrics and the two SLO burn rates (X12)
   await page.click('[role=option]', 'Error rate');
 });
 

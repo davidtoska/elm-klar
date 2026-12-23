@@ -14,9 +14,11 @@ import Api exposing (Failure)
 import Api.Live as Wire exposing (Profile)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.IssueForm as CopyForm
 import Copy.Live as Text
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -44,6 +46,9 @@ type alias Model =
     , busy : Bool
     , errors : Dict String String
     , conflict : Bool
+    , problem : Maybe ( String, String )
+    , draft : Maybe E.Value
+    , restored : Bool
     , kinds : Remote (Dict String Bool)
     , switching : List String
     , keys : Api.KeyBook
@@ -63,8 +68,8 @@ type Msg
     | Reload
 
 
-init : String -> ( Model, Cmd Msg )
-init prefix =
+init : String -> Maybe E.Value -> ( Model, Cmd Msg )
+init prefix draft =
     ( { profile = Remote.Loading
       , name = ""
       , title = ""
@@ -72,6 +77,9 @@ init prefix =
       , busy = False
       , errors = Dict.empty
       , conflict = False
+      , problem = Nothing
+      , draft = draft
+      , restored = False
       , kinds = Remote.Loading
       , switching = []
       , keys = Api.newKeyBook prefix
@@ -107,6 +115,43 @@ withProfile p model =
     { model | profile = Remote.Loaded p, name = p.name, title = p.title, color = p.color }
 
 
+{-| What the boxes hold, kept across a lost session (Main gives it back at the same address).
+-}
+draftOf : Model -> E.Value
+draftOf model =
+    E.object [ ( "name", E.string model.name ), ( "title", E.string model.title ), ( "color", E.string model.color ) ]
+
+
+{-| The server's copy arrives: a draft that came back over a sign-in is laid over it, once.
+-}
+arrived : Profile -> Model -> Model
+arrived p model =
+    case model.draft of
+        Just saved ->
+            let
+                text key fallback =
+                    D.decodeValue (D.field key D.string) saved |> Result.withDefault fallback
+            in
+            { model | profile = Remote.Loaded p, name = text "name" p.name, title = text "title" p.title, color = text "color" p.color, draft = Nothing, restored = True }
+
+        Nothing ->
+            withProfile p model
+
+
+{-| A save that did not go through: a lost session keeps the draft, anything else says why under the form.
+-}
+failed : Failure -> Model -> ( Model, List Out )
+failed failure model =
+    if failure.status == 401 then
+        ( { model | busy = False }, [ KeepDraft (draftOf model), SessionEnded ] )
+
+    else if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+        ( { model | busy = False, errors = failure.fields }, [] )
+
+    else
+        ( { model | busy = False, problem = Just ( failure.code, failure.message ) }, [] )
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     let
@@ -115,7 +160,7 @@ update ctx msg model =
     in
     case msg of
         ProfileGot (Ok p) ->
-            ( withProfile p model, Cmd.none, [] )
+            ( arrived p model, Cmd.none, [] )
 
         ProfileGot (Err failure) ->
             ( { model | profile = Remote.settle model.profile (Err (Api.failureProblem failure)) }, Cmd.none, expired (Err failure) )
@@ -142,7 +187,7 @@ update ctx msg model =
                         ( key, keys ) =
                             Api.keyFor body model.keys
                     in
-                    ( { model | busy = True, errors = Dict.empty, conflict = False, keys = keys }
+                    ( { model | busy = True, errors = Dict.empty, conflict = False, problem = Nothing, restored = False, keys = keys }
                     , Api.send { method = "PUT", path = "profile", body = Just body, key = Just key } Wire.profileDecoder Saved
                     , []
                     )
@@ -159,7 +204,11 @@ update ctx msg model =
                 ( { model | busy = False, conflict = True }, Api.get "profile" Wire.profileDecoder ProfileGot, [] )
 
             else
-                ( { model | busy = False, errors = failure.fields }, Cmd.none, expired (Err failure) )
+                let
+                    ( next, outs ) =
+                        failed failure model
+                in
+                ( next, Cmd.none, outs )
 
         Switched kind on ->
             let
@@ -235,11 +284,28 @@ profileView ctx model =
 
                       else
                         Html.text ""
+                    , if model.restored then
+                        Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings settings ] (CopyForm.draftBack l)
+
+                      else
+                        Html.text ""
+                    , case model.problem of
+                        Just ( code, message ) ->
+                            Alert.view [ Alert.tone Theme.Danger, Alert.id "profile-problem", Alert.settings settings ] (Text.writeFailed l code message)
+
+                        Nothing ->
+                            Html.text ""
                     , TextInput.view [ TextInput.id "profile-name", TextInput.label (Text.yourName l), TextInput.value model.name, TextInput.onInput Name, TextInput.onEnter Save, TextInput.errorMaybe (field "name"), TextInput.settings settings ]
                     , TextInput.view [ TextInput.id "profile-title", TextInput.label (Copy.title l), TextInput.value model.title, TextInput.onInput Title, TextInput.onEnter Save, TextInput.errorMaybe (field "title"), TextInput.settings settings ]
                     , TextInput.view [ TextInput.id "profile-color", TextInput.label (Text.colour l), TextInput.hint (Text.colourHint l), TextInput.value model.color, TextInput.onInput Color, TextInput.onEnter Save, TextInput.errorMaybe (field "color"), TextInput.settings settings ]
                     , Layout.row [ Layout.gap 2 ]
-                        [ Button.view [ Button.id "profile-save", Button.primary, Button.onClick Save, Button.loading model.busy, Button.disabled (not dirty), Button.settings settings ] (Text.saveProfile l) ]
+                        [ Button.view [ Button.id "profile-save", Button.primary, Button.onClick Save, Button.loading model.busy, Button.disabled (not dirty), Button.settings settings ] (Text.saveProfile l)
+                        , if model.problem /= Nothing then
+                            Button.view [ Button.id "profile-retry", Button.secondary, Button.onClick Save, Button.settings settings ] (Copy.retry l)
+
+                          else
+                            Html.text ""
+                        ]
                     ]
                 ]
             )

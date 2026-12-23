@@ -1,4 +1,4 @@
-module Api.Delivery exposing (Board, Group, Member, Note, NoteLine, PickRow, boardDecoder, groupCommand, noteDecoder, pickDecoder)
+module Api.Delivery exposing (Board, Group, Member, Note, NoteLine, PickRow, Released, boardDecoder, bulkOrders, groupCommand, noteDecoder, pickDecoder)
 
 {-| The delivery board and the pick list (H19): `P/shipments/board`, `P/shipments/pick` and the
 group command `P/deliveries/{number}/commands`.
@@ -156,3 +156,32 @@ noteLine =
         (text "product")
         (D.field "quantity" D.int)
         (D.field "batches" (D.list (D.map2 Tuple.pair (D.field "batch" D.string) (D.field "quantity" D.int))))
+
+
+type alias Released =
+    { id : String, title : String, done : Bool, reason : String }
+
+
+{-| One line per order of a bulk release (`P/orders/bulk/release`): released, or refused with the
+server's reason; the other orders go through either way.
+-}
+releasedDecoder : Decoder (List Released)
+releasedDecoder =
+    D.field "results"
+        (D.list
+            (D.map4 Released
+                (D.field "id" D.string)
+                (D.field "title" D.string)
+                (D.field "done" D.bool)
+                (text "reason")
+            )
+        )
+
+
+bulkOrders : (String -> String) -> String -> String -> List String -> (Result Failure (List Released) -> msg) -> Cmd msg
+bulkOrders scope action key ids toMsg =
+    Api.command key
+        (scope ("orders/bulk/" ++ action))
+        (E.object [ ( "id", E.string key ), ( "ids", E.list E.string ids ) ])
+        releasedDecoder
+        toMsg

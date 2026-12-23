@@ -1,12 +1,10 @@
-module App exposing (Model, Msg(..), Pages, PagesMsg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, initPages, onSameRoute, orderDid, ordersDid, pagesMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, refreshPages, sameRoutePages, scoped, settleReply, shortcutMsg, shortcuts)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, ordersMsg, pagesMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, refreshPages, sameRoutePages, scoped, settleReply, shortcutMsg, shortcuts)
 
-{-| Main's model, its messages and the small helpers every part of Main uses: the session, the
-scoped path, a reply for the current generation. Main keeps `init`, `update` and the port;
-`View` draws. Split out of Main in H10 (Main was 792 lines, the limit is 600).
+{-| Main's model, its messages and the small helpers every part of Main uses. `Pages` holds the screens' state.
 -}
 
 import Api exposing (Actor, DemoUser, Failure, User)
-import Api.Delivery
+import Api.Print
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
 import Api.Supply
@@ -29,17 +27,16 @@ import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
-import Page.Batch
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
+import Page.Invoices
 import Page.Ledger
 import Page.Order
 import Page.Orders as Orders
 import Page.Portal
 import Page.PortalOffer
 import Page.PortalOrder
-import Page.Purchase
 import Page.PurchaseLines
 import Page.Purchases
 import Page.Quotation
@@ -48,9 +45,12 @@ import Page.Receiving
 import Page.Replenishment
 import Page.Request
 import Page.Requests
+import Page.Shipment
 import Page.ShipmentBoard
+import Page.Shipments
 import Page.SignIn as SignIn
 import Page.StockLevels
+import Pages exposing (Pages, PagesMsg(..))
 import Route exposing (Route)
 import Screen exposing (Screen(..))
 import Task
@@ -127,52 +127,6 @@ type Msg
     | NoOp
 
 
-{-| The state of the screens of H15 and H16: the portal (home, offer, order), the requests (list, page) and the stock (levels, ledger, batch).
--}
-type alias Pages =
-    { home : Remote Page.Portal.Home
-    , offer : Remote Page.PortalOffer.Offer
-    , order : Remote Page.PortalOrder.Order
-    , request : Remote Page.Request.Request
-    , requests : Page.Requests.Model
-    , levels : Page.StockLevels.Model
-    , ledger : Page.Ledger.Model
-    , batch : Remote Api.Stock.Batch
-    , replenishment : Page.Replenishment.Model
-    , receiving : Page.Receiving.Model
-    , deliveryBoard : Page.ShipmentBoard.Model
-    , note : Remote Api.Delivery.Note
-    , purchases : Page.Purchases.Model
-    , purchase : Remote Api.Supply.Purchase
-    , purchaseLines : Page.PurchaseLines.Model
-    , purchaseTabs : Tabs.State String
-    }
-
-
-type PagesMsg
-    = HomeReply Int (Result Failure Page.Portal.Home)
-    | OfferReply Int (Result Failure Page.PortalOffer.Offer)
-    | OrderReply Int (Result Failure Page.PortalOrder.Order)
-    | RequestReply Int (Result Failure Page.Request.Request)
-    | RequestsMsg Page.Requests.Msg
-    | LevelsMsg Page.StockLevels.Msg
-    | LedgerMsg Page.Ledger.Msg
-    | BatchReply Int (Result Failure Api.Stock.Batch)
-    | ReplenishmentMsg Page.Replenishment.Msg
-    | ReceivingMsg Page.Receiving.Msg
-    | DeliveryBoardMsg Page.ShipmentBoard.Msg
-    | NoteReply (Result Failure Api.Delivery.Note)
-    | PurchasesMsg Page.Purchases.Msg
-    | PurchaseReply Int (Result Failure Api.Supply.Purchase)
-    | PurchaseLinesMsg Page.PurchaseLines.Msg
-    | PurchaseTabsMsg (Tabs.Msg String)
-
-
-initPages : Pages
-initPages =
-    { home = Remote.NotAsked, offer = Remote.NotAsked, order = Remote.NotAsked, request = Remote.NotAsked, requests = Page.Requests.init, levels = Page.StockLevels.init, ledger = Page.Ledger.init, batch = Remote.NotAsked, replenishment = Page.Replenishment.init, receiving = Page.Receiving.init, deliveryBoard = Page.ShipmentBoard.init, note = Remote.NotAsked, purchases = Page.Purchases.init, purchase = Remote.NotAsked, purchaseLines = Page.PurchaseLines.init "purchase-lines-grid", purchaseTabs = Tabs.init "purchase-tabs" "lines" }
-
-
 currentUser : Model -> Maybe User
 currentUser model =
     Remote.toMaybe model.session
@@ -218,6 +172,16 @@ customersDid model ( customers, cmd, out ) =
 
 {-| A step of the order list (H12), as `customersDid`.
 -}
+ordersMsg : Orders.Msg -> Model -> ( Model, Cmd Msg )
+ordersMsg inner model =
+    case currentUser model of
+        Just user ->
+            Orders.update (context model user) (scoped model) inner model.orders |> ordersDid model
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
 ordersDid : Model -> ( Orders.Model, Cmd Orders.Msg, Orders.Out ) -> ( Model, Cmd Msg )
 ordersDid model ( orders, cmd, out ) =
     listDid { model | orders = orders } (Cmd.map OrdersMsg cmd) out
@@ -226,6 +190,11 @@ ordersDid model ( orders, cmd, out ) =
 quotationsDid : Model -> ( Quotations.Model, Cmd Quotations.Msg, Quotations.Out ) -> ( Model, Cmd Msg )
 quotationsDid model ( quotations, cmd, out ) =
     listDid { model | quotations = quotations } (Cmd.map QuotationsMsg cmd) out
+
+
+pagesDid : (Pages -> Pages) -> (m -> PagesMsg) -> Model -> Cmd m -> Result () (Maybe String) -> ( Model, Cmd Msg )
+pagesDid put wrap model cmd out =
+    listDid { model | pages = put model.pages } (Cmd.map (wrap >> PagesMsg) cmd) out
 
 
 listDid : Model -> Cmd Msg -> Result () (Maybe String) -> ( Model, Cmd Msg )
@@ -577,6 +546,20 @@ pagesMsg inner model =
         PurchasesMsg msg ->
             Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
 
+        ShipmentMsg msg ->
+            case currentUser model of
+                Just user ->
+                    Page.Shipment.update (context model user) (scoped model) msg model.pages.shipment |> shipmentDid model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        InvoicesMsg msg ->
+            Page.Invoices.update (scoped model) msg model.pages.invoices |> invoicesDid model
+
+        ShipmentsMsg msg ->
+            Page.Shipments.update (scoped model) msg model.pages.shipments |> shipmentsDid model
+
         ReplenishmentMsg msg ->
             case currentActor model of
                 Just _ ->
@@ -628,11 +611,37 @@ receivingDid model ( receiving, cmd, out ) =
 
 purchasesDid : Model -> ( Page.Purchases.Model, Cmd Page.Purchases.Msg, Page.Purchases.Out ) -> ( Model, Cmd Msg )
 purchasesDid model ( purchases, cmd, out ) =
+    pagesDid (\p -> { p | purchases = purchases }) PurchasesMsg model cmd out
+
+
+shipmentDid : Model -> ( Page.Shipment.Model, Cmd Page.Shipment.Msg, Page.Shipment.Out ) -> ( Model, Cmd Msg )
+shipmentDid model ( shipment, cmd, out ) =
     let
         pages =
             model.pages
+
+        next =
+            { model | pages = { pages | shipment = shipment } }
+
+        mapped =
+            Cmd.map (ShipmentMsg >> PagesMsg) cmd
     in
-    listDid { model | pages = { pages | purchases = purchases } } (Cmd.map (PurchasesMsg >> PagesMsg) cmd) out
+    case out of
+        Page.Shipment.Stay ->
+            ( next, mapped )
+
+        Page.Shipment.SignedOut failure ->
+            ( authenticationFailure failure next, mapped )
+
+
+invoicesDid : Model -> ( Page.Invoices.Model, Cmd Page.Invoices.Msg, Page.Invoices.Out ) -> ( Model, Cmd Msg )
+invoicesDid model ( invoices, cmd, out ) =
+    pagesDid (\p -> { p | invoices = invoices }) InvoicesMsg model cmd out
+
+
+shipmentsDid : Model -> ( Page.Shipments.Model, Cmd Page.Shipments.Msg, Page.Shipments.Out ) -> ( Model, Cmd Msg )
+shipmentsDid model ( shipments, cmd, out ) =
+    pagesDid (\p -> { p | shipments = shipments }) ShipmentsMsg model cmd out
 
 
 replenishmentDid : Model -> ( Page.Replenishment.Model, Cmd Page.Replenishment.Msg, Page.Replenishment.Out ) -> ( Model, Cmd Msg )
@@ -654,29 +663,17 @@ replenishmentDid model ( replenishment, cmd, out ) =
 
 requestsDid : Model -> ( Page.Requests.Model, Cmd Page.Requests.Msg, Page.Requests.Out ) -> ( Model, Cmd Msg )
 requestsDid model ( requests, cmd, out ) =
-    let
-        pages =
-            model.pages
-    in
-    listDid { model | pages = { pages | requests = requests } } (Cmd.map (RequestsMsg >> PagesMsg) cmd) out
+    pagesDid (\p -> { p | requests = requests }) RequestsMsg model cmd out
 
 
 levelsDid : Model -> ( Page.StockLevels.Model, Cmd Page.StockLevels.Msg, Page.StockLevels.Out ) -> ( Model, Cmd Msg )
 levelsDid model ( levels, cmd, out ) =
-    let
-        pages =
-            model.pages
-    in
-    listDid { model | pages = { pages | levels = levels } } (Cmd.map (LevelsMsg >> PagesMsg) cmd) out
+    pagesDid (\p -> { p | levels = levels }) LevelsMsg model cmd out
 
 
 ledgerDid : Model -> ( Page.Ledger.Model, Cmd Page.Ledger.Msg, Page.Ledger.Out ) -> ( Model, Cmd Msg )
 ledgerDid model ( ledger, cmd, out ) =
-    let
-        pages =
-            model.pages
-    in
-    listDid { model | pages = { pages | ledger = ledger } } (Cmd.map (LedgerMsg >> PagesMsg) cmd) out
+    pagesDid (\p -> { p | ledger = ledger }) LedgerMsg model cmd out
 
 
 {-| What the timer and a visit load for the screens of H15 (the fallback of Main's refresh). A
@@ -735,11 +732,34 @@ refreshPages screen base workspaceCmd =
         Just ShowPurchases ->
             Page.Purchases.enter (scoped base) base.query pages.purchases |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
+        Just ShowInvoices ->
+            Page.Invoices.enter (scoped base) base.query pages.invoices |> invoicesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+        Just ShowShipment ->
+            Page.Shipment.load (scoped base) id pages.shipment |> (\( m, cmd ) -> ( { base | pages = { pages | shipment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ShipmentMsg >> PagesMsg) cmd ] ))
+
+        Just ShowShipments ->
+            Page.Shipments.enter (scoped base) base.query pages.shipments |> shipmentsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
         Just ShowReceiving ->
             Page.Receiving.enter (scoped base) pages.receiving |> (\( m, cmd ) -> ( { base | pages = { pages | receiving = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReceivingMsg >> PagesMsg) cmd ] ))
 
         Just ShowPrint ->
-            ( { base | pages = { pages | note = Remote.Loading } }, Api.get (scoped base ("deliveries/" ++ id)) Api.Delivery.noteDecoder (NoteReply >> PagesMsg) )
+            let
+                doc =
+                    case base.route.page of
+                        Route.Print name _ ->
+                            name
+
+                        _ ->
+                            ""
+            in
+            case ( Api.Print.path doc id, Api.Print.decoder doc id ) of
+                ( Just path, Just decoder ) ->
+                    ( { base | pages = { pages | note = Remote.Loading } }, Api.get (scoped base path) decoder (NoteReply >> PagesMsg) )
+
+                _ ->
+                    ( base, Cmd.none )
 
         Just ShowDeliveryBoard ->
             Page.ShipmentBoard.enter (scoped base) pages.deliveryBoard |> (\( m, cmd ) -> ( { base | pages = { pages | deliveryBoard = m } }, Cmd.batch [ workspaceCmd, Cmd.map (DeliveryBoardMsg >> PagesMsg) cmd ] ))
@@ -767,6 +787,12 @@ sameRoutePages screen model =
 
         Just ShowPurchases ->
             Page.Purchases.enter (scoped model) model.query model.pages.purchases |> purchasesDid model
+
+        Just ShowInvoices ->
+            Page.Invoices.enter (scoped model) model.query model.pages.invoices |> invoicesDid model
+
+        Just ShowShipments ->
+            Page.Shipments.enter (scoped model) model.query model.pages.shipments |> shipmentsDid model
 
         _ ->
             ( model, Cmd.none )

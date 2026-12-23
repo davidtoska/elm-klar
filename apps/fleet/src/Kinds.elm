@@ -17,7 +17,7 @@ import Time
 
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
-    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders", keyBase = "orders-" ++ String.fromInt (Time.posixToMillis now) }
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer", "area" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders", keyBase = "orders-" ++ String.fromInt (Time.posixToMillis now) }
 
 
 customers : Lists.Kind Customers.Row

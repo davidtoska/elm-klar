@@ -5,15 +5,17 @@ import "time"
 // The two whitelists of an alert rule (plan 5.3) and the helpers that ask a scope which services it
 // holds. Shared by the evaluator, the rule routes, the silences and the seed.
 
-// conditionFields are the fields a rule's condition may name (plan 5.3). The two burn rates join in X12.
+// conditionFields are the fields a rule's condition may name (plan 5.3). The two burn rates (X12) read the availability SLO of the service: error ratio over 1 or 6 hours divided by what the target allows.
 var conditionFields = map[string]ruleField{
-	"error_rate":  {kind: kindNumber},
-	"latency_p50": {kind: kindNumber},
-	"latency_p95": {kind: kindNumber},
-	"requests":    {kind: kindNumber},
-	"cpu":         {kind: kindNumber},
-	"memory":      {kind: kindNumber},
-	"saturation":  {kind: kindNumber},
+	"error_rate":   {kind: kindNumber},
+	"latency_p50":  {kind: kindNumber},
+	"latency_p95":  {kind: kindNumber},
+	"requests":     {kind: kindNumber},
+	"cpu":          {kind: kindNumber},
+	"memory":       {kind: kindNumber},
+	"saturation":   {kind: kindNumber},
+	"burn_rate_1h": {kind: kindNumber},
+	"burn_rate_6h": {kind: kindNumber},
 }
 
 // scopeFields are the fields a scope may name: the service whitelist without the status column.

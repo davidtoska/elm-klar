@@ -1,4 +1,4 @@
-module Page.Orders exposing (Model, Msg, Out, Row, enter, init, update, view)
+module Page.Orders exposing (Model, Msg, Out, Row, enter, init, overlays, update, view)
 
 {-| Screen 8, Orders (H12), copied from `Page.Customers`: a `ServerList` over `P/orders` with
 search, sort, pages, the quick filters (at risk, late, shortage, credit hold, to invoice) as a
@@ -7,18 +7,24 @@ Three states per row: fulfilment (the record's status), financial and exception 
 -}
 
 import Api exposing (Failure)
+import Api.Delivery as Delivery
 import Context exposing (Context)
 import Copy
+import Copy.Delivery as D
 import Copy.Sales as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
@@ -45,6 +51,11 @@ type alias Row =
 type alias Model =
     { list : ServerList.State String Row
     , asked : Bool
+    , dialog : ConfirmDialog.State
+    , pending : List String
+    , released : Maybe ( String, List Delivery.Released )
+    , action : String
+    , sequence : Int
     }
 
 
@@ -53,6 +64,12 @@ type Msg
     | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
     | SetQuick String
     | ClearFilters
+    | Ask String
+    | ConfirmRelease
+    | CancelRelease
+    | DialogMsg ConfirmDialog.Msg
+    | ReleaseReply (Result Failure (List Delivery.Released))
+    | DismissReleased
 
 
 quickFilters : List String
@@ -69,6 +86,11 @@ init =
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
     , asked = False
+    , dialog = ConfirmDialog.init "orders-release-dialog"
+    , pending = []
+    , released = Nothing
+    , action = "release"
+    , sequence = 0
     }
 
 
@@ -95,8 +117,8 @@ enter scope query model =
         )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update scope msg model =
+update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx scope msg model =
     case msg of
         ListMsg inner ->
             follow scope model (ServerList.update inner model.list)
@@ -118,6 +140,89 @@ update scope msg model =
 
         ClearFilters ->
             follow scope model (ServerList.fromQueryString "" model.list)
+
+        Ask action ->
+            case ServerList.target Ids.string model.list of
+                Just (ServerList.Picked ids) ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.open "orders-release" model.dialog
+                    in
+                    ( { model | dialog = dialog, pending = ids, released = Nothing, action = action }, Cmd.map DialogMsg cmd, Ok Nothing )
+
+                _ ->
+                    ( model, Cmd.none, Ok Nothing )
+
+        ConfirmRelease ->
+            ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
+            , Delivery.bulkOrders scope model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
+            , Ok Nothing
+            )
+
+        CancelRelease ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, Ok Nothing )
+
+            else
+                closeDialog model
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dialog
+            in
+            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Ok Nothing )
+
+        ReleaseReply (Ok results) ->
+            let
+                ( closed, closeCmd, _ ) =
+                    closeDialog { model | released = Just ( model.action, results ) }
+
+                cleared =
+                    ServerList.mapTable Table.clearSelection closed.list
+
+                ( refreshed, listCmd, out ) =
+                    follow scope closed (ServerList.refresh cleared.state)
+            in
+            ( refreshed, Cmd.batch [ closeCmd, listCmd ], out )
+
+        ReleaseReply (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, Err () )
+
+            else
+                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
+
+        DismissReleased ->
+            ( { model | released = Nothing }, Cmd.none, Ok Nothing )
+
+
+closeDialog : Model -> ( Model, Cmd Msg, Out )
+closeDialog model =
+    let
+        ( dialog, cmd ) =
+            ConfirmDialog.close model.dialog
+    in
+    ( { model | dialog = dialog, pending = [] }, Cmd.map DialogMsg cmd, Ok Nothing )
+
+
+overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)
+overlays ctx toMsg model =
+    let
+        locale =
+            ctx.locale
+    in
+    [ ConfirmDialog.view (DialogMsg >> toMsg)
+        [ ConfirmDialog.message (actionText model.action D.releaseMessage D.invoiceMessage locale (List.length model.pending))
+        , ConfirmDialog.consequences [ actionText model.action D.releaseConsequence D.invoiceConsequence locale ]
+        , ConfirmDialog.confirmLabel (actionText model.action D.releaseButton D.invoiceButton locale)
+        , ConfirmDialog.onConfirm (toMsg ConfirmRelease)
+        , ConfirmDialog.onCancel (toMsg CancelRelease)
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.dialog
+        (actionText model.action D.releaseTitle D.invoiceTitle locale)
+    ]
 
 
 follow : (String -> String) -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
@@ -272,12 +377,28 @@ view ctx config model =
                 , SegmentedControl.settings settings
                 ]
             ]
+        , releasedView ctx config model
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.orderList locale)
             , Table.settings settings
             , Table.columns columns
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
+            , Table.selectable
+            , Table.bulkActions
+                (List.filterMap identity
+                    [ if List.member ctx.user.actor.role [ "warehouse", "planner", "manager" ] then
+                        Just (Button.view [ Button.small, Button.id "orders-release", Button.onClick (config.toMsg (Ask "release")), Button.settings settings ] (D.releaseButton locale))
+
+                      else
+                        Nothing
+                    , if List.member ctx.user.actor.role [ "finance", "manager" ] then
+                        Just (Button.view [ Button.small, Button.id "orders-invoice", Button.onClick (config.toMsg (Ask "invoice")), Button.settings settings ] (D.invoiceButton locale))
+
+                      else
+                        Nothing
+                    ]
+                )
             , Table.searchable
             , Table.searchPlaceholder (T.searchOrders locale)
             , Table.pageSizes [ 25, 50, 100 ]
@@ -289,3 +410,52 @@ view ctx config model =
             ]
             model.list
         ]
+
+
+{-| What the last bulk release did, order by order: the refused ones with their reasons.
+-}
+releasedView : Context -> { a | toMsg : Msg -> msg } -> Model -> Html msg
+releasedView ctx config model =
+    case model.released of
+        Nothing ->
+            Html.text ""
+
+        Just ( action, results ) ->
+            let
+                refused =
+                    List.filter (not << .done) results
+
+                done =
+                    List.length results - List.length refused
+            in
+            Alert.viewWith
+                [ Alert.id "orders-release-result"
+                , Alert.tone
+                    (if List.isEmpty refused then
+                        Theme.Success
+
+                     else
+                        Theme.Warning
+                    )
+                , Alert.onDismiss (config.toMsg DismissReleased)
+                , Alert.settings ctx.settings
+                ]
+                [ Html.text (actionSummary action ctx.locale done (List.length refused))
+                , Html.ul [] (List.map (\r -> Html.li [] [ Html.text (D.releaseRefused ctx.locale r.title r.reason) ]) refused)
+                ]
+
+
+{-| The release wording or the invoice wording, by the action of the bulk run.
+-}
+actionText : String -> (a -> b) -> (a -> b) -> a -> b
+actionText action release invoice =
+    if action == "invoice" then
+        invoice
+
+    else
+        release
+
+
+actionSummary : String -> Locale -> Int -> Int -> String
+actionSummary action =
+    actionText action D.releaseSummary D.invoiceSummary

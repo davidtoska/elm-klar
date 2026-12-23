@@ -61,6 +61,8 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"shipments/pick", "delivery.read", s.h((*Ctx).pickList))
 		app.Route("GET "+p+"deliveries/{number}", "delivery.read", s.h((*Ctx).deliveryNote))
 		app.Route("POST "+p+"deliveries/{number}/commands", klar.SignedIn, s.deliveryCommand)
+		app.Route("POST "+p+"orders/bulk/release", klar.SignedIn, s.bulkOrders("release"))
+		app.Route("POST "+p+"orders/bulk/invoice", klar.SignedIn, s.bulkOrders("invoice"))
 		app.Route("GET "+p+"scan", "stock.read", s.h((*Ctx).scanRoute))
 		app.Route("GET "+p+"portal", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalHome(c.a) }))
 		app.Route("GET "+p+"portal-offer/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOffer(c.r, c.a, c.kc.R.PathValue("id")) }))

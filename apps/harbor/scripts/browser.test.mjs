@@ -143,10 +143,10 @@ test('C4 Orders: a quick filter, sort and page 2 in the address; a reload keeps 
   await page.click('#orders-sort-number');
   await page.wait(`location.hash.includes('sort=number') && location.hash.includes('quick=shortage')`, 'the sort in the address');
   const first = (await ordersApi(page, 'quick=shortage&sort=number&dir=asc&pageSize=25')).items[0].number;
-  await page.wait(`document.querySelector('${orderRows} td')?.textContent.trim() === ${JSON.stringify(first)}`, 'the first row by number');
+  await page.wait(`document.querySelector('${orderRows} td:nth-child(2)')?.textContent.trim() === ${JSON.stringify(first)}`, 'the first row by number');
   const address = await page.evaluate('location.hash');
   await page.evaluate('location.reload()');
-  await page.wait(`document.querySelector('${orderRows} td')?.textContent.trim() === ${JSON.stringify(first)}`, 'the same rows after the reload');
+  await page.wait(`document.querySelector('${orderRows} td:nth-child(2)')?.textContent.trim() === ${JSON.stringify(first)}`, 'the same rows after the reload');
   assert.equal(await page.evaluate('location.hash'), address);
   const late = (await ordersApi(page, 'late=true&pageSize=25')).total;
   await chooseSegment(page, 'orders-quick', 'Late');

@@ -1,25 +1,59 @@
 module Copy.Delivery exposing
-    ( bin
+    ( allDeliveries
+    , backorder
+    , batch
+    , bin
     , boardLabel
+    , clearFilters
     , column
+    , confirmPicked
     , date
     , dateHint
+    , deliveries
+    , deliveriesIntro
+    , deliveriesList
     , delivery
+    , evidence
     , heldBadge
     , intro
+    , invoiceButton
+    , invoiceConsequence
+    , invoiceMessage
+    , invoiceSummary
+    , invoiceTitle
     , lines
     , moved
     , nextOnly
+    , noDeliveries
     , nothingOnBoard
     , nothingToPick
+    , numberLabel
+    , onHold
+    , openBoard
     , pickList
     , pickListLabel
+    , picked
+    , pickedFrom
     , printNote
+    , printPickList
     , product
     , quantity
+    , releaseButton
+    , releaseConsequence
+    , releaseMessage
+    , releaseRefused
+    , releaseSummary
+    , releaseTitle
+    , searchDeliveries
+    , shipment
+    , shipmentIntro
+    , shortPick
     , site
+    , startPicking
+    , stateLabel
     , title
     , toPick
+    , warehouse
     )
 
 import Copy exposing (pick)
@@ -48,7 +82,7 @@ date locale =
 
 dateHint : Locale -> String
 dateHint locale =
-    pick locale "YYYY-MM-DD, then Enter" "ÅÅÅÅ-MM-DD, deretter Enter"
+    pick locale "Type the day or choose it in the calendar." "Skriv dagen eller velg den i kalenderen."
 
 
 column : Locale -> String -> String
@@ -143,6 +177,186 @@ toPick locale =
     pick locale "To pick" "Å plukke"
 
 
+printPickList : Locale -> String
+printPickList locale =
+    pick locale "Print pick list" "Skriv ut plukkliste"
+
+
 printNote : Locale -> String
 printNote locale =
     pick locale "Print delivery note" "Skriv ut følgeseddel"
+
+
+releaseButton : Locale -> String
+releaseButton locale =
+    pick locale "Release to warehouse" "Frigi til lager"
+
+
+releaseTitle : Locale -> String
+releaseTitle locale =
+    pick locale "Release these orders?" "Frigi disse ordrene?"
+
+
+releaseMessage : Locale -> Int -> String
+releaseMessage locale count =
+    pick locale
+        ("Orders selected: " ++ String.fromInt count ++ ". Each gets a delivery for every fully reserved line that has none.")
+        ("Valgte ordrer: " ++ String.fromInt count ++ ". Hver får en leveranse for hver fullt reservert linje som ikke har en.")
+
+
+releaseConsequence : Locale -> String
+releaseConsequence locale =
+    pick locale "An order that cannot be released is left as it is and named afterwards with the reason." "En ordre som ikke kan frigis, blir stående som den er og nevnes etterpå med årsak."
+
+
+releaseSummary : Locale -> Int -> Int -> String
+releaseSummary locale released refused =
+    pick locale
+        (String.fromInt released ++ " released, " ++ String.fromInt refused ++ " refused.")
+        (String.fromInt released ++ " frigitt, " ++ String.fromInt refused ++ " avvist.")
+
+
+releaseRefused : Locale -> String -> String -> String
+releaseRefused _ order reason =
+    order ++ ": " ++ reason
+
+
+warehouse : Locale -> String
+warehouse locale =
+    pick locale "Warehouse" "Lager"
+
+
+deliveries : Locale -> String
+deliveries locale =
+    pick locale "Deliveries" "Leveringer"
+
+
+deliveriesIntro : Locale -> String
+deliveriesIntro locale =
+    pick locale "Every shipment with its state and day. Open one to see its pick lines, its actions and its history." "Hver forsendelse med status og dag. Åpne en for plukklinjer, handlinger og historikk."
+
+
+deliveriesList : Locale -> String
+deliveriesList locale =
+    pick locale "Deliveries" "Leveringer"
+
+
+openBoard : Locale -> String
+openBoard locale =
+    pick locale "Open the delivery board" "Åpne leveringstavlen"
+
+
+stateLabel : Locale -> String
+stateLabel locale =
+    pick locale "State" "Status"
+
+
+allDeliveries : Locale -> String
+allDeliveries locale =
+    pick locale "All" "Alle"
+
+
+numberLabel : Locale -> String
+numberLabel locale =
+    pick locale "Number" "Nummer"
+
+
+shipment : Locale -> String
+shipment locale =
+    pick locale "Shipment" "Forsendelse"
+
+
+searchDeliveries : Locale -> String
+searchDeliveries locale =
+    pick locale "Search deliveries" "Søk i leveringer"
+
+
+noDeliveries : Locale -> String
+noDeliveries locale =
+    pick locale "No deliveries match" "Ingen leveringer passer"
+
+
+clearFilters : Locale -> String
+clearFilters locale =
+    pick locale "Clear filters" "Fjern filtre"
+
+
+shipmentIntro : Locale -> String
+shipmentIntro locale =
+    pick locale "Pick from the oldest batch first. A batch on hold cannot be picked." "Plukk fra eldste parti først. Et parti på vent kan ikke plukkes."
+
+
+startPicking : Locale -> String
+startPicking locale =
+    pick locale "Start picking" "Start plukking"
+
+
+evidence : Locale -> String
+evidence locale =
+    pick locale "Reason and evidence" "Årsak og dokumentasjon"
+
+
+shortPick : Locale -> Int -> Int -> String
+shortPick locale got wanted =
+    pick locale
+        (String.fromInt got ++ " of " ++ String.fromInt wanted ++ " units picked. Plan the rest as a new delivery, or pick the full quantity.")
+        (String.fromInt got ++ " av " ++ String.fromInt wanted ++ " enheter plukket. Planlegg resten som ny leveranse, eller plukk hele mengden.")
+
+
+backorder : Locale -> String
+backorder locale =
+    pick locale "Plan the rest as a new delivery (backorder)" "Planlegg resten som ny leveranse (restordre)"
+
+
+confirmPicked : Locale -> String
+confirmPicked locale =
+    pick locale "Confirm picked quantity" "Bekreft plukket mengde"
+
+
+batch : Locale -> String
+batch locale =
+    pick locale "Batch" "Parti"
+
+
+picked : Locale -> String
+picked locale =
+    pick locale "Picked" "Plukket"
+
+
+pickedFrom : Locale -> String -> String
+pickedFrom locale batchName =
+    pick locale ("Picked from " ++ batchName) ("Plukket fra " ++ batchName)
+
+
+onHold : Locale -> String
+onHold locale =
+    pick locale "on hold" "på vent"
+
+
+invoiceButton : Locale -> String
+invoiceButton locale =
+    pick locale "Create invoices" "Opprett fakturaer"
+
+
+invoiceTitle : Locale -> String
+invoiceTitle locale =
+    pick locale "Create invoices for these orders?" "Opprette fakturaer for disse ordrene?"
+
+
+invoiceMessage : Locale -> Int -> String
+invoiceMessage locale count =
+    pick locale
+        ("Orders selected: " ++ String.fromInt count ++ ". Each fulfilled order is invoiced once for its net goods total.")
+        ("Valgte ordrer: " ++ String.fromInt count ++ ". Hver levert ordre faktureres én gang for netto varesum.")
+
+
+invoiceConsequence : Locale -> String
+invoiceConsequence locale =
+    pick locale "An order that is not fulfilled, or is already invoiced, is left as it is and named afterwards with the reason." "En ordre som ikke er levert, eller allerede er fakturert, blir stående og nevnes etterpå med årsak."
+
+
+invoiceSummary : Locale -> Int -> Int -> String
+invoiceSummary locale done refused =
+    pick locale
+        (String.fromInt done ++ " invoiced, " ++ String.fromInt refused ++ " refused.")
+        (String.fromInt done ++ " fakturert, " ++ String.fromInt refused ++ " avvist.")

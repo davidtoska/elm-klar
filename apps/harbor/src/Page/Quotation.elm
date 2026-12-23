@@ -21,6 +21,7 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Money as Money
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -212,7 +213,10 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "quotations"), label = Copy.kind ctx.locale "quotations" }
-            , PageHeader.actions (Remote.toMaybe model.quote |> Maybe.map (\( d, q ) -> d.actions |> List.filter (\a -> a.id /= "set-lines") |> List.map (actionButton ctx config q)) |> Maybe.withDefault [])
+            , PageHeader.actions
+                ((Remote.toMaybe model.quote |> Maybe.map (\( d, q ) -> d.actions |> List.filter (\a -> a.id /= "set-lines") |> List.map (actionButton ctx config q)) |> Maybe.withDefault [])
+                    ++ [ Button.view [ Button.secondary, Button.id "quotation-print", Button.newTab, Button.href (Link.internal (Route.href { org = org, page = Route.Print "quotation" (Remote.toMaybe model.quote |> Maybe.map (\( d, _ ) -> d.record.id) |> Maybe.withDefault "") })), Button.settings ctx.settings ] (Q.printQuotation ctx.locale) ]
+                )
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "quotation-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.quote (body ctx config model))

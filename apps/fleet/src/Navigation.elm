@@ -15,6 +15,7 @@ import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
+import Copy.Reports as ReportWords
 import Copy.Routes as Words
 import Copy.Schedule as ScheduleWords
 import Html exposing (Html)
@@ -185,6 +186,13 @@ entries ctx role openCount =
                 , [ item Route.Vehicles (Copy.vehicles locale) Icon.truck ]
                 , if List.member role [ "admin", "manager", "mechanic" ] then
                     [ item Route.Maintenance (MaintenanceWords.word locale "title") Icon.wrench ]
+
+                  else
+                    []
+                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
+                    [ item Route.ReportOnTime (ReportWords.word locale "onTimeTitle") Icon.barChart
+                    , item Route.ReportFailures (ReportWords.word locale "failuresTitle") Icon.pieChart
+                    ]
 
                   else
                     []

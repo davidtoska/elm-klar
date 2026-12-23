@@ -1,4 +1,4 @@
-module WorkOrderScreens exposing (Env, Model, Msg, Step, dirty, enter, init, update, view)
+module WorkOrderScreens exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, update, view)
 
 {-| The work order screens as Main sees them (plan screen 24): one order and its form. Main holds
 one `Model`, hands it an `Env` and takes back a `Step`, as for the vehicle screens. The Work
@@ -9,6 +9,7 @@ import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.WorkOrders as Words
 import Html exposing (Html)
+import Klar.Overlay as Overlay
 import Page.NotFound as NotFound
 import Page.WorkOrder as WorkOrder
 import Page.WorkOrderForm as WorkOrderForm
@@ -113,6 +114,16 @@ openForm env mode model =
             idle { model | form = Just page, opens = model.opens + 1 } (Cmd.map FormMsg cmd)
     in
     { step | dirty = Just False }
+
+
+overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
+overlays ctx route model =
+    case ( route, model.detail ) of
+        ( Route.WorkOrderShow _, Just page ) ->
+            List.map (Overlay.map DetailMsg) (WorkOrder.overlays ctx page)
+
+        _ ->
+            []
 
 
 update : Env -> Context -> Msg -> Model -> Step

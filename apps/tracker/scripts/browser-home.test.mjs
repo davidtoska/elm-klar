@@ -51,10 +51,10 @@ test('J14 numbers agree: each tile equals the total of the list it opens, and Ho
   const cookie = await apiSignIn(server.url, people.mia);
   const mine = (await api(server.url, cookie, 'GET', '/api/dashboard/mine')).body;
   assert.equal(await page.evaluate(tileNumber('tile-mine')), mine.total);
-  assert.equal(await page.evaluate('document.querySelectorAll("[id^=home-issue-]").length'), Math.min(8, mine.total));
-  // Mia's current project is WEB: its burndown is drawn.
-  await see(page, 'WEB');
-  assert.equal(await page.evaluate('!!document.getElementById("home-burndown")'), true, 'the burndown card');
+  // The rows and the burndown come from their own requests: wait for them, never read them at once.
+  await page.wait(`document.querySelectorAll("[id^=home-issue-]").length === ${Math.min(8, mine.total)}`, 'the assigned rows');
+  // Mia's current project is WEB: its burndown card is drawn while it loads and stays once the sprint arrives.
+  await page.wait('(() => { const c = document.getElementById("home-burndown"); return !!c && c.innerText.includes("WEB"); })()', 'the burndown card with its sprint caption');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
@@ -85,6 +85,8 @@ test('J14 a project without a sprint draws no sprint card', { timeout: 300000 },
   await goto(page, server.url + '/');
   await ready();
   await see(page, 'Created and closed');
+  // The card is drawn while its request is on the way and goes when the answer says "no sprint".
+  await page.wait('!document.getElementById("home-burndown")', 'the sprint card to go');
   assert.equal(await page.evaluate('!!document.getElementById("home-burndown")'), false, 'no sprint card');
   await api(server.url, mia, 'PUT', '/api/session/project', { project: 'WEB' });
 });

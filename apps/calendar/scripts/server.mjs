@@ -82,13 +82,21 @@ export async function zone(url, name) {
 
 // Press, move in steps and release the left mouse button: a real pointer drag. `from` and
 // `to` are { x, y } in viewport pixels (take them from getBoundingClientRect).
+// The steps come at a person's pace, two frames apart: the grid follows the pointer through
+// Elm subscriptions installed on the render after the press. Sent back to back, the moves and
+// the release could reach a slow machine (GitHub's runners) before that render, and the drag
+// was read as a click (the details opened) or stopped short.
 export async function drag(page, from, to, steps = 8) {
+  // Two frames, capped: a headless page may hold requestAnimationFrame back.
+  const frames = () => page.evaluate('new Promise(r => { setTimeout(r, 250); requestAnimationFrame(() => requestAnimationFrame(r)); })');
   const at = (type, point, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', ...extra });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
   await at('mousePressed', from, { clickCount: 1, buttons: 1 });
+  await frames();
   for (let i = 1; i <= steps; i++) {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps, button: 'left', buttons: 1 });
+    await frames();
   }
   await at('mouseReleased', to, { clickCount: 1, buttons: 0 });
-  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await frames();
 }

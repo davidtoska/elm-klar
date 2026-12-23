@@ -28,6 +28,8 @@ type Route
     | Silences
     | Deploys
     | Dependencies
+    | Slos
+    | Slo Int
     | Incidents
     | Incident Int
     | IncidentNew
@@ -72,6 +74,8 @@ parser =
         , Parser.map Silences (Parser.s "silences")
         , Parser.map Deploys (Parser.s "deploys")
         , Parser.map Dependencies (Parser.s "dependencies")
+        , Parser.map Slos (Parser.s "slos")
+        , Parser.map Slo (Parser.s "slos" </> Parser.int)
         , Parser.map Incidents (Parser.s "incidents")
         , Parser.map Incident (Parser.s "incidents" </> Parser.int)
         , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
@@ -148,6 +152,12 @@ href route =
 
         Dependencies ->
             "/dependencies"
+
+        Slos ->
+            "/slos"
+
+        Slo id ->
+            "/slos/" ++ String.fromInt id
 
         Incidents ->
             "/incidents"
@@ -235,6 +245,12 @@ permission route =
 
         Dependencies ->
             Just "service.read"
+
+        Slos ->
+            Just "slo.read"
+
+        Slo _ ->
+            Just "slo.read"
 
         Services ->
             Just "service.read"
@@ -350,6 +366,12 @@ key route =
         Dependencies ->
             "dependencies"
 
+        Slos ->
+            "slos"
+
+        Slo _ ->
+            "slos"
+
         Incidents ->
             "incidents"
 
@@ -432,6 +454,12 @@ title locale route =
 
         Dependencies ->
             pick "Dependencies" "Avhengigheter"
+
+        Slos ->
+            pick "SLOs" "Tjenestemål"
+
+        Slo _ ->
+            pick "SLO" "Tjenestemål"
 
         Incidents ->
             pick "Incidents" "Hendelser"

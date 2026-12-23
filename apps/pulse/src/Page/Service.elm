@@ -7,6 +7,7 @@ range), Dependencies, Deploys and History. The tab and the range are in the addr
 import Api
 import Api.Alerts as Alerts exposing (RuleRow)
 import Api.Catalogue as Catalogue exposing (Dependency, Deploy, ServiceDetail)
+import Api.Slos as Slos
 import Api.Telemetry as Telemetry exposing (Query)
 import Context exposing (Context, Out(..))
 import Copy
@@ -35,6 +36,7 @@ import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Page.ServiceSlos as ServiceSlos
 import Route
 import Time
 import TimeRange exposing (Range)
@@ -49,6 +51,7 @@ type Tab
     | Dependencies
     | Deploys
     | Alerts
+    | SloTab
     | History
 
 
@@ -64,6 +67,7 @@ type alias Model =
     , signals : Dict String (Remote Query)
     , recent : List Deploy
     , rules : Remote (List RuleRow)
+    , slos : Remote (List Slos.Slo)
     }
 
 
@@ -83,6 +87,8 @@ type Msg
     | RetrySignals
     | GotRules String (Result Api.Failure (List RuleRow))
     | RetryRules
+    | GotSlos String (Result Api.Failure (List Slos.Slo))
+    | RetrySlos
 
 
 tabName : Tab -> String
@@ -100,6 +106,9 @@ tabName tab =
         Alerts ->
             "alerts"
 
+        SloTab ->
+            "slos"
+
         History ->
             "history"
 
@@ -114,6 +123,9 @@ tabFromQuery query =
 
     else if String.contains "tab=alerts" query then
         Alerts
+
+    else if String.contains "tab=slos" query then
+        SloTab
 
     else if String.contains "tab=dependencies" query then
         Dependencies
@@ -145,10 +157,11 @@ init ctx key query =
             , signals = Dict.fromList (List.map (\m -> ( m, Remote.Loading )) signalMetrics)
             , recent = []
             , rules = Remote.Loading
+            , slos = Remote.Loading
             }
     in
     ( model
-    , Cmd.batch (loadService ctx key :: loadRules ctx key :: fetchSignals ctx model :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
+    , Cmd.batch (loadService ctx key :: loadRules ctx key :: ServiceSlos.load ctx key (GotSlos key) :: fetchSignals ctx model :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
     , []
     )
 
@@ -308,6 +321,21 @@ update ctx msg model =
 
                     ( remote, False ) ->
                         ( { model | rules = remote }, Cmd.none, [] )
+
+        GotSlos key result ->
+            if key /= model.key then
+                ( model, Cmd.none, [] )
+
+            else
+                case Api.settle model.slos result of
+                    ( remote, True ) ->
+                        ( { model | slos = remote }, Cmd.none, [ SessionEnded ] )
+
+                    ( remote, False ) ->
+                        ( { model | slos = remote }, Cmd.none, [] )
+
+        RetrySlos ->
+            ( { model | slos = Remote.refresh model.slos }, ServiceSlos.load ctx model.key (GotSlos model.key), [] )
 
         RetryRules ->
             ( { model | rules = Remote.refresh model.rules }, loadRules ctx model.key, [] )
@@ -517,6 +545,8 @@ tabsView ctx model d =
                 |> Tabs.withPanel (\() -> deploys ctx model)
             , Tabs.tab Alerts (AlertCopy.alertsTab l)
                 |> Tabs.withPanel (\() -> alerts ctx model)
+            , Tabs.tab SloTab (ServiceSlos.tabName l)
+                |> Tabs.withPanel (\() -> ServiceSlos.view ctx RetrySlos model.slos)
             , Tabs.tab History (Copy.historyTab l)
                 |> Tabs.withPanel (\() -> history ctx d)
             ]

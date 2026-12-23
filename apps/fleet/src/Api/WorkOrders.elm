@@ -1,10 +1,11 @@
-module Api.WorkOrders exposing (Detail, Line, Row, detailDecoder, listUrl, rowDecoder)
+module Api.WorkOrders exposing (Detail, Line, Row, bookHref, detailDecoder, rowDecoder)
 
 {-| What the work order screens (plan screen 24) ask the server for: the list rows, and one
 order with its lines, its trail and the status changes the server allows from its status.
 -}
 
 import Json.Decode as D exposing (Decoder)
+import Url
 
 
 type alias Row =
@@ -99,8 +100,8 @@ detailDecoder =
         |> required "opened" (D.list D.string)
 
 
-{-| The Work orders tab asks for the orders that are not closed, the most recent due day first.
+{-| "Book workshop" from a plan: the work order form with the vehicle, the plan and the plan's title filled in.
 -}
-listUrl : String -> String
-listUrl filter =
-    "/api/work-orders?pageSize=100&filter=" ++ filter
+bookHref : Int -> Int -> String -> String
+bookHref vehicleId planId title =
+    "/work-orders/new?vehicle=" ++ String.fromInt vehicleId ++ "&plan=" ++ String.fromInt planId ++ "&title=" ++ Url.percentEncode title
