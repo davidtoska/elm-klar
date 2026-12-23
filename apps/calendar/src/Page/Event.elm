@@ -20,8 +20,9 @@ import Api
 import Api.EventDetail as EventDetail exposing (Detail, Guest)
 import Api.Occurrences exposing (Mask(..), Occurrence)
 import Array exposing (Array)
-import Context exposing (Context)
+import Context exposing (Context, Out(..))
 import Copy.Event as Copy
+import Copy.Replies as ReplyCopy
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
@@ -48,9 +49,11 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.VirtualList as VirtualList
 import Occurrence
+import Page.Event.Reply as Reply
 import Page.Status as Status
 import Route
 import Time
+import When
 
 
 {-| Which occurrence of which event: `at` is its start in milliseconds, none means the next one.
@@ -73,6 +76,7 @@ type alias Model =
     , tabs : Tabs.State Tab
     , guests : VirtualList.State
     , guestRows : Array Guest
+    , reply : Reply.Model
     }
 
 
@@ -80,6 +84,7 @@ type Msg
     = Got Target (Result Api.Failure Detail)
     | TabsMsg (Tabs.Msg Tab)
     | GuestsMsg VirtualList.Msg
+    | ReplyMsg Reply.Msg
     | Retry
 
 
@@ -90,6 +95,7 @@ init =
     , tabs = Tabs.init "event-tabs" DetailsTab
     , guests = VirtualList.init "event-guests"
     , guestRows = Array.empty
+    , reply = Reply.init ""
     }
 
 
@@ -103,41 +109,94 @@ enter target model =
         , tabs = Tabs.setActive DetailsTab model.tabs
         , guests = VirtualList.reset model.guests
         , guestRows = Array.empty
+        , reply = Reply.init ""
       }
     , EventDetail.get target (Got target)
     )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
     case msg of
         Got target result ->
             if model.target == Just target then
                 ( { model
-                    | detail = Remote.fromResult (Result.mapError Api.toProblem result)
+                    | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
+                    , reply =
+                        -- Read again after an answer: what is typed or chosen stays.
+                        case Remote.toMaybe model.detail of
+                            Nothing ->
+                                Reply.init (result |> Result.map .comment |> Result.withDefault "")
+
+                            Just _ ->
+                                model.reply
                     , guestRows = result |> Result.map (.guests >> Array.fromList) |> Result.withDefault Array.empty
                   }
                 , Cmd.none
+                , []
                 )
 
             else
-                ( model, Cmd.none )
+                ( model, Cmd.none, [] )
 
         TabsMsg inner ->
             Tabs.update inner model.tabs
                 |> Tuple.mapBoth (\tabs -> { model | tabs = tabs }) (Cmd.map TabsMsg)
+                |> quiet
 
         GuestsMsg inner ->
             VirtualList.update inner model.guests
                 |> Tuple.mapBoth (\guests -> { model | guests = guests }) (Cmd.map GuestsMsg)
+                |> quiet
+
+        ReplyMsg inner ->
+            let
+                ( reply, cmd, result ) =
+                    Reply.update ctx inner model.reply
+
+                next =
+                    { model | reply = reply }
+            in
+            case result of
+                Reply.Quiet ->
+                    ( next, Cmd.map ReplyMsg cmd, [] )
+
+                Reply.Answered response ->
+                    ( { next | detail = Remote.refresh model.detail }
+                    , ask model
+                    , [ Notify Theme.Success (ReplyCopy.answered (Context.locale ctx) response (Remote.toMaybe model.detail |> Maybe.map (.occurrence >> .title) |> Maybe.withDefault "")), Reload ]
+                    )
+
+                Reply.Refused failure ->
+                    ( next
+                    , Cmd.none
+                    , [ Notify Theme.Danger
+                            (if failure.message == "" then
+                                ReplyCopy.answerFailed (Context.locale ctx)
+
+                             else
+                                failure.message
+                            )
+                      ]
+                    )
 
         Retry ->
-            case model.target of
-                Just target ->
-                    ( { model | detail = Remote.Loading }, EventDetail.get target (Got target) )
+            ( { model | detail = Remote.refresh model.detail }, ask model, [] )
 
-                Nothing ->
-                    ( model, Cmd.none )
+
+quiet : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
+quiet ( model, cmd ) =
+    ( model, cmd, [] )
+
+
+ask : Model -> Cmd Msg
+ask model =
+    case model.target of
+        Just target ->
+            EventDetail.get target (Got target)
+
+        Nothing ->
+            Cmd.none
 
 
 
@@ -380,6 +439,14 @@ detailsPanel ctx model detail =
                 )
                 |> DescriptionList.fullWidth
             ]
+        , if detail.canReply then
+            Layout.stack [ Layout.gap 2 ]
+                [ Text.heading (ReplyCopy.yourReply l)
+                , Reply.view ctx detail model.reply |> Html.map ReplyMsg
+                ]
+
+          else
+            Html.text ""
         , guestsView ctx model detail
         ]
 
@@ -412,36 +479,7 @@ whenView ctx detail =
             detail.occurrence
 
         mine =
-            if o.allDay then
-                case ( o.from, o.to ) of
-                    ( Just from, Just to ) ->
-                        Copy.allDay l
-                            (if from == to then
-                                Format.dateLong l from
-
-                             else
-                                Format.dateLong l from ++ " – " ++ Format.dateLong l to
-                            )
-
-                    _ ->
-                        ""
-
-            else
-                let
-                    start =
-                        Time.millisToPosix o.startMs
-
-                    end =
-                        Time.millisToPosix o.endMs
-                in
-                Format.dateTime l ctx.zone start
-                    ++ " – "
-                    ++ (if Date.fromPosix ctx.zone start == Date.fromPosix ctx.zone end then
-                            Format.time ctx.zone end
-
-                        else
-                            Format.dateTime l ctx.zone end
-                       )
+            When.range ctx o
 
         there =
             case detail.when of

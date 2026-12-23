@@ -4,7 +4,6 @@ module Copy exposing
     , account
     , allDay
     , answerText
-    , answered
     , appName
     , cancellation
     , createAccount
@@ -20,11 +19,8 @@ module Copy exposing
     , fileOrInvitationHelp
     , fileUnreadable
     , firstEvents
-    , from
     , fromCalendar
-    , goingTo
     , guests
-    , importInvitation
     , importNow
     , importing
     , into
@@ -35,8 +31,6 @@ module Copy exposing
     , maybe
     , name
     , no
-    , noInvitations
-    , noInvitationsHelp
     , notAnEventsList
     , organizerCancelled
     , password
@@ -48,8 +42,6 @@ module Copy exposing
     , tellOrganizer
     , tellOrganizerHelp
     , tryItAs
-    , waitingForAnswer
-    , yes
     , yesAddToCalendar
     )
 
@@ -157,11 +149,6 @@ allDay l date =
     date ++ t l ", all day" ", hele dagen"
 
 
-yes : Locale -> String
-yes l =
-    t l "Yes" "Ja"
-
-
 maybe : Locale -> String
 maybe l =
     t l "Maybe" "Kanskje"
@@ -202,45 +189,8 @@ invitations l =
 invitationsSubtitle : Locale -> String
 invitationsSubtitle l =
     t l
-        "Events others have invited you to, from today and a year ahead."
-        "Hendelser andre har invitert deg til, fra i dag og et år frem."
-
-
-noInvitations : Locale -> String
-noInvitations l =
-    t l "No invitations" "Ingen invitasjoner"
-
-
-noInvitationsHelp : Locale -> String
-noInvitationsHelp l =
-    t l
-        "When someone adds you as a guest, the event shows here and in your calendar. Invitations that come by email can be imported as .ics files."
-        "Når noen legger deg til som gjest, vises hendelsen her og i kalenderen din. Invitasjoner som kommer på e-post kan importeres som .ics-filer."
-
-
-importInvitation : Locale -> String
-importInvitation l =
-    t l "Import an invitation" "Importer en invitasjon"
-
-
-waitingForAnswer : Locale -> String
-waitingForAnswer l =
-    t l "Waiting for your answer" "Venter på svaret ditt"
-
-
-answered : Locale -> String
-answered l =
-    t l "Answered" "Besvart"
-
-
-from : Locale -> String -> String
-from l who =
-    t l " · from " " · fra " ++ who
-
-
-goingTo : Locale -> String -> String
-goingTo l summary =
-    t l ("Going to " ++ summary ++ "?") ("Skal du på " ++ summary ++ "?")
+        "Meetings you are invited to, calendars shared with you, and your notifications."
+        "Møter du er invitert til, kalendere som deles med deg, og varslene dine."
 
 
 

@@ -1322,7 +1322,7 @@ migrations at the end; uses no insert without a column list.
   Done when: J13 and J13b pass; `TestNoRoomDoubleBooked` (four writers), `TestRoomBusyListsClashesAndAlternatives`, `TestRecurringBookingSkipsListedDates`, `TestRoomBeyondHorizonRefused`, `TestHorizonExtensionKeepsNoDoubleBooking`, `TestRoomPolicyApprovalAndRestricted`, `TestRoomCapacityIsAWarning`, `TestPendingRequestDoesNotBlock` pass; `TestSeedRoomsNeverOverlap` now uses `busyOf`; the frozen workplace path "Schedule deadline & invite assignee" still passes its Go test.
   Verify: V.
 
-- [ ] **N15a Replies, inbox, tally** (sonnet; needs N10) **F**
+- [x] HASH_N15A (24 Dec 2026: replies.go, Page/Inbox.elm, Page/Event/Reply.elm, browser-inbox.test.mjs 4/4, frozen files green; the details dialog keeps its frozen "Going?" control instead of a SplitButton, the note is in the inbox and on the event page) **N15a Replies, inbox, tally** (sonnet; needs N10) **F**
   Goal: the reply half of section 5 E, with the invitation shown inside its day.
   Server: `replies.go`: `respond` with comment and scope (`occurrence_responses`), `GET api/invitations`, `POST api/invitations/respond`.
   Client: the "Meeting invitations" `WorkQueue` section on `#/invitations` above the frozen sections (context `TimeGrid.day`, keys `y` / `m` / `n`, `BulkBar`); reply `SplitButton` with note on detail and in the details dialog; tally and notes on detail.

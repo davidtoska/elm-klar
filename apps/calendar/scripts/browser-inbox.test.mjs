@@ -1,0 +1,152 @@
+// Northstar browser cases of N15a, replies and the inbox: J9 (Bob invites Cleo at the time of a
+// meeting she has; her inbox shows it beside her own day, `m` answers with her note, Bob reads the
+// tally and the note), three invitations accepted in one request, a reply to one date of a series
+// on the event page, the page in Norwegian on a phone, and an auditor who may only read. Own file,
+// own server.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { browser, checkPage } from '../../../scripts/lib/browser.mjs';
+import { startApp } from './server.mjs';
+
+let app;
+let page;
+
+before(async () => {
+  app = await startApp({ prefix: '/calendar-app' });
+  page = await browser({ waitMs: 20000 });
+  await page.send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Oslo' });
+  await page.setViewport(1280, 900);
+  await page.send('Page.navigate', { url: `${app.url}/` });
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+});
+
+const problems = () => page.errors.filter(e => !/\/auth\/me/.test(e.url || ''));
+const text = 'document.body.innerText';
+const get = path => page.evaluate(`fetch(${JSON.stringify(path)}).then(r => r.json())`);
+let writes = 0;
+const post = async (path, body, status) => {
+  const got = await page.evaluate(`fetch(${JSON.stringify(path)}, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'inbox-test-${++writes}' }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async r => ({ status: r.status, body: await r.json() }))`);
+  assert.equal(got.status, status, JSON.stringify(got.body));
+  return got.body;
+};
+
+// The demo's own sign-in, then a fresh page: the persona as she would open the app.
+async function as(email, hash) {
+  await post('auth/demo', { email }, 200);
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await page.send('Page.navigate', { url: `${app.url}/#/${hash}` });
+  await page.wait('!!document.querySelector(\'a[href="#/workplace"]\')', `${email} signed in`);
+}
+
+const wall = ms => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Europe/Oslo' }).slice(0, 16).replace(' ', 'T');
+const invite = async (title, start, end, extra = {}) => {
+  const made = await post('api/events', { title, start, end, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }], ...extra }, 201);
+  return made.event.id;
+};
+// A real press on the row, so the focus follows it.
+const openRow = async title => {
+  const row = `[...document.querySelectorAll('#invitation-queue *')].filter(e => e.textContent.trim() === ${JSON.stringify(title)} && !/^H/.test(e.tagName)).at(-1)`;
+  await page.wait(`!!(${row})`, `the row ${title}`);
+  await page.evaluate(`(${row}).setAttribute('data-press', '')`);
+  await page.click('[data-press]');
+  await page.evaluate("document.querySelectorAll('[data-press]').forEach(e => e.removeAttribute('data-press'))");
+};
+const detailShows = title => page.wait(`[...document.querySelectorAll('h2,h3')].some(h => h.textContent.trim() === ${JSON.stringify(title)}) && !!document.querySelector('#invitation-note')`, `${title} open`);
+
+test('J9: the clash is seen beside the invitation, m answers with a note, and the organiser reads it', { timeout: 120000 }, async () => {
+  await as('cleo@example.com', 'invitations');
+  const mine = (await get('api/occurrences?from=2026-12-14&to=2026-12-19&zone=Europe/Oslo&calendars=primary')).items
+    .find(o => !o.allDay && !o.invited && o.startMs > Date.parse('2026-12-14T12:00Z'));
+  assert.ok(mine, 'a seeded meeting of Cleo');
+
+  await as('bob@example.com', 'invitations');
+  const id = await invite('Budget review J9', wall(mine.startMs), wall(mine.endMs));
+
+  await as('cleo@example.com', 'invitations');
+  await page.wait(`${text}.includes('Budget review J9')`, 'the invitation in the queue');
+  await openRow('Budget review J9');
+  await detailShows('Budget review J9');
+  await page.wait(`${text}.includes('at the same time.')`, 'the clash in words');
+  await page.wait(`[...document.querySelectorAll('#invitation-day *')].some(e => (e.getAttribute('aria-label') || e.textContent).includes(${JSON.stringify(mine.title)}))`, 'the seeded meeting in the day beside it');
+  await page.text('#invitation-note', 'I am in another meeting until noon');
+  // leave the field: a letter typed there is text, not an answer
+  await openRow('Budget review J9');
+  await page.key('m');
+  await page.wait(`${text}.includes('You answered maybe to Budget review J9.')`, 'the answer is confirmed');
+  await page.wait(`![...document.querySelectorAll('h2,h3')].some(h => h.textContent.trim() === 'Budget review J9')`, 'the next invitation is open');
+
+  await as('bob@example.com', `event/${encodeURIComponent('bob@example.com')}/${id}`);
+  await page.wait(`${text}.includes('I am in another meeting until noon')`, 'Bob reads the note');
+  const detail = await get(`api/events/bob@example.com/${id}`);
+  assert.equal(detail.tally.tentative, 1);
+  await as('bob@example.com', 'invitations');
+  await page.wait(`${text}.includes('Cleo Berg replied to Budget review J9')`, 'and has a notification');
+  assert.deepEqual(problems(), []);
+});
+
+test('three invitations are accepted together in one request', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  const ids = [];
+  for (const n of [1, 2, 3]) ids.push(await invite(`Bulk plan ${n}`, `2027-01-1${n}T10:00`, `2027-01-1${n}T10:30`));
+  await as('cleo@example.com', 'invitations');
+  await page.evaluate(`(() => { window.sent = []; const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { if (m === 'POST') window.sent.push(u); return open.apply(this, arguments); }; })()`);
+  for (const n of [1, 2, 3]) {
+    await page.wait(`${text}.includes('Bulk plan ${n}')`, `Bulk plan ${n}`);
+    await openRow(`Bulk plan ${n}`);
+    await detailShows(`Bulk plan ${n}`);
+    await page.click('#invitation-pick');
+  }
+  await page.wait(`/3 invitations/.test(${text})`, 'three are selected');
+  await page.click('#invitations-all-accepted');
+  await page.wait(`${text}.includes('You answered yes to 3 invitations.')`, 'the answer is confirmed');
+  assert.deepEqual((await page.evaluate('window.sent')).filter(u => /respond/.test(u)), ['api/invitations/respond']);
+  const stored = (await get('api/invitations?response=accepted&pageSize=100')).items.map(i => i.eventId);
+  assert.ok(ids.every(id => stored.includes(id)), 'three accepted');
+  assert.deepEqual(problems(), []);
+});
+
+test('on the event page one date of a series is answered, then all of it', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  const id = await invite('Weekly sync N15a', '2027-01-20T14:00', '2027-01-20T14:30', { rrule: 'FREQ=WEEKLY;COUNT=3' });
+  const at = Date.parse('2027-01-27T13:00Z');
+  await as('cleo@example.com', `event/${encodeURIComponent('bob@example.com')}/${id}?at=${at}`);
+  await page.wait('!!document.querySelector("#event-reply-note")', 'the reply');
+  await page.text('#event-reply-note', 'Away that week');
+  await page.click('button[aria-label="Other answers"]');
+  await page.click('[role=menuitem]', 'No');
+  await page.wait(`${text}.includes('You answered no to Weekly sync N15a.')`, 'confirmed');
+  const own = async () => (await get('api/occurrences?from=2027-01-18&to=2027-02-07&zone=Europe/Oslo&calendars=primary')).items.filter(o => o.title === 'Weekly sync N15a').map(o => o.response);
+  assert.deepEqual(await own(), ['needsAction', 'declined', 'needsAction']);
+  await page.click('label', 'All events');
+  await page.wait('!document.querySelector("#event-reply [aria-busy=true]")', 'the page is ready');
+  await page.click('button[aria-label="Other answers"]');
+  await page.click('[role=menuitem]', 'Yes');
+  await page.wait(`${text}.includes('You answered yes to Weekly sync N15a.')`, 'confirmed');
+  assert.deepEqual(await own(), ['accepted', 'accepted', 'accepted']);
+  assert.deepEqual(problems(), []);
+});
+
+test('the inbox in Norwegian on a phone, and an auditor who may only read', { timeout: 120000 }, async () => {
+  await as('cleo@example.com', 'invitations');
+  await page.wait('!!document.querySelector("#invitation-queue")', 'the queue');
+  await checkPage(page, 'invitations at 1280');
+  const language = locale => page.evaluate(`fetch('api/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'inbox-locale-${locale}-' + Math.random() }, body: JSON.stringify({ locale: '${locale}' }) }).then(r => r.status)`);
+  assert.equal(await language('nb'), 200);
+  await page.setViewport(390, 844, { mobile: true });
+  await as('cleo@example.com', 'invitations');
+  await page.wait(`${text}.includes('Møteinvitasjoner')`, 'the Norwegian page');
+  await checkPage(page, 'invitations at 390');
+  await page.setViewport(1280, 900);
+  // the device keeps the language of the last person until this one has chosen
+  await as('evan@example.com', 'invitations');
+  assert.equal(await language('en'), 200);
+  await as('evan@example.com', 'invitations');
+  await page.wait(`${text}.includes('Meeting invitations') && ${text}.includes('It needs the permission calendar.write')`, 'the page says why');
+  assert.equal(await page.evaluate("!!document.querySelector('#invitation-accepted, #invitations-select')"), false, 'no answers to press');
+  assert.deepEqual(problems(), []);
+});

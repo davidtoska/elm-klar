@@ -95,6 +95,8 @@ type alias Detail =
     , trail : List TrailEntry
     , wallStart : String
     , wallEnd : String
+    , canReply : Bool
+    , comment : String
     }
 
 
@@ -185,6 +187,8 @@ decoder =
         |> andMap (optional "trail" [] (Decode.list trailDecoder))
         |> andMap (optional "wallStart" "" Decode.string)
         |> andMap (optional "wallEnd" "" Decode.string)
+        |> andMap (optional "canReply" False Decode.bool)
+        |> andMap (optional "comment" "" Decode.string)
 
 
 {-| The relative address (the app is also mounted under a prefix): the names are

@@ -1,7 +1,7 @@
 module App exposing
     ( Auth(..), Model, Msg(..), Source(..)
     , contextOf, contextFor, anyContext, isSignedIn, working
-    , calendarShortcuts, missingPermission, inviteCount
+    , pageShortcuts, missingPermission, inviteCount
     )
 
 {-| The shell's model and messages, and the questions the update and the view both ask of
@@ -9,7 +9,7 @@ them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
 @docs Auth, Model, Msg, Source
 @docs contextOf, contextFor, anyContext, isSignedIn, working
-@docs calendarShortcuts, missingPermission, inviteCount
+@docs pageShortcuts, missingPermission, inviteCount
 
 -}
 
@@ -19,11 +19,10 @@ import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context)
 import Dialogs
-import Gcal exposing (Event)
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
-import Klar.Remote exposing (Problem, Remote)
+import Klar.Remote exposing (Problem)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Toast as Toast
@@ -32,7 +31,7 @@ import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
-import Page.Invitations as Invitations
+import Page.Inbox as Inbox
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Page(..), Route)
@@ -65,7 +64,7 @@ type alias Model =
     , role : String
     , permissions : List String
     , people : List User
-    , invites : Remote (List Event)
+    , inbox : Inbox.Model
     , toasts : Toast.State Msg
     , work : Work.Model
     , calendar : Calendar.Model
@@ -108,7 +107,7 @@ type Msg
     | Choose (Settings.Settings -> Settings.Settings)
     | SavedPreferences (Result Api.Failure ())
     | GotPeople (Result Problem (List User))
-    | GotInvites (Result Problem (List Event))
+    | InboxMsg Inbox.Msg
     | Reload
     | WorkMsg Work.Msg
     | CalendarMsg Calendar.Msg
@@ -170,6 +169,18 @@ working model =
     isSignedIn model && not model.signingOut
 
 
+{-| The keys of the page on screen: the calendar's, or those that answer an invitation.
+-}
+pageShortcuts : Model -> List (Shortcut.Shortcut Msg)
+pageShortcuts model =
+    case ( model.page, contextOf model ) of
+        ( InvitationsPage, Just ctx ) ->
+            Inbox.shortcuts InboxMsg ctx model.inbox
+
+        _ ->
+            calendarShortcuts model
+
+
 {-| The keys of the calendar page (plan section 7): only while it is shown and someone is
 signed in. `Shortcut` does not fire them in a field or while a dialog is open.
 -}
@@ -227,4 +238,4 @@ lacking permission model =
 
 inviteCount : Model -> Int
 inviteCount model =
-    List.length (Invitations.pending model.invites) + Work.unread model.work
+    Inbox.waiting model.inbox + Work.unread model.work

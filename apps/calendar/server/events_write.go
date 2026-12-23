@@ -483,9 +483,9 @@ func patchEventRoute(c *Ctx) (any, error) {
 	after := columnsOf(cal, ev)
 	timeChanged := after.start != before.start || after.end != before.end || after.rrule != before.rrule || after.allDay != before.allDay
 	// R7: keep the replies of people who stay, unless the time or the rule moved.
-	replies := map[string]string{}
+	replies := map[string]object{}
 	for _, p := range objects(existing["attendees"]) {
-		replies[str(p["email"])] = str(p["responseStatus"])
+		replies[str(p["email"])] = p
 	}
 	snapshot := object{}
 	for _, p := range objects(ev["attendees"]) {
@@ -494,9 +494,9 @@ func patchEventRoute(c *Ctx) (any, error) {
 			continue
 		}
 		if old, ok := replies[email]; ok {
-			snapshot[email] = old
+			snapshot[email] = str(old["responseStatus"])
 			if !timeChanged {
-				p["responseStatus"] = first(old, "needsAction")
+				keepReply(p, old)
 			}
 		}
 	}

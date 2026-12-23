@@ -363,6 +363,12 @@ trailAction l action summary =
         "event.respond" ->
             t l "Replied to the invitation" "Svarte på invitasjonen"
 
+        "event.undo" ->
+            t l "Undid a change" "Angret en endring"
+
+        "event.cancel" ->
+            t l "Cancelled the event" "Avlyste hendelsen"
+
         "event.delete" ->
             t l "Cancelled the event" "Avlyste hendelsen"
 

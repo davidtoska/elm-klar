@@ -195,18 +195,18 @@ func patchThis(c *Ctx, cal *calendar, master object, in *eventInput) (any, error
 		}
 		detail["created"] = str(ev["id"])
 	}
-	replies := map[string]string{}
+	replies := map[string]object{}
 	for _, p := range objects(ev["attendees"]) {
-		replies[strings.ToLower(str(p["email"]))] = str(p["responseStatus"])
+		replies[strings.ToLower(str(p["email"]))] = p
 	}
 	for _, r := range responses {
-		replies[str(r["email"])] = str(r["response"])
+		replies[str(r["email"])] = object{"responseStatus": r["response"], "comment": r["comment"]}
 	}
 	applyInput(ev, in, start, end, people, mcol.organizer, str(obj(master["organizer"])["displayName"]))
 	timeChanged := startUTC != occStart || endUTC-startUTC != length
 	for _, p := range objects(ev["attendees"]) {
 		if old, ok := replies[strings.ToLower(str(p["email"]))]; ok && p["organizer"] != true && !timeChanged {
-			p["responseStatus"] = first(old, "needsAction")
+			keepReply(p, old)
 		}
 	}
 	if existing == nil {

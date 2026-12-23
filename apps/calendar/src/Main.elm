@@ -11,7 +11,7 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, calendarShortcuts, contextOf, inviteCount, isSignedIn, working)
+import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, inviteCount, isSignedIn, pageShortcuts, working)
 import AppView
 import Browser
 import Browser.Navigation as Nav
@@ -33,6 +33,7 @@ import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
+import Page.Inbox as Inbox
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Page(..), Route(..))
@@ -70,7 +71,7 @@ main =
                 Sub.batch
                     [ Sub.map ClockMsg Clock.subscriptions
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
-                    , Shortcut.subscription ShortcutMsg (calendarShortcuts model) model.shortcuts
+                    , Shortcut.subscription ShortcutMsg (pageShortcuts model) model.shortcuts
                     ]
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
@@ -104,7 +105,7 @@ init flags url key =
       , role = ""
       , permissions = []
       , people = []
-      , invites = Remote.Loading
+      , inbox = Inbox.init
       , toasts = Toast.init "toasts"
       , work = Work.init 0
       , calendar = Calendar.init route
@@ -239,7 +240,7 @@ update msg model =
                 , signingOut = False
                 , signIn = SignIn.idle model.signIn
                 , calendar = Calendar.signedOut model.calendar
-                , invites = Remote.Loading
+                , inbox = Inbox.init
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
                 , events = Events.init
@@ -286,12 +287,9 @@ update msg model =
         GotPeople result ->
             ( { model | people = Result.withDefault model.people result }, Cmd.none )
 
-        GotInvites result ->
-            let
-                next =
-                    { model | invites = Remote.fromResult result }
-            in
-            ( { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) (Route.navPage model.page) model.shell }, Cmd.none )
+        InboxMsg inner ->
+            Inbox.update (anyContext model) inner model.inbox
+                |> lift (\s -> withInbox s model) InboxMsg
 
         App.Reload ->
             reloadAll model
@@ -305,7 +303,7 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( shortcuts, fired ) =
-                    Shortcut.update (calendarShortcuts model) inner model.shortcuts
+                    Shortcut.update (pageShortcuts model) inner model.shortcuts
             in
             case fired of
                 Just next ->
@@ -322,8 +320,8 @@ update msg model =
             withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> withEditor s model) EventEditMsg)
 
         EventMsg inner ->
-            EventDetailPage.update inner model.eventPage
-                |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
+            withContext model
+                (\ctx -> EventDetailPage.update ctx inner model.eventPage |> lift (\s -> { model | eventPage = s }) EventMsg)
 
         ImportMsg inner ->
             withContext model
@@ -363,7 +361,7 @@ addressChanged url shell shellCmd model =
             Cmd.map CalendarMsg Calendar.enter
 
           else if page == InvitationsPage then
-            loadInvites model
+            Cmd.none
 
           else
             Cmd.none
@@ -485,14 +483,18 @@ signedIn user model =
         [ Api.session GotSession
         , Cmd.map CalendarMsg calendarCmd
         , Api.people GotPeople
-        , loadInvites model
         , Cmd.map CalendarMsg Calendar.scrollToMorning
         , Cmd.map WorkMsg workCmd
         ]
     )
+        |> andThen loadInbox
         |> andThen
             (\next ->
-                enterRoute False next
+                if next.page == InvitationsPage then
+                    ( next, Cmd.none )
+
+                else
+                    enterRoute False next
             )
 
 
@@ -523,6 +525,9 @@ enterRoute alreadyThere model =
 
             else
                 withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> withEditor s model) (Cmd.map EventEditMsg))
+
+        ( InvitationsPage, _ ) ->
+            loadInbox model
 
         ( EventPage, Route.EventDetail target ) ->
             EventDetailPage.enter target model.eventPage
@@ -557,9 +562,21 @@ enterEvents alreadyThere model =
 reloadAll : Model -> ( Model, Cmd Msg )
 reloadAll model =
     Calendar.refresh model.calendar
-        |> (\( s, cmd ) -> ( { model | calendar = s }, Cmd.batch [ Cmd.map CalendarMsg cmd, loadInvites model ] ))
+        |> (\( s, cmd ) -> ( { model | calendar = s }, Cmd.map CalendarMsg cmd ))
+        |> andThen loadInbox
 
 
-loadInvites : Model -> Cmd Msg
-loadInvites model =
-    Api.events { calendarId = "primary", from = model.clock.today, to = Date.addDays 366 model.clock.today, zone = model.clock.zoneName } GotInvites
+loadInbox : Model -> ( Model, Cmd Msg )
+loadInbox model =
+    Inbox.load model.inbox |> Tuple.mapBoth (\s -> { model | inbox = s }) (Cmd.map InboxMsg)
+
+
+{-| The invitations, and their number in the navigation.
+-}
+withInbox : Inbox.Model -> Model -> Model
+withInbox inbox model =
+    let
+        next =
+            { model | inbox = inbox }
+    in
+    { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) (Route.navPage model.page) model.shell }

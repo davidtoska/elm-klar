@@ -8,7 +8,7 @@ the page of the route. Moved out of `Main` (N9, B25).
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), calendarShortcuts, contextFor, inviteCount, missingPermission)
+import App exposing (Auth(..), Model, Msg(..), contextFor, inviteCount, missingPermission, pageShortcuts)
 import Browser
 import Dialogs
 import Html exposing (Html)
@@ -33,6 +33,7 @@ import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
+import Page.Inbox as Inbox
 import Page.Invitations as Invitations
 import Page.SignIn as SignIn
 import Page.Status as Status
@@ -95,7 +96,7 @@ viewShell user model =
                 model.userMenu
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (pageShortcuts model) model.shortcuts)
         , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays model.calendar) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
@@ -122,10 +123,8 @@ viewShell user model =
 
             ( Nothing, InvitationsPage ) ->
                 Invitations.view ctx
-                    { invites = model.invites
-                    , inbox = Work.viewInbox model.work |> Html.map WorkMsg
-                    , onAnswer = \event status -> DialogsMsg (Dialogs.respond event status)
-                    , onRetry = Reload
+                    { meetings = Inbox.view ctx model.inbox |> Html.map InboxMsg
+                    , sharing = Work.viewInbox model.work |> Html.map WorkMsg
                     }
 
             ( Nothing, EventsPage ) ->

@@ -86,6 +86,7 @@ func notifyCode(c *Ctx, recipient, code, eventID string, occurrenceStart int64, 
 		"event.invited":     "%s invited you to %s",
 		"event.timeChanged": "%s changed the time of %s",
 		"event.cancelled":   "%s cancelled %s",
+		"event.replied":     "%s replied to %s",
 	}[code]
 	if message == "" {
 		message = "%s changed %s"

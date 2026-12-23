@@ -157,7 +157,7 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | 7 | `.../find` | Find a time | planned | N14b |
 | 8 | `#/rooms`, `#/rooms/board/<site>/<date>` | Rooms board | planned | N12 |
 | 9 | `#/room-requests` | Room requests (WorkQueue) | planned | N12 |
-| 10 | `#/invitations` | Invitations and notifications | built (share invitations, inbox); meeting invitations N15a | N15a |
+| 10 | `#/invitations` | Invitations and notifications | built: share invitations and inbox; N15a (`Page/Inbox.elm`): "Meeting invitations" as a `WorkQueue` over `GET api/invitations` (one row per event with its next occurrence, unanswered first), the person's own day beside the invitation, `y`/`m`/`n`, a note, several answered at once | N15a |
 | 11 | `#/search?q=` | Search results | planned | N19a |
 | 12 | any | Not found; No access | built (N8c): `Page/Status.elm` draws `StatusPage` inside the shell with one h1 and two ways back; Main shows Not found for an address the router does not know (`Route.NotFound`) and No access, naming the permission, for a page whose permission the person lacks (today `calendar.read` for the events list and the event page; no role lacks it, so the page is covered by the compiler and not by a browser case) | N8c |
 | 13 | `#/dashboard` | Dashboard | planned | N18a |
@@ -283,5 +283,7 @@ See plan section 0.1; `server/contract_test.go` asserts its HTTP items in second
 `calendar_session` has `Path=<prefix>/` and `HttpOnly`; `config.json` `demo` has exactly six
 entries; `employee0001@example.test` is a directory row only; `api/workplace` reports 5 006
 employees and 30 000 tasks, 25 per page.
+
+Added in N15a (24 Dec 2026): POST `api/events/<cal>/<id>/respond` (`calendar.write`; `response` of `accepted|tentative|declined`, `comment` up to 500, `scope` `all|this`, `originalStartMs` for `this`; only a named guest: 403 `notInvited` for the organiser and other readers, 404 without a role, 409 `eventCancelled`). A reply does not raise the event's version, tells the organiser (`event.replied`), and a reply to the whole series replaces the ones for single dates. GET `api/invitations` (`calendar.read`; list contract, filter `response`, sort `waiting|start|title`, plus `waiting`, the number unanswered) and POST `api/invitations/respond` (`calendar.write`; `items` of 1-100 `{calendarId, eventId, response}` and one `comment`, all or nothing). `GET api/events/<cal>/<id>` also answers `canReply` and my own `comment`.
 
 Added in N11a (B29 L8, 17 Dec 2026): `rooms` and `skipRoomOn` in the body of POST and PATCH `api/events` (a PATCH without `rooms` keeps the room, `rooms: []` removes it); 409 `roomBusy` with `current: {room, clashes: [{date, startMs}], alternatives: [{id, name, capacity, ...}]}`; 403 `roomRestricted`; 422 `tooFarAhead`; warning `roomTooSmall`; `GET api/rooms/free?from&to&seats&features&site` and `GET api/rooms/tree?from&to` (`from` and `to` are Unix milliseconds, or a wall clock with `zone=`). A pending room request (`needsAction` on an `approval` room) does not block.

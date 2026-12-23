@@ -130,7 +130,7 @@ func eventDetailRoute(c *Ctx) (any, error) {
 		allDay: allDay, invited: invited, ownResponse: reply}, role, func(key string) string { return c.say(key) })
 	item["calendar"] = cal.Summary
 	answer := object{"occurrence": item, "description": "", "recurrence": []string{}, "seriesStart": "", "visibility": "default",
-		"version": 0, "tally": object{"accepted": 0, "tentative": 0, "declined": 0, "needsAction": 0}, "attendees": []object{}, "rooms": []object{}, "trail": []object{}}
+		"version": 0, "canReply": false, "comment": "", "tally": object{"accepted": 0, "tentative": 0, "declined": 0, "needsAction": 0}, "attendees": []object{}, "rooms": []object{}, "trail": []object{}}
 	if item["masked"] != maskNone {
 		return answer, nil
 	}
@@ -147,6 +147,16 @@ func eventDetailRoute(c *Ctx) (any, error) {
 		answer["wallEnd"] = time.Unix(end, 0).In(location(col.zone)).Format("2006-01-02T15:04")
 	} else {
 		answer["seriesStart"] = isoOfDay(int(col.start / 86400))
+	}
+	if mine := myAttendee(ev, me.Email); mine != nil && !cal.External && !organizes(ev, me.Email) {
+		answer["canReply"] = col.status != "cancelled" && c.user.can("calendar.write")
+		answer["comment"] = str(mine["comment"])
+		var note string
+		if err = c.tx.QueryRow("SELECT comment FROM occurrence_responses WHERE calendar_id=? AND event_id=? AND original_start_utc=? AND email=?", calID, id, start, me.Email).Scan(&note); err == nil {
+			answer["comment"] = note
+		} else if err != sql.ErrNoRows {
+			return nil, err
+		}
 	}
 	if err = fillAttendees(c, answer, calID, id, start, end, allDay, col, ev); err != nil {
 		return nil, err

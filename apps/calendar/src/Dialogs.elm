@@ -1,4 +1,4 @@
-module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, respond, settingsOf, start, update)
+module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, settingsOf, start, update)
 
 {-| The four dialogs of the signed-in shell: the event details, the event editor, the
 confirmation before a deletion and the calendar dialog. They open one another (details
@@ -34,7 +34,6 @@ type Msg
     | QuickMsg Quick.Msg
     | ConfirmMsg DeleteConfirm.Msg
     | SettingsMsg CalendarSettings.Msg
-    | RespondMsg Event ResponseStatus
     | Answered (Result Problem Event)
 
 
@@ -75,13 +74,6 @@ refresh event model =
     { model | details = Details.refresh event model.details }
 
 
-{-| The message that answers an invitation (from the details, or from the invitations page).
--}
-respond : Event -> ResponseStatus -> Msg
-respond event status =
-    RespondMsg event status
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
@@ -93,9 +85,6 @@ update ctx msg model =
                         , List.filter (not << isAnswer) outs
                         )
                    )
-
-        RespondMsg event status ->
-            ( model, Api.respond "primary" event ctx.user.email status Answered, [] )
 
         Answered (Ok event) ->
             let
