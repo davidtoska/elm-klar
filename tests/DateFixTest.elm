@@ -881,8 +881,7 @@ rangeInputs =
 
 monthTitle : String -> Int -> String
 monthTitle name year =
-    -- the heading has a no-break space between the month and the year
-    name ++ "\u{00A0}" ++ String.fromInt year
+    name ++ " " ++ String.fromInt year
 
 
 {-| The heading of the first month that the calendar shows.

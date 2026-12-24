@@ -1,7 +1,7 @@
 module Klar.Format exposing
     ( int, decimal, decimalUpTo, percent, abbreviated, signed, currency, plural
     , bytes, duration
-    , date, dateShort, dateLong, time, dateTime, relative
+    , date, dateShort, dateLong, monthYear, time, dateTime, relative
     )
 
 {-| Formatting numbers, sizes, dates and times for people, in the conventions of
@@ -61,7 +61,7 @@ until more languages are added.
 
 # Dates and times
 
-@docs date, dateShort, dateLong, time, dateTime, relative
+@docs date, dateShort, dateLong, monthYear, time, dateTime, relative
 
 -}
 
@@ -758,6 +758,18 @@ shortMonth locale month =
 
 {-| The date with the month spelled out: `20 October 2026` in English and
 `20. oktober 2026` in Norwegian.
+
+With the day of the week in front, join it with `Locale.weekdayLong`. This gives
+`Tuesday 20 October 2026` and `tirsdag 20. oktober 2026`:
+
+    import Klar.Date as Date exposing (Date)
+    import Klar.Format as Format
+    import Klar.Locale as Locale exposing (Locale)
+
+    longDay : Locale -> Date -> String
+    longDay locale day =
+        Locale.weekdayLong locale (Date.weekday day) ++ " " ++ Format.dateLong locale day
+
 -}
 dateLong : Locale -> Date -> String
 dateLong locale value =
@@ -765,6 +777,27 @@ dateLong locale value =
         { nb = String.fromInt (Date.day value) ++ ". " ++ Locale.monthLong locale (Date.month value) ++ " " ++ String.fromInt (Date.year value)
         , en = String.fromInt (Date.day value) ++ " " ++ Locale.monthLong locale (Date.month value) ++ " " ++ String.fromInt (Date.year value)
         }
+
+
+{-| The month of a date with its year, for a heading over a calendar, a statement or a
+group of rows. It starts with a capital letter in every language, also in Norwegian,
+where the name of a month has a small one inside a sentence.
+
+    Format.monthYear Locale.en october20 -- "October 2026"
+
+    Format.monthYear Locale.nb october20 -- "Oktober 2026"
+
+For a month you have as two numbers, make its first day:
+`Date.fromParts year month 1 |> Maybe.map (Format.monthYear locale)`.
+
+-}
+monthYear : Locale -> Date -> String
+monthYear locale value =
+    let
+        name =
+            Locale.monthLong locale (Date.month value)
+    in
+    String.toUpper (String.left 1 name) ++ String.dropLeft 1 name ++ " " ++ String.fromInt (Date.year value)
 
 
 {-| The time of day on a 24-hour clock, in a time zone: `14:05`. An application that keeps

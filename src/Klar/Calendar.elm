@@ -360,6 +360,15 @@ it, so `visibleRange` and the keyboard know every visible month. Default: 1.
 
     Calendar.initRange "report-period" |> Calendar.setMonths 2
 
+A month is about 240 pixels wide at the default size (270 with week numbers), and the
+months wrap under each other only when their own room is too narrow. Beside a column that
+grows, such as a table, the calendar takes the width of all its months first and the
+column is squeezed. Give the calendar a width of its own there (290 with week numbers),
+and the months stack:
+
+    Layout.stack [ Layout.width 260 ]
+        [ Calendar.view PeriodMsg [] model.period ]
+
 -}
 setMonths : Int -> State -> State
 setMonths =
@@ -594,8 +603,9 @@ dot =
 
 {-| A small number on a day, such as the number of invoices due. Counts on the
 same day are added up, and anything above nine is shown as "9+". The text is the
-tooltip of the day and is read out after the date, like the text of `dot`; with
-an empty text the number itself is read out.
+tooltip of the day and is read out after the date, like the text of `dot`. It is read
+instead of the number, so write the number in it: "3 invoices due", not "invoices due".
+With an empty text the number itself is read out.
 
     Calendar.count dueOn 3 "3 invoices due"
 

@@ -186,10 +186,21 @@ dateTests =
         , check "short English date in May" "1 May" (Format.dateShort Locale.en (day 2026 5 1))
         , check "long English date" "20 October 2026" (Format.dateLong Locale.en (day 2026 10 20))
         , check "long Norwegian date" "20. oktober 2026" (Format.dateLong Locale.nb (day 2026 10 20))
+        , check "month and year in English" "December 2026" (Format.monthYear Locale.en (day 2026 12 24))
+        , check "month and year in Norwegian start with a capital" "Desember 2026" (Format.monthYear Locale.nb (day 2026 12 24))
+        , check "date with its weekday" "Tuesday 20 October 2026" (longDay Locale.en (day 2026 10 20))
+        , check "Norwegian date with its weekday" "tirsdag 20. oktober 2026" (longDay Locale.nb (day 2026 10 20))
         , check "time of day" "14:05" (Format.time Time.utc (Time.millisToPosix (((14 * 60) + 5) * 60 * 1000)))
         , check "time of day pads" "00:07" (Format.time Time.utc (Time.millisToPosix (7 * 60 * 1000)))
         , check "date and time" "1970-01-02 01:00" (Format.dateTime Locale.en Time.utc (Time.millisToPosix ((24 + 1) * 3600 * 1000)))
         ]
+
+
+{-| The recipe in the docs of `Format.dateLong`.
+-}
+longDay : Locale -> Date -> String
+longDay locale value =
+    Locale.weekdayLong locale (Date.weekday value) ++ " " ++ Format.dateLong locale value
 
 
 now : Time.Posix

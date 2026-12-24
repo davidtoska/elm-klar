@@ -642,6 +642,10 @@ for a date on the other side of a change of the clock the moment is an hour off
 23:00). Store and send dates as the text of `toIso`, and use `toPosix` only with
 a zone that has the rules, or for dates with the same offset as today.
 
+For a date with a time of day, use `DateTimePicker.toPosix zone { date = date, time = time }`
+of [Klar.DateTimePicker](Klar-DateTimePicker), whatever fields the two came from. Do not add
+the minutes to this moment: on a day the clock changes the sum is an hour off.
+
 -}
 toPosix : Time.Zone -> Date -> Time.Posix
 toPosix zone date =

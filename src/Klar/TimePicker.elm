@@ -159,6 +159,22 @@ and `minute` (0 to 59). Write the record yourself or make one with
 
     { hour = 14, minute = 30 }
 
+There is no 24:00. A closing time of 00:00 means the end of the day: say so in the
+`hint` of the field ("00:00 is midnight at the end of the day"), and store minute 1440
+for it, so that it comes after every opening time.
+
+    closingMinute : TimePicker.Time -> Int
+    closingMinute closes =
+        if TimePicker.toMinutes closes == 0 then
+            1440
+
+        else
+            TimePicker.toMinutes closes
+
+`fromMinutes 1440` is 00:00 again, for the field. To make a moment of a date and a time,
+use `DateTimePicker.toPosix zone { date = date, time = time }` of
+[Klar.DateTimePicker](Klar-DateTimePicker), which is right on the days the clock changes.
+
 -}
 type alias Time =
     { hour : Int

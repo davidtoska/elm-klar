@@ -95,9 +95,13 @@ capitalize text =
             text
 
 
+{-| The heading of a month, such as "October 2026".
+-}
 heading : Locale -> Int -> Int -> String
 heading lang year month =
-    capitalize (Locale.monthLong lang month) ++ "\u{00A0}" ++ String.fromInt year
+    Date.fromParts year month 1
+        |> Maybe.map (Format.monthYear lang)
+        |> Maybe.withDefault ""
 
 
 {-| The texts of the marks of one day, for its spoken label and its tooltip, in

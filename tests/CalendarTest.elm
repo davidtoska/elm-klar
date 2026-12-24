@@ -208,7 +208,7 @@ todayTests =
         [ test "an untouched calendar shows the month of today, and the accessors say the same" <|
             \_ ->
                 Expect.all
-                    [ \_ -> title start |> Query.has [ Selector.text "October\u{00A0}2026" ]
+                    [ \_ -> title start |> Query.has [ Selector.text "October 2026" ]
                     , \_ -> Calendar.visibleMonth start |> Expect.equal { year = 2026, month = 10 }
                     , \_ -> Calendar.visibleRange start |> Expect.equal { from = date 2026 10 1, to = date 2026 10 31 }
                     , \_ -> Calendar.focusedDay start |> Expect.equal today
@@ -218,7 +218,7 @@ todayTests =
         , test "without today both say January 2000" <|
             \_ ->
                 Expect.all
-                    [ \_ -> title (Calendar.init "c") |> Query.has [ Selector.text "January\u{00A0}2000" ]
+                    [ \_ -> title (Calendar.init "c") |> Query.has [ Selector.text "January 2000" ]
                     , \_ -> Calendar.visibleMonth (Calendar.init "c") |> Expect.equal { year = 2000, month = 1 }
                     ]
                     ()
@@ -279,7 +279,7 @@ todayTests =
             \_ ->
                 render [ Calendar.min (date 2027 1 10) ] start
                     |> Query.find [ Selector.id "c-title-0" ]
-                    |> Query.has [ Selector.text "January\u{00A0}2027" ]
+                    |> Query.has [ Selector.text "January 2027" ]
         ]
 
 

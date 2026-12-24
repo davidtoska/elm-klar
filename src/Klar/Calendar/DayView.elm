@@ -566,37 +566,44 @@ viewDay ctx year month day =
                     Internal.noAttr
                 ]
                 [ Html.span [ Internal.cls [ "klar-calendar__num" ] ] [ Html.text (String.fromInt (Date.day day)) ]
-                , if List.isEmpty tones then
+                , if List.isEmpty tones && totalCount <= 0 then
                     Html.text ""
 
                   else
-                    Html.span [ Internal.cls [ "klar-calendar__dots" ], Attr.attribute "aria-hidden" "true" ]
-                        (List.map
-                            (\tone ->
-                                Html.span
-                                    [ Internal.cls [ "klar-calendar__dot", "klar-calendar__dot--" ++ Internal.toneSuffix tone ] ]
-                                    []
-                            )
-                            tones
-                            ++ (if hasMoreDots then
-                                    [ Html.span [ Internal.cls [ "klar-calendar__dot--more" ] ] [ Html.text "+" ] ]
+                    -- the row under the number: the dots, then the count
+                    Html.span [ Internal.cls [ "klar-calendar__marks" ], Attr.attribute "aria-hidden" "true" ]
+                        [ if List.isEmpty tones then
+                            Html.text ""
 
-                                else
-                                    []
-                               )
-                        )
-                , if totalCount > 0 then
-                    Html.span [ Internal.cls [ "klar-calendar__count" ], Attr.attribute "aria-hidden" "true" ]
-                        [ Html.text
-                            (if totalCount > 9 then
-                                "9+"
+                          else
+                            Html.span [ Internal.cls [ "klar-calendar__dots" ] ]
+                                (List.map
+                                    (\tone ->
+                                        Html.span
+                                            [ Internal.cls [ "klar-calendar__dot", "klar-calendar__dot--" ++ Internal.toneSuffix tone ] ]
+                                            []
+                                    )
+                                    tones
+                                    ++ (if hasMoreDots then
+                                            [ Html.span [ Internal.cls [ "klar-calendar__dot--more" ] ] [ Html.text "+" ] ]
 
-                             else
-                                String.fromInt totalCount
-                            )
+                                        else
+                                            []
+                                       )
+                                )
+                        , if totalCount > 0 then
+                            Html.span [ Internal.cls [ "klar-calendar__count" ] ]
+                                [ Html.text
+                                    (if totalCount > 9 then
+                                        "9+"
+
+                                     else
+                                        String.fromInt totalCount
+                                    )
+                                ]
+
+                          else
+                            Html.text ""
                         ]
-
-                  else
-                    Html.text ""
                 ]
             ]

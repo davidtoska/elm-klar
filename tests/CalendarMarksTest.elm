@@ -163,7 +163,7 @@ suite =
                     , Calendar.dot thursday Warning "C"
                     , Calendar.dot thursday Danger "D"
                     ]
-                    |> Query.find [ Selector.class "klar-calendar__dots" ]
+                    |> Query.find [ Selector.class "klar-calendar__marks" ]
                     |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-hidden" "true") ]
         , test "exactly three dots: all three are drawn, with no plus" <|
             \_ ->

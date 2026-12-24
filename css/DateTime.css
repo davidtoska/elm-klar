@@ -240,11 +240,21 @@
 .klar-calendar__day:has(.klar-calendar__dots) .klar-calendar__num {
   margin-top: -5px;
 }
-.klar-calendar__dots {
+/* The row under the number: the dots, then the count. */
+.klar-calendar__marks {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.klar-calendar--sm .klar-calendar__marks {
+  bottom: 1px;
+}
+.klar-calendar__dots {
   display: flex;
   justify-content: center;
   gap: 2px;
@@ -279,7 +289,14 @@
 .klar-calendar__dot--danger {
   background: var(--klar-red-500);
 }
+/* A large day has room for the count in its corner, and the dots have the row for themselves. */
+.klar-calendar--lg .klar-calendar__marks {
+  display: contents;
+}
 .klar-calendar--lg .klar-calendar__dots {
+  position: absolute;
+  left: 0;
+  right: 0;
   bottom: var(--klar-space-1h);
   gap: var(--klar-space-1);
 }
@@ -297,29 +314,78 @@
 .klar-calendar__day--selected .klar-calendar__dot--more {
   color: var(--klar-white);
 }
+/* A small and a normal day: a plain figure under the number, which moves up to make room. */
+.klar-calendar__day:has(.klar-calendar__count) .klar-calendar__num {
+  margin-top: -10px;
+}
+.klar-calendar--sm .klar-calendar__day:has(.klar-calendar__count) .klar-calendar__num {
+  margin-top: -12px;
+}
+.klar-calendar__day:has(.klar-calendar__count) .klar-calendar__marks {
+  bottom: 2px;
+}
+.klar-calendar--sm .klar-calendar__day:has(.klar-calendar__count) .klar-calendar__marks {
+  bottom: 0;
+}
 .klar-calendar__count {
+  color: var(--klar-blue-700);
+  font-size: var(--klar-text-2xs);
+  font-weight: var(--klar-weight-bold);
+  line-height: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.klar-calendar__day--selected .klar-calendar__count {
+  color: var(--klar-on-primary);
+}/* Three dots and "9+" share the width of a day. */
+.klar-calendar__dots:has(+ .klar-calendar__count) {
+  gap: 1px;
+}
+.klar-calendar__dots:has(+ .klar-calendar__count) > .klar-calendar__dot {
+  width: 4px;
+  height: 4px;
+}
+.klar-calendar__marks:has(.klar-calendar__count) {
+  gap: 1px;
+}
+.klar-calendar--sm .klar-calendar__marks:has(.klar-calendar__count) {
+  gap: 0;
+}
+.klar-calendar--sm .klar-calendar__dots:has(+ .klar-calendar__count) > .klar-calendar__dot {
+  width: 3px;
+  height: 3px;
+}
+.klar-calendar--sm .klar-calendar__dots:has(+ .klar-calendar__count) > .klar-calendar__dot--more {
+  width: 4px;
+}
+.klar-calendar--lg .klar-calendar__day:has(.klar-calendar__count) .klar-calendar__num {
+  margin-top: 0;
+}
+.klar-calendar--lg .klar-calendar__day:has(.klar-calendar__dots) .klar-calendar__num {
+  margin-top: -5px;
+}
+.klar-calendar--lg .klar-calendar__count {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: var(--klar-space-1);
+  right: var(--klar-space-1);
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
   border-radius: var(--klar-radius-full);
   background: var(--klar-blue-100);
   color: var(--klar-blue-800);
-  font-size: var(--klar-text-2xs);
-  font-weight: var(--klar-weight-bold);
   line-height: 14px;
   text-align: center;
-  font-variant-numeric: tabular-nums;
 }
-.klar-calendar__day--selected .klar-calendar__count {
+.klar-calendar--lg .klar-calendar__day--selected .klar-calendar__count {
   background: var(--klar-white);
   color: var(--klar-primary);
 }
-.klar-calendar--lg .klar-calendar__count {
-  top: var(--klar-space-1);
-  right: var(--klar-space-1);
+.klar-calendar--lg .klar-calendar__dots:has(+ .klar-calendar__count) {
+  gap: var(--klar-space-1);
+}
+.klar-calendar--lg .klar-calendar__dots:has(+ .klar-calendar__count) > .klar-calendar__dot {
+  width: 6px;
+  height: 6px;
 }
 .klar-calendar--lg .klar-calendar__num {
   font-size: var(--klar-text-lg);
@@ -450,7 +516,7 @@
   .klar-calendar__day--selected .klar-calendar__dot--more {
     color: HighlightText;
   }
-  .klar-calendar__count {
+  .klar-calendar--lg .klar-calendar__count {
     border: 1px solid CanvasText;
   }
   .klar-calendar__day:focus-visible {
