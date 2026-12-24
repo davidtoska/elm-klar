@@ -1115,6 +1115,11 @@ describeTests =
 
         words locale rule =
             Rule.describe locale fields rule
+
+        onlyAnyOf =
+            [ Rule.choiceField "service" "Service" [ { value = "web", label = "Web" } ] identity
+                |> Rule.withOperators [ IsAnyOf ]
+            ]
     in
     describe "describe"
         [ check "an empty rule" "All rows" (words Locale.en Rule.emptyGroup)
@@ -1130,9 +1135,28 @@ describeTests =
         , check "a negated group of two parts" "not (Status is Paid or Total > 1)" (words Locale.en (notGroup 0 Any [ cond 1 "status" Is [ "paid" ], cond 2 "total" GreaterThan [ "1" ] ]))
         , check "a nested negated group" "Total > 1 and not (Status is Paid)" (words Locale.en (group 0 All [ cond 1 "total" GreaterThan [ "1" ], notGroup 2 All [ cond 3 "status" Is [ "paid" ] ] ]))
         , check "incomplete conditions are left out" "Status is Open" (words Locale.en (group 0 All [ cond 1 "total" GreaterThan [ "abc" ], cond 2 "status" Is [ "open" ] ]))
-        , check "conditions on unknown fields are left out" "Status is Open" (words Locale.en (group 0 All [ cond 1 "nope" Is [ "x" ], cond 2 "status" Is [ "open" ] ]))
+        , check "a filled in condition on an unknown field is written and marked, as matches leaves it out"
+            "nope is “x” (unknown condition, not applied) and Status is Open"
+            (words Locale.en (group 0 All [ cond 1 "nope" Is [ "x" ], cond 2 "status" Is [ "open" ] ]))
+        , check "a condition on an unknown field with no value yet is left out"
+            "Status is Open"
+            (words Locale.en (group 0 All [ cond 1 "nope" Is [ " " ], cond 2 "status" Is [ "open" ] ]))
+        , check "an operator the field does not offer never reads as all rows (finding 228)"
+            [ "Service is Web (unknown condition, not applied)", "Service er Web (ukjent betingelse, brukes ikke)" ]
+            (List.map (\locale -> Rule.describe locale onlyAnyOf (Rule.allOf [ Rule.is "service" "web" ])) [ Locale.en, Locale.nb ])
+        , check "the same operator is unmarked when the field offers it"
+            "Service is any of Web"
+            (Rule.describe Locale.en onlyAnyOf (Rule.allOf [ Rule.isAnyOf "service" [ "web" ] ]))
+        , check "an unoffered operator without a value is left out"
+            "All rows"
+            (Rule.describe Locale.en onlyAnyOf (Rule.allOf [ Rule.is "service" "" ]))
+        , check "days, dates, numbers and operators without a value read as such on an unknown field"
+            [ "due in the last 30 days", "due before 2026-01-05", "due is within this month", "due < 1,000", "due is empty", "due is yes" ]
+            ([ Rule.when "due" InLastDays [ "30" ], Rule.when "due" Before [ "2026-01-05" ], Rule.when "due" InPeriod [ "thisMonth" ], Rule.when "due" LessThan [ "1 000" ], Rule.when "due" IsEmpty [], Rule.when "due" IsTrue [] ]
+                |> List.map (\rule -> String.replace " (unknown condition, not applied)" "" (Rule.describe Locale.en fields rule))
+            )
         , check "a rule with nothing complete reads as all rows" "All rows" (words Locale.en (group 0 All [ cond 1 "total" GreaterThan [ "abc" ] ]))
-        , check "a negated group with nothing complete reads as all rows" "All rows" (words Locale.en (notGroup 0 All [ cond 1 "nope" Is [ "x" ] ]))
+        , check "a negated group with nothing complete reads as all rows" "All rows" (words Locale.en (notGroup 0 All [ cond 1 "nope" Is [ "" ] ]))
         , check "an empty group inside a group is left out" "Status is Open" (words Locale.en (group 0 All [ group 1 Any [], cond 2 "status" Is [ "open" ] ]))
         , check "text operands are quoted" "Customer starts with “Ada”" (words Locale.en (cond 1 "customer" StartsWith [ "Ada" ]))
         , check "text operands keep what was typed" "Customer is “ GLOBEX ”" (words Locale.en (cond 1 "customer" Is [ " GLOBEX " ]))

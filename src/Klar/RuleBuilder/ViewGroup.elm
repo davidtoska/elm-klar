@@ -18,7 +18,7 @@ import Klar.RuleBuilder.DomIds exposing (addGroupDomId, addRuleDomId, bodyDomId,
 import Klar.RuleBuilder.Editor as Editor
 import Klar.RuleBuilder.Support as Support
 import Klar.RuleBuilder.Texts exposing (Texts)
-import Klar.RuleBuilder.Tree exposing (hasComplete, subtreeIds)
+import Klar.RuleBuilder.Tree exposing (hasWords, subtreeIds)
 import Klar.RuleBuilder.Types exposing (Action(..), Ctx, Position)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -133,7 +133,7 @@ viewHead ctx depth position group collapsed =
                 0
 
         peek =
-            if hasComplete ctx.config.fields (GroupRule group) then
+            if hasWords ctx.config.fields (GroupRule group) then
                 Rule.describe ctx.config.locale ctx.config.fields (GroupRule { group | negated = False })
 
             else

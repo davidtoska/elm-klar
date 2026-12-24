@@ -1,8 +1,9 @@
-module Klar.RuleBuilder.Tree exposing (childrenOf, findNode, hasComplete, indexOf, parentOf, rootGroup, subtreeIds)
+module Klar.RuleBuilder.Tree exposing (childrenOf, findNode, hasWords, indexOf, parentOf, rootGroup, subtreeIds)
 
 {-| Looking things up in a rule tree.
 -}
 
+import Klar.Locale as Locale
 import Klar.Rule as Rule exposing (Combinator(..), Field, Group, Rule(..))
 
 
@@ -96,15 +97,9 @@ subtreeIds node =
             group.id :: List.concatMap subtreeIds group.children
 
 
-{-| Whether the rule has at least one complete condition (what `Rule.describe` puts into words).
+{-| Whether `Rule.describe` has a condition to put into words: a complete one, or a
+filled in one that the fields do not know. Otherwise it reads as the empty rule does.
 -}
-hasComplete : List (Field row) -> Rule -> Bool
-hasComplete fieldList node =
-    case node of
-        ConditionRule condition ->
-            Rule.fieldById fieldList condition.field
-                |> Maybe.map (\field -> Rule.isComplete field condition)
-                |> Maybe.withDefault False
-
-        GroupRule group ->
-            List.any (hasComplete fieldList) group.children
+hasWords : List (Field row) -> Rule -> Bool
+hasWords fieldList node =
+    Rule.describe Locale.en fieldList node /= Rule.describe Locale.en fieldList Rule.emptyGroup

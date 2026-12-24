@@ -14,18 +14,18 @@ import Klar.Rule as Rule exposing (Rule(..))
 import Klar.RuleBuilder.Count as Count
 import Klar.RuleBuilder.DomIds exposing (clearDomId, importButtonDomId, importDomId, importPanelDomId, jsonDomId, undoDomId)
 import Klar.RuleBuilder.Texts exposing (Texts)
-import Klar.RuleBuilder.Tree exposing (childrenOf, hasComplete)
+import Klar.RuleBuilder.Tree exposing (childrenOf, hasWords)
 import Klar.RuleBuilder.Types exposing (Action(..), Config, Ctx, ImportProblem(..), Panel(..), UndoReason(..))
 
 
-{-| The summary sentence; a rule with no complete condition reads the
+{-| The summary sentence; a rule with no condition to describe reads the
 application's `emptyText` in place of "All rows" when it gave one.
 -}
 sentence : Config row msg -> Rule -> String
 sentence config rule =
     case config.emptyText of
         Just text ->
-            if hasComplete config.fields rule then
+            if hasWords config.fields rule then
                 Rule.describe config.locale config.fields rule
 
             else

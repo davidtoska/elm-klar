@@ -1662,7 +1662,8 @@ prepared again for every row, which made a page with 3 000 rows take seconds.
     List.length (List.filter keeps orders)
 
 Conditions that are not complete (see `isComplete`) and conditions on fields
-that are not in the list do not take part. A group is decided by the nodes that
+that are not in the list do not take part (`describe` marks the ones that are filled
+in). A group is decided by the nodes that
 do: with `All` they must all match, with `Any` one of them must, and a negated
 group turns that around. A group in which nothing takes part lets every row
 through, so an empty rule matches all rows.
@@ -1916,11 +1917,26 @@ usedOperands condition =
     Rule.describe Locale.en fields rule
     -- "Status is Paid and (Total > 100 or Country is “Norway”)"
 
-Incomplete conditions and groups without a complete condition are left out. A
-rule with nothing left reads "All rows". Groups inside the rule are put in
+A condition the user is still filling in (no operand yet, or one that cannot be
+read) is left out, and so is a group with nothing to say. A rule with nothing left
+reads "All rows". Groups inside the rule are put in
 parentheses when they have more than one part, and a negated group reads
 "not (...)". Text operands are put in quotation marks (see `quote`), choices
 are written with their label and dates in the format of the locale.
+
+The sentence says what `matches` does with the rule. A condition that is filled in
+but that the fields do not know (a field that is not in the list, or an operator that
+is not among the field's operators, see `withOperators`) does not take part in
+`matches`, so it is written with what is known, the field's label or id, the operator
+and the operands, and marked:
+
+    Rule.describe Locale.en [] (Rule.allOf [ Rule.is "service" "web" ])
+    -- "service is “web” (unknown condition, not applied)"
+
+`matches` keeps every row for that rule. A saved rule that reads so was written with
+other fields than the ones it is run with: `validate` says which node it is, and the
+fields given to `describe` should be those the rule was made with (a silence or a
+permission must not be saved while `validate` lists something).
 
 -}
 describe : Locale -> List (Field row) -> Rule -> String
@@ -1936,15 +1952,19 @@ describeNode locale fields isRoot rule =
     in
     case rule of
         ConditionRule condition ->
-            fieldById fields condition.field
-                |> Maybe.andThen
-                    (\field ->
-                        if isComplete field condition then
-                            Just (describeCondition locale field condition)
+            case fieldById fields condition.field of
+                Just field ->
+                    if isComplete field condition then
+                        Just (describeCondition locale field condition)
 
-                        else
-                            Nothing
-                    )
+                    else if fitsField field condition then
+                        Nothing
+
+                    else
+                        describeUnknown locale field condition
+
+                Nothing ->
+                    describeUnknown locale (assumedField condition) condition
 
         GroupRule group ->
             let
@@ -1977,6 +1997,53 @@ describeNode locale fields isRoot rule =
 
             else
                 Just wrapped
+
+
+{-| A condition `matches` leaves out because the fields do not know it: in words
+when it is filled in, marked as not applied. Whether the operands could be read
+does not matter, since nothing reads them.
+-}
+describeUnknown : Locale -> Field row -> Condition -> Maybe String
+describeUnknown locale field condition =
+    let
+        written =
+            List.filter (\value -> String.trim value /= "") condition.values
+
+        filledIn =
+            case operandsOf condition.operator of
+                NoOperand ->
+                    True
+
+                TwoOperands ->
+                    List.length written >= 2
+
+                _ ->
+                    not (List.isEmpty written)
+    in
+    if filledIn && String.trim condition.field /= "" then
+        Just
+            (describeCondition locale field { condition | values = written }
+                ++ Locale.pick locale { nb = " (ukjent betingelse, brukes ikke)", en = " (unknown condition, not applied)" }
+            )
+
+    else
+        Nothing
+
+
+{-| A field that is not in the list, for its words: the id is its label, and its
+kind is one whose operators have the condition's, so that a day count, a period or
+a date is written as one.
+-}
+assumedField : Condition -> Field row
+assumedField condition =
+    let
+        kind =
+            [ TextKind, DateKind, NumberKind ]
+                |> List.filter (\candidate -> List.member condition.operator (operatorsFor candidate))
+                |> List.head
+                |> Maybe.withDefault TextKind
+    in
+    bareField condition.field condition.field kind
 
 
 {-| One condition as words: "Status is Paid", "Created in the last 30 days".
