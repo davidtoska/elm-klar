@@ -182,3 +182,8 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `Timeline.compact` puts the description on the title's line and cuts it with an ellipsis. The docs say it "follows" the title, not that text is lost. The public status page used it, and a planned maintenance could not be read. Now an ordinary timeline.
 - `Klar.Splitter` needs a fixed height, also under `stackBelow`, where each pane becomes a box of that height that scrolls inside the page. For an editor beside a preview on a page that also must work at 390 px a `Layout.grid` was the better fit.
 - `Sortable`, `History`, `InlineEdit` and `MarkdownEditor` worked together from the docs alone; the page compiled at the first try. The one thing to work out was that controls that keep a text of their own must be given the draft's text after an undo (`InlineEdit.setValue`, `MarkdownEditor.setValue`).
+
+## X5 (24 Dec 2026)
+
+- `Klar.WorkQueue` is made for "handle this one, take the next", but the step between is the application's: after the chosen record is gone, `setSelected` chooses the next one without moving the focus, and the focused row has left the page. The docs name only the region as a focus target, so the page focuses that (`Klar.focus "alert-inbox"`) and `j`/`k` work again only after Tab. Wanted: `WorkQueue.next : Ids id -> List record -> ...` or a command that focuses the chosen row.
+- `WorkQueue.onKey` needs the focus on the chosen row, so it could not carry `e` here for the same reason; the keys are page shortcuts and only Enter is `onKey`.

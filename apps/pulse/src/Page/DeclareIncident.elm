@@ -35,6 +35,8 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 import Url
+import Url.Parser
+import Url.Parser.Query
 
 
 type Step
@@ -111,17 +113,56 @@ type Msg
     | Declared (Result Api.Failure Incidents.Detail)
 
 
-init : Context -> ( Model, Cmd Msg, List Out )
-init _ =
-    ( { form = Form.init (form Locale.en), services = Remote.NotAsked, people = Remote.NotAsked, chosen = Nothing, sending = False, counter = 0 }, Cmd.none, [] )
+{-| `?service=payments&title=...` (the alert inbox) fills the first step.
+-}
+init : Context -> String -> ( Model, Cmd Msg, List Out )
+init ctx query =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        asked name =
+            Url.Parser.parse (Url.Parser.query (Url.Parser.Query.string name)) { protocol = Url.Https, host = "", port_ = Nothing, path = "", query = Just query, fragment = Nothing }
+                |> Maybe.andThen identity
+
+        service =
+            asked "service"
+    in
+    ( { form =
+            Form.init (form Locale.en)
+                |> Form.set fields.title (Maybe.withDefault "" (asked "title"))
+                |> Form.set fields.service service
+                |> Form.markClean
+      , services = Remote.NotAsked
+      , people =
+            if service == Nothing then
+                Remote.NotAsked
+
+            else
+                Remote.Loading
+      , chosen = service
+      , sending = False
+      , counter = 0
+      }
+    , case service of
+        Just key ->
+            -- answered as the search for "": the field has no typed text yet
+            Cmd.batch [ searchServices l "" key, loadPolicy l key ]
+
+        Nothing ->
+            Cmd.none
+    , []
+    )
 
 
-searchServices : Locale -> String -> Cmd Msg
-searchServices l q =
+{-| The first word is what the field says, which the answer is matched with; the second is what to look for.
+-}
+searchServices : Locale -> String -> String -> Cmd Msg
+searchServices l typed q =
     Api.get l
         ("/services?pageSize=20&sort=name&dir=asc&q=" ++ Url.percentEncode q)
         (Catalogue.answerDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> Select.option r.key (r.name ++ " (" ++ r.key ++ ")"))))
-        (GotServices q)
+        (GotServices typed)
 
 
 loadPolicy : Locale -> String -> Cmd Msg
@@ -183,7 +224,7 @@ update ctx msg model =
                         ( Remote.NotAsked, Cmd.none )
 
                     else
-                        ( Remote.refresh model.services, searchServices l text )
+                        ( Remote.refresh model.services, searchServices l text text )
 
                 ( people, peopleCmd ) =
                     case ( chosen /= model.chosen, chosen ) of
@@ -211,7 +252,7 @@ update ctx msg model =
                         ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, failed failure )
 
         RetryServices ->
-            ( { model | services = Remote.refresh model.services }, searchServices l (Form.query fields.service model.form), [] )
+            ( { model | services = Remote.refresh model.services }, searchServices l (Form.query fields.service model.form) (Form.query fields.service model.form), [] )
 
         GotPolicy key result ->
             if Just key /= model.chosen then

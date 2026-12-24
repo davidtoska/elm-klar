@@ -1,7 +1,8 @@
 module Page.Incident.Actions exposing (Model, Msg, addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, postmortemCard, print, rollbackButton, update)
 
 {-| The incident's menu (S19): Escalate now (`e`), Add responder (`+`, a person searched on the server, in a
-`Modal`), Change severity and Assign commander (both `incident.manage`, sent with the incident's version), and
+`Modal`), Change severity, Assign commander (sent with the incident's version) and Merge into (an open incident searched
+on the server), all three `incident.manage`, and
 Roll back on the Suspect deploy card behind a `ConfirmDialog`. Every answer that changed the incident is told
 to the page, which loads the incident and its timeline again.
 -}
@@ -25,6 +26,7 @@ import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Rule as Rule
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
@@ -38,6 +40,7 @@ type Dialog
     = Responder
     | Severity
     | Commander
+    | Merge
 
 
 type alias Model =
@@ -65,6 +68,7 @@ type Msg
     | Escalate
     | Print
     | Applied (Result Api.Failure Detail)
+    | MergedInto (Result Api.Failure Int)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
     | RollbackConfirmed Int
@@ -127,6 +131,22 @@ searchPeople l q =
         (GotPeople q)
 
 
+{-| The open incidents this one can be merged into, by number, title or service.
+-}
+searchIncidents : Locale -> Int -> String -> Cmd Msg
+searchIncidents l self q =
+    Api.get l
+        ("/incidents?pageSize=20&sort=number&dir=desc&rule="
+            ++ Url.percentEncode (E.encode 0 (Rule.encode (Rule.allOf [ Rule.anyOf (List.map (Rule.is "status") [ "triggered", "acknowledged", "mitigated" ]) ])))
+            ++ "&q="
+            ++ Url.percentEncode q
+        )
+        (D.field "items" (D.list Incidents.rowDecoder)
+            |> D.map (List.filter (\r -> r.number /= self) >> List.map (\r -> Select.option r.number (label r.number ++ ": " ++ r.title)))
+        )
+        (GotPeople q)
+
+
 post : Context -> Model -> String -> String -> Maybe E.Value -> Cmd Msg
 post ctx model method path body =
     Api.send (Settings.locale ctx.settings) method path (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) body Incidents.detailDecoder Applied
@@ -142,6 +162,13 @@ update ctx d msg model =
 
         path =
             "/incidents/" ++ String.fromInt d.row.number
+
+        search q =
+            if model.dialog == Merge then
+                searchIncidents l d.row.number q
+
+            else
+                searchPeople l q
 
         quiet ( m, c ) =
             ( m, c, ( [], False ) )
@@ -166,9 +193,21 @@ update ctx d msg model =
                 , modal = modal
                 , person = Select.clear model.person
                 , severity = Select.setValue (Just d.row.severity) model.severity
-                , people = Remote.NotAsked
+                , people =
+                    if dialog == Merge then
+                        Remote.Loading
+
+                    else
+                        Remote.NotAsked
               }
-            , Cmd.map ModalMsg cmd
+            , Cmd.batch
+                [ Cmd.map ModalMsg cmd
+                , if dialog == Merge then
+                    searchIncidents l d.row.number ""
+
+                  else
+                    Cmd.none
+                ]
             , ( [], False )
             )
 
@@ -180,8 +219,8 @@ update ctx d msg model =
                 q =
                     Select.query person
             in
-            if q /= Select.query model.person && String.length q >= 1 then
-                ( { model | person = person, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, searchPeople l q ], ( [], False ) )
+            if q /= Select.query model.person && (String.length q >= 1 || model.dialog == Merge) then
+                ( { model | person = person, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, search q ], ( [], False ) )
 
             else
                 ( { model | person = person }, Cmd.map PersonMsg cmd, ( [], False ) )
@@ -199,7 +238,7 @@ update ctx d msg model =
                         ( { model | people = people }, Cmd.none, ( ifEnded ended, False ) )
 
         RetryPeople ->
-            ( { model | people = Remote.refresh model.people }, searchPeople l (Select.query model.person), ( [], False ) )
+            ( { model | people = Remote.refresh model.people }, search (Select.query model.person), ( [], False ) )
 
         Apply ->
             if model.busy then
@@ -212,6 +251,12 @@ update ctx d msg model =
 
                     ( Commander, Just id, _ ) ->
                         ( counted, post ctx model "PATCH" path (Just (E.object [ ( "commanderId", E.int id ), ( "version", E.int d.row.version ) ])), ( [], False ) )
+
+                    ( Merge, Just into, _ ) ->
+                        ( counted
+                        , Api.send l "POST" (path ++ "/merge") (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) (Just (E.object [ ( "intoNumber", E.int into ) ])) (D.succeed into) MergedInto
+                        , ( [], False )
+                        )
 
                     ( Severity, _, Just sev ) ->
                         ( counted, post ctx model "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])), ( [], False ) )
@@ -240,6 +285,15 @@ update ctx d msg model =
 
                 Err failure ->
                     ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
+
+        MergedInto (Ok into) ->
+            ( { model | busy = False, modal = Modal.init "incident-action" }
+            , Cmd.none
+            , ( [ Notify Theme.Success (pick l (label d.row.number ++ " was merged into " ++ label into ++ ".") (label d.row.number ++ " ble slått sammen med " ++ label into ++ ".")), Go (Route.Incident into) ], False )
+            )
+
+        MergedInto (Err failure) ->
+            ( { model | busy = False }, Cmd.none, ( failed failure, False ) )
 
         AskRollback ->
             ConfirmDialog.open "rollback-deploy" model.rollback |> Tuple.mapBoth (\c -> { model | rollback = c }) (Cmd.map ConfirmMsg) |> quiet
@@ -319,6 +373,7 @@ menu ctx d model =
                 [ Menu.separator
                 , Menu.item (pick l "Change severity" "Endre alvorlighet") (Open Severity) |> Menu.withShortcut (Shortcut.char 's')
                 , Menu.item (pick l "Assign commander" "Velg leder") (Open Commander) |> Menu.withShortcut (Shortcut.char 'c')
+                , Menu.item (pick l "Merge into ..." "Slå sammen med ...") (Open Merge) |> disabledUnless (d.row.status /= "resolved")
                 ]
 
             else
@@ -394,6 +449,14 @@ overlays ctx d model =
 
                 Commander ->
                     ( pick l "Assign commander" "Velg leder", personField (pick l "Commander" "Leder") )
+
+                Merge ->
+                    ( pick l "Merge into" "Slå sammen med"
+                    , Layout.stack [ Layout.gap 3 ]
+                        [ Text.muted (pick l "Its services and alerts move to the other incident, and this one is closed. It cannot be undone." "Tjenestene og varslene flyttes til den andre hendelsen, og denne lukkes. Det kan ikke angres.")
+                        , personField (pick l "Open incident" "Åpen hendelse")
+                        ]
+                    )
 
                 Severity ->
                     ( pick l "Change severity" "Endre alvorlighet"

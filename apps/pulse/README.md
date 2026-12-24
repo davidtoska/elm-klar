@@ -35,6 +35,10 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Slice X5 (24 Dec 2026)
+
+X5 adds the alert inbox at `/alerts` (`g a`): open incidents and alerts that page nobody, one at a time with the keyboard. Server: `inbox.go` (`GET /alerts/inbox`, `POST /alerts/ack`), and `/alerts/unack` takes many. Also Merge into on the incident menu, and links on two overview tiles. Tests: `inbox_test.go` (3), browser file `browser-inbox.test.mjs` (4: J12, all of a service and silence, declare and merge, roles and the empty state).
+
 ## Slice X8 (24 Dec 2026)
 
 X8 adds the status page editor at `/status-page` for those with `status.edit` (admin, lead, comms): order, names, groups and services of the components with undo and redo, a preview drawn by the public page's own view, Save with the page's version, and posts that are published at once. Server: `status_edit.go` (`PUT /status-page`); a maintenance post sent without a state takes it from its times. Tests: `status_edit_test.go` (3), `tests/StatusDraftTest.elm` (9), browser file `browser-statuspage.test.mjs` (4: J14, a component, posts, roles). The browser files from here on share `scripts/steps.mjs`. The public page no longer cuts a long update to one line, and a maintenance says from when to when.

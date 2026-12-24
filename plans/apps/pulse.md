@@ -2047,7 +2047,7 @@ the order in which the slice lists its work.
   Done when: the read and review half of J11 passes (start, request review, approve as
   Marcus, a rejection shows as a comment, publish); publish is disabled with the reason
   while a comment is open; the print route has the title.
-- [ ] X5 Alert inbox. Needs S19. Server: `/alerts/inbox`, `POST /alerts/ack`. Client:
+- [x] (24 Dec: `/alerts`, `GET /alerts/inbox`, `POST /alerts/ack`, Merge into; browser-inbox 4/4) X5 Alert inbox. Needs S19. Server: `/alerts/inbox`, `POST /alerts/ack`. Client:
   screen 10 on `WorkQueue`, `g a`, Merge into on the incident menu.
   Done when: J12 and `TestInboxGroupsByIncident`, `TestAckAllForService` pass; the empty
   state shows when nothing fires; every action has its key in `ShortcutHelp`.
@@ -2061,7 +2061,7 @@ the order in which the slice lists its work.
   the field in the `Modal`; the tiles equal `/api/action-items/summary` and a tile click
   sets its filter in the address; marking done and Undo leave the row as it was (API);
   `LeaveGuard` asks on a dirty draft.
-- [x] (24 Dec: `PUT /status-page`, `/status-page` with undo, preview and posts, 3 Go tests, 9 elm-tests; browser-statuspage 4/4) X8 Status page editor. Needs S21. `PUT /status-page`; screen 25 with `Sortable`,
+- [x] 20793f9e (24 Dec: `PUT /status-page`, `/status-page` with undo, preview and posts, 3 Go tests, 9 elm-tests; browser-statuspage 4/4) X8 Status page editor. Needs S21. `PUT /status-page`; screen 25 with `Sortable`,
   `History`, preview, posts.
   Done when: J14 passes; undo after three changes restores the first order; the preview
   equals `/status` after Save.

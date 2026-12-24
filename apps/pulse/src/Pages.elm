@@ -23,6 +23,7 @@ import Page.Audit as Audit
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.Inbox as Inbox
 import Page.Incident as Incident
 import Page.Incidents as Incidents
 import Page.Logs as Logs
@@ -66,6 +67,7 @@ type Page
     | AlertRulePage AlertRule.Model
     | RuleFormPage AlertRuleForm.Model
     | SilencesPage Silences.Model
+    | InboxPage Inbox.Model
     | DeploysPage Deploys.Model
     | DependenciesPage Dependencies.Model
     | SlosPage Slos.Model
@@ -103,6 +105,7 @@ type Msg
     | AlertRuleMsg AlertRule.Msg
     | RuleFormMsg AlertRuleForm.Msg
     | SilencesMsg Silences.Msg
+    | InboxMsg Inbox.Msg
     | DeploysMsg Deploys.Msg
     | DependenciesMsg Dependencies.Msg
     | SlosMsg Slos.Msg
@@ -177,6 +180,9 @@ open ctx route query =
         Route.Silences ->
             Silences.init ctx query |> step SilencesPage SilencesMsg
 
+        Route.Inbox ->
+            Inbox.init ctx |> step InboxPage InboxMsg
+
         Route.Deploys ->
             Deploys.init ctx query |> step DeploysPage DeploysMsg
 
@@ -214,7 +220,7 @@ open ctx route query =
             PrintPostmortem.init ctx id |> step PrintPostmortemPage PrintPostmortemMsg
 
         Route.IncidentNew ->
-            DeclareIncident.init ctx |> step DeclarePage DeclareMsg
+            DeclareIncident.init ctx query |> step DeclarePage DeclareMsg
 
         Route.OnCall ->
             OnCallNow.init ctx |> step OnCallPage OnCallMsg
@@ -368,6 +374,9 @@ update ctx msg page =
         ( SilencesMsg inner, SilencesPage model ) ->
             Silences.update ctx inner model |> step SilencesPage SilencesMsg
 
+        ( InboxMsg inner, InboxPage model ) ->
+            Inbox.update ctx inner model |> step InboxPage InboxMsg
+
         ( DeploysMsg inner, DeploysPage model ) ->
             Deploys.update ctx inner model |> step DeploysPage DeploysMsg
 
@@ -411,6 +420,9 @@ update ctx msg page =
             case page of
                 ActionItemsPage model ->
                     ActionItems.reload ctx model |> step ActionItemsPage ActionItemsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
+
+                InboxPage model ->
+                    Inbox.reload ctx model |> step InboxPage InboxMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
 
                 _ ->
                     ( page, Cmd.none, [ undone ctx ] )
@@ -557,6 +569,9 @@ subscriptions page =
         IncidentPage _ ->
             Sub.map IncidentMsg Incident.subscriptions
 
+        InboxPage _ ->
+            Sub.map InboxMsg Inbox.subscriptions
+
         _ ->
             Sub.none
 
@@ -587,6 +602,9 @@ view ctx page =
 
         SilencesPage model ->
             Just (mapParts SilencesMsg (Silences.view ctx model))
+
+        InboxPage model ->
+            Just (mapParts InboxMsg (Inbox.view ctx model))
 
         DeploysPage model ->
             Just (mapParts DeploysMsg (Deploys.view ctx model))
@@ -732,6 +750,9 @@ shortcuts ctx wrap page =
 
         LogsPage _ ->
             Logs.shortcuts ctx (LogsMsg >> wrap)
+
+        InboxPage _ ->
+            Inbox.shortcuts ctx (InboxMsg >> wrap)
 
         StatusEditorPage model ->
             StatusEditor.shortcuts ctx (StatusEditorMsg >> wrap) model

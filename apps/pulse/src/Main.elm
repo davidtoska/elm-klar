@@ -517,6 +517,9 @@ carryOut out ( model, cmd ) =
         Go route ->
             go route ( model, cmd )
 
+        Visit path ->
+            ( model, Cmd.batch [ cmd, Nav.pushUrl model.key path ] )
+
         PrintPage ->
             ( model, Cmd.batch [ cmd, printPage () ] )
 

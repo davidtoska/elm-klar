@@ -26,6 +26,7 @@ type Route
     | AlertRuleNew
     | AlertRuleEdit Int
     | Silences
+    | Inbox
     | Deploys
     | Dependencies
     | Slos
@@ -78,6 +79,7 @@ parser =
         , Parser.map AlertRuleEdit (Parser.s "alert-rules" </> Parser.int </> Parser.s "edit")
         , Parser.map AlertRule (Parser.s "alert-rules" </> Parser.int)
         , Parser.map Silences (Parser.s "silences")
+        , Parser.map Inbox (Parser.s "alerts")
         , Parser.map Deploys (Parser.s "deploys")
         , Parser.map Dependencies (Parser.s "dependencies")
         , Parser.map Slos (Parser.s "slos")
@@ -158,6 +160,9 @@ href route =
 
         Silences ->
             "/silences"
+
+        Inbox ->
+            "/alerts"
 
         Deploys ->
             "/deploys"
@@ -268,6 +273,9 @@ permission route =
             Just "alert.edit"
 
         Silences ->
+            Just "alert.read"
+
+        Inbox ->
             Just "alert.read"
 
         Deploys ->
@@ -408,6 +416,9 @@ key route =
         Silences ->
             "silences"
 
+        Inbox ->
+            "alerts"
+
         Deploys ->
             "deploys"
 
@@ -511,6 +522,9 @@ title locale route =
 
         Silences ->
             pick "Silences" "Dempinger"
+
+        Inbox ->
+            pick "Alert inbox" "Varselinnboks"
 
         Deploys ->
             pick "Deploys" "Utrullinger"

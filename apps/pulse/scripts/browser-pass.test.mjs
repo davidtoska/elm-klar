@@ -84,6 +84,7 @@ async function coreRoutes() {
     ['/reports/reliability', 'Pålitelighetsrapport'],
     ['/reports/alerts', 'Varselstøy'],
     ['/status-page', 'Statusside'],
+    ['/alerts', 'Varselinnboks'],
     ['/settings', 'Innstillinger'],
     ['/print/incident/1000'],
     ['/print/postmortem/1'],

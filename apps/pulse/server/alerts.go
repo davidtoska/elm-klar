@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -166,42 +167,62 @@ func (c *Ctx) alreadyAcked(ev alertEventRow) error {
 const unackWindow = 10 * time.Second
 
 type unackBody struct {
-	EventID int64 `json:"eventId"`
+	EventID  int64   `json:"eventId"`
+	EventIDs []int64 `json:"eventIds"`
 }
 
-// unackAlert is POST /alerts/unack: the person who acknowledged takes it back within 10 seconds.
+// unackAlert is POST /alerts/unack: the person who acknowledged takes it back within 10 seconds. With
+// eventIds it takes back all of them ("acknowledge all"), or none when one cannot be.
 func (s *Server) unackAlert(c *Ctx) (any, error) {
 	var b unackBody
 	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
-	if b.EventID < 1 {
+	ids := b.EventIDs
+	if b.EventID != 0 {
+		ids = append(ids, b.EventID)
+	}
+	if len(ids) == 0 || len(ids) > 500 || slices.ContainsFunc(ids, func(id int64) bool { return id < 1 }) {
 		return nil, c.invalid(map[string]string{"eventId": c.Say("Name the alert.", "Si hvilken varsling.")})
 	}
-	ev, err := c.loadAlertEvent(b.EventID)
+	var ev alertEventRow
+	for _, id := range ids {
+		var err error
+		if ev, err = c.unack(id); err != nil {
+			return nil, err
+		}
+	}
+	if b.EventID == 0 {
+		return map[string]any{"done": len(ids)}, nil
+	}
+	return ev, nil
+}
+
+func (c *Ctx) unack(id int64) (alertEventRow, error) {
+	ev, err := c.loadAlertEvent(id)
 	if err != nil {
-		return nil, err
+		return ev, err
 	}
 	if ev.AckedBy == nil || ev.AckedAt == nil {
-		return nil, c.Fail(409, "notAcknowledged", "That alert is not acknowledged.", "Den varslingen er ikke bekreftet.")
+		return ev, c.Fail(409, "notAcknowledged", "That alert is not acknowledged.", "Den varslingen er ikke bekreftet.")
 	}
 	var by int64
-	if err = c.DB.QueryRow(`SELECT acked_by FROM alert_events WHERE id=?`, b.EventID).Scan(&by); err != nil {
-		return nil, err
+	if err = c.DB.QueryRow(`SELECT acked_by FROM alert_events WHERE id=?`, id).Scan(&by); err != nil {
+		return ev, err
 	}
 	if by != c.User.ID {
-		return nil, c.Fail(403, "notYourAck", "Only the person who acknowledged can undo it.", "Bare den som bekreftet kan angre.")
+		return ev, c.Fail(403, "notYourAck", "Only the person who acknowledged can undo it.", "Bare den som bekreftet kan angre.")
 	}
 	if c.Now().Sub(time.UnixMilli(*ev.AckedAt)) > unackWindow {
-		return nil, c.Fail(409, "tooLate", "It is more than 10 seconds since you acknowledged.", "Det er mer enn 10 sekunder siden du bekreftet.")
+		return ev, c.Fail(409, "tooLate", "It is more than 10 seconds since you acknowledged.", "Det er mer enn 10 sekunder siden du bekreftet.")
 	}
-	if _, err = c.DB.Exec(`UPDATE alert_events SET acked_by=NULL,acked_at=NULL WHERE id=?`, b.EventID); err != nil {
-		return nil, err
+	if _, err = c.DB.Exec(`UPDATE alert_events SET acked_by=NULL,acked_at=NULL WHERE id=?`, id); err != nil {
+		return ev, err
 	}
-	if err = c.Audit("alert.unack", "alert", fmtID(b.EventID), c.User.Name+" undid the acknowledge of "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
-		return nil, err
+	if err = c.Audit("alert.unack", "alert", fmtID(id), c.User.Name+" undid the acknowledge of "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
+		return ev, err
 	}
-	return c.loadAlertEvent(b.EventID)
+	return c.loadAlertEvent(id)
 }
 
 // alertTile is the overview's alert tile: how many alerts fire, by level.

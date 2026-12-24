@@ -26,10 +26,13 @@ type alias Undo =
     { key : String, path : String, body : E.Value }
 
 
+{-| `Go` asks first when the page holds unsaved work. `Visit` is an address with a query, for a page that holds none.
+-}
 type Out
     = Notify Theme.Tone String
     | Replace String
     | Go Route
+    | Visit String
     | SessionEnded
     | PrintPage
     | Undoable String Undo

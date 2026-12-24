@@ -65,6 +65,7 @@ shortcuts settings messages pageKeys =
     , goTo 's' Route.Services (Copy.goToServices l)
     , goTo 'i' Route.Incidents (Incidents.goToIncidents l)
     , goTo 'l' Route.Logs (Logs.navLogs l)
+    , goTo 'a' Route.Inbox (Route.title l Route.Inbox)
     , goTo 'r' Route.AlertRules (Alerts.navRules l)
     , goTo 'm' Route.Postmortems (Route.title l Route.Postmortems)
     , goTo 't' Route.ActionItems (Route.title l Route.ActionItems)
@@ -119,7 +120,7 @@ navigation ctx =
               else
                 []
             , if ctx.can "alert.read" then
-                [ item Route.AlertRules (Alerts.navRules l) Icon.bell, item Route.Silences (Alerts.navSilences l) Icon.pause ]
+                [ item Route.Inbox (Route.title l Route.Inbox) Icon.inbox, item Route.AlertRules (Alerts.navRules l) Icon.bell, item Route.Silences (Alerts.navSilences l) Icon.pause ]
 
               else
                 []

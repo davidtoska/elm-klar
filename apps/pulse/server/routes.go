@@ -59,6 +59,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/logs/{id}/context", "logs.read", handle(s.logContext))
 	a.Route("GET /api/traces/{id}", "logs.read", handle(s.traceLines))
 	a.Route("GET /api/alerts", "alert.read", handle(s.listFiring))
+	a.Route("GET /api/alerts/inbox", "alert.read", handle(s.getInbox))
+	a.Route("POST /api/alerts/ack", "alert.ack", handle(s.ackMany))
 	a.Route("POST /api/alerts/unack", "alert.ack", handle(s.unackAlert))
 	a.Route("POST /api/alerts/{id}/ack", "alert.ack", handle(s.ackAlert))
 	a.Route("GET /api/alert-rules", "alert.read", handle(s.listAlertRules))

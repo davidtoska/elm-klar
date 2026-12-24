@@ -16,6 +16,7 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Chart as Chart
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -352,14 +353,21 @@ tiles ctx model =
         remote name =
             Dict.get name model.tiles |> Maybe.withDefault Remote.NotAsked
 
-        count name label =
+        count name label route =
             Stat.view
-                [ Stat.id ("tile-" ++ name)
-                , Stat.label label
-                , Stat.onRetry (RetryTile name)
-                , Stat.remote (remote name) (\t -> [ Stat.int (round (Maybe.withDefault 0 t.value)) ])
-                , Stat.settings ctx.settings
-                ]
+                ([ Stat.id ("tile-" ++ name)
+                 , Stat.label label
+                 , Stat.onRetry (RetryTile name)
+                 , Stat.remote (remote name) (\t -> [ Stat.int (round (Maybe.withDefault 0 t.value)) ])
+                 , Stat.settings ctx.settings
+                 ]
+                    ++ (if Route.permission route |> Maybe.map ctx.can |> Maybe.withDefault True then
+                            [ Stat.href (Link.internal (Route.href route)) ]
+
+                        else
+                            []
+                       )
+                )
 
         measured name label places unit =
             Stat.view
@@ -390,8 +398,8 @@ tiles ctx model =
                 ]
     in
     Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-        [ count "incidents" (Copy.tileIncidents l)
-        , count "alerts" (Copy.tileAlerts l)
+        [ count "incidents" (Copy.tileIncidents l) Route.Incidents
+        , count "alerts" (Copy.tileAlerts l) Route.Inbox
         , measured "errorRate" (Copy.tileErrorRate l) 2 "%"
         , measured "latency" (Copy.tileLatency l) 0 "ms"
         ]
