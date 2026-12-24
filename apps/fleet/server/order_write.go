@@ -10,7 +10,7 @@ import (
 )
 
 // Creating and editing an order (plan screen 4 and section 3). One function, validateOrder,
-// holds every rule; the import (F30) will call it for each row.
+// holds every rule; the import (imports.go) calls its checks for each row.
 
 type newAddressIn struct {
 	Street     string `json:"street"`
@@ -77,13 +77,30 @@ func (p *problems) merge(err error) error {
 // rules of the order's state. cur is nil for a new order. It writes nothing except a new
 // recipient address, and only when every other check passed.
 func (c *Ctx) validateOrder(in orderIn, cur *order, curAddress int64) (resolvedOrder, error) {
+	res, p, err := c.checkOrder(in, cur, curAddress)
+	if err != nil {
+		return res, err
+	}
+	if len(p) > 0 {
+		return res, validation(p...)
+	}
+	if res.newAddress {
+		if err := c.storeNewAddress(in, &res); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// checkOrder is validateOrder without a write: the resolved order and every field problem.
+func (c *Ctx) checkOrder(in orderIn, cur *order, curAddress int64) (resolvedOrder, problems, error) {
 	var res resolvedOrder
 	var p problems
 	var active bool
 	err := c.db.QueryRow("SELECT name,active FROM customers WHERE id=?", in.CustomerID).Scan(&res.customerName, &active)
 	customerOK := err == nil && active
 	if err != nil && err != sql.ErrNoRows {
-		return res, err
+		return res, nil, err
 	}
 	if !customerOK {
 		p.add("customerId", "Choose a customer.", "Velg en kunde.")
@@ -127,15 +144,15 @@ func (c *Ctx) validateOrder(in orderIn, cur *order, curAddress int64) (resolvedO
 	}
 	if customerOK {
 		if err := c.resolveAddress(in, &res, &p); err != nil {
-			return res, err
+			return res, nil, err
 		}
 	}
 	if res.depotID != 0 {
 		if err := c.requireDepot(res.depotID); err != nil {
-			return res, err
+			return res, nil, err
 		}
 		if err := c.depotRules(in, res.depotID, &p); err != nil {
-			return res, err
+			return res, nil, err
 		}
 	}
 	if cur != nil && cur.Status == "planned" && cur.RouteCode != nil {
@@ -151,25 +168,25 @@ func (c *Ctx) validateOrder(in orderIn, cur *order, curAddress int64) (resolvedO
 			p.add("addressId", first, firstNB)
 		}
 	}
-	if len(p) > 0 {
-		return res, validation(p...)
+	return res, p, nil
+}
+
+// storeNewAddress places the recipient address that checkOrder accepted and stores it.
+func (c *Ctx) storeNewAddress(in orderIn, res *resolvedOrder) error {
+	now := stamp(c.now())
+	area, x, y, err := placeAddress(c.db, res.depotID, in.NewAddress.PostalCode, in.NewAddress.Street)
+	if err != nil {
+		return err
 	}
-	if res.newAddress {
-		now := stamp(c.now())
-		area, x, y, err := placeAddress(c.db, res.depotID, in.NewAddress.PostalCode, in.NewAddress.Street)
-		if err != nil {
-			return res, err
-		}
-		r, err := c.db.Exec(`INSERT INTO addresses(customer_id,kind,label,street,postal_code,city,depot_id,area_id,x_m,y_m,created_at,updated_at)
+	r, err := c.db.Exec(`INSERT INTO addresses(customer_id,kind,label,street,postal_code,city,depot_id,area_id,x_m,y_m,created_at,updated_at)
 			VALUES(?,'recipient',?,?,?,?,?,?,?,?,?,?)`, in.CustomerID, strings.TrimSpace(in.NewAddress.Label), strings.TrimSpace(in.NewAddress.Street),
-			in.NewAddress.PostalCode, res.city, res.depotID, area, x, y, now, now)
-		if err != nil {
-			return res, err
-		}
-		res.addressID, _ = r.LastInsertId()
-		res.postalCode = in.NewAddress.PostalCode
+		in.NewAddress.PostalCode, res.city, res.depotID, area, x, y, now, now)
+	if err != nil {
+		return err
 	}
-	return res, nil
+	res.addressID, _ = r.LastInsertId()
+	res.postalCode = in.NewAddress.PostalCode
+	return nil
 }
 
 // resolveAddress finds the address the order goes to: a site or earlier address of the customer,
@@ -274,6 +291,34 @@ func b2n(b bool) int {
 	return 0
 }
 
+// insertOrder stores a checked order with its first event; importID is 0 when a person typed it.
+func (c *Ctx) insertOrder(number string, in orderIn, res resolvedOrder, importID int64) (int64, error) {
+	var code any
+	if in.CodeRequired {
+		d, err := drawCode()
+		if err != nil {
+			return 0, err
+		}
+		code = d
+	}
+	now := stamp(c.now())
+	r, err := c.db.Exec(`INSERT INTO orders(number,customer_id,customer_name,address_id,city,postal_code,recipient_name,recipient_phone,language,depot_id,service,status,
+		due_on,window_from_min,window_to_min,priority,weight_g,volume_l,parcels,cooled,needs_tail_lift,pod_required,delivery_code,cod_minor,price_minor,reference,
+		instructions,attempts,import_id,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+		number, in.CustomerID, res.customerName, res.addressID, res.city, res.postalCode, strings.TrimSpace(in.RecipientName), strings.TrimSpace(in.RecipientPhone),
+		in.Language, res.depotID, in.Service, in.DueOn, in.WindowFromMin, in.WindowToMin, in.Priority, in.WeightG, in.VolumeL, in.Parcels,
+		b2n(in.Cooled), b2n(in.NeedsTailLift), b2n(in.PodRequired), code, in.CodMinor, in.PriceMinor, strings.TrimSpace(in.Reference),
+		strings.TrimSpace(in.Instructions), nullable(importID), c.u.ID, now, now)
+	if err != nil {
+		return 0, err
+	}
+	id, _ := r.LastInsertId()
+	if err := c.orderEvent(id, 0, "created", "Created by "+c.u.Name); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
 // orderCreate is POST /api/orders.
 func (s *Server) orderCreate(c *Ctx) (any, error) {
 	var in orderIn
@@ -288,27 +333,8 @@ func (s *Server) orderCreate(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var code any
-	if in.CodeRequired {
-		d, err := drawCode()
-		if err != nil {
-			return nil, err
-		}
-		code = d
-	}
-	now := stamp(c.now())
-	r, err := c.db.Exec(`INSERT INTO orders(number,customer_id,customer_name,address_id,city,postal_code,recipient_name,recipient_phone,language,depot_id,service,status,
-		due_on,window_from_min,window_to_min,priority,weight_g,volume_l,parcels,cooled,needs_tail_lift,pod_required,delivery_code,cod_minor,price_minor,reference,
-		instructions,attempts,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`,
-		number, in.CustomerID, res.customerName, res.addressID, res.city, res.postalCode, strings.TrimSpace(in.RecipientName), strings.TrimSpace(in.RecipientPhone),
-		in.Language, res.depotID, in.Service, in.DueOn, in.WindowFromMin, in.WindowToMin, in.Priority, in.WeightG, in.VolumeL, in.Parcels,
-		b2n(in.Cooled), b2n(in.NeedsTailLift), b2n(in.PodRequired), code, in.CodMinor, in.PriceMinor, strings.TrimSpace(in.Reference),
-		strings.TrimSpace(in.Instructions), c.u.ID, now, now)
+	id, err := c.insertOrder(number, in, res, 0)
 	if err != nil {
-		return nil, err
-	}
-	id, _ := r.LastInsertId()
-	if err := c.orderEvent(id, 0, "created", "Created by "+c.u.Name); err != nil {
 		return nil, err
 	}
 	c.audit("order.create", "order", id, "Created order "+number, nil)

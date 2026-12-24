@@ -1,4 +1,4 @@
-module Route exposing (Route(..), fromUrl, key, target, title, toPath)
+module Route exposing (Route(..), fromUrl, importId, isImport, key, target, title, toPath)
 
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
@@ -17,6 +17,7 @@ import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
+import Copy.Import as ImportWords
 import Copy.Maintenance as MaintenanceWords
 import Copy.Plan as Plan
 import Copy.Reports as ReportWords
@@ -146,6 +147,9 @@ title locale route =
         MyStop _ ->
             Driver.myRoute locale
 
+        OrderImport _ ->
+            ImportWords.word locale "title"
+
         Audit ->
             AdminWords.word locale "auditTitle"
 
@@ -203,6 +207,7 @@ type Route
     | ExceptionShow Int
     | MyRoute
     | MyStop Int
+    | OrderImport (Maybe Int)
     | Audit
     | AdminUsers
     | AdminRoles
@@ -263,12 +268,36 @@ parser =
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
         , Parser.map MyRoute (Parser.s "my-route")
         , Parser.map MyStop (Parser.s "my-route" </> Parser.s "stops" </> Parser.int)
+        , Parser.map (OrderImport Nothing) (Parser.s "orders" </> Parser.s "import")
+        , Parser.map (Just >> OrderImport) (Parser.s "orders" </> Parser.s "import" </> Parser.int)
         , Parser.map Audit (Parser.s "audit")
         , Parser.map AdminUsers (Parser.s "admin" </> Parser.s "users")
         , Parser.map AdminRoles (Parser.s "admin" </> Parser.s "roles")
         , Parser.map AdminRules (Parser.s "admin" </> Parser.s "rules")
         , Parser.map Settings (Parser.s "settings")
         ]
+
+
+isImport : Route -> Bool
+isImport route =
+    case route of
+        OrderImport _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The batch of the import page, `Nothing` on its start page.
+-}
+importId : Route -> Maybe Int
+importId route =
+    case route of
+        OrderImport id ->
+            id
+
+        _ ->
+            Nothing
 
 
 toPath : Route -> String
@@ -384,6 +413,12 @@ toPath route =
 
         MyStop id ->
             "/my-route/stops/" ++ String.fromInt id
+
+        OrderImport Nothing ->
+            "/orders/import"
+
+        OrderImport (Just id) ->
+            "/orders/import/" ++ String.fromInt id
 
         Audit ->
             "/audit"
@@ -519,6 +554,9 @@ key route =
 
         MyStop _ ->
             "my-route"
+
+        OrderImport _ ->
+            "orders"
 
         Audit ->
             "audit"

@@ -26,6 +26,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Import as PageImport
 import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
@@ -60,6 +61,7 @@ type alias Model =
     , workOrders : WorkOrderScreens.Model
     , reports : ReportScreens.Model
     , admin : AdminScreens.Model
+    , imports : PageImport.Model
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -100,6 +102,7 @@ type Msg
     | WorkOrdersMsg WorkOrderScreens.Msg
     | ReportsMsg ReportScreens.Msg
     | AdminMsg AdminScreens.Msg
+    | ImportMsg PageImport.Msg
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg

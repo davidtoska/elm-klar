@@ -417,6 +417,9 @@ func TestEveryRouteIsHit(t *testing.T) {
 	app := newServer(t)
 	c := app.withRole("admin")
 	hit := map[string]bool{}
+	// the seed has no import: the routes with an import's id need one
+	shipper, _, _ := osloShipper(t, app)
+	expect(t, c.importFile(shipper, "hit.csv", enHeader+"A,,Kirkeveien 1,0366,2026-12-14,08:00,12:00,1,1,no,\n"), 201)
 	for _, rt := range app.routes() {
 		if rt.kind != kindRead {
 			if !f2WriteRoutes[rt.pattern] {

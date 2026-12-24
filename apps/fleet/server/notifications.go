@@ -94,15 +94,15 @@ func notifyRoutePublished(db querier, routeID int64, now time.Time) error {
 	return notifyUsers(db, users, notifyRoute, "route", routeID, "Route "+code+" is published", "You have a new run sheet", now)
 }
 
-// notifyImportCommitted tells the user who made the import (called by the import commit, F24).
+// notifyImportCommitted tells the user who made the import (called by the import commit).
 func notifyImportCommitted(db querier, importID int64, now time.Time) error {
 	var by int64
 	var name string
 	var rows int
-	if err := db.QueryRow("SELECT created_by,filename,rows FROM imports WHERE id=?", importID).Scan(&by, &name, &rows); err != nil {
+	if err := db.QueryRow("SELECT created_by,filename,(SELECT COUNT(*) FROM import_rows WHERE import_id=imports.id AND order_id IS NOT NULL) FROM imports WHERE id=?", importID).Scan(&by, &name, &rows); err != nil {
 		return err
 	}
-	return notifyUsers(db, []int64{by}, notifyImport, "import", importID, "Import "+name+" is committed", fmt.Sprintf("%d rows", rows), now)
+	return notifyUsers(db, []int64{by}, notifyImport, "import", importID, "Import "+name+" is committed", fmt.Sprintf("%d orders", rows), now)
 }
 
 type notificationRow struct {

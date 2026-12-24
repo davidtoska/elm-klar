@@ -9,6 +9,7 @@ import Api exposing (Order)
 import Context exposing (Context)
 import Copy
 import Copy.Bulk as BulkWords
+import Copy.Import as ImportWords
 import Copy.OrderForm as FormWords
 import Copy.OrderPage as Copy2
 import Copy.Orders as Words
@@ -40,6 +41,7 @@ type alias Config msg =
     , toMsg : Lists.Msg Order -> msg
     , onOpen : String -> msg
     , canWrite : Bool
+    , canImport : Bool
     , canCancel : Bool
     , bulk : Bulk.Model
     , toBulk : Bulk.Msg -> msg
@@ -95,6 +97,12 @@ view config =
                   else
                     []
                  )
+                    ++ (if config.canImport then
+                            [ Button.view [ Button.secondary, Button.id "orders-import", Button.icon Icon.upload, Button.href (Link.internal "/orders/import"), Button.settings settings ] (ImportWords.word locale "title") ]
+
+                        else
+                            []
+                       )
                     ++ [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
                 )
             ]
@@ -107,6 +115,7 @@ view config =
                 ]
                 config.page.list
             , customerChip config
+            , importChip config
             ]
         , Bulk.notice config.context config.toBulk config.bulk
         , Select.view (config.toMsg << Lists.Status)
@@ -186,6 +195,24 @@ windowLine config =
 
         _ ->
             Layout.stack [] []
+
+
+{-| The list shows the orders of one import (the `import` parameter, from the import page).
+-}
+importChip : Config msg -> Html msg
+importChip config =
+    case Api.paramValue "import" (ServerList.params config.page.list) of
+        Nothing ->
+            Layout.stack [] []
+
+        Just id ->
+            Tag.view
+                [ Tag.onRemove (config.toMsg (Lists.Quick "clearImport"))
+                , Tag.removeId "orders-import-chip-remove"
+                , Tag.removeLabel (ImportWords.word config.context.locale "chipRemove")
+                , Tag.settings config.context.settings
+                ]
+                (ImportWords.word config.context.locale "chip" ++ " #" ++ id)
 
 
 {-| The list is narrowed to one customer (the `customer` parameter, from the customer page): say

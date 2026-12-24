@@ -394,6 +394,9 @@ quick zone now name params =
         "clearCustomer" ->
             Api.withParam "customer" Nothing params
 
+        "clearImport" ->
+            Api.withParam "import" Nothing params
+
         "unplanned" ->
             Api.withParam "status" (Just "new") cleared
 

@@ -1946,7 +1946,7 @@ they are not a promise.
   opens the orders list with `status=failed` and the area in the address.
   Must not touch: dashboard endpoints.
 
-- [ ] **F29 Administration and audit** (sonnet; needs: F9)
+- [x] d8a15f36 (users, roles, rules, audit filters and drawer; browser-admin 5/5) **F29 Administration and audit** (sonnet; needs: F9)
   Goal: screens 28 and 29.
   Server: `admin.go` (users CRUD with the last-admin rule, roles), audit list filters and export.
   Client: `Page/Audit.elm` (`ServerList` + `Drawer` + `Diff`), `Page/Admin/Users.elm`,

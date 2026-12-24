@@ -111,7 +111,7 @@ chrome ctx config =
     , AppShell.actions
         [ config.live
         , languageToggle ctx config.onLocale
-        , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick config.onSignOut, Button.settings ctx.settings ] (Copy.signOut ctx.locale)
+        , Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onSignOut, Button.settings ctx.settings ] Icon.logOut (Copy.signOut ctx.locale)
         ]
     ]
 

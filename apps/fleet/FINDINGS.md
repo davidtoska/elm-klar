@@ -305,3 +305,15 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `RemoteView.view` returns `List (Html msg)`, unlike every other `view`: inside a list of children it needs a
   wrapping `Layout.stack`. The compile error points at the whole list, not at the call.
 - Klar gap: `PermissionMatrix` has fixed role columns, so "Administrator" is cut to "Administrat..." at 1280 px.
+
+## F30 CSV import (24 Dec 2026)
+
+- The rows are kept as the text the file had. A typed `DataGrid.number` column cannot show a text it cannot read:
+  the cell is empty, `DataGrid.rejected` marks it, and the server's message quotes the text.
+- Klar gap: a `DataGrid` column has no width, so a column of problem texts shows two words. The page lists the
+  problems in full above the grid.
+- `DataGrid.rejected` also marks cells of rows without typed text, when it is called after `accept`. The manual only
+  speaks of rows that were sent.
+- The language switch reached the page but not the server: messages and CSV files followed the browser's language.
+  Fleet's server now reads the saved language before klar sees the request; klar-go has no hook for it.
+- The top bar's brand lay under the bell at 390 px, because the bar had three buttons with text. Sign out is an icon now.

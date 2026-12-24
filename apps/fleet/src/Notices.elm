@@ -202,6 +202,9 @@ address item =
         "route" ->
             Route.toPath (Route.RouteShow item.entityId)
 
+        "import" ->
+            Route.toPath (Route.OrderImport (Just item.entityId))
+
         "order" ->
             Route.toPath (Route.OrderShow item.entityId)
 

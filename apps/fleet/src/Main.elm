@@ -23,6 +23,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Import as PageImport
 import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
@@ -30,7 +31,7 @@ import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
 import ReportScreens
-import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
+import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
@@ -90,6 +91,7 @@ init flags url key =
       , workOrders = WorkOrderScreens.init
       , reports = ReportScreens.init
       , admin = AdminScreens.init
+      , imports = PageImport.init ""
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -303,6 +305,9 @@ update msg model =
 
         ReportsMsg inner ->
             reportsUpdate inner model
+
+        ImportMsg inner ->
+            importStep model (PageImport.update (context model) inner model.imports)
 
         AdminMsg inner ->
             adminStep model (AdminScreens.update (adminEnv model) (context model) inner model.admin)

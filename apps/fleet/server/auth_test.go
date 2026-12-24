@@ -568,3 +568,21 @@ func decodeList(t *testing.T, raw []byte) []any {
 	}
 	return out
 }
+
+// The language a person saved wins over the browser's, in messages and in files.
+func TestSavedLanguageWins(t *testing.T) {
+	app := newServer(t)
+	c := app.dispatcher()
+	expect(t, c.write("PUT", "/api/preferences", map[string]string{"locale": "nb", "mode": "light", "density": "normal"}), 200)
+	r := c.send("GET", "/api/orders/999999", nil, "", "Accept-Language", "en-US")
+	if r.status != 404 || !strings.Contains(string(r.raw), "Fant ikke") || r.header.Get("Content-Language") != "nb" {
+		t.Errorf("message: %d %s (%s)", r.status, r.raw, r.header.Get("Content-Language"))
+	}
+	if file := c.send("GET", "/api/orders/export.csv", nil, "", "Accept-Language", "en-US"); !strings.Contains(string(file.raw), "Leveringsdato") {
+		t.Errorf("file: %.80s", file.raw)
+	}
+	other := app.manager().send("GET", "/api/orders/999999", nil, "", "Accept-Language", "nb-NO")
+	if !strings.Contains(string(other.raw), "Fant ikke") {
+		t.Errorf("without a saved language the browser's holds: %s", other.raw)
+	}
+}

@@ -29,7 +29,7 @@ after(async () => {
 const expectedRefusals = /status of 40[13]|Failed to load resource/;
 
 const signOut = async () => {
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
 };
 

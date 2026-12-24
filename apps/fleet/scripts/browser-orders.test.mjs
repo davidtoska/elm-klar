@@ -29,7 +29,7 @@ const clickText = (text, selector = 'button') => page.evaluate(`(() => {
 
 const signOut = async () => {
   if (await page.evaluate('!!document.querySelector("#sign-in-email")')) return;
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
 };
 
@@ -110,7 +110,7 @@ test('F22 a saved view with its layout is applied, a new one is saved, and both 
   })();
   assert.ok(afterSave.some(v => v.name === 'F22 Failed ones') && afterSave.some(v => v.name === 'Unplanned orders'), 'the server holds both views');
   // sign out and in again: the views come back from the server
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
   await signIn(page, server.url, people.dana, '/orders?window=all');
   await see(page, 'Orders');
@@ -166,7 +166,7 @@ test('F22 routes: the seeded view narrows the list to its status, a new view is 
   await page.wait(`location.search.includes('rule=') && !location.search.includes('draft')`, 'the out filter');
   const saved = await saveView(cookie, 'routes', 'routes', 'F22 Routes out');
   assert.ok(saved.some(v => v.name === 'Drafts'), 'the seeded view is kept');
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
   await signIn(page, server.url, people.dana, '/routes?window=all');
   await see(page, 'Routes');
@@ -192,7 +192,7 @@ test('F22 exceptions: the seeded view asks the queue for open ones only, a new v
   await page.wait(`/status=open(&|$)/.test(${exportHref})`, 'the queue asks for open only');
   const saved = await saveView(cookie, 'exceptions', 'exceptions', 'F22 Open ones again');
   assert.ok(saved.some(v => v.name === 'Open exceptions'), 'the seeded view is kept');
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
   await signIn(page, server.url, people.dana, '/exceptions');
   await see(page, 'Exceptions');

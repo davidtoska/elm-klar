@@ -9,6 +9,10 @@ import (
 // The write routes; TestEveryRouteIsHit relies on the tests of each slice to hit them.
 var f2WriteRoutes = map[string]bool{
 	"PUT /api/preferences":            true,
+	"POST /api/imports":               true, // the import writes are hit by imports_test.go
+	"PUT /api/imports/{id}/rows":      true,
+	"POST /api/imports/{id}/commit":   true,
+	"POST /api/imports/{id}/discard":  true,
 	"POST /api/users":                 true, // the user writes are hit by admin_test.go
 	"PUT /api/users/{id}":             true,
 	"POST /api/users/{id}/deactivate": true,

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"net"
@@ -190,9 +192,26 @@ func openServer(database, public string, now func() time.Time, demo bool) (*Serv
 	return s, nil
 }
 
+// preferLanguage lets the language the signed-in person saved win over the browser's: the page, the
+// messages and the CSV files then speak the same language, also after the switch in the top bar.
+func (s *Server) preferLanguage(r *http.Request) {
+	cookie, err := r.Cookie("fleet_session")
+	if err != nil {
+		return
+	}
+	sum := sha256.Sum256([]byte(cookie.Value))
+	var locale string
+	err = s.store.db.QueryRow(`SELECT COALESCE(json_extract(p.json,'$.locale'),'') FROM klar_sessions k JOIN preferences p ON p.user_id=k.user_id WHERE k.token_hash=?`,
+		hex.EncodeToString(sum[:])).Scan(&locale)
+	if err == nil && (locale == langEN || locale == langNB) {
+		r.Header.Set("Accept-Language", locale)
+	}
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		// KLAR-GO GAP: Content-Language on every API answer (the client and tests read it).
+		s.preferLanguage(r)
 		w.Header().Set("Content-Language", languageOf(r))
 	}
 	s.app.ServeHTTP(w, r)

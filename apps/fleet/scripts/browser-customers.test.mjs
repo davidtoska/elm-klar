@@ -130,7 +130,7 @@ test('F21 the history of a customer shows an edit with its diff (for a manager)'
   assert.equal(edit.status, 200, JSON.stringify(edit.body));
   // a dispatcher cannot read the audit trail: the manager signs in on the same browser
   await signIn(page, server.url, people.dana, '/customers');
-  await page.click('button', 'Sign out');
+  await page.click('button[aria-label="Sign out"]');
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
   await signIn(page, server.url, people.ada, `/customers/${id}`);
   await page.wait("!!document.querySelector('#customer-history details')", 'the history with a diff');

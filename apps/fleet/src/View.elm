@@ -17,6 +17,7 @@ import Html.Attributes
 import Html.Keyed as Keyed
 import Klar
 import Klar.AppShell as AppShell
+import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
@@ -29,6 +30,7 @@ import Navigation
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Import as PageImport
 import Page.Maintenance as PageMaintenance
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
@@ -132,7 +134,7 @@ appFrame model user =
                     Nothing ->
                         []
                )
-            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "0.5rem", Html.Attributes.style "align-items" "center" ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live }
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Layout.row [ Layout.gap 2, Layout.alignCenter ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
@@ -150,7 +152,10 @@ orderOverlays model ctx =
             List.map (Overlay.map WorkOrdersMsg) (WorkOrderScreens.overlays ctx model.route model.workOrders)
 
         _ ->
-            if model.route == Route.Orders then
+            if Route.isImport model.route then
+                List.map (Overlay.map ImportMsg) (PageImport.overlays ctx model.imports)
+
+            else if model.route == Route.Orders then
                 List.map (Overlay.map OrdersBulkMsg) (OrdersBulk.overlays ctx model.ordersBulk)
 
             else if Route.key model.route == "customers" then
@@ -263,6 +268,7 @@ pageView model user =
                     , toMsg = OrdersMsg
                     , onOpen = Go
                     , canWrite = List.member "order.write" user.permissions
+                    , canImport = List.member "order.import" user.permissions
                     , canCancel = List.member "order.cancel" user.permissions
                     , bulk = model.ordersBulk
                     , toBulk = OrdersBulkMsg
@@ -351,6 +357,9 @@ pageView model user =
 
         Route.MyStop _ ->
             driverPage
+
+        Route.OrderImport _ ->
+            only (List.member "order.import" user.permissions) (PageImport.view ctx model.imports |> Html.map ImportMsg)
 
         Route.Audit ->
             adminPage "audit.read"

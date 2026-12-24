@@ -1,4 +1,4 @@
-module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
+module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -18,6 +18,7 @@ import Live
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Import as PageImport
 import Page.Maintenance as Maintenance
 import Page.Orders.Bulk as OrdersBulk
 import ReportScreens
@@ -56,6 +57,7 @@ forgetLists model =
         , workOrders = WorkOrderScreens.init
         , reports = ReportScreens.init
         , admin = AdminScreens.init
+        , imports = PageImport.init ""
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -191,6 +193,15 @@ reportsStep model step =
     )
 
 
+{-| A step of the import: unsaved corrections ask before leaving, an uploaded file opens its batch.
+-}
+importStep : Model -> PageImport.Step -> ( Model, Cmd Msg )
+importStep model step =
+    ( expireOnMaybe step.expired { model | imports = step.model, guard = LeaveGuard.setDirty () (step.dirty && Route.isImport model.route) model.guard }
+    , Cmd.batch [ Cmd.map ImportMsg step.cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )
+
+
 {-| A step of the audit log and the administration screens.
 -}
 adminStep : Model -> AdminScreens.Step -> ( Model, Cmd Msg )
@@ -202,7 +213,10 @@ adminStep model step =
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
 enterScreens user model =
-    if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
+    if Route.isImport model.route && List.member "order.import" user.permissions then
+        Just (importStep model (PageImport.enter (Types.context model) (model.seed ++ "-i" ++ String.fromInt model.visits) (Route.importId model.route) model.imports))
+
+    else if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
         Just (customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers))
 
     else if List.member (Route.key model.route) [ "drivers", "schedule" ] && List.member "driver.read" user.permissions then
