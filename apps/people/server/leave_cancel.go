@@ -47,7 +47,7 @@ func (s *Server) cancelLeave(q *req, db DB) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := db.Exec(`UPDATE leave_requests SET status='cancelled',version=version+1,updated_at=? WHERE id=?`, now, id); err != nil {
+		if _, err := db.Exec(`UPDATE leave_requests SET status='cancelled',is_open=0,version=version+1,updated_at=? WHERE id=?`, now, id); err != nil {
 			return nil, err
 		}
 		if err := q.audit(db, "cancel", "leave", id, fmt.Sprintf("Cancelled the %s leave of %s; %s days came back", l.Type, l.EmployeeName, fmtDays(back))); err != nil {
@@ -76,7 +76,13 @@ func (s *Server) shortenLeave(q *req, db DB, l *leaveRequest, lastDay, action st
 		return err
 	}
 	amount := l.AmountC - back
-	if _, err := db.Exec(`UPDATE leave_requests SET end_date=?,amount_c=?,days=?,half_end=0,version=version+1,updated_at=? WHERE id=?`, lastDay, amount, wholeDays(amount), now, l.ID); err != nil {
+	if _, err := db.Exec(`UPDATE leave_requests SET end_date=?,amount_c=?,days=?,half_end=0,is_open=0,version=version+1,updated_at=? WHERE id=?`, lastDay, amount, wholeDays(amount), now, l.ID); err != nil {
+		return err
+	}
+	if err := cancelFollowUps(db, l.ID, now); err != nil {
+		return err
+	}
+	if err := endOnLeave(db, l.EmployeeID, s.today()); err != nil {
 		return err
 	}
 	name := strings.TrimPrefix(action, "leave.")

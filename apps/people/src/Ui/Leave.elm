@@ -141,8 +141,16 @@ facts ctx r =
             (item (Ui.pick ctx "Person" "Person") r.employeeName
                 ++ item (Ui.pick ctx "Avdeling" "Department") r.departmentName
                 ++ item (Ui.pick ctx "Type" "Type") (C.kindName lang r.code)
-                ++ item (Ui.pick ctx "Periode" "Period") (C.dateRange lang r.startDate r.endDate ++ halves ctx r)
+                ++ item (Ui.pick ctx "Periode" "Period") (C.period lang r ++ halves ctx r)
                 ++ item (Ui.pick ctx "Dager" "Days") (C.amount lang r.amountC)
+                ++ item (Ui.pick ctx "Sykmeldingsgrad" "Sick leave grade")
+                    (if r.gradePercent == 100 then
+                        ""
+
+                     else
+                        String.fromInt r.gradePercent ++ " %"
+                    )
+                ++ item (Ui.pick ctx "Registrert av" "Registered by") r.registeredByName
                 ++ item (Ui.pick ctx "Begrunnelse" "Reason") r.reason
                 ++ item (Ui.pick ctx "Status" "Status") (C.statusLabel lang r.status)
                 ++ item (Ui.pick ctx "Avgjort av" "Decided by") r.decidedByName
@@ -250,6 +258,10 @@ stepOf ctx s =
 
         [] ->
             Nothing
+
+
+
+-- KLAR GAP: a step's due time is a moment; a due day shows as "2026-06-17 00:00 UTC".
 
 
 withDue : String -> ApprovalFlow.Step Int -> ApprovalFlow.Step Int

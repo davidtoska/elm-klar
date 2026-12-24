@@ -628,6 +628,14 @@ formView ctx model types registers backTo =
 
               else
                 Html.text ""
+            , if Form.get fields.kind model.form == Just "sick" && model.editing == Nothing then
+                Layout.row [ Layout.gap 2 ]
+                    [ Text.muted (Ui.pick ctx "Vet du ikke siste dag, eller er du delvis syk?" "Is the last day unknown, or are you partly at work?")
+                    , Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.AbsenceNew Nothing))) (Ui.pick ctx "Meld sykdom" "Report sick")
+                    ]
+
+              else
+                Html.text ""
             , Form.textArea v fields.reason [ TextArea.rows 3, TextArea.settings ctx.settings ]
             ]
         , previewCard ctx model

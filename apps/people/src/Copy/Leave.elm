@@ -6,12 +6,14 @@ module Copy.Leave exposing
     , dateRange
     , daysUnit
     , flowLabel
+    , followUpName
     , halfEndWord
     , halfStartWord
     , kindName
     , leaveTypeName
     , ledgerKind
     , noteWord
+    , period
     , periodWord
     , savedWord
     , statusLabel
@@ -204,6 +206,12 @@ trailAction locale action =
         "cancel" ->
             p "Kansellert" "Cancelled" locale
 
+        "return" ->
+            p "Tilbake på jobb" "Back at work" locale
+
+        "followup" ->
+            p "Oppfølging gjort" "Follow-up done" locale
+
         "shorten" ->
             p "Forkortet" "Shortened" locale
 
@@ -280,6 +288,28 @@ dateRange locale from to =
 
     else
         date locale from ++ p " til " " to " locale ++ date locale to
+
+
+{-| The period of a request; an open sick leave has no last day yet.
+-}
+period : Locale -> { a | startDate : String, endDate : String, open : Bool } -> String
+period locale r =
+    if r.open then
+        p "Fra " "From " locale ++ date locale r.startDate ++ p ", ingen siste dag ennå" ", no last day yet" locale
+
+    else
+        dateRange locale r.startDate r.endDate
+
+
+{-| What a follow-up of a long sick leave is called.
+-}
+followUpName : Locale -> String -> String
+followUpName locale kind =
+    if kind == "meeting" then
+        p "Dialogmøte" "Dialogue meeting" locale
+
+    else
+        p "Oppfølgingsplan" "Follow-up plan" locale
 
 
 {-| ISO weekdays "12345" as "Monday to Friday"; other patterns as a list.

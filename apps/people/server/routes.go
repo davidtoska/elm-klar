@@ -107,6 +107,8 @@ func (s *Server) routes() {
 	a.Route("POST /api/leave/requests", "leave.request", h(s.createLeave))
 	a.Route("PUT /api/leave/requests/{id}", "leave.request", h(s.updateLeave))
 	a.Route("POST /api/leave/requests/{id}/cancel", "leave.request", h(s.cancelLeave))
+	a.Route("POST /api/leave/requests/{id}/return", "leave.request", h(s.returnFromSick))
+	a.Route("POST /api/leave/follow-ups/{id}/done", "leave.approve", h(s.completeFollowUp))
 	a.Route("POST /api/leave/requests/{id}/decision", "leave.approve", h(s.decisionRoute))
 	a.Route("POST /api/leave/requests/{id}/decision/revoke", "leave.approve", h(s.revokeDecision))
 	a.Route("POST /api/leave/requests/bulk/decision", "leave.approve", h(s.bulkDecision))

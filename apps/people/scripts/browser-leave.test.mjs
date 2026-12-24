@@ -52,6 +52,10 @@ test('J3 and J6: the manager approves with a, takes it back with u, rejects only
   const theirs = await sessionCookie(server.url, manager.email, manager.password);
   const first = await request(mine, '2027-02-01', '2027-02-03');
   const second = await request(mine, '2027-02-08', '2027-02-09');
+  // The seeded sick leave follow-ups are older than any request: this case is about decisions.
+  for (const i of (await api(server.url, theirs, 'GET', '/api/inbox')).body.items.filter(i => i.kind === 'followup')) {
+    assert.equal((await api(server.url, theirs, 'POST', `/api/leave/follow-ups/${i.id}/done`, { note: '' })).status, 200);
+  }
   const queued = (await api(server.url, theirs, 'GET', '/api/inbox')).body;
   assert.ok(queued.items.some(i => i.id === first) && queued.items.some(i => i.id === second), 'both requests are in the inbox');
   await signOutAndIn(manager);

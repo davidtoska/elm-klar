@@ -50,6 +50,12 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		return err
 	}
 
+	type chainKey struct {
+		employee, manager int64
+		chain             string
+		hr                bool
+	}
+	chains := map[chainKey][]planStep{}
 	insert := func(e *leaveEmployee, typ, start, end string, hs, he bool, status, reason string, days []workDay, cert bool) error {
 		amount := sumParts(days)
 		key := typ + "/" + e.Country
@@ -61,7 +67,19 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 			policies[key] = p
 		}
 		// Delegations hold today, so a manager's deputy is on the manager step of every request.
-		plan := buildChain(tx, e, policies[key], amount, start, todayS)
+		// The chain of a person depends on the manager of the first day and on the HR step.
+		var plan []planStep
+		if p := policies[key]; p.Chain != "none" {
+			k := chainKey{e.ID, managerOn(tx, e, start), p.Chain, needsHR(p, amount)}
+			kept, ok := chains[k]
+			if !ok {
+				kept = chainFrom(tx, e, k.manager, k.chain, k.hr, todayS)
+				chains[k] = kept
+			}
+			for _, st := range kept { // the decisions below belong to this request alone
+				plan = append(plan, planStep{st.label, append([]planApprover(nil), st.approvers...)})
+			}
+		}
 		if status == "pending" && len(plan) == 0 {
 			status = "approved" // nobody to ask: the request is approved when made
 		}
@@ -91,21 +109,23 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		}
 		id, _ := res.LastInsertId()
 		if len(plan) > 0 {
-			if _, err := insertChain(tx, id, plan, created[:10]); err != nil {
-				return err
-			}
 			when := decidedAt
 			if when == "" {
 				when = created
 			}
 			// The first approver of each step decided, or the first of the first step rejected.
-			switch status {
-			case "approved", "cancelled":
-				_, err = tx.Exec(`UPDATE approval_approvers SET decision='approved',decided_at=? WHERE rowid IN (SELECT MIN(a.rowid) FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id WHERE s.subject='leave' AND s.subject_id=? GROUP BY s.id)`, when, id)
-			case "rejected":
-				_, err = tx.Exec(`UPDATE approval_approvers SET decision='rejected',decided_at=?,comment=? WHERE rowid=(SELECT MIN(a.rowid) FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id WHERE s.subject='leave' AND s.subject_id=? AND s.position=1)`, when, comment, id)
+			for i := range plan {
+				if len(plan[i].approvers) == 0 {
+					continue
+				}
+				switch first := &plan[i].approvers[0]; {
+				case status == "approved" || status == "cancelled":
+					first.decision, first.at = "approved", when
+				case status == "rejected" && i == 0:
+					first.decision, first.at, first.comment = "rejected", when, comment
+				}
 			}
-			if err != nil {
+			if _, err := insertChain(tx, id, plan, created[:10]); err != nil {
 				return err
 			}
 		}
@@ -115,8 +135,24 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		return nil
 	}
 
+	// The day and request rows are indexed once they are all written; one index stays
+	// for the few overlap checks of the fixed cases.
+	indexRequests, err := deferIndexes(rawTx, map[string]bool{"leave_employee": true}, "leave_requests", "leave_days", "approval_steps", "approval_approvers")
+	if err != nil {
+		return err
+	}
 	kinds := []string{"vacation", "vacation", "vacation", "vacation", "sick", "sick", "care", "parental", "unpaid"}
+	holidays := map[string]map[string]holidayHit{} // by country, every year
 	for _, e := range people {
+		if holidays[e.Country] == nil {
+			if holidays[e.Country], err = holidaysIn(tx, e.Country, "0000", "9999"); err != nil {
+				return err
+			}
+		}
+		spans, err := patternsIn(tx, e.ID, "0000-01-01", "9999-12-31")
+		if err != nil {
+			return err
+		}
 		hire, _ := parseDate(e.HireDate)
 		if hire.After(today) {
 			continue
@@ -154,10 +190,7 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 				end = time.Date(start.Year(), 12, 31, 0, 0, 0, 0, time.UTC)
 			}
 			half := typ == "vacation" && r.intn(8) == 0
-			days, _, err := workingDays(tx, e, start.Format(dateLayout), end.Format(dateLayout), half, false)
-			if err != nil {
-				return err
-			}
+			days, _ := countDays(e, holidays[e.Country], spans, start.Format(dateLayout), end.Format(dateLayout), half, false)
 			cursor = end.AddDate(0, 0, 1)
 			if len(days) == 0 {
 				continue
@@ -242,10 +275,20 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 			return err
 		}
 	}
+	if err := indexRequests(); err != nil {
+		return err
+	}
 	if err := seedComments(rawTx); err != nil {
 		return err
 	}
-	return backfillLedger(tx, todayS, todayS+"T07:00:00Z")
+	indexLedger, err := deferIndexes(rawTx, map[string]bool{"leave_ledger_person": true}, "leave_ledger")
+	if err != nil {
+		return err
+	}
+	if err := backfillLedger(tx, todayS, todayS+"T07:00:00Z"); err != nil {
+		return err
+	}
+	return indexLedger()
 }
 
 // seedDelegations writes the deputies of the demo company: three hold today (the CEO's

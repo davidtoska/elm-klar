@@ -43,6 +43,12 @@ func rollForward(db *sql.DB, today, now string) error {
 				return err
 			}
 		}
+		if err := growOpenSpells(tx, today, now); err != nil {
+			return err
+		}
+		if err := makeFollowUps(tx, today, now); err != nil {
+			return err
+		}
 		if err := updateOnLeave(tx, from, today); err != nil {
 			return err
 		}

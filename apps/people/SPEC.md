@@ -392,3 +392,13 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - `GET /api/goals?employee=` (the viewer's own without it; each goal carries its updates, newest first), `POST /api/goals`, `PUT /api/goals/{id}` (title, description, due date), `POST /api/goals/{id}/updates` (progress 0-100, status `open`/`achieved`/`missed`/`dropped`, note). All need `reviews.participate`, and the person, a manager above them or `reviews.manage`; anyone else gets 404. `version` older than the goal is 409.
 - "Achieved" sets the progress to 100. The due date of a new goal is today or later; an existing goal may keep a date that has passed. Goals are not deleted: "dropped" is the end of one.
 - The review form lists the person's goals read only, above the competencies.
+
+## Sick leave follow-up (S28)
+
+- Migration 14 `sick_followups` (`plan` due on day 28, `meeting` due on day 49; `open`, `done`, `cancelled`) and other indexes on the leave tables. Seed version 11 adds sick leaves that run now, some with a grade.
+- A sick leave may be registered without a last day (`endDate` empty): it is approved at once, has `open: true`, and the daily roll-forward adds the working days until it is closed. `gradePercent` is 20 to 100; a day counts as that part of a day.
+- `leave.approve` with the person as a direct report, or `leave.override`, registers sick and care leave for somebody else (`employeeId` in the body); the person gets a notification and the request says who registered it.
+- `POST /api/leave/requests/{id}/return` (`leave.request`; the person, the manager or HR; body `lastDay`) closes it, corrects the days and drops open follow-ups. `POST /api/leave/follow-ups/{id}/done` (`leave.approve`; body `note`).
+- `GET /api/leave/requests/{id}` has `spell` for an approved sick leave: the day it is on, the days of the employer period (16 in Norway), `canReturn` and the follow-ups. `GET /api/employees/{id}/leave-balances` has `canRegister` and `openSpell`.
+- The Inbox is a union of kinds (`leave`, `followup`); an item is listed only while the step it belongs to is the one being decided and the person has not decided it.
+- Client: `/leave/absence` (oneself) and `/people/:id/absence` (`Page/Absence.elm`), the card "Following up the sick leave" on the request (`Page/SickSpell.elm`).

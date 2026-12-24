@@ -213,6 +213,7 @@ view config model =
         actions =
             permitted "leave.request"
                 [ go (pick "Søk om fravær" "Request time off") Icon.calendar Route.LeaveNew
+                , go (pick "Meld sykdom" "Report sick") Icon.calendar (Route.AbsenceNew Nothing)
                     |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'n', Shortcut.char 'l' ])
                 ]
                 ++ [ CommandPalette.item (pick "Bytt språk" "Switch language") config.toggleLanguage |> CommandPalette.withIcon Icon.globe |> CommandPalette.withKeywords [ "language", "norsk", "english" ]

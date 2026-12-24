@@ -180,7 +180,11 @@ func postHireGrants(db DB, emp int64, start, now string) error {
 		return err
 	}
 	t, _ := time.Parse(dateLayout, start)
-	return postGrantsFor(db, pc, e, start, t.Year(), int(t.Month()), false, false, now)
+	batch := &ledgerBatch{db: db, now: now}
+	if err := postGrantsFor(db, pc, batch, e, start, t.Year(), int(t.Month()), false, false); err != nil {
+		return err
+	}
+	return batch.flush()
 }
 
 // listLocations answers the pick list of the hire wizard.

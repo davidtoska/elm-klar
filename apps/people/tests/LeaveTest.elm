@@ -29,7 +29,7 @@ suite =
         , describe "decoders"
             [ test "a preview with a rule that refuses it" <|
                 \_ ->
-                    D.decodeString Leave.previewDecoder """{"fields":{"endDate":"No"},"amountC":0,"days":0,"workingDays":[],"holidays":[],"years":[],"projected":false,"teammates":[],"coverageDays":[],"approvers":[],"needsCertificate":false,"workDays":"12345","chain":"manager","status":"pending"}"""
+                    D.decodeString Leave.previewDecoder """{"fields":{"endDate":"No"},"amountC":0,"days":0,"workingDays":[],"holidays":[],"years":[],"projected":false,"teammates":[],"coverageDays":[],"approvers":[],"needsCertificate":false,"workDays":"12345","chain":"manager","status":"pending","open":false}"""
                         |> Result.map (\p -> ( p.projected, p.approvers ))
                         |> Expect.equal (Ok ( False, [] ))
             , test "a request page with a deputy step" <|
@@ -50,7 +50,7 @@ suite =
 
 detailJson : String
 detailJson =
-    """{"request":{"id":7,"employeeId":3,"employeeName":"A","departmentName":"D","type":"vacation","startDate":"2027-05-17","endDate":"2027-05-21","halfStart":false,"halfEnd":false,"amountC":500,"days":5,"status":"pending","reason":"","needsCertificate":false,"version":1,"createdAt":1780000000000,"decidedByName":"","decidedAt":null,"decisionComment":"","canEdit":true,"canCancel":true,"canShorten":false},
+    """{"request":{"id":7,"employeeId":3,"employeeName":"A","departmentName":"D","type":"vacation","startDate":"2027-05-17","endDate":"2027-05-21","halfStart":false,"halfEnd":false,"amountC":500,"days":5,"status":"pending","reason":"","needsCertificate":false,"version":1,"createdAt":1780000000000,"decidedByName":"","decidedAt":null,"decisionComment":"","open":false,"gradePercent":100,"registeredByName":"","canEdit":true,"canCancel":true,"canShorten":false},
 "steps":[{"id":1,"position":1,"label":"Manager","quorum":"any","due":"2026-06-17","status":"inProgress","approvers":[{"employeeId":4,"name":"Astrid","decision":"pending","decidedAt":null,"comment":"","actingFor":5,"actingForName":"Henrik","override":false,"escalated":false}]},
 {"id":2,"position":2,"label":"HR","quorum":"any","due":"2026-06-24","status":"waiting","approvers":[]}],
-"flow":"pending","comments":[],"trail":[],"canDecide":false,"canRevoke":false,"questionAsked":false}"""
+"flow":"pending","comments":[],"trail":[],"canDecide":false,"canRevoke":false,"questionAsked":false,"spell":null}"""

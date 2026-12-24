@@ -31,6 +31,7 @@ type Route
     | EmployeeDocuments Int
     | Leave
     | LeaveNew
+    | AbsenceNew (Maybe Int)
     | LeaveEdit Int
     | LeaveRequest Int
     | LeaveRequests
@@ -79,6 +80,8 @@ parser =
         , Parser.map Documents (s "documents")
         , Parser.map Leave (s "leave")
         , Parser.map LeaveNew (s "leave" </> s "new")
+        , Parser.map (AbsenceNew Nothing) (s "leave" </> s "absence")
+        , Parser.map (AbsenceNew << Just) (s "people" </> Parser.int </> s "absence")
         , Parser.map LeaveEdit (s "leave" </> s "requests" </> Parser.int </> s "edit")
         , Parser.map LeaveRequest (s "leave" </> s "requests" </> Parser.int)
         , Parser.map LeaveRequests (s "leave" </> s "requests")
@@ -194,6 +197,12 @@ href route =
 
         LeaveNew ->
             "/leave/new"
+
+        AbsenceNew Nothing ->
+            "/leave/absence"
+
+        AbsenceNew (Just id) ->
+            "/people/" ++ String.fromInt id ++ "/absence"
 
         LeaveEdit id ->
             "/leave/requests/" ++ String.fromInt id ++ "/edit"
@@ -366,6 +375,9 @@ title locale route =
 
                 LeaveNew ->
                     pick "Søk om fravær" "Request time off"
+
+                AbsenceNew _ ->
+                    pick "Meld fravær" "Report absence"
 
                 LeaveEdit _ ->
                     pick "Endre fraværssøknad" "Change leave request"

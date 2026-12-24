@@ -102,6 +102,9 @@ pageOf route =
         Route.LeaveNew ->
             TimeOff
 
+        Route.AbsenceNew Nothing ->
+            TimeOff
+
         Route.LeaveEdit _ ->
             TimeOff
 

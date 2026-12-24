@@ -126,7 +126,8 @@ func (s *Server) employeeLeaveBalances(q *req, db DB) (any, error) {
 		return nil, forbidden()
 	}
 	cards, err := s.balancesOf(db, e, year)
-	return map[string]any{"year": year, "employeeId": id, "items": cards}, err
+	return map[string]any{"year": year, "employeeId": id, "items": cards, "openSpell": openSpellOf(db, id),
+		"canRegister": id != q.user.EmployeeID && e.Status != "terminated" && (q.user.can("leave.override") || mayRegisterFor(q, e, "sick"))}, err
 }
 
 func (s *Server) leaveLedger(q *req, db DB) (any, error) {
@@ -198,5 +199,3 @@ func (s *Server) holidayList(q *req, db DB) (any, error) {
 	}
 	return map[string]any{"country": country, "year": year, "items": items}, rows.Err()
 }
-
-// actingFor resolves who a request is made for: oneself, or another person with leave.override.

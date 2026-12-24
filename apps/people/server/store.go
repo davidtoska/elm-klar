@@ -165,7 +165,8 @@ ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 	{Version: 11, Name: "performance", SQL: migration11},
 	// S18b: documents.
 	{Version: 12, Name: "documents", SQL: migration12},
-	{Version: 13, Name: "goals", SQL: migration13}}
+	{Version: 13, Name: "goals", SQL: migration13},
+	{Version: 14, Name: "sick follow-up", SQL: migration14}}
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own
 // migrations table into schema_migrations, so klar.Open runs only what is new.

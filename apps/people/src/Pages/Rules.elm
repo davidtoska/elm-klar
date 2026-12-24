@@ -54,6 +54,12 @@ requires route =
         Route.LeaveNew ->
             Just "leave.request"
 
+        Route.AbsenceNew Nothing ->
+            Just "leave.request"
+
+        Route.AbsenceNew (Just _) ->
+            Just "leave.approve"
+
         Route.LeaveCalendar ->
             Just "calendar.view"
 

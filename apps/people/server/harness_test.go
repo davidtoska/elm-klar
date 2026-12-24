@@ -253,3 +253,8 @@ func atDate(s *Server, day string) {
 	t, _ := time.Parse("2006-01-02", day)
 	s.now = func() time.Time { return t.Add(10 * time.Hour) }
 }
+
+// as signs in one of the other demo users (payroll, auditor, director, newhire).
+func (r roles) as(name string) *client {
+	return signIn(r.employee.t, r.employee.base, name+"@people.example", "people-"+name+"-1")
+}

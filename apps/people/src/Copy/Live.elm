@@ -76,6 +76,18 @@ title locale kind params =
         "leave.escalated" ->
             p "Søknad sendt videre til deg" "A request was passed on to you" locale
 
+        "leave.registered" ->
+            p "Fravær er registrert for deg" "An absence was registered for you" locale
+
+        "leave.returned" ->
+            p "Fraværet ditt er avsluttet" "Your absence was closed" locale
+
+        "sick.plan" ->
+            p ("Lag oppfølgingsplan for " ++ param "name" params) ("Make a follow-up plan for " ++ param "name" params) locale
+
+        "sick.meeting" ->
+            p ("Hold dialogmøte med " ++ param "name" params) ("Hold a dialogue meeting with " ++ param "name" params) locale
+
         "probation.ends" ->
             p ("Prøvetiden til " ++ param "name" params ++ " går ut") ("The probation of " ++ param "name" params ++ " ends") locale
 
@@ -118,6 +130,18 @@ body locale kind params =
 
         "leave.escalated" ->
             what
+
+        "leave.registered" ->
+            p (what ++ ", av " ++ by) (what ++ ", by " ++ by) locale
+
+        "leave.returned" ->
+            p ("Siste dag " ++ Leave.date locale (param "date" params) ++ ", av " ++ by) ("Last day " ++ Leave.date locale (param "date" params) ++ ", by " ++ by) locale
+
+        "sick.plan" ->
+            p ("Frist " ++ Leave.date locale (param "date" params)) ("Due " ++ Leave.date locale (param "date" params)) locale
+
+        "sick.meeting" ->
+            p ("Frist " ++ Leave.date locale (param "date" params)) ("Due " ++ Leave.date locale (param "date" params)) locale
 
         "probation.ends" ->
             Leave.date locale (param "date" params)

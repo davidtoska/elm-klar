@@ -18,6 +18,7 @@ import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
+import Klar.Icon.Science
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -175,7 +176,9 @@ view ctx model =
             [ PageHeader.title (Ui.pick ctx "Mitt fravær" "My time off")
             , PageHeader.subtitle (Ui.pick ctx "Saldo, hovedbok og søknader." "Balance, ledger and requests.")
             , PageHeader.actions
-                [ Button.view [ Button.primary, Button.id "request-leave", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.LeaveNew)), Button.settings ctx.settings ]
+                [ Button.view [ Button.secondary, Button.id "register-sick", Button.icon Klar.Icon.Science.heartPulse, Button.href (Link.internal (Route.href (Route.AbsenceNew Nothing))), Button.settings ctx.settings ]
+                    (Ui.pick ctx "Meld sykdom" "Report sick")
+                , Button.view [ Button.primary, Button.id "request-leave", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.LeaveNew)), Button.settings ctx.settings ]
                     (Ui.pick ctx "Søk om fravær" "Request time off")
                 ]
             ]
@@ -341,7 +344,7 @@ requestsCard ctx types model =
             , Table.columns
                 [ Table.link (Table.columnId "dates")
                     (Ui.pick ctx "Periode" "Period")
-                    { text = \r -> C.dateRange lang r.startDate r.endDate
+                    { text = \r -> C.period lang r
                     , target = \r -> Link.internal (Route.href (Route.LeaveRequest r.id))
                     }
                     []

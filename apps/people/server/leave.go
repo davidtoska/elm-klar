@@ -32,6 +32,9 @@ type leaveRequest struct {
 	DecidedByName    string `json:"decidedByName"`
 	DecidedAt        Moment `json:"decidedAt"`
 	DecisionComment  string `json:"decisionComment"`
+	Open             bool   `json:"open"`
+	GradePercent     int    `json:"gradePercent"`
+	RegisteredByName string `json:"registeredByName"`
 	CanEdit          bool   `json:"canEdit"`
 	CanCancel        bool   `json:"canCancel"`
 	CanShorten       bool   `json:"canShorten"`
@@ -39,9 +42,9 @@ type leaveRequest struct {
 }
 
 const leaveColumns = `r.id,r.employee_id,e.first_name||' '||e.last_name,d.name,r.kind,r.start_date,r.end_date,r.half_start,r.half_end,r.amount_c,r.days,r.status,r.reason,r.needs_certificate,r.version,r.created_at,
-	COALESCE(b.first_name||' '||b.last_name,''),r.decided_at,r.decision_comment,COALESCE(e.manager_id,0)`
+	COALESCE(b.first_name||' '||b.last_name,''),r.decided_at,r.decision_comment,COALESCE(e.manager_id,0),r.is_open,r.grade_percent,COALESCE(g.first_name||' '||g.last_name,'')`
 
-const leaveFrom = `leave_requests r JOIN employees e ON e.id=r.employee_id JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by`
+const leaveFrom = `leave_requests r JOIN employees e ON e.id=r.employee_id JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by LEFT JOIN employees g ON g.id=r.registered_by`
 
 const leaveSelect = `SELECT ` + leaveColumns + `
 	FROM ` + leaveFrom
@@ -50,7 +53,7 @@ func (s *Server) scanLeave(rows interface{ Scan(...any) error }, u *User) (leave
 	var l leaveRequest
 	var hs, he, nc int
 	err := rows.Scan(&l.ID, &l.EmployeeID, &l.EmployeeName, &l.DepartmentName, &l.Type, &l.StartDate, &l.EndDate, &hs, &he, &l.AmountC, &l.Days, &l.Status, &l.Reason, &nc, &l.Version, &l.CreatedAt,
-		&l.DecidedByName, &l.DecidedAt, &l.DecisionComment, &l.managerID)
+		&l.DecidedByName, &l.DecidedAt, &l.DecisionComment, &l.managerID, &l.Open, &l.GradePercent, &l.RegisteredByName)
 	if err != nil {
 		return l, err
 	}
@@ -245,29 +248,39 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"request": l, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
+	spell, err := s.spellOf(q, db, l)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"request": l, "spell": spell, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
 		"canDecide": canDecide, "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
 }
 
-func (q *req) actingFor(db DB, id int64) (*leaveEmployee, error) {
-	if id == 0 {
-		id = q.user.EmployeeID
+// actingFor resolves who a request is made for: oneself, a direct report whose sick or
+// care leave their manager registers, or anyone with leave.override.
+func (q *req) actingFor(db DB, id int64, typ string) (*leaveEmployee, error) {
+	if id == 0 || id == q.user.EmployeeID {
+		return loadLeaveEmployee(db, q.user.EmployeeID)
 	}
-	if id != q.user.EmployeeID && !q.user.can("leave.override") {
+	e, err := loadLeaveEmployee(db, id)
+	if q.user.can("leave.override") {
+		return e, err
+	}
+	if err != nil || !mayRegisterFor(q, e, typ) {
 		return nil, forbidden()
 	}
-	return loadLeaveEmployee(db, id)
+	return e, nil
 }
 
 // leavePreview answers the facts of a request before it is sent. A rule that
 // refuses it comes back in fields with status 200, so the form can show it live.
 func (s *Server) leavePreview(q *req, db DB) (any, error) {
-	e, err := q.actingFor(db, int64(q.intParam("employeeId", 0)))
+	e, err := q.actingFor(db, int64(q.intParam("employeeId", 0)), q.param("type"))
 	if err != nil {
 		return nil, err
 	}
 	in := leaveInput{EmployeeID: e.ID, Type: q.param("type"), StartDate: q.param("startDate"), EndDate: q.param("endDate"),
-		HalfStart: q.param("halfStart") == "true", HalfEnd: q.param("halfEnd") == "true", Reason: q.param("reason")}
+		HalfStart: q.param("halfStart") == "true", HalfEnd: q.param("halfEnd") == "true", Reason: q.param("reason"), GradePercent: q.intParam("gradePercent", 100)}
 	return q.checkLeave(db, e, in, s.today(), int64(q.intParam("requestId", 0)))
 }
 
@@ -276,7 +289,7 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	if err := q.decode(&in); err != nil {
 		return nil, err
 	}
-	e, err := q.actingFor(db, in.EmployeeID)
+	e, err := q.actingFor(db, in.EmployeeID, in.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -290,9 +303,10 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	if len(c.Fields) > 0 {
 		return nil, fieldErrors(c.Fields)
 	}
+	in.StartDate, in.EndDate = c.StartDate, c.EndDate
 	now := s.stamp()
-	res, err := db.Exec(`INSERT INTO leave_requests(employee_id,kind,start_date,end_date,days,status,reason,created_at,half_start,half_end,amount_c,needs_certificate,registered_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ID, in.Type, in.StartDate, in.EndDate, c.Days, c.Status, strings.TrimSpace(in.Reason), now, boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate), nullable(registeredBy(q, e)), now)
+	res, err := db.Exec(`INSERT INTO leave_requests(employee_id,kind,start_date,end_date,days,status,reason,created_at,half_start,half_end,amount_c,needs_certificate,registered_by,updated_at,is_open,grade_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.ID, in.Type, in.StartDate, in.EndDate, c.Days, c.Status, strings.TrimSpace(in.Reason), now, boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate), nullable(registeredBy(q, e)), now, boolInt(c.Open), c.GradePercent)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +327,16 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	}
 	if err := q.audit(db, "create", "leave", id, fmt.Sprintf("%s %s days of %s leave for %s from %s", verb, fmtDays(c.AmountC), in.Type, e.Name, in.StartDate)); err != nil {
 		return nil, err
+	}
+	if e.ID != q.user.EmployeeID && c.Status == "approved" {
+		if err := notify(db, e.ID, "leave.registered", map[string]any{"type": in.Type, "startDate": in.StartDate, "by": q.user.Name}, "leave", id, now); err != nil {
+			return nil, err
+		}
+	}
+	if in.Type == "sick" { // one registered weeks late may already be past a follow-up day
+		if err := makeFollowUps(db, s.today(), now); err != nil {
+			return nil, err
+		}
 	}
 	l, err := s.loadLeave(db, id, q.user)
 	if err != nil {
@@ -369,8 +393,8 @@ func (s *Server) updateLeave(q *req, db DB) (any, error) {
 	if len(c.Fields) > 0 {
 		return nil, fieldErrors(c.Fields)
 	}
-	if _, err := db.Exec(`UPDATE leave_requests SET kind=?,start_date=?,end_date=?,days=?,reason=?,half_start=?,half_end=?,amount_c=?,needs_certificate=?,version=version+1,updated_at=? WHERE id=?`,
-		in.Type, in.StartDate, in.EndDate, c.Days, strings.TrimSpace(in.Reason), boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate && !hasCertificate(db, id)), s.stamp(), id); err != nil {
+	if _, err := db.Exec(`UPDATE leave_requests SET kind=?,start_date=?,end_date=?,days=?,reason=?,half_start=?,half_end=?,amount_c=?,needs_certificate=?,grade_percent=?,version=version+1,updated_at=? WHERE id=?`,
+		in.Type, in.StartDate, in.EndDate, c.Days, strings.TrimSpace(in.Reason), boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate && !hasCertificate(db, id)), c.GradePercent, s.stamp(), id); err != nil {
 		return nil, err
 	}
 	// Editing resets the approvals: the chain is built again for the new dates.

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // The leave ledger (plan 3.2): every posting is one row; the balance of a type in
@@ -12,6 +13,34 @@ import (
 func postLedger(db DB, emp int64, typ string, year int, effective, kind string, amountC int, request int64, note string, by int64, now string) error {
 	_, err := db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,request_id,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		emp, typ, year, effective, kind, amountC, nullable(request), note, by, now)
+	return err
+}
+
+// ledgerBatch posts many rows without a note, fifty to a statement: the grants of
+// everybody on one day, or the backfill of a whole company. The caller flushes it.
+type ledgerBatch struct {
+	db   DB
+	now  string
+	args []any
+}
+
+const ledgerBatchArgs = 8
+
+func (b *ledgerBatch) add(emp int64, typ string, year int, effective, kind string, amountC int, request any) error {
+	b.args = append(b.args, emp, typ, year, effective, kind, amountC, request, b.now)
+	if len(b.args) == 50*ledgerBatchArgs {
+		return b.flush()
+	}
+	return nil
+}
+
+func (b *ledgerBatch) flush() error {
+	if len(b.args) == 0 {
+		return nil
+	}
+	_, err := b.db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,request_id,created_at) VALUES(?,?,?,?,?,?,?,?)`+
+		strings.Repeat(`,(?,?,?,?,?,?,?,?)`, len(b.args)/ledgerBatchArgs-1), b.args...)
+	b.args = b.args[:0]
 	return err
 }
 
@@ -42,8 +71,15 @@ func postTaken(db DB, req int64, emp int64, typ string, days []workDay, by int64
 
 // insertLeaveDays writes the day rows of an approved request.
 func insertLeaveDays(db DB, req int64, e *leaveEmployee, typ string, days []workDay) error {
-	for _, d := range days {
-		if _, err := db.Exec(`INSERT INTO leave_days(request_id,employee_id,day,type_code,department_id,part_c) VALUES(?,?,?,?,?,?)`, req, e.ID, d.Day, typ, e.DepartmentID, d.PartC); err != nil {
+	// Twenty rows a statement: a long leave is a few statements, a short one is one.
+	for len(days) > 0 {
+		part := days[:min(len(days), 20)]
+		days = days[len(part):]
+		args := make([]any, 0, len(part)*6)
+		for _, d := range part {
+			args = append(args, req, e.ID, d.Day, typ, e.DepartmentID, d.PartC)
+		}
+		if _, err := db.Exec(`INSERT INTO leave_days(request_id,employee_id,day,type_code,department_id,part_c) VALUES(?,?,?,?,?,?)`+strings.Repeat(`,(?,?,?,?,?,?)`, len(part)-1), args...); err != nil {
 			return err
 		}
 	}
@@ -115,10 +151,14 @@ func backfillLedger(db DB, today, now string) error {
 	}
 	trows.Close()
 	sort.SliceStable(all, func(i, j int) bool { return all[i].req < all[j].req })
+	batch := &ledgerBatch{db: db, now: now}
 	for _, t := range all {
-		if err := postLedger(db, t.emp, t.typ, t.year, t.eff, "taken", -t.c, t.req, "", 0, now); err != nil {
+		if err := batch.add(t.emp, t.typ, t.year, t.eff, "taken", -t.c, t.req); err != nil {
 			return err
 		}
+	}
+	if err := batch.flush(); err != nil {
+		return err
 	}
 	if err := postDays(db, fmt.Sprintf("%04d-12-31", cur-3), today, now); err != nil {
 		return err

@@ -157,6 +157,8 @@ type leaveInput struct {
 	HalfEnd    bool   `json:"halfEnd"`
 	Reason     string `json:"reason"`
 	Version    int    `json:"version"`
+	// GradePercent is how much of each day a sick leave covers; 0 reads as 100.
+	GradePercent int `json:"gradePercent"`
 }
 
 type yearUse struct {
@@ -191,7 +193,13 @@ type leaveCheck struct {
 	Chain            string            `json:"chain"`
 	Status           string            `json:"status"`
 	SelfCert         *selfCertCount    `json:"selfCert,omitempty"`
-	policy           *leavePolicy
+	// Open is sick leave without a last day; the dates are the ones that are stored (an
+	// open spell ends today until roll-forward moves it).
+	Open         bool   `json:"open"`
+	GradePercent int    `json:"gradePercent"`
+	StartDate    string `json:"startDate"`
+	EndDate      string `json:"endDate"`
+	policy       *leavePolicy
 }
 
 // selfCertCount is the self-certification count of a sick request: the spells in the
@@ -228,6 +236,18 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 	if in.Type == "unpaid" && in.Reason == "" {
 		f["reason"] = q.say("Give a reason for unpaid leave.", "Oppgi en begrunnelse for ulønnet permisjon.")
 	}
+	if in.GradePercent == 0 {
+		in.GradePercent = 100
+	}
+	if exclude == 0 {
+		c.Open = in.openInput(today)
+	}
+	c.GradePercent, c.StartDate, c.EndDate = in.GradePercent, in.StartDate, in.EndDate
+	if in.GradePercent != 100 && in.Type != "sick" {
+		f["gradePercent"] = q.say("Only sick leave can be graded.", "Bare sykefravær kan graderes.")
+	} else if in.GradePercent < 20 || in.GradePercent > 100 {
+		f["gradePercent"] = q.say("The grade must be between 20 and 100 percent.", "Graden må være mellom 20 og 100 prosent.")
+	}
 	start, ok1 := parseDate(in.StartDate)
 	end, ok2 := parseDate(in.EndDate)
 	if !ok1 {
@@ -247,6 +267,8 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 		f["startDate"] = q.say("Leave cannot start more than 30 days in the past.", "Fravær kan ikke starte mer enn 30 dager tilbake i tid.")
 	case end.After(todayT.AddDate(0, 0, 400)):
 		f["endDate"] = q.say("Leave cannot be requested more than 400 days ahead.", "Fravær kan ikke søkes mer enn 400 dager frem i tid.")
+	case c.Open && start.After(todayT):
+		f["startDate"] = q.say("An absence without a last day must have started.", "Et fravær uten siste dag må ha startet.")
 	case in.Type == "sick" && start.After(todayT.AddDate(0, 0, 1)):
 		f["startDate"] = q.say("Sick leave cannot start later than tomorrow.", "Sykefravær kan ikke starte senere enn i morgen.")
 	}
@@ -264,6 +286,7 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 	if err != nil {
 		return nil, err
 	}
+	days = graded(days, in.GradePercent)
 	c.WorkingDays, c.Holidays = days, hols
 	if days == nil {
 		c.WorkingDays = []workDay{}
@@ -273,7 +296,7 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 	}
 	c.AmountC = sumParts(days)
 	c.Days = wholeDays(c.AmountC)
-	if len(days) == 0 {
+	if len(days) == 0 && !c.Open {
 		f["endDate"] = q.say("The period has no working days.", "Perioden har ingen arbeidsdager.")
 		return c, nil
 	}
@@ -304,7 +327,7 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 	}
 	if in.Type == "sick" {
 		calendar := int(end.Sub(start).Hours()/24) + 1
-		spells := count(db, `SELECT COUNT(*) FROM leave_requests WHERE employee_id=? AND kind='sick' AND status IN ('pending','approved') AND start_date>=? AND id<>?`, e.ID, todayT.AddDate(-1, 0, 0).Format(dateLayout), exclude)
+		spells := sickSpells(db, e.ID, today, exclude)
 		c.NeedsCertificate = (p.SelfcertMaxDays > 0 && calendar > p.SelfcertMaxDays) || (p.SelfcertMaxSpells > 0 && spells+1 > p.SelfcertMaxSpells)
 		c.SelfCert = &selfCertCount{Spells: spells, MaxSpells: p.SelfcertMaxSpells, MaxDays: p.SelfcertMaxDays}
 	}

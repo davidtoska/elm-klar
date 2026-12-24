@@ -5,27 +5,32 @@ module Api.Leave exposing
     , Card
     , Comment
     , Detail
+    , FollowUp
     , Holiday
-    , InboxItem
     , LeaveType
     , LedgerRow
     , Preview
     , Request
     , SelfCert
+    , Spell
     , Step
+    , TabFacts
     , Trail
     , YearUse
+    , absencePreviewPath
     , balancesDecoder
     , balancesPath
     , bulkDecoder
     , detailDecoder
+    , followUpDecoder
     , holidaysDecoder
-    , inboxDecoder
     , ledgerDecoder
     , previewDecoder
     , previewPath
     , requestDecoder
     , requestsDecoder
+    , stepsDecoder
+    , tabDecoder
     , typesDecoder
     , viewsDecoder
     )
@@ -99,6 +104,9 @@ type alias Request =
     , decidedByName : String
     , decidedAt : Maybe Time.Posix
     , decisionComment : String
+    , open : Bool
+    , gradePercent : Int
+    , registeredByName : String
     , canEdit : Bool
     , canCancel : Bool
     , canShorten : Bool
@@ -140,6 +148,33 @@ type alias Detail =
     , canRevoke : Bool
     , questionAsked : Bool
     , certificate : Maybe Certificate
+    , spell : Maybe Spell
+    }
+
+
+{-| Where a sick leave stands: day `day` of the `employerDays` the employer pays for (0 when
+the country has no such period), and the follow-ups of a long one.
+-}
+type alias Spell =
+    { day : Int, employerDays : Int, canReturn : Bool, followUps : List FollowUp }
+
+
+{-| A follow-up of a long sick leave: the plan after four weeks (`plan`) or the dialogue
+meeting after seven (`meeting`); `status` is `open`, `done` or `cancelled`.
+-}
+type alias FollowUp =
+    { id : Int
+    , requestId : Int
+    , employeeId : Int
+    , employeeName : String
+    , kind : String
+    , dueDay : String
+    , status : String
+    , note : String
+    , doneByName : String
+    , startDate : String
+    , day : Int
+    , canDo : Bool
     }
 
 
@@ -161,6 +196,7 @@ type alias Preview =
     , chain : String
     , status : String
     , selfCert : Maybe SelfCert
+    , open : Bool
     }
 
 
@@ -211,6 +247,21 @@ previewPath requestId v =
          , Url.Builder.string "reason" v.reason
          ]
             ++ (requestId |> Maybe.map (\id -> [ Url.Builder.int "requestId" id ]) |> Maybe.withDefault [])
+        )
+
+
+{-| The preview of an absence that is only registered: for oneself or a direct report, an
+open sick leave has no last day (`to` is empty).
+-}
+absencePreviewPath : Maybe Int -> { kind : String, from : String, to : String, grade : Int } -> String
+absencePreviewPath employee v =
+    Url.Builder.absolute [ "api", "leave", "preview" ]
+        ([ Url.Builder.string "type" v.kind
+         , Url.Builder.string "startDate" v.from
+         , Url.Builder.string "endDate" v.to
+         , Url.Builder.int "gradePercent" v.grade
+         ]
+            ++ (employee |> Maybe.map (\id -> [ Url.Builder.int "employeeId" id ]) |> Maybe.withDefault [])
         )
 
 
@@ -277,6 +328,20 @@ balancesDecoder =
     D.map2 Tuple.pair (D.field "year" D.int) (D.field "items" (list cardDecoder))
 
 
+{-| What the Time off tab of a record says besides the balances: whether the viewer may
+report an absence for the person, and the id of a sick leave without a last day.
+-}
+type alias TabFacts =
+    { canRegister : Bool, openSpell : Maybe Int }
+
+
+tabDecoder : Decoder ( List Card, TabFacts )
+tabDecoder =
+    D.map2 Tuple.pair
+        (D.field "items" (list cardDecoder))
+        (D.map2 TabFacts (D.field "canRegister" D.bool) (D.field "openSpell" (D.nullable D.int)))
+
+
 ledgerDecoder : Decoder (List LedgerRow)
 ledgerDecoder =
     D.field "items"
@@ -325,6 +390,9 @@ requestDecoder =
         |> andMap (D.field "decidedByName" D.string)
         |> andMap (moment "decidedAt")
         |> andMap (D.field "decisionComment" D.string)
+        |> andMap (D.field "open" D.bool)
+        |> andMap (D.field "gradePercent" D.int)
+        |> andMap (D.field "registeredByName" D.string)
         |> andMap (D.field "canEdit" D.bool)
         |> andMap (D.field "canCancel" D.bool)
         |> andMap (D.field "canShorten" D.bool)
@@ -347,6 +415,11 @@ approverDecoder =
         |> andMap (D.field "actingForName" D.string)
         |> andMap (D.field "override" D.bool)
         |> andMap (D.field "escalated" D.bool)
+
+
+stepsDecoder : Decoder (List Step)
+stepsDecoder =
+    list stepDecoder
 
 
 stepDecoder : Decoder Step
@@ -383,6 +456,33 @@ detailDecoder =
         |> andMap (D.field "canRevoke" D.bool)
         |> andMap (D.field "questionAsked" D.bool)
         |> andMap (D.maybe (D.field "certificate" Api.Document.certificateDecoder))
+        |> andMap (D.field "spell" (D.nullable spellDecoder))
+
+
+spellDecoder : Decoder Spell
+spellDecoder =
+    D.map4 Spell
+        (D.field "day" D.int)
+        (D.field "employerDays" D.int)
+        (D.field "canReturn" D.bool)
+        (D.field "followUps" (list followUpDecoder))
+
+
+followUpDecoder : Decoder FollowUp
+followUpDecoder =
+    D.succeed FollowUp
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "requestId" D.int)
+        |> andMap (D.field "employeeId" D.int)
+        |> andMap (D.field "employeeName" D.string)
+        |> andMap (D.field "kind" D.string)
+        |> andMap (D.field "dueDay" D.string)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "note" D.string)
+        |> andMap (D.field "doneByName" D.string)
+        |> andMap (D.field "startDate" D.string)
+        |> andMap (D.field "day" D.int)
+        |> andMap (D.field "canDo" D.bool)
 
 
 previewDecoder : Decoder Preview
@@ -402,39 +502,17 @@ previewDecoder =
         |> andMap (D.field "chain" D.string)
         |> andMap (D.field "status" D.string)
         |> andMap (D.maybe (D.field "selfCert" (D.map3 SelfCert (D.field "spells" D.int) (D.field "maxSpells" D.int) (D.field "maxDays" D.int))))
+        |> andMap (D.field "open" D.bool)
 
 
 
--- Inbox, bulk decisions and saved views
-
-
-{-| One line of the Inbox: a leave request that waits for the signed-in person.
--}
-type alias InboxItem =
-    { id : Int, questionAsked : Bool, request : Request, steps : List Step, flow : String }
+-- Bulk decisions and saved views
 
 
 {-| The answer of a bulk decision for one request: `code` is empty when it was decided.
 -}
 type alias BulkRow =
     { id : Int, ok : Bool, code : String }
-
-
-inboxDecoder : Decoder ( List InboxItem, Int )
-inboxDecoder =
-    D.map2 Tuple.pair
-        (D.field "items"
-            (list
-                (D.succeed InboxItem
-                    |> andMap (D.field "id" D.int)
-                    |> andMap (D.field "questionAsked" D.bool)
-                    |> andMap (D.field "request" requestDecoder)
-                    |> andMap (D.field "steps" (list stepDecoder))
-                    |> andMap (D.field "flow" D.string)
-                )
-            )
-        )
-        (D.field "total" D.int)
 
 
 bulkDecoder : Decoder (List BulkRow)

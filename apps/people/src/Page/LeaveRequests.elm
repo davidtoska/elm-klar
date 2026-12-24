@@ -423,7 +423,7 @@ view ctx model =
             , Table.columns
                 [ Table.text (Table.columnId "person") (t "Person" "Person") .employeeName [ Table.cell (personCell ctx), Table.minWidth 200 ]
                 , Table.text (Table.columnId "type") (t "Type" "Type") (\r -> C.kindName lang r.code) []
-                , Table.text (Table.columnId "start") (t "Periode" "Period") (\r -> C.dateRange lang r.startDate r.endDate) [ Table.minWidth 200 ]
+                , Table.text (Table.columnId "start") (t "Periode" "Period") (\r -> C.period lang r) [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "days") (t "Dager" "Days") (\r -> C.amount lang r.amountC) [ Table.alignRight ]
                 , Table.status (Table.columnId "status") (t "Status" "Status") (\r -> ( Ui.statusTone r.status, C.statusLabel lang r.status )) []
                 ]

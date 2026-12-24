@@ -7,6 +7,7 @@ module Pages exposing (Msg, Page, empty, init, isDirty, overlays, refresh, subsc
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.Absence
 import Page.AbsenceCalendar
 import Page.Audit
 import Page.Checklist
@@ -58,6 +59,7 @@ type Page
     | History Page.EmployeeHistory.Model
     | MyLeave Page.MyLeave.Model
     | LeaveForm Page.LeaveForm.Model
+    | Absence Page.Absence.Model
     | LeaveRequest Page.LeaveRequest.Model
     | LeaveRequests Page.LeaveRequests.Model
     | AbsenceCalendar Page.AbsenceCalendar.Model
@@ -92,6 +94,7 @@ type Msg
     | HistoryMsg Page.EmployeeHistory.Msg
     | MyLeaveMsg Page.MyLeave.Msg
     | LeaveFormMsg Page.LeaveForm.Msg
+    | AbsenceMsg Page.Absence.Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
     | LeaveRequestsMsg Page.LeaveRequests.Msg
     | AbsenceCalendarMsg Page.AbsenceCalendar.Msg
@@ -181,6 +184,9 @@ init ctx route query current =
 
             Route.LeaveNew ->
                 wrap LeaveForm LeaveFormMsg (Page.LeaveForm.init ctx Nothing)
+
+            Route.AbsenceNew person ->
+                wrap Absence AbsenceMsg (Page.Absence.init ctx person)
 
             Route.LeaveEdit id ->
                 wrap LeaveForm LeaveFormMsg (Page.LeaveForm.init ctx (Just id))
@@ -361,6 +367,9 @@ update ctx msg page =
         ( MyLeaveMsg inner, MyLeave pm ) ->
             step MyLeave MyLeaveMsg (Page.MyLeave.update ctx inner pm)
 
+        ( AbsenceMsg inner, Absence pm ) ->
+            step Absence AbsenceMsg (Page.Absence.update ctx inner pm)
+
         ( LeaveFormMsg inner, LeaveForm pm ) ->
             step LeaveForm LeaveFormMsg (Page.LeaveForm.update ctx inner pm)
 
@@ -534,6 +543,9 @@ draw ctx route page =
         MyLeave pm ->
             Html.map MyLeaveMsg (Page.MyLeave.view ctx pm)
 
+        Absence pm ->
+            Html.map AbsenceMsg (Page.Absence.view ctx pm)
+
         LeaveForm pm ->
             Html.map LeaveFormMsg (Page.LeaveForm.view ctx pm)
 
@@ -702,6 +714,9 @@ isDirty page =
 
         NewHire pm ->
             Page.NewHire.isDirty pm
+
+        Absence pm ->
+            Page.Absence.isDirty pm
 
         LeaveForm pm ->
             Page.LeaveForm.isDirty pm

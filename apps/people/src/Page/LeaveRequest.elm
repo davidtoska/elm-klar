@@ -45,6 +45,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.DocumentDialogs as Dialogs
+import Page.SickSpell as SickSpell
 import Route
 import Time
 import Ui
@@ -78,6 +79,7 @@ type alias Model =
     , notice : Maybe String
     , writes : Api.Writes
     , documents : Dialogs.Model
+    , spell : SickSpell.Model
     }
 
 
@@ -101,6 +103,7 @@ type Msg
     | AttachCertificate Int
     | Download Int
     | DocumentsMsg Dialogs.Msg
+    | SpellMsg SickSpell.Msg
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -117,6 +120,7 @@ init ctx id =
       , notice = Nothing
       , writes = Api.noWrites
       , documents = Dialogs.init
+      , spell = SickSpell.init
       }
     , load ctx id
     )
@@ -285,6 +289,24 @@ update ctx msg model =
         Download id ->
             ( model, Api.download (Api.Document.contentPath id), False )
 
+        SpellMsg inner ->
+            let
+                ( spell, cmd, out ) =
+                    SickSpell.update ctx inner model.spell
+
+                next =
+                    { model | spell = spell }
+            in
+            case out of
+                SickSpell.Changed ->
+                    ( { next | detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map SpellMsg cmd, load ctx model.id ], False )
+
+                SickSpell.Expired ->
+                    ( next, Cmd.map SpellMsg cmd, True )
+
+                SickSpell.Stay ->
+                    ( next, Cmd.map SpellMsg cmd, False )
+
         DocumentsMsg inner ->
             let
                 ( documents, cmd, out ) =
@@ -442,6 +464,7 @@ content ctx model d =
                 ]
             ]
         ]
+    , d.spell |> Maybe.map (SickSpell.card ctx model.spell r >> Html.map SpellMsg) |> Maybe.withDefault (Html.text "")
     , d.certificate |> Maybe.map (certificateCard ctx r) |> Maybe.withDefault (Html.text "")
     , Card.view [ Card.title (Ui.pick ctx "Godkjenning" "Approval"), Card.id "leave-approval" ]
         [ Ui.Leave.approval ctx d ]
@@ -599,4 +622,5 @@ overlays ctx model =
         model.rejectDialog
         (Ui.pick ctx "Avslå søknaden?" "Reject the request?")
     ]
-        ++ List.map (Klar.Overlay.map DocumentsMsg) (Dialogs.overlays ctx model.documents)
+        ++ Klar.Overlay.map SpellMsg (SickSpell.overlay ctx model.id model.spell)
+        :: List.map (Klar.Overlay.map DocumentsMsg) (Dialogs.overlays ctx model.documents)

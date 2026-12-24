@@ -21,13 +21,13 @@ import Ui.Leave
 
 type alias Model =
     { types : Remote (List LeaveType)
-    , balances : Remote ( Int, List Card )
+    , balances : Remote ( List Card, Leave.TabFacts )
     }
 
 
 type Msg
     = GotTypes (Result Failure (List LeaveType))
-    | GotBalances (Result Failure ( Int, List Card ))
+    | GotBalances (Result Failure ( List Card, Leave.TabFacts ))
     | Retry
 
 
@@ -49,7 +49,7 @@ load ctx employeeId model =
         ( { types = Remote.Loading, balances = Remote.Loading }
         , Cmd.batch
             [ Api.get (Ui.lang ctx) "/api/leave/types" Leave.typesDecoder GotTypes
-            , Api.get (Ui.lang ctx) (Leave.balancesPath (Just employeeId) Nothing) Leave.balancesDecoder GotBalances
+            , Api.get (Ui.lang ctx) (Leave.balancesPath (Just employeeId) Nothing) Leave.tabDecoder GotBalances
             ]
         )
 
@@ -73,13 +73,32 @@ update msg model =
 view : Context -> Int -> Model -> Html Msg
 view ctx employeeId model =
     Layout.stack [ Layout.gap 4 ]
-        (RemoteView.view [ RemoteView.id "employee-leave", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
-            (Remote.map2 Tuple.pair model.types model.balances)
-            (\( types, ( _, cards ) ) -> [ Layout.grid [ Layout.minColumn 300, Layout.gap 4 ] (List.map (Ui.Leave.card ctx types) cards) ])
-            ++ (if ctx.user.employeeId == employeeId then
-                    [ Button.view [ Button.secondary, Button.id "open-my-leave", Button.href (Link.internal (Route.href Route.Leave)), Button.settings ctx.settings ] (Ui.pick ctx "Åpne mitt fravær" "Open my time off") ]
-
-                else
-                    []
-               )
+        (Layout.row [ Layout.gap 3 ] (actions ctx employeeId (Remote.toMaybe model.balances |> Maybe.map Tuple.second))
+            :: RemoteView.view [ RemoteView.id "employee-leave", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
+                (Remote.map2 Tuple.pair model.types model.balances)
+                (\( types, ( cards, _ ) ) -> [ Layout.grid [ Layout.minColumn 300, Layout.gap 4 ] (List.map (Ui.Leave.card ctx types) cards) ])
         )
+
+
+actions : Context -> Int -> Maybe Leave.TabFacts -> List (Html Msg)
+actions ctx employeeId facts =
+    let
+        button id route label =
+            Button.view [ Button.secondary, Button.id id, Button.href (Link.internal (Route.href route)), Button.settings ctx.settings ] label
+    in
+    if ctx.user.employeeId == employeeId then
+        [ button "open-my-leave" Route.Leave (Ui.pick ctx "Åpne mitt fravær" "Open my time off") ]
+
+    else
+        case facts of
+            Nothing ->
+                []
+
+            Just f ->
+                (f.openSpell |> Maybe.map (\id -> [ button "open-spell" (Route.LeaveRequest id) (Ui.pick ctx "Åpne pågående sykefravær" "Open the current sick leave") ]) |> Maybe.withDefault [])
+                    ++ (if f.canRegister then
+                            [ button "register-absence" (Route.AbsenceNew (Just employeeId)) (Ui.pick ctx "Meld fravær" "Report absence") ]
+
+                        else
+                            []
+                       )

@@ -98,18 +98,19 @@ func postGrants(db DB, pc *policyCache, day string, year int, now string) error 
 	rows.Close()
 	month := 0
 	fmt.Sscanf(day[5:7], "%d", &month)
+	batch := &ledgerBatch{db: db, now: now}
 	for _, e := range people {
-		if err := postGrantsFor(db, pc, e, day, year, month, jan, first, now); err != nil {
+		if err := postGrantsFor(db, pc, batch, e, day, year, month, jan, first); err != nil {
 			return err
 		}
 	}
-	return nil
+	return batch.flush()
 }
 
 // postGrantsFor posts what one person is due on a day. A grant or accrual already
 // posted on the hire date (the hire wizard posts them when it creates the person)
 // is not posted again.
-func postGrantsFor(db DB, pc *policyCache, e *leaveEmployee, day string, year, month int, jan, first bool, now string) error {
+func postGrantsFor(db DB, pc *policyCache, batch *ledgerBatch, e *leaveEmployee, day string, year, month int, jan, first bool) error {
 	hired := e.HireDate == day
 	for _, typ := range pc.types {
 		p := pc.of(typ, e.Country)
@@ -125,7 +126,7 @@ func postGrantsFor(db DB, pc *policyCache, e *leaveEmployee, day string, year, m
 				continue
 			}
 			if c := entitlementC(e, p, year); c > 0 {
-				if err := postLedger(db, e.ID, typ, year, day, "grant", c, 0, "", 0, now); err != nil {
+				if err := batch.add(e.ID, typ, year, day, "grant", c, nil); err != nil {
 					return err
 				}
 			}
@@ -136,7 +137,7 @@ func postGrantsFor(db DB, pc *policyCache, e *leaveEmployee, day string, year, m
 			whole := *e
 			whole.HireDate = "2000-01-01"
 			if c := accrualC(entitlementC(&whole, p, year), month); c > 0 && entitlementC(e, p, year) > 0 {
-				if err := postLedger(db, e.ID, typ, year, day, "accrual", c, 0, "", 0, now); err != nil {
+				if err := batch.add(e.ID, typ, year, day, "accrual", c, nil); err != nil {
 					return err
 				}
 			}
@@ -276,12 +277,21 @@ func postDays(db DB, from, to, now string) error {
 // days in progress makes a person on_leave, and the day after the last such leave
 // ends (with none in progress) makes them active again.
 func updateOnLeave(db DB, from, today string) error {
-	const long = `SELECT 1 FROM leave_requests r WHERE r.employee_id=employees.id AND r.status='approved'
+	// INDEXED BY: without statistics the planner reads all approved requests per person.
+	const long = `SELECT 1 FROM leave_requests r INDEXED BY leave_employee WHERE r.employee_id=employees.id AND r.status='approved'
 		AND julianday(r.end_date)-julianday(r.start_date)>=29`
 	if _, err := db.Exec(`UPDATE employees SET status='on_leave' WHERE status='active' AND EXISTS (`+long+` AND r.start_date<=? AND r.end_date>=?)`, today, today); err != nil {
 		return err
 	}
 	_, err := db.Exec(`UPDATE employees SET status='active' WHERE status='on_leave' AND EXISTS (`+long+` AND r.end_date>=? AND r.end_date<?)
 		AND NOT EXISTS (`+long+` AND r.start_date<=? AND r.end_date>=?)`, from, today, today, today)
+	return err
+}
+
+// endOnLeave makes a person active again when a leave was cut short: nothing long is in
+// progress any more, and roll-forward would not find the shortened leave.
+func endOnLeave(db DB, employee int64, today string) error {
+	_, err := db.Exec(`UPDATE employees SET status='active' WHERE id=? AND status='on_leave' AND NOT EXISTS (SELECT 1 FROM leave_requests r
+		WHERE r.employee_id=employees.id AND r.status='approved' AND julianday(r.end_date)-julianday(r.start_date)>=29 AND r.start_date<=? AND r.end_date>=?)`, employee, today, today)
 	return err
 }

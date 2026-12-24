@@ -3,65 +3,109 @@ package main
 import (
 	"database/sql"
 	"fmt"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// The Inbox (S11a): what waits for the signed-in person. Today one kind, "leave": pending
-// requests where the person is a named approver whose turn it is. Each later slice adds
-// its own kind to the same list.
+// The Inbox (S11a, S28): what waits for the signed-in person, oldest first. inboxFrom
+// lists one row per thing and person; each kind loads its own part of an item. A later
+// kind adds its SELECT there and its case in inboxItem.
 
-// waitingForMe is the condition of a request that waits for the approver ?.
-const waitingForMe = `r.status='pending' AND EXISTS (SELECT 1 FROM approval_steps s JOIN approval_approvers a ON a.step_id=s.id WHERE s.subject='leave' AND s.subject_id=r.id AND a.employee_id=? AND a.decision='pending')`
+// itsTurn is true for a seat (a) of a step (s) that is being decided now: nobody has
+// approved the step yet and every step before it is approved.
+const itsTurn = `a.decision='pending'
+	AND NOT EXISTS (SELECT 1 FROM approval_approvers x WHERE x.step_id=s.id AND x.decision='approved')
+	AND NOT EXISTS (SELECT 1 FROM approval_steps p WHERE p.subject=s.subject AND p.subject_id=s.subject_id AND p.position<s.position
+		AND NOT EXISTS (SELECT 1 FROM approval_approvers y WHERE y.step_id=p.id AND y.decision='approved'))`
+
+// waitingForMe is the condition of a leave request that waits for the approver ?.
+const waitingForMe = `r.status='pending' AND EXISTS (SELECT 1 FROM approval_steps s JOIN approval_approvers a ON a.step_id=s.id WHERE s.subject='leave' AND s.subject_id=r.id AND a.employee_id=? AND ` + itsTurn + `)`
+
+const inboxFrom = `(
+	SELECT 'leave' AS kind,r.id AS id,r.created_at AS at,a.employee_id AS who
+		FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id AND s.subject='leave' JOIN leave_requests r ON r.id=s.subject_id
+		WHERE r.status='pending' AND r.employee_id<>a.employee_id AND ` + itsTurn + `
+	UNION ALL
+	SELECT 'followup',f.id,f.created_at,f.assignee_id FROM sick_followups f WHERE f.status='open'
+) i`
 
 type inboxItem struct {
-	Kind          string       `json:"kind"`
-	ID            int64        `json:"id"`
-	Title         string       `json:"title"`
-	Summary       string       `json:"summary"`
-	At            Moment       `json:"at"`
-	QuestionAsked bool         `json:"questionAsked"`
-	Request       leaveRequest `json:"request"`
-	// Steps and Flow are what the request page shows as its approval flow, so the Inbox
-	// draws the same one beside the decision.
-	Steps []approvalStep `json:"steps"`
-	Flow  string         `json:"flow"`
+	Kind    string `json:"kind"`
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	At      Moment `json:"at"`
+	// Leave: the request, its approval flow (what the request page shows) and whether an
+	// approver's question is still open.
+	QuestionAsked bool           `json:"questionAsked"`
+	Request       *leaveRequest  `json:"request,omitempty"`
+	Steps         []approvalStep `json:"steps,omitempty"`
+	Flow          string         `json:"flow,omitempty"`
+	FollowUp      *followUp      `json:"followUp,omitempty"`
 }
 
 func (s *Server) inbox(q *req, db DB) (any, error) {
-	l := leaveList()
-	l.Sort, l.Desc = "created", false
-	l.Where(waitingForMe, q.user.EmployeeID)
-	l.Where(`r.employee_id<>?`, q.user.EmployeeID)
+	l := listOfInbox()
+	l.Where(`i.who=?`, q.user.EmployeeID)
 	page, err := q.Page(&l, func(rows *sql.Rows) (any, error) {
-		r, err := s.scanLeave(rows, q.user)
-		if err != nil {
-			return nil, err
-		}
-		return inboxItem{Kind: "leave", ID: r.ID, At: r.CreatedAt, Request: r}, nil
+		var it inboxItem
+		return it, rows.Scan(&it.Kind, &it.ID, &it.At)
 	})
 	if err != nil {
 		return nil, err
 	}
 	items := page.Items.([]any)
-	for i, it := range items {
-		item := it.(inboxItem)
+	for i := range items {
+		// The rows are read and closed; a second query per item is safe here.
+		if items[i], err = s.inboxDetail(q, db, items[i].(inboxItem)); err != nil {
+			return nil, err
+		}
+	}
+	return page, nil
+}
+
+func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
+	switch item.Kind {
+	case "followup":
+		f, err := s.scanFollowUp(db.QueryRow(followUpSelect+` WHERE f.id=?`, item.ID), q.user)
+		if err != nil {
+			return item, err
+		}
+		item.FollowUp = &f
+		item.Title = f.Name + ", " + f.Kind
+		item.Summary = f.DueDay
+	default:
+		r, err := s.loadLeave(db, item.ID, q.user)
+		if err != nil {
+			return item, err
+		}
 		comments, err := loadComments(db, item.ID)
 		if err != nil {
-			return nil, err
+			return item, err
 		}
-		item.QuestionAsked = len(comments) > 0 && comments[len(comments)-1].AuthorID != item.Request.EmployeeID
 		steps, err := loadSteps(db, item.ID)
 		if err != nil {
-			return nil, err
+			return item, err
 		}
+		item.Request = r
+		item.QuestionAsked = len(comments) > 0 && comments[len(comments)-1].AuthorID != r.EmployeeID
 		item.Flow, _ = flowStatus(steps)
 		item.Steps = steps
-		r := item.Request
 		item.Title = fmt.Sprintf("%s, %s", r.EmployeeName, r.Type)
 		item.Summary = fmt.Sprintf("%s to %s", r.StartDate, r.EndDate)
 		if item.QuestionAsked {
 			item.Summary = q.say("Question asked. ", "Spørsmål stilt. ") + item.Summary
 		}
-		items[i] = item
 	}
-	return page, nil
+	return item, nil
+}
+
+func listOfInbox() klar.List {
+	return klar.List{
+		Columns: `i.kind,i.id,i.at`,
+		From:    inboxFrom,
+		Sorts:   map[string]string{"created": "i.at", "id": "i.id"},
+		Sort:    "created",
+		Key:     "i.kind||i.id",
+	}
 }

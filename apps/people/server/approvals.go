@@ -151,7 +151,11 @@ func loadSteps(db DB, request int64) ([]approvalStep, error) {
 
 // ---- building the chain ----
 
-type planApprover struct{ id, actingFor int64 }
+type planApprover struct {
+	id, actingFor int64
+	// What this approver already answered; only the seed writes a chain that is decided.
+	decision, at, comment string
+}
 
 type planStep struct {
 	label     string
@@ -211,12 +215,20 @@ func hrApprover(db DB, e *leaveEmployee) int64 {
 // buildChain makes the steps of a request (plan 3.2). day is the day of creation: a
 // delegation that covers it adds the deputy as a second approver of the manager step.
 func buildChain(db DB, e *leaveEmployee, p *leavePolicy, amountC int, startDate, day string) []planStep {
-	var out []planStep
 	if p == nil || p.Chain == "none" {
-		return out
+		return nil
 	}
-	if p.Chain == "manager" || p.Chain == "manager_hr" {
-		m := managerOn(db, e, startDate)
+	return chainFrom(db, e, managerOn(db, e, startDate), p.Chain, needsHR(p, amountC), day)
+}
+
+func needsHR(p *leavePolicy, amountC int) bool {
+	return p.Chain == "hr" || p.Chain == "manager_hr" || (p.HrStepOverDays > 0 && amountC > p.HrStepOverDays*100)
+}
+
+// chainFrom makes the steps from the manager m of the first day.
+func chainFrom(db DB, e *leaveEmployee, m int64, chain string, hr bool, day string) []planStep {
+	var out []planStep
+	if chain != "hr" {
 		for i := 0; i < 12 && m != 0 && !canAct(db, m, e.ID); i++ {
 			m = managerOf(db, m)
 		}
@@ -240,7 +252,7 @@ func buildChain(db DB, e *leaveEmployee, p *leavePolicy, amountC int, startDate,
 			out = append(out, st)
 		}
 	}
-	if p.Chain == "hr" || p.Chain == "manager_hr" || (p.HrStepOverDays > 0 && amountC > p.HrStepOverDays*100) {
+	if hr {
 		st := planStep{label: "HR"}
 		if id := hrApprover(db, e); id != 0 {
 			st.approvers = append(st.approvers, planApprover{id: id})
@@ -277,7 +289,11 @@ func insertChain(db DB, request int64, plan []planStep, day string) ([]int64, er
 		}
 		id, _ := res.LastInsertId()
 		for _, a := range st.approvers {
-			if _, err := db.Exec(`INSERT INTO approval_approvers(step_id,employee_id,acting_for) VALUES(?,?,?)`, id, a.id, nullable(a.actingFor)); err != nil {
+			decision, at := "pending", any(nil)
+			if a.decision != "" {
+				decision, at = a.decision, a.at
+			}
+			if _, err := db.Exec(`INSERT INTO approval_approvers(step_id,employee_id,acting_for,decision,decided_at,comment) VALUES(?,?,?,?,?,?)`, id, a.id, nullable(a.actingFor), decision, at, a.comment); err != nil {
 				return nil, err
 			}
 			if i == 0 {
@@ -310,7 +326,7 @@ func notify(db DB, employee int64, kind string, params map[string]any, entity st
 func (s *Server) startChain(q *req, db DB, id int64, e *leaveEmployee, c *leaveCheck, in leaveInput, now string) error {
 	plan := buildChain(db, e, c.policy, c.AmountC, in.StartDate, s.today())
 	if len(plan) == 0 {
-		l := &leaveRequest{EmployeeID: e.ID, Type: in.Type, StartDate: in.StartDate, EndDate: in.EndDate, HalfStart: in.HalfStart, HalfEnd: in.HalfEnd}
+		l := &leaveRequest{EmployeeID: e.ID, Type: in.Type, StartDate: in.StartDate, EndDate: in.EndDate, HalfStart: in.HalfStart, HalfEnd: in.HalfEnd, GradePercent: c.GradePercent}
 		if _, err := db.Exec(`UPDATE leave_requests SET status='approved',decided_at=?,updated_at=? WHERE id=?`, now, now, id); err != nil {
 			return err
 		}
@@ -339,6 +355,7 @@ func approveNow(db DB, id int64, l *leaveRequest, by int64, now string) error {
 	if err != nil {
 		return err
 	}
+	days = graded(days, l.GradePercent)
 	if err := insertLeaveDays(db, id, e, l.Type, days); err != nil {
 		return err
 	}

@@ -2106,7 +2106,7 @@ Optional (in this order):
   whose change is refused at the last approval stays pending and shows the rule's
   message; (4) the old bank account is in force until payroll approves.
 
-- [ ] S28 Sick leave follow-up (sonnet). needs: S11a, S9c.
+- [x] (hash in the next board commit; five sick_test.go tests, browser-sick 4/4) S28 Sick leave follow-up (sonnet). needs: S11a, S9c.
   Server: open spells, return, grade, registering for a report, follow-up tasks in
   roll-forward and `/inbox` (3.2). Client: "Register absence" without an end date and
   with a grade, "Back at work" on the request, the employer-period `Progress` on the
@@ -2174,7 +2174,7 @@ Optional (in this order):
 
 Discovered (lanes add below):
 
-- For S26 (found after S19b): the full-seed tests that `go test -short` skips are over budget on this machine under load. `TestFullSeedLeaveVolume` takes 21 to 31 s against 15 s (documents and goals are 0.3 s of it, the leave seed is the rest), and `TestListBudgets` had the last page of `/api/leave/requests` at 532 ms against 500 ms.
+- For S26 (found after S19b): the full-seed tests that `go test -short` skips are over budget on this machine under load. `TestFullSeedLeaveVolume` takes 21 to 31 s against 15 s (documents and goals are 0.3 s of it, the leave seed is the rest), and `TestListBudgets` had the last page of `/api/leave/requests` at 532 ms against 500 ms. After the repair with S28: the list passes, the volume test takes 18 to 20 s and is still red.
 
 ## 11. Definition of done
 

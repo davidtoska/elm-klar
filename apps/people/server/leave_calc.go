@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -67,40 +68,66 @@ type holidayHit struct {
 // pattern of the job record that covers each day) and that are no public holiday
 // in their country. A half day at either end counts 50.
 func workingDays(db DB, e *leaveEmployee, from, to string, halfStart, halfEnd bool) ([]workDay, []holidayHit, error) {
-	start, ok1 := parseDate(from)
-	end, ok2 := parseDate(to)
-	if !ok1 || !ok2 || end.Before(start) {
+	if _, ok := parseDate(from); !ok {
 		return nil, nil, nil
 	}
-	hol := map[string]holidayHit{}
-	rows, err := db.Query(`SELECT day,name_en,name_nb FROM holidays WHERE country=? AND day>=? AND day<=?`, e.Country, from, to)
+	if _, ok := parseDate(to); !ok || to < from {
+		return nil, nil, nil
+	}
+	hol, err := holidaysIn(db, e.Country, from, to)
 	if err != nil {
 		return nil, nil, err
 	}
+	spans, err := patternsIn(db, e.ID, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	days, inside := countDays(e, hol, spans, from, to, halfStart, halfEnd)
+	return days, inside, nil
+}
+
+// holidaysIn are the public holidays of a country in a range, by day.
+func holidaysIn(db DB, country, from, to string) (map[string]holidayHit, error) {
+	hol := map[string]holidayHit{}
+	rows, err := db.Query(`SELECT day,name_en,name_nb FROM holidays WHERE country=? AND day>=? AND day<=?`, country, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var h holidayHit
 		if err := rows.Scan(&h.Day, &h.NameEn, &h.NameNb); err != nil {
-			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		hol[h.Day] = h
 	}
-	rows.Close()
-	type span struct{ from, to, days string }
-	var spans []span
-	srows, err := db.Query(`SELECT effective_from,COALESCE(effective_to,'9999-12-31'),work_days FROM employment_records WHERE employee_id=? AND cancelled_at IS NULL AND effective_from<=? AND COALESCE(effective_to,'9999-12-31')>=? ORDER BY effective_from`, e.ID, to, from)
+	return hol, rows.Err()
+}
+
+// patternSpan is the work pattern of a person between two days.
+type patternSpan struct{ from, to, days string }
+
+func patternsIn(db DB, employee int64, from, to string) ([]patternSpan, error) {
+	var spans []patternSpan
+	rows, err := db.Query(`SELECT effective_from,COALESCE(effective_to,'9999-12-31'),work_days FROM employment_records WHERE employee_id=? AND cancelled_at IS NULL AND effective_from<=? AND COALESCE(effective_to,'9999-12-31')>=? ORDER BY effective_from`, employee, to, from)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	for srows.Next() {
-		var s span
-		if err := srows.Scan(&s.from, &s.to, &s.days); err != nil {
-			srows.Close()
-			return nil, nil, err
+	defer rows.Close()
+	for rows.Next() {
+		var s patternSpan
+		if err := rows.Scan(&s.from, &s.to, &s.days); err != nil {
+			return nil, err
 		}
 		spans = append(spans, s)
 	}
-	srows.Close()
+	return spans, rows.Err()
+}
+
+// countDays is the counting itself, over holidays and patterns already read.
+func countDays(e *leaveEmployee, hol map[string]holidayHit, spans []patternSpan, from, to string, halfStart, halfEnd bool) ([]workDay, []holidayHit) {
+	start, _ := parseDate(from)
+	end, _ := parseDate(to)
 	patternOn := func(day string) string {
 		for _, s := range spans {
 			if day >= s.from && day <= s.to {
@@ -117,7 +144,7 @@ func workingDays(db DB, e *leaveEmployee, from, to string, halfStart, halfEnd bo
 		if iso == 0 {
 			iso = 7
 		}
-		if !strings.Contains(patternOn(day), fmt.Sprint(iso)) {
+		if !strings.Contains(patternOn(day), strconv.Itoa(iso)) {
 			continue
 		}
 		if h, ok := hol[day]; ok {
@@ -130,7 +157,7 @@ func workingDays(db DB, e *leaveEmployee, from, to string, halfStart, halfEnd bo
 		}
 		days = append(days, workDay{day, part})
 	}
-	return days, inside, nil
+	return days, inside
 }
 
 func sumParts(days []workDay) int {

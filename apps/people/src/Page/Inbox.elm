@@ -1,17 +1,16 @@
 module Page.Inbox exposing (Model, Msg, init, overlays, refresh, update, view)
 
 {-| The Inbox (screen 3): what waits for the signed-in person, one request at a time in a
-`WorkQueue`. On the selected line `a` approves, `x` rejects (a reason is required), `u`
-takes the last decision back and `e` opens the request; the next line is selected after a
+`WorkQueue`. On the selected line `a` approves (or marks a follow-up as done), `x` rejects
+(a reason is required), `u` takes the last decision back and `e` opens it; the next line is selected after a
 decision, and the toast that follows has an Undo. The keys work only while the queue has
 focus and are listed under it.
 -}
 
 import Api exposing (Failure)
-import Api.Leave as Leave exposing (InboxItem)
+import Api.Inbox as Inbox exposing (Item)
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
-import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -32,37 +31,39 @@ import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Route
 import Ui
-import Ui.Leave
+import Ui.Inbox
 
 
 type alias Model =
-    { items : Remote (List InboxItem)
+    { items : Remote (List Item)
     , total : Int
     , queue : WorkQueue.State
     , rejectDialog : ConfirmDialog.State
     , rejectText : String
-    , rejectId : Maybe Int
+    , rejectId : Maybe String
+    , note : String
     , toasts : Toast.State Msg
     , busy : Bool
     , notice : Maybe String
-    , lastDecided : Maybe Int
-    , selectNext : Maybe Int
+    , lastDecided : Maybe Item
+    , selectNext : Maybe String
     , writes : Api.Writes
     }
 
 
 type Msg
-    = GotInbox (Result Failure ( List InboxItem, Int ))
+    = GotInbox (Result Failure ( List Item, Int ))
     | QueueMsg WorkQueue.Msg
-    | Approve Int
-    | OpenReject Int
+    | Approve String
+    | OpenReject String
+    | NoteText String
     | RejectDialogMsg ConfirmDialog.Msg
     | RejectText String
     | ConfirmReject
     | CloseReject
     | UndoLast
-    | Wrote Kind Int (Result Failure ())
-    | OpenRequest Int
+    | Wrote Kind Item (Result Failure ())
+    | Open String
     | ToastMsg Toast.Msg
     | Reload
     | DismissNotice
@@ -72,6 +73,7 @@ type Kind
     = Approved
     | Rejected
     | Undone
+    | Completed
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -82,6 +84,7 @@ init ctx =
       , rejectDialog = ConfirmDialog.init "inbox-reject-dialog"
       , rejectText = ""
       , rejectId = Nothing
+      , note = ""
       , toasts = Toast.init "inbox-toasts"
       , busy = False
       , notice = Nothing
@@ -95,12 +98,7 @@ init ctx =
 
 load : Context -> Cmd Msg
 load ctx =
-    Api.get (Ui.lang ctx) "/api/inbox?pageSize=100" Leave.inboxDecoder GotInbox
-
-
-path : Int -> String -> String
-path id suffix =
-    "/api/leave/requests/" ++ String.fromInt id ++ suffix
+    Api.get (Ui.lang ctx) "/api/inbox?pageSize=100" Inbox.inboxDecoder GotInbox
 
 
 
@@ -130,17 +128,17 @@ update ctx msg model =
                                     Just id
 
                                 Nothing ->
-                                    WorkQueue.selected Ids.int model.queue
+                                    WorkQueue.selected Ids.string model.queue
 
                         target =
-                            case List.filter (\i -> Just i.id == wanted) items of
+                            case List.filter (\i -> Just i.key == wanted) items of
                                 found :: _ ->
-                                    Just found.id
+                                    Just found.key
 
                                 [] ->
-                                    List.head items |> Maybe.map .id
+                                    List.head items |> Maybe.map .key
                     in
-                    ( { loaded | selectNext = Nothing, queue = WorkQueue.setSelected Ids.int target model.queue }
+                    ( { loaded | selectNext = Nothing, queue = WorkQueue.setSelected Ids.string target model.queue }
                     , Cmd.none
                     , [ InboxChanged total ]
                     )
@@ -153,21 +151,44 @@ update ctx msg model =
                 ( queue, cmd ) =
                     WorkQueue.update inner model.queue
             in
-            ( { model | queue = queue }, Cmd.map QueueMsg cmd, [] )
+            ( { model
+                | queue = queue
+                , note =
+                    if WorkQueue.selected Ids.string queue == WorkQueue.selected Ids.string model.queue then
+                        model.note
 
-        Approve id ->
-            if model.busy then
-                ( model, Cmd.none, [] )
+                    else
+                        ""
+              }
+            , Cmd.map QueueMsg cmd
+            , []
+            )
+
+        Approve key ->
+            case ( model.busy, itemOf key model ) of
+                ( False, Just item ) ->
+                    if Ui.Inbox.isDecision item then
+                        write ctx Approved item (Inbox.decisionPath item) (E.object [ ( "approve", E.bool True ), ( "comment", E.string "" ) ]) model
+
+                    else
+                        write ctx Completed item (Inbox.decisionPath item) (E.object [ ( "note", E.string (String.trim model.note) ) ]) model
+
+                _ ->
+                    ( model, Cmd.none, [] )
+
+        OpenReject key ->
+            if itemOf key model |> Maybe.map Ui.Inbox.isDecision |> Maybe.withDefault False then
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.open "inbox-reject" model.rejectDialog
+                in
+                ( { model | rejectDialog = dialog, rejectText = "", rejectId = Just key }, Cmd.map RejectDialogMsg cmd, [] )
 
             else
-                write ctx Approved id "/decision" (E.object [ ( "approve", E.bool True ), ( "comment", E.string "" ) ]) model
+                ( model, Cmd.none, [] )
 
-        OpenReject id ->
-            let
-                ( dialog, cmd ) =
-                    ConfirmDialog.open "inbox-reject" model.rejectDialog
-            in
-            ( { model | rejectDialog = dialog, rejectText = "", rejectId = Just id }, Cmd.map RejectDialogMsg cmd, [] )
+        NoteText text ->
+            ( { model | note = text }, Cmd.none, [] )
 
         RejectDialogMsg inner ->
             let
@@ -180,9 +201,9 @@ update ctx msg model =
             ( { model | rejectText = text }, Cmd.none, [] )
 
         ConfirmReject ->
-            case model.rejectId of
-                Just id ->
-                    write ctx Rejected id "/decision" (E.object [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ]) { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
+            case model.rejectId |> Maybe.andThen (\key -> itemOf key model) of
+                Just item ->
+                    write ctx Rejected item (Inbox.decisionPath item) (E.object [ ( "approve", E.bool False ), ( "comment", E.string (String.trim model.rejectText) ) ]) { model | rejectDialog = ConfirmDialog.setBusy model.rejectDialog }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -199,14 +220,14 @@ update ctx msg model =
                 ( { model | rejectDialog = dialog }, Cmd.map RejectDialogMsg cmd, [] )
 
         UndoLast ->
-            case model.lastDecided of
-                Just id ->
-                    write ctx Undone id "/decision/revoke" (E.object []) { model | lastDecided = Nothing, selectNext = Just id }
+            case model.lastDecided |> Maybe.andThen (\item -> Inbox.revokePath item |> Maybe.map (Tuple.pair item)) of
+                Just ( item, url ) ->
+                    write ctx Undone item url (E.object []) { model | lastDecided = Nothing, selectNext = Just item.key }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Wrote kind id result ->
+        Wrote kind item result ->
             let
                 writes =
                     Api.settleWrite result model.writes
@@ -218,9 +239,9 @@ update ctx msg model =
                             ConfirmDialog.close model.rejectDialog
 
                         ( toasts, toastCmd ) =
-                            toast ctx kind id model.toasts
+                            toast ctx kind item model.toasts
                     in
-                    ( { model | writes = writes, rejectDialog = dialog, toasts = toasts, lastDecided = lastOf kind id, notice = Nothing }
+                    ( { model | writes = writes, rejectDialog = dialog, toasts = toasts, lastDecided = lastOf kind item, notice = Nothing, note = "" }
                     , Cmd.batch [ Cmd.map RejectDialogMsg dialogCmd, Cmd.map ToastMsg toastCmd, load ctx ]
                     , []
                     )
@@ -247,8 +268,8 @@ update ctx msg model =
                     , endOf result
                     )
 
-        OpenRequest id ->
-            ( model, Nav.pushUrl ctx.key (Route.href (Route.LeaveRequest id)), [] )
+        Open key ->
+            ( model, itemOf key model |> Maybe.map (Ui.Inbox.route >> Route.href >> Nav.pushUrl ctx.key) |> Maybe.withDefault Cmd.none, [] )
 
         ToastMsg inner ->
             let
@@ -273,26 +294,40 @@ endOf result =
         []
 
 
-lastOf : Kind -> Int -> Maybe Int
-lastOf kind id =
-    if kind == Undone then
+itemOf : String -> Model -> Maybe Item
+itemOf key model =
+    Remote.toMaybe model.items |> Maybe.withDefault [] |> List.filter (\i -> i.key == key) |> List.head
+
+
+lastOf : Kind -> Item -> Maybe Item
+lastOf kind item =
+    if kind == Undone || kind == Completed then
         Nothing
 
     else
-        Just id
+        Just item
 
 
-toast : Context -> Kind -> Int -> Toast.State Msg -> ( Toast.State Msg, Cmd Toast.Msg )
-toast ctx kind _ toasts =
+toast : Context -> Kind -> Item -> Toast.State Msg -> ( Toast.State Msg, Cmd Toast.Msg )
+toast ctx kind item toasts =
     case kind of
         Approved ->
             Toast.push
-                [ Toast.tone Theme.Success
-                , Toast.message (Ui.pick ctx "Godkjent." "Approved.")
-                , Toast.action (Ui.pick ctx "Angre" "Undo") UndoLast
-                , Toast.settings ctx.settings
-                ]
+                ([ Toast.tone Theme.Success
+                 , Toast.message (Ui.pick ctx "Godkjent." "Approved.")
+                 , Toast.settings ctx.settings
+                 ]
+                    ++ (if Inbox.revokePath item == Nothing then
+                            []
+
+                        else
+                            [ Toast.action (Ui.pick ctx "Angre" "Undo") UndoLast ]
+                       )
+                )
                 toasts
+
+        Completed ->
+            Toast.push [ Toast.tone Theme.Success, Toast.message (Ui.pick ctx "Oppfølgingen er merket som gjort." "The follow-up is marked as done."), Toast.settings ctx.settings ] toasts
 
         Rejected ->
             Toast.push [ Toast.tone Theme.Info, Toast.message (Ui.pick ctx "Avslått." "Rejected."), Toast.settings ctx.settings ] toasts
@@ -304,40 +339,40 @@ toast ctx kind _ toasts =
 {-| The decision is sent now and the line after the decided one is selected when the
 refreshed queue comes.
 -}
-write : Context -> Kind -> Int -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
-write ctx kind id suffix payload model =
+write : Context -> Kind -> Item -> String -> E.Value -> Model -> ( Model, Cmd Msg, List Out )
+write ctx kind item url payload model =
     let
         ( key, writes ) =
-            Api.keyFor ctx.keySeed (suffix ++ String.fromInt id) payload model.writes
+            Api.keyFor ctx.keySeed url payload model.writes
 
         next =
             if kind == Undone then
-                Just id
+                Just item.key
 
             else
-                nextAfter id (Remote.toMaybe model.items |> Maybe.withDefault [])
+                nextAfter item.key (Remote.toMaybe model.items |> Maybe.withDefault [])
     in
     ( { model | writes = writes, busy = True, selectNext = next }
-    , Api.send (Ui.lang ctx) "POST" (path id suffix) key payload (D.succeed ()) (Wrote kind id)
+    , Api.send (Ui.lang ctx) "POST" url key payload (D.succeed ()) (Wrote kind item)
     , []
     )
 
 
-nextAfter : Int -> List InboxItem -> Maybe Int
-nextAfter id items =
+nextAfter : String -> List Item -> Maybe String
+nextAfter key items =
     let
-        ids =
-            List.map .id items
+        keys =
+            List.map .key items
 
         after =
-            ids |> List.drop 1 |> List.map2 Tuple.pair ids |> List.filter (\( here, _ ) -> here == id) |> List.head |> Maybe.map Tuple.second
+            keys |> List.drop 1 |> List.map2 Tuple.pair keys |> List.filter (\( here, _ ) -> here == key) |> List.head |> Maybe.map Tuple.second
     in
     case after of
         Just next ->
             Just next
 
         Nothing ->
-            ids |> List.filter (\i -> i /= id) |> List.reverse |> List.head
+            keys |> List.filter (\k -> k /= key) |> List.reverse |> List.head
 
 
 
@@ -364,60 +399,62 @@ view ctx model =
 
 queueView : Context -> Model -> Html Msg
 queueView ctx model =
-    let
-        lang =
-            Ui.lang ctx
-    in
     WorkQueue.view QueueMsg
         [ WorkQueue.settings ctx.settings
         , WorkQueue.onRetry Reload
         , WorkQueue.totalCount model.total
-        , WorkQueue.meta (\i -> [ { text = C.amount lang i.request.amountC, tone = Nothing } ])
+        , WorkQueue.meta (\i -> [ { text = Ui.Inbox.meta ctx i, tone = Nothing } ])
         , WorkQueue.onKey
             [ { keys = Shortcut.char 'a', label = Ui.pick ctx "Godkjenn" "Approve", onPress = Approve }
             , { keys = Shortcut.char 'x', label = Ui.pick ctx "Avslå" "Reject", onPress = OpenReject }
             , { keys = Shortcut.char 'u', label = Ui.pick ctx "Angre siste avgjørelse" "Undo my last decision", onPress = \_ -> UndoLast }
-            , { keys = Shortcut.char 'e', label = Ui.pick ctx "Åpne søknaden" "Open the request", onPress = OpenRequest }
+            , { keys = Shortcut.char 'e', label = Ui.pick ctx "Åpne" "Open", onPress = Open }
             ]
         ]
-        { label = Ui.pick ctx "Søknader som venter" "Requests waiting"
+        { label = Ui.pick ctx "Venter på deg" "Waiting for you"
         , items = model.items
-        , ids = Ids.int
-        , id = .id
-        , title = \i -> i.request.employeeName ++ ": " ++ C.kindName lang i.request.code
-        , summary = summary ctx
+        , ids = Ids.string
+        , id = .key
+        , title = Ui.Inbox.title ctx
+        , summary = Ui.Inbox.summary ctx
         , detail = detail ctx model
         }
         model.queue
 
 
-summary : Context -> InboxItem -> String
-summary ctx i =
-    (if i.questionAsked then
-        Ui.pick ctx "Spørsmål stilt. " "Question asked. "
-
-     else
-        ""
-    )
-        ++ C.dateRange (Ui.lang ctx) i.request.startDate i.request.endDate
-
-
-detail : Context -> Model -> InboxItem -> Html Msg
+detail : Context -> Model -> Item -> Html Msg
 detail ctx model i =
+    let
+        open =
+            Button.view [ Button.ghost, Button.id "inbox-open", Button.href (Link.internal (Route.href (Ui.Inbox.route i))), Button.settings ctx.settings ] (Ui.pick ctx "Åpne" "Open")
+    in
     Layout.stack [ Layout.gap 4 ]
-        [ Ui.Leave.facts ctx i.request
-        , if i.questionAsked then
-            Ui.Leave.questionNote ctx
+        (Ui.Inbox.facts ctx i
+            ++ (if Ui.Inbox.isDecision i then
+                    [ Layout.row [ Layout.gap 3 ]
+                        [ Button.view [ Button.primary, Button.id "inbox-approve", Button.icon Icon.check, Button.loading model.busy, Button.onClick (Approve i.key), Button.settings ctx.settings ] (Ui.pick ctx "Godkjenn" "Approve")
+                        , Button.view [ Button.secondary, Button.id "inbox-reject", Button.onClick (OpenReject i.key), Button.settings ctx.settings ] (Ui.pick ctx "Avslå" "Reject")
+                        , open
+                        ]
+                    ]
 
-          else
-            Html.text ""
-        , Ui.Leave.approval ctx i
-        , Layout.row [ Layout.gap 3 ]
-            [ Button.view [ Button.primary, Button.id "inbox-approve", Button.icon Icon.check, Button.loading model.busy, Button.onClick (Approve i.id), Button.settings ctx.settings ] (Ui.pick ctx "Godkjenn" "Approve")
-            , Button.view [ Button.secondary, Button.id "inbox-reject", Button.onClick (OpenReject i.id), Button.settings ctx.settings ] (Ui.pick ctx "Avslå" "Reject")
-            , Button.view [ Button.ghost, Button.id "inbox-open", Button.href (Link.internal (Route.href (Route.LeaveRequest i.id))), Button.settings ctx.settings ] (Ui.pick ctx "Åpne" "Open")
-            ]
-        ]
+                else
+                    [ TextArea.view
+                        [ TextArea.label (Ui.pick ctx "Notat (valgfritt)" "Note (optional)")
+                        , TextArea.id "inbox-note"
+                        , TextArea.value model.note
+                        , TextArea.onInput NoteText
+                        , TextArea.rows 2
+                        , TextArea.maxLength 500
+                        , TextArea.settings ctx.settings
+                        ]
+                    , Layout.row [ Layout.gap 3 ]
+                        [ Button.view [ Button.primary, Button.id "inbox-done", Button.icon Icon.check, Button.loading model.busy, Button.onClick (Approve i.key), Button.settings ctx.settings ] (Ui.pick ctx "Merk som gjort" "Mark as done")
+                        , open
+                        ]
+                    ]
+               )
+        )
 
 
 
@@ -446,6 +483,6 @@ overlays ctx model =
         , ConfirmDialog.settings ctx.settings
         ]
         model.rejectDialog
-        (Ui.pick ctx "Avslå søknaden?" "Reject the request?")
+        (Ui.pick ctx "Avslå?" "Reject the request?")
     , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
     ]
