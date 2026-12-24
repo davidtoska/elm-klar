@@ -2079,11 +2079,11 @@ the order in which the slice lists its work.
   Done when: `TestSloBudget`, `TestBurnRate`, `TestBurnRateRuleFires` pass with
   hand-computed numbers in the test; the detail's budget in minutes equals the API's;
   "Create burn-rate alert" opens the rule editor with the condition filled.
-- [x] HASH (24 Dec: migration 12, seed area 12, `Explore.elm`, `Ui/PanelChart.elm`; browser-dashboards 4/4) X13 Metric explorer and dashboards. Needs S8. Migration `dashboards`,
+- [x] 5a1166fa (24 Dec: migration 12, seed area 12, `Explore.elm`, `Ui/PanelChart.elm`; browser-dashboards 4/4) X13 Metric explorer and dashboards. Needs S8. Migration `dashboards`,
   `dashboards.go`, seven seeded dashboards. Client: screen 27.
   Done when: J17 and `TestDashboardPanelLimit` pass; every panel kind draws on
   "Platform overview"; a panel's failure does not blank the others.
-- [ ] X14 Errors. Needs S10. Migration `errors`, `errors.go`, `error_templates` with
+- [x] HASH (24 Dec: migration 13, seed area 13, `errors_sync.go`; browser-errors 4/4) X14 Errors. Needs S10. Migration `errors`, `errors.go`, `error_templates` with
   stack frames, groups and counters kept by the seed and the tick. Client: screen 29.
   Done when: J18, `TestErrorRegression`, `TestErrorIntroducedIn` pass; the group's event
   count equals the number of log lines with its fingerprint in the kept window; the

@@ -16,6 +16,8 @@ import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.ErrorGroup as ErrorGroup
+import Page.Errors as Errors
 import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
@@ -77,6 +79,8 @@ type Page
     | PrintPostmortemPage PrintPostmortem.Model
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
+    | ErrorGroupPage ErrorGroup.Model
+    | ErrorsPage Errors.Model
     | DashboardEditPage DashboardEdit.Model
     | DashboardPage Dashboard.Model
     | DashboardsPage Dashboards.Model
@@ -124,6 +128,8 @@ type Msg
     | PrintPostmortemMsg PrintPostmortem.Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
+    | ErrorGroupMsg ErrorGroup.Msg
+    | ErrorsMsg Errors.Msg
     | DashboardEditMsg DashboardEdit.Msg
     | DashboardMsg Dashboard.Msg
     | DashboardsMsg Dashboards.Msg

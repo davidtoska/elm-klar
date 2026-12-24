@@ -71,6 +71,7 @@ shortcuts settings messages pageKeys =
     , goTo 't' Route.ActionItems (Route.title l Route.ActionItems)
     , goTo 'o' Route.OnCall (Route.title l Route.OnCall)
     , goTo 'd' Route.Dashboards (Route.title l Route.Dashboards)
+    , goTo 'e' Route.Errors (Route.title l Route.Errors)
     , goTo 'f' Route.Search (Find.goToSearch l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
     , Shortcut.shortcut (Shortcut.char '?') (Copy.helpGroupGeneral l) (Copy.showShortcuts l) messages.openHelp
@@ -122,6 +123,11 @@ navigation ctx =
                 []
             , if ctx.can "logs.read" then
                 [ item Route.Logs (Logs.navLogs l) Icon.fileText ]
+
+              else
+                []
+            , if ctx.can "error.read" then
+                [ item Route.Errors (Route.title l Route.Errors) Icon.xCircle ]
 
               else
                 []

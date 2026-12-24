@@ -248,4 +248,20 @@ CREATE TABLE panels(id INTEGER PRIMARY KEY, dashboard_id INTEGER NOT NULL REFERE
   metric TEXT NOT NULL, agg TEXT NOT NULL CHECK(agg IN('sum','avg','max','min')), scope_json TEXT NOT NULL DEFAULT 'null',
   group_by TEXT NOT NULL CHECK(group_by IN('service','team','tier','kind','none')), span INTEGER NOT NULL CHECK(span BETWEEN 1 AND 3));
 CREATE INDEX panels_dashboard ON panels(dashboard_id, position);`},
+	{Version: 13, Name: "errors", SQL: `
+CREATE TABLE error_templates(id INTEGER PRIMARY KEY, line_template INTEGER NOT NULL, language TEXT NOT NULL,
+  title TEXT NOT NULL, culprit TEXT NOT NULL, frames_json TEXT NOT NULL, UNIQUE(line_template, language));
+CREATE TABLE error_groups(id INTEGER PRIMARY KEY, fingerprint INTEGER NOT NULL UNIQUE, service_id INTEGER NOT NULL REFERENCES services(id),
+  template_id INTEGER NOT NULL REFERENCES error_templates(id), title TEXT NOT NULL, culprit TEXT NOT NULL,
+  level TEXT NOT NULL CHECK(level IN('error','fatal')), first_seen INTEGER NOT NULL, first_seen_deploy_id INTEGER REFERENCES deploys(id),
+  status TEXT NOT NULL CHECK(status IN('unresolved','resolved','ignored')), assignee_id INTEGER REFERENCES users(id),
+  resolved_at TEXT, resolved_next INTEGER NOT NULL DEFAULT 0, resolved_deploy_id INTEGER REFERENCES deploys(id), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX error_groups_status ON error_groups(status);
+CREATE INDEX error_groups_service ON error_groups(service_id);
+CREATE INDEX error_groups_assignee ON error_groups(assignee_id);
+CREATE TABLE error_group_counters(group_id INTEGER PRIMARY KEY REFERENCES error_groups(id) ON DELETE CASCADE, events INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL, regressed INTEGER NOT NULL DEFAULT 0, regressed_at INTEGER, regressed_deploy_id INTEGER REFERENCES deploys(id));
+CREATE INDEX error_group_counters_last ON error_group_counters(last_seen);
+DROP INDEX logs_fingerprint;
+CREATE INDEX logs_fingerprint ON logs(fingerprint, ts) WHERE fingerprint IS NOT NULL;`},
 }

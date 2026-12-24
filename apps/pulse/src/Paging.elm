@@ -163,6 +163,9 @@ update l key msg model =
                 Just ( "incident", number ) ->
                     [ Go (Route.Incident number) ]
 
+                Just ( "error", number ) ->
+                    [ Go (Route.Error number) ]
+
                 Just ( "postmortem", number ) ->
                     [ Go (Route.Postmortem number) ]
 

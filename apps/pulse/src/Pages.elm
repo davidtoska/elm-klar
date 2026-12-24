@@ -22,6 +22,8 @@ import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.ErrorGroup as ErrorGroup
+import Page.Errors as Errors
 import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
@@ -171,6 +173,12 @@ open ctx route query =
         Route.DashboardEdit id ->
             DashboardEdit.init ctx id |> step DashboardEditPage DashboardEditMsg
 
+        Route.Errors ->
+            Errors.init ctx query |> step ErrorsPage ErrorsMsg
+
+        Route.Error id ->
+            ErrorGroup.init ctx id |> step ErrorGroupPage ErrorGroupMsg
+
         Route.OnCall ->
             OnCallNow.init ctx |> step OnCallPage OnCallMsg
 
@@ -289,6 +297,9 @@ urlChanged ctx route query page =
             else
                 Nothing
 
+        ( ErrorsPage model, Route.Errors ) ->
+            Just (Errors.urlChanged ctx query model |> step ErrorsPage ErrorsMsg)
+
         ( AuditPage model, Route.Audit ) ->
             Just (Audit.urlChanged ctx query model |> step AuditPage AuditMsg)
 
@@ -386,6 +397,12 @@ update ctx msg page =
                 ActionItemsPage model ->
                     ActionItems.reload ctx model |> step ActionItemsPage ActionItemsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
 
+                ErrorsPage model ->
+                    Errors.reload ctx model |> step ErrorsPage ErrorsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
+
+                ErrorGroupPage model ->
+                    ErrorGroup.reload ctx model |> step ErrorGroupPage ErrorGroupMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
+
                 InboxPage model ->
                     Inbox.reload ctx model |> step InboxPage InboxMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
 
@@ -425,6 +442,12 @@ update ctx msg page =
 
         ( DashboardEditMsg inner, DashboardEditPage model ) ->
             DashboardEdit.update ctx inner model |> step DashboardEditPage DashboardEditMsg
+
+        ( ErrorsMsg inner, ErrorsPage model ) ->
+            Errors.update ctx inner model |> step ErrorsPage ErrorsMsg
+
+        ( ErrorGroupMsg inner, ErrorGroupPage model ) ->
+            ErrorGroup.update ctx inner model |> step ErrorGroupPage ErrorGroupMsg
 
         ( OnCallMsg inner, OnCallPage model ) ->
             OnCallNow.update ctx inner model |> step OnCallPage OnCallMsg

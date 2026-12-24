@@ -20,6 +20,8 @@ import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.ErrorGroup as ErrorGroup
+import Page.Errors as Errors
 import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
@@ -211,6 +213,12 @@ view ctx page =
 
         DashboardEditPage model ->
             Just (mapParts DashboardEditMsg (DashboardEdit.view ctx model))
+
+        ErrorsPage model ->
+            Just (mapParts ErrorsMsg (Errors.view ctx model))
+
+        ErrorGroupPage model ->
+            Just (mapParts ErrorGroupMsg (ErrorGroup.view ctx model))
 
         OnCallPage model ->
             Just (mapParts OnCallMsg (OnCallNow.view ctx model))

@@ -52,6 +52,8 @@ suite =
                 , PrintPostmortem 7
                 , PostmortemEdit 7
                 , ActionItems
+                , Errors
+                , Error 3
                 , Explore
                 , Dashboards
                 , Dashboard 3

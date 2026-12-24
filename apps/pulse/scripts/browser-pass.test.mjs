@@ -79,6 +79,8 @@ async function coreRoutes() {
     ['/dashboards', 'Dashbord'],
     ['/dashboards/1', 'Platform overview'],
     ['/dashboards/1/edit', 'Rediger Platform overview'],
+    ['/errors', 'Feil'],
+    ['/errors/1'],
     ['/explore', 'Måleutforsker'],
     ['/simulator', 'Simulator'],
     ['/postmortems', 'Etteranalyser'],

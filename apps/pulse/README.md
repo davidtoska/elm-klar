@@ -35,6 +35,12 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Slice X14 (24 Dec 2026)
+
+X14 adds the errors (`/errors`, `/errors/:id`; `g e`). A group is every log line of one kind of failure in one service (the `fingerprint` the log writer has set since S11). `errors_sync.go` reads the counts from the kept lines after every simulator step and at catch-up: a new fingerprint makes a group with the deploy in force at its first line, and a line after a group was resolved reopens it, names the deploy it came back in and tells the person it is assigned to. Decisions are Resolve, Resolve in next deploy, Ignore and Reopen, each with an Undo. Tests: `errors_test.go` (5: the counts equal the lines, regression, introduced in, by role, writes) and `scripts/browser-errors.test.mjs` (4, among them J18 on the virtual clock).
+
+What is made up: the stack traces. The seed writes one per kind of failure and language (25), so two groups of the same kind in two Go services show the same frames.
+
 ## Slice X13 (24 Dec 2026)
 
 X13 adds the metric explorer (`/explore`) and the dashboards (`/dashboards`, `/dashboards/:id`, `/dashboards/:id/edit`; `g d`). A panel is a query of `GET /metrics/query` with a way to draw it: lines, areas, stacked bars, one number, a gauge, a heat map or a ranking. `src/Explore.elm` holds the query, its address and what a chart shows of an answer; `Ui/PanelChart.elm` draws it; `Page/Dashboard/Board.elm` gives each panel its own request and failure, for the page and for the editor's preview. Server: `dashboards.go`, migration 12, seed area 12 (seven dashboards; "Platform overview" has every kind). Tests: `dashboards_test.go` (5), `tests/ExploreTest.elm` (6), browser file `browser-dashboards.test.mjs` (4).

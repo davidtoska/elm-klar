@@ -194,6 +194,14 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
 - `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.
 
+## X14 (24 Dec 2026)
+
+- `Chart` has no whole-number axis: a count of 1 gets ticks 0.0, 0.2 ... 1.0, and a `valueFormat` without decimals writes 0, 0, 1, 1. The error charts keep the decimals.
+- `FilterBar.quick` filters are toggles that combine with each other and with the rest of the rule: "Regressed" beside "Unresolved" asks for both, and pressing "Unresolved" again takes it away. Right for this page, but the first version of the browser test read them as tabs.
+- `Text.text` is a bare text node: several in a `Layout.stack` run together on one line. `Text.paragraph` is the one to use; there is no hint in the module page.
+- `CodeBlock.highlightLines` with its own label as the head was all the stack trace needed.
+- The input of a table's search has no id that can be set or is documented; the browser test finds it by its placeholder.
+
 ## X13 (24 Dec 2026)
 
 - `Chart.maxLabels` below the default makes a line chart over times wider than its box: each label's box is as wide as its share of the axis and the last one is centred on the right edge, so at 6 labels on a 1,000 px chart the page scrolls sideways (measured: 1105 of 1038 px). `Ui/PanelChart.elm` uses it on narrow panels only (KLAR GAP).

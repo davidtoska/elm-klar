@@ -433,6 +433,9 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 	if err = writeLogs(db, now); err != nil {
 		return err
 	}
+	if err = syncErrors(db, now); err != nil {
+		return err
+	}
 	if err = evaluateAlerts(db, now); err != nil {
 		return err
 	}
@@ -478,6 +481,9 @@ func catchUp(store *Store, now time.Time) error {
 		return err
 	}
 	if err = writeLogs(tx, now); err != nil {
+		return err
+	}
+	if err = syncErrors(tx, now); err != nil {
 		return err
 	}
 	if err = evaluateAlerts(tx, now); err != nil {

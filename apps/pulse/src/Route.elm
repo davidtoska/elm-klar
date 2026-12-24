@@ -42,6 +42,8 @@ type Route
     | ActionItems
     | PrintPostmortem Int
     | OnCall
+    | Errors
+    | Error Int
     | Explore
     | Dashboards
     | DashboardEdit Int
@@ -106,6 +108,8 @@ parser =
         , Parser.map Status (Parser.s "status")
         , Parser.map StatusPage (Parser.s "status-page")
         , Parser.map OnCall (Parser.s "oncall")
+        , Parser.map Errors (Parser.s "errors")
+        , Parser.map Error (Parser.s "errors" </> Parser.int)
         , Parser.map Explore (Parser.s "explore")
         , Parser.map Dashboards (Parser.s "dashboards")
         , Parser.map DashboardEdit (Parser.s "dashboards" </> Parser.int </> Parser.s "edit")
@@ -226,6 +230,12 @@ href route =
 
         OnCall ->
             "/oncall"
+
+        Errors ->
+            "/errors"
+
+        Error id ->
+            "/errors/" ++ String.fromInt id
 
         Explore ->
             "/explore"
@@ -380,6 +390,12 @@ permission route =
         OnCall ->
             Just "oncall.read"
 
+        Errors ->
+            Just "error.read"
+
+        Error _ ->
+            Just "error.read"
+
         Explore ->
             Just "metrics.read"
 
@@ -530,6 +546,12 @@ key route =
         OnCall ->
             "oncall"
 
+        Errors ->
+            "errors"
+
+        Error _ ->
+            "errors"
+
         Explore ->
             "explore"
 
@@ -669,6 +691,12 @@ title locale route =
 
         OnCall ->
             pick "On call" "Vakt"
+
+        Errors ->
+            pick "Errors" "Feil"
+
+        Error _ ->
+            pick "Error" "Feil"
 
         Explore ->
             pick "Metric explorer" "Måleutforsker"
