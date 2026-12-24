@@ -41,6 +41,7 @@ type alias Room =
     , bookings : Int
     , attendees : Float
     , declined : Int
+    , released : Int
     }
 
 
@@ -133,6 +134,7 @@ room =
         |> and "bookings" Decode.int
         |> and "averageAttendees" Decode.float
         |> and "declined" Decode.int
+        |> and "released" Decode.int
 
 
 heat : Decoder Heat

@@ -222,6 +222,10 @@ CREATE INDEX bookings_page ON bookings(page_id,created_utc);
 CREATE INDEX bookings_event ON bookings(calendar_id,event_id);
 CREATE TABLE booking_replay(
  slug TEXT NOT NULL, key TEXT NOT NULL, booking_id TEXT NOT NULL, body_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(slug,key));`},
+	{name: "check-in", sql: `
+ALTER TABLE occurrences ADD COLUMN checked_in_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE occurrences ADD COLUMN released INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX occurrences_released ON occurrences(start_utc,calendar_id,event_id) WHERE released=1;`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

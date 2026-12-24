@@ -328,7 +328,7 @@ organizer=excluded.organizer,attendee_count=excluded.attendee_count,ical_uid=exc
 		boolInt(col.transparent), col.eventType, col.summary, col.location, col.organizer, col.attendees, col.uid, col.updated, col.version); err != nil {
 		return err
 	}
-	for _, write := range []func(*sql.Tx, *calendar, string, object) error{writeAttendees, writeOccurrences} {
+	for _, write := range []func(*sql.Tx, *calendar, string, object) error{writeAttendees, rewriteOccurrences} {
 		if err = write(tx, c, id, ev); err != nil {
 			return err
 		}
@@ -630,7 +630,7 @@ func reindexCalendar(tx *sql.Tx, c *calendar) error {
 	sort.Strings(ids)
 	for _, id := range ids {
 		if err = writeColumns(tx, c, id, records[id]); err == nil {
-			err = writeOccurrences(tx, c, id, records[id])
+			err = rewriteOccurrences(tx, c, id, records[id])
 		}
 		if err != nil {
 			return err

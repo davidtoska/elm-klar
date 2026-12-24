@@ -279,15 +279,15 @@ func (h *heat) view() object {
 }
 
 type roomUse struct {
-	Room                                         roomRow
-	Booked, Bookable, Bookings, People, Declined int64
-	ByWeek                                       map[int]int64 // booked seconds by the Monday of the week
+	Room                                                   roomRow
+	Booked, Bookable, Bookings, People, Declined, Released int64
+	ByWeek                                                 map[int]int64 // booked seconds by the Monday of the week
 }
 
 func (u roomUse) view() object {
 	return object{"id": u.Room.ID, "name": u.Room.Name, "siteId": u.Room.SiteID, "site": u.Room.Site, "capacity": u.Room.Capacity,
 		"bookedMinutes": u.Booked / 60, "bookableMinutes": u.Bookable / 60, "utilisation": share(u.Booked, u.Bookable),
-		"bookings": u.Bookings, "averageAttendees": average(u.People, u.Bookings), "declined": u.Declined}
+		"bookings": u.Bookings, "averageAttendees": average(u.People, u.Bookings), "declined": u.Declined, "released": u.Released}
 }
 
 const (
@@ -298,6 +298,8 @@ SELECT b.email,COUNT(*),SUM(b.people) FROM b JOIN occurrences o ON o.calendar_id
 WHERE o.busy=1 AND o.start_utc>=? AND o.start_utc<?
  AND NOT EXISTS (SELECT 1 FROM occurrence_responses d WHERE d.calendar_id=o.calendar_id AND d.event_id=o.event_id AND d.original_start_utc=o.start_utc AND d.email=b.email AND d.response='declined')
 GROUP BY b.email`
+	roomReleasedSQL = `SELECT r.email,COUNT(*),0 FROM occurrence_responses r JOIN occurrences o ON o.calendar_id=r.calendar_id AND o.event_id=r.event_id AND o.start_utc=r.original_start_utc
+WHERE o.released=1 AND r.response='declined' AND r.comment='noShow' AND r.email IN (%s) AND o.start_utc>=? AND o.start_utc<? GROUP BY r.email`
 	roomDeclinedSQL = `SELECT a.email,COUNT(*),0 FROM event_attendees a WHERE a.is_resource=1 AND a.response='declined' AND a.email IN (%s)
  AND EXISTS (SELECT 1 FROM occurrences o WHERE o.calendar_id=a.calendar_id AND o.event_id=a.event_id AND o.start_utc>=? AND o.start_utc<?) GROUP BY a.email`
 )
@@ -359,6 +361,9 @@ func useOfRooms(c *Ctx, s siteRow, rooms []roomRow, from, to int, h *heat) ([]*r
 		return rows.Err()
 	}
 	if err = count(roomBookingsSQL, func(u *roomUse, n, people int64) { u.Bookings, u.People = n, people }); err != nil {
+		return nil, err
+	}
+	if err = count(roomReleasedSQL, func(u *roomUse, n, _ int64) { u.Released = n }); err != nil {
 		return nil, err
 	}
 	return uses, count(roomDeclinedSQL, func(u *roomUse, n, _ int64) { u.Declined = n })
@@ -427,10 +432,10 @@ func roomsCSVRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := [][]string{{c.say("csvRoomName"), c.say("csvSite"), c.say("csvSeats"), c.say("csvBooked"), c.say("csvBookable"), c.say("csvUtilisation"), c.say("csvBookings"), c.say("csvAverage"), c.say("csvDeclined")}}
+	rows := [][]string{{c.say("csvRoomName"), c.say("csvSite"), c.say("csvSeats"), c.say("csvBooked"), c.say("csvBookable"), c.say("csvUtilisation"), c.say("csvBookings"), c.say("csvAverage"), c.say("csvDeclined"), c.say("csvReleased")}}
 	for _, u := range r.uses {
 		rows = append(rows, []string{csvGuard(u.Room.Name), csvGuard(u.Room.Site), fmt.Sprint(u.Room.Capacity), decimals(float64(u.Booked)/3600, 2), decimals(float64(u.Bookable)/3600, 2),
-			decimals(100*share(u.Booked, u.Bookable), 1), fmt.Sprint(u.Bookings), decimals(average(u.People, u.Bookings), 1), fmt.Sprint(u.Declined)})
+			decimals(100*share(u.Booked, u.Bookable), 1), fmt.Sprint(u.Bookings), decimals(average(u.People, u.Bookings), 1), fmt.Sprint(u.Declined), fmt.Sprint(u.Released)})
 	}
 	return reportCSV(c, "rooms.csv", rows)
 }

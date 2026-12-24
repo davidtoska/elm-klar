@@ -60,6 +60,7 @@ import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
 import Page.Rooms.Edit as RoomEditPage
 import Page.Rooms.List as RoomList
 import Page.Rooms.Print as RoomSign
@@ -112,6 +113,11 @@ main =
 
                       else
                         Sub.none
+                    , if model.page == RoomDisplayPage then
+                        Sub.map RoomDisplayMsg RoomDisplay.subscriptions
+
+                      else
+                        Sub.none
                     , Shortcut.subscription ShortcutMsg (Keys.shortcuts model) model.shortcuts
                     ]
         , onUrlRequest = LinkClicked
@@ -131,7 +137,7 @@ init flags url key =
         ( clock, clockCmd ) =
             Clock.init
     in
-    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Route.navPage page)
+    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Navigation.navPage page)
       , page = page
       , route = route
       , key = key
@@ -164,6 +170,7 @@ init flags url key =
       , room = RoomPage.init
       , roomEdit = RoomEditPage.init
       , roomSign = RoomSign.init
+      , roomDisplay = RoomDisplay.init
       , meetingsReport = MeetingsReport.init
       , roomsReport = RoomsReport.init
       , calendarsPage = CalendarsPage.init
@@ -392,6 +399,9 @@ update msg model =
         RoomSignMsg inner ->
             RoomSign.update inner model.roomSign |> lift (\s -> { model | roomSign = s }) RoomSignMsg
 
+        RoomDisplayMsg inner ->
+            withContext model (\ctx -> RoomDisplay.update ctx inner model.roomDisplay |> lift (\s -> { model | roomDisplay = s }) RoomDisplayMsg)
+
         MeetingsReportMsg inner ->
             MeetingsReport.update model.key inner model.meetingsReport |> Tuple.mapBoth (\s -> { model | meetingsReport = s }) (Cmd.map MeetingsReportMsg)
 
@@ -442,7 +452,7 @@ update msg model =
                 |> andThen (Session.adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, RoomDisplayPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -578,7 +588,7 @@ addressChanged url shell shellCmd model =
                 _ ->
                     model.calendar
     in
-    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Route.navPage page) shell }
+    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Navigation.navPage page) shell }
     , Cmd.batch
         [ shellCmd
         , if not (isSignedIn model) then

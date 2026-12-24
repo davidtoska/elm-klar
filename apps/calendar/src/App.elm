@@ -56,6 +56,7 @@ import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
 import Page.Rooms.Edit as RoomEditPage
 import Page.Rooms.List as RoomList
 import Page.Rooms.Print as RoomSign
@@ -126,6 +127,7 @@ type alias Model =
     , room : RoomPage.Model
     , roomEdit : RoomEditPage.Model
     , roomSign : RoomSign.Model
+    , roomDisplay : RoomDisplay.Model
     , meetingsReport : MeetingsReport.Model
     , roomsReport : RoomsReport.Model
     , calendarsPage : CalendarsPage.Model
@@ -208,6 +210,7 @@ type Msg
     | RoomMsg RoomPage.Msg
     | RoomEditMsg RoomEditPage.Msg
     | RoomSignMsg RoomSign.Msg
+    | RoomDisplayMsg RoomDisplay.Msg
     | MeetingsReportMsg MeetingsReport.Msg
     | RoomsReportMsg RoomsReport.Msg
     | CalendarsMsg CalendarsPage.Msg
@@ -335,6 +338,9 @@ missingPermission model =
         RoomSignPage ->
             lacking "room.read" model
 
+        RoomDisplayPage ->
+            lacking "room.read" model
+
         RoomEditPage ->
             lacking "room.manage" model
 
@@ -409,4 +415,4 @@ withInbox inbox model =
 -}
 withNavigation : Model -> Model
 withNavigation model =
-    { model | shell = AppShell.setPage (navEntries model) (Route.navPage model.page) model.shell }
+    { model | shell = AppShell.setPage (navEntries model) (Navigation.navPage model.page) model.shell }

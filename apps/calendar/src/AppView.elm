@@ -63,6 +63,7 @@ import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
 import Page.Rooms.Edit as RoomEditPage
 import Page.Rooms.List as RoomList
 import Page.Rooms.Print as RoomSign
@@ -128,16 +129,22 @@ viewMember model =
             if model.page == RoomSignPage && App.missingPermission model == Nothing then
                 RoomSign.view (contextFor user (paper model)) model.roomSign |> Html.map RoomSignMsg
 
+            else if model.page == RoomDisplayPage && App.missingPermission model == Nothing then
+                RoomDisplay.view (contextFor user (paper model)) model.roomDisplay |> Html.map RoomDisplayMsg
+
             else
                 viewShell user model
 
 
-{-| A page for paper is light, whatever the person's mode is.
+{-| A page for paper is light, whatever the person's mode is, and a display on a wall has high contrast.
 -}
 paper : Model -> Model
 paper model =
     if model.page == RoomSignPage then
         { model | settings = Settings.withMode Theme.Light model.settings }
+
+    else if model.page == RoomDisplayPage then
+        { model | settings = Settings.withTheme Theme.contrast model.settings }
 
     else
         model
@@ -252,6 +259,9 @@ viewShell user model =
 
             ( Nothing, RoomSignPage ) ->
                 RoomSign.view ctx model.roomSign |> Html.map RoomSignMsg
+
+            ( Nothing, RoomDisplayPage ) ->
+                RoomDisplay.view ctx model.roomDisplay |> Html.map RoomDisplayMsg
 
             ( Nothing, MeetingsReportPage ) ->
                 MeetingsReport.view ctx model.meetingsReport |> Html.map MeetingsReportMsg

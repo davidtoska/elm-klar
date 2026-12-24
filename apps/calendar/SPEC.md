@@ -179,7 +179,7 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | X1 | `#/booking-pages`, `/new`, `/<id>`, `/<id>/edit` | Booking pages | built (E1, 24 Dec 2026): `Page/Booking/List.elm` (search, sort, page, a switch per row that saves at once and shows a refusal beside itself), `Wizard.elm` (four steps: page, times, rules, check; a taken address goes back to the first step), `Detail.elm` (link, switch, figures, bookings, history, delete), `booking.manage` | E1 |
 | X2 | `#/book/<slug>` | Public booking | built (E2, 24 Dec 2026): `Page/Book.elm` and `Page/Book/Picker.elm`: no session and no shell; the visitor's own zone, the days and times that are free, name and email, the receipt with the link to the booking; a time that is taken meanwhile keeps what is typed | E2 |
 | X3 | `#/book/manage/<token>` | Manage a booking | built (E2): `Page/BookManage.elm`: move and cancel with the link alone | E2 |
-| X6 | `#/display/<roomId>` | Room display | planned | E3 |
+| X6 | `#/display/<roomId>` | Room display | built (E3, 24 Dec 2026): `Page/Rooms/Display.elm`, `room.read`: no shell, high contrast; free or busy and until when, the next two bookings, never a private title; "Check in" and "Book 30 min now" with `room.decide` | E3 |
 | X7 | team day, and "Show a colleague" on the calendar | `#/team[/<date>][?people=a,team:B&page=2]` | E4 (done) |
 
 Per-screen detail beyond the checklist (what each shows, which Klar parts) is in plan section 4;
@@ -291,6 +291,16 @@ Added in E1 and E2 (24 Dec 2026), `booking.go`, `booking_slots.go`, `booking_pub
 | `POST api/public/bookings/<token>/cancel`, `/move` | the token | the meeting is cancelled or moved, the owner is notified |
 
 A time is free when the owner and the room of the page are free from `bufferBefore` before it to `bufferAfter` after it, inside the weekly windows in the page's zone, after the shortest notice, within the days ahead and under the most in a day. The token is stored as a hash. Public routes answer 429 `rateLimited` with `Retry-After` per client address. A visitor who gives the address of a colleague becomes a guest who has not answered; nobody is accepted on another's behalf. Differences from the plan: `/bookings/<token>/slots` is an extra route, and a move keeps the booking and its link.
+
+Added in E3 (24 Dec 2026), `doors.go`; migration "check-in" (`occurrences` + `checked_in_utc`, `released`):
+
+| Route | Who | What |
+|---|---|---|
+| `GET api/rooms/<id>/display` | `room.read` | the room, the server's moment and what is left of today's accepted bookings, on the clock of the site |
+| `POST api/rooms/<id>/checkin` `{startMs}` | `room.decide` | from 5 minutes before the start to 10 minutes after it, else 409 `checkInClosed`; a second press changes nothing |
+| `POST api/rooms/<id>/book-now` | `room.decide` | the next 30 minutes in the caller's calendar, checked in; 409 `roomNotFree`; an approval room says yes at once |
+
+With `--simulate` a single booking (no series) nobody checked in to loses its room ten minutes after its start: the room declines that date with the comment `noShow`, the occurrence is marked `released` and the organiser gets `room.released`. Colleagues check in by themselves in 94 of 100 cases; the demo people do it at the door. Without `--simulate` nothing is released. The room report counts the released ones. A mark stays with its date when the event is written again.
 
 ## 6. The frozen contract
 

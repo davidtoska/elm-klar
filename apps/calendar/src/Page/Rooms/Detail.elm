@@ -12,6 +12,7 @@ import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Admin
 import Copy.Dashboard
+import Copy.Door
 import Copy.RoomRecords as Copy
 import Copy.Rooms
 import Html exposing (Html)
@@ -160,7 +161,8 @@ header ctx { room } =
                 [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Warning ] (Copy.outOfUse l) ]
             )
         , PageHeader.actions
-            (Button.view [ Button.id "room-sign", Button.icon Icon.print, Button.href (Link.internal (Links.roomSign room.id ctx.today)), Button.newTab, Button.settings ctx.settings ] (Copy.doorSign l)
+            (Button.view [ Button.id "room-display", Button.href (Link.internal (Links.roomDisplay room.id)), Button.newTab, Button.settings ctx.settings ] (Copy.Door.open l)
+                :: Button.view [ Button.id "room-sign", Button.icon Icon.print, Button.href (Link.internal (Links.roomSign room.id ctx.today)), Button.newTab, Button.settings ctx.settings ] (Copy.doorSign l)
                 :: (if List.member "room.manage" ctx.permissions then
                         [ Button.view [ Button.id "room-active", Button.onClick (SetActive room), Button.settings ctx.settings ]
                             (if room.active then

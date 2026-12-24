@@ -362,3 +362,11 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - A slot list and a booking that count free times in two places drift apart. One function, asked again inside the transaction, is why the second visitor gets `slotTaken`.
 - A stored answer for a repeated request would have kept the token of the booking in the clear; the replay row is without it.
 - A 204 answer has no body: `Api` reads it as `null`.
+
+## E3, The display at the door (24 Dec 2026)
+
+- `writeOccurrences` deletes and writes the dates of an event whenever it is saved, so a mark on a date was gone after a new title. `rewriteOccurrences` keeps the marks of the dates that stay.
+- A release is the room's own "declined" for one date, which every reader of rooms already knew; no query had to learn a new state.
+- Releasing by the clock alone would empty every room of a company without displays. The release is part of the simulated company, not of the server.
+- A page outside the shell shows no toasts; its answers are an `Alert` on the page.
+- KLAR GAP: `Text.figure` has one size. A display that is read from three metres wants a larger one, and the app may not set a font size of its own.

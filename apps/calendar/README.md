@@ -255,6 +255,10 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 `#/booking-pages` (`g` then `x`) has the pages where people without an account book a time. `server/booking_slots.go` is the one place that says which times are free; the public read, the booking and the move all ask it, the last two inside their transaction, so two visitors never get the same time. `src/Page/Book.elm` and `src/Page/BookManage.elm` are drawn before the session is looked at (`AppView.elm`) and share `Page/Book/Picker.elm`; `src/Slots.elm` puts the times on the visitor's clock (`tests/SlotTest.elm`). The ticker lets a visitor book now and then. Try it: `#/book/bob-intro` in a private window, then Bob's `#/booking-pages`. Bob's "Supplier review" is closed and has a room; Dana has office hours. No mail is sent: the receipt shows the link that a mail would carry. `scripts/browser-booking.test.mjs` holds X1, X2 and X3.
 
+### The display at the door (E3)
+
+`#/display/<room>` ("Door display" on a room's page) is for a screen beside the door. `src/Door.elm` says what it shows at a moment (`tests/DoorTest.elm`), `src/Page/Rooms/Display.elm` draws it; it reads again when others changed an event and every minute. The buttons need `room.decide`: sign the screen in as Ada or Gro. `server/doors.go` has the routes, the release after ten minutes (`watchDoors`, called by the ticker) and the seed (one in seventeen past single bookings was released). `scripts/browser-door.test.mjs` holds X4.
+
 ### Settings, organisation and calendars (N19b)
 
 `src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.

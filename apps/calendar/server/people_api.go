@@ -104,6 +104,7 @@ func notifyCode(c *Ctx, recipient, code, eventID string, occurrenceStart int64, 
 		"booking.moved":     "%s moved the booking %s",
 		"room.accepted":     "%s approved the room for %s",
 		"room.declined":     "%s declined the room for %s",
+		"room.released":     "%s gave the room of %s back: nobody checked in",
 	}[code]
 	if message == "" {
 		message = "%s changed %s"

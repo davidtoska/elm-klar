@@ -203,6 +203,12 @@ action l key =
         "room.declined" ->
             t l "Declined a room request" "Avslo en romforespørsel"
 
+        "room.checkIn" ->
+            t l "Checked in at a room" "Sjekket inn på et rom"
+
+        "room.released" ->
+            t l "Gave a room back" "Frigjorde et rom"
+
         "person.create" ->
             t l "Added a person" "La til en person"
 

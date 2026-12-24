@@ -37,6 +37,7 @@ module Copy.Pages exposing
     , titlePeople
     , titlePerson
     , titleRoomDetail
+    , titleRoomDisplay
     , titleRoomEdit
     , titleRoomEditNew
     , titleRoomList
@@ -202,6 +203,11 @@ titleRoomEdit =
 titleRoomEditNew : Locale -> String
 titleRoomEditNew =
     t "Edit room · Calendar" "Rediger rom · Kalender"
+
+
+titleRoomDisplay : Locale -> String
+titleRoomDisplay =
+    t "Door display · Calendar" "Dørskjerm · Kalender"
 
 
 titleRoomSign : Locale -> String

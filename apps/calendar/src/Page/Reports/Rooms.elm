@@ -115,6 +115,7 @@ tableAttributes ctx rooms =
         , Table.float (id "attendees") (Copy.attendees l) 1 .attendees []
         , Table.int (id "capacity") (Copy.capacity l) .capacity []
         , Table.int (id "declined") (Copy.declined l) .declined [ Table.footerSum ]
+        , Table.int (id "released") (Copy.released l) .released [ Table.footerSum ]
         ]
     , Table.remote (Remote.Loaded rooms)
     , Table.rowId Ids.string .id

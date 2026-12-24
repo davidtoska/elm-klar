@@ -1,4 +1,4 @@
-module Copy.Reports exposing (allDepartments, allSites, attendees, bookable, booked, bookings, capacity, declined, department, heat, heatHelp, hours, meetings, meetingsChart, meetingsChartHelp, meetingsCsv, meetingsSubtitle, meetingsTitle, noDepartment, noMeetings, noRooms, others, people, perPerson, period, repeating, room, roomsCsv, roomsSubtitle, roomsTitle, share, site, sitesChart, used)
+module Copy.Reports exposing (allDepartments, allSites, attendees, bookable, booked, bookings, capacity, declined, department, heat, heatHelp, hours, meetings, meetingsChart, meetingsChartHelp, meetingsCsv, meetingsSubtitle, meetingsTitle, noDepartment, noMeetings, noRooms, others, people, perPerson, period, released, repeating, room, roomsCsv, roomsSubtitle, roomsTitle, share, site, sitesChart, used)
 
 {-| The texts of the reports, in English and Norwegian (N18b).
 -}
@@ -164,6 +164,11 @@ bookings l =
 capacity : Locale -> String
 capacity l =
     t l "Seats" "Plasser"
+
+
+released : Locale -> String
+released l =
+    t l "Released (no-show)" "Frigitt (ingen kom)"
 
 
 declined : Locale -> String

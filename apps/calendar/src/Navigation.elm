@@ -1,4 +1,4 @@
-module Navigation exposing (entries, keys, places)
+module Navigation exposing (entries, keys, navPage, places)
 
 {-| The side navigation: the pages a person may open, with the number of invitations waiting on
 the invitations page. The room requests are only listed for those who decide them.
@@ -43,7 +43,7 @@ keys =
                 RoomRequestsPage ->
                     "room-requests"
 
-                -- Not entries of the navigation: `Route.navPage` stands another page in for them.
+                -- Not entries of the navigation: `navPage` stands another page in for them.
                 EventPage ->
                     "event"
 
@@ -85,6 +85,9 @@ keys =
 
                 RoomSignPage ->
                     "room-sign"
+
+                RoomDisplayPage ->
+                    "room-display"
 
                 MeetingsReportPage ->
                     "meetings-report"
@@ -176,3 +179,46 @@ entries config =
                             identity
                        )
             )
+
+
+{-| The entry of the side navigation that stands for a page: an event belongs to the events list,
+and a page that was not found has none of its own, so the calendar stays marked.
+-}
+navPage : Page -> Page
+navPage current =
+    case current of
+        EventPage ->
+            EventsPage
+
+        EventEditPage ->
+            EventsPage
+
+        PersonPage ->
+            PeoplePage
+
+        RoomPage ->
+            RoomListPage
+
+        RoomEditPage ->
+            RoomListPage
+
+        RoomSignPage ->
+            RoomListPage
+
+        RoomDisplayPage ->
+            RoomListPage
+
+        SearchPage ->
+            CalendarPage
+
+        BookingPagePage ->
+            BookingPagesPage
+
+        BookingEditPage ->
+            BookingPagesPage
+
+        NotFoundPage ->
+            CalendarPage
+
+        other ->
+            other

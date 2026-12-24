@@ -186,7 +186,7 @@ func TestReportCsvRows(t *testing.T) {
 	check(t, strings.Contains(meetings[0], "Department,People with a calendar,Meetings,Hours") && len(meetings) == 1+len(objects(report["items"])), "a header and the rows of the report")
 	check(t, strings.Contains(strings.Join(meetings, "\n"), "Sales,1,1,1.00,1.00,0.0,2.0"), "the numbers of a row: "+strings.Join(meetings, "|"))
 	rooms := read("/api/reports/rooms.csv")
-	check(t, len(rooms) == 6 && strings.Contains(strings.Join(rooms, "\n"), "'=Peak,Oslo,8,1.00,40.00,2.5,1,2.0,0"), "a guarded name and its numbers: "+strings.Join(rooms, "|"))
+	check(t, len(rooms) == 6 && strings.Contains(strings.Join(rooms, "\n"), "'=Peak,Oslo,8,1.00,40.00,2.5,1,2.0,0,0"), "a guarded name and its numbers: "+strings.Join(rooms, "|"))
 }
 
 func TestReportOverAYearIsQuick(t *testing.T) {

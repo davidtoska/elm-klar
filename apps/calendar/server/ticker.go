@@ -59,6 +59,9 @@ func (a *application) runTicker(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if _, err := a.watchDoors(a.clock()); err != nil && ctx.Err() == nil {
+				log.Print("doors: ", err)
+			}
 			if _, err := a.simulateStep(ctx, a.clock(), rng); err != nil && ctx.Err() == nil {
 				log.Print("ticker: ", err)
 			}

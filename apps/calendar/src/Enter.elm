@@ -28,6 +28,7 @@ import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
 import Page.Rooms.Edit as RoomEditPage
 import Page.Rooms.List as RoomList
 import Page.Rooms.Print as RoomSign
@@ -67,6 +68,9 @@ changed entities model =
 
                     BookingPagePage ->
                         BookingPage.quietly ctx model.bookingPage |> Tuple.mapBoth (\s -> { model | bookingPage = s }) (Cmd.map BookingPageMsg)
+
+                    RoomDisplayPage ->
+                        RoomDisplay.quietly model.roomDisplay |> Tuple.mapBoth (\s -> { model | roomDisplay = s }) (Cmd.map RoomDisplayMsg)
 
                     RoomRequestsPage ->
                         RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
@@ -151,6 +155,10 @@ route alreadyThere model =
         ( RoomSignPage, Route.RoomSign id ) ->
             permitted "room.read" model <|
                 \_ -> RoomSign.enter id model.eventsQuery |> Tuple.mapBoth (\s -> { model | roomSign = s }) (Cmd.map RoomSignMsg)
+
+        ( RoomDisplayPage, Route.RoomDisplay id ) ->
+            permitted "room.read" model <|
+                \_ -> RoomDisplay.enter id model.roomDisplay |> Tuple.mapBoth (\s -> { model | roomDisplay = s }) (Cmd.map RoomDisplayMsg)
 
         ( MeetingsReportPage, _ ) ->
             permitted "report.read" model <|

@@ -139,6 +139,9 @@ sentence l n =
         "room.declined" ->
             noted (n.by ++ t l " declined " " avslo " ++ room)
 
+        "room.released" ->
+            t l "Nobody checked in, so the room was given back: " "Ingen sjekket inn, så rommet ble frigitt: " ++ room ++ "."
+
         "room.lost" ->
             t l "The booking of the room was lost; choose another room." "Rombookingen falt bort; velg et annet rom."
 

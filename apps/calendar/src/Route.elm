@@ -1,4 +1,4 @@
-module Route exposing (Mode(..), Page(..), Route(..), draft, eventsQuery, href, modeFromKey, modeKey, navPage, page, parse, title)
+module Route exposing (Mode(..), Page(..), Route(..), draft, eventsQuery, href, modeFromKey, modeKey, page, parse, title)
 
 {-| The fragment routes of Northstar (the app is mounted under a prefix, so the
 address is a fragment): the calendar, the same calendar on a date in a view, the
@@ -31,6 +31,7 @@ type Page
     | RoomPage
     | RoomEditPage
     | RoomSignPage
+    | RoomDisplayPage
     | EventPage
     | EventEditPage
     | SearchPage
@@ -76,6 +77,7 @@ type Route
     | RoomDetail String
     | RoomEdit (Maybe String)
     | RoomSign String
+    | RoomDisplay String
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | EventFind (Maybe { calendarId : String, eventId : String })
@@ -181,6 +183,9 @@ parse url =
 
         [ "", "print", "room", encoded ] ->
             aRoom RoomSign encoded
+
+        [ "", "display", encoded ] ->
+            aRoom RoomDisplay encoded
 
         [ "", "rooms", "board", site, iso ] ->
             case ( Url.percentDecode site, Date.fromIso iso ) of
@@ -344,6 +349,9 @@ href route =
         RoomSign id ->
             "#/print/room/" ++ Url.percentEncode id
 
+        RoomDisplay id ->
+            "#/display/" ++ Url.percentEncode id
+
         EventDetail target ->
             "#/event/"
                 ++ Url.percentEncode target.calendarId
@@ -466,6 +474,9 @@ page route =
         RoomSign _ ->
             RoomSignPage
 
+        RoomDisplay _ ->
+            RoomDisplayPage
+
         EventDetail _ ->
             EventPage
 
@@ -525,46 +536,6 @@ page route =
 
         NotFound ->
             NotFoundPage
-
-
-{-| The entry of the side navigation that stands for a page: an event belongs to the events list,
-and a page that was not found has none of its own, so the calendar stays marked.
--}
-navPage : Page -> Page
-navPage current =
-    case current of
-        EventPage ->
-            EventsPage
-
-        EventEditPage ->
-            EventsPage
-
-        PersonPage ->
-            PeoplePage
-
-        RoomPage ->
-            RoomListPage
-
-        RoomEditPage ->
-            RoomListPage
-
-        RoomSignPage ->
-            RoomListPage
-
-        SearchPage ->
-            CalendarPage
-
-        BookingPagePage ->
-            BookingPagesPage
-
-        BookingEditPage ->
-            BookingPagesPage
-
-        NotFoundPage ->
-            CalendarPage
-
-        other ->
-            other
 
 
 {-| The title of the document for a route. The calendar adds the period it shows.
@@ -646,6 +617,9 @@ title locale route =
 
         RoomSign _ ->
             Pages.titleRoomSign locale
+
+        RoomDisplay _ ->
+            Pages.titleRoomDisplay locale
 
         MeetingsReport ->
             Pages.titleMeetingsReport locale

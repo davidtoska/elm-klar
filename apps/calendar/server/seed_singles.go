@@ -23,6 +23,7 @@ var moreSteps = []moreStep{
 	{"edge-v1", (*meetingSeeder).edgeCases},
 	{"demo-v1", (*meetingSeeder).demoFixtures},
 	{"booking-v1", (*meetingSeeder).bookings},
+	{"checkin-v1", (*meetingSeeder).arrivals},
 }
 
 func (s *store) seedMore() error {

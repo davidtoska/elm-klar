@@ -31,6 +31,7 @@ import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
 import Page.Rooms.Edit as RoomEditPage
 import Page.Rooms.List as RoomList
 import Page.Rooms.Print as RoomSign
@@ -109,6 +110,7 @@ forget model =
         , room = RoomPage.init
         , roomEdit = RoomEditPage.init
         , roomSign = RoomSign.init
+        , roomDisplay = RoomDisplay.init
         , meetingsReport = MeetingsReport.init
         , roomsReport = RoomsReport.init
         , calendarsPage = CalendarsPage.init

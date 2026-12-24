@@ -1,4 +1,4 @@
-module Links exposing (bookingPage, bookingPageEdit, bookingPages, event, managePage, meetWith, newBookingPage, newEventAt, newRoom, person, publicPage, publicPageHere, room, roomEdit, roomPage, roomSign)
+module Links exposing (bookingPage, bookingPageEdit, bookingPages, event, managePage, meetWith, newBookingPage, newEventAt, newRoom, person, publicPage, publicPageHere, room, roomDisplay, roomEdit, roomPage, roomSign)
 
 {-| The addresses that pages, the palette and the dashboard write themselves.
 -}
@@ -47,6 +47,11 @@ roomEdit id =
 newRoom : String
 newRoom =
     Route.href (Route.RoomEdit Nothing)
+
+
+roomDisplay : String -> String
+roomDisplay id =
+    Route.href (Route.RoomDisplay id)
 
 
 roomSign : String -> Date.Date -> String
