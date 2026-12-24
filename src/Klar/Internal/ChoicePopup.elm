@@ -1,5 +1,6 @@
 module Klar.Internal.ChoicePopup exposing
-    ( holdSearchFocus
+    ( focusRevealing
+    , holdSearchFocus
     , listOpenInside
     , onFocusLeave
     , retryFor
@@ -20,6 +21,7 @@ attributes retain the caller's order and popup semantics; the surrounding DOM
 stays stable while loading and retry controls change.
 -}
 
+import Browser.Dom as Dom
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -33,6 +35,7 @@ import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote
 import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
+import Task
 
 
 {-| The layer of a combobox list (Select, MultiSelect, TreeSelect, Cascader): the
@@ -153,6 +156,21 @@ focusLeft ids msgs =
             (Decode.oneOf [ Decode.field "sourceCapabilities" (Decode.null True), Decode.succeed False ])
         )
         |> Decode.andThen identity
+
+
+{-| Focus for a list opened from code, whose field may be scrolled away: the field
+(`field`) takes focus first, which makes the browser scroll it into view in the page
+and in every scrolling box around it, then the search box of the list (`search`), which
+is in a fixed popup and scrolls nothing. The popup hangs on the field, so it comes along.
+A field in view scrolls nothing. The same way as `Klar.Menu.Core.openRevealing`; focus
+stays inside the anchor, so `onFocusLeave` does not close the list.
+-}
+focusRevealing : { field : String, search : String } -> msg -> Cmd msg
+focusRevealing ids done =
+    Dom.focus ids.field
+        |> Task.onError (\_ -> Task.succeed ())
+        |> Task.andThen (\_ -> Dom.focus ids.search)
+        |> Task.attempt (\_ -> done)
 
 
 holdSearchFocus : msg -> Html.Attribute msg

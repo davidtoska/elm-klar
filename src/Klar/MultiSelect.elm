@@ -372,8 +372,9 @@ isOpen (State state) =
 
 
 {-| Opens the list with an empty search and moves focus into its search box,
-for example from a button of your own. Map the command like the one from
-`update`.
+for example from a button of your own. A field that is scrolled away is brought into
+view first, with its list; a field in view scrolls nothing. Map the command like the
+one from `update`.
 
     OpenCategories ->
         let
@@ -386,7 +387,7 @@ for example from a button of your own. Map the command like the one from
 open : State id -> ( State id, Cmd (Msg id) )
 open (State state) =
     ( State { state | open = True, query = "", searched = "", highlighted = Nothing, list = VirtualList.reset state.list, fromCode = True }
-    , Internal.focus (searchId state.id) NoOp
+    , ChoicePopup.focusRevealing { field = state.id, search = searchId state.id } NoOp
     )
 
 

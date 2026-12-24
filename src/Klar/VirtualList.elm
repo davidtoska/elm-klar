@@ -477,8 +477,9 @@ height px =
     Attribute (\config -> { config | height = max 0 px })
 
 
-{-| How many rows are rendered above and below the visible ones. The default is
-6, so that fast scrolling does not show empty space.
+{-| How many rows are rendered above and below the visible ones, at least. The default
+is 6, so that fast scrolling does not show empty space. `view` and `viewGrouped` draw
+whole blocks of rows, so there are often more.
 -}
 overscan : Int -> Attribute msg
 overscan rows =
@@ -863,16 +864,39 @@ render toMsg config items viewRow viewHeader (State state) =
         visible =
             ceiling (toFloat viewport / toFloat config.rowHeight) + 1
 
+        -- The rows are drawn in keyed blocks as long as the rows in view and the
+        -- overscan together, so at most two blocks are on the page. Scrolling then
+        -- adds and removes whole blocks, and a block that stays is never moved in
+        -- the page: `Html.Keyed` takes a child out and puts it back when more than
+        -- one before it goes away at once, and a row taken out between the press and
+        -- the release of the mouse loses the click (as one whose contents change does).
+        blockSize =
+            visible + 2 * config.overscan
+
+        firstBlock =
+            max 0 (first - config.overscan) // blockSize
+
+        endBlock =
+            ceiling (toFloat (min count (first + visible + config.overscan)) / toFloat blockSize)
+
         start =
-            max 0 (first - config.overscan)
+            firstBlock * blockSize
 
         end =
-            min count (first + visible + config.overscan)
+            min count (endBlock * blockSize)
 
-        rendered =
-            Array.slice start end items
-                |> Array.toIndexedList
-                |> List.map (\( offset, item ) -> viewRow (start + offset) item)
+        viewBlock block =
+            let
+                from =
+                    block * blockSize
+            in
+            ( "block-" ++ String.fromInt block
+            , Html.div [ Attr.attribute "role" "presentation" ]
+                (Array.slice from (min count (from + blockSize)) items
+                    |> Array.toIndexedList
+                    |> List.map (\( offset, item ) -> viewRow (from + offset) item)
+                )
+            )
 
         pinned =
             case viewHeader of
@@ -882,7 +906,7 @@ render toMsg config items viewRow viewHeader (State state) =
                 Nothing ->
                     Nothing
     in
-    Html.div
+    Html.Keyed.node "div"
         ([ Internal.cls [ "klar-vlist" ]
          , Attr.id state.id
          , Attr.tabindex -1
@@ -894,7 +918,8 @@ render toMsg config items viewRow viewHeader (State state) =
          ]
             ++ config.extra
         )
-        (Html.div
+        (( "pinned"
+         , Html.div
             [ Internal.cls
                 [ "klar-vlist__pinned"
                 , if pinned == Nothing then
@@ -906,9 +931,10 @@ render toMsg config items viewRow viewHeader (State state) =
             , Attr.attribute "aria-hidden" "true"
             ]
             [ Maybe.withDefault (Html.text "") pinned ]
-            :: spacer (start * config.rowHeight)
-            :: rendered
-            ++ [ spacer ((count - end) * config.rowHeight) ]
+         )
+            :: ( "room-top", spacer (start * config.rowHeight) )
+            :: List.map viewBlock (List.range firstBlock (endBlock - 1))
+            ++ [ ( "room-bottom", spacer ((count - end) * config.rowHeight) ) ]
         )
 
 
