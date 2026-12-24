@@ -26,8 +26,11 @@ var leanKeys = []struct {
 }{
 	{'n', "number"}, {'r', "reference"}, {'k', "sku"}, {'g', "category"}, {'i', "price"}, {'w', "warehouse"}, {'p', "product"}, {'c', "currency"},
 	{'t', "total"}, {'d', "due"}, {'m', "owner"}, {'o', "order"}, {'R', "receipt"}, {'P', "purchase"},
-	{'u', "customer"}, {'s', "supplier"}, {'L', "lines"}, {'A', "allocations"},
+	{'u', "customer"}, {'s', "supplier"}, {'L', "lines"}, {'A', "allocations"}, {'E', "deliveryEvidence"},
 }
+
+// seedEvidence is the delivery evidence of every shipment the seed delivers.
+const seedEvidence = "Signed delivery note."
 
 // leanKept are keys a kind keeps in its document because SQL reads them with json_extract.
 var leanKept = map[string]string{
@@ -76,6 +79,8 @@ func leanValue(r Record, c leanColumns, code byte, lines leanLines) (any, bool) 
 		return r.Customer, r.Customer != ""
 	case 's':
 		return r.Supplier, r.Supplier != ""
+	case 'E':
+		return seedEvidence, r.Kind == "shipments"
 	case 'L', 'A':
 		if lines == nil {
 			return nil, false

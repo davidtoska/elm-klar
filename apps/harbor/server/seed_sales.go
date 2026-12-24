@@ -179,7 +179,7 @@ func (g *gen) sales() {
 					shipLines = append(shipLines, Object{"line": fmt.Sprintf("line-%d", li+1), "product": lines[li].p.id, "quantity": taken})
 				}
 				data := Object{"number": g.number("SHP-", 10001), "delivery": fmt.Sprintf("DEL-%d", 10000+shipments), "order": g.id(local), "quantity": quantity, "warehouse": g.whs[spec.wh], "due": due, "deliveredAt": g.at(arrive, 10, 0), "dispatchedAt": g.at(dispatch, 9, 30),
-					"lines": shipLines, "allocations": items, "deliveryEvidence": "Signed delivery note."}
+					"lines": shipLines, "allocations": items, "deliveryEvidence": seedEvidence}
 				if len(group) == 1 {
 					data["product"] = lines[group[0]].p.id
 				}
