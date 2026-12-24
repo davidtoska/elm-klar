@@ -1464,8 +1464,10 @@ hand its `state` to `Form.submit`, send the `request` it gives with its ticket,
 and settle the reply with `finish`. The form then keeps the busy status
 (`Submission.status (Form.submission state)`, `Submitting` while the request
 runs, so a second press sends nothing), and a 422 given to `finish` moves the
-form to the step of the first problem with its message at the field. Keep no
-busy flag or second copy of the problems in the model.
+form to the step of the first problem with its message at the field. That problem
+holds its step until the field is edited; one that no field shown owns (another key,
+or `""`) is listed in the summary until the next save and holds nothing back. Keep
+no busy flag or second copy of the problems in the model.
 
     Next ->
         let

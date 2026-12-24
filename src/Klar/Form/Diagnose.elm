@@ -318,6 +318,29 @@ submissionProblems data defs =
             )
 
 
+{-| The data without what the server refused the last save with that no field shown
+owns (a key the form does not know, a field that is hidden, the whole form). Nothing the
+user edits in the form can answer such a problem: the next save does, so it is shown until
+then and never holds a step or that save back.
+-}
+withoutStrays : Declared r values -> List Def -> Data -> Data
+withoutStrays form defs data =
+    let
+        hidden =
+            (settled form data defs).hidden
+
+        owned key =
+            findDef key defs /= Nothing && not (Set.member key hidden)
+    in
+    { data
+        | submission =
+            Submission.problems data.submission
+                |> List.map .field
+                |> List.filter (not << owned)
+                |> List.foldl Submission.edited data.submission
+    }
+
+
 {-| Every condition of the form and of the rows of its groups.
 -}
 conditionsIn : Declared r values -> Data -> List Condition

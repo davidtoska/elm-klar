@@ -2,7 +2,8 @@ module FormServerRowsTest exposing (suite)
 
 {-| A server problem of a field in a row goes when any field of that row is
 edited (`rejected` and `finish`); a stepped form saves through `submit` and
-`finish` after `advance`; `addRow` keeps the group's DOM id.
+`finish` after `advance`, also after a refusal that no field shown owns; `addRow`
+keeps the group's DOM id.
 -}
 
 import Expect
@@ -114,6 +115,95 @@ wizard =
         |> Spec.build
 
 
+type SupplierStep
+    = Company
+    | Lines
+    | Check
+
+
+type alias SupplierFields =
+    { name : Form.Field String, foreign : Form.Field Bool, vat : Form.Field String }
+
+
+type alias SupplierValues =
+    { name : String, foreign : Bool, vat : Maybe String }
+
+
+{-| A step the page draws itself (`Lines`) and a review step.
+-}
+supplier : Form.Form SupplierStep SupplierFields SupplierValues
+supplier =
+    Spec.define "supplier" SupplierFields SupplierValues
+        |> Spec.step Company (\_ -> "Company")
+        |> Spec.with (Spec.text "Name" |> Spec.required)
+        |> Spec.with (Spec.toggle "Foreign")
+        |> Spec.with (Spec.text "VAT")
+        |> Spec.shownWhen (\h state -> Form.get h.foreign state) .vat
+        |> Spec.step Lines (\_ -> "Lines")
+        |> Spec.step Check (\_ -> "Check")
+        |> Spec.build
+
+
+sf : SupplierFields
+sf =
+    Form.fields supplier
+
+
+{-| The Next and Save button, wired as in the documentation of `Form.advance`.
+-}
+press : Form.State SupplierStep -> { state : Form.State SupplierStep, ticket : Maybe Submission.Ticket }
+press state =
+    let
+        next =
+            Form.advance supplier state
+    in
+    case next.submit of
+        Nothing ->
+            { state = next.state, ticket = Nothing }
+
+        Just _ ->
+            let
+                attempt =
+                    Form.submit Locale.en supplier next.state
+            in
+            { state = attempt.state, ticket = Maybe.map .ticket attempt.request }
+
+
+{-| Filled in, sent from the last step and refused with a problem on this server key.
+-}
+refusedOn : String -> Form.State SupplierStep
+refusedOn key =
+    let
+        sent =
+            Form.init supplier
+                |> Form.set sf.name "Acme"
+                |> Form.set sf.foreign True
+                |> Form.set sf.vat "NO1"
+                |> (press >> .state >> press >> .state >> press)
+    in
+    case sent.ticket of
+        Just ticket ->
+            Form.finish ticket (Err (Submission.Rejected [ { field = key, message = "Refused." } ])) supplier sent.state |> Tuple.first
+
+        Nothing ->
+            sent.state
+
+
+messages : Form.State SupplierStep -> List String
+messages state =
+    Form.problems Locale.en supplier state |> List.map .message
+
+
+goBack : Form.State SupplierStep -> Form.State SupplierStep
+goBack state =
+    Form.back supplier state |> Tuple.first
+
+
+where_ : { a | state : Form.State SupplierStep } -> ( Maybe SupplierStep, Layout.Status )
+where_ pressed =
+    ( Form.currentStep supplier pressed.state, Submission.status (Form.submission pressed.state) )
+
+
 suite : Test
 suite =
     describe "Server problems in rows, stepped saves, the add button's id"
@@ -195,6 +285,56 @@ suite =
 
                     Nothing ->
                         Expect.fail "Expected advance on the last step to give the values"
+        , describe "a refusal that no field shown owns does not hold the next save back" <|
+            List.concatMap
+                (\key ->
+                    [ test ("the refusal is shown, and Save sends again: " ++ key) <|
+                        \_ ->
+                            ( messages (refusedOn key), where_ (press (refusedOn key)) )
+                                |> Expect.equal ( [ "Refused." ], ( Just Check, Layout.Submitting ) )
+                    , test ("Back twice and Next to the end sends again: " ++ key) <|
+                        \_ ->
+                            refusedOn key
+                                |> (goBack >> goBack >> press >> .state >> press >> .state >> press)
+                                |> where_
+                                |> Expect.equal ( Just Check, Layout.Submitting )
+                    , test ("goTo passes the steps on the way: " ++ key) <|
+                        \_ ->
+                            refusedOn key
+                                |> (goBack >> goBack >> Form.goTo supplier Check >> Tuple.first)
+                                |> Form.currentStep supplier
+                                |> Expect.equal (Just Check)
+                    , test ("it stays in sight until that save: " ++ key) <|
+                        \_ ->
+                            refusedOn key |> (goBack >> press >> .state) |> messages |> Expect.equal [ "Refused." ]
+                    , test ("Save with another problem goes to that problem: " ++ key) <|
+                        \_ ->
+                            refusedOn key
+                                |> Form.outside supplier [ { step = Just Lines, field = "lines", label = "Lines", message = "Add a line." } ]
+                                |> press
+                                |> (\pressed -> ( messages pressed.state, pressed.ticket ))
+                                |> Expect.equal ( [ "Add a line." ], Nothing )
+                    ]
+                )
+                [ "price_lines", "" ]
+                ++ [ test "nor does one on a field that is no longer shown" <|
+                        \_ ->
+                            refusedOn "vat"
+                                |> Form.set sf.foreign False
+                                |> (press >> .state >> press >> .state >> press)
+                                |> where_
+                                |> Expect.equal ( Just Check, Layout.Submitting )
+                   , test "one on a field that is shown holds its step until the field is edited" <|
+                        \_ ->
+                            ( refusedOn "vat" |> press |> where_
+                            , refusedOn "vat"
+                                |> Form.update supplier (Form.edit sf.vat "NO2")
+                                |> Tuple.first
+                                |> (press >> .state >> press >> .state >> press)
+                                |> where_
+                            )
+                                |> Expect.equal ( ( Just Company, Layout.Idle ), ( Just Check, Layout.Submitting ) )
+                   ]
         , test "addRow keeps the group's DOM id over a Button.id" <|
             \_ ->
                 Form.addRow (Form.bind Locale.en identity form filled) f.rules [ Button.id "my-add" ] "Add rule"

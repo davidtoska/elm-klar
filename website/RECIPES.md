@@ -509,6 +509,8 @@ Traps:
 - On the last step `advance` gives `submit = Just values`: hand its `state` to `Form.submit` in the same
   update, send the request with its ticket and settle it with `Form.finish`, as above. The form then holds the
   busy state (a second press sends nothing) and the server's messages; keep neither in the model.
+- A 422 on something the form has no field for (the price lines here) is listed in the summary with the server's
+  text and does not hold Next or Save back: the user corrects it and saves again.
 - A step whose content is not the form's (a `DataGrid`, an `UploadQueue`, a `Tree`) blocks Next only through
   `Form.outside`. Its `field` is the DOM id the summary's link moves the focus to. More:
   ["A step you draw yourself"](../ai/modules/Klar.Form.Spec.md#a-step-you-draw-yourself).

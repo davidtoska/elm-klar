@@ -23,7 +23,7 @@ import Klar.DateRangePicker as DateRangePicker
 import Klar.DateTimePicker as DateTimePicker
 import Klar.FileDrop as FileDrop
 import Klar.Form.Bind as Bind exposing (Listed)
-import Klar.Form.Diagnose as Diagnose exposing (Diagnosis, Origin(..), entryFor, entryOf, findDef, hideUnder, isEmptyStep, isShown, liveAsked, localized, standing, submissionProblems, withoutHidden)
+import Klar.Form.Diagnose as Diagnose exposing (Diagnosis, Origin(..), entryFor, entryOf, findDef, hideUnder, isEmptyStep, isShown, liveAsked, localized, standing, submissionProblems, withoutHidden, withoutStrays)
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Slots exposing (..)
 import Klar.Form.Submission as Submission
@@ -2847,13 +2847,16 @@ attempted declared value (State data) =
 only validates: the save itself begins with `submit`, as in a form without steps.
 -}
 advance : Form step fields values -> State step -> { state : State step, cmd : Cmd Msg, submit : Maybe values }
-advance ((Form form) as declared) ((State data) as current) =
+advance ((Form form) as declared) (State data) =
     let
         defs =
             expandedDefs declared data
 
+        answerable =
+            withoutStrays form defs data
+
         found =
-            standing (diagnose Locale.default declared data defs) defs
+            standing (diagnose Locale.default declared answerable defs) defs
 
         last =
             max 0 (List.length form.steps - 1)
@@ -2874,10 +2877,10 @@ advance ((Form form) as declared) ((State data) as current) =
                 }
 
     else
-        -- Save is the next save: what the last `rejected` could not place goes, as on `submit`
-        case ( found, toValues Locale.default declared current ) of
+        -- Save is the next save: what the last refusal could not place goes, as on `submit`
+        case ( found, toValues Locale.default declared (State answerable) ) of
             ( [], Ok values ) ->
-                { state = State { data | unplaced = [], slots = hidePasswords data.slots }, cmd = Cmd.none, submit = Just values }
+                { state = State { answerable | unplaced = [], slots = hidePasswords data.slots }, cmd = Cmd.none, submit = Just values }
 
             _ ->
                 let
@@ -2889,7 +2892,7 @@ advance ((Form form) as declared) ((State data) as current) =
                             found |> List.head |> Maybe.map .step |> Maybe.withDefault data.current
 
                     moved_ =
-                        { data | current = target, unplaced = [] }
+                        { answerable | current = target, unplaced = [] }
                 in
                 { state = State (revealSteps (allSteps declared) defs moved_)
                 , cmd = FormLayout.focusSummary form.prefix NoOp
@@ -2934,7 +2937,7 @@ goToIndex ((Form form) as declared) target (State data) =
                 expandedDefs declared data
 
             found =
-                standing (diagnose Locale.default declared data defs) defs
+                standing (diagnose Locale.default declared (withoutStrays form defs data) defs) defs
 
             blocking =
                 List.range data.current (index - 1)
