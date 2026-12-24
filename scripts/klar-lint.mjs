@@ -19,14 +19,17 @@
 //                             `Remote.refresh`, so a refresh reply replaces the kept data.
 // - h1-inside-remote          an `h1` or a level-1 `PageHeader` inside a `RemoteView.view` call, or
 //                             in a function of the same file that the call uses (one step, no further).
+//                             A call ends where its own arguments end: what follows it in the same
+//                             `let`, `if`, `case` or list is outside the remote.
 // - selected-ids-for-server-bulk  `Table.selectedIds` in a module with `Table.server` and no
 //                             `Table.selection` (AllMatching is not a list of ids).
 // - submission-without-summary    `Submission.view` in a module with no `errorSummary` and no
 //                             `Form.summary`.
 // - opener-without-id         `Modal/Drawer/ConfirmDialog/CommandPalette.open "<literal>"` where
-//                             no element gets the literal as an id. The literal as an argument of any
-//                             other function call passes too, since a helper may give it to
-//                             `Button.id`. A literal `""` always passes: an
+//                             no element gets the literal as an id. It counts as one next to `id`, as the
+//                             argument of the `init` of a Klar component, and as the argument of a
+//                             function of the application that hands that parameter to an `id` (also
+//                             through another function of the application). A literal `""` always passes: an
 //                             overlay with no opener (a row click, a shortcut, a server answer such
 //                             as `GotX (Ok _) -> ... Modal.open ""`) is valid, as the docs say. An
 //                             opener held in the model is not a literal and is not checked.
@@ -46,7 +49,8 @@
 //                             `setParamNames` of the same file (of the application, when the file has
 //                             none) does not hold: the list drops it and never sends it.
 // - layout-step-not-pixels    (WARNING) `Layout.gap`/`Layout.padding` with a literal above 12: they count
-//                             steps of 4 px, so `gap 16` is 64 px and nearly always meant 16 px.
+//                             steps of 4 px and end at 12, so `gap 16` is drawn as step 12 (48 px)
+//                             and nearly always meant 16 px, which is step 4.
 // - form-label-not-declared   (WARNING) a `label` attribute in a control bound with Klar.Form
 //                             (`Form.textInput bound f [ TextInput.label ... ]`): the control ignores
 //                             it, so neither the field nor `Form.summary` shows it.
@@ -123,6 +127,15 @@ function stripComments(text) {
   return out;
 }
 
+// The same text with what is inside strings and characters blanked, so a bracket or a word in a
+// text is never taken for code. Every index means the same place in both.
+function blankStrings(text) {
+  return text.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|(?<![\w'])'(?:[^'\\\n]|\\[^'\n]+|\\')'/g, (s) => {
+    const edge = s.startsWith('"""') ? 3 : 1;
+    return s.slice(0, edge) + s.slice(edge, -edge).replace(/[^\n]/g, ' ') + s.slice(-edge);
+  });
+}
+
 function readFile(file) {
   const raw = fs.readFileSync(file, 'utf8').replace(/\r/g, '');
   const text = stripComments(raw);
@@ -132,7 +145,8 @@ function readFile(file) {
   }
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
-  return { file, raw, text, imports, starts };
+  const module = text.match(/^(?:port\s+)?module\s+([\w.]+)/m)?.[1];
+  return { file, raw, text, code: blankStrings(text), module, imports, starts };
 }
 
 function lineOf(src, index) {
@@ -190,19 +204,52 @@ function topLevel(text) {
   return out;
 }
 
-// The text of a call that starts at `index`: to the close of the group that holds it, or the end
-// of the declaration.
-function callRegion(text, index) {
+// Where the block that starts in `column` ends, seen from `index`: at the first line below it that
+// starts in that column or further left. (elm-format puts the `<|` of a long call in the call's own
+// column, on a line of its own: the call goes on after it.)
+function blockEnd(code, index, column) {
+  for (let i = code.indexOf('\n', index); i >= 0; i = code.indexOf('\n', i + 1)) {
+    const next = code.slice(i + 1).match(/^(?:[ \t]*\n)*([ \t]*)(?=\S)(<\|)?/);
+    if (!next) break;
+    if (next[1].length <= column && !next[2]) return i;
+  }
+  return code.length;
+}
+
+// Where the arguments of the call written at `site` end: at the comma or closing bracket around it,
+// at a line that is not indented deeper than the expression or `let` binding that holds the call, at
+// the `in`, `then`, `else` or `of` that belongs outside it, or at an operator after its last argument.
+function callEnd(src, site) {
+  const { code } = src;
+  const before = code.slice(code.lastIndexOf('\n', site.index - 1) + 1, site.index);
+  const column = (before.match(/^.*\b(?:let|of|in)\s+/) ?? before.match(/^\s*/))[0].length;
+  const stop = blockEnd(code, site.end, column);
+  const inside = { let: 0, if: 0, then: 0, case: 0 };
+  const closes = { in: 'let', then: 'if', else: 'then', of: 'case' };
   let depth = 0;
-  for (let i = index; i < text.length; i++) {
-    const ch = text[i];
+  // After `<|` or in a lambda, what an operator joins still belongs to the last argument.
+  let last = false;
+  for (let i = site.end; i < code.length; i++) {
+    const ch = code[i];
+    if (depth === 0 && i >= stop) return i;
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch)) {
-      depth--;
-      if (depth < 0) return text.slice(index, i);
-    } else if (ch === '\n' && depth <= 0 && /^[^\s]/.test(text.slice(i + 1, i + 2))) return text.slice(index, i);
+      if (--depth < 0) return i;
+    } else if (depth > 0) continue;
+    else if (ch === ',') return i;
+    else if (ch === '\\' || code.startsWith('<|', i)) last = true;
+    else if (!last && /^(?:::|\+\+|\|>|>>|<<|&&|\|\||[=/]=)/.test(code.slice(i, i + 2))) return i;
+    else if (/[A-Za-z_]/.test(ch)) {
+      const word = code.slice(i).match(/^[\w.']+/)[0];
+      if (Object.hasOwn(closes, word)) {
+        if (inside[closes[word]] === 0) return i;
+        inside[closes[word]]--;
+      }
+      if (Object.hasOwn(inside, word)) inside[word]++;
+      i += word.length - 1;
+    }
   }
-  return text.slice(index);
+  return code.length;
 }
 
 // ---- Rules. Each returns [{ src, index, rule, message, fix }].
@@ -319,19 +366,6 @@ function fromResultDropsKept(files) {
   return out;
 }
 
-// The call's own arguments: stops at a comma outside any bracket, so a sibling list item
-// after the call (a header beside the remote) is not part of it.
-function ownArguments(region) {
-  let depth = 0;
-  for (let i = 0; i < region.length; i++) {
-    const ch = region[i];
-    if ('([{'.includes(ch)) depth++;
-    else if (')]}'.includes(ch)) depth--;
-    else if (ch === ',' && depth === 0) return region.slice(0, i);
-  }
-  return region;
-}
-
 // The top-level values and functions of a file: name -> { start, end } of the definition (after
 // its signature), up to the next line that starts in the first column.
 function declarations(src) {
@@ -379,15 +413,11 @@ function h1InsideRemote(files) {
       });
     };
     const local = declarations(src);
-    const regions = uses(src, 'Klar.RemoteView', ['view']).map((site) => {
-      const region = ownArguments(callRegion(src.text, site.end));
-      return { start: site.end, end: site.end + region.length, region };
-    });
+    const regions = uses(src, 'Klar.RemoteView', ['view']).map((site) => ({ start: site.end, end: callEnd(src, site) }));
     // written there first, so a heading is never blamed on the function around it
     for (const { start, end } of regions) for (const heading of pageHeadings(src, start, end)) add(heading);
-    for (const { region } of regions) {
-      const code = region.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
-      for (const m of code.matchAll(/(?<![\w.'])([a-z]\w*)(?![\w'])(?!\s*=(?!=))/g)) {
+    for (const { start, end } of regions) {
+      for (const m of src.code.slice(start, end).matchAll(/(?<![\w.'])([a-z]\w*)(?![\w'])(?!\s*=(?!=))/g)) {
         const body = local.get(m[1]);
         if (body) for (const heading of pageHeadings(src, body.start, body.end)) add(heading, m[1]);
       }
@@ -430,19 +460,104 @@ function submissionWithoutSummary(files) {
   return out;
 }
 
-// Functions that take a text or an id without giving it to an element.
-const NO_ID_GIVEN = /(?:^|\.)(?:open|focus|text)$/;
+const KEYWORD = /^(?:if|then|else|case|of|let|in)$/;
 
-// Whether `needle` (a string literal, or its start) is an argument of a function call: a helper may
-// hand it to Button.id. The word before it is a name or a closing bracket, not an operator or keyword.
-function isHelperArgument(src, needle) {
-  for (let at = src.text.indexOf(needle); at >= 0; at = src.text.indexOf(needle, at + 1)) {
-    const before = src.text.slice(Math.max(0, at - 120), at).match(/([\w.']+|[)\]}"])\s*\(?\s*$/);
-    if (!before || !/[\s(]/.test(src.text[at - 1])) continue;
-    if (/^(if|then|else|case|of|let|in)$/.test(before[1]) || NO_ID_GIVEN.test(before[1])) continue;
-    return true;
+// The function that takes what is written at `at` as an argument, and the argument's place among
+// its arguments (0 is the first): `opener ctx "x"` is { head: 'opener', place: 1 }. Null when it is
+// not the argument of a named function.
+function application(code, at) {
+  const parts = [];
+  let i = at;
+  for (;;) {
+    while (i > 0 && /\s/.test(code[i - 1])) i--;
+    const from = i;
+    const ch = code[i - 1] ?? '';
+    if (ch && ')]}'.includes(ch)) {
+      let depth = 0;
+      do {
+        i--;
+        if (')]}'.includes(code[i])) depth++;
+        else if ('([{'.includes(code[i])) depth--;
+      } while (depth > 0 && i > 0);
+    } else if (ch === '"') i = code.lastIndexOf('"', i - 2);
+    else if (ch === "'" && code[i - 3] === "'") i -= 3;
+    else {
+      const word = code.slice(Math.max(0, i - 200), i).match(/\.?\w[\w.']*$/)?.[0];
+      if (!word || KEYWORD.test(word)) break;
+      i -= word.length;
+    }
+    if (i < 0) return null;
+    parts.push(code.slice(i, from));
   }
-  return false;
+  if (parts.length === 0) {
+    // `Button.id <| "x"`
+    return code.slice(0, i).endsWith('<|') ? application(code, i - 2) : null;
+  }
+  const head = parts.at(-1);
+  return /^[A-Za-z]/.test(head) ? { head, place: parts.length - 1 } : null;
+}
+
+// The definitions of `name` in a file, top level and in a `let`: [{ params, start, end }], where a
+// parameter is its text (a name or a pattern) and start to end is the body.
+function definitions(src, name) {
+  const re = new RegExp(`^([ \\t]*(?:(?:let|in)[ \\t]+)?)${esc(name)}((?:[ \\t]+[^\\n=]*)?)=(?!=)`, 'gm');
+  return [...src.code.matchAll(re)].map((m) => {
+    const start = m.index + m[0].length;
+    const params = [];
+    for (let rest = m[2].trim(); rest !== ''; ) {
+      const group = '([{'.includes(rest[0]) ? balanced(rest, 0) : null;
+      const length = group ? group.end : rest.match(/^\S+/)[0].length;
+      params.push(rest.slice(0, length));
+      rest = rest.slice(length).trim();
+    }
+    return { params, start, end: blockEnd(src.code, start, m[1].length) };
+  });
+}
+
+// The files that may define the function `head` as `src` writes it, with its bare name.
+function definedIn(files, src, head) {
+  const dot = head.lastIndexOf('.');
+  const name = head.slice(dot + 1);
+  const imports = dot < 0
+    ? src.imports.filter((i) => i.exposing.split(',').some((e) => e.trim() === '..' || e.trim() === name))
+    : src.imports.filter((i) => i.alias === head.slice(0, dot));
+  const modules = new Set(imports.map((i) => i.module));
+  return { name, modules, homes: [...(dot < 0 ? [src] : []), ...files.filter((f) => f.module && modules.has(f.module))] };
+}
+
+// Whether what is written from `at` to `end` (a string, or a parameter) becomes the id of an element:
+// it stands after `id =`, or is the argument of `id`, of a Klar component's `init`, or of a function of
+// the application that does the same with its parameter. `start`: it is only the start of the id
+// (`Modal.open ("edit-" ++ id)`), so more may be joined to it.
+function becomesId(files, src, at, end, { start = false, seen = new Set() } = {}) {
+  const { code } = src;
+  if (/(?:^|[\s{,(])id\s*=\s*$/.test(code.slice(Math.max(0, at - 60), at))) return true;
+  const open = code.slice(0, at).trimEnd().length - 1;
+  if (code[open] === '(') {
+    const group = balanced(code, open);
+    return Boolean(group) && (start || code.slice(end, group.end - 1).trim() === '') && becomesId(files, src, open, group.end, { seen });
+  }
+  const call = application(code, at);
+  if (!call) return false;
+  const { name, modules, homes } = definedIn(files, src, call.head);
+  for (const home of homes) {
+    for (const def of definitions(home, name)) {
+      const key = `${home.file}:${def.start}:${call.place}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const [param] of (def.params[call.place] ?? '').matchAll(/(?<![\w.'])[a-z][\w']*/g)) {
+        const uses = new RegExp(`(?<![\\w.'])${esc(param)}(?![\\w'])(?!\\s*=(?!=))`, 'g');
+        for (const m of home.code.slice(def.start, def.end).matchAll(uses)) {
+          const from = def.start + m.index;
+          if (becomesId(files, home, from, from + param.length, { seen })) return true;
+        }
+      }
+    }
+  }
+  const library = [...modules].some((m) => /^(?:Klar|Html)(?:\.|$)/.test(m));
+  if (!library) return false;
+  if (name === 'attribute') return /attribute\s+"id"\s*$/.test(src.text.slice(Math.max(0, at - 60), at));
+  return /^(?:id|rowActionsId|removeId)$/.test(name) || (name === 'init' && call.place === 0);
 }
 
 function openerWithoutId(files) {
@@ -463,7 +578,10 @@ function openerWithoutId(files) {
     if (open.literal === '') continue;
     const needle = `"${open.literal}${open.prefix ? '' : '"'}`;
     const found = files.some((src) => {
-      if (isHelperArgument(src, needle)) return true;
+      for (let at = src.text.indexOf(needle); at >= 0; at = src.text.indexOf(needle, at + 1)) {
+        const end = src.code.indexOf('"', at + 1) + 1;
+        if (becomesId(files, src, at, end, { start: open.prefix })) return true;
+      }
       return src.text.split('\n').some((text, i) => (src !== open.src || i + 1 !== line) && text.includes(needle) && /\bid\b/.test(text));
     });
     if (!found) {
@@ -683,6 +801,9 @@ function paramsUndeclared(files) {
   return out;
 }
 
+// The steps Klar.Layout draws; any other number is moved to one of them (Klar.Layout.clampStep).
+const LAYOUT_STEPS = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12];
+
 function layoutStepNotPixels(files) {
   const out = [];
   for (const src of files) {
@@ -691,12 +812,14 @@ function layoutStepNotPixels(files) {
       if (!m || Number(m[1]) <= 12) continue;
       const name = src.text.slice(site.index, site.end);
       const n = Number(m[1]);
+      const off = (step) => Math.abs(step * 4 - n);
+      const nearest = LAYOUT_STEPS.filter((step) => off(step) === Math.min(...LAYOUT_STEPS.map(off)));
       out.push({
         src,
         index: site.index,
         rule: 'layout-step-not-pixels',
-        message: `${name} ${n} is ${n * 4} px: the number counts steps of 4 px`,
-        fix: `Klar.Layout "gap": write ${name} ${Math.round(n / 4)} for ${n === Math.round(n / 4) * 4 ? '' : 'about '}${n} px`,
+        message: `${name} ${n} is not ${n} px: the number counts steps of 4 px, and above 12 it is drawn as step 12 (48 px)`,
+        fix: `Klar.Layout "gap": ${n > 48 ? `${name} 12 (48 px) is the largest step` : `write ${nearest.map((step) => `${name} ${step} (${step * 4} px)`).join(' or ')}`}`,
       });
     }
   }
@@ -721,7 +844,7 @@ function formLabelNotDeclared(files) {
       const labels = uses(src, `Klar.${module}`, ['label']);
       if (labels.length === 0) continue;
       for (const site of uses(src, 'Klar.Form', [control])) {
-        const end = site.end + ownArguments(callRegion(src.text, site.end)).length;
+        const end = callEnd(src, site);
         for (const label of labels) {
           if (label.index < site.end || label.index >= end) continue;
           out.push({
@@ -835,6 +958,12 @@ function selfTest() {
         count++;
         const { findings } = lint([path.join(where, entry)]);
         const names = [...new Set(findings.map((f) => f.rule))];
+        // `-- expect: <text>` in a fixture: the message or the fix of a finding holds that text
+        for (const file of collect([path.join(where, entry)])) {
+          for (const [, text] of fs.readFileSync(file, 'utf8').matchAll(/^\s*-- expect: (.*\S)/gm)) {
+            if (!findings.some((f) => `${f.message} (fix: ${f.fix})`.includes(text))) problems.push(`${rule}/${kind}/${entry}: no finding says "${text}"`);
+          }
+        }
         if (kind === 'fail' && !(names.length === 1 && names[0] === rule)) {
           problems.push(`${rule}/fail/${entry}: expected only ${rule}, got ${names.length ? names.join(', ') : 'nothing'}`);
         }

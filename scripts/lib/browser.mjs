@@ -127,11 +127,11 @@ function rowsInPage(root) {
   const table = root && (root.matches('table') ? root : root.querySelector('table'));
   if (!table || table.getAttribute('aria-busy') === 'true') return null;
   // the row classes of src/Klar/Table/Body.elm
-  if (table.querySelector('.klar-table__row--skeleton, .klar-table__row--failed')) return null;
+  if (table.querySelector('.klar-table__row--skeleton')) return null;
   const klar = table.classList.contains('klar-table__table');
   return [...table.querySelectorAll(':scope > tbody > tr')]
     .filter(row => !row.closest('[aria-hidden="true"]')
-      && (!klar || row.matches('.klar-table__row:not(.klar-table__group-row, .klar-table__subtotal-row)')))
+      && (!klar || row.matches('.klar-table__row:not(.klar-table__group-row, .klar-table__subtotal-row, .klar-table__row--failed)')))
     .map(row => row.innerText.replace(/\s+/g, ' ').trim());
 }
 
@@ -276,6 +276,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
     // A poll whose reply was lost to a navigation (context destroyed, or no reply at all)
     // is not a failed wait: the next poll runs in the new document.
     const lostToNavigation = error => /Timed out: Runtime\.evaluate|Execution context was destroyed|Cannot find context|Inspected target navigated|Target closed/i.test(error.message);
+    // Returns the value the expression had when it held, so a caller never reads it a second time.
     async function wait(expression, description = expression) {
       const deadline = Date.now() + waitMs;
       const pollMs = Math.min(commandMs, Math.max(1500, Math.floor(waitMs / 4)));
@@ -289,7 +290,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
           await delay(100);
           continue;
         }
-        if (done) return;
+        if (done) return done;
         await delay(30);
       }
       const state = await evaluate('({ focus: document.activeElement?.tagName + "#" + document.activeElement?.id, text: document.body.innerText.slice(-2500) })');
@@ -377,14 +378,16 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
        * The texts of the data rows of a Klar table, once it has settled: it waits until the first
        * element matching `selector` (the table, or anything around it) is not loading or
        * refreshing and shows at least `atLeast` data rows, and returns each row's text with its
-       * cells one space apart. Skeleton, group, subtotal, detail, empty, failed and spacer rows are
-       * never counted, which `tbody tr` does. A table that scrolls has only the rows it draws.
+       * cells one space apart. Group, subtotal, detail, empty and spacer rows are never counted,
+       * which `tbody tr` does, nor is the row of a block that could not be loaded (the rows
+       * around it are). While a skeleton row is drawn the table is still loading. A table that
+       * scrolls has only the rows it draws.
        * `{ atLeast: 0 }` also settles on an empty table. A plain table counts its body rows.
        */
       async rows(selector = 'table', { atLeast = 1 } = {}) {
         const read = `(${rowsInPage})(document.querySelector(${JSON.stringify(selector)}))`;
-        await wait(`(rows => !!rows && rows.length >= ${Number(atLeast)})(${read})`, `${atLeast} data row(s) in ${selector}`);
-        return await evaluate(read) ?? [];
+        // The rows of the very reading that met the condition: the table may refresh right after it.
+        return wait(`(rows => rows && rows.length >= ${Number(atLeast)} ? rows : null)(${read})`, `${atLeast} data row(s) in ${selector}`);
       },
       /**
        * Gives files to the first element matching `selector` (an `<input type="file">`), as if
@@ -531,13 +534,15 @@ export async function checkPage(page, label) {
     // pixel over is the rounding of the two widths, not a cut.
     const wide = (e) => e.offsetParent !== null && e.clientWidth > 1 && e.scrollWidth - e.clientWidth > 1 && !e.closest('[aria-hidden="true"]');
     const cutShort = (e) => { const s = getComputedStyle(e); return s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && wide(e); };
+    // The sum of a group in a virtual table goes over two lines and is cut below the second.
+    const cutLow = (e) => e.matches('.klar-table__aggregate') && getComputedStyle(e).webkitLineClamp !== 'none' && e.offsetParent !== null && e.scrollHeight - e.clientHeight > 1 && !e.closest('[aria-hidden="true"]');
     const cut = new Set();
     // A segment has no ellipsis of its own: its words run out over the next segment.
     document.querySelectorAll('.klar-segmented__content').forEach((e) => {
       if (wide(e) || [...e.querySelectorAll('.klar-segmented__label')].some(wide)) cut.add('text cut in a segment: ' + short(e));
     });
     document.querySelectorAll('.klar-table__body .klar-table__td--right, .klar-table__foot .klar-table__td, .klar-table__group-aggregate').forEach((e) => {
-      const at = [e, ...e.querySelectorAll('*')].find(cutShort);
+      const at = [e, ...e.querySelectorAll('*')].find((part) => cutShort(part) || cutLow(part));
       if (at) cut.add('text cut in ' + (e.closest('.klar-table__foot') ? 'a table footer' : e.closest('.klar-table__group-row, .klar-table__subtotal-row') ? 'a group sum' : 'a right-aligned cell') + ': ' + short(at));
     });
     out.push(...cut);

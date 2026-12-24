@@ -134,6 +134,23 @@ test('rows waits for the data and counts nothing else', async () => {
   assert.deepEqual(await b.rows('table', { atLeast: 0 }), []);
 });
 
+test('rows returns the rows it waited for, also when the table refreshes right after', async () => {
+  await show(klarTable('<tr class="klar-table__row"><td>Order 1</td></tr>'), `
+    const table = document.getElementById('t');
+    const all = table.querySelectorAll.bind(table);
+    table.querySelectorAll = selector => { setTimeout(() => table.setAttribute('aria-busy', 'true')); return all(selector); };`);
+  assert.deepEqual(await b.rows(), ['Order 1']);
+  assert.equal(await b.evaluate('new Promise(done => setTimeout(() => done(document.getElementById("t").getAttribute("aria-busy")), 20))'), 'true');
+});
+
+test('rows leaves out a block that could not be loaded', async () => {
+  const failed = '<tr class="klar-table__row klar-table__row--failed"><td>Could not load these rows</td></tr>';
+  await show(klarTable('<tr class="klar-table__row"><td>Order 1</td></tr>' + failed));
+  assert.deepEqual(await b.rows(), ['Order 1']);
+  await show(klarTable(failed));
+  assert.deepEqual(await b.rows('table', { atLeast: 0 }), []);
+});
+
 test('rows reads the tables of the website', async () => {
   await b.navigate(`${base}/#/components/table`);
   const all = await b.rows();
@@ -172,6 +189,25 @@ test('checkPage reports cut amounts and segments, and lets other cut text be', a
   });
   await show(sound(body.replaceAll('width:40px', 'width:400px').replaceAll('width:30px', 'width:300px')));
   await checkPage(b);
+});
+
+test('checkPage reports a group sum cut below its second line in a virtual table', async () => {
+  // Klar's own stylesheet, from its sources
+  const css = fs.readdirSync(new URL('../css/', import.meta.url)).map(name => fs.readFileSync(new URL('../css/' + name, import.meta.url), 'utf8')).join('\n');
+  const row = kind => `<tr class="klar-table__row klar-table__${kind}-row"><td class="klar-table__td klar-table__td--right">
+    <div class="klar-table__cell klar-table__group-aggregate"><span class="klar-table__aggregate">NOK 123 456 789 000,00</span></div></td></tr>`;
+  const page = (kind, width) => sound(`<style>${css}</style><div class="klar-table klar-table--virtual" style="--_row-h:36px;--_cell-px:12px;width:${width}px">
+    <table class="klar-table__table"><tbody class="klar-table__body">${row(kind)}</tbody></table></div>`);
+  for (const kind of ['subtotal', 'group']) {
+    await show(page(kind, 70));
+    assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".klar-table__aggregate")).webkitLineClamp'), '2');
+    await assert.rejects(checkPage(b), /1 problem\(s\):\n- text cut in a group sum: "NOK 123 456 789 000,00"/);
+    // one line, and two lines: nothing is cut
+    for (const width of [400, 130]) {
+      await show(page(kind, width));
+      await checkPage(b, `${kind} ${width}`);
+    }
+  }
 });
 
 test('checkPage passes the tree page of the website', async () => {
