@@ -485,5 +485,6 @@ panel. Judge the size by what is transferred, and add no minifier for it.
 Replace `fakeOrders` with a request that maps its failure with `Remote.Problem`
 (recipe 1), and `fakeSave` with one that answers `Replied ticket (Ok "")` or
 `Err` (recipe 2). With a klar-go server both requests are written for you: copy the modules `Api` and
-`WriteKey` of [HTTP.md](HTTP.md#a-klar-go-server). Put `Klar.stylesheetFor model.settings` once, as above, and
+`WriteKey` of [HTTP.md](HTTP.md#a-klar-go-server), and add the package they need, which is not in the list
+above: `elm install elm/http`. Put `Klar.stylesheetFor model.settings` once, as above, and
 nothing else is needed for the theme: do not add CSS of your own.

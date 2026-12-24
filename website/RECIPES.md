@@ -2233,7 +2233,8 @@ Traps:
   filters, call `refresh`, not `rowsAdded`. Drop a count your poll learned for an earlier
   query.
 - A backend that tails reads `request.offset` (moved past the waiting rows), not
-  `query.page`.
+  `query.page`. With klar-go, send `offset` and `limit` and answer with `Ctx.All`, not `Ctx.Page`:
+  `Api.listParams` of [HTTP.md](HTTP.md#a-klar-go-server) sends `page`, which is wrong here.
 
 ## 20. Totals over all matching rows (ServerList.setTotals)
 
@@ -2597,14 +2598,17 @@ by entry id, so rows that are added at the end change nothing above them.
 
 ```elm
 -- model: events : Remote (List Event), cursor : Maybe String   (the server's token for the next page; Nothing on the last page)
-type Msg = LoadMore | GotPage (Maybe String) (Result Remote.Problem Page) | NoOp
+--        onButton : Bool (a button of the log has the focus), retrying : Bool (the request came from Try again); both start as False
+type Msg = LoadMore | TryAgain | GotPage (Maybe String) (Result Remote.Problem Page) | FocusOnButton Bool | NoOp
 type alias Page = { events : List Event, next : Maybe String }
 
 update msg model =
     case msg of
         LoadMore ->
-            if Remote.isRefreshing model.events then ( model, Cmd.none )        -- one request at a time
-            else ( { model | events = Remote.refresh model.events }, fetchEvents model.cursor (GotPage model.cursor) )
+            ask { model | retrying = False }
+
+        TryAgain ->
+            ask { model | retrying = True }
 
         GotPage asked result ->
             if asked /= model.cursor then ( model, Cmd.none )                    -- an answer to an old question: drop it
@@ -2612,20 +2616,31 @@ update msg model =
                 case result of
                     Ok page ->
                         ( { model | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.events)), cursor = page.next }
-                        , if page.next == Nothing && asked /= Nothing then Klar.focus "audit" NoOp     -- the button is gone: see the traps
+                        , if model.onButton && (page.next == Nothing || model.retrying) then Klar.focus "audit" NoOp     -- the button is gone: see the traps
                           else Cmd.none )
 
                     Err problem ->
                         ( { model | events = Remote.settle model.events (Err problem) }, Cmd.none )
 
+        FocusOnButton onButton -> ( { model | onButton = onButton }, Cmd.none )
+
         NoOp -> ( model, Cmd.none )
+
+ask model =
+    if Remote.isRefreshing model.events then ( model, Cmd.none )                -- one request at a time
+    else ( { model | events = Remote.refresh model.events }, fetchEvents model.cursor (GotPage model.cursor) )
 ```
 
 ```elm
 view model =
-    AuditLog.view
-        (AuditLog.id "audit" :: AuditLog.settings model.settings :: AuditLog.onRetry LoadMore :: Maybe.withDefault [] (Maybe.map (\_ -> [ AuditLog.onLoadMore LoadMore ]) model.cursor))
-        { label = "Order history", ids = Ids.int, entries = Remote.map (List.map toEntry) model.events }
+    Html.div
+        [ Html.Events.on "focusin" (Decode.at [ "target", "tagName" ] Decode.string |> Decode.map (\tag -> FocusOnButton (tag == "BUTTON")))
+        , Html.Events.on "focusout" (Decode.at [ "relatedTarget", "tagName" ] Decode.string |> Decode.map (\_ -> FocusOnButton False))     -- only when something else took the focus
+        ]
+        [ AuditLog.view
+            (AuditLog.id "audit" :: AuditLog.settings model.settings :: AuditLog.onRetry TryAgain :: Maybe.withDefault [] (Maybe.map (\_ -> [ AuditLog.onLoadMore LoadMore ]) model.cursor))
+            { label = "Order history", ids = Ids.int, entries = Remote.map (List.map toEntry) model.events }
+        ]
 ```
 
 `toEntry : Event -> AuditLog.Entry Int` is yours (`AuditLog.entry { id, actor, action, at }`
@@ -2638,11 +2653,13 @@ Traps:
   shows under "no matches" for a search, which is what you want while rows remain, and
   nowhere once the history is complete. The search filters the rows you have loaded and says
   how many remain; it does not ask the server.
-- The last page takes the "Load more" button away, and a keyboard user's focus would fall to the `body`: the log
-  has an `AuditLog.id`, and the answer that has no `next` moves focus to it with `Klar.focus`. Not for the first
-  page (`asked == Nothing`): nobody pressed a button for it.
-- `Remote.settle` with an `Err` keeps the loaded rows and marks them old; the same
-  `onRetry` message asks for the same page again, because the cursor did not move.
+- Two answers take a button away, and a keyboard user's focus would fall to the `body`: the last page ("Load more")
+  and any page that comes after a failure ("Try again", also on the first page). The log has an `AuditLog.id`, and
+  those answers move focus to it with `Klar.focus`.
+- Move it only when it was on the button. Someone who has gone on to type in a field while the page loads must keep
+  their place: `Klar.focus` does not ask where the focus is, so the two events around the log keep `onButton`.
+- `Remote.settle` with an `Err` keeps the loaded rows and marks them old; `TryAgain`
+  asks for the same page again, because the cursor did not move.
 - A new filter or period is a new question: set `events = Remote.Loading` and `cursor = Nothing`
   (then the answers to the old cursor are dropped by the `asked /= model.cursor` check).
 - New rows at the top (a poll) go in front of the list, `fresh ++ old`, without touching the

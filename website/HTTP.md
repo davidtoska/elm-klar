@@ -212,10 +212,11 @@ Then `go mod tidy` adds the rest. What goes over the wire:
 | A list (`Ctx.Page`) | `GET /api/orders?page=2&pageSize=25&sort=number&dir=desc`, and the parameters your handler reads, such as `q` and `status=open,packed`. `page` counts from 1; `sort` is a key of `List.Sorts`; `pageSize` is at most 200 unless `List.MaxPageSize` says more. The answer is `{ "items", "total", "page", "pageSize" }` |
 | A write | `Content-Type: application/json` and an `Idempotency-Key`. `Ctx.Decode` answers 400 to a member the handler does not know |
 | Every error | `{ "code", "message", "fields", "current" }` with the HTTP status: `message` is in the language of the request, `fields` (a 422) has a text per field, `current` (a 409) is the record as it is now, and `Problem.Extra` puts further members beside them |
-| Sign-in | `POST /api/session` with `{ "email", "password" }`, `GET /api/session` when the program starts (a 401 when nobody is signed in), `DELETE /api/session`. The session is a cookie: no header of yours |
+| Sign-in | `POST /api/session` with `{ "email", "password" }`, `GET /api/session` when the program starts (a 401 when nobody is signed in), `DELETE /api/session`. The session is a cookie: no header of yours, and signing in needs no `Idempotency-Key` (`Api.write` sends one all the same; `key = "sign-in"` will do). A wrong password is a 401 too, with the code `badCredentials`: `Api.submissionError` gives it to the form as a rejection, since no session has ended. If your application goes to the sign-in page on every 401, make an exception for that code |
 
 One module holds all of it. Every failure becomes one `Remote.Problem`, which keeps the body, so
-nothing else in the application looks at a status code:
+nothing else in the application looks at a status code. The module needs `elm/http` as a direct dependency
+(`elm install elm/http`), which the starter's `elm.json` does not have:
 
 ```elm
 module Api exposing (answerDecoder, get, listParams, submissionError, write)
@@ -334,7 +335,8 @@ kindOf status =
 
 
 {-| For `Form.finish`: the texts of `fields` go to the fields of the form (`Spec.serverKey` names
-them), anything else is a failed save.
+them), a wrong password goes to the summary of the sign-in form with the server's text, and anything
+else is a failed save.
 -}
 submissionError : Remote.Problem -> Submission.Error
 submissionError problem =
@@ -343,11 +345,18 @@ submissionError problem =
             Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (first :: rest))
 
         _ ->
-            Submission.Failed problem
+            if Remote.code problem == Just "badCredentials" then
+                -- a 401, but no session has ended: Remote.unauthorized would say "Please sign in again"
+                Submission.Rejected
+                    [ { field = "", message = Remote.extension "message" Decode.string problem |> Maybe.withDefault "" } ]
+
+            else
+                Submission.Failed problem
 
 
 {-| The query of a list: page, pageSize, sort and dir as `Ctx.Page` reads them, the search as `q`,
 and the page's own filters of `ServerList.setParams`. The names in `sort` are your `Table.columnId`s.
+Not for a list that calls `ServerList.rowsAdded`: see below the example.
 -}
 listParams : ServerList.Request -> List Url.Builder.QueryParameter
 listParams { query, params } =
@@ -398,6 +407,12 @@ fetchOrders request =
 A filter of a filter bar is in `request.rule`: add its parameter with `Rule.valuesOf`, as recipe 11 does
 (`status=open,packed` is what `Ctx.Values` reads). klar-go sorts by one key, so only the first
 sort column goes out.
+
+A live tail (a list that calls `ServerList.rowsAdded`, [recipe 19](RECIPES.md#19-a-live-tail-of-a-log-serverlistrowsadded))
+cannot use `page`: while new rows wait at the top, `request.offset` is moved past them and `query.page` is not, so
+`Ctx.Page` would answer rows the user already has. Send `request.offset` and `request.limit` as `offset` and `limit`
+instead of `page` and `pageSize`, and read them in the handler with `Ctx.All`, as [klar-go/doc.go](../klar-go/doc.go)
+shows under "A list that scrolls".
 
 A save is `Form.submit`, `WriteKey.for` and `Api.write`, as in the section above, and its answer is
 
