@@ -1871,7 +1871,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   the buyer (asserted through the API).
   Built on the addresses staff use (`/rfqs/{id}`, `/purchases/{id}`): a supplier gets its own page there.
   `delay` stays for the buyer and the simulator, `report-delay` is the supplier's.
-- [x] **H41 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
+- [x] **H41 95923b27 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
   wrong proposals. Client: `Page/Recovery.elm`. Tests: the two H41 tests and the existing AI
   tests; browser J27. Done when: those pass; the banner "no model is called" is on the screen.
   Built with one plan per order line; the suggestions are worked out on reading, and a rejection is kept as
