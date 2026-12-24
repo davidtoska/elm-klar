@@ -259,3 +259,11 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The board, the ranking and their addresses are one page (`Enter.admissions` keeps the model), so the switch reads nothing again. Every read and write of the board has a round number; an older answer is dropped.
 - In a browser test a card's move button is pressed by the keyboard: a toast can lie over the last card of a column for a few seconds.
 - Documents are dates of receipt only; there is no upload.
+
+## S32 notes (term calendar)
+
+- "Sets exactly those lessons back to `scheduled`" (plan 3.2) would lose a substitute's lesson, so the status before is kept in a column and restored.
+- The preview is asked only when the event is or was a no-school day. With registers in the way the save goes on without a question, and the server's 409 with the count stands in the form.
+- KLAR GAP: `Klar.Format` has no "December 2026"; the month names are in `Page.TermCalendarView.monthName`.
+- `Calendar.setMonths 3` lies side by side and takes the width of the page: a fixed `Layout.width 260` stacks the months, and a phone leaves them out.
+- The no-school days of the seed have no lessons (they were skipped when lessons were made), so unmarking Christmas restores nothing.

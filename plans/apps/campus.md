@@ -2046,14 +2046,14 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   (33). Browser: J17. Done when: the two tests of `cover_test.go` pass; J17 passes; the
   ranked list never offers a teacher with a hard clash; the substitute sees the lesson
   on My day. (500 / 600 / 150)
-- [ ] **S28 Admissions board** (sonnet; needs S5). Server: the admissions migration,
+- [x] 5fbec52e (with S29; 10 Go tests, 4 elm-tests, J18 6/6; an illegal move is refused on the board by `validateMove`, the server's 409 is tested in Go) **S28 Admissions board** (sonnet; needs S5). Server: the admissions migration,
   `admissions.go` (transitions, required fields, the Interview limit, places; Enrolled
   creates the admitted student: the `admitted` status and its exclusions from counts,
   registers, eligibility), `seed_admissions.go` (F11), intakes. Client: the board (5.6)
   with the drawer for required fields, the application form, tiles. Browser: J18. Done
   when: the first six tests of `admissions_test.go` pass; J18 passes; no text promises
   drag; the board answer has at most 200 cards. (800 / 850 / 150)
-- [ ] **S29 Admissions ranking, documents, lapsed offers** (sonnet; needs S28). Server:
+- [x] 5fbec52e **S29 Admissions ranking, documents, lapsed offers** (sonnet; needs S28). Server:
   the documents migration, bulk offer, lapse, the Reviewing rule. Client: the Ranking
   view, the checklist in the drawer, the card's documents and expiry badges, the "Offers
   lapsed" tile, the seeded view "Admitted for 2027/28". Done when: the last three tests

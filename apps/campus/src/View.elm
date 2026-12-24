@@ -61,6 +61,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.TermCalendar
 import Page.Timetable
 import Route
 import Types exposing (Auth(..), Model, Msg(..), Page(..))
@@ -188,6 +189,9 @@ viewShell model session =
                         CoverPage page ->
                             List.map (Overlay.map CoverMsg) (Page.Cover.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        TermCalendarPage page ->
+                            List.map (Overlay.map TermCalendarMsg) (Page.TermCalendar.overlays (Context.fromSession model.settings model.seed session) page)
+
                         AdmissionsPage page ->
                             List.map (Overlay.map AdmissionsMsg) (Page.Admissions.overlays (Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow) page)
 
@@ -282,6 +286,9 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, TermCalendarPage page ) ->
+            Html.map TermCalendarMsg (Page.TermCalendar.view context page)
 
         ( _, AdmissionsPage page ) ->
             Html.map AdmissionsMsg (Page.Admissions.view context page)

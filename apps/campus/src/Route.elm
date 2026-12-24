@@ -50,6 +50,7 @@ type Route
     | PrintReportCard Int
     | GradesReport
     | Search
+    | TermCalendar
     | Admissions
     | AdmissionsRanking
     | ApplicationNew
@@ -73,7 +74,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Admissions, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, TermCalendar, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Admissions, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -202,6 +203,9 @@ permission route =
 
         Search ->
             Just "student.read"
+
+        TermCalendar ->
+            Just "calendar.read"
 
         Admissions ->
             Just "admissions.read"
@@ -358,6 +362,9 @@ toString route =
     case route of
         Start ->
             ""
+
+        TermCalendar ->
+            "calendar"
 
         Admissions ->
             "admissions"
@@ -548,6 +555,7 @@ parser =
         , Parser.map StudentEdit (Parser.s "students" </> Parser.int </> Parser.s "edit")
         , Parser.map Guardians (Parser.s "guardians")
         , Parser.map GuardianDetail (Parser.s "guardians" </> Parser.int)
+        , Parser.map TermCalendar (Parser.s "calendar")
         , Parser.map Admissions (Parser.s "admissions")
         , Parser.map AdmissionsRanking (Parser.s "admissions" </> Parser.s "ranking")
         , Parser.map ApplicationNew (Parser.s "admissions" </> Parser.s "new")
@@ -688,6 +696,9 @@ title locale route =
 
         Followups ->
             Locale.pick locale { nb = "Fraværsoppfølging", en = "Absence follow-up" }
+
+        TermCalendar ->
+            Locale.pick locale { nb = "Skolerute", en = "Term calendar" }
 
         Admissions ->
             Locale.pick locale { nb = "Opptak", en = "Admissions" }

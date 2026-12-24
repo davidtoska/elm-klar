@@ -63,6 +63,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 33 | Cover (S27, 17 Dec; `/timetable/cover`, `timetable.write`): a `Calendar` for the day, tiles (teachers away, lessons without cover), the teachers away, a `Table` of their lessons with the ranked free teachers in a `Select` (same department first, lowest weekly load, never a teacher with a lesson at that time or who is away) and Assign (lesson PATCH with `substituteId`, the substitute gets a bell row and the lesson on My day), a `Drawer` to record an absence. Server: migration 12 `staff_absences`, `GET /api/cover`, `GET, POST, PUT, DELETE /api/staff-absences`. Start tile `lessonsWithoutCover` | built (S27, 17 Dec); delete and edit of an absence only by API |
 | 34 | Admissions board (S28; `/admissions?intake&yearLevel`, `admissions.read`): places left, taken, in interview and lapsed offers; a `Kanban` of ten stages (Interview holds at most 12; Declined and Withdrawn start folded); a move is applied at once, saved behind, and goes back when the server refuses; a stage that does not follow and a decision without `admissions.decide` are refused on the board with the reason (`validateMove`); a stage that needs more (contact, five documents, interview time, score and reason) opens the application's `Drawer` with those fields. The drawer has the data, the checklist of documents (saved per box), the history, "Withdraw offer" on a lapsed one and the link to the student. "Change places" needs `school.settings`. `/admissions/new` and `/admissions/:id/edit` (`admissions.write`): sibling by server search, 409 with `ConflictResolver`, `LeaveGuard`, Ctrl+S. Start tiles `applicationsToReview`, `offersLapsed` | built |
 | 35 | Applicant ranking (S29; `/admissions/ranking`, same query): open applications by score with stage, documents, sibling and source; an administrator selects and offers places together (all or nothing) | built; the interviewers' separate scores of a panel are one number |
+| 38 | Term calendar (S32; `/calendar`, `calendar.read`): `TimeGrid.month` with holidays, exams and events, and a `Calendar` of three months with the days without school (left out on a phone). `calendar.write` adds, changes and deletes an event in a `Modal`; an event moved by the keyboard opens there with its new days. When a save or a deletion touches lessons the server is asked first and a `ConfirmDialog` names the count. 409 with `ConflictResolver`. Others open an event to read it | built; no repeating events |
 | 36, 37, 39 | Extensions: invoices, billing run, import applicants | planned |
 
 ## Data model (migrations 1 to 3)
@@ -97,6 +98,12 @@ the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school z
   who is in no active count, register, roster, message audience or eligible list. The year rollover that
   makes an admitted student active is not part of the application.
 
+- Calendar (migration 14): a `calendar_events` row with `no_school` cancels the lessons of its days and is
+  their `calendar_event_id`; `lessons.status_before` remembers what they were. Taking the mark away,
+  moving the event or deleting it sets exactly those lessons back; a lesson another no-school day also
+  covers goes over to that one. A day with a register taken is refused (409 `registersTaken`, with the
+  count).
+
 ## HTTP API (`/api`)
 
 Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`
@@ -112,6 +119,7 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET | `/api/health`, `/api/demo-users` (demo), `/api/changes?since` | - / demo / signed in |
 | POST | `/api/demo-session` (demo switch) | signed in, demo |
 | GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
+| POST, PUT, DELETE | `/api/calendar`, `/api/calendar/{id}` (answers `lessonsCancelled`, `lessonsRestored`), `POST /api/calendar/preview` (the counts before a save) | calendar.write |
 | GET | `/api/intakes`, `/api/applications?intake&yearLevel` (the board, at most 200 cards), `/api/applications/{id}` | admissions.read |
 | PUT | `/api/intakes` (places, never under those taken) | school.settings |
 | POST, PUT | `/api/applications`, `/api/applications/{id}`, `/{id}/move`, `/{id}/documents` (409 `invalidTransition`, `columnFull`, `noPlaces`; offers and refusals also need admissions.decide) | admissions.write |

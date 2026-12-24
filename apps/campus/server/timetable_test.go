@@ -73,8 +73,8 @@ func TestSeedSkipsNoSchoolDays(t *testing.T) {
 	if len(days) == 0 || days[0] != "2026-12-24" {
 		t.Errorf("no-school days: %v", days)
 	}
-	if r = a.get("/api/calendar?from=2026-12-01&to=2027-03-31", a.ingrid()); r.status != 422 {
-		t.Errorf("a range over 31 days: %d", r.status)
+	if r = a.get("/api/calendar?from=2026-12-01&to=2027-06-30", a.ingrid()); r.status != 422 {
+		t.Errorf("a range over 130 days: %d", r.status)
 	}
 }
 

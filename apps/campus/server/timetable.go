@@ -40,7 +40,7 @@ type lessonRow struct {
 
 const (
 	maxTimetableDays = 31
-	maxCalendarDays  = 62 // a month calendar shows up to six weeks
+	maxCalendarDays  = 130 // the term calendar shows three months and the weeks around them
 )
 
 func parseRange(c *Ctx, maxDays int) (from, to string, err error) {

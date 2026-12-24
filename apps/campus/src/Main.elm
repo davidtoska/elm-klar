@@ -61,6 +61,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.TermCalendar
 import Page.Timetable
 import Route exposing (Route)
 import Task
@@ -394,6 +395,9 @@ update msg model =
 
         ( CoverMsg inner, CoverPage page ) ->
             withContext model (\context -> embed CoverPage CoverMsg (Page.Cover.update context inner page) model)
+
+        ( TermCalendarMsg inner, TermCalendarPage page ) ->
+            withContext model (\context -> embed TermCalendarPage TermCalendarMsg (Page.TermCalendar.update context inner page) model)
 
         ( AdmissionsMsg inner, AdmissionsPage page ) ->
             withContext model (\context -> embed AdmissionsPage AdmissionsMsg (Page.Admissions.update context inner page) model)

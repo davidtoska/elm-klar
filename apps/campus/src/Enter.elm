@@ -55,6 +55,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.TermCalendar
 import Page.Timetable
 import Route exposing (Route)
 import Task
@@ -384,6 +385,9 @@ enter model =
 
                     Route.Cover ->
                         Page.Cover.init context nonce |> openWith CoverPage CoverMsg open
+
+                    Route.TermCalendar ->
+                        Page.TermCalendar.init context nonce |> openWith TermCalendarPage TermCalendarMsg open
 
                     Route.Admissions ->
                         admissions context nonce False model |> openWith AdmissionsPage AdmissionsMsg open

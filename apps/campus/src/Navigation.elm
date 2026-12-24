@@ -65,6 +65,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "calendar.read" permissions then
+                    [ item Route.TermCalendar Icon.calendar ]
+
+                else
+                    []
+               )
             ++ (if List.member "timetable.write" permissions then
                     [ item Route.Cover Icon.userCheck ]
 

@@ -54,6 +54,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.TermCalendar
 import Page.Timetable
 import Route exposing (Route)
 import Time
@@ -93,6 +94,7 @@ type Page
     | ApprovalsPage Page.Approvals.Model
     | FollowupsPage Page.Followups.Model
     | CoverPage Page.Cover.Model
+    | TermCalendarPage Page.TermCalendar.Model
     | AdmissionsPage Page.Admissions.Model
     | ApplicationFormPage Page.ApplicationForm.Model
     | CloseTermPage Page.CloseTerm.Model
@@ -171,6 +173,7 @@ type Msg
     | ApprovalsMsg Page.Approvals.Msg
     | FollowupsMsg Page.Followups.Msg
     | CoverMsg Page.Cover.Msg
+    | TermCalendarMsg Page.TermCalendar.Msg
     | AdmissionsMsg Page.Admissions.Msg
     | ApplicationFormMsg Page.ApplicationForm.Msg
     | CloseTermMsg Page.CloseTerm.Msg
