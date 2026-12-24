@@ -6,8 +6,10 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table exposing (Direction(..), Filter(..), Selection(..))
 import Klar.Theme exposing (Density(..))
 import Support.Ids as Ids
@@ -1235,9 +1237,13 @@ selectionByClickTests =
                 \_ ->
                     after [ pickRow "Globex" True ] start
                         |> expectOk (element (Table.bulkActions [ Html.text "Delete selected" ] :: selectable) [ Selector.class "klar-table__bulk-actions" ] [ Selector.text "Delete selected" ])
-            , check "Cancel ends the selection"
+            , check "Clear selection ends the selection"
                 (Ok [])
-                (ids (after [ pickRow "Globex" True, pickRow "Initech" True, press selectable (buttonWithText "Cancel") Event.click ] start))
+                (ids (after [ pickRow "Globex" True, pickRow "Initech" True, press selectable (buttonWithText "Clear selection") Event.click ] start))
+            , test "and says so in Norwegian" <|
+                \_ ->
+                    after [ pickRow "Globex" True ] start
+                        |> expectOk (element (Table.settings (Settings.withLocale Locale.nb Settings.default) :: selectable) [ Selector.class "klar-table__bulk-actions" ] [ Selector.text "Fjern valg" ])
             , test "offers to select all matching rows when a whole page is selected" <|
                 \_ ->
                     after [ selectPage True ] paged

@@ -53,7 +53,7 @@ type alias Texts =
     , selected : Int -> String
     , selectedUncounted : Int -> String
     , noneSelected : String
-    , cancel : String
+    , clearSelection : String
     , allOnPage : Int -> String
     , selectionLimit : Int -> String
     , selectAllMatching : Int -> String
@@ -211,7 +211,7 @@ texts loc =
                     else
                         "Alle treff valgt unntatt " ++ n except
             , noneSelected = "Ingen rader valgt"
-            , cancel = "Avbryt"
+            , clearSelection = "Fjern valg"
             , allOnPage = \count -> "Alle " ++ n count ++ " på denne siden er valgt."
             , selectionLimit =
                 \count ->
@@ -401,7 +401,7 @@ texts loc =
                     else
                         "All matching selected except " ++ n except
             , noneSelected = "No rows selected"
-            , cancel = "Cancel"
+            , clearSelection = "Clear selection"
             , allOnPage = \count -> "All " ++ n count ++ " on this page are selected."
             , selectionLimit =
                 \count ->

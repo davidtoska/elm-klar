@@ -191,7 +191,7 @@ viewBulkBar ctx =
                         , Button.ghost
                         , Button.onClick (ctx.toMsg (SelectionCleared (ctx.model.id ++ "-select-page")))
                         ]
-                        t.cancel
+                        t.clearSelection
                    ]
             )
         ]

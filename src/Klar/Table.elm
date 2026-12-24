@@ -14,7 +14,7 @@ module Klar.Table exposing
     , pageSizes, rangeText, unpaged, virtual, groupBy, groupOrder, groupSubtotals, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, refreshBlocks, resetBlocks, blocksTotal
-    , Column, text, link, int, float, money, date, maybeDate, dateTime, badge, status, bool, progress, trend, custom, actions
+    , Column, text, link, int, maybeInt, float, money, date, maybeDate, dateTime, badge, status, bool, progress, trend, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
     , sortText, sortNumber, sortMaybeNumber, sortDate, sortWith, unsortable
     , notSearchable, includeInSearch, exportAs, notExported
@@ -308,7 +308,7 @@ itself; you give it the current value and the message for the retry button
 **Columns** are data: an id (unique in the table), a title and a function that
 reads the cell's value from a row. The value is shown in the default cell and
 used for search, sorting, CSV export and the filters. Helpers set sensible
-defaults for common kinds: `text`, `link`, `int`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
+defaults for common kinds: `text`, `link`, `int`, `maybeInt`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
 `status`, `bool`, `custom` and `actions`. Column attributes such as `width`,
 `pinned` or `filterText` refine them.
 
@@ -596,7 +596,7 @@ beyond (the scroll room is scaled above ten million pixels).
 
 # Columns
 
-@docs Column, text, link, int, float, money, date, maybeDate, dateTime, badge, status, bool, progress, trend, custom, actions
+@docs Column, text, link, int, maybeInt, float, money, date, maybeDate, dateTime, badge, status, bool, progress, trend, custom, actions
 
 
 # Column layout and content
@@ -1308,7 +1308,7 @@ update arg1 arg2 =
     Tuple.mapBoth fromCoreState (Cmd.map Msg) (Update.receive (unwrapMsg arg1) (unwrapState arg2))
 
 
-{-| One column of the table. Make it with `text`, `int`, `float`, `date`,
+{-| One column of the table. Make it with `text`, `int`, `maybeInt`, `float`, `date`,
 `maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` or `actions`, and give a list of
 them to `columns`.
 -}
@@ -1391,11 +1391,47 @@ link arg1 arg2 arg3 arg4 =
 with tabular digits and thousands separators (`1,234` in English), sorted
 numerically, exported as a plain number and 104 pixels wide (see `width`). It
 supports `filterRange`, `footerSum` and `footerAverage`, and the search box
-skips it unless you add `includeInSearch`.
+skips it unless you add `includeInSearch`. For a number that may be missing use
+`maybeInt`.
 -}
 int : ColumnId -> String -> (row -> Int) -> List (ColumnAttribute row msg) -> Column row msg
 int arg1 arg2 arg3 arg4 =
     fromCoreColumn (Columns.int (unwrapColumnId arg1) arg2 arg3 (List.map unwrapColumnAttribute arg4))
+
+
+{-| Like `int`, for a whole number that may be missing: a score not given yet, a stock not
+counted. `Nothing` is shown as a dash and sorts last, whichever way the column is sorted;
+it is an empty field in the CSV export, no `filterRange` finds it, and the footer leaves it
+out (`footerAverage` divides by the rows that have a number).
+
+    import Klar.Table as Table
+
+    type alias Applicant =
+        { name : String, score : Maybe Int }
+
+    scoreColumn : Table.Column Applicant msg
+    scoreColumn =
+        Table.maybeInt (Table.columnId "score") "Score" .score [ Table.filterRange, Table.footerAverage ]
+
+There is no such form of `float` and `money`. For a missing decimal number, or a number
+with a unit, use `text` with the text you want (empty for none, which is shown as a dash)
+and the number to sort, filter and add up by:
+
+    import Klar.Format as Format
+    import Klar.Locale exposing (Locale)
+    import Klar.Table as Table
+
+    weightColumn : Locale -> Table.Column { a | weight : Maybe Float } msg
+    weightColumn locale =
+        Table.text (Table.columnId "weight")
+            "Weight (kg)"
+            (.weight >> Maybe.map (Format.decimal locale 1) >> Maybe.withDefault "")
+            [ Table.alignRight, Table.sortMaybeNumber .weight, Table.notSearchable ]
+
+-}
+maybeInt : ColumnId -> String -> (row -> Maybe Int) -> List (ColumnAttribute row msg) -> Column row msg
+maybeInt arg1 arg2 arg3 arg4 =
+    fromCoreColumn (Columns.maybeInt (unwrapColumnId arg1) arg2 arg3 (List.map unwrapColumnAttribute arg4))
 
 
 {-| A decimal number with a fixed count of decimals:
@@ -2056,7 +2092,7 @@ type Attribute id row msg
     = Attribute (Types.Config row msg -> Types.Config row msg)
 
 
-{-| The columns of the table, left to right. Make them with `text`, `int`,
+{-| The columns of the table, left to right. Make them with `text`, `int`, `maybeInt`,
 `float`, `date`, `maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` and `actions`.
 Column ids must be unique and stay the same: sort, filters, hidden columns and
 the `Query` refer to them.
@@ -2525,7 +2561,7 @@ maxSelection arg1 =
 
 
 {-| Controls for the bar that covers the toolbar while rows are selected, next to
-the count, the export menu and a Cancel button that clears the selection. Any
+the count, the export menu and the button "Clear selection". Any
 small control fits: a `Button.small`, a [Klar.Select](Klar-Select) with
 `Select.size Small` for an action that takes a value (a tag, a status), a
 [Klar.Menu](Klar-Menu) with `Menu.trigger [ Button.small ]`, or a

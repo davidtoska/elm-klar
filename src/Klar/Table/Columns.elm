@@ -84,19 +84,24 @@ link (ColumnId colId) title toLink attributes =
 
 
 int : ColumnId -> String -> (row -> Int) -> List (ColumnAttribute row msg) -> Column row msg
-int (ColumnId colId) title toInt attributes =
+int columnId title toInt attributes =
+    maybeInt columnId title (toInt >> Just) attributes
+
+
+maybeInt : ColumnId -> String -> (row -> Maybe Int) -> List (ColumnAttribute row msg) -> Column row msg
+maybeInt (ColumnId colId) title toInt attributes =
     let
         base =
-            baseColumn colId title (\loc row -> Format.int loc (toInt row))
+            baseColumn colId title (\loc row -> toInt row |> Maybe.map (Format.int loc) |> Maybe.withDefault "")
 
         toNumber row =
-            Just (toFloat (toInt row))
+            Maybe.map toFloat (toInt row)
     in
     build
         { base
             | sortBy = SortByNumber toNumber
             , number = Just toNumber
-            , export = Just (\_ row -> String.fromInt (toInt row))
+            , export = Just (\_ row -> toInt row |> Maybe.map String.fromInt |> Maybe.withDefault "")
             , align = AlignRight
             , width = Just 104
             , searchable = False
