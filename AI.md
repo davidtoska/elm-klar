@@ -1,7 +1,6 @@
 # Building an application with Klar
 
-Klar is an Elm toolkit for precise, data-dense applications. Build the interface with
-Klar and your own Elm; keep business logic and transport in the application.
+Klar is an Elm toolkit for precise, data-dense applications. Build the interface with Klar and your own Elm; keep business logic and transport in the application.
 For work on the library itself, read [AGENTS.md](AGENTS.md).
 
 ## Read only what you need
@@ -16,6 +15,7 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
 4. Use the [standalone applications](apps/README.md) for complete consumer wiring: [Kitchen Sink](apps/kitchen-sink/README.md)
    (broad API), [Calendar](apps/calendar/README.md), [RealWorld](apps/realworld/README.md) and
    [Harbor](apps/harbor/README.md), each with an Elm client, a Go HTTP server and SQLite.
+5. A Go server: `klar-go` in this checkout has sign-in, permissions, writes, lists and errors; start with `klar-go/doc.go`, and with "A klar-go server" in the [HTTP guide](website/HTTP.md) for the Elm side.
 
 Do not depend on library internals or copy its implementation. For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
 the [HTTP boundary guide](website/HTTP.md) (queries, uploads, the `Idempotency-Key` of a write) and the [recipes for common screens](website/RECIPES.md).
@@ -27,35 +27,32 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - A list of records: `Table` (group with `Table.groupBy`; millions of server rows by scrolling: `Table.serverScroll`); server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid` (removable rows: `DataGrid.onRemove`); a percentage or a series per row: `Table.progress`, `Table.trend`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
-- Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`
+- Details beside a list: `Drawer`, `Modal` (a form in one: recipe 29), `ConfirmDialog`; notices `Toast`, `Alert`
 - A hierarchy (regions, folders): `Tree`; a pick from a hierarchy inside a form: `TreeSelect`
 - Numbers and charts on a dashboard: `Stat`, `Chart` (line, bar, combo, scatter, heat map; dates on a time axis), `Card`, `Layout`, `Text`
 - Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
 - Dates, money, display text, icons: `Date`, `Money`, `Format`, `Icon` (icons by meaning: `ai/icons.md`; server timestamps: `Date.posixFromIso`/`posixToIso`)
 - A planned date per record, a booking calendar: `TimeGrid` (month of `AllDay` events, `readOnly True`); choosing a date: `DatePicker`
-- Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`
+- Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`; files being sent: `UploadQueue`
+- Work that moves between stages: `Kanban`; a queue handled one by one: `WorkQueue`; who must approve and who has: `ApprovalFlow`; a record's states and the events allowed now: `StateMachine`
+- Keys for the whole application: `Shortcut`; their help sheet: `ShortcutHelp`; Ctrl+K: `CommandPalette`
 
 ## Component conventions
 
-- A stateful component has `State`, `Msg`, `init`, `update` and `view`.
-  Keep its state in your model and map its command with `Cmd.map`.
+- A stateful component has `State`, `Msg`, `init`, `update` and `view`. Keep its state in your model and map its command with `Cmd.map`.
   Read its value before and after `update` to react to changes; there are no out-messages.
 - View-only components take attributes and required content:
   `Button.view [ Button.primary, Button.onClick Save ] "Save"`.
   The last repeated attribute wins, except state flags, which add up.
-- The string passed to `init` is a DOM id, unique on the page.
-  Keep DOM ids and table column ids as named values.
-- Domain ids are your own types, shared through one `Klar.Ids` per type.
-  Use `Ids.make`, `Ids.list`, `Ids.string` or `Ids.int` as appropriate.
+- The string passed to `init` is a DOM id, unique on the page. Keep DOM ids and table column ids as named values.
+- Domain ids are your own types, shared through one `Klar.Ids` per type. Use `Ids.make`, `Ids.list`, `Ids.string` or `Ids.int` as appropriate.
 - Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`: default settings).
   Use `Klar.Layout`, `Klar.Text` and typed themes; no own CSS, class names, style strings or
   copied components. A lone `Button` in a `Layout.stack` stretches: put it in `Layout.row []`.
 - A picture from your own server is `Html.img [ Attr.src url, Attr.alt "The damaged crate", Attr.width 1600, Attr.height 900 ] []`
   in a `Card` or a `Layout.stack [ Layout.width 320 ]`: it shrinks to its box and keeps its shape (there is no image component, and no need for `Markdown`). A file being uploaded: `UploadQueue.withPreview`.
-- Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`.
-  Read the language, time zone and current time into `Settings`; pass
-  `X.settings model.settings` to every component that has built-in text or needs the
-  zone or today; no component has a `locale` attribute of its own. A component
+- Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`. Read the language, time zone and current time into `Settings`; pass
+  `X.settings model.settings` to every component that has built-in text or needs the zone or today; no component has a `locale` attribute of its own. A component
   left without its `settings` silently stays English. The application's own texts use
   `Locale.pick (Settings.locale model.settings) { nb = "Lagre", en = "Save" }`.
 
@@ -102,14 +99,10 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
   `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
   as a direct application dependency.
-- Keep a page's `h1` outside remote content so it exists during loading and failure.
-  A card or form-section title is an `h2`; nested sections need the right heading level.
-- Retry controls may disappear. Follow the component's retry-focus wiring;
-  a retry region needs a stable id.
-- Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the
-  focused input from the previous step.
-- In a server table, `AllMatching { except }` is not a list of selected ids.
-  Inspect `Table.selection`; cross-page exports belong on the backend.
+- Keep a page's one `h1` outside remote content so it exists during loading and failure; the name in the top bar is `AppShell.brandLink`, no heading. A card or form-section title is an `h2`; nested sections need the right heading level.
+- Retry controls may disappear. Follow the component's retry-focus wiring; a retry region needs a stable id.
+- Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the focused input from the previous step.
+- In a server table, `AllMatching { except }` is not a list of selected ids. Inspect `Table.selection`; cross-page exports belong on the backend.
 - An event handler whose decoder is a `Decode.oneOf` keeps its FIRST view's value:
   elm/json compares two `oneOf` decoders as equal, so the virtual DOM never replaces
   the handler, and an alternative that reads the model (Enter picks `model.highlighted`)
@@ -132,9 +125,7 @@ local app (your checkout path in `source-directories`: a relative or an absolute
 An application's `elm-version` is one exact version and must equal `elm --version`, not a range:
 
     {
-      "type": "application",
-      "source-directories": ["src", "vendor/klar/src"],
-      "elm-version": "0.19.3",
+      "type": "application", "elm-version": "0.19.3", "source-directories": ["src", "vendor/klar/src"],
       "dependencies": {
         "direct": { "elm/browser": "1.0.2", "elm/core": "1.0.5", "elm/file": "1.0.5", "elm/html": "1.0.1", "elm/json": "1.1.4", "elm/time": "1.0.0", "elm/url": "1.0.0" },
         "indirect": { "elm/bytes": "1.0.8", "elm/virtual-dom": "1.0.5" }
@@ -145,6 +136,15 @@ An application's `elm-version` is one exact version and must equal `elm --versio
 For users, build with `--optimize` and serve `main.js` compressed (klar-go does it by itself): a large application is 6 to 8 MB,
 and 1.0 to 1.3 MB with gzip. Judge the size by what is transferred; add no minifier.
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
-Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. The HTML page is `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script src="main.js"></script><script>Elm.Main.init();</script></body></html>`; Klar supplies the page styles. Without the charset line the built-in arrows, ellipses and dashes show as garbage. Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
+Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file.
+The HTML page, with a file `start.js` that holds the one line `Elm.Main.init();` (Klar supplies the page styles):
+
+    <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Orders</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"></head>
+    <body><script src="/main.js"></script><script src="/start.js"></script></body></html>
+
+Without the charset the built-in arrows and dashes show as garbage; without the viewport a phone lays the page out 980 px wide; `start.js` is a file because the policy
+`script-src 'self'` (klar-go sends it) blocks an inline script and leaves the page blank. The paths are absolute so that `/orders/10482` finds the files too; an app opened as a static file has `src="main.js"` and `src="start.js"`.
+Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape. New repository applications belong in `apps/`, with their own Elm client,
 Go HTTP server and SQLite database. In the application's own agent instructions, point to this guide; do not copy it.

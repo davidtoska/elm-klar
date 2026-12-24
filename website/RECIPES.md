@@ -163,6 +163,7 @@ model.conflict`, which gives the winning version itself (`Just Nothing` when the
 `fieldWith` field, the text that `onApply` and `resolved` give is only the shown text: never parse it back.
 
 ```elm
+type alias Customer = { id : String, version : Int, name : String, note : String }
 type alias Failure = { status : Int, fields : List Submission.Problem, problem : Remote.Problem }
 
 type FieldId = NameField | NoteField
@@ -172,8 +173,10 @@ type Msg
     | GotLatest (Result Remote.Problem Customer) | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
 
--- model: form : Form.State (), base : Customer, latest : Remote Customer
---        conflict : ConflictResolver.State   (ConflictResolver.init "customer-conflict")
+type alias Model =
+    { form : Form.State (), base : Customer, latest : Remote Customer
+    , conflict : ConflictResolver.State   -- ConflictResolver.init "customer-conflict"
+    , settings : Settings.Settings }
 
 toError : Failure -> Submission.Error
 toError failure =
@@ -182,6 +185,10 @@ toError failure =
 
 update msg model =
     case msg of
+        FormMsg inner ->
+            Form.update customerForm inner model.form
+                |> Tuple.mapBoth (\form -> { model | form = form }) (Cmd.map FormMsg)
+
         Save ->
             let
                 attempt = Form.submit (Settings.locale model.settings) customerForm model.form
@@ -201,14 +208,14 @@ update msg model =
                         ( { model | form = form, latest = Remote.refresh model.latest }
                         , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest ] )
                     else ( { model | form = form }, Cmd.map FormMsg cmd )
-                Ok saved -> ( { model | form = Form.markClean form, base = saved }, Cmd.map FormMsg cmd )
+                Ok saved -> ( { model | form = form, base = saved }, Cmd.map FormMsg cmd )
 
         GotLatest result -> ( { model | latest = Remote.settle model.latest result }, Cmd.none )
 
         Merged pairs ->     -- reapply: write the choices into the form, then the user saves again
             case Remote.toMaybe model.latest of
                 Just theirs ->
-                    ( { model | form = List.foldl (applyField customerFields) model.form pairs
+                    ( { model | form = List.foldl applyField (loadInto model.form theirs) pairs    -- theirs is the new baseline
                               , base = theirs, latest = Remote.NotAsked
                               , conflict = ConflictResolver.reset model.conflict }, Cmd.none )
                 Nothing -> ( model, Cmd.none )
@@ -217,12 +224,30 @@ update msg model =
             ConflictResolver.update inner model.conflict
                 |> Tuple.mapBoth (\c -> { model | conflict = c }) (Cmd.map ConflictMsg)
 
+-- the one way a record gets into the form. The first load is `loadInto (Form.init customerForm) customer`
+loadInto : Form.State () -> Customer -> Form.State ()
+loadInto form customer =
+    form
+        |> Form.set customerFields.name customer.name
+        |> Form.set customerFields.note customer.note
+        |> Form.markClean
+
+applyField : ( FieldId, Maybe String ) -> Form.State () -> Form.State ()
+applyField ( fieldId, chosen ) form =
+    case fieldId of
+        NameField -> Form.set customerFields.name (Maybe.withDefault "" chosen) form
+        NoteField -> Form.set customerFields.note (Maybe.withDefault "" chosen) form
+
+-- every field the user can edit: one that is not here is overwritten by loadInto
 conflictFields : Model -> Customer -> List (ConflictResolver.Field FieldId)
 conflictFields model theirs =
     [ ConflictResolver.field NameField "Name"
-        { base = Just model.base.name, yours = Just (Form.get customerFields.name model.form), theirs = Just theirs.name } ]
+        { base = Just model.base.name, yours = Just (Form.get customerFields.name model.form), theirs = Just theirs.name }
+    , ConflictResolver.field NoteField "Note"
+        { base = Just model.base.note, yours = Just (Form.get customerFields.note model.form), theirs = Just theirs.note } ]
 
 view model =
+    if Remote.isNotAsked model.latest then Html.text "" else   -- shown from the 409 until the merge
     ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
         { label = "Resolve changes", ids = Ids.list fieldKey [ NameField, NoteField ]
         , fields = Remote.map (conflictFields model) model.latest }
@@ -253,6 +278,13 @@ Traps:
   problem as soon as the record opens, `Form.reveal` after loading (see `Spec.masked`).
 - Keep `base` (what the form was loaded from) apart from the form: it is the common
   ancestor of the three-way merge. Reapply only edits the form; saving again uses the new version.
+- After the merge the server's version is the form's baseline (`loadInto` in `Merged`): see the traps of
+  [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version).
+- `Form.finish` with `Ok` makes the values that were sent clean. No `Form.markClean` after it: that would call
+  clean what the user typed while the save ran, and it would be lost without a question.
+- With a klar-go server, copy the module `Api` of [HTTP.md, "A klar-go server"](HTTP.md#a-klar-go-server). Its
+  `Remote.Problem` keeps the kind, the fields and the record of a 409, so `Failure`, `toError` and `getCustomer` go:
+  `Api.submissionError` answers `Form.finish`, and `Remote.kind problem == Remote.conflict` is the 409.
 - `ConflictResolver.reset` when you begin another record. Never overwrite the draft on a 409.
 - Do not keep a second save status; draw `Form.submission`.
 - A `Tree`, `DataGrid` or `PermissionMatrix` has no form kind. Put it next to the form,
@@ -461,7 +493,7 @@ update msg model =
             let
                 ( person, cmd ) = Select.update inner model.person
                 query = Select.query person
-                changed = query /= model.personQuery || model.options == Remote.NotAsked
+                changed = query /= model.personQuery || Remote.isNotAsked model.options
                 ticket = model.personTicket + 1
             in
             if changed then
@@ -800,9 +832,11 @@ Traps:
   ```
 
   Register `/api/` before this handler so a wrong API path stays a 404 and never an HTML
-  page. A static file server (nginx, a bucket) needs the equivalent rewrite rule.
+  page. A static file server (nginx, a bucket) needs the equivalent rewrite rule. klar-go does all of this
+  by itself for the files in `Config.Files` ([HTTP.md](HTTP.md#a-klar-go-server)).
 - Load the script and stylesheet with absolute paths (`/main.js`), or a deep link such as
-  `/orders/10482` looks for `/orders/main.js`. The same goes for `<base>`: leave it out.
+  `/orders/10482` looks for `/orders/main.js`. The same goes for `<base>`: leave it out. The whole
+  `index.html`, with its `start.js` and its viewport line, is in [STARTER.md](STARTER.md).
 - A link with a `target` (`_blank`) and a link to another origin are not followed by the
   shell; anything that is not navigation is a button.
 - Do not mix styles for the same page: `#/orders` and `/orders` are different addresses.
@@ -1066,6 +1100,8 @@ the list (`got` is a message of the list, not a function of yours that needs a t
 ```text
 fetchOrders : ServerList.Request -> Cmd Msg
 fetchOrders request =
+    -- a klar-go server takes page and pageSize and answers { items, total }: Api.listParams and
+    -- Api.answerDecoder in HTTP.md, "A klar-go server"
     -- GET /api/orders?offset=..&limit=..&q=..&sort=..&status=a,b, answering { rows, total }
     Http.get
         { url = ordersUrl request
@@ -1264,10 +1300,20 @@ ViewsLoaded (Ok views) ->
     -- the default view may set a status: the controls follow
     follow model (ServerList.setViews views model.orders)
         |> Tuple.mapFirst controlsShowing
+```
 
--- in view: the saved views and the filter bar sit above the table
--- ServerList.viewSavedViews OrdersMsg [] model.orders
--- ServerList.viewFilterBar OrdersMsg [ FilterBar.fields fields ] model.orders
+In the view, the saved views and the filter bar sit above the table, each with its `settings` (a component
+without them stays English, and so does the bar's count line):
+
+```elm
+view model =
+    Html.div []
+        [ ServerList.viewSavedViews OrdersMsg [ SavedViews.settings model.settings ] model.orders
+        , ServerList.viewFilterBar OrdersMsg [ FilterBar.fields fields, FilterBar.settings model.settings ] model.orders
+        , ServerList.viewTable OrdersMsg
+            [ Table.columns columns, Table.rowId Ids.string .id, Table.ariaLabel "Orders", Table.settings model.settings ]
+            model.orders
+        ]
 ```
 
 Traps:
@@ -1321,7 +1367,7 @@ orderPage model =
         :: RemoteView.view
             [ RemoteView.id "order-detail", RemoteView.onRetry Reload, RemoteView.settings model.settings ]
             model.order
-            (\_ -> [ Select.view StatusMsg [ Select.label "Status", Select.remote model.statuses ] model.status ])
+            (\_ -> [ Select.view StatusMsg [ Select.label "Status", Select.remote model.statuses, Select.settings model.settings ] model.status ])
 
 update msg model =
     case msg of
@@ -1519,7 +1565,7 @@ update msg model =
 
         Saved ticket (Ok saved) ->
             Form.finish ticket (Ok (Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." })) customerForm model.form
-                |> Tuple.mapBoth (\form -> { model | form = Form.markClean form, base = saved }) (Cmd.map FormMsg)
+                |> Tuple.mapBoth (\form -> { model | form = form, base = saved }) (Cmd.map FormMsg)
 
         FormMsg inner ->
             Form.update customerForm inner model.form
@@ -1531,12 +1577,20 @@ update msg model =
             ConflictResolver.update inner model.conflict
                 |> Tuple.mapBoth (\c -> { model | conflict = c }) (Cmd.map ConflictMsg)
 
-        Merged choices ->   -- the choices become the draft; the next save sends theirs.version
+        Merged choices ->   -- the choices become the draft over theirs; the next save sends theirs.version
             case Remote.toMaybe model.latest of
                 Just theirs ->
-                    ( { model | form = List.foldl applyChoice model.form choices, base = theirs
+                    ( { model | form = List.foldl applyChoice (loadInto model.form theirs) choices, base = theirs
                               , latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict }, Cmd.none )
                 Nothing -> ( model, Cmd.none )
+
+-- the one way a record gets into the form. The first load is `loadInto (Form.init customerForm) customer`
+loadInto : Form.State () -> Customer -> Form.State ()
+loadInto form customer =
+    form
+        |> Form.set f.name customer.name
+        |> Form.set f.note customer.note
+        |> Form.markClean
 
 applyChoice : ( FieldId, Maybe String ) -> Form.State () -> Form.State ()
 applyChoice ( fieldId, chosen ) state =
@@ -1545,7 +1599,7 @@ applyChoice ( fieldId, chosen ) state =
         NoteField -> Form.set f.note (Maybe.withDefault "" chosen) state
 
 conflictView model =
-    if model.latest == Remote.NotAsked then Html.text "" else   -- shown from the 409 until the merge
+    if Remote.isNotAsked model.latest then Html.text "" else   -- shown from the 409 until the merge
     ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
         { label = "Changed by someone else", ids = Ids.list fieldKey [ NameField, NoteField ]
         , fields = Remote.map (\theirs ->
@@ -1560,6 +1614,16 @@ Traps:
 - `base` stays what the form was loaded from until the merge: it is the common ancestor, so
   a field only one side changed resolves by itself. After `Merged` it is the server's version.
 - The merge only edits the draft; the user saves again, with the new version.
+- **The merge starts from the server's version** (`loadInto model.form theirs`, which ends in `Form.markClean`), and
+  the choices go on top. Folded over `model.form` alone, the form would keep the old baseline: "Use all theirs"
+  would still say "Unsaved changes" and arm the leave guard, with nothing that differs from the server.
+- **List every field the user can edit** in the resolver. `loadInto` writes the server's value in all of them, so
+  an edit in a field that is not listed is lost. For one that you leave out on purpose, copy the user's value
+  over after `loadInto`: `Form.set f.note (Form.get f.note model.form)`.
+- "Yours" is read from `model.form`, before the merge: do not put anything of the server's into the form earlier.
+- A klar-go server puts the record as it is now in the 409 itself, so the extra request goes:
+  `latest = Remote.Loaded theirs` when `Remote.extension "current" customerDecoder problem` is `Just theirs`
+  ([HTTP.md](HTTP.md#a-409-with-the-record-in-it)).
 - `ConflictResolver.reset` when another record is opened.
 
 Real: the resolver is wired in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm)
@@ -1758,7 +1822,7 @@ view model =
 -- the dialogs of the page that is shown, then the application's own (toasts last)
 overlays : Model -> List (Overlay Msg)
 overlays model =
-    pageOverlays model ++ [ Toast.view ToastMsg [] model.toasts ]
+    pageOverlays model ++ [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ]
 
 pageOverlays : Model -> List (Overlay Msg)
 pageOverlays model =
@@ -2219,7 +2283,7 @@ init flags =
     )
 ```
 
-On the JavaScript side, next to `Elm.Main.init`:
+On the JavaScript side, in `start.js` (a file, never inline: [STARTER.md](STARTER.md)), after `var app = Elm.Main.init(...)`:
 
 ```js
 app.ports.setLang.subscribe(function (lang) {
@@ -2524,7 +2588,7 @@ replaces; it works for one small view, but each new button widens the record.
 
 ## 25. An audit log paged by cursor (AuditLog.onLoadMore)
 
-Modules: `AuditLog`, `Remote`, `Ids`. `AuditLog.view` takes the entries you have
+Modules: `AuditLog`, `Remote`, `Ids`, `Klar` (focus). `AuditLog.view` takes the entries you have
 (`Remote (List (Entry id))`), keeps no page of its own and sends one message, the one you give
 `AuditLog.onLoadMore`, when its "Load more" button is pressed. The paging is yours: keep the
 rows and the server's cursor in the model, and on that message ask for the page after the
@@ -2533,7 +2597,7 @@ by entry id, so rows that are added at the end change nothing above them.
 
 ```elm
 -- model: events : Remote (List Event), cursor : Maybe String   (the server's token for the next page; Nothing on the last page)
-type Msg = LoadMore | GotPage (Maybe String) (Result Remote.Problem Page)
+type Msg = LoadMore | GotPage (Maybe String) (Result Remote.Problem Page) | NoOp
 type alias Page = { events : List Event, next : Maybe String }
 
 update msg model =
@@ -2547,16 +2611,20 @@ update msg model =
             else
                 case result of
                     Ok page ->
-                        ( { model | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.events)), cursor = page.next }, Cmd.none )
+                        ( { model | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.events)), cursor = page.next }
+                        , if page.next == Nothing && asked /= Nothing then Klar.focus "audit" NoOp     -- the button is gone: see the traps
+                          else Cmd.none )
 
                     Err problem ->
                         ( { model | events = Remote.settle model.events (Err problem) }, Cmd.none )
+
+        NoOp -> ( model, Cmd.none )
 ```
 
 ```elm
 view model =
     AuditLog.view
-        (AuditLog.onRetry LoadMore :: Maybe.withDefault [] (Maybe.map (\_ -> [ AuditLog.onLoadMore LoadMore ]) model.cursor))
+        (AuditLog.id "audit" :: AuditLog.settings model.settings :: AuditLog.onRetry LoadMore :: Maybe.withDefault [] (Maybe.map (\_ -> [ AuditLog.onLoadMore LoadMore ]) model.cursor))
         { label = "Order history", ids = Ids.int, entries = Remote.map (List.map toEntry) model.events }
 ```
 
@@ -2570,6 +2638,9 @@ Traps:
   shows under "no matches" for a search, which is what you want while rows remain, and
   nowhere once the history is complete. The search filters the rows you have loaded and says
   how many remain; it does not ask the server.
+- The last page takes the "Load more" button away, and a keyboard user's focus would fall to the `body`: the log
+  has an `AuditLog.id`, and the answer that has no `next` moves focus to it with `Klar.focus`. Not for the first
+  page (`asked == Nothing`): nobody pressed a button for it.
 - `Remote.settle` with an `Err` keeps the loaded rows and marks them old; the same
   `onRetry` message asks for the same page again, because the cursor did not move.
 - A new filter or period is a new question: set `events = Remote.Loading` and `cursor = Nothing`
@@ -2644,7 +2715,7 @@ The button reads "Live" while polling and "Paused" when the user paused or the p
 
 Traps:
 
-- The `Toast` stack (`Toast.view ToastMsg [] model.toasts` in the list of `AppShell.overlays`) is a
+- The `Toast` stack (`Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts` in the list of `AppShell.overlays`) is a
   polite live region that stays on the page, so a screen reader says "3 new events" without
   moving focus. A `Toast.key` replaces the toast still on screen, so a busy log does not queue
   one toast per poll. An `Alert` that appears already holding its text is missed by some screen
@@ -2805,3 +2876,352 @@ Checklist, for every page. These are the things that Klar cannot choose for you:
 Real: [campus Main.elm](../apps/campus/src/Main.elm) (`Resized`, `narrow`) and
 [campus TimetableDay.elm](../apps/campus/src/Page/TimetableDay.elm) (rooms as columns only when wide);
 [pulse Logs.elm](../apps/pulse/src/Page/Logs.elm) switches the columns of its table.
+
+## 29. A form in a dialog
+
+Modules: `Modal`, `ConfirmDialog`, `Form`, `Form.Submission`, `Form.Layout`; `Api` and `WriteKey` of [HTTP.md](HTTP.md).
+
+A dialog that sends one action (change the contact, put an order on hold, give a refund) has the same
+steps every time: open with a start state, send once, keep the dialog when the answer is lost, close on success,
+ask before typed text is thrown away. Write them once, in one module of the application, and give each
+dialog a `Config`. Klar has no such module, since the request and its key are the application's.
+
+```elm
+module FormDialog exposing (Config, Model, Msg, close, init, open, update, view)
+
+import Api
+import Html exposing (Html)
+import Json.Encode as Encode
+import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
+import Klar.Modal as Modal
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
+import Klar.Settings as Settings exposing (Settings)
+import WriteKey
+
+
+type alias Model =
+    { modal : Modal.State
+    , discard : ConfirmDialog.State
+    , form : Form.State ()
+    , visit : Int
+    }
+
+
+type Msg answer
+    = FormMsg Form.Msg
+    | ModalMsg Modal.Msg
+    | DiscardMsg ConfirmDialog.Msg
+    | Send
+    | Answered Sent (Result Remote.Problem answer)
+    | CloseRequested
+    | Discarded
+
+
+type alias Sent =
+    { visit : Int, ticket : Submission.Ticket, target : String }
+
+
+{-| `target` names the write, with the revision of the record: "contact-42-r7". `send` is the request.
+-}
+type alias Config fields values answer =
+    { form : Form.Form () fields values
+    , target : String
+    , encode : values -> Encode.Value
+    , send : { key : String, body : Encode.Value } -> (Result Remote.Problem answer -> Msg answer) -> Cmd (Msg answer)
+    }
+
+
+{-| The id is a DOM id, unique on the page.
+-}
+init : String -> Form.Form () fields values -> Model
+init id form =
+    { modal = Modal.init id
+    , discard = ConfirmDialog.init (id ++ "-discard")
+    , form = Form.init form
+    , visit = 0
+    }
+
+
+{-| `opener` is the id of the button, `focus` the id of the first field (`Form.domId`), and `start`
+puts the values in that the form opens with (`identity` for an empty form).
+-}
+open : { opener : String, focus : String, start : Form.State () -> Form.State () } -> Form.Form () fields values -> Model -> ( Model, Cmd (Msg answer) )
+open { opener, focus, start } form model =
+    let
+        ( modal, cmd ) =
+            Modal.open opener (Modal.setInitialFocus [ focus ] model.modal)
+    in
+    ( { model | modal = modal, form = Form.markClean (start (Form.init form)), visit = model.visit + 1 }
+    , Cmd.map ModalMsg cmd
+    )
+
+
+{-| Closes it at once, also while a request runs: when the page is left. The answer then belongs to no dialog.
+-}
+close : Model -> ( Model, Cmd (Msg answer) )
+close model =
+    let
+        ( modal, cmd ) =
+            Modal.close model.modal
+
+        ( discard, _ ) =
+            ConfirmDialog.close model.discard
+    in
+    -- only the command of the modal is run: it gives focus back to the opener
+    ( { model | modal = modal, discard = discard, visit = model.visit + 1 }, Cmd.map ModalMsg cmd )
+
+
+{-| `answered` is what the server said, once, for the page: the new record, or a 401.
+-}
+update :
+    Settings
+    -> Config fields values answer
+    -> WriteKey.State
+    -> Msg answer
+    -> Model
+    -> { dialog : Model, keys : WriteKey.State, cmd : Cmd (Msg answer), answered : Maybe (Result Remote.Problem answer) }
+update settings config keys msg model =
+    let
+        only ( dialog, cmd ) =
+            { dialog = dialog, keys = keys, cmd = cmd, answered = Nothing }
+    in
+    case msg of
+        FormMsg inner ->
+            Form.update config.form inner model.form
+                |> Tuple.mapBoth (\form -> { model | form = form }) (Cmd.map FormMsg)
+                |> only
+
+        ModalMsg inner ->
+            Modal.update inner model.modal
+                |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg)
+                |> only
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard
+                |> Tuple.mapBoth (\discard -> { model | discard = discard }) (Cmd.map DiscardMsg)
+                |> only
+
+        Send ->
+            let
+                attempt =
+                    Form.submit (Settings.locale settings) config.form model.form
+
+                next =
+                    { model | form = attempt.state }
+            in
+            case attempt.request of
+                Just request ->
+                    let
+                        body =
+                            config.encode request.values
+
+                        ( nextKeys, key ) =
+                            WriteKey.for config.target body keys
+
+                        sent =
+                            { visit = model.visit, ticket = request.ticket, target = config.target }
+                    in
+                    { dialog = next
+                    , keys = nextKeys
+                    , cmd = Cmd.batch [ Cmd.map FormMsg attempt.cmd, config.send { key = key, body = body } (Answered sent) ]
+                    , answered = Nothing
+                    }
+
+                Nothing ->
+                    only ( next, Cmd.map FormMsg attempt.cmd )
+
+        Answered sent result ->
+            let
+                ( form, formCmd ) =
+                    Form.finish sent.ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) config.form model.form
+
+                ( dialog, cmd ) =
+                    if sent.visit /= model.visit then
+                        -- it was closed, or closed and opened again: this answer is not for what is on the screen
+                        ( model, Cmd.none )
+
+                    else
+                        case result of
+                            Ok _ ->
+                                close { model | form = form }
+
+                            Err _ ->
+                                -- the dialog stays, and "Try again" sends the same key
+                                ( { model | form = form }, Cmd.map FormMsg formCmd )
+            in
+            { dialog = dialog
+            , keys =
+                case result of
+                    Ok _ ->
+                        WriteKey.done sent.target keys
+
+                    Err _ ->
+                        keys
+            , cmd = cmd
+            , answered = Just result
+            }
+
+        CloseRequested ->
+            if isSending model then
+                only ( model, Cmd.none )
+
+            else if Form.isDirty model.form then
+                ConfirmDialog.open (Modal.closeButtonId model.modal) model.discard
+                    |> Tuple.mapBoth (\discard -> { model | discard = discard }) (Cmd.map DiscardMsg)
+                    |> only
+
+            else
+                only (close model)
+
+        Discarded ->
+            only (close model)
+
+
+isSending : Model -> Bool
+isSending model =
+    Submission.status (Form.submission model.form) == FormLayout.Submitting
+
+
+{-| The dialog and the question over it, for `AppShell.overlays` (with `Overlay.map`), also while closed.
+-}
+view :
+    Settings
+    -> Form.Form () fields values
+    -> { title : String, submit : String, fields : Form.View (Msg answer) -> List (Html (Msg answer)) }
+    -> Model
+    -> List (Overlay (Msg answer))
+view settings form texts model =
+    let
+        pick =
+            Locale.pick (Settings.locale settings)
+
+        bound =
+            Form.bind (Settings.locale settings) FormMsg form model.form
+
+        sending =
+            isSending model
+    in
+    [ Modal.view ModalMsg
+        [ Modal.settings settings
+        , Modal.busy sending
+        , Modal.onRequestClose CloseRequested
+        , Modal.footer
+            [ Button.view [ Button.disabled sending, Button.onClick CloseRequested ] (pick { nb = "Avbryt", en = "Cancel" })
+            , Button.view [ Button.primary, Button.loading sending, Button.settings settings, Button.onClick Send ] texts.submit
+            ]
+        ]
+        model.modal
+        texts.title
+        [ FormLayout.view [ FormLayout.onSubmit Send, FormLayout.saving sending, FormLayout.settings settings ]
+            (Form.summary bound
+                :: texts.fields bound
+                ++ [ Submission.view [ FormLayout.onRetry Send, FormLayout.settings settings ] (Form.submission model.form) ]
+            )
+        ]
+    , ConfirmDialog.view DiscardMsg
+        [ ConfirmDialog.message (pick { nb = "Det du har skrevet, er ikke lagret.", en = "What you have typed is not saved." })
+        , ConfirmDialog.confirmLabel (pick { nb = "Forkast", en = "Discard" })
+        , ConfirmDialog.cancelLabel (pick { nb = "Fortsett", en = "Keep editing" })
+        , ConfirmDialog.onConfirm Discarded
+        , ConfirmDialog.settings settings
+        ]
+        model.discard
+        (pick { nb = "Forkaste endringene?", en = "Discard the changes?" })
+    ]
+```
+
+A page with one such dialog. The form is an ordinary `Form.Spec`; the `Config` reads the record as it is now
+(these two blocks name `FormDialog` and `Api`, so they are fenced as text; they compile as written in an app that has them):
+
+```text
+type alias Customer = { id : String, revision : Int, contact : String }
+type alias ContactFields = { contact : Form.Field String }
+type alias ContactValues = { contact : String }
+
+type Msg = OpenContact | ContactMsg (FormDialog.Msg Customer)
+
+contactForm : Form.Form () ContactFields ContactValues
+contactForm =
+    Spec.define "contact" ContactFields ContactValues
+        |> Spec.with (Spec.text "Contact" |> Spec.required |> Spec.serverKey "contact")
+        |> Spec.build
+
+contactFields : ContactFields
+contactFields =
+    Form.fields contactForm
+
+contactConfig : Customer -> FormDialog.Config ContactFields ContactValues Customer
+contactConfig customer =
+    { form = contactForm
+    , target = "contact-" ++ customer.id ++ "-r" ++ String.fromInt customer.revision
+    , encode =
+        \values ->
+            Encode.object
+                [ ( "revision", Encode.int customer.revision ), ( "contact", Encode.string values.contact ) ]
+    , send =
+        \{ key, body } ->
+            Api.write { method = "PUT", url = "/api/customers/" ++ customer.id ++ "/contact", key = key, body = body } customerDecoder
+    }
+```
+
+```text
+-- model: settings, keys : WriteKey.State, customer : Customer,
+--        contact : FormDialog.Model   (FormDialog.init "contact-dialog" contactForm)
+update msg model =
+    case msg of
+        OpenContact ->
+            FormDialog.open
+                { opener = "change-contact"
+                , focus = Form.domId contactFields.contact
+                , start = Form.set contactFields.contact model.customer.contact
+                }
+                contactForm
+                model.contact
+                |> Tuple.mapBoth (\dialog -> { model | contact = dialog }) (Cmd.map ContactMsg)
+
+        ContactMsg inner ->
+            let
+                step = FormDialog.update model.settings (contactConfig model.customer) model.keys inner model.contact
+                next = { model | contact = step.dialog, keys = step.keys }
+            in
+            ( case step.answered of
+                Just (Ok customer) -> { next | customer = customer }
+                _ -> next                 -- a 401 (Remote.kind problem == Remote.unauthorized) goes to sign-in here
+            , Cmd.map ContactMsg step.cmd )
+
+view model =
+    Button.view [ Button.id "change-contact", Button.onClick OpenContact ] "Change contact"
+
+overlays model =                          -- handed to AppShell.overlays
+    FormDialog.view model.settings contactForm
+        { title = "Change contact", submit = "Save contact", fields = \v -> [ Form.textInput v contactFields.contact [] ] }
+        model.contact
+        |> List.map (Overlay.map ContactMsg)
+```
+
+Traps:
+
+- **A lost answer is not a refusal.** The write may have happened. The dialog stays open with "Try again", which
+  sends the same content under the same key, so a klar-go server gives the first answer back. The key is made by
+  `WriteKey`, never of the ticket or a counter of the dialog.
+- **Every opening is a new `visit`.** `Form.init` counts its tickets from 1 again, so the late answer to a dialog that was
+  closed would match the first ticket of the next one, and close it. The answer still reaches the page
+  (`answered`) and still ends its key: the write is done.
+- `Form.markClean` after the start values, or an untouched form asks "Discard the changes?".
+- The buttons in the footer stand outside the `<form>`: `Button.onClick Send`, never `Button.submit`. `FormLayout.onSubmit Send`
+  is for Enter in a field.
+- `Modal.busy` keeps Escape, the backdrop and the X from closing while the request runs; Cancel is disabled by you.
+  Only `FormDialog.close` closes then: call it when the page is left.
+- An action that takes its own button away ("Approve" is gone when the order is approved): give `opener` the id of
+  something that stays, or focus goes to the last element that had it.
+- Nobody sees the success text of the form, since the dialog is gone: say it with a `Toast` in the `Just (Ok _)` branch.
+- A 409 shows its text and has no "Try again". When the dialog edits a record that others edit too, keep what they wrote:
+  [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version).
+
+Real: `Dialog.elm` in [Harbor](../apps/harbor/README.md), one such module for six dialogs.

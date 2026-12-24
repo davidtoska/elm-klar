@@ -14,6 +14,7 @@ See [ROADMAP.md](https://github.com/davidtoska/elm-klar/blob/main/ROADMAP.md) fo
 - Building an application: [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md).
 - Full module reference: [generated documentation](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/README.md).
 - Standalone Elm/Go/SQLite applications: [apps/](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
+- A Go server for it: [klar-go](https://github.com/davidtoska/elm-klar/blob/main/klar-go/doc.go), and [its protocol from Elm](https://github.com/davidtoska/elm-klar/blob/main/website/HTTP.md#a-klar-go-server).
 - Developing the library: [AGENTS.md](https://github.com/davidtoska/elm-klar/blob/main/AGENTS.md).
 
 From 1.0.0 the package installs with `elm install davidtoska/elm-klar`. Until

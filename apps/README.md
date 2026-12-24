@@ -7,6 +7,9 @@ project includes `../../src`; replace that with the package dependency later.
 
 **All applications under `apps/` must be built with Elm and Go, backed by SQLite.**
 Node.js is permitted for build and test tooling only, never as an application server.
+The servers are built on [`klar-go`](../klar-go/doc.go), the Go package in this repository: sign-in, permissions, writes
+with an `Idempotency-Key`, lists, errors, the audit log and the built client. Start with its `doc.go`; the lines for
+`go.mod` and the Elm side of the protocol are in [HTTP.md, "A klar-go server"](../website/HTTP.md#a-klar-go-server).
 
 There are four maintained applications:
 

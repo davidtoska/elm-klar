@@ -10,8 +10,38 @@ settings is 4.
 Setup: an Elm 0.19.3 application with `elm/browser`, `elm/core`, `elm/html`, `elm/json`,
 `elm/time`, `elm/url` and `elm/file` as direct dependencies, and the Klar `src` directory in
 `source-directories`. The pages use paths (`/orders`, `/settings`), so the server must answer
-every path with the same `index.html` (see recipe 10); with `elm reactor` or a plain static
-server, open `/` and follow the links.
+every path that is no file with this `index.html` (recipe 10; klar-go does it by itself):
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Starter</title>
+</head>
+<body>
+  <script src="/main.js"></script>
+  <script src="/start.js"></script>
+</body>
+</html>
+```
+
+and `start.js` beside it, which starts the program:
+
+```js
+Elm.Main.init();
+```
+
+- `charset`: without it the arrows, ellipses and dashes of Klar show as garbage.
+- `viewport`: without it a phone lays the page out 980 px wide and shows it small.
+- `start.js` is a file because a server that sends the policy `script-src 'self'` (klar-go does)
+  has inline scripts blocked, and the page is then blank.
+- The paths are absolute (`/main.js`), so a reload of `/orders/10482` finds them too. An app that is opened
+  as a static file has `src="main.js"` and `src="start.js"`, and `#/` routes.
+
+With a plain static server, open `/` and follow the links. `elm reactor` does not serve this page:
+it makes a page of its own, with no viewport line.
 
 ```elm
 module Main exposing (main)
@@ -307,7 +337,9 @@ view model =
         , AppShell.view
             [ AppShell.state ShellMsg model.shell
             , AppShell.settings model.settings
-            , AppShell.brand (Text.title "Starter")
+
+            -- The name of the application is a link, not a heading: the page's title is the one h1.
+            , AppShell.brand (AppShell.brandLink { name = "Starter", href = "/", logo = Nothing })
             , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries navigation ] model.shell)
             , AppShell.pageTitle (pageTitle model.page)
 
@@ -386,16 +418,17 @@ statusTone status =
 {-| Every overlay goes to the shell, also while closed. -}
 overlays : Model -> List (Overlay Msg)
 overlays model =
-    [ Drawer.view DrawerMsg [ Drawer.settings model.settings ] model.drawer "Order" <|
-        case model.opened of
-            Just order ->
-                [ Text.title ("Order " ++ String.fromInt order.id)
-                , Html.text order.customer
-                ]
+    let
+        -- the title of a drawer is its heading, so the body has no Text.title of its own
+        ( title, content ) =
+            case model.opened of
+                Just order ->
+                    ( "Order " ++ String.fromInt order.id, [ Html.text order.customer ] )
 
-            Nothing ->
-                []
-    ]
+                Nothing ->
+                    ( "Order", [] )
+    in
+    [ Drawer.view DrawerMsg [ Drawer.settings model.settings ] model.drawer title content ]
 
 
 viewSettings : Model -> Html Msg
@@ -451,5 +484,6 @@ panel. Judge the size by what is transferred, and add no minifier for it.
 
 Replace `fakeOrders` with a request that maps its failure with `Remote.Problem`
 (recipe 1), and `fakeSave` with one that answers `Replied ticket (Ok "")` or
-`Err` (recipe 2). Put `Klar.stylesheetFor model.settings` once, as above, and
+`Err` (recipe 2). With a klar-go server both requests are written for you: copy the modules `Api` and
+`WriteKey` of [HTTP.md](HTTP.md#a-klar-go-server). Put `Klar.stylesheetFor model.settings` once, as above, and
 nothing else is needed for the theme: do not add CSS of your own.
