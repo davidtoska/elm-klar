@@ -8,6 +8,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Internal.Keys as Notation
 import Klar.Internal.Window as Window
 import Klar.Link.Destination as Destination
@@ -134,6 +135,10 @@ type alias Model =
     -- `setSelectedIds`); the count alternates a no-break space so that a second
     -- refusal is announced again.
     , refusal : Maybe { against : Picked, round : Int }
+
+    -- the last characters pressed on the row with the focus that `onKey` does not
+    -- bind, so that the end of a shortcut of two keys (`g d`) is left to the page
+    , recentKeys : KeyBindings.Recent
     }
 
 
@@ -276,6 +281,8 @@ type Msg
     | ResizeCancelled
     | ColumnResized String (Maybe Int)
     | RowFocused Int
+      -- a character on a row that `onKey` does not take (`KeyBindings.hear`)
+    | KeysHeard KeyBindings.Recent
     | HeadFocused String
     | HeadMoved String String
     | FocusRow Int String

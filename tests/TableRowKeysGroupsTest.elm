@@ -119,6 +119,43 @@ pressAndDraw draw index press state =
         |> Result.map (apply state >> draw)
 
 
+{-| The application's messages of these keys, pressed on the first row at these times (ms).
+-}
+pressTimed : List ( String, Float ) -> List Msg
+pressTimed presses =
+    let
+        press ( name, at ) ( state, sent ) =
+            view [ keys ] state
+                |> row 0
+                |> Event.simulate
+                    (Event.custom "keydown"
+                        (Encode.object
+                            [ ( "key", Encode.string name )
+                            , ( "ctrlKey", Encode.bool False )
+                            , ( "metaKey", Encode.bool False )
+                            , ( "altKey", Encode.bool False )
+                            , ( "shiftKey", Encode.bool False )
+                            , ( "timeStamp", Encode.float at )
+                            , ( "target", Encode.object [ ( "id", Encode.string "orders-row-0" ) ] )
+                            ]
+                        )
+                    )
+                |> Event.toResult
+                |> (\result ->
+                        case result of
+                            Ok (TableMsg inner) ->
+                                ( Tuple.first (Table.update inner state), sent )
+
+                            Ok msg ->
+                                ( state, sent ++ [ msg ] )
+
+                            Err _ ->
+                                ( state, sent )
+                   )
+    in
+    List.foldl press ( start, [] ) presses |> Tuple.second
+
+
 row : Int -> Html Msg -> Query.Single Msg
 row index html =
     html |> Query.fromHtml |> Query.find [ S.id ("orders-row-" ++ String.fromInt index) ]
@@ -236,6 +273,19 @@ suite =
                         , \_ -> html |> pressOnRow 0 (withCtrl "e" "KeyE") |> Expect.equal (Ok (Edit "o1"))
                         ]
                         ()
+            , test "the end of a shortcut of two keys is left to the page: g e does not edit" <|
+                \_ ->
+                    pressTimed [ ( "g", 1000 ), ( "e", 1200 ) ] |> Expect.equal []
+            , test "e edits after a pause, and again after the sequence" <|
+                \_ ->
+                    ( pressTimed [ ( "g", 1000 ), ( "e", 2300 ) ], pressTimed [ ( "g", 1000 ), ( "e", 1200 ), ( "e", 1300 ) ] )
+                        |> Expect.equal ( [ Edit "o1" ], [ Edit "o1" ] )
+            , test "a named key works within a sequence" <|
+                \_ ->
+                    pressTimed [ ( "g", 1000 ), ( "Delete", 1200 ) ] |> Expect.equal [ Delete "o1" ]
+            , test "a row the focus moved to starts afresh" <|
+                \_ ->
+                    pressTimed [ ( "g", 1000 ), ( "ArrowDown", 1100 ), ( "e", 1200 ) ] |> Expect.equal [ Edit "o1" ]
             , test "of two bindings for the same keys the first wins" <|
                 \_ ->
                     view

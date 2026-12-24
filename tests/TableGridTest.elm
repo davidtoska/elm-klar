@@ -521,7 +521,7 @@ moneyTests =
                 footerHas
                     [ Table.remote (Loaded [ { id = "a", amount = nok 4503599627370495 }, { id = "b", amount = nok 4503599627370495 } ]) ]
                     start
-                    (en (nok 9007199254740990))
+                    (String.replace "\u{00A0}" " " (en (nok 9007199254740990)))
         , test "each currency has a total of its own, in the order of their codes" <|
             \_ ->
                 footerHas [ Table.remote (Loaded ({ id = "S-5", amount = eur 30000 } :: sales)) ] start (en (eur 30000) ++ " · " ++ en (nok 122980))

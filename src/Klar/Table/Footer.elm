@@ -14,7 +14,7 @@ import Klar.Pagination as Pagination
 import Klar.Settings as Settings
 import Klar.Spinner as Spinner
 import Klar.Table.ColumnLogic exposing (hasFooter)
-import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, pinStyle, systemCells)
+import Klar.Table.Layout exposing (currentWidth, dataCellClasses, gridPart, isFiltered, pinStyle, systemCells)
 import Klar.Table.Numeric exposing (formatNumber, moneyExtremes, moneyTotals, percentFloor)
 import Klar.Table.State exposing (page, pageSize)
 import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Footer(..), Msg(..))
@@ -80,8 +80,12 @@ footerContent ctx matched index col =
 
         aggregate name value =
             [ Html.span [ Internal.cls [ "klar-table__aggregate-label" ] ] [ Html.text name ]
+            , aggregateSpace
             , Html.span [ Internal.cls [ "klar-table__aggregate" ] ] [ Html.text value ]
             ]
+
+        amountText =
+            Money.toString ctx.loc >> breakableIn (currentWidth ctx col)
 
         -- a money column: exact totals, one for each currency (kept by prepared
         -- rows while no row is left out, so that a scroll adds up nothing again)
@@ -96,7 +100,7 @@ footerContent ctx matched index col =
                 groups ->
                     aggregate name
                         (groups
-                            |> List.map (\group -> Maybe.withDefault "–" (Maybe.map (Money.toString ctx.loc) (Maybe.andThen (toValue group.count) group.total)))
+                            |> List.map (\group -> Maybe.withDefault "–" (Maybe.map amountText (Maybe.andThen (toValue group.count) group.total)))
                             |> String.join " · "
                         )
 
@@ -107,7 +111,7 @@ footerContent ctx matched index col =
                     aggregate name "–"
 
                 amounts ->
-                    aggregate name (amounts |> List.map (Money.toString ctx.loc) |> String.join " · ")
+                    aggregate name (amounts |> List.map amountText |> String.join " · ")
 
         numberExtreme name pick =
             case pick (numbers ()) of
@@ -185,7 +189,7 @@ footerContent ctx matched index col =
             numberExtreme t.max List.maximum
 
         ( Just (FooterCustom summarize), _ ) ->
-            [ Html.text (summarize (matched ())) ]
+            [ Html.span [ Internal.cls [ "klar-table__aggregate" ] ] [ Html.text (summarize (matched ())) ] ]
 
         ( Nothing, _ ) ->
             if index == 0 then
@@ -193,6 +197,55 @@ footerContent ctx matched index col =
 
             else
                 []
+
+
+{-| The space between the word and the value ("Sum NOK 12.00"): what is copied and
+read out has it, also where the layout sets its own gap and drops the text.
+-}
+aggregateSpace : Html msg
+aggregateSpace =
+    Html.text " "
+
+
+{-| An amount that may be wider than a column of this width (about 7 pixels a character
+and the cell padding) gets an ordinary space between the currency code and the number
+instead of the one that never breaks, so it goes on two lines there and not in the
+middle of the number. Every other amount is the text of `Money.toString`, unchanged.
+-}
+breakableIn : Int -> String -> String
+breakableIn width value =
+    if String.length value * 7 + 32 > width then
+        breakable value
+
+    else
+        value
+
+
+breakable : String -> String
+breakable value =
+    let
+        noBreak =
+            '\u{00A0}'
+
+        next char ( before, acc ) =
+            ( Just char, ( before, char ) :: acc )
+
+        -- each character with the one after it (folded from the end)
+        pairs =
+            String.foldr next ( Nothing, [] ) value |> Tuple.second
+
+        step ( after, char ) ( before, acc ) =
+            ( char
+            , (if char == noBreak && (Char.isAlpha before || Maybe.withDefault False (Maybe.map Char.isAlpha after)) then
+                ' '
+
+               else
+                char
+              )
+                :: acc
+            )
+    in
+    List.foldl step ( '0', [] ) pairs |> Tuple.second |> List.reverse |> String.fromList
 
 
 {-| The pagination, in every state of a server-mode table once a total is known.

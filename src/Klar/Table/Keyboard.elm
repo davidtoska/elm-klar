@@ -123,10 +123,19 @@ rowKeysUnguarded ctx info =
                         Decode.fail "not on the row"
 
                 else
-                    -- the application's keys (`onKey`) first: they never take a key
-                    -- of the table's own (`reservedSteps`)
+                -- the application's keys (`onKey`) first: they never take a key
+                -- of the table's own (`reservedSteps`), and leave the end of a shortcut
+                -- of two keys to the page
+                if
+                    List.isEmpty info.appKeys
+                then
+                    ownRowKeys ctx info event
+
+                else
                     Decode.oneOf
-                        [ KeyBindings.match info.appKeys |> Decode.map (\msg -> ( msg, True ))
+                        [ KeyBindings.hear
+                            { recent = ctx.model.recentKeys, remember = KeysHeard >> ctx.toMsg, ignore = ctx.toMsg NoOp }
+                            { own = [], app = info.appKeys }
                         , ownRowKeys ctx info event
                         ]
             )

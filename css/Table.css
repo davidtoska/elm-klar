@@ -382,7 +382,11 @@
 }
 .klar-table__td--right .klar-skeleton { margin-left: auto; }
 .klar-table__td--center .klar-skeleton { margin-inline: auto; }
-.klar-table__empty { color: var(--klar-text-disabled); }/* The link of a Table.link column: the cell clips overflow, so its focus ring is drawn inside. */
+.klar-table__empty { color: var(--klar-text-disabled); }/* A Button.link in a cell (a figure that opens its entries) stands where the column's text stands: no inline padding or border, whatever its size, and a text shorter than the 24 px target keeps to the side of the column. The cell clips overflow, so its focus ring is drawn inside. */
+.klar-table__cell .klar-button--link { padding-inline: 0; border-inline-width: 0; font-size: inherit; justify-content: flex-start; }
+.klar-table__td--right .klar-button--link { justify-content: flex-end; }
+.klar-table__td--center .klar-button--link { justify-content: center; }
+.klar-table__cell .klar-button--link:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; box-shadow: none; }/* The link of a Table.link column: the cell clips overflow, so its focus ring is drawn inside. */
 .klar-table__link:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; border-radius: var(--klar-radius); }
 .klar-table__body > tr:last-child > .klar-table__td { border-bottom-color: transparent; }/* ---- Rows: zebra < hover < selected ------------------------------------ */
 .klar-table--zebra .klar-table__row--alt > .klar-table__td { background: var(--klar-gray-50); }
@@ -551,9 +555,24 @@
 .klar-table__group { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .klar-table__group-inner { display: flex; align-items: center; gap: var(--klar-space-2); min-width: 0; }
 .klar-table__group-title { font-weight: var(--klar-weight-bold); overflow: hidden; text-overflow: ellipsis; }
-.klar-table__group-count { color: var(--klar-text-secondary); }
-.klar-table__group-aggregate { color: var(--klar-text-secondary); }/* the aggregate of a first column with a footer, at the end of the name cell */
-.klar-table__group-aggregate--inline { margin-inline-start: auto; flex-shrink: 0; white-space: nowrap; }/* The subtotal row at the end of an open group (groupSubtotals): the cells of a group row, below the group's rows, with a line above it; one line high like any row. */
+.klar-table__group-count { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--klar-text-secondary); }
+.klar-table__group-aggregate { color: var(--klar-text-secondary); }/* The aggregate of a group or subtotal row under its column: a total is never cut. The value comes first and the word after it, laid out from the end, so when both do not fit it is the word that goes to a line of its own. That line has no height (the word's box has none), so it lies below the cell and is clipped: seen it is gone, a screen reader still reads it, and the footer of the table says it. A value wider than the column goes over several lines. */
+.klar-table__cell.klar-table__group-aggregate,
+.klar-table__group-aggregate--inline {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  column-gap: 6px;
+  overflow: hidden;
+  white-space: normal;
+}
+.klar-table__td--right > .klar-table__group-aggregate { justify-content: flex-start; }
+.klar-table__td--center > .klar-table__group-aggregate { justify-content: center; }
+.klar-table__group-aggregate .klar-table__aggregate-label { order: 1; height: 0; white-space: nowrap; }
+.klar-table__aggregate { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }/* The aggregate of a first column with a footer, at the end of the name cell: on a line of its own when the name leaves no room. */
+.klar-table__group-aggregate--inline { justify-content: flex-start; margin-inline-start: auto; text-align: end; }
+.klar-table__group-inner:has(.klar-table__group-aggregate--inline) { flex-wrap: wrap; }/* The subtotal row at the end of an open group (groupSubtotals): the cells of a group row, below the group's rows, with a line above it; one line high like any row. */
 .klar-table__subtotal-row { background: var(--klar-surface-subtle); }/* a line drawn inside the cells, so the row keeps the row height a table that scrolls counts on */
 .klar-table__subtotal-row > .klar-table__td { box-shadow: inset 0 1px 0 var(--klar-border); }
 .klar-table__subtotal-row .klar-table__group-aggregate { color: var(--klar-text); font-weight: var(--klar-weight-bold); }
@@ -704,7 +723,7 @@
   border-bottom: 0;
   font-weight: var(--klar-weight-medium);
 }
-.klar-table__foot .klar-table__cell--pinned { z-index: calc(var(--klar-z-sticky) + 3); }/* A total is never cut with an ellipsis: when a sum does not fit next to its label the label stays on one line and the sum on the next (and a number wider than the column breaks only as the last resort). */
+.klar-table__foot .klar-table__cell--pinned { z-index: calc(var(--klar-z-sticky) + 3); }/* A total is never cut with an ellipsis: when a sum does not fit next to its label the label stays on one line and the sum on the next (one row for the whole table can grow, so the word is kept in sight here), and an amount wider than the column breaks after its currency first and inside the number only as the last resort. */
 .klar-table__foot .klar-table__cell {
   display: flex;
   flex-wrap: wrap;
@@ -718,7 +737,7 @@
 }
 .klar-table__foot .klar-table__td--right .klar-table__cell { justify-content: flex-end; }
 .klar-table__foot .klar-table__td--center .klar-table__cell { justify-content: center; }
-.klar-table__foot .klar-table__aggregate { max-width: 100%; overflow-wrap: anywhere; }
+.klar-table__foot .klar-table__aggregate { white-space: normal; }
 .klar-table__aggregate-label {
   font-size: var(--klar-text-xs);
   font-weight: var(--klar-weight-bold);
@@ -761,7 +780,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: var(--klar-leading-tight);
-}/* ---- Popovers (filters, columns, export) -------------------------------- */
+}/* A group or subtotal row keeps the row height too: two lines of a wide total fit in it, and in the name cell the name and the number of rows give way to the aggregate. */
+.klar-table--virtual .klar-table__group-aggregate { line-height: 1; }
+.klar-table--virtual .klar-table__group-inner:has(.klar-table__group-aggregate--inline) { flex-wrap: nowrap; }
+.klar-table--virtual .klar-table__group-inner:has(.klar-table__group-aggregate--inline) > .klar-table__group-title { flex-shrink: 100; }/* ---- Popovers (filters, columns, export) -------------------------------- */
 .klar-table__popover {
   display: flex;
   flex-direction: column;

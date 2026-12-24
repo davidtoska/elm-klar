@@ -7,6 +7,7 @@ import Browser.Dom as Dom
 import Dict exposing (Dict)
 import File.Download as Download
 import Klar.Internal as Internal
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
 import Klar.Menu.Core as MenuCore
@@ -520,7 +521,10 @@ step msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | activeRow = index }, Cmd.none )
+                ( { model | activeRow = index, recentKeys = KeyBindings.nothingRecent }, Cmd.none )
+
+        KeysHeard recent ->
+            ( { model | recentKeys = recent }, Cmd.none )
 
         HeadFocused colId ->
             if model.headStop == Just colId then
@@ -533,7 +537,7 @@ step msg model =
             ( { model | headStop = Just colId }, Internal.focus domId NoOp )
 
         FocusRow index domId ->
-            ( { model | activeRow = index }, Internal.focus domId NoOp )
+            ( { model | activeRow = index, recentKeys = KeyBindings.nothingRecent }, Internal.focus domId NoOp )
 
         FocusVirtualRow index domId geometry ->
             -- the row may not be drawn yet: scroll first, so that it is when focus arrives
@@ -541,7 +545,7 @@ step msg model =
                 top =
                     Window.scrollToRow geometry model.scroll index
             in
-            ( { model | activeRow = index, scroll = top }
+            ( { model | activeRow = index, scroll = top, recentKeys = KeyBindings.nothingRecent }
             , scrollThenFocus model.id top domId
             )
 

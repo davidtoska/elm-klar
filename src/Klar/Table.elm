@@ -451,16 +451,29 @@ A few things to open, with no columns to compare, are a list of
 
 **Narrow places.** A table in a narrow card scrolls sideways, and a shadow at the
 edge shows that columns are cut off. Put the columns that matter first (they can
-be `pinned`), give the others a `minWidth`, and leave out what people rarely need
+be `pinned`), give the others a `width`, and leave out what people rarely need
 with `hiddenByDefault`; with `columnChooser` they can add it.
 
-**How many columns fit.** The table never squeezes a column below its `minWidth`: 120
-pixels for text, 104 to 124 for numbers, dates and badges. Next to a 232 pixel
-sidebar a 1280 pixel window leaves about 1000 pixels, so eight or nine columns fit and
-the eleventh is behind the sideways scroll, with its footer sum. Plan for 1000 pixels:
-give the columns that carry the sums a short `width`, lower the `minWidth` of the
-others, and put what people rarely need behind `hiddenByDefault`. The shadow at the
-edge is the only hint the table gives; it does not count columns for you.
+**How many columns fit.** A column with a `width` keeps it (numbers, dates, money and
+badges have one from the start, 104 to 176 pixels). The columns without one (`text`,
+`link`, `custom`, and any column given a `minWidth`) share what is left in equal parts, so
+the largest `minWidth` among them counts for every one: `minWidth` 180, 320 and 160 on
+three columns need three times 320, not 660. When the parts would be smaller than that,
+the table scrolls sideways. So give one column, the one with the long text, a `minWidth`
+and every other column a `width`:
+
+    [ Table.text (Table.columnId "title") "Title" .title [ Table.minWidth 280 ]
+    , Table.text (Table.columnId "customer") "Customer" .customer [ Table.width 180 ]
+    , Table.text (Table.columnId "city") "City" .city [ Table.width 120 ]
+    , Table.money (Table.columnId "total") "Total" .total [ Table.footerSum ]
+    ]
+
+Next to a 232 pixel sidebar a 1280 pixel window leaves about 1000 pixels, and a table that
+scrolls down (`maxHeight`, `virtual`) uses 10 of them for its scrollbar. Add up the widths
+and the one `minWidth`, with 40 for `selectable`, 36 for `expandedRow` and 48 for
+`rowActions`, and stay below that; put what people rarely need behind `hiddenByDefault`.
+The shadow at the edge is the only hint the table gives; it does not count columns for
+you.
 
 **Resizing columns.** Add `resizable` and every column gets a handle at the right edge of
 its header. People drag it with the mouse, a finger or a pen, or focus it with Tab (only
@@ -1399,7 +1412,8 @@ float arg1 arg2 arg3 arg4 arg5 =
 {-| An amount of money ([Klar.Money](Klar-Money)), exact to the minor unit:
 `Table.money (Table.columnId "total") "Total" .total []`. It is shown with its
 currency code in the format of the locale of the table's `settings` (`NOK 1,234.50` in English,
-`1 234,50 NOK` in Norwegian), right-aligned with tabular digits and 136 pixels wide.
+`1 234,50 NOK` in Norwegian), right-aligned with tabular digits and 144 pixels wide,
+which holds seven digits before the decimals (`−NOK 6,952,620.35`); give larger amounts a `width`.
 
 It sorts by amount, `filterRange` filters by the amount in whole units of the
 currency (100 is 100 kroner), and the CSV export writes the plain amount with the
@@ -1467,6 +1481,17 @@ that may be missing use `maybeDate`.
 
     Table.date (Table.columnId "shipped") "Shipped" .shippedOn []
 
+This is the short form, for a column of dates. `InlineEdit.date` shows `20 October 2026`:
+in a table where one date column is edited in place, show the others in the same form
+with `cell`, and give the column room:
+
+    Table.date (Table.columnId "created")
+        "Created"
+        .createdOn
+        [ Table.cell (\order -> Html.text (Format.dateLong (Settings.locale model.settings) order.createdOn))
+        , Table.width 160
+        ]
+
 -}
 date : ColumnId -> String -> (row -> Date) -> List (ColumnAttribute row msg) -> Column row msg
 date arg1 arg2 arg3 arg4 =
@@ -1474,7 +1499,8 @@ date arg1 arg2 arg3 arg4 =
 
 
 {-| Like `date`, for a date that may be missing: `Nothing` is shown as a dash
-and sorts last, whichever way the column is sorted.
+and sorts last, whichever way the column is sorted. The date is in the short form (see
+`date` for the long one).
 -}
 maybeDate : ColumnId -> String -> (row -> Maybe Date) -> List (ColumnAttribute row msg) -> Column row msg
 maybeDate arg1 arg2 arg3 arg4 =
@@ -1616,6 +1642,21 @@ the title is only read by screen readers. For a "more" menu use `rowActions`
 instead: its button is one tab stop for the whole table, while controls you draw
 here are a tab stop in every row (keep them few).
 
+The column is 96 pixels wide, room for one short text button or two icon buttons, and
+what does not fit is cut off. Two or more text buttons need a `width` of their own:
+about 220 for two small ones ("Approve", "Send back").
+
+    Table.actions (Table.columnId "decide")
+        "Decide"
+        (\order ->
+            [ Button.view [ Button.small, Button.onClick (Approve order.id) ] "Approve"
+            , Button.view [ Button.small, Button.onClick (SendBack order.id) ] "Send back"
+            ]
+        )
+        [ Table.width 220 ]
+
+One icon button:
+
     Table.actions (Table.columnId "open")
         "Open"
         (\order ->
@@ -1634,8 +1675,8 @@ actions arg1 arg2 arg3 arg4 =
 
 
 {-| A fixed width in pixels (at least 24). Columns without a width share the
-space that is left. A fixed column is never narrower than its header needs, so
-the title is not cut.
+space that is left in equal parts (see "How many columns fit" at the top). A fixed
+column is never narrower than its header needs, so the title is not cut.
 -}
 width : Int -> ColumnAttribute row msg
 width arg1 =
@@ -1644,6 +1685,8 @@ width arg1 =
 
 {-| The column shares the remaining space but never gets narrower than this many
 pixels (at least 24); the table scrolls sideways instead. The default is 120.
+The columns that share get equal parts, so the largest `minWidth` counts for all of
+them: use it on one column and give the others a `width`.
 It also replaces a fixed width, such as the one `int`, `date` and `badge`
 columns start with.
 -}
@@ -1950,6 +1993,13 @@ footer arg1 =
 
 {-| The sum of a number column in the footer, as in "Sum 12,345". It adds up the
 same rows as `footer`.
+
+A total is never cut. When the word and the value do not fit beside each other, the
+footer puts the word on a line above the value, and a group or subtotal row (`groupBy`,
+`groupSubtotals`) shows the value alone (a screen reader still reads the word). A value
+wider than the column goes over two lines: give the column a `width` then. This holds for
+every footer.
+
 -}
 footerSum : ColumnAttribute row msg
 footerSum =
@@ -2631,7 +2681,15 @@ the menu key, each of them with Shift, Shift+F10, and Ctrl+A, Ctrl+Home and Ctrl
 also with Shift. Unlike `WorkQueue.onKey`, Enter cannot be bound here.
 A `Shortcut.sequence` of two or more keys is ignored too, and of two bindings for the
 same keys the first wins. A bound key no longer does what the browser does with it,
-so leave the browser's own keys alone (`mod (char 'c')` copies). None by default.
+so leave the browser's own keys alone (`mod (char 'c')` copies). Holding a key down
+sends its message once. None by default.
+
+**Shortcuts of two keys** of the application (`g` then `d` for the dashboard) go before a
+binding for their last key: when a character that is not bound here (`g`) was pressed on
+the row, a bound character within 1.2 seconds after it is left to the page, so `g d` does
+not run the row's `d`. After a pause, or on its own, `d` is the row's key again; keys
+with Ctrl, Alt or Cmd and named keys (Delete) always work. A letter bound here cannot
+start a sequence while a row has the focus.
 
 -}
 onKey : List { keys : Shortcut.Keys, label : String, onPress : row -> msg } -> Attribute id row msg

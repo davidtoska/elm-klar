@@ -84,6 +84,43 @@ async function open(b, base) {
   await b.wait(`(() => { const e = document.querySelector(${JSON.stringify(scroll)}); return e && e.scrollWidth > e.clientWidth; })()`, 'a table wider than its box');
 }
 
+// The totals of footer, group and subtotal rows (Klar.Table.Footer) with the real stylesheet and
+// the markup the table draws: whatever the width of the column no digit is outside its cell, the
+// word goes before the amount does, and it stays in the page for a screen reader. (3 px up and
+// down: the box of a text is taller than its line where the line height is 1, in a virtual table.)
+test('a total in a narrow column is never cut', { timeout: 120000 }, async t => {
+  const css = ['Tokens', 'Base', 'Table'].map(name => fs.readFileSync(fileURLToPath(new URL(`../css/${name}.css`, import.meta.url)), 'utf8')).join('\n');
+  const total = amount => `<span class="klar-table__aggregate-label">Sum</span> <span class="klar-table__aggregate">${amount}</span>`;
+  const cell = (kind, amount) => `<td class="klar-table__td klar-table__td--right klar-tabular"><div class="klar-table__cell ${kind}">${total(amount)}</div></td>`;
+  const amounts = ['−NOK 6,952,620.35', '−6\u00a0952\u00a0620,35 NOK', 'EUR\u00a0300.00 · NOK\u00a01,229.80', 'NOK\u00a012.00'];
+  const table = (width, virtual) => `<div class="klar-table ${virtual ? 'klar-table--virtual' : ''}" style="width:${width}px"><table class="klar-table__table"><tbody>${amounts.map(a => `<tr class="klar-table__row klar-table__subtotal-row">${cell('klar-table__group-aggregate', a)}</tr>`).join('')}</tbody><tfoot class="klar-table__foot">${amounts.map(a => `<tr>${cell('', a)}</tr>`).join('')}</tfoot></table></div>`;
+  const widths = [90, 104, 136, 144, 220];
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><style>${css}</style><body>${widths.map(w => table(w, false) + table(w, true)).join('')}`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate(`http://127.0.0.1:${server.address().port}/`);
+  const cells = await b.evaluate(`Array.from(document.querySelectorAll('td')).map(td => {
+    const box = td.querySelector('.klar-table__cell').getBoundingClientRect(), c = td.getBoundingClientRect(), range = document.createRange();
+    range.selectNodeContents(td.querySelector('.klar-table__aggregate'));
+    const value = range.getBoundingClientRect(), word = td.querySelector('.klar-table__aggregate-label').getBoundingClientRect();
+    return { width: Math.round(c.width), text: td.textContent, group: !!td.closest('tbody'),
+      inside: value.left >= box.left - 1 && value.right <= box.right + 1 && value.top >= c.top - 3 && value.bottom <= c.bottom + 3,
+      wordSeen: word.top < box.bottom - 2, apart: word.top >= value.bottom - 1 || word.bottom <= value.top + 1 || word.right <= value.left - 4 };
+  })`);
+  assert.equal(cells.length, widths.length * 2 * 2 * amounts.length);
+  assert.deepEqual(cells.filter(c => !c.inside), [], 'every digit is inside its cell');
+  assert.deepEqual(cells.filter(c => c.wordSeen && !c.apart), [], 'a word in sight keeps its distance to the amount');
+  assert.ok(cells.every(c => c.text.startsWith('Sum ')), 'the word is there for a screen reader, with a space');
+  const seen = (width, text) => cells.find(c => c.group && c.width === width && c.text.includes(text)).wordSeen;
+  assert.equal(seen(134, '6,952'), false, 'the word gives way in a narrow column');
+  assert.equal(seen(218, '6,952'), true, 'and is shown where there is room');
+});
+
 test('a dragged table header scrolls the table at its edge', { timeout: 240000 }, async t => {
   const server = await serve();
   t.after(() => new Promise(resolve => server.close(resolve)));

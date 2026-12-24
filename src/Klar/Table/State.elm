@@ -5,6 +5,7 @@ module Klar.Table.State exposing (..)
 
 import Dict exposing (Dict)
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Sortable.Machine as Machine
 import Klar.Table.Filter exposing (toDraft)
 import Klar.Table.Identity exposing (idsOf, keysOf, toggled)
@@ -64,6 +65,7 @@ init tableId =
         , edgeIdle = 0
         , anchor = Nothing
         , refusal = Nothing
+        , recentKeys = KeyBindings.nothingRecent
         }
 
 

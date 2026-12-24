@@ -17,6 +17,7 @@ import Klar.Money as Money exposing (Money)
 import Klar.Remote exposing (Remote(..))
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.Table.Footer as Footer
 import Support.Ids as Ids
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
@@ -115,6 +116,13 @@ en =
     Money.toString Locale.en
 
 
+{-| An amount too wide for its column: it may break between the code and the number.
+-}
+onTwoLines : String -> String
+onTwoLines =
+    String.replace "\u{00A0}" " "
+
+
 norwegian : List (Table.Attribute String Line Table.Msg)
 norwegian =
     [ Table.settings (Settings.withLocale Locale.nb Settings.default) ]
@@ -157,16 +165,30 @@ numberTests =
 moneyTests : Test
 moneyTests =
     describe "footerMin and footerMax of money"
-        [ test "the smallest amount of each currency, in the order of the codes" <|
+        [ test "a space between the word and the amount, for a screen reader and for copied text" <|
+            \_ ->
+                lineTable [] (amountColumn Table.footerSum)
+                    |> Query.find [ Selector.tag "tfoot" ]
+                    |> Query.findAll [ Selector.class "klar-table__cell" ]
+                    |> Query.index 1
+                    |> Query.has [ Selector.exactText " " ]
+        , test "an amount that fits its column is the text of Money.toString" <|
+            \_ -> Footer.breakableIn 144 (en (nok 969440)) |> Expect.equal (en (nok 969440))
+        , test "one that may not fit breaks beside the currency code and nowhere in the number" <|
+            \_ ->
+                [ Locale.en, Locale.nb ]
+                    |> List.map (\locale -> Footer.breakableIn 104 (Money.toString locale (nok -695262035)))
+                    |> Expect.equal [ "−NOK 6,952,620.35", "−6\u{00A0}952\u{00A0}620,35 NOK" ]
+        , test "the smallest amount of each currency, in the order of the codes" <|
             \_ ->
                 footerShows (lineTable [] (amountColumn Table.footerMin))
                     "Min"
-                    (en (eur 250) ++ " · " ++ en (nok 100000000000001))
+                    (en (eur 250) ++ " · " ++ onTwoLines (en (nok 100000000000001)))
         , test "the largest amount of each currency, exactly beyond what a Float keeps" <|
             \_ ->
                 footerShows (lineTable [] (amountColumn Table.footerMax))
                     "Max"
-                    (en (eur 700) ++ " · " ++ en (nok 100000000000002))
+                    (en (eur 700) ++ " · " ++ onTwoLines (en (nok 100000000000002)))
         ]
 
 
