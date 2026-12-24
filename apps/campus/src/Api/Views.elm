@@ -1,4 +1,4 @@
-module Api.Views exposing (bulk, bulkCount, countDecoder, getViews, putViews, viewsDecoder)
+module Api.Views exposing (bulk, bulkCount, countDecoder, getViews, putViews, revertExcuse, viewsDecoder)
 
 {-| Saved views per user and list, and the bulk actions of the students list.
 -}
@@ -37,6 +37,22 @@ putViews language key list views toMsg =
 countDecoder : Decoder Int
 countDecoder =
     Decode.field "count" Decode.int
+
+
+{-| Take a bulk excuse back; the answer is how many marks are what they were. `seed` tells one page load and
+place from another: the same key would replay the first answer instead of "already undone".
+-}
+revertExcuse : String -> String -> Int -> (Result Api.Failure Int -> msg) -> Cmd msg
+revertExcuse seed language batch toMsg =
+    Api.request
+        { language = language
+        , method = "POST"
+        , path = "/api/attendance/batches/" ++ String.fromInt batch ++ "/revert"
+        , key = "campus-undo-excuse-" ++ seed ++ "-" ++ String.fromInt batch
+        , body = Just (Encode.object [])
+        , decoder = countDecoder
+        , toMsg = toMsg
+        }
 
 
 {-| How many students a selection holds, asked of the server (`body` is the selection).

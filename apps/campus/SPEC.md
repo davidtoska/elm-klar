@@ -64,6 +64,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 34 | Admissions board (S28; `/admissions?intake&yearLevel`, `admissions.read`): places left, taken, in interview and lapsed offers; a `Kanban` of ten stages (Interview holds at most 12; Declined and Withdrawn start folded); a move is applied at once, saved behind, and goes back when the server refuses; a stage that does not follow and a decision without `admissions.decide` are refused on the board with the reason (`validateMove`); a stage that needs more (contact, five documents, interview time, score and reason) opens the application's `Drawer` with those fields. The drawer has the data, the checklist of documents (saved per box), the history, "Withdraw offer" on a lapsed one and the link to the student. "Change places" needs `school.settings`. `/admissions/new` and `/admissions/:id/edit` (`admissions.write`): sibling by server search, 409 with `ConflictResolver`, `LeaveGuard`, Ctrl+S. Start tiles `applicationsToReview`, `offersLapsed` | built |
 | 35 | Applicant ranking (S29; `/admissions/ranking`, same query): open applications by score with stage, documents, sibling and source; an administrator selects and offers places together (all or nothing) | built; the interviewers' separate scores of a panel are one number |
 | 38 | Term calendar (S32; `/calendar`, `calendar.read`): `TimeGrid.month` with holidays, exams and events, and a `Calendar` of three months with the days without school (left out on a phone). `calendar.write` adds, changes and deletes an event in a `Modal`; an event moved by the keyboard opens there with its new days. When a save or a deletion touches lessons the server is asked first and a `ConfirmDialog` names the count. 409 with `ConflictResolver`. Others open an event to read it | built; no repeating events |
+| 40 | Correct and reissue (S34; a drawer on `/report-cards/:id`, `reportcard.publish`): pick a line of a published card, give the right mark, percent and comment, and a reason; the page goes to the new card. `/print/report-cards?term&group` prints every card of a group, one per page; `/print/transcript/:id` prints all closed terms of a student with credits (the office and the homeroom teacher). "Undo" in the toast after a bulk excuse, and "Undo the bulk change" on its audit entry | built |
 | 36, 37, 39 | Extensions: invoices, billing run, import applicants | planned |
 
 ## Data model (migrations 1 to 3)
@@ -104,6 +105,18 @@ the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school z
   covers goes over to that one. A day with a register taken is refused (409 `registersTaken`, with the
   count).
 
+- Reissue (migration 15, S34): `report_cards` has no plain UNIQUE any more; a partial unique index keeps one
+  card per student and term **where `superseded_by` is null**. A reissue writes a new card (a copy with the
+  corrected lines, `corrected_on`, `reissue_reason`) and points the old one at it. The old card and its lines are
+  never changed. Only the current card is counted, listed, printed and shown to guardians, who see "Corrected on",
+  not the reason. The enrolment of the closed term keeps the mark it was closed with (that is history); the
+  student's Grades tab and the portal show the corrected mark, the grades report still counts the closing marks.
+- Transcript: the current published cards of closed terms. Only the marks 2 to 6 earn the course's credits.
+- Bulk excuse (S34): `excuse_batches` (who, when, reason, count, reverted_at); `attendance_marks` keeps
+  `batch_id`, `status_before`, `minutes_before` and `note_before`. Taking a batch back works for 24 hours and
+  once. It touches only marks that are still as the batch left them: a register saved since takes its marks out of
+  the batch, and the answer says how many (`changedSince`).
+
 ## HTTP API (`/api`)
 
 Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`
@@ -120,6 +133,9 @@ one transaction with an audit row and replay the stored answer for the same key.
 | POST | `/api/demo-session` (demo switch) | signed in, demo |
 | GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
 | POST, PUT, DELETE | `/api/calendar`, `/api/calendar/{id}` (answers `lessonsCancelled`, `lessonsRestored`), `POST /api/calendar/preview` (the counts before a save) | calendar.write |
+| POST | `/api/report-cards/{id}/reissue` (`{version, reason, lines: [{id, mark, percentBp, comment}]}`; answers the new card; 409 `cardSuperseded`, `cardNotPublished`, `conflict`; 422 `reason`, `lines.N.*`) | reportcard.publish |
+| GET | `/api/report-cards/print?term&group` (every current card of a group), `/api/students/{id}/transcript` | reportcard.read (a homeroom teacher: own group) |
+| POST | `/api/attendance/batches/{id}/revert` (answers `{count, changedSince}`; 409 `batchReverted`, `batchTooOld`) | attendance.amend |
 | GET | `/api/intakes`, `/api/applications?intake&yearLevel` (the board, at most 200 cards), `/api/applications/{id}` | admissions.read |
 | PUT | `/api/intakes` (places, never under those taken) | school.settings |
 | POST, PUT | `/api/applications`, `/api/applications/{id}`, `/{id}/move`, `/{id}/documents` (409 `invalidTransition`, `columnFull`, `noPlaces`; offers and refusals also need admissions.decide) | admissions.write |

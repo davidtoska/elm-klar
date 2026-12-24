@@ -10,18 +10,23 @@ module Api.ReportCards exposing
     , Published
     , SectionFigures
     , Term
+    , Transcript
+    , TranscriptLine
+    , TranscriptTerm
     , cardDecoder
+    , cardsDecoder
     , gradesReportDecoder
     , listingDecoder
     , publishedDecoder
     , termsDecoder
+    , transcriptDecoder
     )
 
 {-| The report cards (`/api/report-cards`) and the grades report (`/api/reports/grades`), S19.
 No transport here.
 -}
 
-import Api.Json exposing (maybeInt, req)
+import Api.Json exposing (maybeInt, maybeString, req)
 import Json.Decode as Decode exposing (Decoder)
 
 
@@ -46,7 +51,8 @@ type alias Published =
 
 
 type alias Line =
-    { courseCode : String
+    { id : Int
+    , courseCode : String
     , courseTitle : String
     , teacherName : String
     , percentBp : Maybe Int
@@ -75,6 +81,30 @@ type alias Card =
     , excusedLessons : Int
     , lateLessons : Int
     , lines : List Line
+    , correctedOn : Maybe String
+    , reissueReason : String
+    , supersededBy : Maybe Int
+    , replaces : Maybe Int
+    }
+
+
+type alias TranscriptLine =
+    { courseCode : String, courseTitle : String, mark : String, credits : Int }
+
+
+type alias TranscriptTerm =
+    { cardId : Int, term : String, issuedOn : String, correctedOn : Maybe String, credits : Int, lines : List TranscriptLine }
+
+
+type alias Transcript =
+    { studentName : String
+    , number : String
+    , dateOfBirth : String
+    , group : String
+    , school : String
+    , today : String
+    , credits : Int
+    , terms : List TranscriptTerm
     }
 
 
@@ -143,6 +173,7 @@ publishedDecoder =
 lineDecoder : Decoder Line
 lineDecoder =
     Decode.succeed Line
+        |> req "id" Decode.int
         |> req "courseCode" Decode.string
         |> req "courseTitle" Decode.string
         |> req "teacherName" Decode.string
@@ -177,6 +208,49 @@ cardDecoder =
         |> Decode.map2 (|>) (absence "excusedLessons")
         |> Decode.map2 (|>) (absence "lateLessons")
         |> req "lines" (Decode.list lineDecoder)
+        |> Decode.map2 (|>) (maybeString "correctedOn")
+        |> Decode.map2 (|>) (maybeString "reissueReason" |> Decode.map (Maybe.withDefault ""))
+        |> Decode.map2 (|>) (maybeInt "supersededBy")
+        |> Decode.map2 (|>) (maybeInt "replaces")
+
+
+{-| Every card of a group, for the print.
+-}
+cardsDecoder : Decoder (List Card)
+cardsDecoder =
+    Decode.field "cards" (Decode.list cardDecoder)
+
+
+transcriptDecoder : Decoder Transcript
+transcriptDecoder =
+    Decode.succeed Transcript
+        |> req "studentName" Decode.string
+        |> req "number" Decode.string
+        |> req "dateOfBirth" Decode.string
+        |> req "group" Decode.string
+        |> req "school" Decode.string
+        |> req "today" Decode.string
+        |> req "credits" Decode.int
+        |> req "terms"
+            (Decode.list
+                (Decode.map6 TranscriptTerm
+                    (Decode.field "cardId" Decode.int)
+                    (Decode.field "term" Decode.string)
+                    (Decode.field "issuedOn" Decode.string)
+                    (maybeString "correctedOn")
+                    (Decode.field "credits" Decode.int)
+                    (Decode.field "lines"
+                        (Decode.list
+                            (Decode.map4 TranscriptLine
+                                (Decode.field "courseCode" Decode.string)
+                                (Decode.field "courseTitle" Decode.string)
+                                (Decode.field "mark" Decode.string)
+                                (Decode.field "credits" Decode.int)
+                            )
+                        )
+                    )
+                )
+            )
 
 
 markCount : Decoder ( String, Int )

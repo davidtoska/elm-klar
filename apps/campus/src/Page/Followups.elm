@@ -33,6 +33,7 @@ import Klar.Timeline as Timeline
 import Klar.WorkQueue as WorkQueue
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -346,7 +347,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.Followups
+            { title = RouteTitle.title locale Route.Followups
             , subtitle = tx "Elever med fravær som trenger en samtale" "Students whose absence needs a conversation"
             , back = Nothing
             , actions = []

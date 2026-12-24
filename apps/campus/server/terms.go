@@ -139,7 +139,7 @@ func (s *Server) closeStatus(c *Ctx) (any, error) {
 	_ = c.DB.QueryRow(`SELECT count(*),count(DISTINCT e.student_id) FROM enrollments e JOIN sections s ON s.id=e.section_id
 		WHERE s.term_id=? AND s.status<>'cancelled' AND e.status IN ('enrolled','completed')`, id).Scan(&enrolments, &students)
 	var cards int
-	_ = c.DB.QueryRow(`SELECT count(*) FROM report_cards WHERE term_id=?`, id).Scan(&cards)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM report_cards WHERE term_id=? AND superseded_by IS NULL`, id).Scan(&cards)
 	return map[string]any{"termId": id, "name": t.name, "status": t.status, "version": t.version, "sections": total,
 		"years": years, "blockers": blockers, "ready": t.status == "grading" && len(blockers) == 0,
 		"enrolments": enrolments, "students": students, "cards": cards}, nil

@@ -26,6 +26,7 @@ import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -269,7 +270,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.Approvals
+            { title = RouteTitle.title locale Route.Approvals
             , subtitle = tx "Seksjoner som lærerne har levert til kontoret" "Sections that teachers have submitted to the office"
             , back = Nothing
             , actions =

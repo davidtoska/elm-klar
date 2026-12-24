@@ -81,7 +81,7 @@ func (s *Server) reportCardsList(c *Ctx) (any, error) {
 	}
 	rows, err := c.DB.Query(`SELECT g.id,g.name,g.year_level,count(*),sum(r.status='draft'),sum(r.status='published')
 		FROM report_cards r JOIN students st ON st.id=r.student_id JOIN groups g ON g.id=st.group_id
-		WHERE r.term_id=?`+scope+` GROUP BY g.id ORDER BY g.year_level,g.name`, args...)
+		WHERE r.term_id=? AND r.superseded_by IS NULL`+scope+` GROUP BY g.id ORDER BY g.year_level,g.name`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (s *Server) reportCardsList(c *Ctx) (any, error) {
 		}
 		items, err := rowsToList(c.DB, `SELECT r.id,r.status,r.version,st.id,st.number,st.first_name||' '||st.last_name,
 			(SELECT count(*) FROM report_card_lines l WHERE l.report_card_id=r.id),r.homeroom_comment<>''
-			FROM report_cards r JOIN students st ON st.id=r.student_id WHERE r.term_id=? AND st.group_id=? ORDER BY st.sort_name`,
+			FROM report_cards r JOIN students st ON st.id=r.student_id WHERE r.term_id=? AND st.group_id=? AND r.superseded_by IS NULL ORDER BY st.sort_name`,
 			[]string{"id", "status", "version", "studentId", "number", "name", "lines", "hasComment"}, term, gid)
 		if err != nil {
 			return nil, err
@@ -124,6 +124,8 @@ type cardHead struct {
 	id, version, student, term, group    int64
 	status, issuedOn, signatory, comment string
 	publishedAt                          sql.NullString
+	correctedOn, reason                  sql.NullString
+	supersededBy, replaces               sql.NullInt64
 	lessons, days, absent, excused, late int
 }
 
@@ -131,8 +133,9 @@ func (c *Ctx) loadCard(id int64) (cardHead, error) {
 	h := cardHead{id: id}
 	var group sql.NullInt64
 	err := c.DB.QueryRow(`SELECT r.version,r.student_id,r.term_id,COALESCE(st.group_id,0),r.status,r.issued_on,r.signatory,r.homeroom_comment,r.published_at,
-		r.lessons_total,r.absent_days,r.absent_lessons,r.excused_lessons,r.late_lessons FROM report_cards r JOIN students st ON st.id=r.student_id WHERE r.id=?`, id).
-		Scan(&h.version, &h.student, &h.term, &group, &h.status, &h.issuedOn, &h.signatory, &h.comment, &h.publishedAt, &h.lessons, &h.days, &h.absent, &h.excused, &h.late)
+		r.lessons_total,r.absent_days,r.absent_lessons,r.excused_lessons,r.late_lessons,r.corrected_on,r.reissue_reason,r.superseded_by,
+		(SELECT o.id FROM report_cards o WHERE o.superseded_by=r.id) FROM report_cards r JOIN students st ON st.id=r.student_id WHERE r.id=?`, id).
+		Scan(&h.version, &h.student, &h.term, &group, &h.status, &h.issuedOn, &h.signatory, &h.comment, &h.publishedAt, &h.lessons, &h.days, &h.absent, &h.excused, &h.late, &h.correctedOn, &h.reason, &h.supersededBy, &h.replaces)
 	h.group = group.Int64
 	return h, err
 }
@@ -171,16 +174,21 @@ func (c *Ctx) cardBody(id int64, h cardHead) (any, error) {
 	_ = c.DB.QueryRow(`SELECT COALESCE((SELECT name FROM groups WHERE id=?),'')`, h.group).Scan(&group)
 	_ = c.DB.QueryRow(`SELECT name FROM terms WHERE id=?`, h.term).Scan(&term)
 	_ = c.DB.QueryRow(`SELECT name FROM school_settings WHERE id=1`).Scan(&school)
-	lines, err := rowsToList(c.DB, `SELECT course_code,course_title,teacher_name,percent_bp,mark,credits,comment FROM report_card_lines WHERE report_card_id=? ORDER BY position,id`,
-		[]string{"courseCode", "courseTitle", "teacherName", "percentBp", "mark", "credits", "comment"}, id)
+	lines, err := rowsToList(c.DB, `SELECT id,course_code,course_title,teacher_name,percent_bp,mark,credits,comment FROM report_card_lines WHERE report_card_id=? ORDER BY position,id`,
+		[]string{"id", "courseCode", "courseTitle", "teacherName", "percentBp", "mark", "credits", "comment"}, id)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id, "version": h.version, "status": h.status, "studentId": h.student, "studentName": first + " " + last, "number": number,
+	card := map[string]any{"id": id, "version": h.version, "status": h.status, "studentId": h.student, "studentName": first + " " + last, "number": number,
 		"yearLevel": year, "group": group, "termId": h.term, "term": term, "school": school, "issuedOn": h.issuedOn, "signatory": h.signatory,
 		"publishedAt": nullString(h.publishedAt), "homeroomComment": h.comment, "lines": lines,
 		"absence": map[string]any{"lessons": h.lessons, "days": h.days, "absentLessons": h.absent, "excusedLessons": h.excused, "lateLessons": h.late},
-		"canEdit": h.status == "draft"}, nil
+		"canEdit": h.status == "draft", "correctedOn": nullString(h.correctedOn)}
+	if c.User.Role != roleGuardian {
+		// why it was corrected, and the card before or after it, are for the school
+		card["reissueReason"], card["supersededBy"], card["replaces"] = h.reason.String, nullInt(h.supersededBy), nullInt(h.replaces)
+	}
+	return card, nil
 }
 
 type cardIn struct {

@@ -1,4 +1,4 @@
-module Page.AbsenceLog exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.AbsenceLog exposing (Model, Msg, enter, init, overlays, refresh, update, view)
 
 {-| Screen 17, the absence log: the marks that are not "present" in a required range (at most 92
 days, the last 14 by default), filters in the address, saved views, and one bulk action for the
@@ -14,6 +14,7 @@ import Api.Views
 import Context exposing (Context)
 import Html exposing (Html)
 import Html.Attributes as Attributes
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -39,6 +40,7 @@ import Page.LogFilters as Filters exposing (Filters)
 import Page.LogSections as LogSections
 import Page.TimetableLesson exposing (text)
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 import Url.Builder
 
@@ -97,7 +99,8 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | CancelExcuse
-    | Excused (Result Api.Failure Int)
+    | Excused (Result Api.Failure ( Int, Int ))
+    | Refresh
 
 
 init : Model
@@ -219,6 +222,13 @@ enter context query model =
         ]
     , effect
     )
+
+
+{-| The message that reads the page again, when a bulk change was undone from its toast.
+-}
+refresh : Msg
+refresh =
+    Refresh
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -499,7 +509,7 @@ update context msg model =
                         , path = "/api/attendance/log/excuse"
                         , key = "campus-" ++ context.keySeed ++ "-excuse" ++ String.fromInt model.counter
                         , body = Just (Encode.object (( "reason", Encode.string (String.trim model.reason) ) :: targetFields pending.target))
-                        , decoder = Api.Views.countDecoder
+                        , decoder = Decode.map2 Tuple.pair Api.Views.countDecoder (Decode.field "batchId" Decode.int)
                         , toMsg = Excused
                         }
                     , NoEffect
@@ -515,7 +525,10 @@ update context msg model =
             else
                 closeConfirm model
 
-        Excused (Ok count) ->
+        Refresh ->
+            follow context model (ServerList.refresh model.list)
+
+        Excused (Ok ( count, batch )) ->
             let
                 ( closed, closeCmd, _ ) =
                     closeConfirm model
@@ -531,8 +544,9 @@ update context msg model =
             in
             ( next
             , Cmd.batch [ closeCmd, cmd ]
-            , Notice (Route.title locale Route.AbsenceLog)
+            , UndoNotice (RouteTitle.title locale Route.AbsenceLog)
                 (String.fromInt count ++ text locale " fravær markert som gyldig." " absences marked as excused.")
+                batch
             )
 
         Excused (Err failure) ->
@@ -698,7 +712,7 @@ view context model =
                 [ Html.text (tx "Eksporter alle (CSV)" "Export all (CSV)") ]
     in
     ListKit.frame
-        { title = Route.title locale Route.AbsenceLog
+        { title = RouteTitle.title locale Route.AbsenceLog
         , intro = tx "Fravær og forsentkomminger i en periode på høyst 92 dager." "Absent and late marks in a period of at most 92 days."
         , actions = [ exportLink ]
         }

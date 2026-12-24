@@ -442,7 +442,8 @@ func (s *Server) registerPut(c *Ctx) (any, error) {
 		// A mark kept as excused by a notice keeps the link; any other change drops it.
 		if _, err = c.DB.Exec(`INSERT INTO attendance_marks(lesson_id,student_id,date,status,minutes_late,note) VALUES(?,?,?,?,?,?)
 			ON CONFLICT(lesson_id,student_id) DO UPDATE SET status=excluded.status,minutes_late=excluded.minutes_late,note=excluded.note,
-			excused_by_notice_id=CASE WHEN excluded.status='excused' THEN excused_by_notice_id ELSE NULL END,version=version+1`,
+			excused_by_notice_id=CASE WHEN excluded.status='excused' THEN excused_by_notice_id ELSE NULL END,
+			batch_id=CASE WHEN excluded.status='excused' THEN batch_id ELSE NULL END,version=version+1`,
 			id, m.StudentID, l.Date, m.Status, minutes, note); err != nil {
 			return nil, err
 		}

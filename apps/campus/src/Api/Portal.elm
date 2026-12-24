@@ -68,7 +68,7 @@ type alias Grades =
 
 
 type alias CardRow =
-    { id : Int, term : String, issuedOn : String }
+    { id : Int, term : String, issuedOn : String, correctedOn : Maybe String }
 
 
 type alias AbsenceNotice =
@@ -150,6 +150,7 @@ cardsDecoder =
             |> req "id" Decode.int
             |> req "term" Decode.string
             |> req "issuedOn" Decode.string
+            |> Decode.map2 (|>) (maybeString "correctedOn")
         )
 
 

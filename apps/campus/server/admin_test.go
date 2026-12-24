@@ -213,3 +213,21 @@ func TestRolesMapMatchesRouteTable(t *testing.T) {
 		t.Errorf("routes with a permission that is not in the map: %v", missing)
 	}
 }
+
+// The page says "newest first": the last thing done is on top, whatever order the rows were written in.
+func TestAuditIsNewestFirst(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	last := ""
+	for i, it := range a.get("/api/audit?pageSize=100", c).items() {
+		row := it.(map[string]any)
+		at := row["at"].(string)
+		if i > 0 && at > last {
+			t.Fatalf("row %d is newer than the one above it", i)
+		}
+		last = at
+	}
+	if last == "" {
+		t.Fatal("no rows")
+	}
+}

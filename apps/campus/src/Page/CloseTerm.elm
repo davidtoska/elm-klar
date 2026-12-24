@@ -31,6 +31,7 @@ import Klar.Theme as Theme
 import Page.CloseSpec as Spec exposing (Step(..))
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -225,9 +226,9 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale (Route.CloseTerm model.id)
+            { title = RouteTitle.title locale (Route.CloseTerm model.id)
             , subtitle = model.data |> Remote.toMaybe |> Maybe.map .name |> Maybe.withDefault ""
-            , back = Just ( Route.href Route.Approvals, Route.title locale Route.Approvals )
+            , back = Just ( Route.href Route.Approvals, RouteTitle.title locale Route.Approvals )
             , actions = []
             , badges = []
             }

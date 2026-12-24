@@ -43,7 +43,7 @@ import Page.Guardians
 import Page.Messages
 import Page.Notices
 import Page.Portal
-import Page.PrintReportCard
+import Page.Print
 import Page.Register
 import Page.Registers
 import Page.ReportCard
@@ -293,6 +293,10 @@ update msg model =
                     update (StartMsg Page.Start.refresh) next
                         |> Tuple.mapSecond (\refreshing -> Cmd.batch [ Cmd.map ChromeMsg cmd, refreshing ])
 
+                Just Chrome.Undone ->
+                    update (AbsenceLogMsg Page.AbsenceLog.refresh) next
+                        |> Tuple.mapSecond (\refreshing -> Cmd.batch [ Cmd.map ChromeMsg cmd, refreshing ])
+
                 Just Chrome.SaveForm ->
                     (case model.page of
                         RegisterPage _ ->
@@ -430,15 +434,11 @@ update msg model =
         ( GradesReportMsg inner, GradesReportPage page ) ->
             withContext model (\context -> embed GradesReportPage GradesReportMsg (Page.GradesReport.update context inner page) model)
 
-        ( PrintReportCardMsg Page.PrintReportCard.PrintClicked, PrintReportCardPage _ ) ->
+        ( PrintMsg Page.Print.PrintClicked, _ ) ->
             ( model, printPage () )
 
-        ( PrintReportCardMsg inner, PrintReportCardPage page ) ->
-            let
-                ( next, effect ) =
-                    Page.PrintReportCard.update inner page
-            in
-            embed PrintReportCardPage PrintReportCardMsg ( next, Cmd.none, effect ) model
+        ( PrintMsg inner, PrintPage page ) ->
+            withContext model (\context -> embed PrintPage PrintMsg (Page.Print.update context model.route model.query inner page) model)
 
         ( CloseTermMsg inner, CloseTermPage page ) ->
             withContext model

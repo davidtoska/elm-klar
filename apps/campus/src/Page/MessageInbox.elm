@@ -22,6 +22,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -154,7 +155,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.PortalMessages
+            { title = RouteTitle.title locale Route.PortalMessages
             , subtitle =
                 if model.unread == 0 then
                     text locale "Ingen uleste meldinger." "No unread messages."

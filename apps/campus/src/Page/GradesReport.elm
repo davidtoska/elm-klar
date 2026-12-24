@@ -21,6 +21,7 @@ import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -225,7 +226,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.GradesReport
+            { title = RouteTitle.title locale Route.GradesReport
             , subtitle = tx "Sluttkarakterer per fag og gruppe. Bestått er 2 til 6." "Final marks per course and section. A pass is 2 to 6."
             , back = Nothing
             , actions = [ csv ]

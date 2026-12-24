@@ -27,8 +27,9 @@ func (s *Server) studentGrades(c *Ctx) (any, error) {
 		name, term, termStatus, st string
 		final                      string
 	}
-	rows, err := c.DB.Query(`SELECT s.id,s.name,t.name,t.status,s.grade_status,COALESCE(e.final_mark,'') FROM enrollments e
-		JOIN sections s ON s.id=e.section_id JOIN terms t ON t.id=s.term_id
+	rows, err := c.DB.Query(`SELECT s.id,s.name,t.name,t.status,s.grade_status,COALESCE((SELECT l.mark FROM report_card_lines l JOIN report_cards r ON r.id=l.report_card_id WHERE r.student_id=e.student_id AND r.term_id=s.term_id
+		 AND r.superseded_by IS NULL AND r.corrected_on IS NOT NULL AND l.course_code=c.code),e.final_mark,'') FROM enrollments e
+		JOIN sections s ON s.id=e.section_id JOIN courses c ON c.id=s.course_id JOIN terms t ON t.id=s.term_id
 		WHERE e.student_id=? AND e.status IN ('enrolled','completed') ORDER BY t.starts_on DESC, s.name`, id)
 	if err != nil {
 		return nil, err

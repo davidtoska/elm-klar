@@ -101,6 +101,19 @@ test('J13 substitute: Jonas, set as substitute through the API, sees the lesson 
     const patched = await api(server.url, marte, 'PATCH', `/api/lessons/${lesson.id}`, { version: current.version, substituteId: jonas.id });
     if (patched.status === 200) { cover = lesson; break; }
   }
+  if (!cover) {
+    // after J1 the lessons left are those Jonas has his own class in: his class is cancelled first
+    const day = async () => (await api(server.url, marte, 'GET', `/api/timetable?from=${today}&to=${today}`)).body.lessons;
+    const refused = await api(server.url, marte, 'PATCH', `/api/lessons/${mine[0].id}`, { version: (await day()).find((l) => l.id === mine[0].id).version, substituteId: jonas.id });
+    const busy = /has (.+) then/.exec(refused.body.current.clashes[0].message)[1];
+    const own = (await day()).find((l) => l.period === mine[0].period && l.section === busy);
+    const freed = await api(server.url, marte, 'PATCH', `/api/lessons/${own.id}`, { version: own.version, status: 'cancelled', cancelReason: 'Jonas covers another class' });
+    assert.equal(freed.status, 200, JSON.stringify(freed.body));
+    const current = (await day()).find((l) => l.id === mine[0].id);
+    const patched = await api(server.url, marte, 'PATCH', `/api/lessons/${current.id}`, { version: current.version, substituteId: jonas.id });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    cover = mine[0];
+  }
   assert.ok(cover, 'one of Ingrid\'s lessons can be covered by Jonas');
   const others = mine.filter((l) => l.id !== cover.id && l.section !== cover.section && !l.section.startsWith('Science'));
   await signIn(page, server.url, people.jonas, '/');
@@ -336,7 +349,7 @@ test('gradebooks: the list has Mathematics 10-2, the setup shows the weight sum 
   assert.equal(after.categories[0].version, before.categories[0].version + 1, 'the save wrote the categories');
   const first = after.students[0];
   await signIn(page, server.url, people.ingrid, `/students/${first.studentId}`);
-  await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.innerText.trim() === 'Grades').click()`);
+  await page.click('[role=tab]', 'Grades');
   await see(page, 'Running percent');
   await see(page, 'Mathematics 10-2');
   assert.deepEqual(problems(page, expected), []);

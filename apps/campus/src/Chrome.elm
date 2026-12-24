@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, announce, bell, clearToasts, focusShell, forPerson, init, listen, notify, overlays, saved, start, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, announceExcused, bell, clearToasts, focusShell, forPerson, init, listen, notify, overlays, saved, start, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -7,6 +7,7 @@ toasts and the global shortcuts. Main owns one `State`, passes the settings and 
 
 import Api
 import Api.Catalogue exposing (SearchGroup)
+import Api.Views
 import Bell
 import Copy.Chrome as Copy
 import Html
@@ -23,6 +24,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Page.Search
 import Route exposing (Route)
+import RouteTitle
 import Url.Builder
 
 
@@ -43,6 +45,7 @@ type alias Env =
     , permissions : List String
     , guardian : Bool
     , route : Route
+    , keySeed : String
     }
 
 
@@ -53,13 +56,14 @@ type Command
     | SaveForm
     | Step Int
     | Changed
+    | Undone
 
 
 {-| The settings and permissions of the person, and the page they are on.
 -}
-forPerson : Settings -> List String -> Route -> Env
-forPerson settings granted route =
-    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted, route = route }
+forPerson : Settings -> String -> List String -> Route -> Env
+forPerson settings keySeed granted route =
+    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted, route = route, keySeed = keySeed }
 
 
 type Msg
@@ -76,6 +80,9 @@ type Msg
     | GotHits String (Result Api.Failure (List SearchGroup))
     | RetryHits
     | BellMsg Bell.Msg
+    | UndoExcuse Int
+    | GotUndo (Result Api.Failure Int)
+    | FocusToasts
 
 
 init : State
@@ -105,53 +112,53 @@ places env =
             Shortcut.sequence [ Shortcut.char 'g', Shortcut.char second ]
     in
     List.filterMap identity
-        [ Just { route = Route.home env.guardian, title = Route.title locale (Route.home env.guardian), icon = Icon.home, keys = sequence 'h' }
+        [ Just { route = Route.home env.guardian, title = RouteTitle.title locale (Route.home env.guardian), icon = Icon.home, keys = sequence 'h' }
         , if List.member "student.read" env.permissions then
-            Just { route = Route.Students, title = Route.title locale Route.Students, icon = Icon.users, keys = sequence 's' }
+            Just { route = Route.Students, title = RouteTitle.title locale Route.Students, icon = Icon.users, keys = sequence 's' }
 
           else
             Nothing
         , if List.member "guardian.read" env.permissions then
-            Just { route = Route.Guardians, title = Route.title locale Route.Guardians, icon = Icon.userCircle, keys = sequence 'g' }
+            Just { route = Route.Guardians, title = RouteTitle.title locale Route.Guardians, icon = Icon.userCircle, keys = sequence 'g' }
 
           else
             Nothing
         , if List.member "admissions.read" env.permissions then
-            Just { route = Route.Admissions, title = Route.title locale Route.Admissions, icon = Icon.userPlus, keys = sequence 'a' }
+            Just { route = Route.Admissions, title = RouteTitle.title locale Route.Admissions, icon = Icon.userPlus, keys = sequence 'a' }
 
           else
             Nothing
         , if List.member "course.read" env.permissions then
-            Just { route = Route.Courses, title = Route.title locale Route.Courses, icon = Icon.book, keys = sequence 'c' }
+            Just { route = Route.Courses, title = RouteTitle.title locale Route.Courses, icon = Icon.book, keys = sequence 'c' }
 
           else
             Nothing
         , if List.member "section.read" env.permissions then
-            Just { route = Route.Sections, title = Route.title locale Route.Sections, icon = Icon.layers, keys = sequence 'e' }
+            Just { route = Route.Sections, title = RouteTitle.title locale Route.Sections, icon = Icon.layers, keys = sequence 'e' }
 
           else
             Nothing
         , if List.member "course.read" env.permissions then
-            Just { route = Route.Rooms, title = Route.title locale Route.Rooms, icon = Icon.building, keys = sequence 'r' }
+            Just { route = Route.Rooms, title = RouteTitle.title locale Route.Rooms, icon = Icon.building, keys = sequence 'r' }
 
           else
             Nothing
         , if List.member "timetable.read" env.permissions then
-            Just { route = Route.Timetable, title = Route.title locale Route.Timetable, icon = Icon.calendar, keys = sequence 'l' }
+            Just { route = Route.Timetable, title = RouteTitle.title locale Route.Timetable, icon = Icon.calendar, keys = sequence 'l' }
 
           else
             Nothing
         , if List.member "staff.read" env.permissions then
-            Just { route = Route.StaffList, title = Route.title locale Route.StaffList, icon = Icon.users, keys = sequence 't' }
+            Just { route = Route.StaffList, title = RouteTitle.title locale Route.StaffList, icon = Icon.users, keys = sequence 't' }
 
           else
             Nothing
         , if List.member "student.read" env.permissions then
-            Just { route = Route.Search, title = Route.title locale Route.Search, icon = Icon.search, keys = sequence 'q' }
+            Just { route = Route.Search, title = RouteTitle.title locale Route.Search, icon = Icon.search, keys = sequence 'q' }
 
           else
             Nothing
-        , Just { route = Route.Settings, title = Route.title locale Route.Settings, icon = Icon.settings, keys = sequence 'i' }
+        , Just { route = Route.Settings, title = RouteTitle.title locale Route.Settings, icon = Icon.settings, keys = sequence 'i' }
         ]
 
 
@@ -164,6 +171,7 @@ shortcuts env =
     (Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (Copy.groupGeneral locale) (Copy.openPalette locale) OpenPalette
         |> Shortcut.inInputs
     )
+        :: (Shortcut.shortcut (Shortcut.function 8) (Copy.groupGeneral locale) (Copy.goToNotices locale) FocusToasts |> Shortcut.inInputs)
         :: Shortcut.shortcut (Shortcut.char '?') (Copy.groupGeneral locale) (Copy.showShortcuts locale) OpenHelp
         :: (List.map
                 (\place ->
@@ -249,6 +257,25 @@ announce title body state =
     let
         ( toasts, cmd ) =
             Toast.push [ Toast.tone Theme.Success, Toast.title title, Toast.message body ] state.toasts
+    in
+    ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
+
+
+{-| "12 absences marked as excused" with an Undo that takes the batch back (S34).
+-}
+announceExcused : Settings -> String -> String -> Int -> State -> ( State, Cmd Msg )
+announceExcused settings title body batch state =
+    let
+        ( toasts, cmd ) =
+            Toast.push
+                [ Toast.tone Theme.Success
+                , Toast.title title
+                , Toast.message body
+                , Toast.key "excuse-batch"
+                , Toast.duration 20000
+                , Toast.action (Copy.undo (Settings.locale settings)) (UndoExcuse batch)
+                ]
+                state.toasts
     in
     ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
 
@@ -461,6 +488,33 @@ update env msg state =
             in
             ( { state | help = help }, Cmd.map HelpMsg cmd, Nothing )
 
+        FocusToasts ->
+            ( state, Cmd.map ToastMsg (Toast.focus state.toasts), Nothing )
+
+        UndoExcuse batch ->
+            ( state
+            , Api.Views.revertExcuse ("toast-" ++ env.keySeed) (Locale.toCode (Settings.locale env.settings)) batch GotUndo
+            , Nothing
+            )
+
+        GotUndo result ->
+            let
+                locale =
+                    Settings.locale env.settings
+
+                ( toasts, cmd ) =
+                    Toast.push
+                        (case result of
+                            Ok count ->
+                                [ Toast.tone Theme.Success, Toast.message (Copy.undone locale count) ]
+
+                            Err failure ->
+                                [ Toast.tone Theme.Danger, Toast.message failure.message ]
+                        )
+                        state.toasts
+            in
+            ( { state | toasts = toasts }, Cmd.map ToastMsg cmd, Just Undone )
+
         ToastMsg inner ->
             let
                 ( toasts, cmd ) =
@@ -519,7 +573,7 @@ overlays env state =
                        )
                     |> (\items ->
                             if List.member "attendance.amend" env.permissions then
-                                items ++ [ CommandPalette.item (Route.title locale Route.NoticeNew) (Go Route.NoticeNew) |> CommandPalette.withIcon Icon.plus ]
+                                items ++ [ CommandPalette.item (RouteTitle.title locale Route.NoticeNew) (Go Route.NoticeNew) |> CommandPalette.withIcon Icon.plus ]
 
                             else
                                 items
@@ -531,7 +585,7 @@ overlays env state =
             (if canSearch env then
                 [ navigation
                 , general
-                , CommandPalette.remote (Route.title locale Route.Search) (Remote.map (hitItems locale) state.hits)
+                , CommandPalette.remote (RouteTitle.title locale Route.Search) (Remote.map (hitItems locale) state.hits)
                     |> CommandPalette.onRetry RetryHits
                     |> CommandPalette.withEmptyText (Locale.pick locale { nb = "Ingen treff", en = "No results" })
                 ]

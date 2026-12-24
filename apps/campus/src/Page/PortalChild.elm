@@ -22,6 +22,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Tabs as Tabs
+import Klar.Theme as Theme
 import Page.NotFound
 import Page.StudentAttendance as Attendance
 import Route
@@ -152,7 +153,7 @@ view context model =
                 [ Ui.pageHeader
                     { title = mine |> Maybe.map (\c -> c.firstName ++ " " ++ c.lastName) |> Maybe.withDefault (text locale "Barn" "Child")
                     , subtitle = mine |> Maybe.map (\c -> c.group) |> Maybe.withDefault ""
-                    , back = Just ( text locale "Alle barn" "All children", Route.href Route.Portal )
+                    , back = Just ( Route.href Route.Portal, text locale "Alle barn" "All children" )
                     , actions =
                         [ Button.view [ Button.secondary, Button.id "portal-report-absence", Button.href (Link.internal (Route.href Route.PortalAbsence)), Button.settings settings ]
                             (text locale "Meld fravær" "Report absence")
@@ -278,6 +279,12 @@ cardsPanel context model =
                             Card.view [ Card.title c.term, Card.headingLevel 3 ]
                                 [ Layout.row [ Layout.gap 3, Layout.wrap ]
                                     [ Badge.view [ Badge.settings settings ] (text locale "Utstedt " "Issued " ++ Ui.date settings c.issuedOn)
+                                    , case c.correctedOn of
+                                        Just day ->
+                                            Badge.view [ Badge.tone Theme.Info, Badge.settings settings ] (text locale "Rettet " "Corrected on " ++ Ui.date settings day)
+
+                                        Nothing ->
+                                            Html.text ""
                                     , Button.view
                                         [ Button.secondary
                                         , Button.id ("portal-card-" ++ String.fromInt c.id)

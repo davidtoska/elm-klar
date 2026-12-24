@@ -36,7 +36,7 @@ import Page.Guardians
 import Page.Messages
 import Page.Notices
 import Page.Portal
-import Page.PrintReportCard
+import Page.Print
 import Page.Register
 import Page.Registers
 import Page.ReportCard
@@ -100,7 +100,7 @@ type Page
     | CloseTermPage Page.CloseTerm.Model
     | ReportCardsPage Page.ReportCards.Model
     | ReportCardPage Page.ReportCard.Model
-    | PrintReportCardPage Page.PrintReportCard.Model
+    | PrintPage Page.Print.Model
     | GradesReportPage Page.GradesReport.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
@@ -179,7 +179,7 @@ type Msg
     | CloseTermMsg Page.CloseTerm.Msg
     | ReportCardsMsg Page.ReportCards.Msg
     | ReportCardMsg Page.ReportCard.Msg
-    | PrintReportCardMsg Page.PrintReportCard.Msg
+    | PrintMsg Page.Print.Msg
     | GradesReportMsg Page.GradesReport.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
@@ -216,4 +216,4 @@ permissions model =
 -}
 env : Model -> Chrome.Env
 env model =
-    Chrome.forPerson model.settings (permissions model) model.route
+    Chrome.forPerson model.settings model.seed (permissions model) model.route

@@ -231,6 +231,8 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 		switch path { // routes that need their own parameters
 		case "/api/timetable/suggest":
 			path += "?lesson=1&scope=week"
+		case "/api/report-cards/print":
+			path += "?group=1"
 		case "/api/timetable/free-teachers":
 			path += "?date=2026-12-16&period=3"
 		}

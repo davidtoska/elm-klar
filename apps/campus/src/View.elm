@@ -43,7 +43,7 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Notices
 import Page.Portal
-import Page.PrintReportCard
+import Page.Print
 import Page.Register
 import Page.Registers
 import Page.ReportCard
@@ -64,6 +64,7 @@ import Page.Students
 import Page.TermCalendar
 import Page.Timetable
 import Route
+import RouteTitle
 import Types exposing (Auth(..), Model, Msg(..), Page(..))
 
 
@@ -76,7 +77,7 @@ view model =
     { title =
         (case model.auth of
             SignedIn _ _ ->
-                Route.title locale model.route
+                RouteTitle.title locale model.route
 
             _ ->
                 Shell.signIn locale
@@ -99,12 +100,11 @@ view model =
                 Html.map SignInMsg (Page.SignIn.view model.settings model.demoUsers model.signIn)
 
             SignedIn session _ ->
-                case model.route of
-                    Route.PrintReportCard _ ->
-                        viewPrint model session
+                if isPrint model.route then
+                    viewPrint model session
 
-                    _ ->
-                        viewShell model session
+                else
+                    viewShell model session
         ]
     }
 
@@ -118,8 +118,8 @@ viewPrint model session =
             Context.fromSession model.settings model.seed session
     in
     case model.page of
-        PrintReportCardPage page ->
-            Html.map PrintReportCardMsg (Page.PrintReportCard.view context page)
+        PrintPage page ->
+            Html.map PrintMsg (Page.Print.view context page)
 
         _ ->
             Html.text ""
@@ -129,6 +129,12 @@ isPrint : Route.Route -> Bool
 isPrint route =
     case route of
         Route.PrintReportCard _ ->
+            True
+
+        Route.PrintReportCards ->
+            True
+
+        Route.PrintTranscript _ ->
             True
 
         _ ->
@@ -200,6 +206,9 @@ viewShell model session =
 
                         ReportCardsPage page ->
                             List.map (Overlay.map ReportCardsMsg) (Page.ReportCards.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        ReportCardPage page ->
+                            List.map (Overlay.map ReportCardMsg) (Page.ReportCard.overlays (Context.fromSession model.settings model.seed session) page)
 
                         SectionPage page ->
                             List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
@@ -314,8 +323,8 @@ viewOpen model context =
         ( _, GradesReportPage page ) ->
             Html.map GradesReportMsg (Page.GradesReport.view context page)
 
-        ( _, PrintReportCardPage page ) ->
-            Html.map PrintReportCardMsg (Page.PrintReportCard.view context page)
+        ( _, PrintPage page ) ->
+            Html.map PrintMsg (Page.Print.view context page)
 
         ( _, CloseTermPage page ) ->
             Html.map CloseTermMsg (Page.CloseTerm.view context page)

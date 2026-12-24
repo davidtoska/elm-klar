@@ -56,7 +56,7 @@ func (s *Server) portalChildren(c *Ctx) (any, error) {
 			WHERE m.student_id=? AND s.term_id=?`, id, term).Scan(&total, &absent, &excused, &late); err != nil {
 			return nil, err
 		}
-		if err = c.DB.QueryRow(`SELECT count(*) FROM report_cards WHERE student_id=? AND status='published' AND published_at>=?`, id, since).Scan(&fresh); err != nil {
+		if err = c.DB.QueryRow(`SELECT count(*) FROM report_cards WHERE student_id=? AND superseded_by IS NULL AND status='published' AND published_at>=?`, id, since).Scan(&fresh); err != nil {
 			return nil, err
 		}
 		r["today"] = lessons

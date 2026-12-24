@@ -37,6 +37,7 @@ import Klar.Theme as Theme
 import Page.CoverSpec as Spec
 import Page.TimetableLesson exposing (longDate, text)
 import Route
+import RouteTitle
 import Timetable
 import Ui exposing (Effect(..))
 
@@ -215,7 +216,7 @@ update context msg model =
                 Ok () ->
                     ( { settled | picks = Dict.remove id model.picks }
                     , load context model.date
-                    , Ui.Notice (Route.title locale Route.Cover) (text locale "Vikar satt inn." "Cover assigned.")
+                    , Ui.Notice (RouteTitle.title locale Route.Cover) (text locale "Vikar satt inn." "Cover assigned.")
                     )
 
                 Err failure ->
@@ -312,7 +313,7 @@ update context msg model =
                     in
                     ( { settled | form = Form.markClean state, drawer = drawer, data = Remote.refresh model.data }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, load context model.date ]
-                    , Ui.Notice (Route.title locale Route.Cover) (text locale "Fraværet er registrert." "The absence is recorded.")
+                    , Ui.Notice (RouteTitle.title locale Route.Cover) (text locale "Fraværet er registrert." "The absence is recorded.")
                     )
 
                 Err failure ->
@@ -341,7 +342,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.Cover
+            { title = RouteTitle.title locale Route.Cover
             , subtitle = longDate locale model.date
             , back = Nothing
             , actions =

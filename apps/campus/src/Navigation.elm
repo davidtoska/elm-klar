@@ -10,6 +10,7 @@ import Klar.Icon.People as PeopleIcons
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Route exposing (Route)
+import RouteTitle
 
 
 entries : Settings -> List String -> List (SideNav.Entry Route msg)
@@ -19,7 +20,7 @@ entries settings permissions =
             Settings.locale settings
 
         item route icon =
-            SideNav.item Route.ids { key = route, label = Route.title locale route, href = Route.href route }
+            SideNav.item Route.ids { key = route, label = RouteTitle.title locale route, href = Route.href route }
                 |> SideNav.withIcon icon
 
         staff =

@@ -20,6 +20,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -153,7 +154,7 @@ view context model =
             Settings.locale settings
     in
     ListKit.frame
-        { title = Route.title locale Route.Messages
+        { title = RouteTitle.title locale Route.Messages
         , intro = text locale "Meldinger til de foresatte. Meldingene blir i skolens database; de foresatte leser dem i portalen." "Messages to the guardians. They stay in the school's database; the guardians read them in the portal."
         , actions =
             if Context.can context "message.send" then

@@ -9,9 +9,11 @@ entry and the fields it changed.
 import Api
 import Api.Admin exposing (AuditRow, User)
 import Api.Json
+import Api.Views
 import Context exposing (Context)
 import Copy.Admin as Words
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
 import Klar.Diff as Diff
@@ -27,6 +29,8 @@ import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.Text as Text
+import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
@@ -38,6 +42,8 @@ type alias Model =
     , users : List User
     , drawer : Drawer.State
     , open : Maybe AuditRow
+    , reverting : Bool
+    , outcome : Maybe (Result String Int)
     }
 
 
@@ -48,6 +54,8 @@ type Msg
     | OpenRow AuditRow
     | Close
     | DrawerMsg Drawer.Msg
+    | Revert Int
+    | Reverted (Result Api.Failure Int)
 
 
 init : Model
@@ -57,17 +65,19 @@ init =
     , users = []
     , drawer = Drawer.init "audit-drawer"
     , open = Nothing
+    , reverting = False
+    , outcome = Nothing
     }
 
 
 entities : List String
 entities =
-    [ "student", "guardian", "staff", "course", "section", "lesson", "meeting", "room", "term", "user", "school", "attendance", "absence_notice", "report_card", "report", "saved_views" ]
+    [ "student", "guardian", "staff", "course", "section", "lesson", "meeting", "room", "term", "user", "school", "attendance", "staff_absence", "application", "intake", "calendar_event", "message", "absence_notice", "report_card", "report", "saved_views" ]
 
 
 actions : List String
 actions =
-    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "lesson.create", "lesson.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.finals", "reportcard.comment", "reportcard.publish", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "export.csv", "auth.switch", "preferences.update", "views.save" ]
+    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "lesson.create", "lesson.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.finals", "reportcard.comment", "reportcard.publish", "reportcard.reissue", "attendance.revert", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "message.create", "message.update", "message.send", "note.create", "application.create", "application.update", "application.move", "application.reorder", "application.documents", "intake.update", "calendar.create", "calendar.update", "calendar.delete", "absence.create", "absence.update", "absence.delete", "export.csv", "auth.switch", "preferences.update", "views.save" ]
 
 
 {-| The fields of the filter bar: what the server can filter on, one condition each.
@@ -221,7 +231,7 @@ update context msg model =
                 ( drawer, cmd ) =
                     Drawer.open ("audit-" ++ String.fromInt row.id) model.drawer
             in
-            ( { model | drawer = drawer, open = Just row }, Cmd.map DrawerMsg cmd, NoEffect )
+            ( { model | drawer = drawer, open = Just row, outcome = Nothing }, Cmd.map DrawerMsg cmd, NoEffect )
 
         Close ->
             let
@@ -229,6 +239,31 @@ update context msg model =
                     Drawer.close model.drawer
             in
             ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+
+        Revert batch ->
+            ( { model | reverting = True, outcome = Nothing }
+            , Api.Views.revertExcuse ("audit-" ++ context.keySeed) (Context.language context.settings) batch Reverted
+            , NoEffect
+            )
+
+        Reverted result ->
+            let
+                ( next, cmd, effect ) =
+                    follow context { model | reverting = False, outcome = Just (Result.mapError .message result) } (ServerList.refresh model.list)
+            in
+            ( next
+            , cmd
+            , case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        Unauthorized
+
+                    else
+                        effect
+
+                Ok _ ->
+                    effect
+            )
 
         DrawerMsg inner ->
             let
@@ -263,7 +298,7 @@ columns settings locale =
         (\r -> Settings.dateTime settings r.at)
         [ Table.width 150, Table.unsortable ]
     , Table.text (Table.columnId "user") (Words.colUser locale) .user [ Table.width 170, Table.unsortable ]
-    , Table.text (Table.columnId "action") (Words.colAction locale) .action [ Table.width 170, Table.unsortable ]
+    , Table.text (Table.columnId "action") (Words.colAction locale) (.action >> Words.actionName locale) [ Table.width 200, Table.unsortable ]
     , Table.text (Table.columnId "summary")
         (Words.colSummary locale)
         .summary
@@ -316,6 +351,49 @@ table settings locale model =
         , Table.emptyState [ EmptyState.title (Words.noEvents locale) ]
         ]
         model.list
+
+
+{-| A bulk excuse can be taken back from here for a day; the server refuses it afterwards.
+-}
+revertPart : Settings.Settings -> Locale -> Model -> AuditRow -> Html Msg
+revertPart settings locale model row =
+    case ( row.action, row.entityId ) of
+        ( "attendance.excuse", Just batch ) ->
+            Layout.stack [ Layout.gap 2 ]
+                [ case model.outcome of
+                    Just (Ok count) ->
+                        Alert.view [ Alert.id "audit-reverted", Alert.tone Theme.Success, Alert.settings settings ] (Words.reverted locale count)
+
+                    Just (Err message) ->
+                        Alert.view [ Alert.id "audit-revert-refused", Alert.tone Theme.Danger, Alert.settings settings ] message
+
+                    Nothing ->
+                        Text.secondary (Words.revertHint locale)
+                , Layout.row []
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.id "audit-revert"
+                        , Button.loading model.reverting
+                        , Button.disabled (Maybe.map isOk model.outcome |> Maybe.withDefault False)
+                        , Button.onClick (Revert batch)
+                        , Button.settings settings
+                        ]
+                        (Words.revertBatch locale)
+                    ]
+                ]
+
+        _ ->
+            Html.text ""
+
+
+isOk : Result x a -> Bool
+isOk result =
+    case result of
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -371,6 +449,7 @@ overlays context model =
                     , ids = Ids.int
                     , entries = Remote.Loaded [ entry row ]
                     }
+                , revertPart settings locale model row
                 ]
 
             Nothing ->

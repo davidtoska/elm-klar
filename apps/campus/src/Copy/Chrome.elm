@@ -1,5 +1,6 @@
 module Copy.Chrome exposing
     ( goTo
+    , goToNotices
     , groupForms
     , groupGeneral
     , groupNavigation
@@ -18,6 +19,8 @@ module Copy.Chrome exposing
     , toastFailedTitle
     , toastSavedBody
     , toastSavedTitle
+    , undo
+    , undone
     )
 
 {-| The texts of the command palette, the shortcut sheet and the toasts.
@@ -59,6 +62,21 @@ groupForms locale =
 goTo : Locale -> String -> String
 goTo locale title =
     Locale.pick locale { nb = "Gå til " ++ String.toLower title, en = "Go to " ++ String.toLower title }
+
+
+goToNotices : Locale -> String
+goToNotices locale =
+    Locale.pick locale { nb = "Gå til varslene i hjørnet", en = "Go to the messages in the corner" }
+
+
+undo : Locale -> String
+undo locale =
+    Locale.pick locale { nb = "Angre", en = "Undo" }
+
+
+undone : Locale -> Int -> String
+undone locale count =
+    Locale.pick locale { nb = "Angret: " ++ String.fromInt count ++ " fravær er slik de var.", en = "Undone: " ++ String.fromInt count ++ " marks are what they were." }
 
 
 openPalette : Locale -> String

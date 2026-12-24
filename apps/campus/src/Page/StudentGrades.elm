@@ -8,15 +8,18 @@ import Api
 import Api.Gradebook as Data exposing (StudentGrades, StudentSection)
 import Context exposing (Context)
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Route
 import Ui exposing (Effect(..))
 
 
@@ -68,8 +71,10 @@ text locale nb en =
     Locale.pick locale { nb = nb, en = en }
 
 
-view : Context -> Model -> Html Msg
-view context model =
+{-| `transcript` says whether the person may print it: the office and the homeroom teacher.
+-}
+view : Context -> Bool -> Model -> Html Msg
+view context transcript model =
     let
         settings =
             context.settings
@@ -78,15 +83,30 @@ view context model =
             Settings.locale settings
     in
     Layout.stack [ Layout.gap 4 ]
-        (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.id "student-grades", RemoteView.settings settings ]
-            model.data
-            (\grades ->
-                if List.isEmpty grades.sections then
-                    [ EmptyState.view [ EmptyState.title (text locale "Ingen karakterer å vise" "No grades to show"), EmptyState.settings settings ] ]
+        ((if transcript then
+            Layout.row []
+                [ Button.view
+                    [ Button.secondary
+                    , Button.id "student-transcript"
+                    , Button.href (Link.internal (Route.href (Route.PrintTranscript model.id)))
+                    , Button.newTab
+                    , Button.settings settings
+                    ]
+                    (text locale "Karakterutskrift" "Transcript")
+                ]
 
-                else
-                    List.map (sectionCard settings locale) grades.sections
-            )
+          else
+            Html.text ""
+         )
+            :: RemoteView.view [ RemoteView.onRetry Retry, RemoteView.id "student-grades", RemoteView.settings settings ]
+                model.data
+                (\grades ->
+                    if List.isEmpty grades.sections then
+                        [ EmptyState.view [ EmptyState.title (text locale "Ingen karakterer å vise" "No grades to show"), EmptyState.settings settings ] ]
+
+                    else
+                        List.map (sectionCard settings locale) grades.sections
+                )
         )
 
 

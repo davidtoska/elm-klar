@@ -20,6 +20,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import RouteTitle
 import Time
 import Ui exposing (Effect(..))
 
@@ -145,9 +146,9 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale (Route.MessageDetail row.id)
+            { title = RouteTitle.title locale (Route.MessageDetail row.id)
             , subtitle = row.subject
-            , back = Just ( Route.href Route.Messages, Route.title locale Route.Messages )
+            , back = Just ( Route.href Route.Messages, RouteTitle.title locale Route.Messages )
             , actions = []
             , badges = [ Badge.view [ Badge.tone Theme.Success, Badge.settings settings ] (text locale "Sendt" "Sent") ]
             }

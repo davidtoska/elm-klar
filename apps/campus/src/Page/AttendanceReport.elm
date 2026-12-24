@@ -23,6 +23,7 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Page.TimetableLesson exposing (text)
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -215,7 +216,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.AttendanceReport
+            { title = RouteTitle.title locale Route.AttendanceReport
             , subtitle = tx "Oppmøte per uke, trinn og time. Til stede og forsent regnes som oppmøte." "Attendance by week, year level and period. Present and late count as attending."
             , back = Nothing
             , actions = [ csv ]

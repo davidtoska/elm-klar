@@ -231,8 +231,8 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 	l := &klar.List{
 		Columns: `a.id,a.at,a.user_id,a.user_name,a.action,a.entity,a.entity_id,a.summary,a.detail`,
 		From:    `klar_audit a`,
-		Sorts:   map[string]string{"at": "a.id"},
-		Sort:    "-at", Key: "a.id",
+		Sorts:   map[string]string{"at": "a.at"},
+		Sort:    "at", Desc: true, Key: "a.id",
 	}
 	for _, f := range []struct{ param, column string }{{"entity", "a.entity"}, {"action", "a.action"}} {
 		if v := c.Param(f.param); v != "" {

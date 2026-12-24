@@ -1,13 +1,11 @@
-module Route exposing (Route(..), all, allowed, exists, fromPath, home, href, ids, parse, permission, queryOf, section, title, toString)
+module Route exposing (Route(..), all, allowed, exists, fromPath, home, href, ids, parse, permission, queryOf, section, toString)
 
 {-| The addresses of the application: real paths (`/students/12`), parsed with `Url.Parser`
 (recipe 10). `parse (href route)` is the route for every route; an address no screen owns is
 `NotFound`. Only screens that are built have a route.
 -}
 
-import Copy
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Locale as Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
 
@@ -48,6 +46,8 @@ type Route
     | ReportCards
     | ReportCard Int
     | PrintReportCard Int
+    | PrintReportCards
+    | PrintTranscript Int
     | GradesReport
     | Search
     | TermCalendar
@@ -198,6 +198,12 @@ permission route =
         PrintReportCard _ ->
             Just "reportcard.read"
 
+        PrintReportCards ->
+            Just "reportcard.read"
+
+        PrintTranscript _ ->
+            Just "reportcard.read"
+
         GradesReport ->
             Just "report.read"
 
@@ -342,6 +348,12 @@ section route =
         PrintReportCard id ->
             ReportCard id
 
+        PrintReportCards ->
+            ReportCards
+
+        PrintTranscript _ ->
+            Students
+
         PortalChild _ ->
             Portal
 
@@ -480,6 +492,12 @@ toString route =
         PrintReportCard id ->
             "print/report-card/" ++ String.fromInt id
 
+        PrintReportCards ->
+            "print/report-cards"
+
+        PrintTranscript id ->
+            "print/transcript/" ++ String.fromInt id
+
         GradesReport ->
             "reports/grades"
 
@@ -588,6 +606,8 @@ parser =
         , Parser.map ReportCards (Parser.s "report-cards")
         , Parser.map ReportCard (Parser.s "report-cards" </> Parser.int)
         , Parser.map PrintReportCard (Parser.s "print" </> Parser.s "report-card" </> Parser.int)
+        , Parser.map PrintReportCards (Parser.s "print" </> Parser.s "report-cards")
+        , Parser.map PrintTranscript (Parser.s "print" </> Parser.s "transcript" </> Parser.int)
         , Parser.map GradesReport (Parser.s "reports" </> Parser.s "grades")
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
@@ -627,174 +647,3 @@ fromPath path =
 
         Nothing ->
             NotFound
-
-
-{-| The name of the screen: the heading, the navigation entry and the document title.
--}
-title : Locale -> Route -> String
-title locale route =
-    case route of
-        Start ->
-            Copy.start locale
-
-        Students ->
-            Copy.students locale
-
-        StudentNew ->
-            Locale.pick locale { nb = "Ny elev", en = "New student" }
-
-        StudentDetail _ ->
-            Copy.student locale
-
-        StudentEdit _ ->
-            Locale.pick locale { nb = "Rediger elev", en = "Edit student" }
-
-        Guardians ->
-            Copy.guardians locale
-
-        GuardianDetail _ ->
-            Copy.guardian locale
-
-        Courses ->
-            Locale.pick locale { nb = "Fag", en = "Courses" }
-
-        CourseNew ->
-            Locale.pick locale { nb = "Nytt fag", en = "New course" }
-
-        CourseDetail _ ->
-            Locale.pick locale { nb = "Fag", en = "Course" }
-
-        CourseEdit _ ->
-            Locale.pick locale { nb = "Rediger fag", en = "Edit course" }
-
-        StaffList ->
-            Locale.pick locale { nb = "Ansatte", en = "Staff" }
-
-        StaffDetail _ ->
-            Locale.pick locale { nb = "Ansatt", en = "Staff member" }
-
-        Rooms ->
-            Locale.pick locale { nb = "Rom", en = "Rooms" }
-
-        Timetable ->
-            Locale.pick locale { nb = "Timeplan", en = "Timetable" }
-
-        TimetableClashes ->
-            Locale.pick locale { nb = "Konfliktrapport", en = "Clash report" }
-
-        Registers ->
-            Locale.pick locale { nb = "Fraværslister", en = "Registers" }
-
-        Register _ ->
-            Locale.pick locale { nb = "Fravær", en = "Register" }
-
-        Notices ->
-            Locale.pick locale { nb = "Fraværsmeldinger", en = "Absence notices" }
-
-        AbsenceLog ->
-            Locale.pick locale { nb = "Fraværslogg", en = "Absence log" }
-
-        Followups ->
-            Locale.pick locale { nb = "Fraværsoppfølging", en = "Absence follow-up" }
-
-        TermCalendar ->
-            Locale.pick locale { nb = "Skolerute", en = "Term calendar" }
-
-        Admissions ->
-            Locale.pick locale { nb = "Opptak", en = "Admissions" }
-
-        AdmissionsRanking ->
-            Locale.pick locale { nb = "Rangering", en = "Applicant ranking" }
-
-        ApplicationNew ->
-            Locale.pick locale { nb = "Ny søknad", en = "New application" }
-
-        ApplicationEdit _ ->
-            Locale.pick locale { nb = "Rediger søknaden", en = "Edit application" }
-
-        Cover ->
-            Locale.pick locale { nb = "Vikarplan", en = "Cover" }
-
-        AttendanceReport ->
-            Locale.pick locale { nb = "Fraværsrapport", en = "Attendance report" }
-
-        NoticeNew ->
-            Locale.pick locale { nb = "Registrer fraværsmelding", en = "Record absence notice" }
-
-        Sections ->
-            Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }
-
-        SectionDetail _ ->
-            Locale.pick locale { nb = "Undervisningsgruppe", en = "Section" }
-
-        SectionRoster _ ->
-            Locale.pick locale { nb = "Elevliste", en = "Roster editor" }
-
-        Gradebooks ->
-            Locale.pick locale { nb = "Karakterbøker", en = "Gradebooks" }
-
-        GradebookSetup _ ->
-            Locale.pick locale { nb = "Kategorier og vurderinger", en = "Categories and assessments" }
-
-        Gradebook _ ->
-            Locale.pick locale { nb = "Poeng", en = "Scores" }
-
-        Approvals ->
-            Locale.pick locale { nb = "Godkjenning av karakterer", en = "Grade approvals" }
-
-        CloseTerm _ ->
-            Locale.pick locale { nb = "Avslutt termin", en = "Close term" }
-
-        ReportCards ->
-            Locale.pick locale { nb = "Vitnemål", en = "Report cards" }
-
-        ReportCard _ ->
-            Locale.pick locale { nb = "Vitnemål", en = "Report card" }
-
-        PrintReportCard _ ->
-            Locale.pick locale { nb = "Vitnemål", en = "Report card" }
-
-        GradesReport ->
-            Locale.pick locale { nb = "Karakterrapport", en = "Grades report" }
-
-        Search ->
-            Locale.pick locale { nb = "Søk", en = "Search" }
-
-        Portal ->
-            Copy.portalHome locale
-
-        PortalChild _ ->
-            Locale.pick locale { nb = "Barn", en = "Child" }
-
-        PortalAbsence ->
-            Locale.pick locale { nb = "Meld fravær", en = "Report absence" }
-
-        PortalMessages ->
-            Locale.pick locale { nb = "Meldinger", en = "Messages" }
-
-        Messages ->
-            Locale.pick locale { nb = "Meldinger til foresatte", en = "Messages to guardians" }
-
-        MessageNew ->
-            Locale.pick locale { nb = "Ny melding", en = "New message" }
-
-        MessageDetail _ ->
-            Locale.pick locale { nb = "Melding", en = "Message" }
-
-        AdminUsers ->
-            Locale.pick locale { nb = "Brukere", en = "Users" }
-
-        AdminRoles ->
-            Locale.pick locale { nb = "Roller", en = "Roles" }
-
-        AuditLog ->
-            Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
-
-        AdminSchool ->
-            Locale.pick locale { nb = "Skoleinnstillinger", en = "School settings" }
-
-        Settings ->
-            Copy.settings locale
-
-        NotFound ->
-            Copy.notFound locale

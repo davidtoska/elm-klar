@@ -35,6 +35,7 @@ import Page.TermCalendarMerge as Merge
 import Page.TermCalendarSpec as Spec
 import Page.TermCalendarView as View
 import Route
+import RouteTitle
 import Time
 import Ui exposing (Effect(..))
 import Url.Builder
@@ -646,7 +647,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.TermCalendar
+            { title = RouteTitle.title locale Route.TermCalendar
             , subtitle = text locale "Ferier, eksamener og hendelser i skoleåret." "Holidays, exams and events of the school year."
             , back = Nothing
             , actions =
@@ -671,7 +672,7 @@ view context model =
                     , TimeGrid.onOpen OpenEvent
                     , TimeGrid.onRetry Reload
                     , TimeGrid.readOnly (not writes)
-                    , TimeGrid.ariaLabel (Route.title locale Route.TermCalendar)
+                    , TimeGrid.ariaLabel (RouteTitle.title locale Route.TermCalendar)
                     , TimeGrid.settings settings
                     ]
                     model.grid

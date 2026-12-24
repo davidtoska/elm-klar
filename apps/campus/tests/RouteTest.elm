@@ -73,6 +73,13 @@ suite =
                     ( List.map Route.permission [ Portal, PortalChild 2, PortalAbsence ], Route.section (PortalChild 2) )
         , test "a guardian may open the print page of a card, a teacher without reportcard.read may not" <|
             \_ -> Expect.equal [ True, False ] [ Route.allowed [ "portal.read" ] (PrintReportCard 3), Route.allowed [ "student.read" ] (PrintReportCard 3) ]
+        , test "the batch print and the transcript need reportcard.read; a guardian does not have them" <|
+            \_ ->
+                Expect.equal ( [ PrintReportCards, PrintTranscript 7 ], [ False, False ], [ True, True ] )
+                    ( List.map parse [ "/print/report-cards?term=2&group=4", "/print/transcript/7" ]
+                    , List.map (Route.allowed [ "portal.read" ]) [ PrintReportCards, PrintTranscript 7 ]
+                    , List.map (Route.allowed [ "reportcard.read" ]) [ PrintReportCards, PrintTranscript 7 ]
+                    )
         , test "the form routes belong to the Students entry" <|
             \_ -> Expect.equal [ Students, Students ] (List.map Route.section [ StudentNew, StudentEdit 3 ])
         ]

@@ -38,7 +38,7 @@ import Page.Guardians
 import Page.Messages
 import Page.Notices
 import Page.Portal
-import Page.PrintReportCard
+import Page.Print
 import Page.Register
 import Page.Registers
 import Page.ReportCard
@@ -123,6 +123,13 @@ apply effect ( model, cmd ) =
 
         ClearNotices ->
             ( { model | chrome = Chrome.clearToasts model.chrome }, cmd )
+
+        UndoNotice title body batch ->
+            let
+                ( chrome, notice ) =
+                    Chrome.announceExcused model.settings title body batch model.chrome
+            in
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice ] )
 
         ReplaceUrl url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
@@ -229,6 +236,9 @@ enter model =
 
                 open page cmd =
                     ( { shelled | page = page }, cmd )
+
+                printed =
+                    Page.Print.init context model.route model.query |> openWith PrintPage PrintMsg open
 
                 adminPage =
                     let
@@ -413,8 +423,14 @@ enter model =
                     Route.ReportCard id ->
                         Page.ReportCard.init context nonce id |> openWith ReportCardPage ReportCardMsg open
 
-                    Route.PrintReportCard id ->
-                        Page.PrintReportCard.init context id |> openWith PrintReportCardPage PrintReportCardMsg open
+                    Route.PrintReportCard _ ->
+                        printed
+
+                    Route.PrintReportCards ->
+                        printed
+
+                    Route.PrintTranscript _ ->
+                        printed
 
                     Route.GradesReport ->
                         Page.GradesReport.init context |> openWith GradesReportPage GradesReportMsg open

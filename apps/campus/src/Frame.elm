@@ -20,6 +20,7 @@ import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Navigation
 import Route exposing (Route)
+import RouteTitle
 
 
 type alias Config msg =
@@ -87,7 +88,7 @@ view config page =
                 ]
                 config.userMenu
             )
-        , AppShell.pageTitle (Route.title locale config.route)
+        , AppShell.pageTitle (RouteTitle.title locale config.route)
         , AppShell.contentMaxWidth 1400
         , AppShell.shortcuts config.shortcuts
         , AppShell.overlays config.overlays

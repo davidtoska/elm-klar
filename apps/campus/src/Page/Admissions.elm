@@ -37,6 +37,7 @@ import Page.AdmissionsPlaces as Places
 import Page.AdmissionsRanking as Ranking
 import Page.AdmissionsSpec as Spec
 import Route exposing (Route)
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -611,7 +612,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale (route model.ranking)
+            { title = RouteTitle.title locale (route model.ranking)
             , subtitle = text locale "Søknader om plass fra neste skoleår." "Applications for a place next school year."
             , back = Nothing
             , actions =

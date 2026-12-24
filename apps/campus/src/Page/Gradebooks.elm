@@ -23,6 +23,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -85,7 +86,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.Gradebooks
+            { title = RouteTitle.title locale Route.Gradebooks
             , subtitle = text locale "Seksjonene i denne terminen" "The sections of this term"
             , back = Nothing
             , actions = []

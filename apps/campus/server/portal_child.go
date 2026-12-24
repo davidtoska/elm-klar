@@ -24,9 +24,10 @@ func (s *Server) portalGrades(c *Ctx) (any, error) {
 		cardPublished       bool
 		sectionGradeVisible bool
 	}
-	rows, err := c.DB.Query(`SELECT s.id,s.name,t.name,t.status,COALESCE(e.final_mark,''),
-		EXISTS (SELECT 1 FROM report_cards r WHERE r.student_id=e.student_id AND r.term_id=s.term_id AND r.status='published')
-		FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN terms t ON t.id=s.term_id
+	rows, err := c.DB.Query(`SELECT s.id,s.name,t.name,t.status,COALESCE((SELECT l.mark FROM report_card_lines l JOIN report_cards r ON r.id=l.report_card_id WHERE r.student_id=e.student_id AND r.term_id=s.term_id
+		 AND r.superseded_by IS NULL AND r.corrected_on IS NOT NULL AND l.course_code=c.code),e.final_mark,''),
+		EXISTS (SELECT 1 FROM report_cards r WHERE r.student_id=e.student_id AND r.term_id=s.term_id AND r.superseded_by IS NULL AND r.status='published')
+		FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN courses c ON c.id=s.course_id JOIN terms t ON t.id=s.term_id
 		WHERE e.student_id=? AND e.status IN ('enrolled','completed') ORDER BY t.starts_on DESC, s.name`, id)
 	if err != nil {
 		return nil, err
@@ -127,8 +128,8 @@ func (s *Server) portalCards(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := rowsToList(c.DB, `SELECT r.id,t.name,r.issued_on,r.published_at FROM report_cards r JOIN terms t ON t.id=r.term_id
-		WHERE r.student_id=? AND r.status='published' ORDER BY t.starts_on DESC`, []string{"id", "term", "issuedOn", "publishedAt"}, id)
+	rows, err := rowsToList(c.DB, `SELECT r.id,t.name,r.issued_on,r.published_at,r.corrected_on FROM report_cards r JOIN terms t ON t.id=r.term_id
+		WHERE r.student_id=? AND r.status='published' AND r.superseded_by IS NULL ORDER BY t.starts_on DESC`, []string{"id", "term", "issuedOn", "publishedAt", "correctedOn"}, id)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +149,7 @@ func (s *Server) portalCard(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.status != "published" || !c.guardianOf(h.student) {
+	if h.status != "published" || h.supersededBy.Valid || !c.guardianOf(h.student) {
 		return nil, c.NotFound()
 	}
 	return c.cardBody(id, h)

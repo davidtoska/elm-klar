@@ -38,6 +38,7 @@ import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.NoticeSpec as Spec
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 import Url.Builder
 
@@ -306,7 +307,7 @@ update context msg model =
                     in
                     ( { settled | form = Form.markClean state, drawer = drawer, editing = Nothing, list = list }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, listCmd ]
-                    , Ui.Notice (Route.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
+                    , Ui.Notice (RouteTitle.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
                     )
 
                 Err failure ->
@@ -383,7 +384,7 @@ update context msg model =
                     in
                     ( { settled | dialog = dialog, deleting = Nothing, list = list }
                     , Cmd.batch [ Cmd.map DialogMsg cmd, listCmd ]
-                    , Ui.Notice (Route.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
+                    , Ui.Notice (RouteTitle.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
                     )
 
                 Err failure ->
@@ -531,7 +532,7 @@ view context model =
             Context.can context "attendance.amend"
     in
     ListKit.frame
-        { title = Route.title locale Route.Notices
+        { title = RouteTitle.title locale Route.Notices
         , intro = text locale "Fraværsmeldinger fra kontoret og de foresatte. En melding gjør ufravær i førte lister om til dokumentert fravær." "Absence notices from the office and the guardians. A notice turns undocumented absence in registers already taken into documented absence."
         , actions =
             if amend then

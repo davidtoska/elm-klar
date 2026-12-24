@@ -28,6 +28,7 @@ import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.TimetableLesson exposing (longDate, text)
 import Route
+import RouteTitle
 import Timetable
 import Ui exposing (Effect(..))
 
@@ -222,7 +223,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.Registers
+            { title = RouteTitle.title locale Route.Registers
             , subtitle = longDate locale model.date
             , back = Nothing
             , actions = remindButton context model

@@ -33,6 +33,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.AdmissionsSpec as Spec
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 import Url.Builder
 
@@ -423,7 +424,7 @@ view context model =
                 else
                     text locale "Rediger søknaden" "Edit application"
             , subtitle = Remote.toMaybe model.base |> Maybe.map (\a -> a.number ++ " " ++ Data.name a) |> Maybe.withDefault ""
-            , back = Just ( boardOf (Remote.toMaybe model.base), Route.title locale Route.Admissions )
+            , back = Just ( boardOf (Remote.toMaybe model.base), RouteTitle.title locale Route.Admissions )
             , actions = []
             , badges = []
             }

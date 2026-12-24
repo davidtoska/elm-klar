@@ -1,4 +1,4 @@
-module Page.ReportCard exposing (Model, Msg, init, update, view)
+module Page.ReportCard exposing (Model, Msg, init, overlays, update, view)
 
 {-| Screen 24, one report card: the snapshot of a term (courses with percent, mark, credits and the
 teacher's comment), the absence in days and lessons, and the homeroom comment as `InlineEdit` while
@@ -13,17 +13,23 @@ import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
 import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.ListKit as ListKit
+import Page.Reissue as Reissue
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -35,6 +41,7 @@ type alias Model =
     , table : Table.State Int
     , failure : Maybe String
     , keys : Api.Keys
+    , reissue : Reissue.Model
     }
 
 
@@ -44,6 +51,8 @@ type Msg
     | Saved String (Result Api.Failure Int)
     | TableMsg Table.Msg
     | Dismiss
+    | OpenReissue
+    | ReissueMsg Reissue.Msg
     | Retry
 
 
@@ -56,6 +65,7 @@ init context nonce id =
       , table = Table.init "card-lines"
       , failure = Nothing
       , keys = Api.initKeys nonce
+      , reissue = Reissue.init nonce
       }
     , load context id
     )
@@ -134,7 +144,7 @@ update context msg model =
                 , card = Remote.map (\c -> { c | homeroomComment = value }) model.card
               }
             , Cmd.none
-            , Notice "card-saved" (text locale "Kommentaren er lagret" "Comment saved")
+            , Notice (text locale "Kommentaren er lagret" "Comment saved") (model.card |> Remote.toMaybe |> Maybe.map .studentName |> Maybe.withDefault "")
             )
 
         Saved _ (Err failure) ->
@@ -169,6 +179,18 @@ update context msg model =
             in
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
+        OpenReissue ->
+            Reissue.open "card-reissue" model.reissue |> (\( reissue, cmd ) -> ( { model | reissue = reissue }, Cmd.map ReissueMsg cmd, NoEffect ))
+
+        ReissueMsg inner ->
+            case Remote.toMaybe model.card of
+                Just card ->
+                    Reissue.update context card inner model.reissue
+                        |> (\( reissue, cmd, effect ) -> ( { model | reissue = reissue }, Cmd.map ReissueMsg cmd, effect ))
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
@@ -184,6 +206,16 @@ percentText bp =
 
         Nothing ->
             ""
+
+
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays context model =
+    case Remote.toMaybe model.card of
+        Just card ->
+            [ Overlay.map ReissueMsg (Reissue.overlay context card model.reissue) ]
+
+        Nothing ->
+            []
 
 
 view : Context -> Model -> Html Msg
@@ -208,7 +240,7 @@ view context model =
             ]
 
         title =
-            model.card |> Remote.toMaybe |> Maybe.map (\c -> c.studentName ++ ", " ++ c.term) |> Maybe.withDefault (Route.title locale (Route.ReportCard model.id))
+            model.card |> Remote.toMaybe |> Maybe.map (\c -> c.studentName ++ ", " ++ c.term) |> Maybe.withDefault (RouteTitle.title locale (Route.ReportCard model.id))
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
@@ -216,19 +248,32 @@ view context model =
             , subtitle = tx "Vitnemålet er en kopi: senere endringer i fag eller lærere endrer det ikke." "The card is a copy: later changes to courses or teachers do not alter it."
             , back = Just ( Route.href Route.ReportCards, tx "Vitnemål" "Report cards" )
             , actions =
-                [ Html.a
-                    [ Attributes.href (Route.href (Route.PrintReportCard model.id))
-                    , Attributes.target "_blank"
-                    , Attributes.rel "noopener"
-                    , Attributes.id "card-print"
+                [ Button.view
+                    [ Button.secondary
+                    , Button.href (Link.internal (Route.href (Route.PrintReportCard model.id)))
+                    , Button.newTab
+                    , Button.id "card-print"
+                    , Button.settings settings
                     ]
-                    [ Html.text (tx "Skriv ut" "Print") ]
+                    (tx "Skriv ut" "Print")
                 ]
+                    ++ (if canReissue context model then
+                            [ Button.view [ Button.secondary, Button.id "card-reissue", Button.onClick OpenReissue, Button.settings settings ] (tx "Rett og utsted på nytt" "Correct and reissue") ]
+
+                        else
+                            []
+                       )
             , badges = []
             }
         , case model.failure of
             Just message ->
                 Alert.view [ Alert.id "card-error", Alert.tone Theme.Danger, Alert.onDismiss Dismiss, Alert.settings settings ] message
+
+            Nothing ->
+                Html.text ""
+        , case Remote.toMaybe model.card of
+            Just c ->
+                history settings c
 
             Nothing ->
                 Html.text ""
@@ -254,7 +299,7 @@ view context model =
             [ Table.ariaLabel (tx "Fag og karakterer" "Courses and marks")
             , Table.settings settings
             , Table.columns columns
-            , Table.rowId Ids.int (.courseCode >> hash)
+            , Table.rowId Ids.int .id
             , Table.remote (Remote.map .lines model.card)
             , Table.onRetry Retry
             ]
@@ -289,6 +334,43 @@ view context model =
                     Html.text ""
             ]
         ]
+
+
+{-| A corrected card says when and why, and links to the one it replaced; a replaced one links on.
+-}
+history : Settings.Settings -> Card -> Html Msg
+history settings c =
+    let
+        tx nb en =
+            text (Settings.locale settings) nb en
+    in
+    case ( c.supersededBy, c.correctedOn ) of
+        ( Just next, _ ) ->
+            Layout.stack [ Layout.gap 1 ]
+                [ Alert.view [ Alert.id "card-superseded", Alert.tone Theme.Warning, Alert.settings settings ] (tx "Dette vitnemålet er erstattet av et rettet. Foresatte ser det nye." "This card is replaced by a corrected one. Guardians see the new card.")
+                , Layout.row [] [ ListKit.link settings (Route.ReportCard next) (tx "Åpne det rettede vitnemålet" "Open the corrected card") ]
+                ]
+
+        ( Nothing, Just day ) ->
+            Layout.stack [ Layout.gap 1 ]
+                (Alert.view [ Alert.id "card-corrected", Alert.settings settings ] (tx "Rettet " "Corrected on " ++ Ui.date settings day ++ ": " ++ c.reissueReason)
+                    :: (case c.replaces of
+                            Just old ->
+                                [ Layout.row [] [ ListKit.link settings (Route.ReportCard old) (tx "Se vitnemålet det erstatter" "See the card it replaces") ] ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+        _ ->
+            Html.text ""
+
+
+canReissue : Context -> Model -> Bool
+canReissue context model =
+    Context.can context "reportcard.publish"
+        && (model.card |> Remote.toMaybe |> Maybe.map (\c -> c.status == "published" && c.supersededBy == Nothing) |> Maybe.withDefault False)
 
 
 hash : String -> Int

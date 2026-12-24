@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -327,51 +328,28 @@ func (s *Server) excuse(c *Ctx) (any, error) {
 	if len(ids) == 0 {
 		return nil, c.Invalid("query", "No absent or late marks match.", "Ingen fravær eller forsentkomming treffer.")
 	}
-	lessons, days := map[int64]bool{}, map[string]map[int64]bool{}
-	for start := 0; start < len(ids); start += 500 {
-		end := min(start+500, len(ids))
-		chunk := int64s(ids[start:end])
-		rows, err := c.DB.Query(`SELECT lesson_id,date,student_id FROM attendance_marks WHERE id IN (`+placeholders(len(chunk))+`)`, chunk...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var lesson, student int64
-			var date string
-			if err = rows.Scan(&lesson, &date, &student); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			lessons[lesson] = true
-			if days[date] == nil {
-				days[date] = map[int64]bool{}
-			}
-			days[date][student] = true
-		}
-		if err = rows.Close(); err != nil {
-			return nil, err
-		}
-		if _, err = c.DB.Exec(`UPDATE attendance_marks SET status='excused',minutes_late=NULL,note=CASE WHEN note='' THEN ? ELSE note END,version=version+1
-			WHERE id IN (`+placeholders(len(chunk))+`) AND status IN ('absent','late')`, append([]any{in.Reason}, chunk...)...); err != nil {
-			return nil, err
-		}
-	}
-	for id := range lessons {
-		if err = c.recountLesson(id); err != nil {
-			return nil, err
-		}
-	}
-	for date, set := range days {
-		students := make([]any, 0, len(set))
-		for id := range set {
-			students = append(students, id)
-		}
-		if err = c.recountDays(date, students); err != nil {
-			return nil, err
-		}
-	}
-	if err = c.Audit("attendance.excuse", "attendance", 0, fmt.Sprintf("%d absence marks excused in bulk: %s", len(ids), in.Reason), map[string]any{"count": len(ids), "reason": in.Reason}); err != nil {
+	touched, err := c.touchedBy(ids)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"count": len(ids)}, nil
+	// the batch remembers what the marks were, so that one press can be undone (S34)
+	res, err := c.DB.Exec(`INSERT INTO excuse_batches(at,actor_id,reason,count) VALUES(?,?,?,?)`, formatMoment(c.Now()), c.User.ID, in.Reason, len(ids))
+	if err != nil {
+		return nil, err
+	}
+	batch, _ := res.LastInsertId()
+	for chunk := range slices.Chunk(ids, 500) {
+		if _, err = c.DB.Exec(`UPDATE attendance_marks SET batch_id=?,status_before=status,minutes_before=minutes_late,note_before=note,
+			status='excused',minutes_late=NULL,note=CASE WHEN note='' THEN ? ELSE note END,version=version+1
+			WHERE id IN (`+placeholders(len(chunk))+`) AND status IN ('absent','late')`, append([]any{batch, in.Reason}, int64s(chunk)...)...); err != nil {
+			return nil, err
+		}
+	}
+	if err = c.recountTouched(touched); err != nil {
+		return nil, err
+	}
+	if err = c.Audit("attendance.excuse", "attendance", batch, fmt.Sprintf("%d absence marks excused in bulk: %s", len(ids), in.Reason), map[string]any{"count": len(ids), "reason": in.Reason}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"count": len(ids), "batchId": batch}, nil
 }

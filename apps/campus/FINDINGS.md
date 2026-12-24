@@ -267,3 +267,13 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - KLAR GAP: `Klar.Format` has no "December 2026"; the month names are in `Page.TermCalendarView.monthName`.
 - `Calendar.setMonths 3` lies side by side and takes the width of the page: a fixed `Layout.width 260` stacks the months, and a phone leaves them out.
 - The no-school days of the seed have no lessons (they were skipped when lessons were made), so unmarking Christmas restores nothing.
+
+## S34 notes (reissue, transcript, undo)
+
+- SQLite cannot drop a UNIQUE constraint, so migration 15 rebuilds `report_cards` and its lines. During a reissue the old card points at itself for a moment, because the partial unique index is checked per statement.
+- One line is corrected at a time; the server takes several.
+- A toast with an action disappears after its duration, so the undo of a bulk change is also on its audit entry. The toast stays 20 seconds and F8 moves the focus to it.
+- A write without fields still needs a JSON body (`{}`): without one the server answers "Send application/json.".
+- A guardian gets no notice that a card was corrected; the card in the portal carries "Corrected on".
+- The audit log was oldest first although the page says "newest first": `klar.List{Sort: "-at"}` is not a key of `Sorts`, and klar-go falls back to `Key` without a word. The direction is `Desc: true`. `TestAuditIsNewestFirst` holds it.
+- J13 of `browser-teaching` was red after the timetable seed gave Jonas Berg classes in the periods of Ingrid's open lessons; the case now cancels his class first when nothing is free.

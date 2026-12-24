@@ -29,6 +29,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TreeSelect as TreeSelect
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -496,9 +497,9 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.MessageNew
+            { title = RouteTitle.title locale Route.MessageNew
             , subtitle = text locale "Skriv meldingen, velg mottakerne og send. En sendt melding kan ikke endres." "Write the message, choose the recipients and send. A sent message cannot be changed."
-            , back = Just ( Route.href Route.Messages, Route.title locale Route.Messages )
+            , back = Just ( Route.href Route.Messages, RouteTitle.title locale Route.Messages )
             , actions = []
             , badges = []
             }

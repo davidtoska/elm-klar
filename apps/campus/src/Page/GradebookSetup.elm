@@ -34,6 +34,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.SetupSpec as Spec
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -197,9 +198,9 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale (Route.GradebookSetup model.id)
+            { title = RouteTitle.title locale (Route.GradebookSetup model.id)
             , subtitle = model.data |> Remote.toMaybe |> Maybe.map (\g -> g.name ++ ", " ++ g.term) |> Maybe.withDefault ""
-            , back = Just ( Route.href Route.Gradebooks, Route.title locale Route.Gradebooks )
+            , back = Just ( Route.href Route.Gradebooks, RouteTitle.title locale Route.Gradebooks )
             , actions = []
             , badges = []
             }

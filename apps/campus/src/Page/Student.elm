@@ -487,7 +487,7 @@ view context model =
                                 []
                             )
                                 ++ (if Context.can context "gradebook.read" then
-                                        [ Tabs.tab GradesTab (say "Karakterer" "Grades" locale) |> Tabs.withPanel (\() -> Html.map GradesMsg (Grades.view context model.grades)) ]
+                                        [ Tabs.tab GradesTab (say "Karakterer" "Grades" locale) |> Tabs.withPanel (\() -> Html.map GradesMsg (Grades.view context (Context.can context "reportcard.read" && Maybe.map (notesAllowed context) loaded == Just True) model.grades)) ]
 
                                     else
                                         []

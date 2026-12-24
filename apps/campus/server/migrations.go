@@ -189,4 +189,5 @@ CREATE INDEX lessons_date_register ON lessons(date, register_status);
 	{Version: 12, Name: "cover", SQL: coverSQL},
 	{Version: 13, Name: "admissions", SQL: admissionsSQL},
 	{Version: 14, Name: "calendar", SQL: calendarSQL},
+	{Version: 15, Name: "reissue", SQL: reissueSQL},
 }

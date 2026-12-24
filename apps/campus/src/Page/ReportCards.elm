@@ -15,6 +15,7 @@ import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -25,6 +26,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
+import RouteTitle
 import Ui exposing (Effect(..))
 
 
@@ -228,8 +230,8 @@ update context msg model =
         Published (Ok done) ->
             ( { model | busy = False, keys = Api.settleKey (Ok done) model.keys, data = Remote.refresh model.data }
             , load context model.term model.group
-            , Notice "cards-published"
-                (String.fromInt done.published ++ text locale " vitnemål er utstedt" " report cards published")
+            , Notice (text locale "Vitnemålene er utstedt" "Report cards published")
+                (String.fromInt done.published ++ text locale " vitnemål er synlige for foresatte." " report cards are visible to guardians.")
             )
 
         Published (Err failure) ->
@@ -314,7 +316,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
-            { title = Route.title locale Route.ReportCards
+            { title = RouteTitle.title locale Route.ReportCards
             , subtitle = tx "Vitnemål per klasse. Kladder kan få kommentar fra kontaktlæreren til de utstedes." "Report cards per group. A draft takes the homeroom comment until it is published."
             , back = Nothing
             , actions =
@@ -356,8 +358,8 @@ view context model =
             ]
             model.table
         , case model.group of
-            Just _ ->
-                cardList settings locale model
+            Just group ->
+                cardList settings locale model group
 
             Nothing ->
                 Text.secondary (tx "Velg en klasse for å se vitnemålene." "Choose a group to see its cards.")
@@ -391,25 +393,40 @@ actions settings locale canPublish busy g =
         )
 
 
-cardList : Settings.Settings -> Locale -> Model -> Html Msg
-cardList settings locale model =
+cardList : Settings.Settings -> Locale -> Model -> Int -> Html Msg
+cardList settings locale model group =
     case Remote.toMaybe model.data of
         Just listing ->
             Layout.stack [ Layout.gap 1 ]
-                (List.map
-                    (\item ->
-                        Layout.row [ Layout.gap 3 ]
-                            [ ListKit.link settings (Route.ReportCard item.id) (item.name ++ " (" ++ item.number ++ ")")
-                            , Text.secondary
-                                (if item.status == "published" then
-                                    text locale "Utstedt" "Published"
+                ((if List.isEmpty listing.items then
+                    Text.secondary (text locale "Klassen har ingen vitnemål i terminen." "The group has no report cards in this term.")
 
-                                 else
-                                    text locale "Kladd" "Draft"
-                                )
+                  else
+                    Layout.row []
+                        [ Button.view
+                            [ Button.secondary
+                            , Button.id "cards-print-all"
+                            , Button.href (Link.internal (Route.href Route.PrintReportCards ++ "?term=" ++ String.fromInt listing.termId ++ "&group=" ++ String.fromInt group))
+                            , Button.newTab
+                            , Button.settings settings
                             ]
-                    )
-                    listing.items
+                            (text locale "Skriv ut alle" "Print all")
+                        ]
+                 )
+                    :: List.map
+                        (\item ->
+                            Layout.row [ Layout.gap 3 ]
+                                [ ListKit.link settings (Route.ReportCard item.id) (item.name ++ " (" ++ item.number ++ ")")
+                                , Text.secondary
+                                    (if item.status == "published" then
+                                        text locale "Utstedt" "Published"
+
+                                     else
+                                        text locale "Kladd" "Draft"
+                                    )
+                                ]
+                        )
+                        listing.items
                 )
 
         Nothing ->
