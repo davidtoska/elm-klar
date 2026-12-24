@@ -1794,7 +1794,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Done when: those pass; the existing return tests pass; Jamie's navigation has Returns,
   Incidents, Stock and her dashboard; a credit over the invoice is refused on its field. Run:
   `-run 'TestReturn|TestCredit|TestIncident'`.
-- [x] **H32 Approval policy editor and settings.** Goal: the UI half of signature C. Needs: H25.
+- [x] **H32 c9a09775 Approval policy editor and settings.** Goal: the UI half of signature C. Needs: H25.
   (Ledger's tail slice S28, bank rules, has the same shape: conditions, an outcome, a priority
   order with `Sortable`. H32 is kept because its server half, H14, is core and already enforced;
   the editor only makes the seeded policies editable.)
