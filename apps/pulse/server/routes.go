@@ -124,6 +124,7 @@ func (s *Server) routes() {
 	a.Route("PATCH /api/action-items/{id}", "postmortem.edit", handle(s.patchActionItem))
 	a.Route("POST /api/action-items/bulk", "postmortem.edit", handle(s.bulkActionItems))
 	a.Route("GET /api/status-page", "status.read", handle(s.getStatusPage))
+	a.Route("PUT /api/status-page", "status.edit", handle(s.putStatusPage))
 	a.Route("GET /api/status-posts", "status.read", handle(s.listStatusPosts))
 	a.Route("POST /api/status-posts", "status.post", handle(s.createStatusPost))
 	a.Route("POST /api/status-posts/{id}/updates", "status.post", handle(s.addStatusPostUpdate))

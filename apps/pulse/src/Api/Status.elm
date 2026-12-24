@@ -1,7 +1,23 @@
-module Api.Status exposing (Component, Page, Post, Update, getPage, pageDecoder, postDecoder, postForIncident, postUpdate, postsDecoder)
+module Api.Status exposing
+    ( Component
+    , NewPost
+    , Page
+    , Post
+    , Update
+    , addUpdate
+    , createPost
+    , getEditorPage
+    , getPage
+    , pageDecoder
+    , postDecoder
+    , postForIncident
+    , postUpdate
+    , postsDecoder
+    , savePage
+    )
 
-{-| The status page as the server sends it (plan 5.6): the public answer, the posts of one incident
-and the public update that creates or extends a post.
+{-| The status page as the server sends it (plan 5.6): the public answer, the posts of one incident,
+the public update that creates or extends a post, and what the editor saves (screen 25).
 -}
 
 import Api
@@ -17,6 +33,7 @@ type alias Update =
 
 type alias Post =
     { id : Int
+    , incident : Maybe Int
     , kind : String
     , title : String
     , state : String
@@ -36,9 +53,12 @@ type alias Component =
     , status : String
     , uptime : Float
     , days : List Int
+    , services : List String
     }
 
 
+{-| `version` guards the editor's save; the public answer has none and no services either.
+-}
 type alias Page =
     { title : String
     , intro : String
@@ -48,6 +68,7 @@ type alias Page =
     , active : List Post
     , scheduled : List Post
     , past : List Post
+    , version : Int
     }
 
 
@@ -58,8 +79,8 @@ updateDecoder =
 
 postDecoder : D.Decoder Post
 postDecoder =
-    D.map8 (\id kind title state impact startsAt endsAt ( components, updates ) -> Post id kind title state impact startsAt endsAt components updates)
-        (D.field "id" D.int)
+    D.map8 (\( id, incident ) kind title state impact startsAt endsAt ( components, updates ) -> Post id incident kind title state impact startsAt endsAt components updates)
+        (D.map2 Tuple.pair (D.field "id" D.int) (D.maybe (D.field "incidentNumber" D.int)))
         (D.field "kind" D.string)
         (D.field "title" D.string)
         (D.field "state" D.string)
@@ -79,7 +100,7 @@ postsDecoder =
 
 componentDecoder : D.Decoder Component
 componentDecoder =
-    D.map7 Component
+    D.map8 Component
         (D.field "id" D.int)
         (D.field "group" D.string)
         (D.field "name" D.string)
@@ -87,11 +108,12 @@ componentDecoder =
         (D.field "status" D.string)
         (D.field "uptimePercent" D.float)
         (D.field "days" (D.list D.int))
+        (D.oneOf [ D.field "services" (D.list (D.field "key" D.string)), D.succeed [] ])
 
 
 pageDecoder : D.Decoder Page
 pageDecoder =
-    D.map8 Page
+    D.map8 (\title intro status now components active scheduled ( past, version ) -> Page title intro status now components active scheduled past version)
         (D.field "title" D.string)
         (D.field "intro" D.string)
         (D.field "status" D.string)
@@ -99,7 +121,7 @@ pageDecoder =
         (D.field "components" (D.list componentDecoder))
         (D.field "active" (D.list postDecoder))
         (D.field "scheduled" (D.list postDecoder))
-        (D.field "past" (D.list postDecoder))
+        (D.map2 Tuple.pair (D.field "past" (D.list postDecoder)) (D.oneOf [ D.field "version" D.int, D.succeed 0 ]))
 
 
 {-| The public page; it needs no session and never sends one that the server reads.
@@ -127,6 +149,78 @@ postUpdate locale key number request =
                 (( "state", E.string request.state )
                     :: ( "body", E.string request.body )
                     :: (request.impact |> Maybe.map (\i -> [ ( "impact", E.string i ) ]) |> Maybe.withDefault [])
+                )
+            )
+        )
+        postDecoder
+
+
+{-| The page for the editor: with its version and the services of each component.
+-}
+getEditorPage : Locale -> (Result Api.Failure Page -> msg) -> Cmd msg
+getEditorPage locale =
+    Api.get locale "/status-page" pageDecoder
+
+
+savePage : Locale -> String -> E.Value -> (Result Api.Failure Page -> msg) -> Cmd msg
+savePage locale key draft =
+    Api.send locale "PUT" "/status-page" key (Just draft) pageDecoder
+
+
+{-| A post without an incident. A maintenance has times and gets its state from them; the rest has a state and an impact.
+-}
+type alias NewPost =
+    { kind : String
+    , title : String
+    , components : List Int
+    , state : Maybe String
+    , impact : Maybe String
+    , startsAt : Maybe Time.Posix
+    , endsAt : Maybe Time.Posix
+    , body : String
+    }
+
+
+createPost : Locale -> String -> NewPost -> (Result Api.Failure Post -> msg) -> Cmd msg
+createPost locale key post =
+    let
+        optional name encode value =
+            Maybe.map (\v -> [ ( name, encode v ) ]) value |> Maybe.withDefault []
+    in
+    Api.send locale
+        "POST"
+        "/status-posts"
+        key
+        (Just
+            (E.object
+                (List.concat
+                    [ [ ( "kind", E.string post.kind )
+                      , ( "title", E.string post.title )
+                      , ( "componentIds", E.list E.int post.components )
+                      , ( "body", E.string post.body )
+                      ]
+                    , optional "state" E.string post.state
+                    , optional "impact" E.string post.impact
+                    , optional "startsAt" Api.encodeMoment post.startsAt
+                    , optional "endsAt" Api.encodeMoment post.endsAt
+                    ]
+                )
+            )
+        )
+        postDecoder
+
+
+addUpdate : Locale -> String -> Int -> { state : String, impact : Maybe String, body : String } -> (Result Api.Failure Post -> msg) -> Cmd msg
+addUpdate locale key id update =
+    Api.send locale
+        "POST"
+        ("/status-posts/" ++ String.fromInt id ++ "/updates")
+        key
+        (Just
+            (E.object
+                (( "state", E.string update.state )
+                    :: ( "body", E.string update.body )
+                    :: (update.impact |> Maybe.map (\i -> [ ( "impact", E.string i ) ]) |> Maybe.withDefault [])
                 )
             )
         )

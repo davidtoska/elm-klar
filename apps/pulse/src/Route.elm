@@ -42,6 +42,7 @@ type Route
     | OnCall
     | Schedule Int
     | Status
+    | StatusPage
     | Audit
     | Users
     | UserNew
@@ -91,6 +92,7 @@ parser =
         , Parser.map ActionItems (Parser.s "action-items")
         , Parser.map PrintPostmortem (Parser.s "print" </> Parser.s "postmortem" </> Parser.int)
         , Parser.map Status (Parser.s "status")
+        , Parser.map StatusPage (Parser.s "status-page")
         , Parser.map OnCall (Parser.s "oncall")
         , Parser.map Schedule (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int)
         , Parser.map Audit (Parser.s "audit")
@@ -204,6 +206,9 @@ href route =
 
         Status ->
             "/status"
+
+        StatusPage ->
+            "/status-page"
 
         Audit ->
             "/audit"
@@ -322,6 +327,9 @@ permission route =
         Schedule _ ->
             Just "oncall.read"
 
+        StatusPage ->
+            Just "status.edit"
+
         Audit ->
             Just "audit.read"
 
@@ -439,6 +447,9 @@ key route =
         Schedule _ ->
             "oncall"
 
+        StatusPage ->
+            "status-page"
+
         Audit ->
             "audit"
 
@@ -548,6 +559,9 @@ title locale route =
 
         Status ->
             pick "Status" "Status"
+
+        StatusPage ->
+            pick "Status page" "Statusside"
 
         Audit ->
             pick "Audit log" "Revisjonslogg"

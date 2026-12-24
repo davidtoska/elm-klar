@@ -47,6 +47,7 @@ import Page.Silences as Silences
 import Page.Simulator as Simulator
 import Page.Slo as Slo
 import Page.Slos as Slos
+import Page.StatusEditor as StatusEditor
 import Page.Teams as Teams
 import Page.UserForm as UserForm
 import Page.Users as Users
@@ -80,6 +81,7 @@ type Page
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
     | SchedulePage Schedule.Model
+    | StatusEditorPage StatusEditor.Model
     | SearchPage Search.Model
     | AuditPage Audit.Model
     | UsersPage Users.Model
@@ -118,6 +120,7 @@ type Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
     | ScheduleMsg Schedule.Msg
+    | StatusEditorMsg StatusEditor.Msg
     | SearchMsg Search.Msg
     | AuditMsg Audit.Msg
     | UsersMsg Users.Msg
@@ -218,6 +221,9 @@ open ctx route query =
 
         Route.Schedule id ->
             Schedule.init ctx id |> step SchedulePage ScheduleMsg
+
+        Route.StatusPage ->
+            StatusEditor.init ctx |> step StatusEditorPage StatusEditorMsg
 
         Route.Audit ->
             Audit.init ctx query |> step AuditPage AuditMsg
@@ -431,6 +437,9 @@ update ctx msg page =
         ( ScheduleMsg inner, SchedulePage model ) ->
             Schedule.update ctx inner model |> step SchedulePage ScheduleMsg
 
+        ( StatusEditorMsg inner, StatusEditorPage model ) ->
+            StatusEditor.update ctx inner model |> step StatusEditorPage StatusEditorMsg
+
         ( AuditMsg inner, AuditPage model ) ->
             Audit.update ctx inner model |> step AuditPage AuditMsg
 
@@ -515,6 +524,9 @@ isDirty page =
 
         PostmortemFormPage model ->
             PostmortemForm.isDirty model
+
+        StatusEditorPage model ->
+            StatusEditor.isDirty model
 
         _ ->
             False
@@ -642,6 +654,9 @@ view ctx page =
         SchedulePage model ->
             Just (mapParts ScheduleMsg (Schedule.view ctx model))
 
+        StatusEditorPage model ->
+            Just (mapParts StatusEditorMsg (StatusEditor.view ctx model))
+
         DeclarePage model ->
             Just (mapParts DeclareMsg (DeclareIncident.view ctx model))
 
@@ -717,6 +732,9 @@ shortcuts ctx wrap page =
 
         LogsPage _ ->
             Logs.shortcuts ctx (LogsMsg >> wrap)
+
+        StatusEditorPage model ->
+            StatusEditor.shortcuts ctx (StatusEditorMsg >> wrap) model
 
         _ ->
             []

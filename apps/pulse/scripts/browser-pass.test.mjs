@@ -83,6 +83,7 @@ async function coreRoutes() {
     ['/admin/roles', 'Roller og tillatelser'],
     ['/reports/reliability', 'Pålitelighetsrapport'],
     ['/reports/alerts', 'Varselstøy'],
+    ['/status-page', 'Statusside'],
     ['/settings', 'Innstillinger'],
     ['/print/incident/1000'],
     ['/print/postmortem/1'],
@@ -91,7 +92,7 @@ async function coreRoutes() {
   ];
 }
 
-const bare = (path) => path.startsWith('/status') || path.startsWith('/print');
+const bare = (path) => path === '/status' || path.startsWith('/print');
 
 async function arrive(path, title) {
   await open(path);

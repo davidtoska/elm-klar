@@ -175,3 +175,10 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - X2 (24 Dec): no KLAR GAP marker; server and seed only, plus one sentence in the incident's chart card.
 
 - X12 client (B30): no KLAR GAP marker left (the burn-rate fields arrived on the server in the same run). Notes: (1) a `Form.select` is a button with a listbox, not a text box (the browser case clicks it, then the option); (2) `Spec.shownWhen` hides the latency threshold until Kind is Latency, and the server key `targetPpm` is used for the percent field so a server problem lands on it; (3) the form is one module (`Page/SloForm.elm`) shared by the list and the detail, answering with an `Event`.
+
+## X8 (24 Dec 2026)
+
+- `Chart.heatmap` with 90 date columns in a narrow card thins its column labels but still cuts each one ("15 ...", "1 O..."), so no date can be read. Wanted: fewer labels before a label is cut. No workaround; the hidden table has the dates.
+- `Timeline.compact` puts the description on the title's line and cuts it with an ellipsis. The docs say it "follows" the title, not that text is lost. The public status page used it, and a planned maintenance could not be read. Now an ordinary timeline.
+- `Klar.Splitter` needs a fixed height, also under `stackBelow`, where each pane becomes a box of that height that scrolls inside the page. For an editor beside a preview on a page that also must work at 390 px a `Layout.grid` was the better fit.
+- `Sortable`, `History`, `InlineEdit` and `MarkdownEditor` worked together from the docs alone; the page compiled at the first try. The one thing to work out was that controls that keep a text of their own must be given the draft's text after an undo (`InlineEdit.setValue`, `MarkdownEditor.setValue`).

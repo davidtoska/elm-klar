@@ -1,4 +1,4 @@
-module Page.PublicStatus exposing (Model, Msg, init, update, view)
+module Page.PublicStatus exposing (Model, Msg, blank, init, preview, tone, update, view)
 
 {-| Screen 26: the public status page, with no session and no shell (plan 5.6). The language is the
 browser's, with a switch; the mode follows the browser. The page asks for `/api/public/status` and
@@ -127,6 +127,21 @@ view model =
         ]
 
 
+{-| The page as the editor shows it beside the draft (screen 25): the same view, with the title in place of the header.
+-}
+preview : Settings -> Model -> Page -> Html Msg
+preview settings model page =
+    Layout.stack [ Layout.gap 4 ]
+        (Html.strong [] [ Html.text page.title ] :: body { model | settings = settings } page)
+
+
+{-| A page that asks for nothing: what `preview` keeps its opened posts in.
+-}
+blank : Settings -> Model
+blank settings =
+    { settings = settings, page = Remote.NotAsked, past = Accordion.init "status-past" }
+
+
 body : Model -> Page -> List (Html Msg)
 body model page =
     let
@@ -200,9 +215,25 @@ postView model p =
               else
                 Badge.view [ Badge.tone (tone p.impact), Badge.outline, Badge.settings model.settings ] (Copy.impactName l p.impact)
             ]
-        , Html.small [] [ Html.text (String.join ", " p.components ++ " · " ++ Copy.sinceText l (Settings.dateTime model.settings p.startsAt)) ]
+        , Html.small [] [ Html.text (String.join ", " p.components ++ " · " ++ when model p) ]
         , updates model p
         ]
+
+
+{-| A maintenance says from when to when, an incident since when.
+-}
+when : Model -> Post -> String
+when model p =
+    let
+        text =
+            Settings.dateTime model.settings
+    in
+    case ( p.kind, p.endsAt ) of
+        ( "maintenance", Just ends ) ->
+            text p.startsAt ++ " – " ++ text ends
+
+        _ ->
+            Copy.sinceText (Settings.locale model.settings) (text p.startsAt)
 
 
 updates : Model -> Post -> Html Msg
@@ -211,7 +242,7 @@ updates model p =
         l =
             Settings.locale model.settings
     in
-    Timeline.view [ Timeline.compact, Timeline.ungrouped, Timeline.ariaLabel p.title, Timeline.headingLevel 4, Timeline.settings model.settings ]
+    Timeline.view [ Timeline.ungrouped, Timeline.ariaLabel p.title, Timeline.headingLevel 4, Timeline.settings model.settings ]
         (List.map
             (\u ->
                 Timeline.event (String.fromInt (Time.posixToMillis u.at)) u.at (Copy.stateName l u.state)

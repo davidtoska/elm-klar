@@ -35,6 +35,10 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Slice X8 (24 Dec 2026)
+
+X8 adds the status page editor at `/status-page` for those with `status.edit` (admin, lead, comms): order, names, groups and services of the components with undo and redo, a preview drawn by the public page's own view, Save with the page's version, and posts that are published at once. Server: `status_edit.go` (`PUT /status-page`); a maintenance post sent without a state takes it from its times. Tests: `status_edit_test.go` (3), `tests/StatusDraftTest.elm` (9), browser file `browser-statuspage.test.mjs` (4: J14, a component, posts, roles). The browser files from here on share `scripts/steps.mjs`. The public page no longer cuts a long update to one line, and a maintenance says from when to when.
+
 ## Slice S21 (17 Dec 2026)
 
 S21 (B26) adds the status page: `/status` for anyone (no session, no shell, EN / NB switch), fed by incidents. On an incident the composer has a Public update mode (status, impact, four templates, a preview of what the public reads); the first update creates the post, later ones extend it, Resolved closes it. A silence saved with "show on the status page" becomes planned maintenance that the tick starts and completes. Server: `statuspage.go`, `status_write.go`, `seed_statuspage.go` (9 components, 70 posts); Go tests `status_test.go` (6); elm-test `StatusTest.elm`; browser file `browser-status.test.mjs` (J9 and the maintenance case).

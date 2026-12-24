@@ -108,6 +108,11 @@ navigation ctx =
 
               else
                 []
+            , if ctx.can "status.edit" then
+                [ item Route.StatusPage (Route.title l Route.StatusPage) Icon.globe ]
+
+              else
+                []
             , if ctx.can "logs.read" then
                 [ item Route.Logs (Logs.navLogs l) Icon.fileText ]
 

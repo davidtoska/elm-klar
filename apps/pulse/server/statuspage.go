@@ -26,6 +26,8 @@ type componentOut struct {
 	Status        string  `json:"status"`
 	UptimePercent float64 `json:"uptimePercent"`
 	Days          []int   `json:"days"`
+	// Services is filled for the editor only; the public answer never names a service.
+	Services []serviceLink `json:"services,omitempty"`
 }
 
 type updateOut struct {
@@ -322,6 +324,15 @@ func statusSnapshot(db DB, now time.Time, internal bool) (*statusOut, error) {
 		out.Components = append(out.Components, c)
 	}
 	rows.Close()
+	if internal {
+		links, err := linkedServices(db)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out.Components {
+			out.Components[i].Services = links[out.Components[i].ID]
+		}
+	}
 	out.Status = rankStatus[worst]
 	if out.Status == "operational" {
 		for _, c := range out.Components {

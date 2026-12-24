@@ -2061,7 +2061,7 @@ the order in which the slice lists its work.
   the field in the `Modal`; the tiles equal `/api/action-items/summary` and a tile click
   sets its filter in the address; marking done and Undo leave the row as it was (API);
   `LeaveGuard` asks on a dirty draft.
-- [ ] X8 Status page editor. Needs S21. `PUT /status-page`; screen 25 with `Sortable`,
+- [x] (24 Dec: `PUT /status-page`, `/status-page` with undo, preview and posts, 3 Go tests, 9 elm-tests; browser-statuspage 4/4) X8 Status page editor. Needs S21. `PUT /status-page`; screen 25 with `Sortable`,
   `History`, preview, posts.
   Done when: J14 passes; undo after three changes restores the first order; the preview
   equals `/status` after Save.

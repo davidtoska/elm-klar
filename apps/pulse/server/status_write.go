@@ -218,6 +218,11 @@ func (s *Server) createStatusPost(c *Ctx) (any, error) {
 	} else if b.Kind != "incident" {
 		return nil, c.invalid(map[string]string{"kind": c.Say("Choose incident or maintenance.", "Velg hendelse eller vedlikehold.")})
 	}
+	// A maintenance with no state gets the one its times say.
+	fromTimes := b.Kind == "maintenance" && b.State == ""
+	if fromTimes {
+		b.State = "scheduled"
+	}
 	if err := c.checkUpdateText(&b, states); err != nil {
 		return nil, err
 	}
@@ -240,6 +245,9 @@ func (s *Server) createStatusPost(c *Ctx) (any, error) {
 			f["endsAt"] = c.Say("It must end after it starts.", "Den må slutte etter at den starter.")
 		}
 		ends = sql.NullString{String: stamp(e), Valid: true}
+		if fromTimes {
+			b.State = maintenanceState(now, starts, e)
+		}
 	} else if b.Kind == "maintenance" {
 		f["endsAt"] = c.Say("Choose when it ends.", "Velg når den slutter.")
 	}
