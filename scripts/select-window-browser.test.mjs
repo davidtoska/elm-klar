@@ -6,8 +6,9 @@
 //      list scrolled, down and up, with and without group headings; the row that was pressed
 //      is the same element before and after the redraw;
 //   2. focus stays in the search box, and aria-activedescendant never names a missing element;
-//   3. `open` from code brings a control that was scrolled away into view with its list, with
-//      focus in the search box; a control in view scrolls nothing.
+//   3. `open` from code brings a control that was scrolled away into view with its popup, with
+//      focus in the popup; a control in view scrolls nothing. Every picker with an `open`:
+//      Select, MultiSelect, TreeSelect, Cascader and the date and time pickers.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,10 +30,15 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Klar
 import Klar.Autocomplete as Autocomplete
+import Klar.Cascader as Cascader
+import Klar.DatePicker as DatePicker
+import Klar.DateRangePicker as DateRangePicker
+import Klar.DateTimePicker as DateTimePicker
 import Klar.Ids as Ids
 import Klar.MultiSelect as MultiSelect
 import Klar.Picking as Picking
 import Klar.Select as Select
+import Klar.TimePicker as TimePicker
 import Klar.TreeSelect as TreeSelect
 
 
@@ -44,6 +50,13 @@ type alias Model =
     , text : Autocomplete.State String
     , far : Select.State String
     , farMulti : MultiSelect.State String
+    , farTree : TreeSelect.State TreeSelect.Single String
+    , farTrees : TreeSelect.State TreeSelect.Multiple String
+    , farCascader : Cascader.State String
+    , farDate : DatePicker.State
+    , farRange : DateRangePicker.State
+    , farDateTime : DateTimePicker.State
+    , farTime : TimePicker.State
     }
 
 
@@ -55,8 +68,22 @@ type Msg
     | Text (Autocomplete.Msg String)
     | Far (Select.Msg String)
     | FarMulti (MultiSelect.Msg String)
+    | FarTree (TreeSelect.Msg String)
+    | FarTrees (TreeSelect.Msg String)
+    | FarCascader (Cascader.Msg String)
+    | FarDate DatePicker.Msg
+    | FarRange DateRangePicker.Msg
+    | FarDateTime DateTimePicker.Msg
+    | FarTime TimePicker.Msg
     | OpenFar
     | OpenFarMulti
+    | OpenFarTree
+    | OpenFarTrees
+    | OpenFarCascader
+    | OpenFarDate
+    | OpenFarRange
+    | OpenFarDateTime
+    | OpenFarTime
 
 
 main : Program () Model Msg
@@ -71,6 +98,13 @@ main =
                   , text = Autocomplete.init "text"
                   , far = Select.init "far" |> Select.setValue (Just "Product 250")
                   , farMulti = MultiSelect.init "far-multi"
+                  , farTree = TreeSelect.init "far-tree" TreeSelect.single
+                  , farTrees = TreeSelect.init "far-trees" TreeSelect.multiple
+                  , farCascader = Cascader.init "far-cascader"
+                  , farDate = DatePicker.init "far-date"
+                  , farRange = DateRangePicker.init "far-range"
+                  , farDateTime = DateTimePicker.init "far-date-time"
+                  , farTime = TimePicker.init "far-time"
                   }
                 , Cmd.none
                 )
@@ -110,6 +144,48 @@ update msg model =
         OpenFarMulti ->
             MultiSelect.open model.farMulti |> Tuple.mapBoth (\s -> { model | farMulti = s }) (Cmd.map FarMulti)
 
+        FarTree inner ->
+            TreeSelect.update inner model.farTree |> Tuple.mapBoth (\s -> { model | farTree = s }) (Cmd.map FarTree)
+
+        OpenFarTree ->
+            TreeSelect.open model.farTree |> Tuple.mapBoth (\s -> { model | farTree = s }) (Cmd.map FarTree)
+
+        FarTrees inner ->
+            TreeSelect.update inner model.farTrees |> Tuple.mapBoth (\s -> { model | farTrees = s }) (Cmd.map FarTrees)
+
+        OpenFarTrees ->
+            TreeSelect.open model.farTrees |> Tuple.mapBoth (\s -> { model | farTrees = s }) (Cmd.map FarTrees)
+
+        FarCascader inner ->
+            Cascader.update inner model.farCascader |> Tuple.mapBoth (\s -> { model | farCascader = s }) (Cmd.map FarCascader)
+
+        OpenFarCascader ->
+            Cascader.open model.farCascader |> Tuple.mapBoth (\s -> { model | farCascader = s }) (Cmd.map FarCascader)
+
+        FarDate inner ->
+            DatePicker.update inner model.farDate |> Tuple.mapBoth (\s -> { model | farDate = s }) (Cmd.map FarDate)
+
+        OpenFarDate ->
+            DatePicker.open [] model.farDate |> Tuple.mapBoth (\s -> { model | farDate = s }) (Cmd.map FarDate)
+
+        FarRange inner ->
+            DateRangePicker.update inner model.farRange |> Tuple.mapBoth (\s -> { model | farRange = s }) (Cmd.map FarRange)
+
+        OpenFarRange ->
+            DateRangePicker.open [] model.farRange |> Tuple.mapBoth (\s -> { model | farRange = s }) (Cmd.map FarRange)
+
+        FarDateTime inner ->
+            DateTimePicker.update inner model.farDateTime |> Tuple.mapBoth (\s -> { model | farDateTime = s }) (Cmd.map FarDateTime)
+
+        OpenFarDateTime ->
+            DateTimePicker.open [] model.farDateTime |> Tuple.mapBoth (\s -> { model | farDateTime = s }) (Cmd.map FarDateTime)
+
+        FarTime inner ->
+            TimePicker.update inner model.farTime |> Tuple.mapBoth (\s -> { model | farTime = s }) (Cmd.map FarTime)
+
+        OpenFarTime ->
+            TimePicker.open [] model.farTime |> Tuple.mapBoth (\s -> { model | farTime = s }) (Cmd.map FarTime)
+
 
 names : List String
 names =
@@ -119,6 +195,11 @@ names =
 products : List (Select.Option String)
 products =
     List.map (\name -> Select.option name name) names
+
+
+nodes : List (Picking.Node String)
+nodes =
+    List.map (\name -> Picking.leaf Ids.string name name) names
 
 
 groupedProducts : List (Select.Option String)
@@ -133,10 +214,17 @@ view model =
         , Html.div [ Attr.style "width" "320px", Attr.style "padding" "16px" ]
             [ Html.button [ Attr.id "open-far", Events.onClick OpenFar ] [ Html.text "Open far" ]
             , Html.button [ Attr.id "open-far-multi", Events.onClick OpenFarMulti ] [ Html.text "Open far multi" ]
+            , Html.button [ Attr.id "open-far-tree", Events.onClick OpenFarTree ] [ Html.text "Tree" ]
+            , Html.button [ Attr.id "open-far-trees", Events.onClick OpenFarTrees ] [ Html.text "Trees" ]
+            , Html.button [ Attr.id "open-far-cascader", Events.onClick OpenFarCascader ] [ Html.text "Cascader" ]
+            , Html.button [ Attr.id "open-far-date", Events.onClick OpenFarDate ] [ Html.text "Date" ]
+            , Html.button [ Attr.id "open-far-range", Events.onClick OpenFarRange ] [ Html.text "Range" ]
+            , Html.button [ Attr.id "open-far-date-time", Events.onClick OpenFarDateTime ] [ Html.text "Date and time" ]
+            , Html.button [ Attr.id "open-far-time", Events.onClick OpenFarTime ] [ Html.text "Time" ]
             , Select.view Flat [ Select.label "Flat", Select.options products ] model.flat
             , Select.view Grouped [ Select.label "Grouped", Select.options groupedProducts ] model.grouped
             , MultiSelect.view Multi [ MultiSelect.label "Multi", MultiSelect.options products ] model.multi
-            , TreeSelect.view Tree [ TreeSelect.label "Tree", TreeSelect.nodes (List.map (\name -> Picking.leaf Ids.string name name) names) ] model.tree
+            , TreeSelect.view Tree [ TreeSelect.label "Tree", TreeSelect.nodes nodes ] model.tree
             , Autocomplete.view Text [ Autocomplete.label "Text", Autocomplete.minChars 0, Autocomplete.options products ] model.text
             ]
         , Html.div [ Attr.id "box", Attr.style "height" "300px", Attr.style "overflow" "auto", Attr.style "border" "1px solid" ]
@@ -144,6 +232,13 @@ view model =
             , Html.div [ Attr.style "width" "320px" ]
                 [ Select.view Far [ Select.label "Far", Select.options products ] model.far
                 , MultiSelect.view FarMulti [ MultiSelect.label "Far multi", MultiSelect.options products ] model.farMulti
+                , TreeSelect.view FarTree [ TreeSelect.label "Far tree", TreeSelect.nodes nodes ] model.farTree
+                , TreeSelect.view FarTrees [ TreeSelect.label "Far trees", TreeSelect.nodes nodes ] model.farTrees
+                , Cascader.view FarCascader [ Cascader.label "Far cascader", Cascader.nodes nodes ] model.farCascader
+                , DatePicker.view FarDate [ DatePicker.label "Far date" ] model.farDate
+                , DateRangePicker.view FarRange [ DateRangePicker.label "Far range" ] model.farRange
+                , DateTimePicker.view FarDateTime [ DateTimePicker.label "Far date and time" ] model.farDateTime
+                , TimePicker.view FarTime [ TimePicker.label "Far time" ] model.farTime
                 ]
             , Html.div [ Attr.style "height" "1200px" ] [ Html.text "Tall" ]
             ]
@@ -268,34 +363,54 @@ test('long lists: a redraw between press and release loses no click, and open co
   }
 
   await open(b, url);
-  for (const id of ['far', 'far-multi']) {
-    await t.test(`${id}: open from code brings the control and its list into view`, async () => {
+  // the field that takes focus first, the popup, and a row or a day of it
+  const option = '[role=option], [role=treeitem]';
+  const day = '.klar-calendar [role=gridcell]';
+  const pickers = [
+    { id: 'far', row: option },
+    { id: 'far-multi', row: option },
+    { id: 'far-tree', row: option },
+    { id: 'far-trees', row: option },
+    { id: 'far-cascader', row: option },
+    { id: 'far-date', row: day },
+    { id: 'far-range', field: 'far-range-from', row: day },
+    { id: 'far-date-time', field: 'far-date-time-date', popup: 'far-date-time-date-popup', row: day },
+    { id: 'far-time', row: option, inField: true },
+  ];
+  for (const { id, field = id, popup = `${id}-popup`, row, inField } of pickers) {
+    await t.test(`${id}: open from code brings the control and its popup into view`, async () => {
+      const opened = async () => {
+        await clickAt(b, await center(b, `#open-${id}`));
+        await b.wait(`!!document.getElementById('${popup}')`, 'the popup');
+        await b.wait(inField ? `document.activeElement.id === '${field}'` : `document.getElementById('${popup}').contains(document.activeElement)`, 'focus in the popup');
+        await settle(b);
+      };
+      const scrolled = () => b.evaluate(`document.getElementById('box').scrollTop`);
       await b.evaluate(`document.getElementById('box').scrollTop = 0`);
       await settle(b);
-      await clickAt(b, await center(b, `#open-${id}`));
-      await b.wait(`document.activeElement && document.activeElement.id === '${id}-search'`, 'focus in the search box');
-      await settle(b);
+      await opened();
       const seen = await b.evaluate(`(() => {
         const box = document.getElementById('box').getBoundingClientRect();
-        const field = document.getElementById('${id}').getBoundingClientRect();
-        const list = document.getElementById('${id}-popup').getBoundingClientRect();
-        const row = document.querySelector('#${id}-popup [role=option]');
-        const at = document.querySelector('#${id}-popup .klar-vlist').getBoundingClientRect();
+        const field = document.getElementById('${field}').getBoundingClientRect();
+        const popup = document.getElementById('${popup}');
+        const list = popup.getBoundingClientRect();
+        const hit = [...popup.querySelectorAll('${row}')].some(e => {
+          const r = e.getBoundingClientRect();
+          return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('${row}');
+        });
         return { field: field.top >= box.top - 1 && field.bottom <= box.bottom + 1, list: list.top >= 0 && list.bottom <= innerHeight,
-          beside: Math.min(Math.abs(list.top - field.bottom), Math.abs(field.top - list.bottom)) < 12,
-          hit: !!document.elementFromPoint(at.x + 40, at.y + at.height / 2)?.closest('[role=option]'),
+          beside: Math.min(Math.abs(list.top - field.bottom), Math.abs(field.top - list.bottom)) < 12, hit,
           where: [box.top, box.bottom, field.top, field.bottom, list.top, list.bottom] };
       })()`);
       assert.deepEqual({ ...seen, where: 0 }, { field: true, list: true, beside: true, hit: true, where: 0 }, JSON.stringify(seen));
       if (id === 'far') assert.match(await b.evaluate(`document.getElementById('far-search').getAttribute('aria-activedescendant') || ''`), /far-opt-249/, 'the chosen option is highlighted');
       // in view now: opening again scrolls nothing
       await b.key('Escape');
+      await b.wait(`!document.getElementById('${popup}')`, 'the popup closed');
       await settle(b);
-      const before = await b.evaluate(`document.getElementById('box').scrollTop`);
-      await clickAt(b, await center(b, `#open-${id}`));
-      await b.wait(`document.activeElement && document.activeElement.id === '${id}-search'`, 'focus in the search box');
-      await settle(b);
-      assert.equal(await b.evaluate(`document.getElementById('box').scrollTop`), before, 'a control in view scrolls nothing');
+      const before = await scrolled();
+      await opened();
+      assert.equal(await scrolled(), before, 'a control in view scrolls nothing');
       await b.key('Escape');
       await settle(b);
     });

@@ -554,7 +554,7 @@ the one from `update`.
 open : State id -> ( State id, Cmd (Msg id) )
 open (State state) =
     ( State { state | open = True, query = "", searched = "", highlighted = Nothing, list = VirtualList.reset state.list, fromCode = True }
-    , ChoicePopup.focusRevealing { field = state.id, search = searchId state.id } NoOp
+    , ChoicePopup.focusRevealing { field = state.id, inside = searchId state.id } NoOp
     )
 
 

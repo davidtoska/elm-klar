@@ -559,7 +559,8 @@ isOpen (State s) =
 {-| Opens the calendar of the date part and moves the focus into it, after
 reading any pending text, as [DatePicker.open](Klar-DatePicker#open) does. Pass
 the same attributes as to `view`. A control that is `disabled` or `readOnly`
-stays closed.
+stays closed. A control that is scrolled away is brought into view first, with its
+calendar; a control in view scrolls nothing.
 -}
 open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 open attributes (State s) =

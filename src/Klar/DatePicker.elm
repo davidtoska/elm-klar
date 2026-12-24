@@ -385,7 +385,9 @@ setLimits attributes (State s) =
 {-| Opens the calendar and moves the focus into it, after reading any pending
 text. It opens on the chosen date, or else on the day today of the `settings`, kept
 inside `min` and `max`. Pass the same attributes as to `view`: the limits come
-from them. A field that is `disabled` or `readOnly` stays closed.
+from them. A field that is `disabled` or `readOnly` stays closed. A field that is
+scrolled away is brought into view first, with its calendar; a field in view scrolls
+nothing.
 -}
 open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 open attributes (State s) =
@@ -400,7 +402,11 @@ open attributes (State s) =
         ( State s, Cmd.none )
 
     else
-        openPopup (Parse.boundsOf rules) (readPending rules s) s
+        let
+            (State opened) =
+                Tuple.first (openPopup (Parse.boundsOf rules) (readPending rules s) s)
+        in
+        ( State opened, Cmd.map CalendarMsg (CalendarCore.focusRevealing s.id opened.calendar) )
 
 
 {-| The pending text of the field, read with the rules.

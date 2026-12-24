@@ -437,7 +437,7 @@ setLimits attributes (State s) =
 Pending text is read first, and the list scrolls to the time closest to the
 chosen one (or to 08:00). The limits and the step come from the attributes, so
 pass the same list as to `view`. A field that is `disabled` or `readOnly` stays
-closed.
+closed. A field that is scrolled away is brought into view, with its list.
 -}
 open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 open attributes (State s) =

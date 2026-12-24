@@ -19,6 +19,7 @@ import Klar.Calendar.Types as Types exposing (Attribute(..), Bounds, Config, Ctx
 import Klar.Calendar.Util as Util
 import Klar.Date as Date exposing (Date)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
@@ -275,6 +276,15 @@ backInner s =
 focus : State -> Cmd Msg
 focus (State s) =
     Internal.focus (focusTarget (started s)) Noop
+
+
+{-| The focus of a date field whose calendar is opened from code: `field` first, which
+brings a field that is scrolled away into view, then the calendar
+(`ChoicePopup.focusRevealing`).
+-}
+focusRevealing : String -> State -> Cmd Msg
+focusRevealing field (State s) =
+    ChoicePopup.focusRevealing { field = field, inside = focusTarget (started s) } Noop
 
 
 focusTarget : Inner -> String

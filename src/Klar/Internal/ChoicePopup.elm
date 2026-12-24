@@ -158,18 +158,19 @@ focusLeft ids msgs =
         |> Decode.andThen identity
 
 
-{-| Focus for a list opened from code, whose field may be scrolled away: the field
+{-| Focus for a popup opened from code, whose field may be scrolled away: the field
 (`field`) takes focus first, which makes the browser scroll it into view in the page
-and in every scrolling box around it, then the search box of the list (`search`), which
-is in a fixed popup and scrolls nothing. The popup hangs on the field, so it comes along.
-A field in view scrolls nothing. The same way as `Klar.Menu.Core.openRevealing`; focus
-stays inside the anchor, so `onFocusLeave` does not close the list.
+and in every scrolling box around it, then the element in the popup (`inside`: the search
+box of a list, a day of a calendar), which is in a fixed popup and scrolls nothing. The
+popup hangs on the field, so it comes along. A field in view scrolls nothing. The same way
+as `Klar.Menu.Core.openRevealing`; focus stays inside the anchor, so `onFocusLeave` does
+not close a list.
 -}
-focusRevealing : { field : String, search : String } -> msg -> Cmd msg
+focusRevealing : { field : String, inside : String } -> msg -> Cmd msg
 focusRevealing ids done =
     Dom.focus ids.field
         |> Task.onError (\_ -> Task.succeed ())
-        |> Task.andThen (\_ -> Dom.focus ids.search)
+        |> Task.andThen (\_ -> Dom.focus ids.inside)
         |> Task.attempt (\_ -> done)
 
 
