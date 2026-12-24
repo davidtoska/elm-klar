@@ -89,6 +89,42 @@ INSERT INTO jobs SELECT i, 1+i%2, CASE WHEN i%3=0 THEN NULL ELSE i%3 END, CASE W
 	}
 }
 
+// With Joins the page is chosen from From alone. A sort that names a column of Joins or an
+// alias of Columns is an error, never rows picked by another rule.
+func TestListJoinsSortsByFrom(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.app.DB().Exec(`CREATE TABLE cust(id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE ord(id INTEGER PRIMARY KEY, cust INTEGER, n INTEGER);
+WITH RECURSIVE i(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM i WHERE i<60) INSERT INTO cust SELECT i, 'c'||(100-i) FROM i;
+INSERT INTO ord SELECT id, 1+id%50, id%7 FROM cust;`); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Route("GET /api/ord", SignedIn, func(c *Ctx[*user]) (any, error) {
+		// n is an alias of Columns and a column of ord: the column decides.
+		l := List{Columns: "o.id, 100-o.n AS n, c.name AS label, o.id%10 AS total", From: "ord o", Joins: "JOIN cust c ON c.id=o.cust", Key: "o.id",
+			Sorts: map[string]string{"joined": "c.name", "bare": "name", "alias": "total", "inside": "abs(total)", "n": "n", "column": "o.n"}}
+		p, err := c.Page(&l, func(rows *sql.Rows) (any, error) {
+			var id, n, total int
+			var label string
+			return &id, rows.Scan(&id, &n, &label, &total)
+		})
+		if err != nil {
+			return err.Error(), nil
+		}
+		return p, nil
+	})
+	h.signIn("carl@example.com")
+	for sort, column := range map[string]string{"joined": "c.name", "bare": "name", "alias": "total", "inside": "total"} {
+		if a := h.call("GET", "/api/ord?sort="+sort, ""); !strings.Contains(a.body, "no such column: "+column) {
+			t.Errorf("%s: %s", sort, a.body)
+		}
+	}
+	a, b := h.call("GET", "/api/ord?sort=n&page=2&pageSize=20", ""), h.call("GET", "/api/ord?sort=column&page=2&pageSize=20", "")
+	if len(items(t, a)) != 20 || a.body != b.body {
+		t.Errorf("sort by n: %s\nby o.n:    %s", a.body, b.body)
+	}
+}
+
 func TestListSortIsAKey(t *testing.T) {
 	h := newHarness(t)
 	sorts := map[string]string{"at": "number", "customer": "customer"}

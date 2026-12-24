@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,8 @@ func open(t *testing.T) *klar.App[*user] {
 CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE codes(code TEXT, label TEXT);
 CREATE TABLE orders(id INTEGER PRIMARY KEY, number TEXT, customer INTEGER, note TEXT, code TEXT);
+CREATE TABLE språk(id INTEGER PRIMARY KEY, navn TEXT);
+CREATE TABLE "order lines"(id INTEGER PRIMARY KEY, note TEXT);
 CREATE INDEX orders_number ON orders(number);`}},
 		LoadUser:    func(klar.DB, int64) (*user, error) { return &user{}, nil },
 		Credentials: func(klar.DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
@@ -50,6 +53,15 @@ CREATE INDEX orders_number ON orders(number);`}},
 		}
 		return c.Page(&l, func(rows *sql.Rows) (any, error) { return nil, nil })
 	})
+	for path, from := range map[string]string{"plain": "språk", "alias": "språk å", "quoted": "\"språk\" AS s", "other": "orders språket", "space": "\"order lines\" l", "bare": "[order lines]"} {
+		app.Route("GET /api/names/"+path, klar.Public, func(c *klar.Ctx[*user]) (any, error) {
+			l := klar.List{Columns: "1", From: from, Sorts: map[string]string{"navn": "navn", "note": "note"}, Key: "id"}
+			return c.Page(&l, func(rows *sql.Rows) (any, error) { return nil, nil })
+		})
+	}
+	app.Route("GET /api/count", klar.Public, func(c *klar.Ctx[*user]) (any, error) {
+		return c.All(&klar.List{Columns: "id", From: "orders", Sorts: map[string]string{"note": "note"}, Sort: "note"}, 0, nil)
+	})
 	app.Route("GET /api/orders/{id}", klar.Public, func(c *klar.Ctx[*user]) (any, error) { return nil, c.NotFound() })
 	app.Route("GET /api/secret", klar.SignedIn, func(c *klar.Ctx[*user]) (any, error) { return nil, nil })
 	for i := 0; i < 3; i++ {
@@ -62,16 +74,50 @@ CREATE INDEX orders_number ON orders(number);`}},
 
 func TestHits(t *testing.T) {
 	app := open(t)
+	routes := slices.DeleteFunc(app.Routes(), func(r klar.Route) bool { return strings.HasPrefix(r.Pattern, "/api/names/") })
 	var hits Hits
 	s := hits.Wrap(app)
 	for _, path := range []string{"/api/orders?pageSize=1", "/api/orders/7", "/api/secret", "/api/lost", "/"} {
 		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
 	}
 	// The record and the secret were refused, so nothing has shown that they work.
-	want := "GET /api/health,POST /api/session,GET /api/session,DELETE /api/session,GET /api/orders/{id},GET /api/secret"
-	if got := strings.Join(hits.Missed(app.Routes()), ","); got != want {
+	want := "GET /api/health,POST /api/session,GET /api/session,DELETE /api/session,GET /api/count,GET /api/orders/{id},GET /api/secret"
+	if got := strings.Join(hits.Missed(routes), ","); got != want {
 		t.Fatalf("missed %s", got)
 	}
+}
+
+// A table's name may hold any letter, and a quoted one a space.
+func TestScansNames(t *testing.T) {
+	app := open(t)
+	for path, want := range map[string]string{
+		"plain?sort=navn": "språk", "alias?sort=navn": "språk", "quoted?sort=navn": "språk",
+		"other?sort=note": "orders", "space?sort=note": "order lines", "bare?sort=note": "order lines",
+	} {
+		got, err := Scans(app, httptest.NewRequest("GET", "/api/names/"+path, nil))
+		if err != nil || strings.Join(got, ",") != want {
+			t.Errorf("%s: %v %v, want %q", path, got, err, want)
+		}
+	}
+}
+
+// The answer is the same where the request finds no row to read.
+func TestScansEmpty(t *testing.T) {
+	app := open(t)
+	check := func(path, want string) {
+		t.Helper()
+		got, err := Scans(app, httptest.NewRequest("GET", path, nil))
+		if err != nil || strings.Join(got, ",") != want {
+			t.Errorf("%s: %v %v, want %q", path, got, err, want)
+		}
+	}
+	check("/api/orders?sort=note&page=2", "orders")
+	if _, err := app.DB().Exec("DELETE FROM orders"); err != nil {
+		t.Fatal(err)
+	}
+	check("/api/orders?sort=note", "orders")
+	check("/api/orders", "")
+	check("/api/count", "") // it only counts: there is no page to sort
 }
 
 func TestScans(t *testing.T) {
@@ -89,7 +135,7 @@ func TestScans(t *testing.T) {
 			t.Errorf("%s: %v %v, want %q", path, got, err, want)
 		}
 	}
-	if len(hits.Missed(app.Routes())) != 6 {
+	if len(hits.Missed(app.Routes())) != len(app.Routes())-1 {
 		t.Error("Scans through Hits.Wrap did not count")
 	}
 	for path, want := range map[string]string{"/api/orders/7": "answered 404", "/api/health": "ran no klar.List", "/api/orders?sort=x": "answered 422"} {

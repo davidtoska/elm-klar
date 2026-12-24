@@ -40,7 +40,11 @@ type List struct {
 	//	Columns: "o.id, o.number, c.name, u.name",
 	//
 	// A join that Where, Search, In, Tenant or a key of Sorts names stays in From (add it
-	// there only when the request filters or sorts by it, if that matters). A scalar
+	// there only when the request filters or sorts by it, if that matters). With Joins a
+	// sort sees From alone: one that names a column of Joins, or an alias Columns gives
+	// ("count(*) AS total"), is a 500 with SQLite's "no such column", and a name that is
+	// both an alias and a column of From is the column. Write such names without double
+	// quotes, since SQLite reads a quoted name it does not find as a text. A scalar
 	// subquery in Columns does the same work as a join here. Each row of From has exactly
 	// one row in Joins: write LEFT JOIN where there may be none, and never a join that
 	// finds several; rows dropped or doubled by Joins are an error of the program, answered
@@ -54,7 +58,8 @@ type List struct {
 	// sort can use a many-column index; the direction applies to each of them. An
 	// expression holds no ASC, DESC or NULLS FIRST/LAST of its own, no ? and no SQL
 	// comment: a list with such an expression answers every request with a 500 that names
-	// the key.
+	// the key. With Joins it names only columns of From, no column of Joins and no alias of
+	// Columns.
 	Sorts map[string]string
 	// Sort is the key of Sorts used when the request names none, and Desc its direction
 	// (never a "-" in the key). "" sorts by Key alone; a text that is no key of Sorts is an
@@ -241,7 +246,7 @@ func (c *Ctx[U]) Filter(l *List) (cond string, args []any, err error) {
 // run counts the rows of a list and calls each for at most limit of them from offset, in
 // the request's sort, all in one read transaction (a change is one already).
 func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (int, error) {
-	order, err := c.order(l)
+	order, shown, err := c.order(l)
 	if err != nil {
 		return 0, err
 	}
@@ -275,7 +280,7 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 	if err := db.QueryRow(query, args...).Scan(&total); err != nil {
 		return 0, err
 	}
-	if limit == 0 || offset >= total {
+	if limit == 0 {
 		return total, nil
 	}
 	args = append(args, limit, offset)
@@ -283,12 +288,24 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 	if l.Joins != "" {
 		// The keys of the page first, from From alone; then the row of each, sorted again.
 		// From stands twice, and so do its values.
-		query = "SELECT " + l.Columns + " FROM " + l.From + " " + l.Joins +
-			" WHERE " + l.Key + " IN (SELECT " + l.Key + " FROM " + l.From + cond + order + " LIMIT ? OFFSET ?)" + order
+		keys := "SELECT " + l.Key + " FROM " + l.From + cond + order + " LIMIT ? OFFSET ?"
+		// Inside the page query a name From does not have would mean a column of Joins or an
+		// alias of Columns (in a WITH too): the wrong rows, sorted anew for each row. So SQLite
+		// first compiles, without running it, the key query alone, where such a name is an error.
+		plan, err := db.Query("EXPLAIN QUERY PLAN "+keys, args...)
+		if err != nil {
+			return 0, fmt.Errorf("klar: with List.Joins, Sorts and Key name only columns of List.From: %w", err)
+		}
+		plan.Close()
+		query = "SELECT " + l.Columns + " FROM " + l.From + " " + l.Joins + " WHERE " + l.Key + " IN (" + keys + ")" + shown
 		args = append(append([]any{}, l.FromArgs...), args...)
 	}
+	// Told even when the page is empty, so klartest.Scans sees the plan without any rows.
 	if err := seen(query, args); err != nil {
 		return 0, err
+	}
+	if offset >= total {
+		return total, nil
 	}
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -368,15 +385,17 @@ func badSort(expr string) string {
 	return ""
 }
 
-// order is the ORDER BY of the request's sort and dir, checked against the list.
-func (c *Ctx[U]) order(l *List) (string, error) {
+// order is the ORDER BY of the request's sort and dir, checked against the list. shown is
+// the same order for the outer query of List.Joins: a term that is one bare name would there
+// mean an alias of Columns before a column of From, and as an expression it does not.
+func (c *Ctx[U]) order(l *List) (order, shown string, err error) {
 	for key, expr := range l.Sorts {
 		if bad := badSort(expr); bad != "" {
-			return "", fmt.Errorf("klar: List.Sorts[%q] = %q %s; the request's dir gives the direction", key, expr, bad)
+			return "", "", fmt.Errorf("klar: List.Sorts[%q] = %q %s; the request's dir gives the direction", key, expr, bad)
 		}
 	}
 	if _, ok := l.Sorts[l.Sort]; l.Sort != "" && !ok {
-		return "", fmt.Errorf("klar: List.Sort is %q, which is no key of List.Sorts (%s); a descending default is List.Desc",
+		return "", "", fmt.Errorf("klar: List.Sort is %q, which is no key of List.Sorts (%s); a descending default is List.Desc",
 			l.Sort, strings.Join(slices.Sorted(maps.Keys(l.Sorts)), ", "))
 	}
 	key, dir := l.Sort, "ASC"
@@ -401,17 +420,19 @@ func (c *Ctx[U]) order(l *List) (string, error) {
 	}
 	if c.params != nil {
 		// Every parameter of the request that did not read, these and the handler's own.
-		return "", c.params.Err()
+		return "", "", c.params.Err()
 	}
-	var order []string
+	var terms, expressions []string
 	for _, expr := range splitTop(l.Sorts[key]) {
-		order = append(order, expr+" "+dir)
+		terms = append(terms, expr+" "+dir)
+		expressions = append(expressions, "+("+expr+") "+dir)
 	}
 	if l.Key != "" {
-		order = append(order, l.Key+" "+dir)
+		terms = append(terms, l.Key+" "+dir)
+		expressions = append(expressions, l.Key+" "+dir)
 	}
-	if len(order) == 0 {
-		return "", nil
+	if len(terms) == 0 {
+		return "", "", nil
 	}
-	return " ORDER BY " + strings.Join(order, ", "), nil
+	return " ORDER BY " + strings.Join(terms, ", "), " ORDER BY " + strings.Join(expressions, ", "), nil
 }

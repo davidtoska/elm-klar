@@ -92,20 +92,30 @@ type Config[U Account] struct {
 	//	Language: func(c *klar.Ctx[*User]) string { return c.User.Language },
 	Language func(c *Ctx[U]) string
 
-	// Wrap puts the application's own handler in front of the package's: it gets the App
-	// and returns what ServeHTTP and Serve then both run. It is called once, by Open. Use it
+	// Wrap puts the application's own handler in front of the package's: it gets a handler
+	// that serves the App (not the *App itself) and returns what ServeHTTP and Serve then both run. It is called once, by Open. Use it
 	// for what is not a route under /api/: a plain handler for another prefix (/v1 with API
 	// keys), a request log. A request the wrapper answers itself gets none of the package's
 	// checks: no session, permission, origin check, Idempotency-Key, transaction, audit row
 	// or security header. Nil serves the App alone.
 	//
-	//	Wrap: func(app http.Handler) http.Handler {
-	//		mux := http.NewServeMux()
-	//		mux.Handle("/v1/", publicAPI)
-	//		mux.Handle("/", app)
-	//		return mux
-	//	},
-	Wrap func(app http.Handler) http.Handler
+	// Open calls Wrap before it returns, so there is no *App yet. A handler that needs the
+	// database declares the variable before Open and reads it when a request comes, never
+	// while Wrap builds the handler:
+	//
+	//	var app *klar.App[*User]
+	//	app, err := klar.Open(klar.Config[*User]{ // in the same scope, or := makes another app
+	//		...
+	//		Wrap: func(next http.Handler) http.Handler {
+	//			mux := http.NewServeMux()
+	//			mux.HandleFunc("GET /v1/orders", func(w http.ResponseWriter, r *http.Request) {
+	//				serveOrders(app.DB(), w, r) // looks up the API key, then answers
+	//			})
+	//			mux.Handle("/", next)
+	//			return mux
+	//		},
+	//	})
+	Wrap func(next http.Handler) http.Handler
 
 	// SessionHeader is for an API whose clients are not browsers, such as RealWorld's: the
 	// session may then also come as "Authorization: Token <token>" or "Bearer <token>"

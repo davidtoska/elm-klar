@@ -85,7 +85,8 @@ func (h *Hits) Missed(routes []klar.Route) []string {
 // handler runs itself are not looked at.
 //
 // Small tables are read whole for good reasons, so a test looks for its large ones. The
-// plan does not depend on how many rows the test has, unless the application runs ANALYZE.
+// plan does not depend on how many rows the test has (it may have none, and the page may be
+// past the end), unless the application runs ANALYZE.
 // A request that is refused, or that runs no list, is an error, so a wrong path cannot pass.
 //
 //	for _, path := range []string{"/api/orders", "/api/orders?sort=customer", "/api/log"} {
@@ -124,8 +125,13 @@ func Scans(app http.Handler, r *http.Request) ([]string, error) {
 }
 
 // whole matches a plan line that reads a table from end to end: "SCAN o", or an index
-// SQLite builds for this one query, "SEARCH c USING AUTOMATIC COVERING INDEX (id=?)".
-var whole = regexp.MustCompile(`^(?:SCAN (\w+)(?: LEFT-JOIN)?$|SEARCH (\w+) USING AUTOMATIC )`)
+// SQLite builds for this one query, "SEARCH c USING AUTOMATIC COVERING INDEX (id=?)". The
+// name may hold any letter and, when the SQL quotes it, a space. A scan along an index,
+// "SCAN o USING INDEX i", matches too, but its "name" is then that of no table.
+var whole = regexp.MustCompile(`^(?:SCAN (.+?)(?: LEFT-JOIN)?$|SEARCH (.+?) USING AUTOMATIC )`)
+
+// nameChar is a character of an unquoted SQLite name: \w, $ and all outside ASCII.
+const nameChar = `[\w$\x{80}-\x{10FFFF}]`
 
 func explain(run probe.Query, query string, args []any, found map[string]bool) error {
 	plan, err := texts(run, "EXPLAIN QUERY PLAN "+query, args, 4)
@@ -162,9 +168,10 @@ func explain(run probe.Query, query string, args []any, found map[string]bool) e
 // their own) gives none.
 func tablesNamed(query, name string, tables map[string]string) []string {
 	var out []string
-	aliased := regexp.MustCompile(`(?i)(\w+)["\x60\]]?\s+(?:AS\s+)?["\x60\[]?` + name + `\b`)
+	aliased := regexp.MustCompile(`(?i)(?:"([^"]+)"|\x60([^\x60]+)\x60|\[([^\]]+)\]|(` + nameChar + `+))\s+(?:AS\s+)?["\x60\[]?` +
+		regexp.QuoteMeta(name) + `(?:$|[^\w$\x{80}-\x{10FFFF}])`)
 	for _, m := range aliased.FindAllStringSubmatch(query, -1) {
-		if t := tables[strings.ToLower(m[1])]; t != "" {
+		if t := tables[strings.ToLower(m[1]+m[2]+m[3]+m[4])]; t != "" {
 			out = append(out, t)
 		}
 	}

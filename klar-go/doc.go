@@ -117,7 +117,9 @@
 //
 // [Config].Wrap puts a handler of the application's own in front of all this, for a plain
 // handler under another prefix (/v1 with API keys) or a request log; both ServeHTTP and
-// Serve run it. What it answers itself has none of the package's checks.
+// Serve run it. What it answers itself has none of the package's checks. Such a handler
+// reaches the database with app.DB() when a request comes, through a variable declared
+// before [Open]; the comment on Wrap shows it.
 //
 // # Language
 //
@@ -207,7 +209,8 @@
 //
 // The names a row shows go in List.Joins, or in scalar subqueries in Columns: the list then
 // counts, sorts and skips rows without them, which is what keeps the last page of a hundred
-// thousand rows fast. A join that Where, Search or Sorts uses stays in From.
+// thousand rows fast. A join that Where, Search or Sorts uses stays in From: with Joins, a
+// sort by one of its columns, or by an alias of Columns, is a 500.
 //
 //	l := klar.List{
 //		Columns: "o.id, o.number, c.name",

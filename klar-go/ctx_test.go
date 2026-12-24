@@ -29,15 +29,25 @@ func (h *harness) reopen(change func(*Config[*user])) {
 func TestWrap(t *testing.T) {
 	h := newHarness(t)
 	calls := 0
+	var app *App[*user] // as the comment on Config.Wrap shows: set by the time a request comes
 	h.reopen(func(cfg *Config[*user]) {
-		cfg.Wrap = func(app http.Handler) http.Handler {
+		cfg.Wrap = func(next http.Handler) http.Handler {
 			calls++
 			mux := http.NewServeMux()
 			mux.HandleFunc("/v1/ping", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "pong") })
-			mux.Handle("/", app)
+			mux.HandleFunc("/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+				var n int
+				err := app.DB().QueryRowContext(r.Context(), "SELECT count(*) FROM orders").Scan(&n)
+				fmt.Fprint(w, n >= 0, err)
+			})
+			mux.Handle("/", next)
 			return mux
 		}
 	})
+	app = h.app
+	if a := h.call("GET", "/v1/orders", ""); a.body != "true <nil>" {
+		t.Fatalf("the database in the wrapper: %d %s", a.status, a.body)
+	}
 	if a := h.call("GET", "/v1/ping", ""); a.body != "pong" || a.header.Get("X-Frame-Options") != "" {
 		t.Fatalf("ServeHTTP: %d %s", a.status, a.body)
 	}
