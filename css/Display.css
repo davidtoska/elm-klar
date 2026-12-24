@@ -355,7 +355,7 @@
   grid-template-columns: min(var(--klar-chart-gutter, 40px), 38%) minmax(0, 1fr);
   grid-template-rows: var(--klar-chart-h, 220px) auto;
   column-gap: var(--klar-space-2);
-  padding: var(--klar-space-2) 18px 0 0;
+  padding: var(--klar-space-2) var(--klar-chart-end, 18px) 0 0;
   font-size: var(--klar-text-xs);
   line-height: 1.2;
   color: var(--klar-chart-label);
@@ -375,7 +375,7 @@
   position: relative;
   grid-column: 2;
   grid-row: 2;
-  height: 18px;
+  min-height: 18px;
   margin-top: var(--klar-space-1h);
 }
 .klar-chart__tick,
@@ -391,55 +391,78 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A label under the plot, by one rule for every chart (Klar.Chart.Labels): as wide as its
+   text (--klar-w is Elm's estimate of it), centred at --klar-x, and moved inward just enough
+   not to pass the empty corner under the value axis (24px) or the frame's right padding, so
+   it never leaves the chart and never makes the page scroll. Only a name over 160px is cut. */
 .klar-chart__xlabel {
+  --_half: calc(min(var(--klar-w), var(--_slot, 100%)) / 2);
   position: absolute;
   top: 0;
+  left: clamp(var(--_half) - 24px, var(--klar-x), 100% + var(--klar-chart-end, 18px) - 2px - var(--_half));
+  width: max-content;
+  max-width: var(--_slot, min(160px, 100%));
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: var(--_wrap, nowrap);
   transform: translateX(-50%);
 }
-.klar-chart__xtick {
-  position: absolute;
-  top: 0;
-  white-space: nowrap;
-  transform: translateX(-50%);
-}/* In a narrow plot every second tick of the value axis is left out (the last one stays), so the labels do not run into each other. */
+/* Which labels have room at which width of the plot is worked out by Klar.Chart.Labels, per
+   bucket of widths (Labels.buckets, keep in step): a label carries --off-<bucket> where it is
+   left out, and the wrapper --two-<bucket> where a few categories go on two lines, each as
+   wide as its slot. */
 .klar-chart__x { container-type: inline-size; }
-@container (max-width: 250px) {
-  .klar-chart__xtick:nth-child(even):not(:last-child) { display: none; }
+.klar-chart__xlabels { height: 1.2em; }
+@container (max-width: 159.98px) {
+  .klar-chart__xlabel--off-0 { display: none; }
+  .klar-chart__xlabels--two-0 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
 }
-/* Category labels thin out with the width of the plot instead of being cut to "20...".
-   Klar.Chart.Shared.categoryAxis works out, per bucket of plot width (under 240, 360, 480,
-   640, 900 px and wider), which labels have room: the others carry --off-<bucket>, and
-   --klar-room-<bucket> is the width each shown label may use. A label sits at its centre
-   --klar-x, moved inward just enough to keep its box inside the plot (the first and last
-   labels would stick out and scroll the page). Keep the widths in step with
-   Shared.plotBuckets. The wrapper takes no box, so the labels sit in .klar-chart__x. */
-.klar-chart__xlabels { display: contents; }
-.klar-chart__xlabels > .klar-chart__xlabel { width: var(--klar-room-5); left: clamp(calc(var(--klar-room-5) / 2), var(--klar-x), calc(100% - var(--klar-room-5) / 2)); }
-.klar-chart__xlabels > .klar-chart__xlabel--off-5 { display: none; }
-@container (max-width: 899.98px) {
-  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-4); left: clamp(calc(var(--klar-room-4) / 2), var(--klar-x), calc(100% - var(--klar-room-4) / 2)); }
-  .klar-chart__xlabels > .klar-chart__xlabel--off-4 { display: none; }
+@container (min-width: 160px) and (max-width: 199.98px) {
+  .klar-chart__xlabel--off-1 { display: none; }
+  .klar-chart__xlabels--two-1 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
 }
-@container (max-width: 639.98px) {
-  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-3); left: clamp(calc(var(--klar-room-3) / 2), var(--klar-x), calc(100% - var(--klar-room-3) / 2)); }
-  .klar-chart__xlabels > .klar-chart__xlabel--off-3 { display: none; }
+@container (min-width: 200px) and (max-width: 239.98px) {
+  .klar-chart__xlabel--off-2 { display: none; }
+  .klar-chart__xlabels--two-2 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
 }
-@container (max-width: 479.98px) {
-  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-2); left: clamp(calc(var(--klar-room-2) / 2), var(--klar-x), calc(100% - var(--klar-room-2) / 2)); }
-  .klar-chart__xlabels > .klar-chart__xlabel--off-2 { display: none; }
+@container (min-width: 240px) and (max-width: 279.98px) {
+  .klar-chart__xlabel--off-3 { display: none; }
+  .klar-chart__xlabels--two-3 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
 }
-@container (max-width: 359.98px) {
-  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-1); left: clamp(calc(var(--klar-room-1) / 2), var(--klar-x), calc(100% - var(--klar-room-1) / 2)); }
-  .klar-chart__xlabels > .klar-chart__xlabel--off-1 { display: none; }
+@container (min-width: 280px) and (max-width: 329.98px) {
+  .klar-chart__xlabel--off-4 { display: none; }
+  .klar-chart__xlabels--two-4 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
 }
-@container (max-width: 239.98px) {
-  .klar-chart__xlabels > .klar-chart__xlabel { display: block; width: var(--klar-room-0); left: clamp(calc(var(--klar-room-0) / 2), var(--klar-x), calc(100% - var(--klar-room-0) / 2)); }
-  .klar-chart__xlabels > .klar-chart__xlabel--off-0 { display: none; }
-}/* Gridlines and the baseline: one hairline each, never dashed. */
+@container (min-width: 330px) and (max-width: 389.98px) {
+  .klar-chart__xlabel--off-5 { display: none; }
+  .klar-chart__xlabels--two-5 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 390px) and (max-width: 459.98px) {
+  .klar-chart__xlabel--off-6 { display: none; }
+  .klar-chart__xlabels--two-6 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 460px) and (max-width: 539.98px) {
+  .klar-chart__xlabel--off-7 { display: none; }
+  .klar-chart__xlabels--two-7 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 540px) and (max-width: 639.98px) {
+  .klar-chart__xlabel--off-8 { display: none; }
+  .klar-chart__xlabels--two-8 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 640px) and (max-width: 759.98px) {
+  .klar-chart__xlabel--off-9 { display: none; }
+  .klar-chart__xlabels--two-9 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 760px) and (max-width: 899.98px) {
+  .klar-chart__xlabel--off-10 { display: none; }
+  .klar-chart__xlabels--two-10 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+@container (min-width: 900px) {
+  .klar-chart__xlabel--off-11 { display: none; }
+  .klar-chart__xlabels--two-11 { height: 2.4em; --_wrap: normal; --_slot: calc(100% / var(--klar-n) - 8px); }
+}
+/* Gridlines and the baseline: one hairline each, never dashed. */
 .klar-chart__grid,
 .klar-chart__axis {
   position: absolute;
@@ -570,7 +593,8 @@
   mask: var(--klar-mask) center / 100% 100% no-repeat;
   pointer-events: none;
 }
-.klar-chart__area { opacity: 0.1; }/* The dashed bridge over a gap in the dates (no data there). */
+.klar-chart__area { opacity: 0.1; }
+.klar-chart__area--stacked { opacity: 0.3; }/* The dashed bridge over a gap in the dates (no data there). */
 .klar-chart__line--gap { opacity: 0.55; }/* The line of a joined point series (Chart.joined), under its points, and the point labels of a labelled one (Chart.labelled): right of the point, or left of it near the right edge (--end), with a halo so the data under it shows. */
 .klar-chart__route { opacity: 0.7; }
 .klar-chart__point-label {
@@ -659,6 +683,15 @@
   display: flex;
   justify-content: center;
   gap: 2px;
+}
+/* The value labels of upright bars show while every slot is wide enough for the longest one
+   (--klar-label-room, from Bar.elm, against the width of the lanes); narrower, all of them are
+   gone (a height of 0) and the tooltip and the data table have the numbers. */
+.klar-chart__lanes--measured { container-type: inline-size; }
+.klar-chart__lanes--measured > .klar-chart__lane { max-width: var(--klar-lane, 24px); }
+.klar-chart__lanes--measured .klar-chart__value {
+  max-height: max(0px, calc((100cqi - var(--klar-label-room)) * 1000));
+  overflow: hidden;
 }
 .klar-chart__lane {
   position: relative;
@@ -870,8 +903,8 @@
   left: 50%;
   width: 50%;
   height: 2px;
-  margin-bottom: -1px;
-  background: var(--klar-surface);
+  margin-bottom: -1px;/* only across the ring, which is the outer 14% of the radius (the mask of the arc) */
+  background: linear-gradient(90deg, transparent 86%, var(--klar-surface) 86%);
   transform: rotate(calc((1 - var(--klar-f)) * -180deg));
   transform-origin: 0 50%;
   pointer-events: none;
@@ -1178,6 +1211,9 @@
 }
 .klar-stat__value--long { font-size: calc(var(--_fs) * 0.8); }
 .klar-stat__value--xlong { font-size: calc(var(--_fs) * 0.64); }
+/* Tiles of one row write their numbers in one size: that of the longest. */
+.klar-stat-row:has(.klar-stat__value--long) .klar-stat__value { font-size: calc(var(--_fs) * 0.8); }
+.klar-stat-row:has(.klar-stat__value--xlong) .klar-stat__value { font-size: calc(var(--_fs) * 0.64); }
 .klar-stat__value--missing { color: var(--klar-text-disabled); }
 .klar-stat__unit {
   flex: none;
@@ -1237,13 +1273,24 @@
   background: var(--klar-surface);
   border: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg);
-}/* Each tile draws the hairline on its own top and left edge and overlaps its neighbour by that one pixel; for the first column and row the line falls outside the strip and is clipped by it. */
+}/* Each tile draws a hairline along its bottom and its end edge, one pixel outside its box and
+   over its neighbour: for the last column and row the line falls outside the strip and is
+   clipped by it, and a tile beside or above the empty place of a last line that is not full
+   has its line too. */
 .klar-stat-row > .klar-stat {
-  margin: -1px 0 0 -1px;
+  position: relative;
   border: 0;
-  border-top: 1px solid var(--klar-border);
-  border-left: 1px solid var(--klar-border);
   border-radius: 0;
+}
+.klar-stat-row > .klar-stat::after {
+  content: "";
+  position: absolute;
+  inset-block: 0 -1px;
+  inset-inline: 0 -1px;
+  z-index: 1;
+  border-block-end: 1px solid var(--klar-border);
+  border-inline-end: 1px solid var(--klar-border);
+  pointer-events: none;
 }/* List item */
 .klar-list {
   display: flex;
@@ -2101,6 +2148,7 @@
   .klar-chart__reference--v::before,
   .klar-chart__swatch.klar-chart__swatch--reference { border-color: CanvasText; }
   .klar-chart__annotation { border-color: CanvasText; }
+  .klar-chart__gauge-mark { background: linear-gradient(90deg, transparent 86%, Canvas 86%); }
   .klar-chart__annotation-label,
   .klar-chart__reference-label {
     border: 1px solid CanvasText;
