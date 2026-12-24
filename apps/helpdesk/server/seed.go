@@ -89,13 +89,17 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	}
 	now := today
 	rng := rand.New(rand.NewPCG(20260101, 7))
-	rawTx, err := store.db.Begin()
+	rawTx, release, err := beginBulk(store)
 	if err != nil {
 		return err
 	}
-	defer rawTx.Rollback()
+	defer release()
 	tx := newStmtCache(rawTx)
-	restoreIndexes, err := deferIndexes(tx, "tickets", "messages", "customers", "ticket_tags", "ticket_events", "klar_audit")
+	restoreIndexes, err := deferIndexes(tx, "tickets", "customers", "ticket_tags", "ticket_events", "klar_audit")
+	if err != nil {
+		return err
+	}
+	restoreMessageIndexes, err := deferIndexes(tx, "messages")
 	if err != nil {
 		return err
 	}
@@ -460,6 +464,10 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			panic(err)
 		}
 		if err := seedSla(tx, now); err != nil {
+			panic(err)
+		}
+		// The fixtures replace the messages of single tickets, which reads by ticket.
+		if err := restoreMessageIndexes(); err != nil {
 			panic(err)
 		}
 		if err := seedDemoFixtures(tx, now, cfg, breached); err != nil {

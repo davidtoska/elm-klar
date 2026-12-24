@@ -27,6 +27,7 @@ type activityBody struct {
 }
 
 func TestReplyNewActivity409(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	id, last := collisionTicket(t, ada)
@@ -64,6 +65,7 @@ func TestReplyNewActivity409(t *testing.T) {
 }
 
 func TestReplyForce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	id, last := collisionTicket(t, ada)
@@ -85,6 +87,7 @@ type presenceBody struct {
 }
 
 func TestPresenceExpires(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada, jonas := e.agent(), e.as("agent2@helpdesk.test", "helpdesk-agent-2")
 	id, _ := collisionTicket(t, ada)
@@ -117,6 +120,7 @@ func TestPresenceExpires(t *testing.T) {
 }
 
 func TestDemoPresence(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	id, _ := collisionTicket(t, ada)

@@ -8,6 +8,7 @@ import (
 
 // The customer list's filters, sorts, counts and the detail's stats agree with the ticket list.
 func TestCustomerListContract(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 
@@ -76,6 +77,7 @@ func TestCustomerListContract(t *testing.T) {
 }
 
 func TestOrganisationListContract(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var all Page[Organisation]
@@ -130,6 +132,7 @@ func TestOrganisationListContract(t *testing.T) {
 }
 
 func TestCustomerExportCsv(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	if _, err := e.store.db.Exec(`UPDATE customers SET name='=SUM(A1)' WHERE id=3`); err != nil {

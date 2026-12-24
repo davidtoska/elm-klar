@@ -5,6 +5,7 @@ import (
 )
 
 func TestEveryWriteIsAudited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	steps := []struct {

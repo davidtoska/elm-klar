@@ -63,6 +63,7 @@ func move(t *testing.T, c *client, a kbOut, change map[string]any) (int, kbOut, 
 }
 
 func TestArticleStatusTransitions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, editor := e.agent(), e.editor()
 	eirin := e.userID("editor@helpdesk.test")
@@ -139,6 +140,7 @@ func TestArticleStatusTransitions(t *testing.T) {
 }
 
 func TestOnlyReviewerDecides(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.store.db.Exec(`UPDATE users SET role_name='editor' WHERE email='agent2@helpdesk.test'`); err != nil {
 		t.Fatal(err)
@@ -166,6 +168,7 @@ type revisionList struct {
 }
 
 func TestRevisionOnSave(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent := e.agent()
 	a := newArticle(t, agent, "An article with history")
@@ -204,6 +207,7 @@ func TestRevisionOnSave(t *testing.T) {
 }
 
 func TestRestoreRevision(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	editor := e.editor()
 	a := newArticle(t, editor, "Restore me")
@@ -233,6 +237,7 @@ func TestRestoreRevision(t *testing.T) {
 }
 
 func TestCategoryWrites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	editor := e.editor()
 	status, body := editor.write("POST", "/api/kb/categories", map[string]any{"name": "Getting started", "nameNb": "Kom i gang", "parentId": nil})
@@ -262,6 +267,7 @@ func TestCategoryWrites(t *testing.T) {
 }
 
 func TestArticleLinkedInReply(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	id := e.openTicketIn(1)
@@ -302,6 +308,7 @@ func TestArticleLinkedInReply(t *testing.T) {
 }
 
 func TestVolumeReportGaps(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var r VolumeReport
 	path := fmt.Sprintf("/api/reports/volume?from=%s&to=%s", testNow.AddDate(0, 0, -365).Format(time.DateOnly), testNow.Format(time.DateOnly))

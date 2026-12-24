@@ -38,6 +38,7 @@ func newStaff(t *testing.T, e *env, admin *client, email string) (int64, []int64
 }
 
 func TestUsersListAndDetail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.admin()
 	id, _ := newStaff(t, e, admin, "new.person@helpdesk.test")
@@ -66,6 +67,7 @@ func TestUsersListAndDetail(t *testing.T) {
 }
 
 func TestDeactivateUnassigns(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.admin()
 	id, tickets := newStaff(t, e, admin, "leaving@helpdesk.test")
@@ -100,6 +102,7 @@ func TestDeactivateUnassigns(t *testing.T) {
 }
 
 func TestSelfDemotionRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.admin()
 	me := e.userID("admin@helpdesk.test")

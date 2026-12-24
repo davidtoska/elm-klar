@@ -17,6 +17,7 @@ type kbItem struct {
 }
 
 func TestDraftVisibleToAuthorOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var draftID, reviewID int64
 	if err := e.store.db.QueryRow(`SELECT id FROM kb_articles WHERE status='draft' LIMIT 1`).Scan(&draftID); err != nil {
@@ -67,6 +68,7 @@ func TestDraftVisibleToAuthorOnly(t *testing.T) {
 }
 
 func TestArticleSearch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.observer()
 	var list Page[kbItem]

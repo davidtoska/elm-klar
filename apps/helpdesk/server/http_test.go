@@ -13,6 +13,7 @@ import (
 
 // TestHealth: no session needed; the database answers and the schema version is the last.
 func TestHealth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	resp, err := http.Get(e.ts.URL + "/api/health")
 	if err != nil {
@@ -42,6 +43,7 @@ func mustRead(t *testing.T, resp *http.Response) []byte {
 // TestPathRoutesServeIndex: every client path (also with a query) answers index.html,
 // a path with a file extension that is no file is 404, and an unknown API path stays JSON.
 func TestPathRoutesServeIndex(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	page := "<!doctype html><title>Helpdesk</title>"
 	if err := os.WriteFile(filepath.Join(e.public, "index.html"), []byte(page), 0o600); err != nil {
@@ -72,6 +74,7 @@ func TestPathRoutesServeIndex(t *testing.T) {
 
 // TestSecurityHeaders: the six headers are on the page, on an API answer and on an error answer.
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, path := range []string{"/", "/api/health", "/api/session", "/api/nothing-here"} {
 		resp, err := http.Get(e.ts.URL + path)
@@ -96,6 +99,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestIdempotentWrites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	payload := map[string]any{"subject": "Only once please", "body": "hello", "priority": "normal", "channel": "email", "customerId": 3, "queueId": 1}
@@ -136,6 +140,7 @@ func TestIdempotentWrites(t *testing.T) {
 }
 
 func TestPermissionsByRole(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead, admin := e.agent(), e.lead(), e.admin()
 	macro := map[string]any{"name": "Polite no", "body": "Sorry, no.", "setStatus": "solved"}

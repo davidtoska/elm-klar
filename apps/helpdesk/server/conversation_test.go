@@ -19,6 +19,7 @@ func newOpenTicket(t *testing.T, c *client, subject string) int64 {
 }
 
 func TestMessagePaging(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var long int64
@@ -55,6 +56,7 @@ func TestMessagePaging(t *testing.T) {
 }
 
 func TestInternalNoteIsNotPublic(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	id := newOpenTicket(t, c, "Internal note test")
@@ -86,6 +88,7 @@ func TestInternalNoteIsNotPublic(t *testing.T) {
 }
 
 func TestSendWithStatus(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	id := newOpenTicket(t, c, "Send with status")
@@ -120,6 +123,7 @@ func TestSendWithStatus(t *testing.T) {
 }
 
 func TestDraftSaveLoadDeleteOnSend(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	id := newOpenTicket(t, c, "Draft test")
@@ -160,6 +164,7 @@ func TestDraftSaveLoadDeleteOnSend(t *testing.T) {
 }
 
 func TestMacroPlaceholders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	id := newOpenTicket(t, c, "Macro test")

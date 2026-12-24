@@ -55,6 +55,7 @@ func decide(c *client, id int64, ds ...map[string]any) (int, []byte) {
 }
 
 func TestSuggestionsAreDeterministic(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	ada := e.agent()
@@ -84,6 +85,7 @@ func TestSuggestionsAreDeterministic(t *testing.T) {
 }
 
 func TestDecisionsApplyApprovedOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	ada := e.agent()
@@ -131,6 +133,7 @@ func TestDecisionsApplyApprovedOnly(t *testing.T) {
 }
 
 func TestRejectionNeedsReason(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	ada := e.agent()
@@ -147,6 +150,7 @@ func TestRejectionNeedsReason(t *testing.T) {
 }
 
 func TestStaleSuggestion409(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	ada, lead := e.agent(), e.lead()
@@ -172,6 +176,7 @@ func TestStaleSuggestion409(t *testing.T) {
 }
 
 func TestSuggestionSourcesHideRestrictedTickets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	restricted := e.assistTicket(7802, 6, "Charged twice ZZ-SECRET", "charged twice")
@@ -189,6 +194,7 @@ func TestSuggestionSourcesHideRestrictedTickets(t *testing.T) {
 }
 
 func TestSuggestionSourcesIncludeArticle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	var articleID int64

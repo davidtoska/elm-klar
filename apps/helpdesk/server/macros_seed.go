@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"maps"
+	"slices"
+	"time"
+)
 
 func init() {
 	extraSeedAreas = append(extraSeedAreas, seedArea{name: "macros_nb", version: 1, run: seedMacrosNb})
@@ -17,7 +21,8 @@ func seedMacrosNb(db DB, now time.Time, cfg seedSize) error {
 		"Duplicate":               "Hei {{customer.name}},\n\nDette er en duplikat av en tidligere henvendelse, så vi lukker den her.\n\n{{agent.name}}",
 		"Password reset help":     "Hei {{customer.name}},\n\nBruk *Glemt passord* på innloggingssiden. E-posten kommer innen et minutt.\n\n{{agent.name}}",
 	}
-	for name, body := range norwegian {
+	for _, name := range slices.Sorted(maps.Keys(norwegian)) { // in order, so two seeds give the same rows
+		body := norwegian[name]
 		if _, err := db.Exec(`INSERT OR IGNORE INTO macro_bodies(macro_id,locale,body) SELECT id,'nb',? FROM macros WHERE name=?`, body, name); err != nil {
 			return err
 		}
@@ -48,8 +53,8 @@ func seedMacrosNb(db DB, now time.Time, cfg seedSize) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue
 		}
-		for locale, body := range map[string]string{"en": m.en, "nb": m.nb} {
-			if _, err = db.Exec(`INSERT INTO macro_bodies(macro_id,locale,body) VALUES(?,?,?)`, id, locale, body); err != nil {
+		for _, text := range [][2]string{{"en", m.en}, {"nb", m.nb}} {
+			if _, err = db.Exec(`INSERT INTO macro_bodies(macro_id,locale,body) VALUES(?,?,?)`, id, text[0], text[1]); err != nil {
 				return err
 			}
 		}

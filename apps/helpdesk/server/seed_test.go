@@ -9,6 +9,7 @@ import (
 // With -short the same determinism check runs on the small seed; the size check and the
 // full seed run without -short (the orchestrator's run).
 func TestSeedDeterministic(t *testing.T) {
+	t.Parallel()
 	cfg, want := fullSeed, 10000
 	if testing.Short() {
 		cfg, want = smallSeed, smallSeed.Tickets

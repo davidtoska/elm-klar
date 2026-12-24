@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"math/rand/v2"
-	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -28,19 +26,11 @@ func (e *env) userID(email string) int64 {
 // midEnv is the desk at a tenth of the full size: the ten per cent rules need a desk of that size.
 func midEnv(t *testing.T) *env {
 	t.Helper()
-	s, err := newServer(filepath.Join(t.TempDir(), "mid.sqlite"), func() time.Time { return testNow }, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = seedDemo(s.store, testNow, midSeed); err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(s)
-	t.Cleanup(func() { ts.Close(); s.app.Close() })
-	return &env{t, s.store, ts, s, ""}
+	return seededEnv(t, &midDesk)
 }
 
 func TestSimulateKeepsInvariants(t *testing.T) {
+	t.Parallel()
 	e := midEnv(t)
 	before := activeTickets(t, e)
 	closed := map[int64]int{}
@@ -92,6 +82,7 @@ func TestSimulateKeepsInvariants(t *testing.T) {
 }
 
 func TestSimulateLeavesRecentlyChangedTickets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Every ticket was changed a moment ago: only a customer reply may touch one.
 	if _, err := e.store.db.Exec(`UPDATE tickets SET updated_at=?`, stamp(testNow)); err != nil {
@@ -115,6 +106,7 @@ func TestSimulateLeavesRecentlyChangedTickets(t *testing.T) {
 }
 
 func TestDemoCatchUp(t *testing.T) {
+	t.Parallel()
 	e := midEnv(t)
 	later := testNow.Add(5 * 24 * time.Hour)
 	line, err := demoCatchUp(e.store, later)
@@ -140,6 +132,7 @@ func TestDemoCatchUp(t *testing.T) {
 }
 
 func TestChangesSince(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	var feed struct {
@@ -173,6 +166,7 @@ func TestChangesSince(t *testing.T) {
 }
 
 func TestNotificationWriters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	adaID := e.userID("agent@helpdesk.test")
 	lead := e.lead()
@@ -249,6 +243,7 @@ func TestNotificationWriters(t *testing.T) {
 }
 
 func TestDemoNewTicketAndRoutesNeedDemo(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	before := count(t, e, `SELECT COUNT(*) FROM tickets`)
 	if status, _ := e.agent().write("POST", "/api/demo/new-ticket", map[string]any{}); status != 200 {

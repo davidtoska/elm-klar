@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -9,6 +10,35 @@ import (
 // The seed's speed (plan S11, "Seed"): one transaction, every statement prepared once
 // (stmtCache), rows inserted in multi-row batches (batchInsert), and the secondary indexes of
 // the big tables built after the rows are in, not row by row (deferIndexes).
+
+// bulkCache is the page cache of the connection that seeds, in KiB. The default of 2 MiB holds
+// a thirtieth of the finished file, so the seed spent a third of its time reading back pages
+// it had just written.
+const bulkCache = 96 * 1024
+
+// beginBulk starts a transaction on a connection with a large page cache. release rolls back
+// what was not committed and hands the connection back with the default cache.
+func beginBulk(store *Store) (*sql.Tx, func(), error) {
+	ctx := context.Background()
+	conn, err := store.db.Conn(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size=-%d", bulkCache)); err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+	return tx, func() {
+		tx.Rollback()
+		conn.ExecContext(ctx, "PRAGMA cache_size=-2000")
+		conn.Close()
+	}, nil
+}
 
 // stmtCache is a DB over one transaction that prepares each distinct statement text once.
 // A statement text that fails to prepare falls back to the transaction, so the caller sees

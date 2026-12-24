@@ -37,6 +37,7 @@ func shiftBody(queue, agent, from, to int64) map[string]any {
 }
 
 func TestShiftWeek(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var w week
 	if status := e.observer().get("/api/shifts?queue=2&date=2026-12-03", &w); status != 200 || w.QueueID != 2 || w.From != "2026-11-30" || w.To != "2026-12-06" {
@@ -65,6 +66,7 @@ func TestShiftWeek(t *testing.T) {
 }
 
 func TestShiftCoverage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	noShifts(t, e)
 	lead := e.lead()
@@ -101,6 +103,7 @@ func TestShiftCoverage(t *testing.T) {
 }
 
 func TestShiftWrites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	noShifts(t, e)
 	lead := e.lead()

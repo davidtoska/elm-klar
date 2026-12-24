@@ -88,6 +88,7 @@ func mustMove(t *testing.T, status int, body []byte) {
 }
 
 func TestFirstResponseStopsOnPublicReplyOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -113,6 +114,7 @@ func TestFirstResponseStopsOnPublicReplyOnly(t *testing.T) {
 }
 
 func TestAgentCreatedPhoneTicketHasFirstResponseMet(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -126,6 +128,7 @@ func TestAgentCreatedPhoneTicketHasFirstResponseMet(t *testing.T) {
 }
 
 func TestNextResponseClockRestartsOnCustomerMessage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -151,6 +154,7 @@ func TestNextResponseClockRestartsOnCustomerMessage(t *testing.T) {
 }
 
 func TestPendingOnCustomerPausesResolution(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 11, 10, 0))
@@ -184,6 +188,7 @@ func TestPendingOnCustomerPausesResolution(t *testing.T) {
 }
 
 func TestPendingOnCustomerNeedsReplyFirst(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -205,6 +210,7 @@ func TestPendingOnCustomerNeedsReplyFirst(t *testing.T) {
 }
 
 func TestWaitingOnVendorDoesNotPause(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -221,6 +227,7 @@ func TestWaitingOnVendorDoesNotPause(t *testing.T) {
 }
 
 func TestReopenResumesResolution(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -251,6 +258,7 @@ func TestReopenResumesResolution(t *testing.T) {
 }
 
 func TestPriorityChangeRecomputes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -268,6 +276,7 @@ func TestPriorityChangeRecomputes(t *testing.T) {
 }
 
 func TestSlaWhereStates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var all Page[Ticket]
@@ -315,6 +324,7 @@ func TestSlaWhereStates(t *testing.T) {
 }
 
 func TestStopAfterDueStampsBreach(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -340,6 +350,7 @@ func TestStopAfterDueStampsBreach(t *testing.T) {
 }
 
 func TestSchedulerStampsBreachOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -365,6 +376,7 @@ func TestSchedulerStampsBreachOnce(t *testing.T) {
 }
 
 func TestSlaPreview(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -395,6 +407,7 @@ func TestSlaPreview(t *testing.T) {
 }
 
 func TestTicketStateMachine(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -431,6 +444,7 @@ func TestTicketStateMachine(t *testing.T) {
 }
 
 func TestSolveNeedsAssignee(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -452,6 +466,7 @@ func TestSolveNeedsAssignee(t *testing.T) {
 // From S11 a ticket cannot be solved without a contact reason: 422 on field topic, from the
 // edit and from a reply, and an area is not a reason.
 func TestSolveNeedsTopic(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -488,6 +503,7 @@ func TestSolveNeedsTopic(t *testing.T) {
 }
 
 func TestCustomerReplyReopens(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	cust := e.standardCustomer()
@@ -554,6 +570,7 @@ func TestDeriveDaysOslo(t *testing.T) {
 }
 
 func TestSessionZone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var s struct {
 		Zone struct {

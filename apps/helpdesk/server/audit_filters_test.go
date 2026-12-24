@@ -7,6 +7,7 @@ import (
 )
 
 func TestAuditFilters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	lead.write("POST", "/api/tags", map[string]any{"name": "auditfilter", "color": "info"})
@@ -34,6 +35,7 @@ func TestAuditFilters(t *testing.T) {
 }
 
 func TestAuditExportCsv(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	lead.write("POST", "/api/tags", map[string]any{"name": "=cmd", "color": "info"})
@@ -65,6 +67,7 @@ func TestAuditExportCsv(t *testing.T) {
 }
 
 func TestPrintHidesNotes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var id int64
 	if err := e.store.db.QueryRow(`SELECT ticket_id FROM messages WHERE internal=1 LIMIT 1`).Scan(&id); err != nil {

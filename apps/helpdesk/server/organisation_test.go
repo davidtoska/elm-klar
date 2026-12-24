@@ -33,6 +33,7 @@ func busyOrg(t *testing.T, e *env) int64 {
 }
 
 func TestOrganisationDetail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := busyOrg(t, e)
 	o := orgOf(t, e.admin(), id)
@@ -60,6 +61,7 @@ func TestOrganisationDetail(t *testing.T) {
 }
 
 func TestOrganisationPlanChange(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	id := busyOrg(t, e)
@@ -121,6 +123,7 @@ func TestOrganisationPlanChange(t *testing.T) {
 }
 
 func TestOrganisationValidation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	o := orgOf(t, lead, 1)

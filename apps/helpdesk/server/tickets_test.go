@@ -9,6 +9,7 @@ import (
 )
 
 func TestTicketListPagingSortingFiltering(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var all Page[Ticket]
@@ -109,6 +110,7 @@ func TestTicketListPagingSortingFiltering(t *testing.T) {
 }
 
 func TestCreateTicketValidation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	status, body := c.write("POST", "/api/tickets", map[string]any{"subject": "x", "priority": "wow"})
@@ -143,6 +145,7 @@ func TestCreateTicketValidation(t *testing.T) {
 }
 
 func TestVersionConflictAndPermissions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	var d Detail
@@ -179,6 +182,7 @@ func TestVersionConflictAndPermissions(t *testing.T) {
 }
 
 func TestTicketUpdate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Edit me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
@@ -225,6 +229,7 @@ func TestTicketUpdate(t *testing.T) {
 }
 
 func TestTicketVersionConflict(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Race me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
@@ -249,6 +254,7 @@ func TestTicketVersionConflict(t *testing.T) {
 }
 
 func TestFollowers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Follow me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})

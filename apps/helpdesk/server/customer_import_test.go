@@ -59,6 +59,7 @@ func (e *env) orgName() string {
 }
 
 func TestImportCheck(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead, org := e.lead(), e.orgName()
 	var known string
@@ -119,6 +120,7 @@ func TestImportCheck(t *testing.T) {
 
 // The export's own file is read back: every row is a customer who exists already.
 func TestImportReadsTheExport(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	_, csv := lead.do("GET", "/api/customers/export.csv", nil, "")
@@ -134,6 +136,7 @@ func TestImportReadsTheExport(t *testing.T) {
 }
 
 func TestImportConfirm(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead, org := e.lead(), e.orgName()
 	before := count(t, e, `SELECT COUNT(*) FROM customers`)
@@ -181,6 +184,7 @@ func TestImportConfirm(t *testing.T) {
 }
 
 func TestOldImportsAreDropped(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	out := e.lead().checked("name,email,organisation\nLate,late@import.test," + e.orgName() + "\n")
 	for _, step := range []struct {

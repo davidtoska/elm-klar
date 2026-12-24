@@ -7,6 +7,7 @@ import (
 )
 
 func TestMessagesMacrosAndSLA(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Clock test", "body": "Hello", "priority": "high", "channel": "web", "customerId": 5, "queueId": 1})

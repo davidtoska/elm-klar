@@ -60,6 +60,7 @@ func pollAll(t *testing.T, c *client, run int64) (string, int, chatRow) {
 
 // Each intent is found in both languages, and its answer is built from the ticket.
 func TestAssistIntents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.chargedTwice()
 	c := e.lead()

@@ -54,6 +54,7 @@ func (c *client) uploaded(ticket int64, name string, content string) Attachment 
 const pngHead = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 
 func TestAttachmentLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent := e.agent()
 	id := e.openTicketIn(1)
@@ -119,6 +120,7 @@ func TestAttachmentLimits(t *testing.T) {
 }
 
 func TestAttachmentDownloadVisibility(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
 	ada, jonas, lead, observer, editor := e.agent(), e.as("agent2@helpdesk.test", "helpdesk-agent-2"), e.lead(), e.observer(), e.editor()
@@ -202,6 +204,7 @@ func TestAttachmentDownloadVisibility(t *testing.T) {
 }
 
 func TestAttachmentRemove(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada, lead := e.agent(), e.lead()
 	id := e.openTicketIn(1)
@@ -234,6 +237,7 @@ func TestAttachmentRemove(t *testing.T) {
 // TestAttachmentIDsMustBeMine: a message takes only my own unsent files of the same ticket,
 // and a refusal stores nothing.
 func TestAttachmentIDsMustBeMine(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada, lead := e.agent(), e.lead()
 	id, other := e.openTicketIn(1), e.openTicketIn(2)
@@ -264,6 +268,7 @@ func TestAttachmentIDsMustBeMine(t *testing.T) {
 }
 
 func TestAttachmentMergeAndCleanup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	target, source := fixturePair(t, e)
@@ -309,6 +314,7 @@ func TestAttachmentMergeAndCleanup(t *testing.T) {
 }
 
 func TestAttachmentSeed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if n := count(t, e, `SELECT COUNT(*) FROM attachments WHERE message_id IS NOT NULL AND uploaded_by IS NULL`); n != 40 {
 		t.Fatalf("%d seeded files, want 40", n)

@@ -72,6 +72,7 @@ func concretePath(pattern string) string {
 // ---- 1.6: permissions and the route table ----
 
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if len(permissions) != 35 {
 		t.Fatalf("%d permissions, the plan names 35", len(permissions))
@@ -118,6 +119,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 // TestQueryRoutesWriteNothing walks the table; Helpdesk has no query route yet, so the
 // walk is empty, and the first one added is covered without editing this test.
 func TestQueryRoutesWriteNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	for _, rt := range e.s.app.Routes() {
@@ -259,6 +261,7 @@ var routeTests = map[string]string{
 }
 
 func TestEveryRouteHasATest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	files, _ := filepath.Glob("*_test.go")
 	var source strings.Builder
@@ -288,6 +291,7 @@ func TestEveryRouteHasATest(t *testing.T) {
 // ---- 1.12: lists ----
 
 func TestListInjection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var all Page[Ticket]
@@ -327,6 +331,7 @@ func TestListInjection(t *testing.T) {
 // ---- 1.9: audit ----
 
 func TestEveryWriteIsAuditedGeneric(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.app.Route("POST /api/probes", klar.SignedIn, func(c *klar.Ctx[*User]) (any, error) { c.Status = http.StatusNoContent; return nil, nil })
 	c := e.agent()
@@ -342,6 +347,7 @@ func TestEveryWriteIsAuditedGeneric(t *testing.T) {
 // ---- 1.10: versions ----
 
 func TestUserVersionConflict(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.admin()
 	var users struct{ Items []User }
@@ -372,6 +378,7 @@ func TestUserVersionConflict(t *testing.T) {
 // ---- 1.11 and 1.13: errors, moments, languages ----
 
 func TestNorwegianMessages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead, admin := e.agent(), e.lead(), e.admin()
 	steps := []struct {
@@ -475,6 +482,7 @@ func momentsIn(t *testing.T, where string, v any) {
 }
 
 func TestMomentsAreMillis(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	var list Page[Ticket]

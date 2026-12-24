@@ -15,6 +15,7 @@ import (
 // ---- 1.5: sessions ----
 
 func TestSessionCookie(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	res, _ := e.anon().raw("POST", "/api/session", []byte(`{"email":"lead@helpdesk.test","password":"helpdesk-lead-1"}`), jsonHeaders(""))
 	var cookie *http.Cookie
@@ -46,6 +47,7 @@ func TestSessionCookie(t *testing.T) {
 }
 
 func TestSessionExpires(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	if c.get("/api/session", nil) != 200 {
@@ -63,6 +65,7 @@ func TestSessionExpires(t *testing.T) {
 }
 
 func TestSessionEndsWhenDeactivated(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, admin := e.agent(), e.admin()
 	var users struct{ Items []User }
@@ -85,6 +88,7 @@ func TestSessionEndsWhenDeactivated(t *testing.T) {
 }
 
 func TestSessionDemoSwitch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var list struct {

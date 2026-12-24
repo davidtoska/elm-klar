@@ -22,6 +22,7 @@ type inboxRow struct {
 // Two sessions press Take next 50 times each at once: no ticket is handed out twice, and
 // every ticket handed out is assigned to the one who got it.
 func TestTakeNextIsAtomic(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a, b := e.agent(), e.agent()
 	me := e.userID("agent@helpdesk.test")
@@ -78,6 +79,7 @@ func TestTakeNextIsAtomic(t *testing.T) {
 
 // Every view is ordered by the next due time, then id, and an unknown view is 422.
 func TestInboxOrder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	for _, view := range inboxViews {
@@ -114,6 +116,7 @@ func TestInboxOrder(t *testing.T) {
 // Needs reply holds the caller's active tickets where the customer waits, with the last
 // customer message as the preview and the caller's draft marked.
 func TestInboxNeedsReply(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	me := e.userID("agent@helpdesk.test")
@@ -146,6 +149,7 @@ func TestInboxNeedsReply(t *testing.T) {
 // Snooze hides a ticket from Needs reply and Mine until its time or the next customer
 // message; the scheduler wakes it; bad times are refused.
 func TestSnooze(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var p Page[inboxRow]

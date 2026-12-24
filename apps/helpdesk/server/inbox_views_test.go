@@ -32,6 +32,7 @@ func makeView(t *testing.T, c *client, name, params string, pinned bool) savedVi
 // A saved view in the inbox holds exactly the tickets of the list with the same filter, its
 // count in /counts is the same number, and the paging and order are the inbox's own.
 func TestInboxViewEqualsListTotal(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	for i, params := range []string{
@@ -71,6 +72,7 @@ func TestInboxViewEqualsListTotal(t *testing.T) {
 // Who sees what: an own view stays with its owner, a shared one opens for everyone who
 // reads tickets, and hidden queues stay hidden in both.
 func TestInboxViewAccess(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead, agent := e.lead(), e.agent()
 	own := makeView(t, lead, "Only mine", "status=open", true)
@@ -103,6 +105,7 @@ func TestInboxViewAccess(t *testing.T) {
 // Pinning: five at most, only a filter the list reads, only by the owner, and a filter that
 // stopped reading does not take the other counts with it.
 func TestPinRules(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var first savedView

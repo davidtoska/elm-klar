@@ -30,6 +30,7 @@ func fixtureProblem(t *testing.T, e *env) (int64, []int64) {
 }
 
 func TestSolveIncidents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	pid, ids := fixtureProblem(t, e)
@@ -94,6 +95,7 @@ func TestSolveIncidents(t *testing.T) {
 }
 
 func TestLinkProblem(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	pid, ids := fixtureProblem(t, e)
@@ -129,6 +131,7 @@ func TestLinkProblem(t *testing.T) {
 }
 
 func TestClosedTicketCreatesFollowUp(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	id := c.newTicket(e.standardCustomer(), "email", "high").Ticket.ID

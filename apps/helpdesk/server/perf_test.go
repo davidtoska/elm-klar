@@ -156,6 +156,7 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 // TestTicketListTables: every sort alone and with every filter that names another table
 // finds its columns, and the total does not depend on the sort.
 func TestTicketListTables(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	for _, filter := range []string{"", "&org=1", "&organisation=1", "&plan=enterprise", "&q=refund", "&customer=1", "&topic=1", "&tag=1", "&queue=1"} {

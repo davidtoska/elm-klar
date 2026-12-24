@@ -10,6 +10,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // The detail screens read a customer with its tickets and an organisation with its
 // customers through the list endpoints' filters.
 func TestCustomerAndOrganisationScreens(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 
@@ -65,6 +66,7 @@ func customerBody(name, email string, org int64) map[string]any {
 
 // The email rule is the server-only rule of the customer form (C5): unique without case.
 func TestCustomerDuplicateEmail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	status, body := c.write("POST", "/api/customers", map[string]any{"name": "", "email": "nope", "orgId": 0, "language": "xx"})
@@ -100,6 +102,7 @@ func TestCustomerDuplicateEmail(t *testing.T) {
 }
 
 func TestCustomerVersionConflict(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	_, body := agent.write("POST", "/api/customers", customerBody("Conflict Co", "conflict@example.test", 1))
@@ -128,6 +131,7 @@ func TestCustomerVersionConflict(t *testing.T) {
 }
 
 func TestBlockNeedsPermission(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	b := customerBody("Blockable", "blockable@example.test", 1)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestSignInAndSession(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	anon := &client{e: e, http: &http.Client{}}
 	if status := anon.get("/api/tickets", nil); status != 401 {
@@ -43,6 +44,7 @@ func TestSignInAndSession(t *testing.T) {
 }
 
 func TestPasswordsAreHashed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var hash string
 	if err := e.store.db.QueryRow(`SELECT password_hash FROM users WHERE email='agent@helpdesk.test'`).Scan(&hash); err != nil {

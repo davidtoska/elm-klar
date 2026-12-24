@@ -6,6 +6,7 @@ import (
 )
 
 func TestSeedContentVaried(t *testing.T) {
+	t.Parallel()
 	for name, cfg := range map[string]seedSize{"small": smallSeed, "mid": midSeed} {
 		cfg := cfg
 		t.Run(name, func(t *testing.T) {
@@ -146,6 +147,7 @@ type fixtureEnv struct {
 }
 
 func TestDemoFixtures(t *testing.T) {
+	t.Parallel()
 	for name, cfg := range map[string]seedSize{"small": smallSeed, "mid": midSeed} {
 		cfg := cfg
 		t.Run(name, func(t *testing.T) {

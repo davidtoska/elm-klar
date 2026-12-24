@@ -204,9 +204,11 @@ func applySLA(db DB, env *slaEnv, id int64, now time.Time, ch slaChange) error {
 	var created, priority, orgPlan, status, waitingOn, firstResp, resolvedAt, pausedAt string
 	var queueID, pausedMin, reopens int
 	var s slaStored
+	// "=+?" and not "=?": with a bare parameter SQLite plans this join again for every value, which
+	// costs five times the read when the seed and the scheduler walk many tickets.
 	err := db.QueryRow(`SELECT t.created_at,t.priority,t.queue_id,o.plan,t.status,t.waiting_on,COALESCE(t.first_responded_at,''),COALESCE(t.resolved_at,''),
 	  t.last_customer_message_at,t.last_agent_message_at,t.sla_paused_at,t.sla_paused_minutes,t.sla_plan_id,t.first_response_breached_at,t.resolution_breached_at,t.reopen_count
-	  FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id WHERE t.id=?`, id).
+	  FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id WHERE t.id=+?`, id).
 		Scan(&created, &priority, &queueID, &orgPlan, &status, &waitingOn, &firstResp, &resolvedAt, &s.lastCust, &s.lastAgent, &pausedAt, &pausedMin, &s.planID, &s.frBreached, &s.resBreached, &reopens)
 	if err != nil {
 		return err

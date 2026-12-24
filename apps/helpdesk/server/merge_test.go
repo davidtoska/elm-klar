@@ -28,6 +28,7 @@ func fixturePair(t *testing.T, e *env) (int64, int64) {
 }
 
 func TestPossibleDuplicate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	first, second := fixturePair(t, e)
@@ -51,6 +52,7 @@ func TestPossibleDuplicate(t *testing.T) {
 }
 
 func TestMergeMovesMessages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	first, second := fixturePair(t, e)
@@ -89,6 +91,7 @@ func TestMergeMovesMessages(t *testing.T) {
 }
 
 func TestMergeRefusals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	first, second := fixturePair(t, e)
@@ -139,6 +142,7 @@ func problemCode(t *testing.T, raw []byte) string {
 }
 
 func TestMergedTicketRefusesWrites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	first, second := fixturePair(t, e)

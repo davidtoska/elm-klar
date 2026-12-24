@@ -31,6 +31,7 @@ func oslo(t *testing.T, y int, m time.Month, d, h, min int) time.Time {
 }
 
 func TestAddMinutesSkipsNightsAndWeekends(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cal := loadCal(t, e, calOslo)
 	got := cal.addMinutes(oslo(t, 2026, 12, 11, 16, 30), 60)
@@ -50,6 +51,7 @@ func TestAddMinutesSkipsNightsAndWeekends(t *testing.T) {
 }
 
 func TestAddMinutesSkipsHoliday(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cal := loadCal(t, e, calOslo)
 	got := cal.addMinutes(oslo(t, 2027, 5, 14, 16, 30), 60)
@@ -59,6 +61,7 @@ func TestAddMinutesSkipsHoliday(t *testing.T) {
 }
 
 func TestMinutesBetweenAcrossDaylightSaving(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cal := loadCal(t, e, calOslo)
 	if got := cal.minutesBetween(oslo(t, 2026, 3, 27, 16, 0), oslo(t, 2026, 3, 30, 9, 0)); got != 120 {
@@ -74,6 +77,7 @@ func TestMinutesBetweenAcrossDaylightSaving(t *testing.T) {
 }
 
 func TestAlwaysCalendarIsWallClock(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cal := loadCal(t, e, calAlways)
 	// The clock changes on Sunday 29 March: the day is 23 hours long.
@@ -123,6 +127,7 @@ func TestEasterAndHolidays(t *testing.T) {
 }
 
 func TestPlanChoiceByOrganisationAndQueue(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	plans, err := loadSlaPlans(e.store.db)
 	if err != nil {
@@ -154,6 +159,7 @@ func TestPlanChoiceByOrganisationAndQueue(t *testing.T) {
 }
 
 func TestAtRiskAt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cal := loadCal(t, e, calOslo)
 	start := oslo(t, 2026, 12, 14, 8, 0)
@@ -175,6 +181,7 @@ func TestAtRiskAt(t *testing.T) {
 }
 
 func TestSlaPlansRoute(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var out struct{ Items []SlaPlan }

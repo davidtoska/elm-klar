@@ -6,6 +6,7 @@ import (
 )
 
 func TestSettingsViewsAndSearch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	if status, body := c.write("PUT", "/api/preferences", map[string]any{"locale": "xx", "mode": "pink", "density": "tiny"}); status != 422 || len(fieldsOf(t, body)) != 3 {

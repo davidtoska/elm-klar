@@ -21,6 +21,7 @@ func schemaVersion(t *testing.T, db *sql.DB) int {
 // nothing, and a database made before klar-go (schema 7 with its own sessions, idempotency
 // and audit_log tables) keeps every audit row in klar_audit.
 func TestMigrations(t *testing.T) {
+	t.Parallel()
 	t.Run("fresh", func(t *testing.T) {
 		s := openStore(t, filepath.Join(t.TempDir(), "m.sqlite"))
 		if v := schemaVersion(t, s.db); v != len(migrations) {

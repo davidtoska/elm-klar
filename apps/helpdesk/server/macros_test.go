@@ -55,6 +55,7 @@ func previewFor(t *testing.T, c *client, ticket, macro int64) previewAnswer {
 }
 
 func TestMacroBodyByLanguage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	nb := nbTicket(t, e, agent)
@@ -91,6 +92,7 @@ func TestMacroBodyByLanguage(t *testing.T) {
 }
 
 func TestUnknownPlaceholder422(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	for field, in := range map[string]map[string]any{
@@ -117,6 +119,7 @@ func TestUnknownPlaceholder422(t *testing.T) {
 }
 
 func TestMacroActionsApplyInOrder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	status, body := lead.write("POST", "/api/macros", map[string]any{
@@ -170,6 +173,7 @@ func TestMacroActionsApplyInOrder(t *testing.T) {
 }
 
 func TestMacroDeleteInUse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	_, body := lead.write("POST", "/api/macros", map[string]any{"name": "Auto reply", "bodies": map[string]string{"en": "Hello"}})

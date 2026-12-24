@@ -35,6 +35,7 @@ func (p SlaPlan) input() slaPlanInput {
 }
 
 func TestSlaAdminNeedsPermission(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	plan := slaPlansOf(t, e.observer())[0]
 	cal := calendarOf(t, e.observer(), "Oslo office")
@@ -71,6 +72,7 @@ func TestSlaAdminNeedsPermission(t *testing.T) {
 }
 
 func TestSlaPlanUpdate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	plans := slaPlansOf(t, lead)
@@ -138,6 +140,7 @@ func TestSlaPlanUpdate(t *testing.T) {
 }
 
 func TestCalendarUpdate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	cal := calendarOf(t, lead, "Oslo office")
@@ -197,6 +200,7 @@ func dueOf(t *testing.T, c *client, id int64) (time.Time, SlaInfo) {
 }
 
 func TestRecalculateActive(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	ticket := slaTicket(t, e, lead)
@@ -242,6 +246,7 @@ func TestRecalculateActive(t *testing.T) {
 }
 
 func TestHolidayMovesDueAfterRecalculate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	ticket := slaTicket(t, e, lead)

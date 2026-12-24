@@ -29,6 +29,7 @@ func (c *client) surveyPath(id int64) string {
 }
 
 func TestSurveyLink(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada, editor := e.agent(), e.editor()
 	id := e.solvedIn(1)
@@ -73,6 +74,7 @@ func (e *env) solvedInAnother(not int64) int64 {
 }
 
 func TestSurveyRating(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.solvedIn(1)
 	path := "/api/surveys/" + strings.TrimPrefix(e.agent().surveyPath(id), "/survey/")
@@ -117,6 +119,7 @@ func TestSurveyRating(t *testing.T) {
 }
 
 func TestSurveyStates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.solvedIn(1)
 	ada := e.agent()

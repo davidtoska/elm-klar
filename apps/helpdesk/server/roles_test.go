@@ -76,6 +76,7 @@ func putTicket(t *testing.T, c *client, id int64, change map[string]any) (int, [
 }
 
 func TestRestrictedQueueNeverLeaks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
 	leak := regexp.MustCompile(`ZZ-RESTRICTED|(^|[^0-9])7731([^0-9]|$)`)
@@ -141,6 +142,7 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 }
 
 func TestNonMemberCannotChange(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	editor := e.editor() // member of queues 3 and 4 only
 	outside, inside := e.openTicketIn(1), e.openTicketIn(3)
@@ -180,6 +182,7 @@ func TestNonMemberCannotChange(t *testing.T) {
 }
 
 func TestAssignSelfOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	id := e.openTicketIn(1)
@@ -218,6 +221,7 @@ func TestAssignSelfOnly(t *testing.T) {
 }
 
 func TestTicketEventsWritten(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	id := e.openTicketIn(1)
@@ -268,6 +272,7 @@ func TestTicketEventsWritten(t *testing.T) {
 }
 
 func TestCounts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
 	type counted map[string]int
@@ -314,6 +319,7 @@ func TestCounts(t *testing.T) {
 }
 
 func TestRolesAndPermissionTable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var table struct {
 		Roles []struct {

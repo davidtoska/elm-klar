@@ -10,6 +10,7 @@ import (
 // ---- S13: the ticket list's filters, export, bulk and views ----
 
 func TestTicketListContract(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var all Page[Ticket]
@@ -57,6 +58,7 @@ func TestTicketListContract(t *testing.T) {
 }
 
 func TestTicketExportCsv(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	if _, err := e.store.db.Exec(`UPDATE tickets SET subject='=HYPERLINK("x")' WHERE id=3`); err != nil {
@@ -88,6 +90,7 @@ func TestTicketExportCsv(t *testing.T) {
 }
 
 func TestExportRespectsQueues(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
 	for who, c := range map[string]*client{"agent": e.agent(), "editor": e.editor()} {
@@ -124,7 +127,8 @@ func bulk(t *testing.T, c *client, body map[string]any) (int, bulkAnswer, []byte
 }
 
 func TestBulkByFilter(t *testing.T) {
-	e := newEnv(t)
+	t.Parallel()
+	e := midEnv(t)
 	lead := e.lead()
 	var tag struct{ ID int64 }
 	status, raw := lead.write("POST", "/api/tags", map[string]any{"name": "bulk-tag", "color": "info"})
@@ -136,7 +140,7 @@ func TestBulkByFilter(t *testing.T) {
 	var list Page[Ticket]
 	lead.get("/api/tickets?pageSize=1&"+filter, &list)
 	if list.Total < 3 {
-		t.Skipf("only %d tickets in the small seed", list.Total)
+		t.Fatalf("only %d tickets match", list.Total)
 	}
 	st, a, raw := bulk(t, lead, map[string]any{"filter": filter, "except": []int64{}, "action": "addTag", "tagId": tag.ID})
 	if st != 200 || len(a.Changed) != list.Total || len(a.Skipped) != 0 {
@@ -169,6 +173,7 @@ func TestBulkByFilter(t *testing.T) {
 }
 
 func TestBulkPreviewWritesNothingAndEqualsResult(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	macro := count(t, e, `SELECT id FROM macros WHERE internal=0 ORDER BY id LIMIT 1`)
@@ -201,6 +206,7 @@ func TestBulkPreviewWritesNothingAndEqualsResult(t *testing.T) {
 }
 
 func TestBulkSkipsAndReports(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
 	lead := e.lead()
@@ -245,6 +251,7 @@ func TestBulkSkipsAndReports(t *testing.T) {
 }
 
 func TestViewsPerViewWrites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	var views struct{ Items []View }
@@ -315,6 +322,7 @@ func TestViewsPerViewWrites(t *testing.T) {
 }
 
 func TestViewNotMine403(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	agent, lead := e.agent(), e.lead()
 	_, raw := lead.write("POST", "/api/views", map[string]any{"name": "Leon only", "json": "", "params": ""})
@@ -341,6 +349,7 @@ func TestViewNotMine403(t *testing.T) {
 // A bulk answer carries what each changed ticket had before, and removeTag takes a tag
 // back: the client's Undo is built from these two.
 func TestBulkUndoPreviousAndRemoveTag(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	var list Page[Ticket]

@@ -5,6 +5,7 @@ import "testing"
 const reportPeriod = "from=2026-01-01&to=2026-12-31"
 
 func TestSlaReportAgreesWithList(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for name, c := range map[string]*client{"agent": e.agent(), "lead": e.lead()} {
 		var rep SlaReport
@@ -50,6 +51,7 @@ func TestSlaReportAgreesWithList(t *testing.T) {
 }
 
 func TestVolumeBacklogIdentity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var rep VolumeReport
@@ -86,6 +88,7 @@ func TestVolumeBacklogIdentity(t *testing.T) {
 }
 
 func TestTopReasons(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var rep VolumeReport
@@ -107,6 +110,7 @@ func TestTopReasons(t *testing.T) {
 }
 
 func TestMonthlyBuckets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var rep VolumeReport

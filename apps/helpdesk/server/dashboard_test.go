@@ -19,6 +19,7 @@ func listTotal(t *testing.T, c *client, query string) int {
 // Every count tile equals the total of the list its query opens, in three scopes and for
 // three roles.
 func TestDashboardTilesAgreeWithList(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for name, c := range map[string]*client{"agent": e.agent(), "lead": e.lead(), "admin": e.admin()} {
 		for _, scope := range []string{"me", "queues", "all"} {
@@ -83,6 +84,7 @@ func TestDashboardTilesAgreeWithList(t *testing.T) {
 }
 
 func TestDashboardScopes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	var me, all CountsTile

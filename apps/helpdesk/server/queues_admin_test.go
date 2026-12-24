@@ -25,6 +25,7 @@ func queueOf(t *testing.T, c *client, id int64) QueueInfo {
 }
 
 func TestQueueMembers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, agent, lead := e.admin(), e.agent(), e.lead()
 	ada := e.userID("agent@helpdesk.test")
@@ -77,6 +78,7 @@ func TestQueueMembers(t *testing.T) {
 }
 
 func TestQueueRestrictedSwitch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, agent := e.admin(), e.agent()
 	ada := e.userID("agent@helpdesk.test")
@@ -144,6 +146,7 @@ type tagAnswer struct {
 }
 
 func TestTagRenameAndArchive(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	editor, agent := e.editor(), e.agent()
 	status, body := editor.write("POST", "/api/tags", map[string]any{"name": "rename-me", "color": "info"})

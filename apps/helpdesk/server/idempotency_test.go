@@ -13,6 +13,7 @@ import (
 // ---- 1.8: idempotency ----
 
 func TestIdempotencyReplay(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	body, _ := json.Marshal(map[string]any{"name": "Replay", "params": "status=open"})
@@ -31,6 +32,7 @@ func TestIdempotencyReplay(t *testing.T) {
 }
 
 func TestIdempotencyReuse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	one, _ := json.Marshal(map[string]any{"name": "First", "params": ""})
@@ -49,6 +51,7 @@ func TestIdempotencyReuse(t *testing.T) {
 }
 
 func TestIdempotencyKeyAndMediaRules(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	body, _ := json.Marshal(map[string]any{"name": "Rules", "params": ""})
@@ -81,6 +84,7 @@ func TestIdempotencyKeyAndMediaRules(t *testing.T) {
 }
 
 func TestIdempotencyFailedStoresNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	before := count(t, e, `SELECT COUNT(*) FROM klar_idempotency`)

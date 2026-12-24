@@ -8,6 +8,7 @@ import (
 
 // A move to pending must say whom the desk waits on: there is no server default any more.
 func TestPendingNeedsWaitingOn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
@@ -31,6 +32,7 @@ func TestPendingNeedsWaitingOn(t *testing.T) {
 
 // A macro that sets pending answers the customer, so it waits on the customer.
 func TestMacroPendingWaitsOnCustomer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	e.at(oslo(t, 2026, 12, 14, 9, 0))

@@ -22,6 +22,7 @@ func (e *env) notifyFor(user int64, kind, title string) int64 {
 }
 
 func TestNotificationReadAndDismiss(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	adaID := e.userID("agent@helpdesk.test")
@@ -71,6 +72,7 @@ func TestNotificationReadAndDismiss(t *testing.T) {
 }
 
 func TestNotificationOwnRowsOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	leadID := e.userID("lead@helpdesk.test")
@@ -105,6 +107,7 @@ func TestNotificationOwnRowsOnly(t *testing.T) {
 }
 
 func TestNotificationKindSwitchedOff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	adaID := e.userID("agent@helpdesk.test")

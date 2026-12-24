@@ -32,6 +32,7 @@ func kinds(a searchAnswer) map[string]int {
 }
 
 func TestSearchKinds(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	var tk struct {
@@ -87,6 +88,7 @@ func TestSearchKinds(t *testing.T) {
 }
 
 func TestSearchFtsFollowsNewMessages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	if got := c.search("q=blorptangle&kind=message"); got.Total != 0 {
@@ -116,6 +118,7 @@ func TestSearchFtsFollowsNewMessages(t *testing.T) {
 // The FTS part of TestListInjection: operators, quotes and column filters in the text are
 // only words, and nothing is dropped.
 func TestSearchInjection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	for _, q := range []string{`"`, `""`, `a" OR "b`, `refund*`, `body:refund`, `NEAR(a b)`, `-x`, `a AND`, `'; DROP TABLE messages; --`, `%`, `_`, `\`} {
@@ -134,6 +137,7 @@ func TestSearchInjection(t *testing.T) {
 }
 
 func TestSearchBudget(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.lead()
 	start := time.Now()
@@ -146,6 +150,7 @@ func TestSearchBudget(t *testing.T) {
 }
 
 func TestProfile(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.agent()
 	if status, _ := c.write("PUT", "/api/me", map[string]any{"singleKeyShortcuts": false, "signature": "Best, A", "availability": "away"}); status != 200 {

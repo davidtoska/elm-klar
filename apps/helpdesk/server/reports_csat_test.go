@@ -9,6 +9,7 @@ import (
 // One definition: the dashboard tile, the CSAT report of the same days, the agents report
 // and the organisation list count the same ratings.
 func TestCsatDefinition(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.lead()
 	for _, days := range []int{7, 30, 90} {
@@ -91,6 +92,7 @@ func TestCsatDefinition(t *testing.T) {
 }
 
 func TestAgentReport(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.agent()
 	id := e.userID("agent@helpdesk.test")

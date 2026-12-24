@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,18 +44,60 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	public := t.TempDir()
-	s, err := newServer(filepath.Join(t.TempDir(), "test.sqlite"), func() time.Time { return testNow }, true, os.DirFS(public))
-	if err != nil {
+	return seededEnv(t, &smallDesk)
+}
+
+// deskFile is a finished demo database of one size. The first test that wants it seeds it and
+// the others open a copy, so a test pays for a file copy and not for the migrations and a seed.
+type deskFile struct {
+	size  seedSize
+	once  sync.Once
+	bytes []byte
+}
+
+var (
+	smallDesk = deskFile{size: smallSeed}
+	midDesk   = deskFile{size: midSeed}
+)
+
+func (d *deskFile) copyTo(t *testing.T, path string) {
+	t.Helper()
+	d.once.Do(func() {
+		file := filepath.Join(t.TempDir(), "desk.sqlite")
+		s, err := newServer(file, func() time.Time { return testNow }, true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = seedDemo(s.store, testNow, d.size); err == nil {
+			_, err = s.store.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		}
+		s.app.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.bytes, err = os.ReadFile(file); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(d.bytes) == 0 {
+		t.Fatal("the demo database could not be made; an earlier test says why")
+	}
+	if err := os.WriteFile(path, d.bytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := s.store
-	if err = seedDemo(store, testNow, smallSeed); err != nil {
+}
+
+func seededEnv(t *testing.T, desk *deskFile) *env {
+	t.Helper()
+	public, file := t.TempDir(), filepath.Join(t.TempDir(), "test.sqlite")
+	desk.copyTo(t, file)
+	s, err := newServer(file, func() time.Time { return testNow }, true, os.DirFS(public))
+	if err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s)
 	t.Cleanup(func() { ts.Close(); s.app.Close() })
-	return &env{t, store, ts, s, public}
+	return &env{t, s.store, ts, s, public}
 }
 
 type client struct {
