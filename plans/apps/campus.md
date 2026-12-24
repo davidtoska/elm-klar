@@ -2063,7 +2063,7 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   no-school rule of 3.2). Client: screen 38. Browser: J20. Done when: the three tests of
   `calendar_test.go` pass; J20 passes; a no-school day shows in the timetable's
   `Calendar` and its lessons are drawn cancelled. (350 / 550 / 100)
-- [ ] **S34 Reissue, batch print, transcript, excuse undo** (sonnet; needs S19, S14).
+- [x] f1164870 (migration 15; 6 Go tests, J22 4/4) **S34 Reissue, batch print, transcript, excuse undo** (sonnet; needs S19, S14).
   Server: the reissue migration and route, the group print answer, the transcript, the
   excuse batches with revert. Client: "Reissue" on a published card with the corrected
   line and reason, "Corrected on <date>" in the portal; `/print/report-cards`;
