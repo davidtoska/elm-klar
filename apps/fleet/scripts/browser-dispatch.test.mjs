@@ -78,6 +78,13 @@ test('J5 dispatch board: Loading is limited by the bays, a refused move puts the
   assert.equal(direct.body.code, 'baysFull');
   assert.equal(await statusOf(cookie, publishedB.id), 'published', 'a refused move leaves the server state unchanged');
 
+  // loading -> out needs today's vehicle check (D1): refused, then allowed once it is made
+  await moveTo(`dispatch-routes-move-${loadingA.id}`, 'Out');
+  await page.wait('document.body.innerText.includes("the vehicle has not been checked today")', 'the checkMissing text');
+  assert.equal(await statusOf(cookie, loadingA.id), 'loading');
+  const form = (await api(server.url, cookie, 'GET', `/api/routes/${loadingA.id}/check`)).body;
+  assert.equal((await api(server.url, cookie, 'POST', `/api/routes/${loadingA.id}/check`, { odometerKm: form.odometerKm, items: form.items })).status, 201);
+
   // loading -> out frees a bay; then OSL-11 (its shift is only planned) goes to Loading and comes back
   await moveTo(`dispatch-routes-move-${loadingA.id}`, 'Out');
   await page.wait(`!!document.querySelector('#dispatch-routes-stage-out').textContent.includes(${JSON.stringify(code(6))})`, 'the card in Out');

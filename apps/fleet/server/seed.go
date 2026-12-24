@@ -90,6 +90,7 @@ func seedDemo(s *Store, today time.Time, size string) (result error) {
 	sd.seedExceptions()
 	sd.seedMaintenance()
 	sd.seedRecent()
+	sd.seedCloseouts()
 	sd.seedAudit()
 	sd.seedStats()
 	for k, v := range map[string]string{"seed_version": "1", "seed_today": sd.today, "rolled_to": sd.today, "demo": "1"} {

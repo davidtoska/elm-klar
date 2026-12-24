@@ -40,6 +40,11 @@ suite =
             \_ ->
                 Expect.equal ( [ MyRoute, MyStop 31, NotFound ], [ "my-route", "my-route" ] )
                     ( [ parse "/my-route", parse "/my-route/stops/31", parse "/my-route/stops/x" ], List.map Route.key [ MyRoute, MyStop 31 ] )
+        , test "the vehicle check and the close-out, the driver's and dispatch's, survive the round trip" <|
+            \_ ->
+                [ MyCheck, MyCloseOut, RouteCloseOut 12, RouteCheck 12 ]
+                    |> List.map (\route -> ( parse (Route.toPath route), Route.key route ))
+                    |> Expect.equal [ ( MyCheck, "my-route" ), ( MyCloseOut, "my-route" ), ( RouteCloseOut 12, "routes" ), ( RouteCheck 12, "routes" ) ]
         , test "the two reports have their own paths and navigation keys, and their query does not change the route" <|
             \_ ->
                 Expect.equal ( [ ReportOnTime, ReportFailures, ReportOnTime ], [ "reports-on-time", "reports-failures" ] )

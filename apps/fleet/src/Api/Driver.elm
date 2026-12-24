@@ -28,6 +28,8 @@ type alias Route =
     , plate : String
     , stopsTotal : Int
     , stopsDone : Int
+    , checkState : String
+    , closedOut : Bool
     }
 
 
@@ -125,15 +127,17 @@ sheetDecoder =
 
 routeDecoder : Decoder Route
 routeDecoder =
-    D.map8 Route
-        (D.field "id" D.int)
-        (D.field "code" D.string)
-        (D.field "plannedOn" D.string)
-        (D.field "status" D.string)
-        (D.field "version" D.int)
-        (D.field "plate" D.string)
-        (D.field "stopsTotal" D.int)
-        (D.field "stopsDone" D.int)
+    D.succeed Route
+        |> with "id" D.int
+        |> with "code" D.string
+        |> with "plannedOn" D.string
+        |> with "status" D.string
+        |> with "version" D.int
+        |> with "plate" D.string
+        |> with "stopsTotal" D.int
+        |> with "stopsDone" D.int
+        |> with "checkState" D.string
+        |> with "closedOut" D.bool
 
 
 instant : Decoder Time.Posix

@@ -26,6 +26,9 @@ var runFailureReasons = []string{"nobodyHome", "noAccess", "refused"}
 
 // sendOutSQL puts a route out at the given time and its planned orders on the road.
 func sendOutSQL(db querier, routeID int64, at string) error {
+	if err := ensureCheck(db, routeID, at); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`UPDATE routes SET status='out',started_at=COALESCE(started_at,?),version=version+1,updated_at=? WHERE id=?`, at, at, routeID); err != nil {
 		return err
 	}
@@ -127,18 +130,16 @@ func recordStops(db querier, routeID int64, upTo string, rng *rand.Rand) (int, e
 }
 
 // completeRouteSQL closes a route whose stops are all recorded: the time of its last stop, the
-// planned kilometres on the odometer.
+// close-out of a simulated driver (the planned kilometres go on the odometer).
 func completeRouteSQL(db querier, routeID int64) error {
 	var at string
 	if err := db.QueryRow(`SELECT COALESCE((SELECT MAX(completed_at) FROM stops WHERE route_id=?),planned_end_at,'') FROM routes WHERE id=?`, routeID, routeID).Scan(&at); err != nil {
 		return err
 	}
-	if _, err := db.Exec(`UPDATE routes SET status='completed',started_at=COALESCE(started_at,NULLIF(departs_at,''),?),completed_at=?,actual_km_x10=COALESCE(actual_km_x10,planned_km_x10),
-		version=version+1,updated_at=? WHERE id=?`, at, at, at, routeID); err != nil {
+	if err := ensureCloseout(db, routeID, at); err != nil {
 		return err
 	}
-	_, err := db.Exec(`UPDATE vehicles SET odometer_km=odometer_km+(SELECT (COALESCE(actual_km_x10,0)+5)/10 FROM routes WHERE id=?),version=version+1,updated_at=?
-		WHERE id=(SELECT vehicle_id FROM routes WHERE id=?)`, routeID, at, routeID)
+	_, err := db.Exec(`UPDATE routes SET status='completed',started_at=COALESCE(started_at,NULLIF(departs_at,''),?),completed_at=?,version=version+1,updated_at=? WHERE id=?`, at, at, at, routeID)
 	return err
 }
 

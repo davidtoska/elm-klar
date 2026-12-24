@@ -342,8 +342,17 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A session that ended over an open form lost the draft, because signing in entered the page again. The same person
   now gets the page as it was; another person gets nothing of it (before, the lists and drafts of the first
   person were still in memory).
-- `/api/search` needed `report.read` and showed a mechanic orders the role may not read. It asks for the read
-  permission of each kind now, and keeps a driver to the own routes.
+- `/api/search` needed `report.read`, which has nothing to do with what it finds, and so refused a mechanic. It asks
+  for the read permission of each kind now, and keeps a driver to the own routes.
 - Below 1024 px the plan, the boards, the sequence editor and the schedule show a notice above the page. The plan's
   two columns and the schedule stack now. Differs from the plan: the page below stays usable, not a read-only copy.
 - Not measured: `/api/search` on the full seed (101 000 orders, a `LIKE` over number and customer name).
+
+## D1 Route start and close-out (24 Dec 2026)
+
+- `CheckboxGroup` (with `selectAll`), `NumberInput`, `MoneyInput` and `Radio` carried both forms from their references
+  alone. No library gap.
+- Differs from the plan: a dispatcher may make the check too (`/routes/:id/check`). Without it nobody could start a route
+  from the board when the driver has no account, which is most drivers of the demo.
+- A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
+- The search of the exception queue did not find a route code or a plate. It does now.

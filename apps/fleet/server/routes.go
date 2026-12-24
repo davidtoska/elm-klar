@@ -70,6 +70,8 @@ func (s *Server) registerTable() {
 	s.write("POST /api/orders/{id}/reattempt", "order.write", s.orderReattempt)
 	s.read("GET /api/pod-files/{id}/file", "pod.read", s.podFile)
 	s.read("GET /api/my/route", "route.execute", s.myRouteOf)
+	s.read("GET /api/my/route/check", "route.execute", s.checkGet)
+	s.write("POST /api/my/route/check", "route.execute", s.checkPost)
 	s.write("POST /api/stops/{id}/arrive", "stop.record", s.stopArrive)
 	s.write("POST /api/stops/{id}/complete", "stop.record", s.stopComplete)
 	s.upload("POST /api/stops/{id}/files", "pod.upload", podBodyCap, s.podUpload)
@@ -88,6 +90,10 @@ func (s *Server) registerTable() {
 	s.write("POST /api/routes/{id}/split", "route.plan", s.routeSplit)
 	// The permission depends on the target state (dispatch, or execute for out and completed),
 	// so routeStatus checks it itself.
+	s.read("GET /api/routes/{id}/check", "route.execute", s.checkGet)
+	s.write("POST /api/routes/{id}/check", "route.execute", s.checkPost)
+	s.read("GET /api/routes/{id}/closeout", "route.read", s.closeoutGet)
+	s.write("POST /api/routes/{id}/closeout", "route.execute", s.closeoutPost)
 	s.write("POST /api/routes/{id}/status", anySignedIn, s.routeStatus)
 	s.read("GET /api/board/{date}", "route.read", s.board)
 	s.read("GET /api/plan/counts", "route.read", s.planCounts)

@@ -168,6 +168,7 @@ DROP TABLE audit_log;
 DROP TABLE sessions;
 DROP TABLE idempotency;
 `},
+	{Version: 7, Name: "closeout", SQL: closeoutSQL},
 }
 
 func (s *Store) count(table string) int {

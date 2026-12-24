@@ -223,6 +223,11 @@ func (m *simulator) sendOff(now time.Time, rng *rand.Rand) (bool, error) {
 			}
 			continue
 		}
+		if step.to == "out" {
+			if err = ensureCheck(db, id, stamp(now)); err != nil {
+				return false, err
+			}
+		}
 		var version int
 		if err = db.QueryRow("SELECT version FROM routes WHERE id=?", id).Scan(&version); err != nil {
 			return false, err
@@ -241,6 +246,9 @@ func (m *simulator) completeRoute(now time.Time, rng *rand.Rand) (bool, error) {
 	id, ok, err := pickID(db, rng, `SELECT r.id FROM routes r WHERE r.status='out' AND r.stops_total>0
 		AND NOT EXISTS(SELECT 1 FROM stops s WHERE s.route_id=r.id AND s.status IN ('pending','arrived')) AND `+guard+` ORDER BY r.id`, gargs...)
 	if err != nil || !ok {
+		return false, err
+	}
+	if err = ensureCloseout(db, id, stamp(now)); err != nil {
 		return false, err
 	}
 	var version int

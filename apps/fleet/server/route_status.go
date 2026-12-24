@@ -10,7 +10,8 @@ import (
 //	draft -> published -> loading -> out -> completed
 //	published -> draft; draft | published -> cancelled
 //
-// Order states follow the route. D1 adds checkMissing and closeoutMissing later.
+// Order states follow the route. Going out needs today's vehicle check and completing needs the
+// close-out (closeout.go).
 var routeTransitions = map[string][]string{
 	"draft":     {"published", "cancelled"},
 	"published": {"draft", "loading", "cancelled"},
@@ -66,19 +67,19 @@ func (s *Server) routeStatus(c *Ctx) (any, error) {
 	case "loading":
 		err = c.startLoading(r)
 	case "out":
-		err = c.sendOut(r)
+		if err = c.requireCheck(r); err == nil {
+			err = c.sendOut(r)
+		}
 	case "completed":
 		var open int
 		if err = c.db.QueryRow("SELECT COUNT(*) FROM stops WHERE route_id=? AND status IN ('pending','arrived')", id).Scan(&open); err == nil && open > 0 {
-			return nil, apiError(409, "stopsOpen", fmt.Sprintf("Route %s still has %d stops that are not recorded.", r.Code, open),
-				fmt.Sprintf("Rute %s har fortsatt %d stopp som ikke er registrert.", r.Code, open))
+			return nil, stopsOpen(r.Code, open)
 		}
 		if err == nil {
-			// the kilometres of the route (the planned ones until the close-out of D1) go on the odometer
-			_, err = c.db.Exec("UPDATE routes SET completed_at=?,actual_km_x10=COALESCE(actual_km_x10,planned_km_x10) WHERE id=?", now, id)
+			err = c.requireCloseout(r)
 		}
-		if err == nil && r.VehicleID != nil {
-			_, err = c.db.Exec("UPDATE vehicles SET odometer_km=odometer_km+(SELECT (COALESCE(actual_km_x10,0)+5)/10 FROM routes WHERE id=?),version=version+1,updated_at=? WHERE id=?", id, now, *r.VehicleID)
+		if err == nil { // the close-out has already set the kilometres and the odometer
+			_, err = c.db.Exec("UPDATE routes SET completed_at=? WHERE id=?", now, id)
 		}
 	case "cancelled":
 		err = c.cancelRoute(r)

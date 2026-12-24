@@ -106,6 +106,9 @@ links =
     , ( " (exception ", " (avvik " )
     , ( " fields)", " felt)" )
     , ( " (bulk)", " (samlet)" )
+    , ( " (minor defect)", " (mindre feil)" )
+    , ( " (unsafe defect)", " (ikke trygt å kjøre)" )
+    , ( " from the vehicle check of route ", " fra kontrollen av kjøretøyet på rute " )
     ]
 
 
@@ -164,6 +167,8 @@ phrases =
     , ( "Put an order on route ", "Satte en ordre på rute " )
     , ( "Took an order off route ", "Tok en ordre av rute " )
     , ( "Deleted draft route ", "Slettet ruteutkast " )
+    , ( "Checked the vehicle of route ", "Kontrollerte kjøretøyet på rute " )
+    , ( "Closed out route ", "Gjorde opp rute " )
     , ( "Route ", "Rute " )
     , ( "Created customer ", "Opprettet kunde " )
     , ( "Edited customer ", "Endret kunde " )

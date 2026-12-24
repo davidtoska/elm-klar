@@ -8,9 +8,11 @@ with `overlays`.
 -}
 
 import Api exposing (Failure)
+import Api.CloseOut as CloseOut
 import Api.Routes as Routes exposing (Detail, Stop)
 import Context exposing (Context)
 import Copy
+import Copy.CloseOut as CloseOutWords
 import Copy.Proposal as ProposalWords
 import Copy.Routes as Words
 import Copy.Trail as Trail
@@ -37,6 +39,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Klar.Toast as Toast
+import Page.CloseOut as PageCloseOut
 import RouteState
 import Ui
 import Ui.Detail as Detail
@@ -55,6 +58,7 @@ type alias Model =
     , counter : Int
     , attempt : Ui.Attempt
     , move : MoveStops.Model
+    , closeOut : Remote CloseOut.Sheet
     }
 
 
@@ -71,6 +75,7 @@ type Msg
     | MoveOpen
     | MoveMsg MoveStops.Msg
     | MoveCancel
+    | CloseOutGot (Result Failure CloseOut.Sheet)
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -85,14 +90,22 @@ init seed id =
       , counter = 0
       , attempt = Nothing
       , move = MoveStops.init seed "route-move"
+      , closeOut = Remote.Loading
       }
-    , load id
+    , loadAll id
     )
 
 
 load : Int -> Cmd Msg
 load id =
     Api.get ("/api/routes/" ++ String.fromInt id) Routes.decoder (Got id)
+
+
+{-| The route, and its vehicle check and close-out.
+-}
+loadAll : Int -> Cmd Msg
+loadAll id =
+    Cmd.batch [ load id, PageCloseOut.load id CloseOutGot ]
 
 
 {-| The message of the page's Refresh button, for Main's own Reload.
@@ -143,7 +156,10 @@ update ctx msg model =
                 ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
 
         Reload ->
-            ( { model | detail = Remote.refresh model.detail }, load model.id )
+            ( { model | detail = Remote.refresh model.detail, closeOut = Remote.refresh model.closeOut }, loadAll model.id )
+
+        CloseOutGot result ->
+            ( { model | closeOut = Remote.settle model.closeOut (Result.mapError Api.failureProblem result) }, Cmd.none )
 
         StopsMsg inner ->
             let
@@ -424,10 +440,51 @@ body ctx permissions model detail =
         ]
     , violations ctx detail
     , Detail.card ctx (word "factsTitle") [ facts ctx detail ]
+    , Detail.card ctx (CloseOutWords.word ctx.locale "startAndEnd") (closeOut ctx permissions model detail)
     , Detail.card ctx (word "load") [ load_ ctx detail ]
     , Detail.card ctx (word "stopsTitle") [ stopsTable ctx model detail ]
     , Detail.card ctx (word "schematic") [ schematic ctx detail ]
     , Detail.card ctx (word "history") [ trail ctx detail ]
+    ]
+
+
+{-| The vehicle check and the close-out, with the way to close out a route whose driver could not.
+-}
+closeOut : Context -> List String -> Model -> Detail -> List (Html Msg)
+closeOut ctx permissions model detail =
+    [ Layout.stack [ Layout.gap 3 ]
+        (RemoteView.view [ RemoteView.id "route-closeout", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
+            model.closeOut
+            (\sheet ->
+                PageCloseOut.summary ctx sheet
+                    ++ (if (detail.route.status == "published" || detail.route.status == "loading") && detail.route.vehicleId /= Nothing && List.member "route.execute" permissions then
+                            [ Layout.row []
+                                [ Button.view
+                                    [ Button.secondary, Button.id "route-check", Button.href (Link.internal ("/routes/" ++ String.fromInt model.id ++ "/check")), Button.settings ctx.settings ]
+                                    (CloseOutWords.word ctx.locale "checkOpen")
+                                ]
+                            ]
+
+                        else if detail.route.status == "out" && sheet.openStops == 0 && List.member "route.execute" permissions then
+                            [ Layout.row []
+                                [ Button.view
+                                    [ Button.primary, Button.id "route-close-out", Button.href (Link.internal ("/routes/" ++ String.fromInt model.id ++ "/close-out")), Button.settings ctx.settings ]
+                                    (CloseOutWords.word ctx.locale
+                                        (if sheet.closed == Nothing then
+                                            "closeOutOpen"
+
+                                         else
+                                            "complete"
+                                        )
+                                    )
+                                ]
+                            ]
+
+                        else
+                            []
+                       )
+            )
+        )
     ]
 
 

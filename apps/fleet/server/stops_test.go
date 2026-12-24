@@ -382,7 +382,7 @@ func TestFileScopeForDriver(t *testing.T) {
 	}
 }
 
-func TestRouteCompletionAddsOdometer(t *testing.T) {
+func TestRouteCompletionAddsOdometer(t *testing.T) { // the kilometres come from the close-out
 	app := newServer(t)
 	code := "OSL-" + todayTag + "-02"
 	route := app.routeID(code)
@@ -390,6 +390,9 @@ func TestRouteCompletionAddsOdometer(t *testing.T) {
 	app.exec("UPDATE routes SET stops_done=stops_total WHERE id=?", route)
 	before := app.one("SELECT v.odometer_km FROM vehicles v JOIN routes r ON r.vehicle_id=v.id WHERE r.id=?", route)
 	km := (app.one("SELECT planned_km_x10 FROM routes WHERE id=?", route) + 5) / 10
+	if err := ensureCloseout(app.store.db, route, stamp(testNow)); err != nil {
+		t.Fatal(err)
+	}
 	r := app.manager().write("POST", fmt.Sprintf("/api/routes/%d/status", route), map[string]any{"to": "completed", "version": app.version(route)})
 	expect(t, r, 200)
 	after := app.one("SELECT v.odometer_km FROM vehicles v JOIN routes r ON r.vehicle_id=v.id WHERE r.id=?", route)

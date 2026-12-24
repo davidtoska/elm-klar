@@ -378,6 +378,10 @@ func TestDispatcherMayStartRoute(t *testing.T) {
 	c := app.dispatcher()
 	id := app.routeID("OSL-" + todayTag + "-06")
 	before := app.one("SELECT COUNT(*) FROM order_messages WHERE template='outForDelivery'")
+	expect(t, app.status(c, id, "out"), 409) // the driver has not checked the vehicle
+	if err := ensureCheck(app.store.db, id, stamp(testNow)); err != nil {
+		t.Fatal(err)
+	}
 	r := app.status(c, id, "out")
 	expect(t, r, 200)
 	if r.body["status"] != "out" || r.body["startedAt"] == nil {

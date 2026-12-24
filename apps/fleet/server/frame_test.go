@@ -441,7 +441,7 @@ func TestEveryRouteIsHit(t *testing.T) {
 			path += "?from=2026-12-14&to=2026-12-18"
 		}
 		who := c
-		if strings.HasSuffix(path, "/my/route") {
+		if strings.Contains(path, "/my/route") {
 			who = app.driver() // the run sheet is the driver's own
 		}
 		r := who.get(path)

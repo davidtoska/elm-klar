@@ -401,6 +401,18 @@ pageView model user =
         Route.MyStop _ ->
             driverPage
 
+        Route.MyCheck ->
+            driverPage
+
+        Route.MyCloseOut ->
+            driverPage
+
+        Route.RouteCloseOut _ ->
+            driverPage
+
+        Route.RouteCheck _ ->
+            driverPage
+
         Route.OrderImport _ ->
             only (List.member "order.import" user.permissions) (PageImport.view ctx model.imports |> Html.map ImportMsg)
 

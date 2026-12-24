@@ -149,7 +149,8 @@ need depth slice D1 and are left out of the script until it is built.
    route to Loading. Now the "Move to" panel no longer offers Loading: the bays are full. Send
    one loading route out, then move the route whose driver's shift is not confirmed to Loading:
    refused, the card is back, the rule is named.
-6. Sign in as Ola (driver) at phone width: (D1: vehicle check,) next stop, Arrive, add a photo,
+6. Sign in as Kari (driver) at phone width and check the vehicle of the route (8 items, the
+   odometer); it can start once dispatch has it in Loading. Then as Ola: next stop, Arrive, add a photo,
    recipient name, cash collected, and the four-digit delivery code the recipient reads out
    (`4821`; a wrong code is refused on the field). Deliver. Mark the next stop failed ("Nobody at
    the address"). As Dana the failure is in the queue.
@@ -2024,7 +2025,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
 
 ### Depth (reached only after F32; every open D slice is cut Sat 19 Dec 20:00, see the rules above)
 
-- [ ] **D1 Route start and close-out** (sonnet; needs: F13; F27 for the work order page)
+- [x] HASHD1 (check and close-out for the driver and for a dispatcher, 5 Go tests, browser-closeout 4/4) **D1 Route start and close-out** (sonnet; needs: F13; F27 for the work order page)
   Goal: starting and finishing a route are flows, and the driver's findings reach the workshop.
   Server: migration `closeout` (the two tables of section 3), `closeout.go`: vehicle check
   (`checkMissing` on `out`; "not safe to drive" refuses the start, opens `vehicleBreakdown`,

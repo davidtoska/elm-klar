@@ -12,6 +12,7 @@ that own those screens (F23, F25 and later).
 
 import Copy
 import Copy.Admin as AdminWords
+import Copy.CloseOut as CloseOutWords
 import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
@@ -149,6 +150,18 @@ title locale route =
         MyStop _ ->
             Driver.myRoute locale
 
+        MyCheck ->
+            CloseOutWords.word locale "check"
+
+        MyCloseOut ->
+            CloseOutWords.word locale "closeOut"
+
+        RouteCloseOut _ ->
+            CloseOutWords.word locale "closeOut"
+
+        RouteCheck _ ->
+            CloseOutWords.word locale "check"
+
         OrderImport _ ->
             ImportWords.word locale "title"
 
@@ -212,6 +225,10 @@ type Route
     | ExceptionShow Int
     | MyRoute
     | MyStop Int
+    | MyCheck
+    | MyCloseOut
+    | RouteCloseOut Int
+    | RouteCheck Int
     | OrderImport (Maybe Int)
     | Audit
     | AdminUsers
@@ -272,7 +289,11 @@ parser =
         , Parser.map VehicleShow (Parser.s "vehicles" </> Parser.int)
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
+        , Parser.map RouteCloseOut (Parser.s "routes" </> Parser.int </> Parser.s "close-out")
+        , Parser.map RouteCheck (Parser.s "routes" </> Parser.int </> Parser.s "check")
         , Parser.map MyRoute (Parser.s "my-route")
+        , Parser.map MyCheck (Parser.s "my-route" </> Parser.s "check")
+        , Parser.map MyCloseOut (Parser.s "my-route" </> Parser.s "close-out")
         , Parser.map MyStop (Parser.s "my-route" </> Parser.s "stops" </> Parser.int)
         , Parser.map (OrderImport Nothing) (Parser.s "orders" </> Parser.s "import")
         , Parser.map (Just >> OrderImport) (Parser.s "orders" </> Parser.s "import" </> Parser.int)
@@ -421,6 +442,18 @@ toPath route =
         MyStop id ->
             "/my-route/stops/" ++ String.fromInt id
 
+        MyCheck ->
+            "/my-route/check"
+
+        MyCloseOut ->
+            "/my-route/close-out"
+
+        RouteCloseOut id ->
+            "/routes/" ++ String.fromInt id ++ "/close-out"
+
+        RouteCheck id ->
+            "/routes/" ++ String.fromInt id ++ "/check"
+
         OrderImport Nothing ->
             "/orders/import"
 
@@ -564,6 +597,18 @@ key route =
 
         MyStop _ ->
             "my-route"
+
+        MyCheck ->
+            "my-route"
+
+        MyCloseOut ->
+            "my-route"
+
+        RouteCloseOut _ ->
+            "routes"
+
+        RouteCheck _ ->
+            "routes"
 
         OrderImport _ ->
             "orders"

@@ -96,7 +96,7 @@ func (s *Server) exceptionList(c *Ctx) (any, error) {
 			l.Where("r.driver_id=?", *c.u.DriverID)
 		}
 	}
-	l.Search(c.Param("q"), "e.number", "o.number", "o.customer_name")
+	l.Search(c.Param("q"), "e.number", "o.number", "o.customer_name", "r.code", "v.plate")
 	for _, f := range []struct {
 		param, column string
 		allowed       []string

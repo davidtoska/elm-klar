@@ -54,6 +54,17 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 The navigation is built from permissions: an entry shows only with its read permission, and a driver has the run sheet and settings. The seeded history ends at the clock: no order, publication or audit row is later than now.
 15. built (F31): Settings `/settings`: the profile (name, email, role, depots; an administrator changes them), language (English, Norwegian), theme (light, dark, system), density, a preview of the choices, and the own password (current, new, repeated; at least 10 characters; the other sessions end). Language, theme and density are saved in the browser and on the server, one save at a time, so an older choice never lands after a newer one; a person who never chose gets what the page shows. History and notifications, stored in English, are shown in the reader's language (`Copy.Trail`, `Copy.Notices`).
 
+17. built (D1, 24 Dec 2026): Vehicle check `/my-route/check` (the driver) and `/routes/:id/check` (a dispatcher, for a
+    driver without a phone; `route.execute` and the depot rule). Eight items, the odometer, and a defect: none, minor, or
+    not safe to drive. A route goes `out` only with a check of its vehicle from the same day (409 `checkMissing`). Every
+    defect opens a `repair` work order (due today when unsafe, else in 7 days). An unsafe one also puts the vehicle in the
+    workshop and opens `vehicleBreakdown`; the route needs another vehicle, with a check of its own, or the workshop's
+    finished order. Close-out `/my-route/close-out` and `/routes/:id/close-out`: the odometer, the cash against what the
+    stops collected, a tick per order with undelivered parcels, a note when the cash differs or a parcel is missing. It
+    sets the driven kilometres and the vehicle's odometer; a cash difference opens `cashDifference`. A route completes only
+    when it is closed out (409 `closeoutMissing`), and a route is closed out once. The route page shows both under "Check
+    and close-out". The ticker, the day roll and the seed write them for simulated drivers.
+
 16. built (F32): Command palette, keys and search. `Mod+K` or the search field of the top bar opens the palette: hits of
     `GET /api/search` (from two characters), "Go to" (the navigation of the role), "Create", "Actions" (language, mode,
     density, live updates, help, sign out) and the last five records. Keys: `g` then `o` orders, `p` plan for tomorrow, `d`

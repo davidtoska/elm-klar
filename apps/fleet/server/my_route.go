@@ -18,6 +18,8 @@ type myRoute struct {
 	Plate      string `json:"plate"`
 	StopsTotal int    `json:"stopsTotal"`
 	StopsDone  int    `json:"stopsDone"`
+	CheckState string `json:"checkState"`
+	ClosedOut  bool   `json:"closedOut"`
 }
 
 type myStop struct {
@@ -97,6 +99,17 @@ func (c *Ctx) stopView(id int64) (myStop, error) {
 	return m, err
 }
 
+// myRouteID is the signed-in driver's route of a day, the one that is out first.
+func (c *Ctx) myRouteID(day string) (int64, error) {
+	var id int64
+	err := c.db.QueryRow(`SELECT r.id FROM routes r WHERE r.driver_id=? AND r.planned_on=? AND r.status NOT IN ('cancelled','draft')
+		ORDER BY CASE r.status WHEN 'out' THEN 0 WHEN 'loading' THEN 1 WHEN 'published' THEN 2 ELSE 3 END, r.code LIMIT 1`, *c.u.DriverID, day).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, notFound()
+	}
+	return id, err
+}
+
 // myRouteOf is GET /api/my/route?date=: the route of the signed-in driver on a day (today by
 // default). When the driver has several, the one that is out comes first.
 func (s *Server) myRouteOf(c *Ctx) (any, error) {
@@ -111,14 +124,16 @@ func (s *Server) myRouteOf(c *Ctx) (any, error) {
 	}
 	var r myRoute
 	var departs string
-	err := c.db.QueryRow(`SELECT r.id,r.code,r.planned_on,r.status,r.version,r.departs_at,COALESCE(v.plate,''),r.stops_total,r.stops_done
-		FROM routes r LEFT JOIN vehicles v ON v.id=r.vehicle_id WHERE r.driver_id=? AND r.planned_on=? AND r.status NOT IN ('cancelled','draft')
-		ORDER BY CASE r.status WHEN 'out' THEN 0 WHEN 'loading' THEN 1 WHEN 'published' THEN 2 ELSE 3 END, r.code LIMIT 1`, *c.u.DriverID, day).
-		Scan(&r.ID, &r.Code, &r.PlannedOn, &r.Status, &r.Version, &departs, &r.Plate, &r.StopsTotal, &r.StopsDone)
-	if err == sql.ErrNoRows {
-		return nil, notFound()
-	}
+	id, err := c.myRouteID(day)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.db.QueryRow(`SELECT r.id,r.code,r.planned_on,r.status,r.version,r.departs_at,COALESCE(v.plate,''),r.stops_total,r.stops_done,
+		EXISTS(SELECT 1 FROM route_closeouts x WHERE x.route_id=r.id) FROM routes r LEFT JOIN vehicles v ON v.id=r.vehicle_id WHERE r.id=?`, id).
+		Scan(&r.ID, &r.Code, &r.PlannedOn, &r.Status, &r.Version, &departs, &r.Plate, &r.StopsTotal, &r.StopsDone, &r.ClosedOut); err != nil {
+		return nil, err
+	}
+	if r.CheckState, err = c.checkState(r.ID, r.Status); err != nil {
 		return nil, err
 	}
 	r.DepartsAt = millis(departs)

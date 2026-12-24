@@ -669,6 +669,18 @@ enter model =
                 Route.MyStop _ ->
                     enterDriver model
 
+                Route.MyCheck ->
+                    enterDriver model
+
+                Route.MyCloseOut ->
+                    enterDriver model
+
+                Route.RouteCloseOut _ ->
+                    enterDriver model
+
+                Route.RouteCheck _ ->
+                    enterDriver model
+
                 _ ->
                     enterScreens user model |> Maybe.withDefault (enterOther user model)
 
@@ -709,7 +721,7 @@ exceptionsEnter user model chosen =
 
 enterDriver : Model -> ( Model, Cmd Msg )
 enterDriver model =
-    DriverPages.enter model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver }) (Cmd.map DriverMsg)
+    DriverPages.enter (model.seed ++ "-" ++ String.fromInt model.visits) model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver }) (Cmd.map DriverMsg)
 
 
 {-| Every visit to an order starts its page afresh: the old page's dialog and toasts are gone,

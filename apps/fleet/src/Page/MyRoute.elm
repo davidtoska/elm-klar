@@ -5,10 +5,13 @@ facts that matter at the door, then the later stops, then the recorded ones. Eac
 its own address (`/my-route/stops/:id`), where the outcome is recorded.
 -}
 
-import Api.Driver exposing (Sheet, Stop)
+import Api exposing (Failure)
+import Api.Driver as Driver exposing (Sheet, Stop)
 import Clock
 import Context exposing (Context)
+import Copy.CloseOut as CloseOutWords
 import Copy.Driver as Words
+import Copy.Failure as Failure
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -30,7 +33,7 @@ import Ui
 
 {-| `Nothing` inside a loaded answer is a driver without a route on the day.
 -}
-view : Context -> { sheet : Remote (Maybe Sheet), onReload : msg } -> Html msg
+view : Context -> { sheet : Remote (Maybe Sheet), onReload : msg, onMove : String -> msg, moving : Bool, problem : Maybe Failure } -> Html msg
 view ctx config =
     Layout.stack [ Layout.gap 4 ]
         (PageHeader.view [ PageHeader.title (Words.myRoute ctx.locale) ]
@@ -39,7 +42,7 @@ view ctx config =
                 (\answer ->
                     case answer of
                         Just sheet ->
-                            body ctx sheet
+                            body ctx config sheet
 
                         Nothing ->
                             [ EmptyState.view
@@ -57,8 +60,12 @@ isOpen stop =
     stop.status == "pending" || stop.status == "arrived"
 
 
-body : Context -> Sheet -> List (Html msg)
-body ctx sheet =
+type alias Config a msg =
+    { a | onMove : String -> msg, moving : Bool, problem : Maybe Failure }
+
+
+body : Context -> Config a msg -> Sheet -> List (Html msg)
+body ctx config sheet =
     let
         open =
             List.filter isOpen sheet.stops
@@ -77,8 +84,17 @@ body ctx sheet =
                 , Text.caption (Words.routeProgress ctx.locale route.stopsDone route.stopsTotal)
                 ]
           ]
-        , if route.status /= "out" then
-            [ Alert.view [ Alert.tone Theme.Info, Alert.settings ctx.settings ] (Words.notYet ctx.locale route.status) ]
+        , case config.problem of
+            Just f ->
+                [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "route-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
+
+            Nothing ->
+                []
+        , if route.status == "published" || route.status == "loading" then
+            [ beforeCard ctx config route ]
+
+          else if route.status == "out" && List.isEmpty open then
+            [ afterCard ctx config route ]
 
           else
             []
@@ -101,6 +117,63 @@ body ctx sheet =
           else
             [ section ctx "finished" finished ]
         ]
+
+
+{-| Before the route leaves: the vehicle check, and the start once it is loading.
+-}
+beforeCard : Context -> Config a msg -> Driver.Route -> Html msg
+beforeCard ctx config route =
+    let
+        word =
+            CloseOutWords.word ctx.locale
+
+        checkButton attributes =
+            Button.view
+                (attributes ++ [ Button.large, Button.block, Button.id "open-check", Button.href (Link.internal (Route.toPath Route.MyCheck)), Button.settings ctx.settings ])
+                (word "checkOpen")
+    in
+    Card.view [ Card.title (word "beforeYouLeave"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "before-route" ]
+        (case ( route.checkState, route.status ) of
+            ( "unsafe", _ ) ->
+                [ Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] (word "checkUnsafe") ]
+
+            ( "ok", "loading" ) ->
+                [ Text.paragraph (word "checkOk"), moveButton ctx config "out" "start" ]
+
+            ( "ok", _ ) ->
+                [ Text.paragraph (word "checkOk"), Text.muted (word "waitLoading") ]
+
+            _ ->
+                [ Text.paragraph (word "checkIntro"), checkButton [ Button.primary ] ]
+        )
+
+
+{-| Every stop is recorded: the close-out, or the last press when only that is left.
+-}
+afterCard : Context -> Config a msg -> Driver.Route -> Html msg
+afterCard ctx config route =
+    let
+        word =
+            CloseOutWords.word ctx.locale
+    in
+    Card.view [ Card.title (word "backAtDepot"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "after-route" ]
+        (if route.closedOut then
+            [ Text.paragraph (word "closedOut"), moveButton ctx config "completed" "complete" ]
+
+         else
+            [ Text.paragraph (word "closeOutIntro")
+            , Button.view
+                [ Button.primary, Button.large, Button.block, Button.id "open-close-out", Button.href (Link.internal (Route.toPath Route.MyCloseOut)), Button.settings ctx.settings ]
+                (word "closeOutOpen")
+            ]
+        )
+
+
+moveButton : Context -> Config a msg -> String -> String -> Html msg
+moveButton ctx config to label =
+    Button.view
+        [ Button.primary, Button.large, Button.block, Button.id ("route-" ++ to), Button.loading config.moving, Button.onClick (config.onMove to), Button.settings ctx.settings ]
+        (CloseOutWords.word ctx.locale label)
 
 
 section : Context -> String -> List Stop -> Html msg

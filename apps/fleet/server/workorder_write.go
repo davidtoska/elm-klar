@@ -174,8 +174,8 @@ func (s *Server) workOrderCreate(c *Ctx) (any, error) {
 			return nil, fieldProblem("planId", "The plan belongs to another vehicle.", "Planen hører til et annet kjøretøy.")
 		}
 	}
-	var n int
-	if err := c.db.QueryRow("SELECT COALESCE(MAX(CAST(SUBSTR(number,4) AS INTEGER)),2100)+1 FROM work_orders").Scan(&n); err != nil {
+	number, err := nextWorkOrder(c.db)
+	if err != nil {
 		return nil, err
 	}
 	labour, parts := sumLines(in.Lines)
@@ -185,7 +185,7 @@ func (s *Server) workOrderCreate(c *Ctx) (any, error) {
 		from, to = in.FromOn, in.ToOn
 	}
 	res, err := c.db.Exec(`INSERT INTO work_orders(number,vehicle_id,plan_id,kind,title,status,due_on,from_on,to_on,workshop,labour_minor,parts_minor,currency,note,created_at,updated_at)
-		VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,'NOK',?,?,?)`, fmt.Sprintf("WO-%05d", n), in.VehicleID, in.PlanID, in.Kind, in.Title, in.DueOn, from, to, in.Workshop, labour, parts, in.Note, now, now)
+		VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,'NOK',?,?,?)`, number, in.VehicleID, in.PlanID, in.Kind, in.Title, in.DueOn, from, to, in.Workshop, labour, parts, in.Note, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (s *Server) workOrderCreate(c *Ctx) (any, error) {
 	if err := c.writeLines(id, in.Lines); err != nil {
 		return nil, err
 	}
-	c.audit("workOrder.create", "workOrder", id, fmt.Sprintf("Created work order WO-%05d %s", n, in.Title), nil)
+	c.audit("workOrder.create", "workOrder", id, "Created work order "+number+" "+in.Title, nil)
 	c.Status = 201
 	return c.workOrderDetailOf(id)
 }
