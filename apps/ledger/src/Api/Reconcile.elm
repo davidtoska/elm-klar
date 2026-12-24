@@ -53,6 +53,8 @@ type alias MatchRow =
     , invoiceNumber : String
     , customerName : String
     , entryNumber : String
+    , billNumber : String
+    , supplierName : String
     , createdBy : String
     }
 
@@ -91,6 +93,11 @@ type alias Suggestion =
     , otherText : String
     , otherAccount : String
     , impliedRatePpm : Int
+    , billId : Int
+    , billNumber : String
+    , supplierName : String
+    , supplierRef : String
+    , billDue : String
     }
 
 
@@ -102,10 +109,11 @@ type alias Accepted =
     { batchId : Int, count : Int, sum : Money }
 
 
-{-| One thing a line settles: a payment on an invoice, or an entry that is already in the ledger.
+{-| One thing a line settles: a payment on an invoice or a bill, or an entry that is already in the ledger.
 -}
 type Part
     = Pay Int Int
+    | PayBill Int Int
     | Link Int Int
     | Transfer Int Int
     | ToAccount { code : String, vat : String, memo : String } Int
@@ -159,6 +167,8 @@ matchDecoder =
         |> req "invoiceNumber" Decode.string
         |> req "customerName" Decode.string
         |> req "entryNumber" Decode.string
+        |> req "billNumber" Decode.string
+        |> req "supplierName" Decode.string
         |> req "createdBy" Decode.string
 
 
@@ -188,6 +198,11 @@ suggestionDecoder =
                     |> optional "otherText" Decode.string ""
                     |> optional "otherAccount" Decode.string ""
                     |> optional "impliedRatePpm" Decode.int 0
+                    |> optional "billId" Decode.int 0
+                    |> optional "billNumber" Decode.string ""
+                    |> optional "supplierName" Decode.string ""
+                    |> optional "supplierRef" Decode.string ""
+                    |> optional "billDue" Decode.string ""
             )
 
 
@@ -254,6 +269,9 @@ encodePart part =
     case part of
         Pay invoiceId amount ->
             Encode.object [ ( "kind", Encode.string "payment" ), ( "invoiceId", Encode.int invoiceId ), ( "amount", Encode.int amount ) ]
+
+        PayBill billId amount ->
+            Encode.object [ ( "kind", Encode.string "bill_payment" ), ( "billId", Encode.int billId ), ( "amount", Encode.int amount ) ]
 
         Link entryId amount ->
             Encode.object [ ( "kind", Encode.string "existing" ), ( "entryId", Encode.int entryId ), ( "amount", Encode.int amount ) ]

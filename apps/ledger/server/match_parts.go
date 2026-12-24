@@ -344,6 +344,12 @@ func resolveTyped(db DB, i int, p *matchPart) error {
 		}
 		p.Kind = "payment"
 	}
+	if n := strings.TrimSpace(p.BillNumber); n != "" && p.BillID == 0 {
+		if err := db.QueryRow(`SELECT id FROM bills WHERE lower(number)=lower(?)`, n).Scan(&p.BillID); err != nil {
+			return partFail(i, "There is no bill "+n+".")
+		}
+		p.Kind = "bill_payment"
+	}
 	if c := strings.TrimSpace(p.AccountCode); c != "" && p.AccountID == 0 {
 		err := db.QueryRow(`SELECT id FROM accounts WHERE code=?`, c).Scan(&p.AccountID)
 		if err != nil {

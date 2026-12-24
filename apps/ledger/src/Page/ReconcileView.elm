@@ -392,6 +392,15 @@ suggestionCard settings canWrite busy line index s =
                 , Text.caption (T.postsLink locale)
                 ]
 
+            else if s.kind == "bill" then
+                [ Layout.row [ Layout.gap 3, Layout.wrap ]
+                    [ Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.BillDetail s.billId))) s.billNumber
+                    , Text.paragraph s.supplierName
+                    , Text.caption (T.billCaption locale s.supplierRef (Ui.date settings s.billDue))
+                    ]
+                , Text.caption (T.postsBill locale)
+                ]
+
             else if s.kind == "vat" then
                 [ Text.paragraph (s.entryMemo ++ " - " ++ s.otherAccount) ]
 
@@ -523,7 +532,10 @@ doneView context model line =
                     List.map
                         (\m ->
                             Text.paragraph
-                                ((if m.kind == "existing" && String.isEmpty m.invoiceNumber then
+                                ((if m.kind == "bill_payment" then
+                                    m.billNumber ++ " " ++ m.supplierName
+
+                                  else if m.kind == "existing" && String.isEmpty m.invoiceNumber then
                                     m.entryNumber
 
                                   else

@@ -18,6 +18,13 @@ func (h *harness) checkInvariants() {
 	if claims := h.count(`SELECT COALESCE(SUM(base_claim-base_settled),0) FROM invoices WHERE kind='invoice' AND status<>'draft'`); ar != claims {
 		h.t.Fatalf("receivables %d, invoices say %d", ar, claims)
 	}
+	ap := h.count(`SELECT COALESCE(SUM(base_credit-base_debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2400"))
+	if owed := h.count(`SELECT COALESCE(SUM(gross-paid_amount),0) FROM bills WHERE status='approved'`); ap != owed {
+		h.t.Fatalf("accounts payable %d, bills say %d", ap, owed)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM bills b WHERE b.paid_amount<>(SELECT COALESCE(SUM(amount),0) FROM bill_payments p WHERE p.bill_id=b.id AND p.reversed_entry_id IS NULL)`); n != 0 {
+		h.t.Fatalf("%d bills whose payments do not add up", n)
+	}
 	if n := h.count(`SELECT COUNT(*) FROM bank_transactions b WHERE b.status='matched' AND b.amount<>(SELECT COALESCE(SUM(amount),0) FROM bank_matches m WHERE m.bank_txn_id=b.id)`); n != 0 {
 		h.t.Fatalf("%d matched lines not fully allocated", n)
 	}

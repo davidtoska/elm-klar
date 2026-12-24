@@ -20,6 +20,7 @@ session and the address; what the frame wants of it comes back as an `Out`.
 
 import Api
 import Api.Shell as Shell exposing (Hit, Inbox, Note)
+import Copy.Bills
 import Copy.Frame as T
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -451,6 +452,9 @@ noteRoute note =
         "invoice" ->
             Route.InvoiceDetail note.entityId
 
+        "bill" ->
+            Route.BillDetail note.entityId
+
         "vat_return" ->
             Route.VatTerms
 
@@ -617,6 +621,15 @@ sections settings permissions model =
             , action "customer.manage" (T.newCustomer locale) Route.CustomerNew Icon.plus
             , action "bank.import" (T.importStatement locale) Route.BankImport Icon.upload
             , action "bank.read" (T.reconcileBank locale) Route.Bank Business.landmark
+            , if allowed "bill.approve" then
+                [ CommandPalette.item (Copy.Bills.awaitingMe locale) (Navigate (Route.href Route.Bills ++ "?view=" ++ Url.percentEncode (Copy.Bills.awaitingMe locale)))
+                    |> CommandPalette.withIcon Icon.check
+                    |> CommandPalette.withKeywords [ "bill", "approve", "regning", "godkjenn" ]
+                ]
+
+              else
+                []
+            , action "bill.enter" (Copy.Bills.newBill locale) Route.BillNew Icon.plus
             , action "ledger.read" (T.closeRequest locale) Route.Periods Icon.calendar
             , [ CommandPalette.item (T.switchLanguage locale) SwitchLanguage |> CommandPalette.withKeywords [ "language", "norsk", "english", "språk" ]
               , CommandPalette.item (T.darkToggle locale) ToggleDark |> CommandPalette.withKeywords [ "theme", "mørk", "dark", "light" ]

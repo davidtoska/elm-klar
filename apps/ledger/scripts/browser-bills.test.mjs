@@ -2,6 +2,8 @@
 // status, opens the bill and approves it (posting it to accounts payable); the author's Approve is
 // disabled and the API answers 403; the entry form opens clean.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
@@ -112,4 +114,178 @@ test('the form fills the account from the supplier, saves a draft, and the suppl
   await page.wait(`document.getElementById('supplier-bills').querySelectorAll('tbody tr').length >= 1`, 'a bill row');
   await page.wait(`!!document.getElementById('supplier-history')`, 'the history card');
   assert.deepEqual(await checkPage(page), [], 'the supplier page is clean');
+});
+
+const INGRID = { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' };
+
+async function shoot(name, width = 1280, height = 900) {
+  if (!process.env.LEDGER_SHOTS) return;
+  await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await frames(page);
+  const picture = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+  fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}-${width}.png`), Buffer.from(picture.data, 'base64'));
+  await page.send('Emulation.clearDeviceMetricsOverride');
+}
+
+async function as(user) {
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'out-' + Date.now() } }).then(() => true)`);
+  await signIn(page, app.url, user, 'Dashboard');
+}
+
+const rows = `Array.from(document.querySelectorAll('table tbody tr'))`;
+
+// T1: a bill at the threshold needs Kari and then Ingrid, on the bill's page.
+test('a large bill takes two approvals by two people, and rejecting asks for a reason', { timeout: 180000 }, async () => {
+  const supplier = (await api(app.url, anna, 'GET', '/api/suppliers?q=Marinegrossisten')).body.items[0];
+  const make = async (ref) => {
+    const made = await api(app.url, anna, 'POST', '/api/bills', {
+      supplierId: supplier.id, supplierRef: ref, billDate: '2026-12-10', dueDate: '2026-12-30', memo: 'Winter stock',
+      lines: [{ description: 'Hull paint', accountId: supplier.defaultAccountId, vatCode: '1', net: 9000000 }],
+    });
+    assert.equal(made.status, 201, made.text);
+    assert.equal((await api(app.url, anna, 'POST', `/api/bills/${made.body.id}/submit`, {})).status, 200);
+    return made.body;
+  };
+  const bill = await make('T1-1');
+  await open(`/bills/${bill.id}`, bill.number);
+  await page.wait(`document.getElementById('bill-approvals')?.innerText.includes('Administrator')`, 'both steps');
+  await shoot('bill-two-steps');
+  await shoot('bill-two-steps', 390, 844);
+  await click(page, 'button', 'Approve');
+  await page.wait(`document.getElementById('bill-approve')?.getAttribute('aria-disabled') === 'true'`, 'Kari cannot take the second step');
+  assert.ok((await api(app.url, anna, 'GET', `/api/bills/${bill.id}`)).body.entryId === null, 'nothing is posted yet');
+  assert.deepEqual(await checkPage(page), [], 'the page with a blocked step is clean');
+
+  await as(INGRID);
+  await open(`/bills/${bill.id}`, bill.number);
+  await click(page, 'button', 'Approve');
+  await page.wait(`!!document.getElementById('bill-pay')`, 'the bill can be paid');
+  const done = (await api(app.url, anna, 'GET', `/api/bills/${bill.id}`)).body;
+  assert.equal(done.status, 'approved');
+  assert.ok(done.entryId, 'the entry is posted');
+
+  const second = await make('T1-2');
+  await open(`/bills/${second.id}`, second.number);
+  await click(page, 'button', 'Reject');
+  await page.wait(`!!document.getElementById('bill-reason')`, 'the reason');
+  const confirm = `Array.from(document.querySelectorAll('dialog[open] button, [role=dialog] button, [role=alertdialog] button')).find(b => b.textContent.trim() === 'Reject')`;
+  await page.evaluate(`${confirm}.click()`);
+  await see(page, 'Say why the bill is rejected.');
+  await fill(page, 'Reason', 'Wrong supplier');
+  await page.evaluate(`${confirm}.click()`);
+  await see(page, 'Rejected');
+  assert.equal((await api(app.url, anna, 'GET', `/api/bills/${second.id}`)).body.status, 'rejected');
+});
+
+test('an approved bill is paid from its page, and one without payments is reversed', { timeout: 180000 }, async () => {
+  const bill = (await api(app.url, anna, 'GET', '/api/bills?q=T1-1')).body.items[0];
+  await open(`/bills/${bill.id}`, bill.number);
+  await page.wait(`!!document.getElementById('bill-pay')`, 'the pay button');
+  await page.click('#bill-pay');
+  await page.wait(`!!document.getElementById('bill-payment-form')`, 'the payment form');
+  await page.wait(`document.querySelector('dialog[open], [role=dialog]')?.innerText.includes('1920')`, 'the operating account is chosen');
+  await shoot('bill-pay');
+  await fill(page, 'Amount', '200000');
+  await page.evaluate(`Array.from(document.querySelectorAll('#bill-payment-form button')).find(b => b.textContent.includes('Register payment')).click()`);
+  await see(page, 'The payment exceeds the outstanding');
+  await fill(page, 'Amount', '112500');
+  await page.evaluate(`Array.from(document.querySelectorAll('#bill-payment-form button')).find(b => b.textContent.includes('Register payment')).click()`);
+  await page.wait(`document.getElementById('bill-payments')?.innerText.includes('Registered')`, 'the payment is listed');
+  await see(page, 'Paid');
+  await shoot('bill-paid');
+  const other = (await api(app.url, anna, 'GET', '/api/bills?q=BT-1001')).body.items[0];
+  await open(`/bills/${other.id}`, other.number);
+  await click(page, 'button', 'Reverse');
+  await page.wait(`!!document.getElementById('bill-reason')`, 'the reason');
+  await fill(page, 'Reason', 'Entered twice');
+  await page.evaluate(`Array.from(document.querySelectorAll('dialog[open] button, [role=dialog] button, [role=alertdialog] button')).find(b => b.textContent.trim() === 'Reverse').click()`);
+  await see(page, 'Void');
+  assert.equal((await api(app.url, anna, 'GET', `/api/bills/${other.id}`)).body.status, 'void');
+});
+
+test('Kari: the For you card opens "Awaiting my approval", the view survives a reload, and a bulk approval names the refused bill', { timeout: 180000 }, async () => {
+  await as(KARI);
+  await page.wait(`document.getElementById('dashboard-for-you')?.innerText.includes('bills wait for your approval')`, 'the card');
+  const count = await page.evaluate(`parseInt(document.getElementById('dashboard-for-you').innerText.match(/(\\d+) bills wait/)[1], 10)`);
+  await page.wait(`!!document.getElementById('tile-payables')?.innerText.match(/\\d/)`, 'the payables tile');
+  await shoot('dashboard-bills');
+  await page.evaluate(`Array.from(document.querySelectorAll('#dashboard-for-you a')).find(a => a.textContent.includes('bills wait')).click()`);
+  await page.wait(`location.pathname === '/bills' && document.querySelector('h1')?.textContent.trim() === 'Bills'`, 'the bills');
+  await page.wait(`${rows}.length === ${count}`, `the ${count} rows of the card`);
+  await see(page, 'Awaiting my approval');
+  await page.navigate(await page.evaluate('location.href'));
+  await page.wait(`${rows}.length === ${count}`, 'the same rows after a reload');
+  await shoot('bills-mine');
+  await shoot('bills-mine', 390, 844);
+  assert.deepEqual(await checkPage(page), [], 'the list is clean');
+  const align = await page.evaluate(`(() => { const heads = Array.from(document.querySelectorAll('table thead th')); const at = heads.findIndex(h => h.textContent.includes('Gross')); return getComputedStyle(${rows}[0].children[at]).textAlign; })()`);
+  assert.ok(['right', 'end'].includes(align), `gross is aligned ${align}`);
+
+  // Every submitted bill, with the one Kari entered herself among them.
+  await open('/bills?status=submitted', 'Bills');
+  const submitted = (await api(app.url, anna, 'GET', '/api/bills?status=submitted&pageSize=100')).body;
+  await page.wait(`${rows}.length === ${submitted.total}`, 'every submitted bill');
+  await page.evaluate(`document.querySelector('table thead input[type=checkbox]').click()`);
+  await page.wait(`!!document.getElementById('bill-bulk-approve')`, 'the bulk action');
+  await page.click('#bill-bulk-approve');
+  await see(page, 'Approve now');
+  await click(page, 'button', 'Approve now');
+  await page.wait(`!!document.getElementById('bill-bulk-result')`, 'the result');
+  const text = await page.evaluate(`document.getElementById('bill-bulk-result').innerText`);
+  assert.match(text, new RegExp(`${count} approved, ${submitted.total - count} skipped`));
+  const kari = await sessionCookie(app.url, KARI);
+  const me = (await api(app.url, kari, 'GET', '/api/session')).body.user.id;
+  assert.ok(text.includes(submitted.items.find(b => b.enteredBy === me).number), `Kari's own bill is named: ${text}`);
+  await shoot('bills-bulk');
+  await open('/bills?approver=me', 'Bills');
+  await see(page, 'Nothing waits for you');
+});
+
+test('a bank line with the KID of a bill suggests it, pays it with m, and undoing the match makes it owed again', { timeout: 180000 }, async () => {
+  const bill = (await api(app.url, anna, 'GET', '/api/bills?status=approved&sort=dueDate')).body.items.find(b => b.kid);
+  assert.ok(bill, 'an approved bill with a KID');
+  const form = new FormData();
+  form.set('bankAccountId', '2');
+  form.set('file', new Blob([`date,text,amount,reference,kid\n2026-12-12,Payment out,-${(bill.outstanding / 100).toFixed(2)},,${bill.kid}\n`], { type: 'text/csv' }), 'bills.csv');
+  const staged = await (await fetch(`${app.url}/api/bank/imports`, { method: 'POST', body: form, headers: { Cookie: anna, 'Idempotency-Key': `bill-up-${Date.now()}` } })).json();
+  assert.equal(staged.errorCount, 0, JSON.stringify(staged));
+  assert.equal((await api(app.url, anna, 'POST', `/api/bank/imports/${staged.id}/commit`, {})).status, 200);
+  const line = (await api(app.url, anna, 'GET', '/api/bank/transactions?account=2&status=open&pageSize=50')).body.items.find(l => l.kid === bill.kid);
+  await as(ANNA);
+  await open('/bank/reconcile/2', 'Reconciliation');
+  await page.wait(`!!document.getElementById('reconcile-line-${line.id}')`, 'the line');
+  await page.click(`#reconcile-line-${line.id}`);
+  await page.wait(`document.getElementById('reconcile-suggestion-1')?.innerText.includes(${JSON.stringify(bill.number)})`, 'the bill is suggested');
+  await shoot('reconcile-bill');
+  await page.key('m');
+  await page.wait(`!document.getElementById('reconcile-line-${line.id}')`, 'the matched line leaves the list');
+  const status = async () => (await api(app.url, anna, 'GET', `/api/bills/${bill.id}`)).body.status;
+  assert.equal(await status(), 'paid');
+  await page.key('u');
+  await see(page, 'The match is undone');
+  assert.equal(await status(), 'approved');
+});
+
+test('the same screens in Norwegian', { timeout: 120000 }, async () => {
+  const other = await browser({ waitMs: 40000 });
+  try {
+    await other.send('Emulation.setLocaleOverride', { locale: 'nb-NO' });
+    await other.send('Emulation.setUserAgentOverride', { userAgent: await other.evaluate('navigator.userAgent'), acceptLanguage: 'nb-NO,nb' });
+    await other.navigate(app.url + '/');
+    await other.wait(`!!document.querySelector('input[type=email],input[autocomplete=username]')`, 'the sign-in form');
+    await fill(other, 'E-post', KARI.email);
+    await fill(other, 'Passord', KARI.password);
+    await other.key('Enter');
+    await other.wait(`document.querySelector('h1')?.textContent.trim() === 'Dashbord'`, 'the dashboard');
+    await other.navigate(app.url + '/bills');
+    await other.wait(`document.body.innerText.includes('Venter på min godkjenning') && document.querySelectorAll('table tbody tr').length > 3`, 'the list in Norwegian');
+    await other.wait(`document.body.innerText.includes('Leverandørgjeld')`, 'the tiles');
+    const bill = (await api(app.url, anna, 'GET', '/api/bills?q=T1-1')).body.items[0];
+    await other.navigate(`${app.url}/bills/${bill.id}`);
+    await other.wait(`document.getElementById('bill-approvals')?.innerText.includes('Godkjenning')`, 'the approval');
+    await see(other, 'Betalinger');
+    assert.deepEqual(await checkPage(other), []);
+  } finally {
+    await other.close();
+  }
 });

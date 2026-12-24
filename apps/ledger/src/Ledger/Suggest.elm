@@ -89,6 +89,9 @@ parts lineMinor suggestion =
         "transfer" ->
             [ Transfer suggestion.otherLineId lineMinor ]
 
+        "bill" ->
+            [ PayBill suggestion.billId lineMinor ]
+
         "vat" ->
             [ ToAccount { code = suggestion.otherAccount, vat = "", memo = suggestion.entryMemo } lineMinor ]
 

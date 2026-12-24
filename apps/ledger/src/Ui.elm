@@ -21,6 +21,7 @@ a load. Nothing here knows a screen.
 import Api
 import Api.Journal
 import Copy
+import Copy.Trail
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Button as Button
@@ -163,7 +164,8 @@ trail settings label events =
     Timeline.view [ Timeline.settings settings, Timeline.ariaLabel label, Timeline.compact, Timeline.headingLevel 3 ]
         (List.map
             (\e ->
-                Timeline.event e.action e.at e.detail
+                Timeline.event (String.fromInt e.id) e.at (Copy.Trail.action (Settings.locale settings) e.action)
+                    |> Timeline.withDescription e.detail
                     |> Timeline.withAuthor e.userName
             )
             events

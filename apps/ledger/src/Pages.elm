@@ -266,7 +266,7 @@ update settings msg model =
             Page.Suppliers.update settings inner model.suppliers |> listed (\next -> { model | suppliers = next }) SuppliersMsg
 
         ( BillsMsg inner, _ ) ->
-            Page.Bills.update inner model.bills |> listed (\next -> { model | bills = next }) BillsMsg
+            Page.Bills.update settings inner model.bills |> listed (\next -> { model | bills = next }) BillsMsg
 
         ( BillMsg inner, BillPage page ) ->
             embed BillPage BillMsg (Page.Bill.update settings inner page) model
@@ -379,7 +379,7 @@ refreshFor entities model =
     in
     case ( model.page, model.here ) of
         ( DashboardPage page, _ ) ->
-            if touched [ "invoice", "journal", "bank_transaction", "bank_import", "bank_batch", "period", "vat_return", "rates" ] then
+            if touched [ "invoice", "bill", "journal", "bank_transaction", "bank_import", "bank_batch", "period", "vat_return", "rates" ] then
                 Page.Dashboard.refresh page |> (\( next, cmd ) -> ( { model | page = DashboardPage next }, Cmd.map DashboardMsg cmd, NoEffect ))
 
             else
@@ -481,7 +481,7 @@ openRoute permissions seed settings query route model =
             Page.Suppliers.enter seed query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
 
         Route.Bills ->
-            Page.Bills.enter query model.bills |> listed (\next -> { fresh | bills = next }) BillsMsg
+            Page.Bills.enter seed query model.bills |> listed (\next -> { fresh | bills = next }) BillsMsg
 
         Route.BillDetail id ->
             Page.Bill.init seed id |> open BillPage BillMsg
@@ -617,12 +617,16 @@ overlays : Settings -> Model -> List (Overlay.Overlay Msg)
 overlays settings model =
     -- the invoice list keeps its state, so its dialog (closed: nothing drawn) is always given
     List.map (Overlay.map InvoicesMsg) (Page.Invoices.overlays settings model.invoices)
+        ++ List.map (Overlay.map BillsMsg) (Page.Bills.overlays settings model.bills)
         ++ (case model.page of
                 PeriodsPage page ->
                     List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays settings page)
 
                 PeriodPage page ->
                     List.map (Overlay.map PeriodMsg) (Page.Period.overlays settings page)
+
+                BillPage page ->
+                    List.map (Overlay.map BillMsg) (Page.Bill.overlays settings page)
 
                 InvoicePage page ->
                     List.map (Overlay.map InvoiceMsg) (Page.Invoice.overlays settings page)
@@ -673,7 +677,7 @@ view context allowed userName route model =
             Html.map BillsMsg (Page.Bills.view context model.bills)
 
         ( _, BillPage page ) ->
-            Html.map BillMsg (Page.Bill.view settings context.user.id allowed page)
+            Html.map BillMsg (Page.Bill.view settings allowed page)
 
         ( _, BillFormPage page ) ->
             Html.map BillFormMsg (Page.BillForm.view settings page)

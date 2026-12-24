@@ -36,12 +36,13 @@ async function signInAs(url, user, heading = 'Dashboard') {
 
 const tileText = id => page.evaluate(`document.getElementById(${JSON.stringify(id)})?.innerText ?? ''`);
 
-test('S18 tiles: six tiles with figures, the bank tile says 14, a click on a bar opens its invoices', { timeout: 120000 }, async () => {
+test('S18 tiles: seven tiles with figures, the bank tile says 14, a click on a bar opens its invoices', { timeout: 120000 }, async () => {
   await signInAs(app.url, KARI);
-  for (const [id, label] of [['tile-cash', 'Cash at bank'], ['tile-receivables', 'Receivables'], ['tile-vat', 'VAT payable'], ['tile-result', 'Result this month'],
+  for (const [id, label] of [['tile-cash', 'Cash at bank'], ['tile-receivables', 'Receivables'], ['tile-payables', 'Accounts payable'], ['tile-vat', 'VAT payable'], ['tile-result', 'Result this month'],
     ['tile-bank', 'Bank lines to reconcile'], ['tile-invoiced', 'Invoiced this month']]) {
     await page.wait(`(document.getElementById(${JSON.stringify(id)})?.innerText ?? '').includes(${JSON.stringify(label)})`, `tile ${label}`);
   }
+  for (const id of ['tile-result', 'tile-invoiced']) assert.match(await tileText(id), /kr\s?[\d,]+\.\d\d/, `${id} shows the amount, not only the change`);
   assert.match(await tileText('tile-bank'), /\b14\b/, 'the small seed has 14 bank lines to reconcile');
   assert.match(await tileText('tile-receivables'), /overdue on \d+/);
   for (const id of ['dashboard-revenue', 'dashboard-aged', 'dashboard-forecast', 'dashboard-classes']) {

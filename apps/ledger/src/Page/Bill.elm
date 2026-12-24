@@ -1,9 +1,10 @@
-module Page.Bill exposing (Model, Msg, init, update, view)
+module Page.Bill exposing (Model, Msg, init, overlays, update, view)
 
-{-| One bill (screen 36): the facts, its lines, and the steps of its life: Submit (the person who
-entered it), Approve and Reject (anyone else with the right; the author's button is disabled with
-its reason, and the server answers 403 too), Void, and Edit while it is a draft or rejected.
-Approval posts the bill to accounts payable.
+{-| One bill (screen 36): the facts, its lines, the approval as an `ApprovalFlow` (one step, or two
+at or above the company's threshold), its payments and its history. The buttons are the steps of
+its life: Edit, Submit and Void for the person who enters bills, Approve and Reject (with a reason)
+for whoever the waiting step belongs to, Register payment, and Reverse. A person who may approve
+bills but not this one sees Approve with the reason it is not theirs; the server refuses it too.
 -}
 
 import Api
@@ -11,23 +12,33 @@ import Api.Bills exposing (Bill)
 import Copy
 import Copy.Bills as B
 import Copy.Customers as Words
-import Copy.Lists as Lists
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
+import Klar.ApprovalFlow as ApprovalFlow
+import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Money as Money
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ledger.Actions as Actions
+import Page.BillPay as BillPay
 import Route
 import Ui exposing (Effect(..))
 
@@ -37,8 +48,22 @@ type alias Model =
     , bill : Remote Bill
     , keys : Api.Keys
     , failure : Maybe String
+    , acting : Maybe String
     , table : Table.State Int
+    , payments : Table.State Int
+    , pay : BillPay.Model
+    , dialog : ConfirmDialog.State
+    , asking : Asking
+    , text : String
+    , fieldError : Maybe String
     }
+
+
+{-| The two actions that ask why.
+-}
+type Asking
+    = ToReject
+    | ToReverse
 
 
 type Msg
@@ -47,16 +72,57 @@ type Msg
     | Act String
     | Done (Result Api.Failure Bill)
     | TableMsg Table.Msg
+    | PaymentsMsg Table.Msg
+    | OpenPay
+    | PayMsg BillPay.Msg
+    | Ask Asking
+    | TextChanged String
+    | Confirm
+    | Cancel
+    | DialogMsg ConfirmDialog.Msg
+    | Answered (Result Api.Failure Bill)
 
 
 init : String -> Int -> ( Model, Cmd Msg )
 init seed id =
-    ( { id = id, bill = Remote.NotAsked |> Remote.refresh, keys = Api.initKeys (seed ++ "-bill"), failure = Nothing, table = Table.init "bill-lines-table" }, load id )
+    ( { id = id
+      , bill = Remote.NotAsked |> Remote.refresh
+      , keys = Api.initKeys (seed ++ "-bill")
+      , failure = Nothing
+      , acting = Nothing
+      , table = Table.init "bill-lines-table"
+      , payments = Table.init "bill-payments-table"
+      , pay = BillPay.init seed
+      , dialog = ConfirmDialog.init "bill-dialog"
+      , asking = ToReject
+      , text = ""
+      , fieldError = Nothing
+      }
+    , load id
+    )
 
 
 load : Int -> Cmd Msg
 load id =
     Ui.get ("/api/bills/" ++ String.fromInt id) Api.Bills.billDecoder Got
+
+
+post : Settings -> Model -> String -> Encode.Value -> (Result Api.Failure Bill -> Msg) -> ( Api.Keys, Cmd Msg )
+post settings model action body toMsg =
+    let
+        ( key, keys ) =
+            Api.takeKey model.keys
+    in
+    ( keys
+    , Api.requestIn (Settings.locale settings)
+        { method = "POST"
+        , path = "/api/bills/" ++ String.fromInt model.id ++ "/" ++ action
+        , key = key
+        , body = Just body
+        , decoder = Api.Bills.billDecoder
+        , toMsg = toMsg
+        }
+    )
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -73,21 +139,28 @@ update settings msg model =
             ( { model | bill = Remote.refresh model.bill, failure = Nothing }, load model.id, NoEffect )
 
         Act action ->
+            if model.acting /= Nothing then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( keys, cmd ) =
+                        post settings model action (Encode.object []) Done
+                in
+                ( { model | keys = keys, failure = Nothing, acting = Just action }, cmd, NoEffect )
+
+        Done result ->
             let
-                ( key, keys ) =
-                    Api.takeKey model.keys
+                settled =
+                    { model | keys = Api.settleKey result model.keys, acting = Nothing }
             in
-            ( { model | keys = keys, failure = Nothing }
-            , Api.requestIn (Settings.locale settings)
-                { method = "POST"
-                , path = "/api/bills/" ++ String.fromInt model.id ++ "/" ++ action
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = Api.Bills.billDecoder
-                , toMsg = Done
-                }
-            , NoEffect
-            )
+            case result of
+                Ok bill ->
+                    ( { settled | bill = Remote.Loaded bill }, Cmd.none, NoEffect )
+
+                Err failure ->
+                    -- somebody may have decided it meanwhile: show the bill as it is now
+                    ( { settled | failure = Just failure.message, bill = Remote.refresh model.bill }, load model.id, Ui.unauthorized failure )
 
         TableMsg inner ->
             let
@@ -96,39 +169,190 @@ update settings msg model =
             in
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
-        Done result ->
+        PaymentsMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner model.payments
+            in
+            ( { model | payments = table }, Cmd.map PaymentsMsg cmd, NoEffect )
+
+        OpenPay ->
+            case Remote.toMaybe model.bill of
+                Just bill ->
+                    let
+                        ( pay, cmd ) =
+                            BillPay.open settings bill model.pay
+                    in
+                    ( { model | pay = pay, failure = Nothing }, Cmd.map PayMsg cmd, NoEffect )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        PayMsg inner ->
+            let
+                ( pay, cmd, outcome ) =
+                    BillPay.update settings model.id inner model.pay
+            in
+            case outcome of
+                BillPay.Paid bill ->
+                    ( { model | pay = pay, bill = Remote.Loaded bill }, Cmd.map PayMsg cmd, NoEffect )
+
+                BillPay.Lost ->
+                    ( { model | pay = pay }, Cmd.map PayMsg cmd, Unauthorized )
+
+                BillPay.Stay ->
+                    ( { model | pay = pay }, Cmd.map PayMsg cmd, NoEffect )
+
+        Ask asking ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open (buttonId asking) (ConfirmDialog.clearFailure model.dialog)
+            in
+            ( { model | dialog = dialog, asking = asking, text = "", fieldError = Nothing, failure = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+
+        TextChanged text ->
+            ( { model | text = text, fieldError = Nothing }, Cmd.none, NoEffect )
+
+        Cancel ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                closeDialog model
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dialog
+            in
+            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
+        Confirm ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( action, field ) =
+                        case model.asking of
+                            ToReject ->
+                                ( "reject", "comment" )
+
+                            ToReverse ->
+                                ( "reverse", "reason" )
+
+                    ( keys, cmd ) =
+                        post settings model action (Encode.object [ ( field, Encode.string model.text ) ]) Answered
+                in
+                ( { model | keys = keys, dialog = ConfirmDialog.setBusy model.dialog, fieldError = Nothing }, cmd, NoEffect )
+
+        Answered result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
             case result of
                 Ok bill ->
-                    ( { model | bill = Remote.Loaded bill, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+                    closeDialog { settled | bill = Remote.Loaded bill }
 
                 Err failure ->
-                    ( { model | keys = Api.settleKey result model.keys, failure = Just failure.message }, Cmd.none, Ui.unauthorized failure )
+                    ( { settled
+                        | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog
+                        , fieldError =
+                            case Api.fieldMessage "comment" failure of
+                                Just message ->
+                                    Just message
+
+                                Nothing ->
+                                    Api.fieldMessage "reason" failure
+                      }
+                    , Cmd.none
+                    , Ui.unauthorized failure
+                    )
 
 
-view : Settings -> Int -> List String -> Model -> Html Msg
-view settings userId permissions model =
+closeDialog : Model -> ( Model, Cmd Msg, Effect )
+closeDialog model =
+    let
+        ( dialog, cmd ) =
+            ConfirmDialog.close model.dialog
+    in
+    ( { model | dialog = dialog, fieldError = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+
+
+buttonId : Asking -> String
+buttonId asking =
+    case asking of
+        ToReject ->
+            "bill-reject"
+
+        ToReverse ->
+            "bill-reverse"
+
+
+
+-- VIEW
+
+
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
     let
         locale =
             Settings.locale settings
 
-        title =
-            Remote.toMaybe model.bill |> Maybe.map .number |> Maybe.withDefault (B.bill locale)
+        number =
+            Remote.toMaybe model.bill |> Maybe.map .number |> Maybe.withDefault ""
 
-        badges =
-            case Remote.toMaybe model.bill of
-                Just b ->
-                    [ Badge.status (tone b.status) (B.statusName locale b.status) ]
+        ( verb, text ) =
+            case model.asking of
+                ToReject ->
+                    ( B.reject locale, B.rejectText locale )
 
-                Nothing ->
-                    []
+                ToReverse ->
+                    ( B.reverse locale, B.reverseText locale )
+    in
+    [ ConfirmDialog.view DialogMsg
+        [ ConfirmDialog.tone Theme.Danger
+        , ConfirmDialog.message text
+        , ConfirmDialog.body
+            [ TextInput.view
+                [ TextInput.id "bill-reason"
+                , TextInput.label (B.reason locale)
+                , TextInput.required
+                , TextInput.value model.text
+                , TextInput.onInput TextChanged
+                , TextInput.errorMaybe model.fieldError
+                , TextInput.settings settings
+                ]
+            ]
+        , ConfirmDialog.confirmLabel verb
+        , ConfirmDialog.cancelLabel (Copy.cancel locale)
+        , ConfirmDialog.onConfirm Confirm
+        , ConfirmDialog.onCancel Cancel
+        , ConfirmDialog.settings settings
+        ]
+        model.dialog
+        (verb ++ " " ++ number)
+    , Overlay.map PayMsg (BillPay.overlay settings (Remote.toMaybe model.bill) model.pay)
+    ]
+
+
+view : Settings -> List String -> Model -> Html Msg
+view settings permissions model =
+    let
+        locale =
+            Settings.locale settings
+
+        loaded =
+            Remote.toMaybe model.bill
     in
     Layout.stack [ Layout.gap 4 ]
         (Ui.pageHeader settings
-            { title = title
+            { title = Maybe.map .number loaded |> Maybe.withDefault (B.bill locale)
             , subtitle = ""
             , back = Just ( Route.href Route.Bills, B.bills locale )
-            , actions = Remote.toMaybe model.bill |> Maybe.map (actions settings userId permissions) |> Maybe.withDefault []
-            , badges = badges
+            , actions = Maybe.map (actions settings permissions model.acting) loaded |> Maybe.withDefault []
+            , badges = Maybe.map (badges locale) loaded |> Maybe.withDefault []
             }
             :: (case model.failure of
                     Just message ->
@@ -139,86 +363,120 @@ view settings userId permissions model =
                )
             ++ RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
                 model.bill
-                (\b -> [ facts settings b, linesCard settings model.table b ])
+                (\b ->
+                    [ facts settings b
+                    , linesCard settings model.table b
+                    , approvalCard settings b
+                    , paymentsCard settings model.payments b
+                    , Card.view [ Card.title (B.history locale), Card.headingLevel 2, Card.id "bill-history" ] [ Ui.trail settings (B.history locale) b.trail ]
+                    ]
+                )
         )
 
 
-tone : String -> Theme.Tone
-tone status =
-    case status of
-        "approved" ->
-            Theme.Success
+badges : Locale -> Bill -> List (Html msg)
+badges locale b =
+    Badge.status
+        (case b.status of
+            "approved" ->
+                Theme.Info
 
-        "submitted" ->
-            Theme.Warning
+            "paid" ->
+                Theme.Success
 
-        "rejected" ->
-            Theme.Danger
+            "submitted" ->
+                Theme.Warning
 
-        _ ->
-            Theme.Neutral
+            "rejected" ->
+                Theme.Danger
+
+            _ ->
+                Theme.Neutral
+        )
+        (B.statusName locale b.status)
+        :: (if b.overdue then
+                [ Badge.status Theme.Danger (B.dueOverdue locale) ]
+
+            else
+                []
+           )
 
 
-actions : Settings -> Int -> List String -> Bill -> List (Html Msg)
-actions settings userId permissions bill =
+actions : Settings -> List String -> Maybe String -> Bill -> List (Html Msg)
+actions settings permissions acting bill =
     let
         locale =
             Settings.locale settings
 
-        may permission =
-            List.member permission permissions
+        may permission available =
+            if List.member permission permissions then
+                available
 
-        button id icon label msg =
-            Button.view [ Button.settings settings, Button.id id, Button.icon icon, Button.onClick msg ] label
+            else
+                Actions.Hidden
+
+        when condition available =
+            if condition then
+                available
+
+            else
+                Actions.Hidden
+
+        button id label icon primary msg =
+            Actions.button settings { id = id, label = label, icon = icon, primary = primary, loading = acting == Just (String.dropLeft 5 id), onClick = Just msg, href = Nothing }
 
         editable =
             bill.status == "draft" || bill.status == "rejected"
 
-        own =
-            bill.enteredBy == userId
+        decide =
+            when (bill.status == "submitted")
+                (case bill.block of
+                    "" ->
+                        Actions.Available
+
+                    "sameUser" ->
+                        Actions.Unavailable (B.blockSameUser locale)
+
+                    "alreadyDecided" ->
+                        Actions.Unavailable (B.blockAlreadyDecided locale)
+
+                    _ ->
+                        Actions.Unavailable (B.blockNotYourStep locale)
+                )
     in
-    List.concat
-        [ if may "bill.enter" && editable then
-            [ Button.view
-                [ Button.settings settings
-                , Button.id "bill-edit"
-                , Button.secondary
-                , Button.icon Icon.edit
-                , Button.href (Link.internal (Route.href (Route.BillEdit bill.id)))
-                ]
-                (Words.edit locale)
-            , button "bill-submit" Icon.check (B.submit locale) (Act "submit")
+    [ if editable && List.member "bill.enter" permissions then
+        Button.view
+            [ Button.settings settings
+            , Button.id "bill-edit"
+            , Button.secondary
+            , Button.icon Icon.edit
+            , Button.href (Link.internal (Route.href (Route.BillEdit bill.id)))
             ]
+            (Words.edit locale)
 
-          else
-            []
-        , if may "bill.approve" && bill.status == "submitted" then
-            [ Button.view
-                [ Button.settings settings
-                , Button.id "bill-approve"
-                , Button.icon Icon.check
-                , Button.disabled own
-                , Button.onClick (Act "approve")
-                ]
-                (B.approve locale)
-            , Button.view
-                [ Button.settings settings
-                , Button.id "bill-reject"
-                , Button.secondary
-                , Button.disabled own
-                , Button.onClick (Act "reject")
-                ]
-                (B.reject locale)
-            ]
+      else
+        Html.text ""
+    , button "bill-void" (B.void locale) Icon.close False (Act "void") (may "bill.enter" (when editable Actions.Available))
+    , button "bill-submit" (B.submit locale) Icon.send True (Act "submit") (may "bill.enter" (when (bill.status == "draft") Actions.Available))
+    , button "bill-reject" (B.reject locale) Icon.close False (Ask ToReject) (may "bill.approve" decide)
+    , button "bill-approve" (B.approve locale) Icon.check True (Act "approve") (may "bill.approve" decide)
+    , button "bill-reverse"
+        (B.reverse locale)
+        Icon.undo
+        False
+        (Ask ToReverse)
+        (may "journal.reverse"
+            (when (bill.status == "approved" || bill.status == "paid")
+                (if Money.toMinor bill.paid > 0 then
+                    Actions.Unavailable (B.hasPayments locale)
 
-          else
-            []
-        , if may "bill.enter" && bill.status /= "approved" && bill.status /= "void" then
-            [ Button.view [ Button.settings settings, Button.id "bill-void", Button.secondary, Button.onClick (Act "void") ] (B.void locale) ]
-
-          else
-            []
-        ]
+                 else
+                    Actions.Available
+                )
+            )
+        )
+    , button "bill-pay" (B.payBill locale) Icon.creditCard True OpenPay (may "payment.register" (when (bill.status == "approved") Actions.Available))
+    ]
 
 
 facts : Settings -> Bill -> Html Msg
@@ -227,24 +485,36 @@ facts settings b =
         locale =
             Settings.locale settings
 
-        own =
-            Html.text ""
+        filled text =
+            if String.isEmpty text then
+                Nothing
+
+            else
+                Just text
+
+        linked route label =
+            Link.view [ Link.settings settings ] (Link.internal (Route.href route)) label
     in
     Card.view [ Card.title (B.bill locale), Card.headingLevel 2, Card.id "bill-facts" ]
         [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
-            [ DescriptionList.text (B.supplier locale) b.supplierName
+            [ DescriptionList.html (B.supplier locale) (linked (Route.SupplierDetail b.supplierId) b.supplierName)
             , DescriptionList.text (B.supplierRef locale) b.supplierRef
             , DescriptionList.text (B.billDate locale) (Ui.date settings b.billDate)
             , DescriptionList.text (B.dueDate locale) (Ui.date settings b.dueDate)
-            , DescriptionList.maybe (B.memo locale)
-                (if String.isEmpty b.memo then
-                    Nothing
+            , DescriptionList.text (B.total locale) (Ui.money settings b.gross)
+            , DescriptionList.text (B.outstanding locale) (Ui.money settings b.outstanding)
+            , DescriptionList.maybe (B.kid locale) (filled b.kid)
+            , DescriptionList.text (B.enteredBy locale) b.enteredByName
+            , DescriptionList.html (B.journalEntry locale)
+                (case b.entryId of
+                    Just id ->
+                        linked (Route.JournalDetail id) b.entryNumber
 
-                 else
-                    Just b.memo
+                    Nothing ->
+                        Html.text "-"
                 )
+            , DescriptionList.maybe (B.memo locale) (filled b.memo)
             ]
-        , own
         ]
 
 
@@ -270,3 +540,95 @@ linesCard settings table b =
             ]
             table
         ]
+
+
+{-| The steps of the latest round; nothing before the bill is submitted. The buttons that decide
+are in the page header, so the flow itself only shows.
+-}
+approvalCard : Settings -> Bill -> Html Msg
+approvalCard settings b =
+    let
+        locale =
+            Settings.locale settings
+
+        seatOf s =
+            let
+                at =
+                    { at = Date.posixFromIso s.decidedAt
+                    , comment =
+                        if String.isEmpty s.comment then
+                            Nothing
+
+                        else
+                            Just s.comment
+                    }
+            in
+            ApprovalFlow.approver ( s.userId, s.name )
+                (case s.decision of
+                    "approved" ->
+                        ApprovalFlow.approved at
+
+                    "rejected" ->
+                        ApprovalFlow.rejected at
+
+                    _ ->
+                        ApprovalFlow.pending
+                )
+
+        stepOf s =
+            case List.map seatOf s.seats of
+                first :: rest ->
+                    Just (ApprovalFlow.step (B.step locale s.step) ApprovalFlow.any first rest)
+
+                [] ->
+                    Nothing
+    in
+    if List.isEmpty b.steps then
+        Html.text ""
+
+    else
+        Card.view [ Card.title (B.approvals locale), Card.headingLevel 2, Card.id "bill-approvals" ]
+            [ ApprovalFlow.view (Tuple.second >> Avatar.entry)
+                [ ApprovalFlow.id "bill-flow", ApprovalFlow.settings settings ]
+                (ApprovalFlow.flow (List.filterMap stepOf b.steps))
+            ]
+
+
+paymentsCard : Settings -> Table.State Int -> Bill -> Html Msg
+paymentsCard settings table b =
+    let
+        locale =
+            Settings.locale settings
+    in
+    if b.entryId == Nothing then
+        Html.text ""
+
+    else
+        Card.view [ Card.title (B.payments locale), Card.headingLevel 2, Card.id "bill-payments" ]
+            [ Table.view PaymentsMsg
+                [ Table.ariaLabel (B.payments locale)
+                , Table.settings settings
+                , Table.columns
+                    [ Table.text (Table.columnId "date") (B.payDate locale) (\p -> Ui.date settings p.date) [ Table.width 140, Table.unsortable ]
+                    , Table.text (Table.columnId "entry") (B.journalEntry locale) .entryNumber [ Table.width 130, Table.unsortable, Table.cell (\p -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail p.entryId))) p.entryNumber) ]
+                    , Table.text (Table.columnId "source")
+                        (B.source locale)
+                        (\p ->
+                            if p.reversed then
+                                B.paymentReversed locale
+
+                            else if p.fromBank then
+                                B.paymentFromBank locale
+
+                            else
+                                B.paymentRegistered locale ++ ": " ++ p.createdBy
+                        )
+                        [ Table.unsortable ]
+                    , Table.money (Table.columnId "amount") (B.payAmount locale) .amount [ Table.unsortable ]
+                    ]
+                , Table.rowId Ids.int .id
+                , Table.remote (Remote.Loaded b.payments)
+                , Table.emptyState [ EmptyState.title (B.noPayments locale) ]
+                ]
+                table
+            ]

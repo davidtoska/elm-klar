@@ -45,6 +45,9 @@ async function pick(label, search, optionText) {
   await frames(page);
   const option = `Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes(${JSON.stringify(optionText)}))`;
   await page.wait(`!!(${option})`, `the option ${optionText}`);
+  // The typed search is answered after its pause: click only when the option has stopped moving.
+  await page.wait(`(async () => { const top = () => (${option})?.getBoundingClientRect().top; const first = top();
+    await new Promise(r => setTimeout(r, 700)); return first !== undefined && top() === first; })()`, `the option ${optionText} at rest`);
   const at = await page.evaluate(`(() => { const e = ${option}; e.scrollIntoView({block: 'center'});
     const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });

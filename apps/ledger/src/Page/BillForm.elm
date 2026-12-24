@@ -80,6 +80,7 @@ type alias Fields =
     , billDate : Form.Field (Maybe Date.Date)
     , dueDate : Form.Field (Maybe Date.Date)
     , memo : Form.Field String
+    , kid : Form.Field String
     , lines : Form.Field (Form.Rows LineFields)
     }
 
@@ -90,6 +91,7 @@ type alias Values =
     , billDate : Date.Date
     , dueDate : Date.Date
     , memo : Maybe String
+    , kid : Maybe String
     , lines : List LineValues
     }
 
@@ -112,7 +114,8 @@ form =
         |> Spec.with (Spec.date "Bill date" |> Spec.required |> Spec.serverKey "billDate")
         |> Spec.with (Spec.date "Due date" |> Spec.required |> Spec.serverKey "dueDate")
         |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ])
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1 |> Spec.atMost 50)
+        |> Spec.with (Spec.text "KID" |> Spec.serverKey "kid" |> Spec.rules [ Validate.maxLength 25 ])
+        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1 |> Spec.atMost 100)
         |> Spec.build
 
 
@@ -132,6 +135,7 @@ sample =
             , billDate = billed
             , dueDate = due
             , memo = Just "Paper"
+            , kid = Just "12344"
             , lines =
                 [ { description = "Copier paper", account = 12, vatCode = Just "1", amount = 1250.5 }
                 , { description = "Delivery", account = 13, vatCode = Nothing, amount = 99 }
@@ -142,21 +146,23 @@ sample =
         (Date.fromParts 2027 1 4)
 
 
+fillLine : LineValues -> LineFields -> Form.State () -> Form.State ()
+fillLine l row =
+    Form.set row.description l.description
+        >> Form.set row.account (Just l.account)
+        >> Form.set row.vatCode l.vatCode
+        >> Form.set row.amount (Just l.amount)
+
+
 fill : Values -> Form.State () -> Form.State ()
 fill v state =
-    let
-        fillLine l row =
-            Form.set row.description l.description
-                >> Form.set row.account (Just l.account)
-                >> Form.set row.vatCode l.vatCode
-                >> Form.set row.amount (Just l.amount)
-    in
     state
         |> Form.set fields.supplier (Just v.supplier)
         |> Form.set fields.supplierRef v.supplierRef
         |> Form.set fields.billDate (Just v.billDate)
         |> Form.set fields.dueDate (Just v.dueDate)
         |> Form.set fields.memo (Maybe.withDefault "" v.memo)
+        |> Form.set fields.kid (Maybe.withDefault "" v.kid)
         |> Form.fillRows fields.lines fillLine v.lines
 
 
@@ -177,6 +183,7 @@ body revision v =
         , ( "billDate", Encode.string (Date.toIso v.billDate) )
         , ( "dueDate", Encode.string (Date.toIso v.dueDate) )
         , ( "memo", Encode.string (Maybe.withDefault "" v.memo) )
+        , ( "kid", Encode.string (Maybe.withDefault "" v.kid) )
         , ( "version", Encode.int revision )
         , ( "lines", Encode.list line v.lines )
         ]
@@ -190,6 +197,8 @@ type ConflictField
     = CRef
     | CDue
     | CMemo
+    | CKid
+    | CLines
 
 
 conflictIds : Ids ConflictField
@@ -205,8 +214,14 @@ conflictIds =
 
                 CMemo ->
                     "memo"
+
+                CKid ->
+                    "kid"
+
+                CLines ->
+                    "lines"
         )
-        [ CRef, CDue, CMemo ]
+        [ CRef, CDue, CMemo, CKid, CLines ]
 
 
 type alias Model =
@@ -348,31 +363,31 @@ valuesOf b =
             , supplierRef = b.supplierRef
             , billDate = billed
             , dueDate = due
-            , memo =
-                if String.isEmpty b.memo then
-                    Nothing
-
-                else
-                    Just b.memo
-            , lines =
-                List.map
-                    (\l ->
-                        { description = l.description
-                        , account = l.accountId
-                        , vatCode =
-                            if String.isEmpty l.vatCode then
-                                Nothing
-
-                            else
-                                Just l.vatCode
-                        , amount = toFloat (Money.toMinor l.net) / 100
-                        }
-                    )
-                    b.lines
+            , memo = filled b.memo
+            , kid = filled b.kid
+            , lines = List.map lineOf b.lines
             }
         )
         (Date.fromIso b.billDate)
         (Date.fromIso b.dueDate)
+
+
+filled : String -> Maybe String
+filled text =
+    if String.isEmpty text then
+        Nothing
+
+    else
+        Just text
+
+
+lineOf : Api.Bills.Line -> LineValues
+lineOf l =
+    { description = l.description
+    , account = l.accountId
+    , vatCode = filled l.vatCode
+    , amount = toFloat (Money.toMinor l.net) / 100
+    }
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -524,7 +539,7 @@ update settings msg model =
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( { model
-                        | form = List.foldl applyChoice model.form choices
+                        | form = List.foldl (applyChoice (accountCode model) theirs) model.form choices
                         , base = Just theirs
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
@@ -547,8 +562,10 @@ latestCmd id =
             Cmd.none
 
 
-applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice ( field, value ) state =
+{-| The lines are one choice: mine stay as they are typed, theirs replace them all.
+-}
+applyChoice : (Int -> String) -> Bill -> ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
+applyChoice codeOf theirs ( field, value ) state =
     case field of
         CRef ->
             Form.set fields.supplierRef (Maybe.withDefault "" value) state
@@ -559,6 +576,46 @@ applyChoice ( field, value ) state =
         CMemo ->
             Form.set fields.memo (Maybe.withDefault "" value) state
 
+        CKid ->
+            Form.set fields.kid (Maybe.withDefault "" value) state
+
+        CLines ->
+            if value == Just (linesText codeOf (List.map lineOf theirs.lines)) then
+                Form.fillRows fields.lines fillLine (List.map lineOf theirs.lines) state
+
+            else
+                state
+
+
+{-| The lines as the resolver shows and compares them.
+-}
+linesText : (Int -> String) -> List LineValues -> String
+linesText codeOf lines =
+    lines
+        |> List.map (\l -> l.description ++ " (" ++ codeOf l.account ++ ", " ++ Maybe.withDefault "-" l.vatCode ++ ") " ++ String.fromFloat l.amount)
+        |> String.join "; "
+
+
+accountCode : Model -> Int -> String
+accountCode model id =
+    Remote.toMaybe model.meta
+        |> Maybe.andThen (.accounts >> List.filter (\a -> a.id == id) >> List.head)
+        |> Maybe.map .code
+        |> Maybe.withDefault (String.fromInt id)
+
+
+typedLines : Form.State () -> List LineValues
+typedLines state =
+    Form.rowFields fields.lines state
+        |> List.map
+            (\r ->
+                { description = Form.get r.description state
+                , account = Form.get r.account state |> Maybe.withDefault 0
+                , vatCode = Form.get r.vatCode state
+                , amount = Form.get r.amount state |> Maybe.withDefault 0
+                }
+            )
+
 
 conflictFields : Settings -> Model -> Bill -> List (ConflictResolver.Field ConflictField)
 conflictFields settings model theirs =
@@ -568,10 +625,15 @@ conflictFields settings model theirs =
 
         one id label mine base their =
             ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
+
+        text =
+            linesText (accountCode model)
     in
     [ one CRef (B.supplierRef locale) (Just (Form.get fields.supplierRef model.form)) .supplierRef .supplierRef
     , one CDue (B.dueDate locale) (Form.get fields.dueDate model.form |> Maybe.map Date.toIso) .dueDate .dueDate
     , one CMemo (B.memo locale) (Just (Form.get fields.memo model.form)) .memo .memo
+    , one CKid (B.kid locale) (Just (Form.get fields.kid model.form)) .kid .kid
+    , one CLines (B.lines locale) (Just (text (typedLines model.form))) (.lines >> List.map lineOf >> text) (.lines >> List.map lineOf >> text)
     ]
 
 
@@ -634,6 +696,7 @@ view settings model =
                     , ( Form.domId fields.billDate, B.billDate locale )
                     , ( Form.domId fields.dueDate, B.dueDate locale )
                     , ( Form.domId fields.memo, B.memo locale )
+                    , ( Form.domId fields.kid, B.kid locale )
                     ]
                 , body = sections settings model
                 }
@@ -694,6 +757,7 @@ sections settings model bound f =
             , Form.textInput bound f.supplierRef [ TextInput.label (B.supplierRef locale), TextInput.settings settings ]
             , Form.datePicker bound f.billDate [ DatePicker.label (B.billDate locale), DatePicker.settings settings ]
             , Form.datePicker bound f.dueDate [ DatePicker.label (B.dueDate locale), DatePicker.settings settings ]
+            , Form.textInput bound f.kid [ TextInput.label (B.kid locale), TextInput.hint (B.kidHint locale), TextInput.settings settings ]
             , Form.textInput bound f.memo [ TextInput.label (B.memo locale), TextInput.settings settings ]
             ]
         ]

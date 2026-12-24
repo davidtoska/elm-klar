@@ -1,6 +1,6 @@
 module Page.Dashboard exposing (Model, Msg, init, refresh, update, view)
 
-{-| The dashboard (S18, screen 2): six tiles, four charts and the "For you" card. Every tile and
+{-| The dashboard (S18, screen 2): seven tiles, four charts and the "For you" card. Every tile and
 every chart is its own request with its own retry, so one failure hides nothing else. A user who
 may not read the ledger (sales) asks for the receivables and "For you" only. An empty company
 gets an empty state with two actions in place of the charts.
@@ -9,6 +9,7 @@ gets an empty state with two actions in place of the charts.
 import Api
 import Api.Dashboard as D
 import Copy
+import Copy.Bills as B
 import Copy.Dashboard as T
 import Copy.Reports as Reports
 import Html exposing (Html)
@@ -36,6 +37,7 @@ import Url.Builder
 
 type alias Model =
     { ledger : Bool
+    , payables : Remote D.Payables
     , cash : Remote D.Cash
     , receivables : Remote D.Receivables
     , vat : Remote D.Vat
@@ -64,6 +66,7 @@ type Tile
     | TClasses
     | TForYou
     | TClose
+    | TPayables
 
 
 type Msg
@@ -78,6 +81,7 @@ type Msg
     | GotForecast (Result Api.Failure D.Forecast)
     | GotClasses (Result Api.Failure D.Classes)
     | GotForYou (Result Api.Failure D.ForYou)
+    | GotPayables (Result Api.Failure D.Payables)
     | GotClose (Result Api.Failure D.CloseStatus)
     | Reload Tile
     | SelectMonth Int
@@ -86,7 +90,7 @@ type Msg
 
 ledgerTiles : List Tile
 ledgerTiles =
-    [ TCash, TVat, TResult, TBank, TInvoiced, TMonths, TAged, TForecast, TClasses, TClose ]
+    [ TCash, TVat, TResult, TBank, TInvoiced, TMonths, TAged, TForecast, TClasses, TClose, TPayables ]
 
 
 {-| `permissions` decide what is asked: without `ledger.read` only the receivables and "For you".
@@ -115,6 +119,7 @@ init permissions =
                 remote
     in
     ( { ledger = ledger
+      , payables = start TPayables Remote.NotAsked
       , cash = start TCash Remote.NotAsked
       , receivables = start TReceivables Remote.NotAsked
       , vat = start TVat Remote.NotAsked
@@ -173,6 +178,9 @@ load tile =
         TForYou ->
             get "for-you" D.forYouDecoder GotForYou
 
+        TPayables ->
+            get "payables" D.payablesDecoder GotPayables
+
         TClose ->
             get "close" D.closeDecoder GotClose
 
@@ -212,6 +220,9 @@ update msg model =
 
         GotForYou result ->
             settle model.forYou result (\r -> { model | forYou = r })
+
+        GotPayables result ->
+            settle model.payables result (\r -> { model | payables = r })
 
         GotClose result ->
             settle model.close result (\r -> { model | close = r })
@@ -274,6 +285,7 @@ refresh model =
                 , ( TForecast, not (Remote.isNotAsked model.forecast) )
                 , ( TClasses, not (Remote.isNotAsked model.classes) )
                 , ( TForYou, not (Remote.isNotAsked model.forYou) )
+                , ( TPayables, not (Remote.isNotAsked model.payables) )
                 , ( TClose, not (Remote.isNotAsked model.close) )
                 ]
                 |> List.map Tuple.first
@@ -316,6 +328,9 @@ refreshed tile model =
 
         TForYou ->
             { model | forYou = Remote.refresh model.forYou }
+
+        TPayables ->
+            { model | payables = Remote.refresh model.payables }
 
         TClose ->
             { model | close = Remote.refresh model.close }
@@ -452,6 +467,19 @@ tiles settings model =
                 ]
             , receivables
             , Stat.view
+                [ Stat.label (B.tileOwed locale)
+                , Stat.id "tile-payables"
+                , Stat.onRetry (Reload TPayables)
+                , Stat.remote model.payables
+                    (\p ->
+                        [ Stat.money p.total
+                        , Stat.caption (T.overdueCaption locale p.overdueCount (Ui.amount settings p.overdue))
+                        , link (Route.href Route.Bills ++ "?status=approved")
+                        ]
+                    )
+                , Stat.settings settings
+                ]
+            , Stat.view
                 [ Stat.label (T.vatLabel locale)
                 , Stat.id "tile-vat"
                 , Stat.onRetry (Reload TVat)
@@ -463,7 +491,7 @@ tiles settings model =
                 , Stat.id "tile-result"
                 , Stat.onRetry (Reload TResult)
                 , Stat.remote model.result
-                    (\r -> [ Stat.moneyChange { current = r.result, previous = r.previous }, Stat.caption (T.margin locale (percent locale r.marginBp)), link (Route.href Route.Journal) ])
+                    (\r -> [ Stat.money r.result, Stat.moneyChange { current = r.result, previous = r.previous }, Stat.caption (T.margin locale (percent locale r.marginBp)), link (Route.href Route.Journal) ])
                 , Stat.settings settings
                 ]
             , Stat.view
@@ -479,7 +507,8 @@ tiles settings model =
                 , Stat.onRetry (Reload TInvoiced)
                 , Stat.remote model.invoiced
                     (\i ->
-                        [ Stat.moneyChange { current = i.amount, previous = i.previous }
+                        [ Stat.money i.amount
+                        , Stat.moneyChange { current = i.amount, previous = i.previous }
                         , Stat.caption (T.invoicedCaption locale i.count)
                         , link (Route.href Route.Invoices ++ Url.Builder.toQuery [ Url.Builder.string "from" i.from, Url.Builder.string "to" i.to ])
                         ]
@@ -646,6 +675,11 @@ forYouCard settings model =
                     Nothing
                 , if f.overdueCustomers > 0 then
                     Just (item (T.forYouOverdue locale f.overdueCustomers) (Route.href Route.Invoices ++ "?overdue=true"))
+
+                  else
+                    Nothing
+                , if f.bills > 0 then
+                    Just (item (T.forYouBills locale f.bills (Ui.money settings f.billsGross)) (Route.href Route.Bills ++ Url.Builder.toQuery [ Url.Builder.string "view" (B.awaitingMe locale) ]))
 
                   else
                     Nothing

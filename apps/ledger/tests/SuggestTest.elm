@@ -32,6 +32,11 @@ suggestion kind acceptable invoiceIds =
     , otherText = ""
     , otherAccount = ""
     , impliedRatePpm = 0
+    , billId = 12
+    , billNumber = "BL-000012"
+    , supplierName = "S"
+    , supplierRef = "F-1"
+    , billDue = "2026-12-20"
     }
 
 
@@ -76,6 +81,8 @@ suite =
         , describe "parts"
             [ test "a payment per invoice, by what is applied" <|
                 \_ -> Suggest.parts 800 (suggestion "invoices" True [ 1, 2 ]) |> Expect.equal [ Pay 1 400, Pay 2 400 ]
+            , test "a bill is paid with the whole line" <|
+                \_ -> Suggest.parts -800 (suggestion "bill" True []) |> Expect.equal [ PayBill 12 -800 ]
             , test "a link to the entry that is already in the ledger, for the whole line" <|
                 \_ -> Suggest.parts 800 (suggestion "existing" True []) |> Expect.equal [ Link 77 800 ]
             ]

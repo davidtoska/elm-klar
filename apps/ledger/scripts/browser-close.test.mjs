@@ -78,8 +78,8 @@ test('J8 the checklist of last month has one failing item, the link opens the ro
   await page.wait(`document.body.innerText.includes('Awaiting approval')`, 'the request is in');
 
   await signInAs(KARI);
-  await page.wait(`document.getElementById('dashboard-for-you')?.innerText.includes('wait for your approval')`, 'For you names the close');
-  assert.equal(await page.evaluate(`document.querySelector('#dashboard-for-you a')?.getAttribute('href')`), `/periods/${nov.id}`, 'For you links the period');
+  await page.wait(`document.getElementById('dashboard-for-you')?.innerText.includes('periods wait for your approval')`, 'For you names the close');
+  assert.equal(await page.evaluate(`document.querySelector('#dashboard-for-you a[href^="/periods/"]')?.getAttribute('href')`), `/periods/${nov.id}`, 'For you links the period');
   await open(`/periods/${nov.id}`, 'Period 2026-11');
   await page.wait(`!!document.getElementById('period-approve')`, 'the approve button');
   await see(page, 'Prepared by');

@@ -2,35 +2,81 @@ module Copy.Bills exposing
     ( account
     , addLine
     , amount
+    , approvals
     , approve
-    , approveHint
+    , approveAll
+    , approveNow
+    , approveSelected
+    , approveTitle
+    , approvedUnpaid
     , awaiting
+    , awaitingMe
+    , awaitingWho
     , bill
     , billDate
     , bills
+    , blockAlreadyDecided
+    , blockNotYourStep
+    , blockSameUser
+    , bulkResult
+    , bulkRow
+    , bulkText
     , conflict
     , description
     , dueDate
+    , dueFilter
+    , dueOverdue
+    , dueThisWeek
+    , dueWeek
     , editBill
+    , enteredBy
+    , hasPayments
     , history
     , intro
+    , journalEntry
+    , kid
+    , kidHint
     , label
     , lines
     , memo
+    , myApproval
     , newBill
     , noHistory
+    , noPayments
+    , nothingWaits
+    , nothingWaitsText
+    , outstanding
+    , payAmount
+    , payBill
+    , payDate
+    , paymentFromBank
+    , paymentRegistered
+    , paymentReversed
+    , payments
+    , reason
     , reject
+    , rejectText
+    , reverse
+    , reverseText
     , saveDraft
+    , source
     , statusName
+    , step
     , submit
     , supplier
     , supplierRef
+    , tileCount
+    , tileMine
+    , tileOverdue
+    , tileOwed
+    , tileWeek
+    , total
     , vat
     , vatCode
     , void
     )
 
-{-| The texts of the bill screens (S26).
+{-| The texts of the bill screens (S26 and S27).
 -}
 
 import Klar.Locale as Locale exposing (Locale)
@@ -126,11 +172,6 @@ vatCode =
     t "VAT code" "Mva-kode"
 
 
-awaiting : Locale -> String
-awaiting =
-    t "Bills awaiting approval" "Regninger til godkjenning"
-
-
 conflict : Locale -> String
 conflict =
     t "Someone else changed this bill first" "Noen andre endret denne regningen først"
@@ -176,9 +217,268 @@ void =
     t "Void" "Annuller"
 
 
-approveHint : Locale -> String
-approveHint =
+approveAll : Locale -> String
+approveAll =
+    t "Approve every bill that matches the list?" "Godkjenne alle regninger som passer med listen?"
+
+
+approveSelected : Locale -> String
+approveSelected =
+    t "Approve selected" "Godkjenn valgte"
+
+
+approveNow : Locale -> String
+approveNow =
+    t "Approve now" "Godkjenn nå"
+
+
+approvals : Locale -> String
+approvals =
+    t "Approval" "Godkjenning"
+
+
+awaiting : Locale -> String
+awaiting =
+    t "Bills awaiting approval" "Regninger til godkjenning"
+
+
+awaitingMe : Locale -> String
+awaitingMe =
+    t "Awaiting my approval" "Venter på min godkjenning"
+
+
+awaitingWho : Locale -> String
+awaitingWho =
+    t "Awaiting" "Venter på"
+
+
+myApproval : Locale -> String
+myApproval =
+    t "My approval" "Min godkjenning"
+
+
+bulkText : Locale -> String
+bulkText =
+    t "Each bill is approved on its own. One you may not decide is skipped and named afterwards." "Hver regning godkjennes for seg. En du ikke kan avgjøre, hoppes over og nevnes etterpå."
+
+
+dueThisWeek : Locale -> String
+dueThisWeek =
+    t "Due this week" "Forfaller denne uken"
+
+
+dueFilter : Locale -> String
+dueFilter =
+    t "Due" "Forfall"
+
+
+dueOverdue : Locale -> String
+dueOverdue =
+    t "Overdue" "Forfalt"
+
+
+dueWeek : Locale -> String
+dueWeek =
+    t "Within a week" "Innen en uke"
+
+
+approvedUnpaid : Locale -> String
+approvedUnpaid =
+    t "Approved, unpaid" "Godkjent, ubetalt"
+
+
+enteredBy : Locale -> String
+enteredBy =
+    t "Entered by" "Registrert av"
+
+
+journalEntry : Locale -> String
+journalEntry =
+    t "Journal entry" "Bilag"
+
+
+kid : Locale -> String
+kid =
+    t "KID" "KID"
+
+
+kidHint : Locale -> String
+kidHint =
+    t "The number the supplier wants on the payment, if any." "Nummeret leverandøren vil ha på betalingen, hvis det finnes."
+
+
+noPayments : Locale -> String
+noPayments =
+    t "No payments yet." "Ingen betalinger ennå."
+
+
+nothingWaits : Locale -> String
+nothingWaits =
+    t "Nothing waits for you" "Ingenting venter på deg"
+
+
+nothingWaitsText : Locale -> String
+nothingWaitsText =
+    t "When a bill needs your approval it is listed here." "Når en regning trenger din godkjenning, står den her."
+
+
+outstanding : Locale -> String
+outstanding =
+    t "Outstanding" "Utestående"
+
+
+payBill : Locale -> String
+payBill =
+    t "Register payment" "Registrer betaling"
+
+
+payDate : Locale -> String
+payDate =
+    t "Payment date" "Betalingsdato"
+
+
+payAmount : Locale -> String
+payAmount =
+    t "Amount" "Beløp"
+
+
+payments : Locale -> String
+payments =
+    t "Payments" "Betalinger"
+
+
+paymentReversed : Locale -> String
+paymentReversed =
+    t "Undone" "Angret"
+
+
+paymentRegistered : Locale -> String
+paymentRegistered =
+    t "Registered" "Registrert"
+
+
+paymentFromBank : Locale -> String
+paymentFromBank =
+    t "From the bank" "Fra banken"
+
+
+source : Locale -> String
+source =
+    t "Source" "Kilde"
+
+
+rejectText : Locale -> String
+rejectText =
+    t "The bill goes back to the person who entered it, with your reason." "Regningen går tilbake til den som registrerte den, med begrunnelsen din."
+
+
+reason : Locale -> String
+reason =
+    t "Reason" "Begrunnelse"
+
+
+reverse : Locale -> String
+reverse =
+    t "Reverse" "Tilbakefør"
+
+
+reverseText : Locale -> String
+reverseText =
+    t "A mirror entry is posted today and the bill becomes void. Enter it again if it is still owed." "Et motbilag bokføres i dag, og regningen annulleres. Registrer den på nytt hvis den fortsatt skyldes."
+
+
+stepFirst : Locale -> String
+stepFirst =
+    t "Controller" "Controller"
+
+
+stepSecond : Locale -> String
+stepSecond =
+    t "Administrator" "Administrator"
+
+
+tileMine : Locale -> String
+tileMine =
+    t "Awaiting my approval" "Venter på min godkjenning"
+
+
+tileOwed : Locale -> String
+tileOwed =
+    t "Accounts payable" "Leverandørgjeld"
+
+
+tileOverdue : Locale -> String
+tileOverdue =
+    t "Overdue" "Forfalt"
+
+
+tileWeek : Locale -> String
+tileWeek =
+    t "Due within a week" "Forfaller innen en uke"
+
+
+total : Locale -> String
+total =
+    t "Total" "Sum"
+
+
+blockSameUser : Locale -> String
+blockSameUser =
     t "You entered this bill, so someone else must approve it." "Du registrerte denne regningen, så noen andre må godkjenne den."
+
+
+blockNotYourStep : Locale -> String
+blockNotYourStep =
+    t "The second approval is an administrator's." "Den andre godkjenningen gjøres av en administrator."
+
+
+blockAlreadyDecided : Locale -> String
+blockAlreadyDecided =
+    t "You gave the first approval, so someone else gives the second." "Du ga den første godkjenningen, så noen andre gir den andre."
+
+
+hasPayments : Locale -> String
+hasPayments =
+    t "The bill has payments. Undo them at the bank line first." "Regningen har betalinger. Angre dem på banklinjen først."
+
+
+approveTitle : Locale -> Int -> String
+approveTitle locale n =
+    if n == 1 then
+        t "Approve 1 bill?" "Godkjenne 1 regning?" locale
+
+    else
+        t ("Approve " ++ String.fromInt n ++ " bills?") ("Godkjenne " ++ String.fromInt n ++ " regninger?") locale
+
+
+bulkResult : Locale -> Int -> Int -> String
+bulkResult locale approved refused =
+    t (String.fromInt approved ++ " approved, " ++ String.fromInt refused ++ " skipped") (String.fromInt approved ++ " godkjent, " ++ String.fromInt refused ++ " hoppet over") locale
+
+
+bulkRow : String -> String -> String
+bulkRow number message =
+    number ++ ": " ++ message
+
+
+tileCount : Locale -> Int -> String
+tileCount locale n =
+    if n == 1 then
+        t "1 bill" "1 regning" locale
+
+    else
+        t (String.fromInt n ++ " bills") (String.fromInt n ++ " regninger") locale
+
+
+{-| The name of an approval step.
+-}
+step : Locale -> Int -> String
+step locale n =
+    if n == 2 then
+        stepSecond locale
+
+    else
+        stepFirst locale
 
 
 statusName : Locale -> String -> String
@@ -192,6 +492,9 @@ statusName locale status =
 
         "approved" ->
             t "Approved" "Godkjent" locale
+
+        "paid" ->
+            t "Paid" "Betalt" locale
 
         "rejected" ->
             t "Rejected" "Avvist" locale

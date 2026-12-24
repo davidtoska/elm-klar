@@ -334,8 +334,14 @@ func dashForYou(c *Ctx) (any, error) {
 			}
 		}
 	}
+	var bills, billsGross int64
+	if c.user.can("bill.approve") {
+		if bills, billsGross, err = countAwaiting(c.db, c.user); err != nil {
+			return nil, err
+		}
+	}
 	entries, err := scalar(c.db, `SELECT COUNT(*) FROM journal_entries`)
-	return map[string]any{"drafts": drafts, "overdueCustomers": customers, "approvals": approvals, "approvalPeriod": approvalPeriod, "empty": entries == 0}, err
+	return map[string]any{"bills": bills, "billsGross": billsGross, "drafts": drafts, "overdueCustomers": customers, "approvals": approvals, "approvalPeriod": approvalPeriod, "empty": entries == 0}, err
 }
 
 // dashClose is the "Close status" card: the oldest period that is not closed and has ended, with
@@ -376,5 +382,6 @@ func (s *Server) dashboardRoutes() {
 	}
 	a.Route("GET /api/reports/dashboard/receivables", "invoice.read", h(dashReceivables))
 	a.Route("GET /api/reports/dashboard/close", "ledger.read", h(dashClose))
+	a.Route("GET /api/reports/dashboard/payables", "bill.read", h(dashPayables))
 	a.Route("GET /api/reports/dashboard/for-you", "invoice.read", h(dashForYou))
 }

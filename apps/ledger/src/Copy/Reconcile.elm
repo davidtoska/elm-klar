@@ -8,6 +8,7 @@ module Copy.Reconcile exposing
     , alreadyMatched
     , amountColumn
     , badge
+    , billCaption
     , cannotDo
     , confirmLabel
     , dateLabel
@@ -29,6 +30,7 @@ module Copy.Reconcile exposing
     , open
     , overpayment
     , partPayment
+    , postsBill
     , postsEntry
     , postsLink
     , postsPayment
@@ -137,11 +139,24 @@ badge locale kind count =
         "ledger" ->
             Locale.pick locale { nb = "I regnskapet", en = "In ledger" }
 
+        "bill" ->
+            Locale.pick locale { nb = "Regning", en = "Bill" }
+
         "vat" ->
             Locale.pick locale { nb = "MVA-oppgjør", en = "VAT payment" }
 
         _ ->
             Locale.pick locale { nb = "Ingen treff", en = "No match" }
+
+
+billCaption : Locale -> String -> String -> String
+billCaption locale ref due =
+    Locale.pick locale { nb = "Faktura " ++ ref ++ ", forfaller " ++ due, en = "Invoice " ++ ref ++ ", due " ++ due }
+
+
+postsBill : Locale -> String
+postsBill locale =
+    Locale.pick locale { nb = "Betaler regningen: debet leverandørgjeld, kredit bankkontoen", en = "Pays the bill: debit accounts payable, credit the bank account" }
 
 
 progressLabel : Locale -> String

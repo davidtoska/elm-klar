@@ -100,6 +100,12 @@ func (e *seedEnv) seedCosts(first time.Time) error {
 				who, code = foreignSuppliers[e.rng.Intn(len(foreignSuppliers))], "81"
 			}
 			n, gross := grossOf(net)
+			if code == "1" && k%2 == 0 {
+				if err := e.billPurchase(d, n, account, who, e.actors[k%2]); err != nil {
+					return err
+				}
+				continue
+			}
 			amount, vc := -gross, code
 			if code == "81" {
 				// Reverse charge: the bank pays the net, the code posts and cancels the VAT.

@@ -265,6 +265,12 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err := env.seedDrafts(customers, catalogue); err != nil {
 		return seedErr("drafts", err)
 	}
+	if err := env.seedSuppliers(); err != nil {
+		return seedErr("suppliers", err)
+	}
+	if err := env.loadBillFacts(); err != nil {
+		return seedErr("bill facts", err)
+	}
 	if err := env.seedCosts(first); err != nil {
 		return seedErr("costs", err)
 	}
@@ -287,9 +293,6 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	}
 	if err := env.closePeriods(); err != nil {
 		return err
-	}
-	if err := env.seedSuppliers(); err != nil {
-		return seedErr("suppliers", err)
 	}
 	if err := env.seedBills(); err != nil {
 		return seedErr("bills", err)

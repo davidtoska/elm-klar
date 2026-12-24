@@ -10,7 +10,8 @@ import (
 // The matching engine of plan 5.2, run for one open line on request. The scores are the whole
 // specification: 100 KID and amount, 95 KID and another amount, 90 invoice number in the text
 // and amount, 85 already in the ledger, 80 two to four of the customer's oldest open invoices
-// add up, 70 amount and a customer name in the text. Nothing is fuzzier than "contains".
+// add up, 70 amount and a customer name in the text; for money out, 90 and 60 for an approved bill
+// (bill_payments.go). Nothing is fuzzier than "contains".
 
 // SugInvoice is one invoice a suggestion would settle, and by how much.
 type SugInvoice struct {
@@ -41,6 +42,12 @@ type Suggestion struct {
 	OtherText      string       `json:"otherText"`
 	OtherAccount   string       `json:"otherAccount"`
 	ImpliedRatePpm int64        `json:"impliedRatePpm"`
+	// kind bill: the approved bill an outgoing line pays
+	BillID       int64  `json:"billId"`
+	BillNumber   string `json:"billNumber"`
+	SupplierName string `json:"supplierName"`
+	SupplierRef  string `json:"supplierRef"`
+	BillDue      string `json:"billDue"`
 }
 
 // lineCtx is the bank line a suggestion is made for.
@@ -180,6 +187,11 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 			}
 		}
 	}
+	bills, err := suggestBills(db, ln)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, bills...)
 	transfers, err := suggestTransfer(db, ln)
 	if err != nil {
 		return nil, err

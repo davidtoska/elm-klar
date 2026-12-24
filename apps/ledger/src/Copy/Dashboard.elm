@@ -14,6 +14,7 @@ module Copy.Dashboard exposing
     , emptyTitle
     , forYou
     , forYouApprovals
+    , forYouBills
     , forYouDrafts
     , forYouNothing
     , forYouOverdue
@@ -164,6 +165,15 @@ forYouOverdue locale n =
 forYouApprovals : Locale -> Int -> String
 forYouApprovals locale n =
     Locale.pick locale { nb = String.fromInt n ++ " perioder venter på din godkjenning", en = String.fromInt n ++ " periods wait for your approval" }
+
+
+forYouBills : Locale -> Int -> String -> String
+forYouBills locale n sum =
+    if n == 1 then
+        Locale.pick locale { nb = "1 regning venter på din godkjenning (" ++ sum ++ ")", en = "1 bill waits for your approval (" ++ sum ++ ")" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " regninger venter på din godkjenning (" ++ sum ++ ")", en = String.fromInt n ++ " bills wait for your approval (" ++ sum ++ ")" }
 
 
 forYouNothing : Locale -> String

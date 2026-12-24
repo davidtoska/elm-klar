@@ -68,8 +68,10 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 			return s.order()
 		}
 		return s.payment()
-	case n < 80:
+	case n < 76:
 		return s.order()
+	case n < 80:
+		return s.bill()
 	case n < 95:
 		if open >= maxOpenLines {
 			return s.order()

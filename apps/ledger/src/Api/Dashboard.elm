@@ -10,6 +10,7 @@ module Api.Dashboard exposing
     , ForecastWeek
     , Invoiced
     , Months
+    , Payables
     , Receivables
     , ResultTile
     , Vat
@@ -22,6 +23,7 @@ module Api.Dashboard exposing
     , forecastDecoder
     , invoicedDecoder
     , monthsDecoder
+    , payablesDecoder
     , receivablesDecoder
     , resultDecoder
     , vatDecoder
@@ -85,7 +87,7 @@ type alias Classes =
 
 
 type alias ForYou =
-    { drafts : Int, overdueCustomers : Int, approvals : Int, approvalPeriod : Int, empty : Bool }
+    { drafts : Int, overdueCustomers : Int, approvals : Int, approvalPeriod : Int, empty : Bool, bills : Int, billsGross : Money }
 
 
 {-| The oldest period that has ended and is not closed; `Nothing` when everything is closed.
@@ -97,6 +99,17 @@ type alias CloseStatus =
 cashDecoder : Decoder Cash
 cashDecoder =
     Decode.map Cash (nokMoney "balance")
+
+
+{-| What is owed to suppliers: approved bills that are not paid.
+-}
+type alias Payables =
+    Receivables
+
+
+payablesDecoder : Decoder Payables
+payablesDecoder =
+    receivablesDecoder
 
 
 receivablesDecoder : Decoder Receivables
@@ -198,6 +211,8 @@ forYouDecoder =
         |> req "approvals" Decode.int
         |> req "approvalPeriod" Decode.int
         |> req "empty" Decode.bool
+        |> req "bills" Decode.int
+        |> andMap (nokMoney "billsGross")
 
 
 closeDecoder : Decoder CloseStatus

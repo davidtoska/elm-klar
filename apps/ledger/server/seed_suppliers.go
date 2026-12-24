@@ -16,8 +16,8 @@ func (e *seedEnv) seedSuppliers() error {
 	for _, n := range domesticSuppliers {
 		list = append(list, named{n, "NO", "NOK", "4300", "1"})
 	}
-	foreign := []named{{foreignSuppliers[0], "DE", "EUR", "4300", "11"}, {foreignSuppliers[1], "NL", "EUR", "4300", "11"}, {foreignSuppliers[2], "PL", "EUR", "4300", "11"},
-		{foreignSuppliers[3], "GB", "GBP", "4300", "11"}, {foreignSuppliers[4], "SE", "SEK", "4300", "11"}}
+	foreign := []named{{foreignSuppliers[0], "DE", "EUR", "4300", "81"}, {foreignSuppliers[1], "NL", "EUR", "4300", "81"}, {foreignSuppliers[2], "PL", "EUR", "4300", "81"},
+		{foreignSuppliers[3], "GB", "GBP", "4300", "81"}, {foreignSuppliers[4], "SE", "SEK", "4300", "81"}}
 	list = append(list, foreign...)
 	for _, o := range opex {
 		list = append(list, named{o.who, "NO", "NOK", o.account, o.vat})

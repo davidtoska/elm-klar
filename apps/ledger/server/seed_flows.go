@@ -23,6 +23,11 @@ type seedEnv struct {
 	at        string
 	lineNo    int
 	allocated bool
+	// bills (seed_bills.go)
+	suppliers map[string]int64
+	billLimit int64
+	billNo    int
+	admin     int64
 }
 
 func (e *seedEnv) day(t time.Time) string { return t.Format("2006-01-02") }

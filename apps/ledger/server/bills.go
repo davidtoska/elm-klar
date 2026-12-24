@@ -9,10 +9,10 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Bills (plan S26, server part): a supplier's invoice entered by staff, submitted to a pool of
-// approvers (everyone who holds bill.approve except its author), and posted when one approves:
-// expense (and input VAT) debited, accounts payable (system key ap) credited with the gross, the
-// supplier on the payable line. Bills are in kroner for now.
+// Bills (plan S26 and S27): a supplier's invoice entered by staff, submitted to its approvers
+// (bill_approval.go), posted when the last step approves, and paid from the bank or by hand
+// (bill_payments.go). Bills are in kroner: a foreign supplier's bill is entered at its NOK amount,
+// with a reverse-charge VAT code when it needs one.
 
 const billsSQL = `
 CREATE TABLE bills(
@@ -59,23 +59,41 @@ type Bill struct {
 	Net          int64      `json:"net"`
 	Vat          int64      `json:"vat"`
 	Gross        int64      `json:"gross"`
-	Status       string     `json:"status"`
+	Status       string     `json:"status"` // draft, submitted, approved, paid, rejected, void
+	Kid          string     `json:"kid"`
+	Paid         int64      `json:"paid"`
+	Outstanding  int64      `json:"outstanding"` // what is owed: 0 until approved
+	Overdue      bool       `json:"overdue"`
+	PendingStep  int        `json:"pendingStep"` // the approval step that waits, 0 when none does
 	EnteredBy    int64      `json:"enteredBy"`
 	EntryID      *int64     `json:"entryId"`
 	Revision     int        `json:"version"`
 	Lines        []BillLine `json:"lines,omitempty"`
 }
 
-const billColumns = `b.id,b.number,b.supplier_id,s.name,b.supplier_ref,b.bill_date,b.due_date,b.memo,b.net,b.vat,b.gross,b.status,b.entered_by,b.entry_id,b.version`
+// billStatus is the status a person sees: an approved bill whose payments cover it is paid. That is
+// derived, never stored, so undoing a payment cannot leave a wrong status behind.
+const billStatus = `CASE WHEN b.status='approved' AND b.paid_amount>=b.gross THEN 'paid' ELSE b.status END`
 
-func scanBill(r interface{ Scan(...any) error }) (*Bill, error) {
+const billColumns = `b.id,b.number,b.supplier_id,s.name,b.supplier_ref,b.bill_date,b.due_date,b.memo,b.net,b.vat,b.gross,` + billStatus + `,b.entered_by,b.entry_id,b.version,
+ b.kid,b.paid_amount,COALESCE((SELECT MIN(a.step) FROM bill_approvals a WHERE a.bill_id=b.id AND a.status='pending'),0)`
+
+const billFrom = `bills b JOIN suppliers s ON s.id=b.supplier_id`
+
+var billStatuses = []string{"draft", "submitted", "approved", "paid", "rejected", "void"}
+
+func scanBill(r interface{ Scan(...any) error }, today string) (*Bill, error) {
 	var b Bill
-	err := r.Scan(&b.ID, &b.Number, &b.SupplierID, &b.SupplierName, &b.SupplierRef, &b.BillDate, &b.DueDate, &b.Memo, &b.Net, &b.Vat, &b.Gross, &b.Status, &b.EnteredBy, &b.EntryID, &b.Revision)
+	err := r.Scan(&b.ID, &b.Number, &b.SupplierID, &b.SupplierName, &b.SupplierRef, &b.BillDate, &b.DueDate, &b.Memo, &b.Net, &b.Vat, &b.Gross, &b.Status, &b.EnteredBy, &b.EntryID, &b.Revision, &b.Kid, &b.Paid, &b.PendingStep)
+	if b.Status == "approved" {
+		b.Outstanding = b.Gross - b.Paid
+		b.Overdue = today != "" && b.DueDate < today
+	}
 	return &b, err
 }
 
-func loadBill(db DB, id int64) (*Bill, error) {
-	b, err := scanBill(db.QueryRow(`SELECT `+billColumns+` FROM bills b JOIN suppliers s ON s.id=b.supplier_id WHERE b.id=?`, id))
+func loadBill(db DB, id int64, today string) (*Bill, error) {
+	b, err := scanBill(db.QueryRow(`SELECT `+billColumns+` FROM `+billFrom+` WHERE b.id=?`, id), today)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That bill does not exist.")
 	}
@@ -97,14 +115,17 @@ func loadBill(db DB, id int64) (*Bill, error) {
 	return b, rows.Err()
 }
 
-func listBills(c *Ctx) (any, error) {
+// billList is the list of the bills page and its export: search, supplier, status, due range, and
+// approver=me for the bills whose waiting step the caller may decide.
+func billList(c *Ctx) *klar.List {
 	l := &klar.List{
 		Columns: billColumns,
-		From:    `bills b JOIN suppliers s ON s.id=b.supplier_id`,
-		Sorts:   map[string]string{"number": "b.number", "supplier": "s.name COLLATE NOCASE", "billDate": "b.bill_date", "dueDate": "b.due_date", "gross": "b.gross", "status": "b.status"},
-		Sort:    "dueDate", Key: "b.id",
+		From:    billFrom,
+		Sorts: map[string]string{"number": "b.number", "supplier": "s.name COLLATE NOCASE", "supplierRef": "b.supplier_ref COLLATE NOCASE", "billDate": "b.bill_date",
+			"dueDate": "b.due_date", "gross": "b.gross", "status": billStatus},
+		Sort: "dueDate", Key: "b.id",
 	}
-	l.Search(c.str("q"), "b.number", "s.name", "b.supplier_ref", "b.memo")
+	searchWithAmount(l, c.str("q"), "b.gross", "b.number", "s.name", "b.supplier_ref", "b.memo")
 	if v := c.str("supplierId"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			l.Where("b.supplier_id = ?", n)
@@ -112,20 +133,43 @@ func listBills(c *Ctx) (any, error) {
 			c.badParam("supplierId", "Unknown value.", "Ukjent verdi.")
 		}
 	}
-	if c.oneOf("status", "draft", "submitted", "approved", "rejected", "void") {
-		l.Where("b.status = ?", c.str("status"))
+	if c.oneOf("status", billStatuses...) {
+		switch c.str("status") {
+		case "approved":
+			l.Where("b.status='approved' AND b.paid_amount<b.gross")
+		case "paid":
+			l.Where("b.status='approved' AND b.paid_amount>=b.gross")
+		default:
+			l.Where("b.status = ?", c.str("status"))
+		}
 	}
-	return c.paged(l, func(r *sql.Rows) (any, error) { return scanBill(r) })
+	if c.oneOf("approver", "me") {
+		cond, args := awaitingMe(c.user)
+		l.Where(cond, args...)
+	}
+	if c.oneOf("due", "overdue", "week") {
+		until := parseDay(c.today).AddDate(0, 0, 7).Format("2006-01-02")
+		if c.str("due") == "overdue" {
+			until = parseDay(c.today).AddDate(0, 0, -1).Format("2006-01-02")
+		}
+		l.Where("b.status='approved' AND b.paid_amount<b.gross AND b.due_date<=?", until)
+	}
+	return l
 }
 
-// billsSummary counts the bills by status with their gross, for the tiles of the bills page.
+func listBills(c *Ctx) (any, error) {
+	return c.paged(billList(c), func(r *sql.Rows) (any, error) { return scanBill(r, c.today) })
+}
+
+// billsSummary counts the bills by status with their gross, and what waits for the caller, is owed
+// and is due, for the tiles of the bills page.
 func billsSummary(c *Ctx) (any, error) {
 	type row struct {
 		Status string `json:"status"`
 		Count  int64  `json:"count"`
 		Gross  int64  `json:"gross"`
 	}
-	rows, err := c.db.Query(`SELECT status,COUNT(*),COALESCE(SUM(gross),0) FROM bills GROUP BY status ORDER BY status`)
+	rows, err := c.db.Query(`SELECT ` + billStatus + `,COUNT(*),COALESCE(SUM(b.gross),0) FROM bills b GROUP BY 1 ORDER BY 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -138,23 +182,30 @@ func billsSummary(c *Ctx) (any, error) {
 		}
 		out = append(out, r)
 	}
-	return map[string]any{"statuses": out}, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	mine, mineGross, err := countAwaiting(c.db, c.user)
+	if err != nil {
+		return nil, err
+	}
+	owed, err := payables(c.db, c.today)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"statuses": out, "mine": mine, "mineGross": mineGross, "payables": owed}, nil
 }
 
 func exportBills(c *Ctx) (any, error) {
 	header := []string{c.say("Number", "Nummer"), c.say("Supplier", "Leverandør"), c.say("Supplier invoice no.", "Leverandørens fakturanr."), c.say("Bill date", "Fakturadato"),
-		c.say("Due date", "Forfallsdato"), c.say("Net", "Netto"), c.say("VAT", "Mva"), c.say("Gross", "Brutto"), c.say("Status", "Status")}
-	l := &klar.List{Columns: billColumns, From: `bills b JOIN suppliers s ON s.id=b.supplier_id`, Sorts: map[string]string{"number": "b.number", "dueDate": "b.due_date"}, Sort: "number", Key: "b.id"}
-	l.Search(c.str("q"), "b.number", "s.name", "b.supplier_ref", "b.memo")
-	if c.oneOf("status", "draft", "submitted", "approved", "rejected", "void") {
-		l.Where("b.status = ?", c.str("status"))
-	}
-	return c.writeCSV("bills", header, l, func(r *sql.Rows) ([]string, error) {
-		b, err := scanBill(r)
+		c.say("Due date", "Forfallsdato"), c.say("Net", "Netto"), c.say("VAT", "Mva"), c.say("Gross", "Brutto"), c.say("Outstanding", "Utestående"), c.say("Status", "Status")}
+	return c.writeCSV("bills", header, billList(c), func(r *sql.Rows) ([]string, error) {
+		b, err := scanBill(r, c.today)
 		if err != nil {
 			return nil, err
 		}
-		return []string{b.Number, b.SupplierName, b.SupplierRef, b.BillDate, b.DueDate, minor(b.Net), minor(b.Vat), minor(b.Gross), b.Status}, nil
+		return []string{b.Number, b.SupplierName, b.SupplierRef, b.BillDate, b.DueDate, minor(b.Net), minor(b.Vat), minor(b.Gross), minor(b.Outstanding), b.Status}, nil
 	})
 }
 
@@ -163,7 +214,7 @@ func getBill(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return loadBill(c.db, id)
+	return billDetail(c, id)
 }
 
 type billLineIn struct {
@@ -179,6 +230,7 @@ type billInput struct {
 	BillDate    string       `json:"billDate"`
 	DueDate     string       `json:"dueDate"`
 	Memo        string       `json:"memo"`
+	Kid         string       `json:"kid"`
 	Lines       []billLineIn `json:"lines"`
 	Revision    int          `json:"version"`
 }
@@ -187,6 +239,10 @@ type billInput struct {
 func (in *billInput) check(c *Ctx, exceptID int64) ([]BillLine, fieldErrors, error) {
 	v := fieldErrors{}
 	in.SupplierRef, in.Memo = strings.TrimSpace(in.SupplierRef), strings.TrimSpace(in.Memo)
+	in.Kid = strings.ReplaceAll(strings.TrimSpace(in.Kid), " ", "")
+	if in.Kid != "" && !validKid(in.Kid) {
+		v.add("kid", "Enter the KID as printed: 2 to 25 digits with a valid check digit.")
+	}
 	var active int
 	if err := c.db.QueryRow(`SELECT active FROM suppliers WHERE id=?`, in.SupplierID).Scan(&active); err != nil || active != 1 {
 		v.add("supplierId", "Choose an active supplier.")
@@ -197,7 +253,7 @@ func (in *billInput) check(c *Ctx, exceptID int64) ([]BillLine, fieldErrors, err
 		v.add("supplierRef", "Use at most 40 characters.")
 	} else if v["supplierId"] == "" {
 		var other int64
-		err := c.db.QueryRow(`SELECT id FROM bills WHERE supplier_id=? AND supplier_ref=? AND id<>? AND status<>'void'`, in.SupplierID, in.SupplierRef, exceptID).Scan(&other)
+		err := c.db.QueryRow(`SELECT id FROM bills WHERE supplier_id=? AND supplier_ref=? AND id<>?`, in.SupplierID, in.SupplierRef, exceptID).Scan(&other)
 		if err == nil {
 			v.add("supplierRef", "This supplier invoice number is already entered.")
 		} else if err != sql.ErrNoRows {
@@ -214,12 +270,16 @@ func (in *billInput) check(c *Ctx, exceptID int64) ([]BillLine, fieldErrors, err
 	}
 	if len(in.Lines) == 0 {
 		v.add("lines", "Add at least one line.")
+	} else if len(in.Lines) > 100 {
+		v.add("lines", "A bill may have at most 100 lines.")
 	}
 	var lines []BillLine
 	for i, l := range in.Lines {
 		key := "lines." + strconv.Itoa(i)
 		if l.Net <= 0 {
 			v.add(key+".net", "Enter an amount above zero.")
+		} else if l.Net > maxAmount {
+			v.add(key+".net", "The amount is too large.")
 		}
 		var kind string
 		var postable, accActive int
@@ -233,9 +293,10 @@ func (in *billInput) check(c *Ctx, exceptID int64) ([]BillLine, fieldErrors, err
 			if err != nil {
 				return nil, nil, err
 			}
-			if !found || info.Direction != "input" || info.Account == 0 {
-				v.add(key+".vatCode", "Choose an input VAT code.")
-			} else {
+			switch {
+			case !found || info.Account == 0 || (info.Direction != "input" && info.Direction != "reverse"):
+				v.add(key+".vatCode", "Choose an input or reverse-charge VAT code.")
+			case info.Direction == "input":
 				tax = taxOnNet(l.Net, info.RateBp)
 			}
 		}
@@ -274,8 +335,8 @@ func createBill(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`INSERT INTO bills(number,supplier_id,supplier_ref,bill_date,due_date,memo,net,vat,gross,status,entered_by,created_at,updated_at)
- VALUES(?,?,?,?,?,?,0,0,0,'draft',?,?,?)`, number, in.SupplierID, in.SupplierRef, in.BillDate, in.DueDate, in.Memo, c.user.ID, c.stamp(), c.stamp())
+	res, err := c.db.Exec(`INSERT INTO bills(number,supplier_id,supplier_ref,bill_date,due_date,memo,kid,net,vat,gross,status,entered_by,created_at,updated_at)
+ VALUES(?,?,?,?,?,?,?,0,0,0,'draft',?,?,?)`, number, in.SupplierID, in.SupplierRef, in.BillDate, in.DueDate, in.Memo, in.Kid, c.user.ID, c.stamp(), c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +352,7 @@ func createBill(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.status = 201
-	return loadBill(c.db, id)
+	return billDetail(c, id)
 }
 
 func updateBill(c *Ctx) (any, error) {
@@ -303,7 +364,7 @@ func updateBill(c *Ctx) (any, error) {
 	if err := c.decode(&in); err != nil {
 		return nil, err
 	}
-	cur, err := loadBill(c.db, id)
+	cur, err := loadBill(c.db, id, c.today)
 	if err != nil {
 		return nil, err
 	}
@@ -326,204 +387,12 @@ func updateBill(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE bills SET supplier_id=?,supplier_ref=?,bill_date=?,due_date=?,memo=?,net=?,vat=?,gross=?,status='draft',version=version+1,updated_at=? WHERE id=?`,
-		in.SupplierID, in.SupplierRef, in.BillDate, in.DueDate, in.Memo, net, vat, net+vat, c.stamp(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE bills SET supplier_id=?,supplier_ref=?,bill_date=?,due_date=?,memo=?,kid=?,net=?,vat=?,gross=?,status='draft',version=version+1,updated_at=? WHERE id=?`,
+		in.SupplierID, in.SupplierRef, in.BillDate, in.DueDate, in.Memo, in.Kid, net, vat, net+vat, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("bill.update", "bill", id, cur.Number); err != nil {
 		return nil, err
 	}
-	return loadBill(c.db, id)
-}
-
-// approvers are the active users, other than the author, whose role holds bill.approve.
-func approvers(db DB, author int64) ([]int64, error) {
-	rows, err := db.Query(`SELECT id,role FROM users WHERE active=1 AND id<>?`, author)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		var role string
-		if err := rows.Scan(&id, &role); err != nil {
-			return nil, err
-		}
-		if roleHas(role, "bill.approve") {
-			out = append(out, id)
-		}
-	}
-	return out, rows.Err()
-}
-
-func submitBill(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	b, err := loadBill(c.db, id)
-	if err != nil {
-		return nil, err
-	}
-	if b.Status != "draft" {
-		return nil, fail(409, "notDraft", "Only a draft can be submitted.")
-	}
-	pool, err := approvers(c.db, b.EnteredBy)
-	if err != nil {
-		return nil, err
-	}
-	if len(pool) == 0 {
-		return nil, fail(409, "noApprover", "No one else can approve this bill.")
-	}
-	if _, err := c.db.Exec(`INSERT INTO bill_approvals(bill_id,step,status) VALUES(?,1,'pending')`, id); err != nil {
-		return nil, err
-	}
-	if _, err := c.db.Exec(`UPDATE bills SET status='submitted',version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
-		return nil, err
-	}
-	if err := c.audit("bill.submit", "bill", id, b.Number); err != nil {
-		return nil, err
-	}
-	return loadBill(c.db, id)
-}
-
-// decideBill closes the pending approval of a submitted bill: the author may not decide it.
-func decideBill(c *Ctx, b *Bill, status string) error {
-	if b.Status != "submitted" {
-		return fail(409, "notSubmitted", "Only a submitted bill can be decided.")
-	}
-	if b.EnteredBy == c.user.ID {
-		return fail(403, "sameUser", "A bill is approved by someone other than the one who entered it.")
-	}
-	var comment struct {
-		Comment string `json:"comment"`
-	}
-	_ = c.decode(&comment)
-	_, err := c.db.Exec(`UPDATE bill_approvals SET status=?,approver_id=?,comment=?,decided_at=? WHERE bill_id=? AND status='pending'`,
-		status, c.user.ID, strings.TrimSpace(comment.Comment), c.stamp(), b.ID)
-	return err
-}
-
-func approveBill(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	b, err := loadBill(c.db, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := decideBill(c, b, "approved"); err != nil {
-		return nil, err
-	}
-	if err := approveBillCore(c.db, c.user.ID, c.stamp(), b); err != nil {
-		return nil, err
-	}
-	if err := c.audit("bill.approve", "bill", id, b.Number); err != nil {
-		return nil, err
-	}
-	return loadBill(c.db, id)
-}
-
-// approveBillCore posts an approved bill: debit each expense account with its net and the input
-// VAT account of each code with its tax, credit accounts payable with the gross.
-func approveBillCore(db DB, userID int64, at string, b *Bill) error {
-	ap, err := accountIDByKey(db, "ap")
-	if err != nil {
-		return err
-	}
-	v := fieldErrors{}
-	period, err := checkPostingDate(db, b.BillDate, v)
-	if err != nil {
-		return err
-	}
-	if len(v) > 0 {
-		return &Problem{Status: 422, Code: "invalid", Message: v["date"], Fields: map[string]string{"billDate": v["date"]}}
-	}
-	var lines []lineInput
-	vat := map[string]int64{}
-	base := map[string]int64{}
-	for _, l := range b.Lines {
-		lines = append(lines, lineInput{AccountID: l.AccountID, Debit: l.Net, VatCode: l.VatCode, Memo: l.Description})
-		if l.VatCode != "" && l.Vat != 0 {
-			vat[l.VatCode] += l.Vat
-			base[l.VatCode] += l.Net
-		}
-	}
-	for _, code := range sortedKeys(vat) {
-		info, _, err := loadVat(db, code)
-		if err != nil {
-			return err
-		}
-		lines = append(lines, lineInput{AccountID: info.Account, Debit: vat[code], VatCode: code, vatBase: base[code], generated: true})
-	}
-	lines = append(lines, lineInput{AccountID: ap, Credit: b.Gross})
-	pl := baseLines(lines, 1000000)
-	id := b.ID
-	entry, _, err := postEntry(db, entryHeader{At: at, Date: b.BillDate, PeriodID: period, Memo: "Bill " + b.Number + " " + b.SupplierName,
-		Currency: "NOK", RatePpm: 1000000, Source: "bill", SourceID: &id, UserID: userID}, pl)
-	if err != nil {
-		return err
-	}
-	if _, err := db.Exec(`UPDATE journal_lines SET supplier_id=? WHERE entry_id=? AND account_id=?`, b.SupplierID, entry, ap); err != nil {
-		return err
-	}
-	_, err = db.Exec(`UPDATE bills SET status='approved',entry_id=?,version=version+1,updated_at=? WHERE id=?`, entry, at, b.ID)
-	return err
-}
-
-func sortedKeys(m map[string]int64) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
-	return out
-}
-
-func rejectBill(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	b, err := loadBill(c.db, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := decideBill(c, b, "rejected"); err != nil {
-		return nil, err
-	}
-	if _, err := c.db.Exec(`UPDATE bills SET status='rejected',version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
-		return nil, err
-	}
-	if err := c.audit("bill.reject", "bill", id, b.Number); err != nil {
-		return nil, err
-	}
-	return loadBill(c.db, id)
-}
-
-func voidBill(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	b, err := loadBill(c.db, id)
-	if err != nil {
-		return nil, err
-	}
-	if b.Status == "approved" || b.Status == "void" {
-		return nil, fail(409, "notVoidable", "An approved bill is reversed in the journal, not voided.")
-	}
-	if _, err := c.db.Exec(`UPDATE bills SET status='void',version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
-		return nil, err
-	}
-	if err := c.audit("bill.void", "bill", id, b.Number); err != nil {
-		return nil, err
-	}
-	return loadBill(c.db, id)
+	return billDetail(c, id)
 }

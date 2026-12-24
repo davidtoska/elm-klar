@@ -176,7 +176,7 @@ openAll locale =
 
 notificationsIntro : Locale -> String
 notificationsIntro locale =
-    Locale.pick locale { nb = "Det som gjelder deg: avslutninger, importer og forfalte fakturaer.", en = "What concerns you: period closes, imports and overdue invoices." }
+    Locale.pick locale { nb = "Det som gjelder deg: regninger, avslutninger, importer og forfalte fakturaer.", en = "What concerns you: bills, period closes, imports and overdue invoices." }
 
 
 inboxEmpty : Locale -> String
@@ -286,6 +286,12 @@ noteTitle locale kind =
         "invoice.paid" ->
             Locale.pick locale { nb = "Faktura er betalt", en = "An invoice was paid" }
 
+        "bill.awaiting" ->
+            Locale.pick locale { nb = "En regning venter på din godkjenning", en = "A bill awaits your approval" }
+
+        "bill.rejected" ->
+            Locale.pick locale { nb = "Regningen din ble avvist", en = "Your bill was rejected" }
+
         "vat.filed" ->
             Locale.pick locale { nb = "MVA-melding levert", en = "A VAT return was filed" }
 
@@ -316,6 +322,12 @@ noteBody locale kind params =
 
         "invoice.paid" ->
             Locale.pick locale { nb = param "number" params ++ " fra " ++ param "customer" params ++ " er betalt", en = param "number" params ++ " from " ++ param "customer" params ++ " was paid" }
+
+        "bill.awaiting" ->
+            Locale.pick locale { nb = param "number" params ++ " fra " ++ param "supplier" params, en = param "number" params ++ " from " ++ param "supplier" params }
+
+        "bill.rejected" ->
+            Locale.pick locale { nb = param "number" params ++ " ble avvist av " ++ param "by" params ++ ": " ++ param "reason" params, en = param "number" params ++ " was rejected by " ++ param "by" params ++ ": " ++ param "reason" params }
 
         "vat.filed" ->
             Locale.pick locale { nb = param "by" params ++ " leverte " ++ param "term" params, en = param "by" params ++ " filed " ++ param "term" params }

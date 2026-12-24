@@ -20,6 +20,8 @@ type matchPart struct {
 	// The split modal types codes: an invoice number or an account code stands in for the id.
 	InvoiceNumber string `json:"invoiceNumber"`
 	AccountCode   string `json:"accountCode"`
+	BillID        int64  `json:"billId"` // kind bill_payment
+	BillNumber    string `json:"billNumber"`
 }
 
 // partFail collects the validation of one part under the key `parts.N`.
@@ -123,6 +125,10 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 				ln.ID, batchID, "existing", payment, p.EntryID, p.Amount, userID, at); err != nil {
 				return err
 			}
+		case "bill_payment":
+			if err := matchBill(db, userID, at, ln, i, p, batchID); err != nil {
+				return err
+			}
 		case "entry", "advance", "transfer":
 			if err := matchOtherPart(db, userID, at, ln, i, p, batchID); err != nil {
 				return err
@@ -146,7 +152,7 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 	if ln.Status != "matched" {
 		return fail(409, "notMatched", "This line is not matched.")
 	}
-	rows, err := db.Query(`SELECT kind,payment_id,entry_id FROM bank_matches WHERE bank_txn_id=? ORDER BY id`, ln.ID)
+	rows, err := db.Query(`SELECT kind,payment_id,entry_id,bill_payment_id FROM bank_matches WHERE bank_txn_id=? ORDER BY id`, ln.ID)
 	if err != nil {
 		return err
 	}
@@ -154,11 +160,12 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 		kind    string
 		payment sql.NullInt64
 		entry   sql.NullInt64
+		bill    sql.NullInt64
 	}
 	var links []link
 	for rows.Next() {
 		var l link
-		if err := rows.Scan(&l.kind, &l.payment, &l.entry); err != nil {
+		if err := rows.Scan(&l.kind, &l.payment, &l.entry, &l.bill); err != nil {
 			rows.Close()
 			return err
 		}
@@ -169,6 +176,10 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 		switch {
 		case l.kind == "payment" && l.payment.Valid:
 			if err := reversePayment(db, userID, at, l.payment.Int64); err != nil {
+				return err
+			}
+		case l.kind == "bill_payment" && l.bill.Valid:
+			if err := unpayBill(db, userID, at, l.bill.Int64); err != nil {
 				return err
 			}
 		case (l.kind == "entry" || l.kind == "transfer") && l.entry.Valid:

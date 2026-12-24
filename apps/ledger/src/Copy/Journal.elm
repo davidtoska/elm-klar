@@ -244,6 +244,12 @@ sourceName locale key =
         "vat" ->
             Locale.pick locale { nb = "Mva-oppgjør", en = "VAT settlement" }
 
+        "bill" ->
+            Locale.pick locale { nb = "Regning", en = "Bill" }
+
+        "bill_payment" ->
+            Locale.pick locale { nb = "Regningsbetaling", en = "Bill payment" }
+
         other ->
             other
 

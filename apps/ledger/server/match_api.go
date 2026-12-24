@@ -17,6 +17,9 @@ type MatchRow struct {
 	CustomerName string `json:"customerName"`
 	EntryID      *int64 `json:"entryId"`
 	EntryNo      string `json:"entryNumber"`
+	BillID       *int64 `json:"billId"`
+	BillNo       string `json:"billNumber"`
+	SupplierName string `json:"supplierName"`
 	By           string `json:"createdBy"`
 	At           string `json:"createdAt"`
 }
@@ -44,10 +47,11 @@ func loadDetail(db DB, id int64) (*BankDetail, error) {
 		return nil, err
 	}
 	d.MatchedAt = matchedAt.String
-	rows, err := db.Query(`SELECT m.id,m.kind,m.amount,m.batch_id,m.payment_id,p.invoice_id,COALESCE(i.number,''),COALESCE(c.name,''),m.entry_id,COALESCE(e.number,''),u.name,m.created_at
+	rows, err := db.Query(`SELECT m.id,m.kind,m.amount,m.batch_id,m.payment_id,p.invoice_id,COALESCE(i.number,''),COALESCE(c.name,''),m.entry_id,COALESCE(e.number,''),bp.bill_id,COALESCE(bl.number,''),COALESCE(su.name,''),u.name,m.created_at
  FROM bank_matches m JOIN users u ON u.id=m.created_by
  LEFT JOIN payments p ON p.id=m.payment_id LEFT JOIN invoices i ON i.id=p.invoice_id LEFT JOIN customers c ON c.id=i.customer_id
- LEFT JOIN journal_entries e ON e.id=m.entry_id WHERE m.bank_txn_id=? ORDER BY m.id`, id)
+ LEFT JOIN journal_entries e ON e.id=m.entry_id LEFT JOIN bill_payments bp ON bp.id=m.bill_payment_id LEFT JOIN bills bl ON bl.id=bp.bill_id LEFT JOIN suppliers su ON su.id=bl.supplier_id
+ WHERE m.bank_txn_id=? ORDER BY m.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +59,7 @@ func loadDetail(db DB, id int64) (*BankDetail, error) {
 	d.Matches = []MatchRow{}
 	for rows.Next() {
 		var m MatchRow
-		if err := rows.Scan(&m.ID, &m.Kind, &m.Amount, &m.BatchID, &m.PaymentID, &m.InvoiceID, &m.InvoiceNo, &m.CustomerName, &m.EntryID, &m.EntryNo, &m.By, &m.At); err != nil {
+		if err := rows.Scan(&m.ID, &m.Kind, &m.Amount, &m.BatchID, &m.PaymentID, &m.InvoiceID, &m.InvoiceNo, &m.CustomerName, &m.EntryID, &m.EntryNo, &m.BillID, &m.BillNo, &m.SupplierName, &m.By, &m.At); err != nil {
 			return nil, err
 		}
 		d.Matches = append(d.Matches, m)
