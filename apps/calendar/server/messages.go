@@ -153,6 +153,8 @@ var catalog = map[string][2]string{
 	"delegateMayNotWrite": {"This person's role may not change calendars.", "Rollen til denne personen kan ikke endre kalendere."},
 	"delegateExists":      {"This person is already your delegate.", "Denne personen er allerede din stedfortreder."},
 	"delegateLimit":       {"Name at most %d delegates.", "Velg høyst %d stedfortredere."},
+	"feedOwnerOnly":       {"Only the owner of a calendar gives it an address.", "Bare eieren av en kalender kan gi den en adresse."},
+	"feedLimit":           {"A calendar has at most %d addresses. Take one away first.", "En kalender har høyst %d adresser. Fjern en først."},
 	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 

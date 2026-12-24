@@ -263,6 +263,10 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 Settings has "Delegates": a person names a colleague who keeps their calendar. The delegate gets the ordinary writer role on it, sees private events too, and on the invitations page chooses whose invitations to answer. `server/delegates.go` holds the routes and the one question everything asks (`ownerActedFor`); `Ctx.person` is whom a request is about and `Ctx.by` how others hear who did it: "Cleo Berg for Bob Hansen" in notifications, in an event's history and in the audit log. Try it: Frida keeps Dana's calendar in the demo. `scripts/browser-delegates.test.mjs` has the cases.
 
+### The calendar as an address (E6)
+
+The page of an own calendar has "Subscribe from other programs": an address for each program, with titles or with busy times only. `server/feeds.go` holds it. The address is shown once and stored as a hash, a private event is only "Private" in it, and it answers 404 when it is taken away, when its maker no longer owns the calendar or is deactivated. Dates come from the stored occurrences, each its own event in UTC, so no program has to work out a rule. Try it: make one, then open it with `curl`. An outside service cannot reach `localhost`; Outlook or Google needs the app on a public host. `scripts/browser-feeds.test.mjs` has the cases.
+
 ### Settings, organisation and calendars (N19b)
 
 `src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.

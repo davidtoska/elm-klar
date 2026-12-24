@@ -13,9 +13,10 @@ import Url
 
 
 {-| `people` is how many the owner shares it with, themselves counted; 0 when it is not told.
+`external` is a copy of a Google calendar.
 -}
 type alias Item =
-    { id : String, name : String, description : String, zone : String, role : AccessRole, color : String, primary : Bool, listed : Bool, owner : String, people : Int }
+    { id : String, name : String, description : String, zone : String, role : AccessRole, color : String, primary : Bool, listed : Bool, owner : String, people : Int, external : Bool }
 
 
 decoder : Decoder Item
@@ -31,6 +32,7 @@ decoder =
         |> and (Decode.field "listed" Decode.bool)
         |> and (Decode.at [ "owner", "name" ] Decode.string)
         |> and (Decode.oneOf [ Decode.field "people" Decode.int, Decode.succeed 0 ])
+        |> and (Decode.field "kind" (Decode.map ((==) "external") Decode.string))
 
 
 and : Decoder a -> Decoder (a -> b) -> Decoder b

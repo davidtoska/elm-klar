@@ -376,3 +376,10 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - The delegation is a row beside the sharing rule, not a new role: every older route already knew "writer". The row says only who may answer for whom, and it counts only while the rule is there.
 - `Ctx.behalf` is set in three places (a write in the owner's calendar, a reply, a read with `for`), and the audit and the notifications read it. No handler had to be told about delegates one by one.
 - `WorkQueue`, `Select` and `TimeGrid` needed nothing new to show another person's queue: the state is started again when the person changes, so no row or note of the first person stays on the screen.
+
+## E6, The calendar as an address (24 Dec 2026)
+
+- The feed is written from the stored dates. A rule with exceptions and a time zone block would ask every program to come to the same answer as the server.
+- The answer to "make an address" holds a secret, and stored answers are kept for repeats. `Ctx.replay` says what is stored instead. klar-go's idempotency has the same question to answer when K1 moves the app over.
+- The list of calendars can arrive before the permissions of the session. A page that decides at that moment what to read never reads it; the read asks only what the list tells, and the view asks for the permission.
+- KLAR GAP: there is no way to copy a text with a button, so an address that is shown once has to be marked by hand (as the link of a booking page).

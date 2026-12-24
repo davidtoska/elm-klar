@@ -1,4 +1,4 @@
-module Page.Calendars exposing (Model, Msg, enter, init, quietly, update, view)
+module Page.Calendars exposing (Model, Msg, enter, init, overlays, quietly, update, view)
 
 {-| The person's calendars (screen 26, N19b): their own and those shared with them, on or off the
 list in the side bar; and the page of one calendar, with the form the dialog of the side bar has.
@@ -21,12 +21,14 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Calendars.Feeds as Feeds
 import Route
 import Ui
 import WriteKey
@@ -42,6 +44,7 @@ type alias Model =
     , open : Maybe String
     , tabs : Tabs.State Tab
     , form : CalendarSettings.Model
+    , feeds : Feeds.Model
     , busy : Maybe String
     , keys : WriteKey.State
     }
@@ -51,6 +54,7 @@ type Msg
     = Got (Result Failure (List Item))
     | TabsMsg (Tabs.Msg Tab)
     | FormMsg CalendarSettings.Msg
+    | FeedsMsg Feeds.Msg
     | Subscribe Item Bool
     | Subscribed_ Bool (Result Failure Item)
     | New
@@ -63,6 +67,7 @@ init =
     , open = Nothing
     , tabs = Tabs.init "calendars-tabs" Mine
     , form = CalendarSettings.initPage
+    , feeds = Feeds.init
     , busy = Nothing
     , keys = WriteKey.init "calendars"
     }
@@ -70,7 +75,7 @@ init =
 
 enter : Maybe String -> Model -> ( Model, Cmd Msg )
 enter open model =
-    ( { model | open = open, form = CalendarSettings.initPage, items = Remote.refresh model.items }, Calendars.fetch Got )
+    ( { model | open = open, form = CalendarSettings.initPage, feeds = Feeds.init, items = Remote.refresh model.items }, Calendars.fetch Got )
 
 
 {-| The lists are read again after a change made elsewhere on the page; an open form keeps its text.
@@ -106,8 +111,18 @@ update ctx msg model =
                         ( next, Cmd.none, [] )
 
                     else
-                        CalendarSettings.openPage (Calendars.entry item) model.form
-                            |> (\( form, cmd ) -> ( { next | form = form }, Cmd.map FormMsg cmd, [] ))
+                        let
+                            ( form, cmd ) =
+                                CalendarSettings.openPage (Calendars.entry item) model.form
+
+                            ( feeds, feedsCmd ) =
+                                if hasFeeds item then
+                                    Feeds.enter item.id model.feeds
+
+                                else
+                                    ( Feeds.init, Cmd.none )
+                        in
+                        ( { next | form = form, feeds = feeds }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FeedsMsg feedsCmd ], [] )
 
                 ( Err failure, _ ) ->
                     ( next
@@ -127,6 +142,9 @@ update ctx msg model =
 
         FormMsg inner ->
             CalendarSettings.update ctx inner model.form |> (\( form, cmd, outs ) -> ( { model | form = form }, Cmd.map FormMsg cmd, outs ))
+
+        FeedsMsg inner ->
+            Feeds.update ctx inner model.feeds |> (\( feeds, cmd, outs ) -> ( { model | feeds = feeds }, Cmd.map FeedsMsg cmd, outs ))
 
         Subscribe item listed ->
             let
@@ -174,6 +192,20 @@ update ctx msg model =
             ( { model | items = Remote.refresh model.items }, Calendars.fetch Got, [] )
 
 
+{-| Only the owner gives a calendar an address; a copy of a Google calendar has Google's.
+The view asks for the permission as well; the read does not, because the list may be here before the
+permissions are.
+-}
+hasFeeds : Item -> Bool
+hasFeeds item =
+    item.role == Owner && not item.external
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    Feeds.overlays ctx model.feeds |> List.map (Overlay.map FeedsMsg)
+
+
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -214,8 +246,16 @@ view ctx model =
                         model.items
                         (\_ ->
                             case opened model of
-                                Just _ ->
-                                    [ CalendarSettings.viewPage ctx model.form |> Html.map FormMsg ]
+                                Just item ->
+                                    [ Layout.stack [ Layout.gap 5 ]
+                                        [ CalendarSettings.viewPage ctx model.form |> Html.map FormMsg
+                                        , if hasFeeds item && mayWrite ctx then
+                                            Feeds.view ctx model.feeds |> Html.map FeedsMsg
+
+                                          else
+                                            Html.text ""
+                                        ]
+                                    ]
 
                                 Nothing ->
                                     [ EmptyState.view

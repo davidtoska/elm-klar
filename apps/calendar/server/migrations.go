@@ -231,6 +231,12 @@ CREATE TABLE delegates(
  owner_email TEXT NOT NULL, delegate_email TEXT NOT NULL, prior_role TEXT NOT NULL DEFAULT '', created_utc INTEGER NOT NULL,
  PRIMARY KEY(owner_email,delegate_email));
 CREATE INDEX delegates_acts ON delegates(delegate_email);`},
+	{name: "feeds", sql: `
+CREATE TABLE calendar_feeds(
+ id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, owner_email TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL,
+ token_hash TEXT NOT NULL UNIQUE, created_utc INTEGER NOT NULL, read_utc INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX calendar_feeds_calendar ON calendar_feeds(calendar_id,owner_email);
+CREATE TRIGGER calendar_feeds_gone AFTER DELETE ON calendars BEGIN DELETE FROM calendar_feeds WHERE calendar_id=OLD.id; END;`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

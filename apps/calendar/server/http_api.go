@@ -50,6 +50,7 @@ type Ctx struct {
 	key     string // the Idempotency-Key of a write
 	body    []byte
 	status  int // success status; 0 means 200
+	replay  any // what a repeat of this write is answered with, when the answer holds a secret
 	audited bool
 	week    map[string][][2]int // companyWeek, once it is read
 	note    string              // what the guests are told when a meeting is cancelled
@@ -314,13 +315,19 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 		encoded = append(encoded, '\n')
 	}
 	if rt.kind == kindWrite {
+		kept := encoded
+		if c.replay != nil {
+			if kept, err = json.Marshal(c.replay); err != nil {
+				return fail(err)
+			}
+		}
 		if !c.audited {
 			if err = c.audit("request.write", "request", "", c.r.Method+" "+c.r.URL.Path, nil); err != nil {
 				return fail(err)
 			}
 		}
 		_, err = tx.Exec("INSERT INTO api_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)",
-			c.user.Email, c.key, c.r.Method, target, hash, status, string(encoded), c.now().UnixMilli())
+			c.user.Email, c.key, c.r.Method, target, hash, status, string(kept), c.now().UnixMilli())
 		if err != nil {
 			return fail(err)
 		}

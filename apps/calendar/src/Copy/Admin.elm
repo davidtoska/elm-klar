@@ -143,7 +143,7 @@ entity l key =
 -}
 actions : List String
 actions =
-    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update", "booking.create", "booking.move", "booking.cancel", "booking.page.create", "booking.page.update", "delegate.add", "delegate.remove" ]
+    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update", "booking.create", "booking.move", "booking.cancel", "booking.page.create", "booking.page.update", "delegate.add", "delegate.remove", "feed.create", "feed.remove" ]
 
 
 action : Locale -> String -> String
@@ -178,6 +178,12 @@ action l key =
 
         "booking.page.delete" ->
             t l "Deleted a booking page" "Slettet en bestillingsside"
+
+        "feed.create" ->
+            t l "Gave a calendar an address" "Ga en kalender en adresse"
+
+        "feed.remove" ->
+            t l "Took away an address" "Fjernet en adresse"
 
         "delegate.add" ->
             t l "Named a delegate" "Valgte en stedfortreder"

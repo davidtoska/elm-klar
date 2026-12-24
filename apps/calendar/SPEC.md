@@ -180,6 +180,7 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | X2 | `#/book/<slug>` | Public booking | built (E2, 24 Dec 2026): `Page/Book.elm` and `Page/Book/Picker.elm`: no session and no shell; the visitor's own zone, the days and times that are free, name and email, the receipt with the link to the booking; a time that is taken meanwhile keeps what is typed | E2 |
 | X3 | `#/book/manage/<token>` | Manage a booking | built (E2): `Page/BookManage.elm`: move and cancel with the link alone | E2 |
 | X6 | `#/display/<roomId>` | Room display | built (E3, 24 Dec 2026): `Page/Rooms/Display.elm`, `room.read`: no shell, high contrast; free or busy and until when, the next two bookings, never a private title; "Check in" and "Book 30 min now" with `room.decide` | E3 |
+| X9 | `#/calendars/<id>` (own) | Subscribe from other programs | built (E6, 24 Dec 2026): `Page/Calendars/Feeds.elm`; the addresses, when each was last read, a new one shown once, taking one away | E6 |
 | X8 | `#/settings` (Delegates), `#/invitations` (Whose invitations) | Delegates | built (E5, 24 Dec 2026): `Page/Settings/Delegates.elm` (name, remove, step down; without `calendar.write` only to read) and a choice on the invitations page for who acts for somebody | E5 |
 | X7 | team day, and "Show a colleague" on the calendar | `#/team[/<date>][?people=a,team:B&page=2]` | E4 (done) |
 
@@ -312,6 +313,17 @@ Added in E5 (24 Dec 2026), `delegates.go`; migration "delegates" (`delegates(own
 | `DELETE api/delegates/<email>` | `calendar.write` | the owner ends it with the delegate's address, the delegate steps down with the owner's; 404 for others |
 
 Naming a delegate gives the writer role on the personal calendar, ending it gives back the role there was before; taking the writer role away in the sharing dialog ends the delegation as well, and so does deactivating either person. `for=<owner>` on `GET api/invitations` and `GET api/occurrences`, and `for` in the body of the two reply routes, act for the owner (403 `notDelegate`); with it `api/occurrences` answers the owner's calendar and what the owner is invited to, never a calendar shared with the owner. An event a delegate makes through `POST api/events` is organised by the owner. The audit detail has `onBehalfOf`, and names are shown as "Cleo Berg for Bob Hansen". Limits: quick create goes through the Google-shaped route, whose audit row names no event, so its history has no line for either name (the creator is on the record); a delegate sees what the owner is invited to on the invitations page, not in the calendar grid.
+
+Added in E6 (24 Dec 2026), `feeds.go`; migration "feeds" (`calendar_feeds`):
+
+| Route | Who | What |
+|---|---|---|
+| `GET api/calendars/<id>/feeds` | `calendar.read`, the calendar's owner | the addresses the caller made: `id, name, detail, createdMs, readMs`; 403 `ownerOnly` for another role on it, 404 without one or for a Google copy |
+| `POST api/calendars/<id>/feeds` `{name, detail: full or busy}` | `calendar.write`, the owner | 201 with `items` and `path`; a repeated key answers with an empty `path`, because the secret is not stored with the answers; at most 10 |
+| `DELETE api/calendars/<id>/feeds/<feed>` | `calendar.write`, the owner | what is left |
+| `GET api/feed/<token>.ics` | nobody signs in | `text/calendar`: 31 days back to 366 ahead, each date a VEVENT in UTC with a UID that stays when the date is moved |
+
+A personal calendar also has what its owner is invited to and has not declined. A private event is "Private" without place or text in every feed, the owner's own too; `busy` says "Busy" for all and leaves out events that leave their owner free. The words are in the owner's language. `readMs` is written at most once an hour. There is no limit on readings: a token has 192 random bits, and a reading costs what a month view costs.
 
 ## 6. The frozen contract
 
