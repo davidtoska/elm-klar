@@ -21,6 +21,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
@@ -180,7 +181,7 @@ render c run =
                        )
                 )
                 [ Node.view
-                    ([ Node.settings c.settings, Node.selected (target == Just n.id), Node.status status, Node.detail (String.fromInt (List.length attempts) ++ tr " recorded attempts" " registrerte forsøk") ]
+                    ([ Node.settings c.settings, Node.selected (target == Just n.id), Node.status status, Node.detail (String.fromInt (List.length attempts) ++ " " ++ Format.plural (Settings.locale c.settings) (List.length attempts) { one = tr "recorded attempt" "registrert forsøk", other = tr "recorded attempts" "registrerte forsøk" }) ]
                         ++ (c.onSelect |> Maybe.map (\send -> Node.onSelect (send n.id)) |> Maybe.map List.singleton |> Maybe.withDefault [])
                     )
                     n

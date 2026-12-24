@@ -40,6 +40,10 @@ Quick path: `init`, `update`, `view`, `upload`, `withStatus`
         }
         model.uploadPicker
 
+**Nothing to upload, nothing drawn.** While there are no `uploads` the view is only the
+file chooser (with what was chosen, and its button "Add files to queue"), so it fits in a
+reply box or a dialog with one file. The summary and the rows come with the first upload.
+
 **The application owns transmission.** `onAdd` receives the accepted browser
 `File` values only after the person clicks "Add files to queue" (or at once, with
 `addImmediately`: see "One tap" below). Give them your
@@ -78,7 +82,10 @@ The region's `init` id is a stable focus target: when a retry/start/cancel actio
 disappears after your update, run `Klar.focus "order-files" NoOp` in that handler;
 after removing a row use `focusNext`, which goes to the neighbouring row. The view's
 "Clear selection" action restores focus to its file chooser; the pure `clear`
-function does not move focus.
+function does not move focus. "Add files to queue" keeps focus after the press while
+the queue has uploads (it then waits, dimmed, for the next choice). When your `onAdd`
+puts nothing in `uploads` it goes away: run `Klar.focus "<init id>-choose" NoOp`.
+"Add files to queue" reads "Add file to queue" when one file is chosen.
 
 **One tap.** On a phone, choosing a photo is the decision; a second press of
 "Add files to queue" is one step too many. With `addImmediately`, files that are
@@ -124,10 +131,11 @@ decorative (`alt=""`).
 
     UploadQueue.upload { id = id, file = info } |> UploadQueue.withPreview dataUrl
 
-**Totals and announcements.** The summary bar is text: counts per status, the
-bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
+**Totals and announcements.** The summary bar is text: how many files there are and
+how many have each status, without the statuses that no file has ("3 files · 1 waiting ·
+2 completed"), the bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
 totals are left out, and nothing is said when no bytes are expected) and, when
-staging has rejected files, "2 rejected". When bytes are expected, an overall
+staging has rejected files, "2 rejected". It is there while there are uploads. When bytes are expected, an overall
 progress bar (`role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`
 and `aria-valuetext` "12 MB of 40 MB") sits below the text. A transferring row also shows its percent,
 rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one
@@ -685,36 +693,47 @@ view toMsg attributes data ((State state) as staging) =
         failedCount =
             List.length (List.filter (\(Upload item) -> isRetryableFailure item.status) data.uploads)
 
-        count predicate =
-            List.filter (\(Upload item) -> predicate item.status) data.uploads |> List.length |> Format.int c.locale
+        -- a status no file has is not mentioned
+        count predicate word =
+            case List.length (List.filter (\(Upload item) -> predicate item.status) data.uploads) of
+                0 ->
+                    Nothing
+
+                n ->
+                    Just (Format.int c.locale n ++ word)
+
+        fileCount =
+            List.length data.uploads
 
         summary =
             String.join " · "
-                [ Format.int c.locale (List.length data.uploads) ++ pick " files" " filer"
-                , count ((==) Pending) ++ pick " waiting" " venter"
-                , count
-                    (\status ->
-                        case status of
-                            Transferring _ ->
-                                True
+                (List.filterMap identity
+                    [ Just (Format.int c.locale fileCount ++ " " ++ Format.plural c.locale fileCount { one = pick "file" "fil", other = pick "files" "filer" })
+                    , count ((==) Pending) (pick " waiting" " venter")
+                    , count
+                        (\status ->
+                            case status of
+                                Transferring _ ->
+                                    True
 
-                            _ ->
-                                False
-                    )
-                    ++ pick " transferring" " overføres"
-                , count
-                    (\status ->
-                        case status of
-                            Failed _ ->
-                                True
+                                _ ->
+                                    False
+                        )
+                        (pick " transferring" " overføres")
+                    , count
+                        (\status ->
+                            case status of
+                                Failed _ ->
+                                    True
 
-                            _ ->
-                                False
-                    )
-                    ++ pick " failed" " feilet"
-                , count ((==) Completed) ++ pick " completed" " fullført"
-                , count ((==) Cancelled) ++ pick " cancelled" " avbrutt"
-                ]
+                                _ ->
+                                    False
+                        )
+                        (pick " failed" " feilet")
+                    , count ((==) Completed) (pick " completed" " fullført")
+                    , count ((==) Cancelled) (pick " cancelled" " avbrutt")
+                    ]
+                )
                 ++ (case byteTotals data.uploads of
                         Just ( sent, total ) ->
                             " · " ++ Format.bytes c.locale sent ++ pick " of " " av " ++ Format.bytes c.locale total
@@ -823,11 +842,23 @@ view toMsg attributes data ((State state) as staging) =
             )
             state.picker
         , Html.div [ Internal.cls [ "klar-upload-queue__staging-actions" ] ]
-            [ if c.addImmediately && not hasStaging then
+            [ if not hasStaging && (c.addImmediately || List.isEmpty data.uploads) then
                 Html.text ""
 
               else
-                Button.view [ Button.primary, Button.small, Button.disabled (not (canAdd attributes staging)), Button.onClick (data.onAdd actualFiles) ] (pick "Add files to queue" "Legg filer i køen")
+                Button.view
+                    [ Button.primary
+                    , Button.small
+                    , Button.disabled (c.disabled || (hasStaging && not (canAdd attributes staging)))
+
+                    -- after a press staging is empty: dimmed, but it keeps the focus
+                    , Button.ariaDisabled (not hasStaging)
+                    , Button.onClick (data.onAdd actualFiles)
+                    ]
+                    (Format.plural c.locale
+                        (List.length (files staging))
+                        { one = pick "Add file to queue" "Legg filen i køen", other = pick "Add files to queue" "Legg filer i køen" }
+                    )
             , if hasStaging then
                 Button.view [ Button.small, Button.disabled c.disabled, Button.onClick (toMsg ClearStaging) ] (pick "Clear selection" "Tøm utvalget")
 
@@ -837,51 +868,47 @@ view toMsg attributes data ((State state) as staging) =
         , -- The same element in every state; only its text and look come and go.
           viewNotice policyChanged
             (pick "File rules changed. Clear the selection and choose files again before adding them." "Filreglene er endret. Tøm utvalget og velg filene på nytt før du legger dem til.")
-        , Html.div [ Internal.cls [ "klar-upload-queue__bar" ] ]
-            [ Html.span [] [ Html.text summary ]
-            , case byteTotals data.uploads of
-                Just ( sent, total ) ->
-                    Html.progress
-                        [ Internal.cls [ "klar-upload-queue__progress", "klar-upload-queue__progress--total" ]
-                        , Attr.attribute "role" "progressbar"
-                        , Attr.attribute "aria-label" (pick "All files" "Alle filer")
-                        , Attr.attribute "aria-valuetext" (Format.bytes c.locale sent ++ pick " of " " av " ++ Format.bytes c.locale total)
-                        , Attr.value (String.fromInt sent)
-                        , Attr.max (String.fromInt total)
-                        , Attr.attribute "aria-valuenow" (String.fromInt sent)
-                        , Attr.attribute "aria-valuemin" "0"
-                        , Attr.attribute "aria-valuemax" (String.fromInt total)
-                        ]
-                        []
+        , Internal.viewIf (fileCount > 0) <|
+            Html.div [ Internal.cls [ "klar-upload-queue__bar" ] ]
+                [ Html.span [] [ Html.text summary ]
+                , case byteTotals data.uploads of
+                    Just ( sent, total ) ->
+                        Html.progress
+                            [ Internal.cls [ "klar-upload-queue__progress", "klar-upload-queue__progress--total" ]
+                            , Attr.attribute "role" "progressbar"
+                            , Attr.attribute "aria-label" (pick "All files" "Alle filer")
+                            , Attr.attribute "aria-valuetext" (Format.bytes c.locale sent ++ pick " of " " av " ++ Format.bytes c.locale total)
+                            , Attr.value (String.fromInt sent)
+                            , Attr.max (String.fromInt total)
+                            , Attr.attribute "aria-valuenow" (String.fromInt sent)
+                            , Attr.attribute "aria-valuemin" "0"
+                            , Attr.attribute "aria-valuemax" (String.fromInt total)
+                            ]
+                            []
 
-                Nothing ->
-                    Html.text ""
-            , case c.onStartAll of
-                Just handler ->
-                    Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds || List.isEmpty pendingIds), Button.onClick (handler pendingIds) ] (pick "Start pending files" "Start ventende filer")
-
-                Nothing ->
-                    Html.text ""
-            , case c.onRetryAll of
-                Just message ->
-                    if failedCount >= 2 then
-                        Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds), Button.onClick message ] (pick "Try all again" "Prøv alle på nytt")
-
-                    else
+                    Nothing ->
                         Html.text ""
+                , case c.onStartAll of
+                    Just handler ->
+                        Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds || List.isEmpty pendingIds), Button.onClick (handler pendingIds) ] (pick "Start pending files" "Start ventende filer")
 
-                Nothing ->
-                    Html.text ""
-            ]
+                    Nothing ->
+                        Html.text ""
+                , case c.onRetryAll of
+                    Just message ->
+                        if failedCount >= 2 then
+                            Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds), Button.onClick message ] (pick "Try all again" "Prøv alle på nytt")
+
+                        else
+                            Html.text ""
+
+                    Nothing ->
+                        Html.text ""
+                ]
         , viewNotice ambiguousIds
             (pick "Duplicate upload ids: transfer actions are unavailable. Every upload needs a unique id." "Dupliserte opplastings-ID-er: overføringshandlinger er utilgjengelige. Hver opplasting må ha en unik ID.")
         , -- The one live region of the queue: always in the page, so a change of its text is spoken once.
           Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text (announcement c.locale c.addImmediately data.uploads) ]
-        , if List.isEmpty data.uploads then
-            Html.div [ Internal.cls [ "klar-upload-queue__empty" ] ] [ Html.text (pick "No files in the queue" "Ingen filer i køen") ]
-
-          else
-            Html.text ""
         , if List.isEmpty data.uploads then
             Html.text ""
 
@@ -943,11 +970,15 @@ announcement lang sayCount uploads =
             statusText lang uploads
 
         queueCount =
-            if List.length uploads == 1 then
-                Locale.pick lang { en = "1 file in the queue", nb = "1 fil i køen" }
-
-            else
-                Format.int lang (List.length uploads) ++ Locale.pick lang { en = " files in the queue", nb = " filer i køen" }
+            Format.int lang (List.length uploads)
+                ++ " "
+                ++ Format.plural lang
+                    (List.length uploads)
+                    (Locale.pick lang
+                        { en = { one = "file in the queue", other = "files in the queue" }
+                        , nb = { one = "fil i køen", other = "filer i køen" }
+                        }
+                    )
     in
     if not sayCount || List.isEmpty uploads || List.all (\(Upload item) -> item.status == Completed) uploads then
         said
@@ -1136,7 +1167,7 @@ viewStatus lang problemId fileName status =
                     isInvalidReport report
 
                 exact =
-                    Format.int lang report.sent ++ (report.total |> Maybe.map (\total -> pick " of " " av " ++ Format.int lang total) |> Maybe.withDefault "") ++ pick " bytes sent" " byte sendt"
+                    Format.int lang report.sent ++ (report.total |> Maybe.map (\total -> pick " of " " av " ++ Format.int lang total) |> Maybe.withDefault "") ++ Format.plural lang (Maybe.withDefault report.sent report.total) { one = pick " byte sent" " byte sendt", other = pick " bytes sent" " byte sendt" }
 
                 waiting =
                     report.total == Just report.sent

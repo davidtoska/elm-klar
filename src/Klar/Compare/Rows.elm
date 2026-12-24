@@ -4,6 +4,7 @@ module Klar.Compare.Rows exposing
     , Value(..)
     , baselineIndex
     , compareRow
+    , plainRow
     , uniqueKeys
     , value
     , visible
@@ -32,7 +33,7 @@ type Value
 
 {-| How a cell stands to the baseline. The cell of the baseline record itself is
 the baseline. When there is only one record there is nothing to compare, so its
-cells are `Alone`.
+cells are `Alone`, and so are those of a field that is not compared (`plainRow`).
 -}
 type Mark
     = Baseline
@@ -108,6 +109,26 @@ compareRow baseline values =
                         values
             in
             { marks = marks, allEqual = not (List.member Differs marks) }
+
+
+{-| The row of a field that is shown but not compared: only the baseline's cell is marked
+(its column looks the same all the way down), and `allEqual` is `True`, so the row goes
+away with the equal ones.
+-}
+plainRow : Int -> List Value -> Row
+plainRow baseline values =
+    { marks =
+        List.map
+            (\mark ->
+                if mark == Baseline then
+                    Baseline
+
+                else
+                    Alone
+            )
+            (compareRow baseline values).marks
+    , allEqual = True
+    }
 
 
 {-| The position of the baseline among the keys of the records: the record with the

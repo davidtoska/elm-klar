@@ -176,6 +176,21 @@ suite =
             , test "events are not counted as comments" <|
                 \_ ->
                     widget [] fresh |> Query.fromHtml |> Query.has [ S.text "2 loaded comments" ]
+            , test "one comment is a comment, in both languages" <|
+                \_ ->
+                    let
+                        one attributes =
+                            Thread.view ThreadMsg
+                                attributes
+                                { label = "Comments", ids = Ids.int, comments = Remote.Loaded [ Thread.comment { id = 1, author = "Ada", body = "Hello", at = Time.millisToPosix 0 } ] }
+                                fresh
+                                |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> one [] |> Query.has [ S.exactText "1 loaded comment" ]
+                        , \_ -> one [ Thread.settings (Settings.withLocale Locale.nb Settings.default) ] |> Query.has [ S.exactText "1 innlastet kommentar" ]
+                        ]
+                        ()
             , test "internal does not turn an event into a note" <|
                 \_ ->
                     Thread.view ThreadMsg

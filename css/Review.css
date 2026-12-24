@@ -368,6 +368,7 @@
   --_cell-px: var(--klar-space-3);
   --_cell-py: var(--klar-space-2);
   --_font: var(--klar-text-md);
+  inline-size: 100%; /* its table is a size container, which gives the box no width of its own */
   min-width: 0;
   background: var(--klar-surface);
   border: 1px solid var(--klar-border);
@@ -408,7 +409,9 @@
   position: relative;
   min-height: 0;
 }
+/* A size container: a narrow comparison writes the labels above the values (below). */
 .klar-compare__scroll {
+  container: klar-compare / inline-size;
   overflow: auto;
   overscroll-behavior-x: contain;
 }
@@ -571,7 +574,37 @@
 .klar-compare__del {
   background: color-mix(in srgb, var(--klar-red-500) 30%, var(--klar-red-50));
   text-decoration: line-through;
-}/* ---- Without differences, refreshing -------------------------------------------- */
+}
+/* ---- A narrow comparison (a phone, a side panel) ----
+   Beside a column of labels only the baseline would be in view, and nothing could be compared. The label column gets no width: its text is a strip as wide as the box, above the values of its row, that stays in view while the records scroll sideways. It is still one table with row headings. 480px is the label column and two records at their normal least widths. */
+@container klar-compare (max-width: 480px) {
+  .klar-compare__corner,
+  .klar-compare__label {
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    padding-inline: 0;
+  }
+  .klar-compare__corner { overflow: hidden; white-space: nowrap; }
+  .klar-compare__label { padding-block: 0; }
+  .klar-compare__label-text {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    width: 100cqi;
+    padding: var(--klar-space-1) var(--_cell-px) 0;
+    background: var(--klar-surface);
+    font-size: var(--klar-text-xs);
+    line-height: var(--klar-space-4);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .klar-compare__head,
+  .klar-compare__cell { min-width: 8.5rem; }
+  .klar-compare__cell { padding-top: calc(var(--klar-space-1) + var(--klar-space-4) + var(--klar-space-1)); }
+}
+/* ---- Without differences, refreshing -------------------------------------------- */
 .klar-compare__none { padding: 0; }
 .klar-compare--alone .klar-compare__summary { color: var(--klar-text-muted); }
 .klar-compare--refreshing .klar-compare__table {

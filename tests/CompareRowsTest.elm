@@ -64,6 +64,10 @@ rows =
             \_ ->
                 Rows.compareRow 0 [ Value "a", Value "A", Value "a " ]
                     |> Expect.equal { marks = [ Baseline, Differs, Differs ], allEqual = False }
+        , test "a field that is not compared marks only the baseline and goes with the equal rows" <|
+            \_ ->
+                Rows.plainRow 1 [ Value "a", Value "b", Missing ]
+                    |> Expect.equal { marks = [ Alone, Baseline, Alone ], allEqual = True }
         , test "a single record has nothing to compare with" <|
             \_ ->
                 Rows.compareRow 0 [ Value "a" ]

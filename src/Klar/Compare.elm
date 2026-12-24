@@ -1,6 +1,6 @@
 module Klar.Compare exposing
     ( view, viewRemote
-    , Field, text, maybe, html, longText, heading
+    , Field, text, maybe, html, longText, heading, notCompared
     , Attribute, baseline, onBaseline, onlyDifferences, onOnlyDifferences, onRetry, id, density, maxHeight, emptyState, settings
     )
 
@@ -57,7 +57,9 @@ change of case. A text that is empty or only white space means that the record h
 value there, which is shown as a dash and is different from every real value (and the
 same as another missing value). Functions are never compared, so a field that is
 shown as a badge or as a formatted amount says what to compare with a text of its
-own (`html`).
+own (`html`). A field that is only there to be read (when each record was made, a cell
+that is empty for a good reason) takes `notCompared`: it is drawn without marks and is
+not in the count of fields that differ.
 
 **States.** `view` takes the records you hold; `viewRemote` takes them as a
 [Klar.Remote](Klar-Remote) (shape your data with `Remote.map`). `NotAsked` and
@@ -73,8 +75,10 @@ says.
 The table is a real `table` with `th scope="col"` for the records and `th
 scope="row"` for the fields, inside a box that scrolls sideways and, with
 `maxHeight`, up and down; that box is a region named by `ariaLabel` and a tab stop.
-The row labels stay at the start and the headings at the top while it scrolls. The
-component has no state: whether only the differences are shown is yours (a `Bool` in
+The row labels stay at the start and the headings at the top while it scrolls. Where the
+comparison is 480 pixels wide or less (a phone, a side panel) the label of a row is a
+line above its values, cut with an ellipsis when it is longer than the box, so that the
+baseline and the record beside it are both in view. The component has no state: whether only the differences are shown is yours (a `Bool` in
 your model).
 
 **Right to left** pages are supported: the table, the sticky labels and the bar that marks
@@ -99,7 +103,7 @@ but are hard to read).
 
 # Fields
 
-@docs Field, text, maybe, html, longText, heading
+@docs Field, text, maybe, html, longText, heading, notCompared
 
 
 # Attributes
@@ -145,6 +149,7 @@ type Field record msg
         { label : String
         , compared : record -> String
         , show : Show record msg
+        , counts : Bool
         }
     | Heading String
 
@@ -163,7 +168,7 @@ when the texts are the same. A blank text is no value.
 -}
 text : String -> (record -> String) -> Field record msg
 text label toText =
-    Field { label = label, compared = toText, show = ShowText }
+    Field { label = label, compared = toText, show = ShowText, counts = True }
 
 
 {-| A field that a record may not have: `Nothing` is no value, shown as a dash.
@@ -173,7 +178,7 @@ text label toText =
 -}
 maybe : String -> (record -> Maybe String) -> Field record msg
 maybe label toMaybe =
-    Field { label = label, compared = toMaybe >> Maybe.withDefault "", show = ShowText }
+    Field { label = label, compared = toMaybe >> Maybe.withDefault "", show = ShowText, counts = True }
 
 
 {-| A field that is shown as Html (a badge, a formatted amount, a link) and compared
@@ -190,7 +195,7 @@ A blank text is no value, and then the Html is not drawn: a dash is.
 -}
 html : String -> (record -> String) -> (record -> Html msg) -> Field record msg
 html label compared toHtml =
-    Field { label = label, compared = compared, show = ShowHtml toHtml }
+    Field { label = label, compared = compared, show = ShowHtml toHtml, counts = True }
 
 
 {-| A text of some length, such as a description or a note. It is wrapped over
@@ -204,7 +209,7 @@ is shown as it is.
 -}
 longText : String -> (record -> String) -> Field record msg
 longText label toText =
-    Field { label = label, compared = toText, show = ShowLong }
+    Field { label = label, compared = toText, show = ShowLong, counts = True }
 
 
 {-| The heading of a group of fields, a full row such as "Pricing" above the
@@ -214,6 +219,28 @@ leaves out every field under it the heading is left out too.
 heading : String -> Field record msg
 heading label =
     Heading label
+
+
+{-| Shows a field without comparing it: its cells are never marked as different or the
+same, it is not one of the fields in "3 of 8 fields differ from the baseline", and
+`onlyDifferences` leaves it out. Fields are compared by default. A `heading` is
+unchanged by it.
+
+Use it for what the reader needs to see but where a difference says nothing: the
+number of each document, the time it was made, or a value that one side never has (an
+invoice has no "Received" quantity), which would otherwise be marked as a difference.
+
+    Compare.notCompared (Compare.text "Document number" .number)
+
+-}
+notCompared : Field record msg -> Field record msg
+notCompared field =
+    case field of
+        Field found ->
+            Field { found | counts = False }
+
+        Heading label ->
+            Heading label
 
 
 
@@ -406,6 +433,7 @@ type alias Texts =
     , nothingToCompareDescription : String
     , noDifferences : String
     , noDifferencesDescription : String
+    , noComparedDifferences : String
     , noFields : String
     , noFieldsDescription : String
     , loading : String
@@ -429,13 +457,14 @@ texts loc =
     , same = pick "Lik referansen" "Same as baseline"
     , notProvided = pick "Ikke oppgitt" "Not provided"
     , onlyDifferences = pick "Vis bare forskjeller" "Show only differences"
-    , differing = \n total -> pick (number n ++ " av " ++ number total ++ " felt avviker fra referansen") (number n ++ " of " ++ number total ++ " fields differ from the baseline")
+    , differing = \n total -> pick (number n ++ " av " ++ number total ++ " felt avviker fra referansen") (number n ++ " of " ++ number total ++ " fields " ++ Format.plural loc n { one = "differs", other = "differ" } ++ " from the baseline")
     , showing = \n total -> pick ("Viser " ++ number n ++ " av " ++ number total ++ " felt") ("Showing " ++ number n ++ " of " ++ number total ++ " fields")
     , single = pick "Bare én post: det er ingenting å sammenligne den med." "Only one record: there is nothing to compare it with."
     , nothingToCompare = pick "Ingenting å sammenligne" "Nothing to compare"
     , nothingToCompareDescription = pick "Det er ingen poster å sammenligne ennå." "There are no records to compare yet."
     , noDifferences = pick "Ingen forskjeller" "No differences"
     , noDifferencesDescription = pick "Alle postene har de samme verdiene." "All the records have the same values."
+    , noComparedDifferences = pick "Alle feltene som sammenlignes, har de samme verdiene." "All the fields that are compared have the same values."
     , noFields = pick "Ingen felt" "No fields"
     , noFieldsDescription = pick "Det er ingen felt å sammenligne postene på." "There are no fields to compare the records by."
     , loading = pick "Laster ..." "Loading ..."
@@ -598,7 +627,7 @@ viewLoading config t =
 
         skeletonRow i =
             Html.tr [ Internal.cls [ "klar-compare__row" ], Attr.attribute "aria-hidden" "true" ]
-                (Html.th [ Internal.cls [ "klar-compare__label" ], Attr.scope "row" ] [ Skeleton.line (40 + modBy 3 i * 12) ]
+                (Html.th [ Internal.cls [ "klar-compare__label" ], Attr.scope "row" ] [ viewLabel (Skeleton.line (40 + modBy 3 i * 12)) ]
                     :: List.map (\j -> skeletonCell (45 + modBy 4 (i * 3 + j * 5) * 12)) [ 0, 1, 2 ]
                 )
     in
@@ -640,6 +669,7 @@ type Line record msg
         , show : Show record msg
         , values : List Value
         , row : Rows.Row
+        , counts : Bool
         }
 
 
@@ -651,6 +681,22 @@ lineRow line =
 
         FieldLine found ->
             Just found.row
+
+
+{-| The row of a field that is compared.
+-}
+countedRow : Line record msg -> Maybe Rows.Row
+countedRow line =
+    case line of
+        FieldLine found ->
+            if found.counts then
+                Just found.row
+
+            else
+                Nothing
+
+        HeadingLine _ ->
+            Nothing
 
 
 {-| What every cell of the table needs to know besides its own value.
@@ -707,13 +753,23 @@ viewRecords config t columns freshness records =
                                 { label = found.label
                                 , show = found.show
                                 , values = values
-                                , row = Rows.compareRow baselineAt values
+                                , row =
+                                    if found.counts then
+                                        Rows.compareRow baselineAt values
+
+                                    else
+                                        Rows.plainRow baselineAt values
+                                , counts = found.counts
                                 }
                 )
                 columns.fields
 
+        -- the rows that are compared: a `notCompared` one is drawn but not counted
         fieldRows =
-            List.filterMap lineRow lines
+            List.filterMap countedRow lines
+
+        hasPlain =
+            List.length fieldRows < List.length (List.filterMap lineRow lines)
 
         differing =
             List.length (List.filter (\row -> not row.allEqual) fieldRows)
@@ -725,7 +781,7 @@ viewRecords config t columns freshness records =
             Rows.visible only lineRow lines
 
         shownFields =
-            List.length (List.filterMap lineRow shown)
+            List.length (List.filterMap countedRow shown)
 
         busy =
             Freshness.busy freshness
@@ -735,7 +791,11 @@ viewRecords config t columns freshness records =
                 t.refreshing
 
             else if List.isEmpty fieldRows then
-                t.noFields
+                if hasPlain then
+                    t.noFieldsDescription
+
+                else
+                    t.noFields
 
             else if recordCount < 2 then
                 t.single
@@ -857,7 +917,7 @@ viewRecords config t columns freshness records =
                 )
 
         body =
-            if List.isEmpty shown || List.isEmpty fieldRows then
+            if List.isEmpty (List.filterMap lineRow shown) then
                 [ Html.tbody []
                     [ Html.tr []
                         [ Html.td [ Internal.cls [ "klar-compare__none" ], Attr.colspan (recordCount + 1) ]
@@ -871,6 +931,9 @@ viewRecords config t columns freshness records =
                                     EmptyState.title t.noDifferences
                                 , if List.isEmpty fieldRows then
                                     EmptyState.description t.noFieldsDescription
+
+                                  else if hasPlain then
+                                    EmptyState.description t.noComparedDifferences
 
                                   else
                                     EmptyState.description t.noDifferencesDescription
@@ -991,7 +1054,7 @@ viewLine env line =
                 (Keyed.node "tr"
                     [ Internal.cls
                         [ "klar-compare__row"
-                        , if found.row.allEqual then
+                        , if found.counts && found.row.allEqual then
                             "klar-compare__row--equal"
 
                           else
@@ -999,11 +1062,19 @@ viewLine env line =
                         ]
                     ]
                     (( "label"
-                     , Html.th [ Internal.cls [ "klar-compare__label" ], Attr.scope "row" ] [ Html.text found.label ]
+                     , Html.th [ Internal.cls [ "klar-compare__label" ], Attr.scope "row" ] [ viewLabel (Html.text found.label) ]
                      )
                         :: cells
                     )
                 )
+
+
+{-| The label of a row in an element of its own, which a narrow comparison draws as a
+line above the values (the stylesheet).
+-}
+viewLabel : Html msg -> Html msg
+viewLabel content =
+    Html.span [ Internal.cls [ "klar-compare__label-text" ] ] [ content ]
 
 
 {-| The work each pair of long texts may take to mark its words: the shared budget

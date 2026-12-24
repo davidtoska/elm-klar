@@ -117,10 +117,78 @@ suite =
         , marksTests
         , baselineTests
         , onlyDifferencesTests
+        , notComparedTests
         , missingTests
         , edgeTests
         , wordDiffTests
         , localeTests
+        ]
+
+
+notComparedTests : Test
+notComparedTests =
+    let
+        drawn wanted attributes records =
+            Compare.view attributes
+                { ariaLabel = "Compare products", ids = Ids.int, id = .id, header = .name >> Html.text, fields = wanted }
+                records
+                |> Query.fromHtml
+
+        nameRow =
+            Query.find [ byClass "klar-compare__row", Selector.containing [ Selector.text "Name" ] ]
+
+        name =
+            Compare.notCompared (Compare.text "Name" .name)
+    in
+    describe "a field that is not compared"
+        [ test "is drawn plain: no sign, no hidden words, not dimmed" <|
+            \_ ->
+                drawn (name :: fields) [] products
+                    |> nameRow
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Gadget" ]
+                        , Query.hasNot [ byClass "klar-compare__cell--differs" ]
+                        , Query.hasNot [ byClass "klar-compare__sign" ]
+                        , Query.hasNot [ Selector.text "Same as baseline" ]
+                        , Query.hasNot [ byClass "klar-compare__row--equal" ]
+                        ]
+        , test "a value one record lacks is a dash, not a difference" <|
+            \_ ->
+                drawn [ Compare.notCompared (Compare.maybe "Name" (.discount >> Maybe.map String.fromInt)) ] [] products
+                    |> nameRow
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Not provided" ]
+                        , Query.hasNot [ byClass "klar-compare__cell--differs" ]
+                        ]
+        , test "is not in the count" <|
+            \_ -> drawn (name :: fields) [] products |> Query.has [ Selector.text "4 of 5 fields differ from the baseline" ]
+        , test "onlyDifferences leaves it out, with its heading" <|
+            \_ ->
+                drawn (fields ++ [ Compare.heading "Identity", name ]) [ Compare.onlyDifferences True ] products
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.text "Name" ]
+                        , Query.hasNot [ Selector.text "Identity" ]
+                        , Query.has [ Selector.text "Showing 4 of 5 fields" ]
+                        ]
+        , test "no difference among the compared fields does not claim that all values are the same" <|
+            \_ ->
+                drawn [ name, Compare.text "Warehouse" .warehouse ] [ Compare.onlyDifferences True ] products
+                    |> Expect.all
+                        [ Query.has [ Selector.text "No differences" ]
+                        , Query.has [ Selector.text "All the fields that are compared have the same values." ]
+                        ]
+        , test "with nothing else the rows are drawn and the summary says that nothing is compared" <|
+            \_ ->
+                drawn [ name ] [] products
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Gadget" ]
+                        , Query.has [ Selector.text "There are no fields to compare the records by." ]
+                        , Query.hasNot [ Selector.text "No fields" ]
+                        ]
+        , test "a heading is unchanged" <|
+            \_ -> drawn (Compare.notCompared (Compare.heading "Identity") :: fields) [] products |> Query.has [ byClass "klar-compare__heading", Selector.text "Identity" ]
+        , test "one field differs, in the singular" <|
+            \_ -> drawn [ Compare.text "SKU" .sku, Compare.text "Warehouse" .warehouse ] [] products |> Query.has [ Selector.text "1 of 2 fields differs from the baseline" ]
         ]
 
 

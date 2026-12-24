@@ -58,6 +58,9 @@ gallery first used. If you built against a source checkout, change these before 
   open. Put `aria-keyshortcuts="Shift+F10"` on the element that has the focus yourself.
 - A `Switch` without `Switch.id` no longer gives its label an id made from the text (the
   label is its `aria-label`): give switches with the same label in table rows an id each.
+- `UploadQueue` with no `uploads` draws only the file chooser (no "0 files" bar, no "No files
+  in the queue"), and its summary names only the statuses there are. With one file chosen
+  the button reads "Add file to queue".
 - `TextArea.onCtrlEnter` stops the key going further, as `MarkdownEditor.onCtrlEnter` does.
 - A gauge or meter with no value (`0 / 0`) draws a neutral ring and is an image named by
   its text ("No value" or `Chart.emptyText`) instead of a meter at 0.

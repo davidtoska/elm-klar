@@ -1074,9 +1074,24 @@ view toMsg attributes data ((State state) as original) =
                                 ]
                             ]
                         )
+
+                commentCount =
+                    List.length (List.filter (\(Comment item) -> item.kind /= Event) comments)
             in
             Html.div []
-                [ Html.div [ Internal.cls [ "klar-comment-thread__count" ], Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length (List.filter (\(Comment item) -> item.kind /= Event) comments)) ++ pick " loaded comments" " innlastede kommentarer") ]
+                [ Html.div [ Internal.cls [ "klar-comment-thread__count" ], Attr.attribute "role" "status" ]
+                    [ Html.text
+                        (Format.int c.locale commentCount
+                            ++ " "
+                            ++ Format.plural c.locale
+                                commentCount
+                                (Locale.pick c.locale
+                                    { en = { one = "loaded comment", other = "loaded comments" }
+                                    , nb = { one = "innlastet kommentar", other = "innlastede kommentarer" }
+                                    }
+                                )
+                        )
+                    ]
                 , Keyed.ol [ Internal.cls [ "klar-comment-thread__list" ] ] (List.map row rows)
                 , Collection.more c.locale c.onLoadMore
                 ]

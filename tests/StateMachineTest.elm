@@ -40,7 +40,15 @@ button attrs =
 suite : Test
 suite =
     describe "StateMachine notAllowed"
-        [ test "an allowed event is an enabled button that sends the event" <|
+        [ test "a state with events is marked for the wider box, one without is not" <|
+            \_ ->
+                Machine.view [] machine
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ S.class "klar-state-machine__state--events" ] >> Query.count (Expect.equal 1)
+                        , Query.find [ S.class "klar-state-machine__state--events" ] >> Query.has [ S.text "Finish → Done" ]
+                        ]
+        , test "an allowed event is an enabled button that sends the event" <|
             \_ ->
                 button [ Machine.onTransition Send ]
                     |> Event.simulate Event.click

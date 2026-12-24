@@ -124,9 +124,13 @@ suite =
             [ test "the add button is hidden while staging is empty" <|
                 \_ ->
                     view [ Upload.addImmediately ] [] (Upload.init "photos") |> Query.fromHtml |> Query.findAll addButton |> Query.count (Expect.equal 0)
-            , test "without the attribute the add button stays (the default is unchanged)" <|
+            , test "without the attribute the add button waits while the queue has uploads" <|
                 \_ ->
-                    view [] [] (Upload.init "photos") |> Query.fromHtml |> Query.findAll addButton |> Query.count (Expect.equal 1)
+                    Expect.all
+                        [ \_ -> view [] [ row 1 Upload.pending ] (Upload.init "photos") |> Query.fromHtml |> Query.findAll addButton |> Query.count (Expect.equal 1)
+                        , \_ -> view [] [] (Upload.init "photos") |> Query.fromHtml |> Query.findAll addButton |> Query.count (Expect.equal 0)
+                        ]
+                        ()
             , test "a choice without real browser files goes to staging, nothing is invented" <|
                 \_ ->
                     case pickMsg [ Upload.addImmediately ] [ sample ] (Upload.init "photos") of

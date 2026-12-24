@@ -112,13 +112,17 @@ suite : Test
 suite =
     describe "Klar.UploadQueue"
         [ describe "Staging reuses the file picker rules"
-            [ test "empty staging and queue have explicit names and empty state" <|
+            [ test "with no uploads there is only the named region, the chooser and a silent live region" <|
                 \_ ->
                     view [] [] (Upload.init "uploads")
                         |> Query.fromHtml
                         |> Expect.all
                             [ Query.has [ S.id "uploads", S.attribute (Attr.tabindex -1) ]
-                            , Query.has [ S.text "No files in the queue" ]
+                            , Query.has [ S.attribute (Attr.attribute "aria-label" "Order uploads") ]
+                            , Query.hasNot [ S.class "klar-upload-queue__bar" ]
+                            , Query.hasNot [ S.text "0 " ]
+                            , Query.hasNot [ S.text "queue" ]
+                            , Query.children [ S.attribute (Attr.attribute "role" "status") ] >> Query.count (Expect.equal 1)
                             , Query.has [ S.tag "input", S.id "uploads-choose", S.attribute (Attr.type_ "file") ]
                             ]
             , test "a file exactly at max size is accepted" <|
@@ -156,9 +160,43 @@ suite =
             , test "clearing staging removes accepted and rejected files" <|
                 \_ ->
                     pick [] [ sample, sample ] (Upload.init "uploads") |> Result.map (Upload.clear >> (\state -> ( Upload.files state, Upload.rejected state ))) |> Expect.equal (Ok ( [], [] ))
-            , test "add is disabled without actual browser files" <|
+            , test "with uploads and nothing chosen the add button waits and keeps focus" <|
                 \_ ->
-                    shown [] Upload.pending |> button "Add files to queue" |> Query.has [ S.disabled True ]
+                    shown [] Upload.pending
+                        |> button "Add files to queue"
+                        |> Expect.all
+                            [ Query.has [ S.attribute (Attr.attribute "aria-disabled" "true") ]
+                            , Query.hasNot [ S.disabled True ]
+                            , Event.simulate Event.click >> Event.toResult >> Result.toMaybe >> Expect.equal Nothing
+                            ]
+            , test "the add button counts the chosen files" <|
+                \_ ->
+                    let
+                        label attributes incoming =
+                            pick attributes incoming (Upload.init "uploads")
+                                |> Result.map (view attributes [] >> Query.fromHtml >> Query.find [ S.class "klar-button--primary" ])
+
+                        nb =
+                            Upload.settings (Settings.withLocale Locale.nb Settings.default)
+
+                        two =
+                            [ sample, { sample | name = "second.pdf" } ]
+
+                        says text result =
+                            case result of
+                                Ok found ->
+                                    Query.has [ S.exactText text ] found
+
+                                Err message ->
+                                    Expect.fail message
+                    in
+                    Expect.all
+                        [ \_ -> label [] [ sample ] |> says "Add file to queue"
+                        , \_ -> label [] two |> says "Add files to queue"
+                        , \_ -> label [ nb ] [ sample ] |> says "Legg filen i køen"
+                        , \_ -> label [ nb ] two |> says "Legg filer i køen"
+                        ]
+                        ()
             , test "a stricter size rule invalidates existing staging without discarding it" <|
                 \_ ->
                     case pick [ Upload.maxSize 1200 ] [ sample ] (Upload.init "uploads") of
@@ -169,7 +207,7 @@ suite =
                             Expect.all
                                 [ Upload.files >> Expect.equal [ sample ]
                                 , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "File rules changed" ] ] |> Query.count (Expect.equal 1)
-                                , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> button "Add files to queue" |> Query.has [ S.disabled True ]
+                                , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> button "Add file to queue" |> Query.has [ S.disabled True ]
                                 ]
                                 state
             , test "changing rules presents an explicit choose-again explanation" <|
@@ -366,13 +404,30 @@ suite =
 
                         Ok state ->
                             Expect.all
-                                [ \staging -> view [ Upload.maxSize 100 ] [] staging |> Query.fromHtml |> Query.has [ S.text "1 rejected" ]
-                                , \staging -> view [ Upload.maxSize 100, Upload.settings (Settings.withLocale Locale.nb Settings.default) ] [] staging |> Query.fromHtml |> Query.has [ S.text "1 avvist" ]
+                                [ \staging -> view [ Upload.maxSize 100 ] [ entry Upload.completed ] staging |> Query.fromHtml |> Query.has [ S.text "1 rejected" ]
+                                , \staging -> view [ Upload.maxSize 100, Upload.settings (Settings.withLocale Locale.nb Settings.default) ] [ entry Upload.completed ] staging |> Query.fromHtml |> Query.has [ S.text "1 avvist" ]
                                 ]
                                 state
             , test "nothing is said without rejected files" <|
                 \_ ->
-                    view [] [] (Upload.init "uploads") |> Query.fromHtml |> Query.hasNot [ S.text "rejected" ]
+                    shown [] Upload.completed |> Query.hasNot [ S.text "rejected" ]
+            ]
+        , describe "The summary bar"
+            [ test "one file is a file, and only the statuses there are" <|
+                \_ ->
+                    shown [] Upload.completed |> Query.has [ S.exactText ("1 file · 1 completed · " ++ Format.bytes Locale.en 1200 ++ " of " ++ Format.bytes Locale.en 1200) ]
+            , test "several files, in Norwegian" <|
+                \_ ->
+                    view [ Upload.settings (Settings.withLocale Locale.nb Settings.default) ]
+                        [ Upload.upload { id = UploadId 1, file = { sample | size = 0 } }
+                        , Upload.upload { id = UploadId 2, file = sample } |> Upload.withStatus Upload.cancelled
+                        ]
+                        (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.has [ S.exactText "2 filer · 1 venter · 1 avbrutt" ]
+            , test "one byte is a byte" <|
+                \_ ->
+                    shown [] (Upload.transferring { sent = 1, total = Nothing }) |> Query.has [ S.exactText "1 byte sent" ]
             ]
         , describe "Focus after removal"
             [ test "the next row's buttons come first, then the previous row's, then the queue" <|

@@ -366,6 +366,14 @@ suite =
                                 ]
                                 ()
                         )
+            , test "a node counts its attempts in the singular and the plural" <|
+                \_ ->
+                    withRun
+                        (\run ->
+                            Runner.view [] (review run)
+                                |> Query.fromHtml
+                                |> Expect.all [ Query.has [ S.exactText "1 recorded attempt" ], Query.hasNot [ S.exactText "1 recorded attempts" ], Query.has [ S.exactText "0 recorded attempts" ] ]
+                        )
             , test "remote failure offers retry" <| \_ -> Runner.viewRemote [ Runner.onRetry "retry" ] (Remote.Failed (Remote.problem Remote.network)) |> Query.fromHtml |> Query.find [ S.tag "button" ] |> Event.simulate Event.click |> Event.expect "retry"
             , test "remote focus id occurs once in a loaded run" <| \_ -> withRun (\run -> Runner.viewRemote [ Runner.id "run-view" ] (Remote.Loaded run) |> Query.fromHtml |> Query.findAll [ S.id "run-view" ] |> Query.count (Expect.equal 1))
             , test "choosing a worker branch preserves its produced output" <|
