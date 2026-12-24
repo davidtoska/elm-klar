@@ -33,6 +33,9 @@ deep (`maxDepth 1`), so a rule is one group of conditions.
 
 import Api
 import Copy
+import Copy.Customers
+import Copy.Names as Names
+import Copy.NewTicket
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
@@ -310,7 +313,7 @@ encode a rule version =
 
 events : List String
 events =
-    [ "ticket.created", "ticket.updated", "message.customer", "message.agent", "sla.atRisk", "sla.breached", "csat.received" ]
+    Names.events
 
 
 kindName : Locale -> String -> String
@@ -352,13 +355,13 @@ fields l o =
     in
     [ choice "status" (Copy.p l "Status" "Status") (names [ "new", "open", "pending", "solved", "closed" ]) one
     , choice "priority" (Copy.p l "Prioritet" "Priority") priorities one
-    , choice "type" (Copy.p l "Type" "Type") (List.map (\v -> ( v, v )) [ "question", "incident", "problem", "task" ]) one
+    , choice "type" (Copy.p l "Type" "Type") (List.map (\v -> ( v, Names.ticketType l v )) Names.types) one
     , choice "queue" (Copy.p l "Kø" "Queue") o.queues one
     , choice "topic" (Copy.p l "Henvendelsesgrunn" "Contact reason") o.topics (one ++ [ IsEmpty, IsNotEmpty ])
-    , choice "channel" (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, v )) [ "email", "web", "chat", "phone" ]) one
+    , choice "channel" (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, Copy.NewTicket.channelName l v )) [ "email", "web", "chat", "phone" ]) one
     , choice "assignee" (Copy.p l "Tildelt" "Assignee") (( "none", Copy.p l "Ingen" "Nobody" ) :: o.users) one
     , choice "tag" (Copy.p l "Merke" "Tag") o.tags [ Is, IsNot, IsAnyOf, IsNoneOf, IsEmpty, IsNotEmpty ]
-    , choice "orgPlan" (Copy.p l "Organisasjonens plan" "Organisation plan") (List.map (\v -> ( v, v )) [ "standard", "business", "enterprise" ]) one
+    , choice "orgPlan" (Copy.p l "Organisasjonens plan" "Organisation plan") (List.map (\v -> ( v, Copy.Customers.planName l v )) [ "standard", "business", "enterprise" ]) one
     , choice "customerLanguage" (Copy.p l "Kundens språk" "Customer language") [ ( "en", "English" ), ( "nb", "Norsk" ) ] one
     , choice "slaState" (Copy.p l "SLA-tilstand" "SLA state") (List.map (\v -> ( v, Copy.slaName l v )) [ "ok", "atRisk", "breached", "paused" ]) one
     , text "subject" (Copy.p l "Emne" "Subject")
@@ -391,7 +394,7 @@ actionValueChoices l o kind =
             List.map (\v -> ( v, Copy.priorityName l v )) [ "low", "normal", "high", "urgent" ]
 
         "setType" ->
-            List.map (\v -> ( v, v )) [ "question", "incident", "problem", "task" ]
+            List.map (\v -> ( v, Names.ticketType l v )) Names.types
 
         "setWaitingOn" ->
             [ ( "customer", Copy.p l "Kunden" "Customer" ), ( "vendor", Copy.p l "Leverandør" "Vendor" ) ]

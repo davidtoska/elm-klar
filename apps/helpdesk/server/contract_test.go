@@ -382,6 +382,22 @@ func TestNorwegianMessages(t *testing.T) {
 		{agent, "GET", "/api/dashboard/flow?days=1", nil, 422},
 		{agent, "POST", "/api/kb/articles", map[string]any{"title": "", "body": "", "locale": "x"}, 422},
 		{lead, "POST", "/api/kb/categories", map[string]any{"name": ""}, 422},
+		{agent, "GET", "/api/organisations/999999", nil, 404},
+		{lead, "PUT", "/api/organisations/1", map[string]any{"plan": "x", "version": 1}, 422},
+		{admin, "PUT", "/api/queues/999999", map[string]any{"name": "x", "version": 1}, 404},
+		{lead, "POST", "/api/automations", map[string]any{"name": "", "kind": "x"}, 422},
+		{lead, "GET", "/api/automation-runs?sort=nope", nil, 422},
+		{lead, "GET", "/api/audit?sort=nope", nil, 422},
+		{agent, "GET", "/api/audit", nil, 403},
+		{agent, "GET", "/api/inbox?view=nope", nil, 422},
+		{agent, "GET", "/api/search?q=ab&page=0", nil, 422},
+		{agent, "GET", "/api/reports/sla?from=x&to=y", nil, 422},
+		{agent, "POST", "/api/tickets/1/merge", map[string]any{"targetId": 2}, 403},
+		{lead, "POST", "/api/tickets/1/merge", map[string]any{"targetId": 1}, 409},
+		{lead, "POST", "/api/tickets/bulk", map[string]any{"ids": []int{}}, 422},
+		{lead, "POST", "/api/tickets/1/snooze", map[string]any{"snoozedUntilAt": 1}, 422},
+		{agent, "POST", "/api/tickets/999999/messages", map[string]any{"body": "x"}, 404},
+		{agent, "GET", "/api/attachments/999999", nil, 404},
 	}
 	for i, s := range steps {
 		var en, nb klar.Problem
@@ -394,12 +410,12 @@ func TestNorwegianMessages(t *testing.T) {
 			h["Accept-Language"] = lang
 			res, out := s.c.raw(s.method, s.path, body, h)
 			if res.StatusCode != s.status {
-				t.Fatalf("step %d %s %s (%s): %d %s", i, s.method, s.path, lang, res.StatusCode, out)
+				t.Errorf("step %d %s %s (%s): %d %s", i, s.method, s.path, lang, res.StatusCode, out)
 			}
 			decodeInto(t, out, into)
 		}
 		if nb.Message == "" || nb.Message == en.Message {
-			t.Fatalf("step %d %s %s: the Norwegian message is %q, the English %q", i, s.method, s.path, nb.Message, en.Message)
+			t.Errorf("step %d %s %s: the Norwegian message is %q, the English %q", i, s.method, s.path, nb.Message, en.Message)
 		}
 		for field, msg := range nb.Fields {
 			if msg == en.Fields[field] {

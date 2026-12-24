@@ -125,7 +125,7 @@ test('J12 Wizard: the rule built in four steps shows the count the API gives, th
   // Step 1: When.
   await fill(page, 'Name', 'J12 wizard rule');
   await pickLabelled('Kind of rule', 'Trigger');
-  await pickLabelled('Event', 'ticket.created');
+  await pickLabelled('Event', 'Ticket created');
   await page.click('#automation-next');
   // Step 2: Conditions: subject contains "the".
   await page.wait('!!document.querySelector("#automation-conditions-n0-add-rule")', 'the rule builder');

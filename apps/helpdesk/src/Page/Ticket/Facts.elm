@@ -8,6 +8,7 @@ import Api
 import Api.Session as Api
 import Api.Tickets as Api
 import Copy
+import Copy.Names as Names
 import Copy.Properties as Props
 import Copy.Session as Copy
 import Fmt
@@ -81,7 +82,7 @@ history settings detail =
             Settings.locale settings
 
         entry index h =
-            AuditLog.entry { id = index, actor = h.actor, action = h.action, at = h.at }
+            AuditLog.entry { id = index, actor = Names.actor l h.actor, action = Names.action l h.action, at = h.at }
                 |> (if String.isEmpty h.detail then
                         identity
 

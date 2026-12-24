@@ -409,3 +409,15 @@ where, and the application workaround.
 - KLAR GAP (gap): there is no component for a picture whose address the application knows. `Page/Ticket/Files.elm` builds a one-line Markdown text and draws it with `Markdown.imagesFrom []`.
 - klar-go GAP (minor): `klar.File` always answers `Content-Disposition: attachment`; a picture or a PDF cannot be offered for viewing in a tab.
 - `App.Upload` did what COMMON 1.8 asks (key over the parts, 413, 415, one transaction) with no code in the application.
+
+## Slice S42 (language, dark, density, narrow)
+
+Found by opening 47 routes in both languages at 390 and 1280 px and comparing the texts:
+
+- Codes shown raw in both languages: audit actions, entities and field names, the ticket's History tab, permissions, automation events, ticket types, channels in the volume report, plans in two filters, the status in search hits and on the print page, and the filter of a saved view. They have names now (`Copy/Names.elm`); a saved view describes its filter with `Rule.describe`.
+- The five system views were English in Norwegian. They follow the language, and a link with the other language's name still opens (`Saved.localAddress`).
+- The print page's Retry did nothing.
+- The status control read "Open → Open": `StateMachine` already draws the target after the label, so the label must be a verb. The doc page only says "the text of its button". KLAR DOCS (minor).
+- KLAR GAP (bug): a transition button of `StateMachine` does not wrap. With "Sett på vent → Venter på kunde" it was 28 px wider than a 390 px page. Workaround: the shortest verbs ("Vent").
+- KLAR GAP (minor): `Form.stepBody` puts no space between the fields of a step, while `FormLayout.view` does. Workaround: `Layout.stack` inside it.
+- `Rule.describe`, `Dict`-driven names and one test per list made the sweep cheap. Dark mode and the three densities gave no findings.

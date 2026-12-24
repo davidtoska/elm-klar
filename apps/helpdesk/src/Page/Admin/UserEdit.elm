@@ -9,6 +9,7 @@ deactivate yourself: the server says so, and the page does not offer it.
 import Api
 import Api.Admin as Admin
 import Copy
+import Copy.Names as Names
 import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as E
@@ -356,19 +357,6 @@ roleName l role =
             "Agent"
 
 
-availabilityName : Locale -> String -> String
-availabilityName l value =
-    case value of
-        "away" ->
-            Copy.p l "Borte" "Away"
-
-        "offline" ->
-            "Offline"
-
-        _ ->
-            "Online"
-
-
 view : Settings -> Int -> State -> Html Msg
 view settings selfId state =
     let
@@ -433,7 +421,7 @@ body settings selfId state person =
                 [ Form.summary bound
                 , Form.textInput bound f.name [ TextInput.autofocus, TextInput.settings settings ]
                 , Form.select bound f.role (Remote.Loaded (List.map (\r -> Select.option r (roleName l r)) roles)) [ Select.disabled self, Select.settings settings ]
-                , Form.select bound f.availability (Remote.Loaded (List.map (\a -> Select.option a (availabilityName l a)) [ "online", "away", "offline" ])) [ Select.settings settings ]
+                , Form.select bound f.availability (Remote.Loaded (List.map (\a -> Select.option a (Names.availability l a)) Names.availabilities)) [ Select.settings settings ]
                 , Form.numberInput bound f.capacity [ NumberInput.settings settings ]
                 , Form.multiSelect bound f.queues state.queues [ MultiSelect.settings settings ]
                 , FormLayout.actions

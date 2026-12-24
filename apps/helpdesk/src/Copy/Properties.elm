@@ -105,3 +105,24 @@ statusFlow l =
 formLabel : Locale -> String
 formLabel l =
     p l "Egenskaper for saken" "Ticket properties"
+
+
+{-| The verb on a status change; the control shows the new status after it.
+-}
+moveTo : Locale -> String -> String -> String
+moveTo l from to =
+    case ( from, to ) of
+        ( "new", "open" ) ->
+            p l "Åpne" "Open"
+
+        ( _, "open" ) ->
+            p l "Gjenåpne" "Reopen"
+
+        ( _, "pending" ) ->
+            p l "Vent" "Wait"
+
+        ( _, "solved" ) ->
+            p l "Løs" "Solve"
+
+        _ ->
+            p l "Lukk" "Close"

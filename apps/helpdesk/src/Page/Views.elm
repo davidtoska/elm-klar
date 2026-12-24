@@ -7,6 +7,7 @@ the query of the list as the user left it (`current`), which can be edited.
 
 import Api
 import Api.Session as Api
+import Api.Tickets as Tickets
 import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -24,13 +25,23 @@ import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Rule as Rule
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Tickets.Fields as Fields
+import Page.Tickets.Saved as Saved
 import Route
 import Url.Builder as Builder
+
+
+type Option
+    = Queues (List Tickets.QueueInfo)
+    | Topics (List Tickets.Topic)
+    | Users (List Api.User)
+    | Tags (List Tickets.Tag)
 
 
 type Out
@@ -45,6 +56,7 @@ type alias View =
 
 type alias State =
     { views : Remote (List View)
+    , options : Fields.Options
     , name : String
     , query : String
     , shared : Bool
@@ -61,7 +73,8 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Failure (List View))
+    = GotNames (Result Api.Failure Option)
+    | Got (Result Api.Failure (List View))
     | Retry
     | Name String
     | Query String
@@ -80,6 +93,7 @@ type Msg
 init : State
 init =
     { views = Remote.NotAsked
+    , options = { queues = [], topics = [], users = [], tags = [] }
     , name = ""
     , query = ""
     , shared = False
@@ -116,11 +130,15 @@ decoder =
 -}
 open : Settings -> String -> State -> ( State, Cmd Msg, Out )
 open settings current state =
+    let
+        names path answer tag =
+            Api.get (Settings.locale settings) path answer (Result.map tag >> GotNames)
+    in
     ( { state
         | views = Remote.refresh state.views
         , query =
             if String.isEmpty state.query then
-                current
+                withoutPaging current
 
             else
                 state.query
@@ -128,9 +146,24 @@ open settings current state =
         , pinProblem = Nothing
         , confirming = Nothing
       }
-    , load settings
+    , Cmd.batch
+        [ load settings
+        , names "/api/queues" Tickets.queue Queues
+        , names "/api/topics" Tickets.topics Topics
+        , names "/api/users" Api.users Users
+        , names "/api/tags" Tickets.tags Tags
+        ]
     , Stay
     )
+
+
+{-| The filter of the list, without the page and its size.
+-}
+withoutPaging : String -> String
+withoutPaging query =
+    String.split "&" query
+        |> List.filter (\part -> not (String.startsWith "page=" part || String.startsWith "size=" part))
+        |> String.join "&"
 
 
 load : Settings -> Cmd Msg
@@ -148,6 +181,41 @@ update settings seed msg state =
             error.status == 401
     in
     case msg of
+        GotNames (Ok found) ->
+            let
+                options =
+                    state.options
+            in
+            ( { state
+                | options =
+                    case found of
+                        Queues list ->
+                            { options | queues = list }
+
+                        Topics list ->
+                            { options | topics = list }
+
+                        Users list ->
+                            { options | users = list }
+
+                        Tags list ->
+                            { options | tags = list }
+              }
+            , Cmd.none
+            , Stay
+            )
+
+        GotNames (Err error) ->
+            -- The cards then show the filter with its ids; the list itself reports its error.
+            ( state
+            , Cmd.none
+            , if unauthorized error then
+                Expired
+
+              else
+                Stay
+            )
+
         Got (Ok views) ->
             ( { state | views = Remote.settle state.views (Ok views) }, Cmd.none, Stay )
 
@@ -359,11 +427,17 @@ card settings user state view_ =
         id =
             view_.key
 
+        fs =
+            Fields.fields l state.options
+
+        shown =
+            Saved.systemName l view_.key view_.name
+
         mayDelete =
             view_.mine && user.id > 0
     in
     Card.view
-        ([ Card.title view_.name, Card.headingLevel 2 ]
+        ([ Card.title shown, Card.headingLevel 2 ]
             ++ (if view_.shared then
                     [ Card.actions [ Badge.status Theme.Info (Copy.p l "Delt" "Shared") ] ]
 
@@ -377,7 +451,7 @@ card settings user state view_ =
                     Copy.p l "Alle saker" "All tickets"
 
                  else
-                    view_.query
+                    Rule.describe l fs (Fields.ruleOfParams fs view_.query)
                 )
             , if view_.mine && user.role /= "observer" then
                 Switch.view
@@ -404,7 +478,7 @@ card settings user state view_ =
               else
                 Html.text ""
             , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignBaseline ]
-                (Html.a [ Attr.href (Route.href (Route.Tickets (String.dropLeft 1 (Builder.toQuery [ Builder.string "view" view_.name ])))), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
+                (Html.a [ Attr.href (Route.href (Route.Tickets (String.dropLeft 1 (Builder.toQuery [ Builder.string "view" shown ])))), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
                     :: (if not mayDelete then
                             []
 

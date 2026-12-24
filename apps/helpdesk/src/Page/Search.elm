@@ -264,7 +264,7 @@ row settings text hit =
     in
     case hit.kind of
         "ticket" ->
-            ListItem.view [ ListItem.href (Route.href (Route.Ticket hit.id)), ListItem.secondary hit.hint, ListItem.meta ("#" ++ String.fromInt hit.id), ListItem.highlight text ] hit.title
+            ListItem.view [ ListItem.href (Route.href (Route.Ticket hit.id)), ListItem.secondary (Copy.statusName l hit.hint), ListItem.meta ("#" ++ String.fromInt hit.id), ListItem.highlight text ] hit.title
 
         "message" ->
             ListItem.view [ ListItem.href (Route.href (Route.Ticket hit.ticketId)), ListItem.secondary hit.title, ListItem.meta (Copy.p l "Sak #" "Ticket #" ++ String.fromInt hit.ticketId), ListItem.highlight text ] hit.hint

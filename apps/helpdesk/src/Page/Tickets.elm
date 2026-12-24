@@ -184,7 +184,7 @@ open context address state =
                 else
                     let
                         fromAddress =
-                            ServerList.fromQueryString address state.list
+                            ServerList.fromQueryString (Saved.localAddress l address) state.list
                     in
                     if List.isEmpty fromAddress.requests then
                         ServerList.refresh fromAddress.state
@@ -239,13 +239,13 @@ start context address state =
             Context.locale context
 
         views =
-            Remote.withDefault [] state.viewRows |> List.filterMap (Saved.toSavedView (Fields.fields l (options state)))
+            Remote.withDefault [] state.viewRows |> List.filterMap (Saved.toSavedView l (Fields.fields l (options state)))
 
         withViews =
             (ServerList.setViews views state.list).state
 
         fromAddress =
-            ServerList.fromQueryString address withViews
+            ServerList.fromQueryString (Saved.localAddress l address) withViews
 
         plan =
             if asKept address state then
@@ -333,7 +333,7 @@ update context address msg state =
                     if state.ready then
                         let
                             views =
-                                List.filterMap (Saved.toSavedView (Fields.fields l (options state))) rows
+                                List.filterMap (Saved.toSavedView l (Fields.fields l (options state))) rows
                         in
                         follow context address (ServerList.savedViews state.list) (ServerList.setViews views state.list) settledState
 

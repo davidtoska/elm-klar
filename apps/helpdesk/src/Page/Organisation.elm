@@ -186,7 +186,7 @@ body settings state detail =
     , Card.view [ Card.title (Copy.details l), Card.headingLevel 2 ]
         [ DescriptionList.view [ DescriptionList.settings settings, DescriptionList.columns 2 ]
             [ DescriptionList.html (Copy.plan l) (planBadge l organisation.plan)
-            , DescriptionList.text (Copy.p l "SLA-plan for sakene" "SLA plan of its tickets") (String.join ", " detail.slaPlans)
+            , DescriptionList.text (Copy.p l "SLA-avtale for sakene" "SLA plan of its tickets") (String.join ", " detail.slaPlans)
             , DescriptionList.text (Copy.p l "Kundeansvarlig" "Account manager") (Maybe.withDefault "-" organisation.accountManager)
             , DescriptionList.text (Copy.domain l) organisation.domain
             , DescriptionList.fullWidth <|
@@ -299,7 +299,7 @@ ticketColumns l =
     , Table.text (id "status") (Copy.statusLabel l) (.status >> Copy.statusName l) [ Table.minWidth 110 ]
     , Table.text (id "priority") (Copy.priority l) (.priority >> Copy.priorityName l) [ Table.minWidth 100 ]
     , Table.text (id "queue") (Copy.p l "Kø" "Queue") .queue [ Table.minWidth 130 ]
-    , Table.text (id "plan") (Copy.p l "SLA-plan" "SLA plan") .slaPlan [ Table.minWidth 130 ]
+    , Table.text (id "plan") (Copy.p l "SLA-avtale" "SLA plan") .slaPlan [ Table.minWidth 130 ]
     , Table.text (id "assignee")
         (Copy.p l "Tildelt" "Assignee")
         (\t ->

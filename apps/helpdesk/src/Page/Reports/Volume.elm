@@ -10,6 +10,7 @@ import Api
 import Api.Reports as Report
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.NewTicket
 import Html exposing (Html)
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
@@ -285,11 +286,11 @@ channelTable settings state =
     in
     Table.view ChannelsMsg
         [ Table.columns
-            [ Table.text (id "channel") (Copy.p l "Kanal" "Channel") .channel [ Table.minWidth 120 ]
+            [ Table.text (id "channel") (Copy.p l "Kanal" "Channel") (.channel >> Copy.NewTicket.channelName l) [ Table.minWidth 120 ]
             , Table.int (id "count") (Copy.p l "Saker" "Tickets") .count []
             ]
         , Table.rowId Ids.int .id
-        , Table.rowLabel .channel
+        , Table.rowLabel (.channel >> Copy.NewTicket.channelName l)
         , Table.remote (Remote.map .channels state.report)
         , Table.onRetry Retry
         , Table.onRowClick (\row -> OpenList row.query)

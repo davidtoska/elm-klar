@@ -1,4 +1,4 @@
-module Page.Tickets.Saved exposing (ViewRow, toSavedView, viewsDecoder, writeView)
+module Page.Tickets.Saved exposing (ViewRow, localAddress, systemName, toSavedView, viewsDecoder, writeView)
 
 {-| A saved view as the server keeps it, and the way it becomes a `SavedViews.SavedView`.
 -}
@@ -6,12 +6,16 @@ module Page.Tickets.Saved exposing (ViewRow, toSavedView, viewsDecoder, writeVie
 import Api
 import Api.Tickets exposing (Ticket)
 import Context exposing (Context)
+import Copy.Names as Names
+import Dict
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Page.Tickets.Fields as Fields
+import Url
 
 
 {-| A saved view as the server keeps it.
@@ -28,18 +32,56 @@ type alias ViewRow =
     }
 
 
-toSavedView : List (Rule.Field Ticket) -> ViewRow -> Maybe SavedViews.SavedView
-toSavedView fs row =
+{-| The server's own views carry their name in the person's language.
+-}
+systemName : Locale -> String -> String -> String
+systemName l key given =
+    if List.member key Names.systemViews then
+        Names.systemView l key
+
+    else
+        given
+
+
+{-| An address that names a system view in the other language (a link from a colleague),
+with the name this list knows.
+-}
+localAddress : Locale -> String -> String
+localAddress l address =
     let
+        known =
+            List.concatMap (\key -> [ ( Names.systemView Locale.en key, key ), ( Names.systemView Locale.nb key, key ) ]) Names.systemViews |> Dict.fromList
+
+        pair part =
+            if String.startsWith "view=" part then
+                String.dropLeft 5 part
+                    |> String.replace "+" " "
+                    |> Url.percentDecode
+                    |> Maybe.andThen (\given -> Dict.get given known)
+                    |> Maybe.map (\key -> "view=" ++ Url.percentEncode (Names.systemView l key))
+                    |> Maybe.withDefault part
+
+            else
+                part
+    in
+    String.split "&" address |> List.map pair |> String.join "&"
+
+
+toSavedView : Locale -> List (Rule.Field Ticket) -> ViewRow -> Maybe SavedViews.SavedView
+toSavedView l fs row =
+    let
+        shown =
+            systemName l row.key row.name
+
         base =
             if String.isEmpty row.json then
-                Just (SavedViews.savedView row.name (Fields.ruleOfParams fs row.params))
+                Just (SavedViews.savedView shown (Fields.ruleOfParams fs row.params))
 
             else
                 D.decodeString SavedViews.decoder row.json |> Result.toMaybe
     in
     base
-        |> Maybe.map (\v -> { v | name = row.name })
+        |> Maybe.map (\v -> { v | name = shown })
         |> Maybe.map (SavedViews.withKey row.key)
         |> Maybe.map
             (\v ->

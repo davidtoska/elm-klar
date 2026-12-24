@@ -113,7 +113,7 @@ view settings state =
             ]
         , Layout.stack [ Layout.gap 2, Layout.id "agents-section" ]
             [ Text.headingAt 2 (Copy.p l "Per agent" "By agent")
-            , Text.muted (Copy.p l "Første svar regnes i arbeidstid etter sakens SLA-plan. Andelene er av løste saker." "First response counts business time by the ticket's SLA plan. The shares are of solved tickets.")
+            , Text.muted (Copy.p l "Første svar regnes i arbeidstid etter sakens SLA-avtale. Andelene er av løste saker." "First response counts business time by the ticket's SLA plan. The shares are of solved tickets.")
             , results settings state
             ]
         ]

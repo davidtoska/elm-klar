@@ -7,6 +7,7 @@ through `ServerList`; the log is not kept in the address.
 import Api
 import Api.Session as Api
 import Copy
+import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -130,19 +131,14 @@ filterIds =
 
 fields : Locale -> List Api.User -> List (Rule.Field Entry)
 fields l people =
-    [ Rule.choiceField "entity" (Copy.p l "Objekt" "Entity") (List.map (\value -> { value = value, label = value }) [ "automation", "customer", "macro", "sla", "tag", "ticket", "user", "view" ]) .entity
+    [ Rule.choiceField "entity" (Copy.p l "Objekt" "Entity") (List.map (\value -> { value = value, label = Names.entity l value }) Names.entities) .entity
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
-    , Rule.choiceField "action" (Copy.p l "Handling" "Action") (List.map (\value -> { value = value, label = value }) actions) .action
+    , Rule.choiceField "action" (Copy.p l "Handling" "Action") (List.map (\value -> { value = value, label = Names.action l value }) Names.actions) .action
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.choiceField "user" (Copy.p l "Hvem" "Actor") (List.map (\u -> { value = String.fromInt u.id, label = u.name }) people) (always "")
         |> Rule.withOperators [ Rule.Is ]
     , Rule.dateField "at" (Copy.p l "Tidsrom" "Period") (always Nothing) |> Rule.withOperators [ Rule.Between ]
     ]
-
-
-actions : List String
-actions =
-    [ "auth.switch", "automation.create", "automation.update", "customer.create", "customer.update", "macro.delete", "organisation.update", "sla.update", "tag.create", "ticket.bulk", "ticket.create", "ticket.followers", "ticket.macro", "ticket.snooze", "ticket.takeNext", "ticket.update", "user.create", "user.preferences", "user.profile", "user.update", "view.create", "view.delete", "view.update" ]
 
 
 url : Locale -> List Api.User -> ServerList.Request -> String
@@ -275,7 +271,7 @@ view settings user state =
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)
                 , Table.rowId Ids.int .id
-                , Table.rowLabel (\e -> e.action ++ " " ++ e.entity ++ " " ++ String.fromInt e.entityId)
+                , Table.rowLabel (\e -> Names.action l e.action ++ ", " ++ Names.entity l e.entity ++ " " ++ String.fromInt e.entityId)
                 , Table.searchable
                 , Table.onRowClick OpenEntry
                 , Table.searchPlaceholder (Copy.p l "Søk i loggen" "Search the log")
@@ -298,9 +294,9 @@ columns settings =
             Table.columnId name
     in
     [ Table.text (id "at") (Copy.p l "Tid" "Time") (.at >> Fmt.dateTime settings) [ Table.width 170 ]
-    , Table.text (id "actor") (Copy.p l "Hvem" "Actor") .actor [ Table.width 170 ]
-    , Table.text (id "action") (Copy.p l "Handling" "Action") .action [ Table.width 170 ]
-    , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (\e -> e.entity ++ " #" ++ String.fromInt e.entityId) [ Table.width 150 ]
+    , Table.text (id "actor") (Copy.p l "Hvem" "Actor") (.actor >> Names.actor l) [ Table.width 170 ]
+    , Table.text (id "action") (Copy.p l "Handling" "Action") (.action >> Names.action l) [ Table.width 200 ]
+    , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (\e -> Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId) [ Table.width 150 ]
     , Table.text (id "detail") (Copy.p l "Detaljer" "Detail") .detail [ Table.minWidth 240, Table.unsortable ]
     ]
 
@@ -323,10 +319,10 @@ overlays settings state =
                 , Drawer.settings settings
                 ]
                 state.drawer
-                e.action
+                (Names.action l e.action)
                 [ DescriptionList.view [ DescriptionList.settings settings ]
-                    [ DescriptionList.text (Copy.p l "Hvem" "Actor") e.actor
-                    , DescriptionList.text (Copy.p l "Objekt" "Entity") (e.entity ++ " #" ++ String.fromInt e.entityId)
+                    [ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
+                    , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
                     , DescriptionList.text (Copy.p l "Sammendrag" "Summary") e.detail
                     ]
                 , if List.isEmpty e.changes then
@@ -334,6 +330,6 @@ overlays settings state =
 
                   else
                     Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
-                        (Diff.fields (List.map (\( field, from, to ) -> { label = field, before = from, after = to }) e.changes))
+                        (Diff.fields (List.map (\( field, from, to ) -> { label = Names.field l field, before = from, after = to }) e.changes))
                 ]
             ]

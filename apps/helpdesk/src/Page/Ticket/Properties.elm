@@ -633,7 +633,7 @@ statusMachine l current =
             { id = id, label = Copy.statusName l id, terminal = id == "closed" }
 
         move from to =
-            { from = from, to = to, event = Move to, label = Copy.statusName l to }
+            { from = from, to = to, event = Move to, label = Props.moveTo l from to }
     in
     { states = List.map state [ "new", "open", "pending", "solved", "closed" ]
     , transitions =

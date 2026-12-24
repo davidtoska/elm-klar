@@ -331,7 +331,7 @@ details l =
 
 tags : Locale -> String
 tags l =
-    p l "Etiketter" "Tags"
+    p l "Merker" "Tags"
 
 
 related : Locale -> String

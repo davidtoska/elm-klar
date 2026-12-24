@@ -10,6 +10,7 @@ import Api
 import Api.Automations as Automations exposing (Automation, Options)
 import Api.Session as Session
 import Copy
+import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
 import Json.Encode as E
@@ -349,7 +350,7 @@ ruleCard settings canWrite state r =
                         Copy.p l "Hver time" "Hourly"
 
                      else
-                        r.event
+                        Names.eventName l r.event
                     )
                 , if canWrite then
                     Button.view [ Button.secondary, Button.id ("rule-edit-" ++ String.fromInt r.id), Button.href (Link.internal (Route.href (Route.AutomationEdit r.id))), Button.settings settings ] (Copy.p l "Rediger" "Edit")

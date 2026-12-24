@@ -96,7 +96,7 @@ routeKeys l route composing =
             Shortcut.shortcut (key 'i') ticketGroup (Copy.p l "Sett inn en artikkel" "Insert an article") (TicketMsg (Page.Ticket.ComposerMsg (Composer.ArticlesMsg ArticlePicker.openMsg)))
 
         tags =
-            Shortcut.shortcut (key 'l') inboxGroup (Copy.p l "Gå til etikettene" "Go to the tags") (TicketMsg (Page.Ticket.PropertiesMsg Properties.focusTags))
+            Shortcut.shortcut (key 'l') inboxGroup (Copy.p l "Gå til merkene" "Go to the tags") (TicketMsg (Page.Ticket.PropertiesMsg Properties.focusTags))
 
         inboxGroup =
             Copy.p l "Innboks" "Inbox"

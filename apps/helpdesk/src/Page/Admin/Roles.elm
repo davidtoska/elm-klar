@@ -7,6 +7,7 @@ permissions of `GET /api/roles`, in groups. The roles are fixed in this version.
 import Api
 import Api.Admin as Admin
 import Copy
+import Copy.Names as Names
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Layout as Layout
@@ -101,7 +102,7 @@ toMatrix l data =
                 )
                 data.roles
         , roleKey = identity
-        , permissions = List.map (\name -> PermissionMatrix.permission name name |> PermissionMatrix.inGroup (groupOf name)) data.permissions
+        , permissions = List.map (\name -> PermissionMatrix.permission name (Names.permission l name) |> PermissionMatrix.inGroup (Names.permissionGroup l (groupOf name))) data.permissions
         , permissionKey = identity
         , cell =
             \role permission ->

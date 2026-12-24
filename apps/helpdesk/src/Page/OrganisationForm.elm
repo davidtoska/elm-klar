@@ -552,20 +552,20 @@ changeNote settings state =
                 , Alert.settings settings
                 ]
                 (if change.moved == 0 then
-                    Copy.p l "Ingen aktive saker får en annen SLA-plan." "No active tickets will get another SLA plan."
+                    Copy.p l "Ingen aktive saker får en annen SLA-avtale." "No active tickets will get another SLA plan."
 
                  else if change.moved == 1 then
-                    Copy.p l "1 aktiv sak får en annen SLA-plan, og fristene regnes ut på nytt." "1 active ticket will get another SLA plan, and its due times are worked out again."
+                    Copy.p l "1 aktiv sak får en annen SLA-avtale, og fristene regnes ut på nytt." "1 active ticket will get another SLA plan, and its due times are worked out again."
 
                  else
                     Copy.p l
-                        (String.fromInt change.moved ++ " aktive saker får en annen SLA-plan, og fristene regnes ut på nytt.")
+                        (String.fromInt change.moved ++ " aktive saker får en annen SLA-avtale, og fristene regnes ut på nytt.")
                         (String.fromInt change.moved ++ " active tickets will get another SLA plan, and their due times are worked out again.")
                 )
 
         Remote.Failed _ ->
             Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ]
-                (Copy.p l "Kunne ikke telle sakene som får en annen SLA-plan. Du kan likevel lagre." "Could not count the tickets that will get another SLA plan. You can still save.")
+                (Copy.p l "Kunne ikke telle sakene som får en annen SLA-avtale. Du kan likevel lagre." "Could not count the tickets that will get another SLA plan. You can still save.")
 
         _ ->
             Html.text ""

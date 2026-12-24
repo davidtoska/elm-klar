@@ -9,6 +9,7 @@ A server 422 on an action lands on the Actions step, on a row.
 import Api
 import Api.Automations as Automations exposing (Automation, Options)
 import Copy
+import Copy.Names as Names
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Button as Button
@@ -601,7 +602,7 @@ wizard settings options state =
         [ FormLayout.view [ FormLayout.id "automation-form", FormLayout.onSubmit Next, FormLayout.settings settings, FormLayout.ariaLabel (Copy.p l "Automatisering" "Automation") ]
             [ Form.summary bound
             , Form.stepper bound [ Stepper.ariaLabel (Copy.p l "Trinn" "Steps") ]
-            , Form.stepBody bound (stepContent settings options state step)
+            , Form.stepBody bound [ Layout.stack [ Layout.gap 4 ] (stepContent settings options state step) ]
             , FormLayout.actions
                 [ Layout.spacer
                 , Button.view [ Button.secondary, Button.id "automation-cancel", Button.onClick Cancel, Button.settings settings ] (Copy.p l "Avbryt" "Cancel")
@@ -649,10 +650,13 @@ stepContent settings options state step =
             , Form.textInput bound f.description [ TextInput.settings settings ]
             , Form.select bound f.kind (pick [ ( "trigger", Automations.kindName l "trigger" ), ( "time", Automations.kindName l "time" ) ]) [ Select.settings settings ]
             , if Form.get f.kind state.form == Just "trigger" then
-                Form.select bound f.event (pick (List.map (\e -> ( e, e )) Automations.events)) [ Select.settings settings ]
+                Form.select bound f.event (pick (List.map (\e -> ( e, Names.eventName l e )) Automations.events)) [ Select.settings settings ]
+
+              else if Form.get f.kind state.form == Just "time" then
+                Text.paragraph (Copy.p l "En tidsregel kjøres hver time. Betingelsene må nevne timer i status eller timer siden kunden skrev." "A time rule runs every hour. Its conditions must name hours in status or hours since the customer wrote.")
 
               else
-                Text.paragraph (Copy.p l "En tidsregel kjøres hver time. Betingelsene må nevne timer i status eller timer siden kunden skrev." "A time rule runs every hour. Its conditions must name hours in status or hours since the customer wrote.")
+                Html.text ""
             , Form.switch bound f.active [ Switch.settings settings ]
             ]
 

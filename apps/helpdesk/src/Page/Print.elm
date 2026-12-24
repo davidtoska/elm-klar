@@ -7,6 +7,7 @@ call the `printPage` port.
 
 import Api
 import Context exposing (Context, Out(..))
+import Copy
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -108,6 +109,7 @@ update msg state =
             ( state, Nothing, True )
 
         Retry ->
+            -- Main opens the page again.
             ( state, Nothing, False )
 
 
@@ -137,8 +139,8 @@ document settings l doc =
         [ Button.view [ Button.primary, Button.onClick PrintNow, Button.id "print-now", Button.settings settings ] (p "Skriv ut" "Print") ]
     , Text.title ("#" ++ String.fromInt doc.id ++ " " ++ doc.subject)
     , DescriptionList.view [ DescriptionList.settings settings, DescriptionList.columns 2 ]
-        [ DescriptionList.text (p "Status" "Status") doc.status
-        , DescriptionList.text (p "Prioritet" "Priority") doc.priority
+        [ DescriptionList.text (p "Status" "Status") (Copy.statusName l doc.status)
+        , DescriptionList.text (p "Prioritet" "Priority") (Copy.priorityName l doc.priority)
         , DescriptionList.text (p "Kø" "Queue") doc.queue
         , DescriptionList.text (p "Ansvarlig" "Assignee")
             (if doc.assignee == "" then

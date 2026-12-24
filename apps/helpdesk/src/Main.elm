@@ -408,6 +408,16 @@ update msg model =
         SlaMsg inner ->
             withContext model (\ctx -> fromSla (Page.Sla.update ctx inner model.sla) model)
 
+        PrintMsg Page.Print.Retry ->
+            withContext model
+                (\ctx ->
+                    let
+                        ( print, cmd ) =
+                            Page.Print.open ctx model.print.id model.print
+                    in
+                    ( { model | print = print }, Cmd.map PrintMsg cmd )
+                )
+
         PrintMsg inner ->
             fromPrint (printPage ()) (Page.Print.update inner model.print) model
 

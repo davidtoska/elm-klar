@@ -632,7 +632,7 @@ actionRows settings tagPairs state =
                 , Form.removeRow bound f.actions i [ Button.settings settings ]
                 ]
     in
-    Layout.stack [ Layout.gap 2, Layout.id "macro-actions" ]
+    Layout.stack [ Layout.gap 2, Layout.id "macro-action-list" ]
         (Text.headingAt 3 (Copy.p l "Handlinger" "Actions")
             :: Text.paragraph (Copy.p l "Utføres i denne rekkefølgen når makroen brukes." "Done in this order when the macro is applied.")
             :: List.indexedMap row (Form.rowFields f.actions state.form)

@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { startApp, cleanBuild, fill, api, sessionCookie } from './server.mjs';
 
@@ -72,6 +73,9 @@ test('Roles: the matrix shows the 33 permissions of the five roles and cannot be
   assert.equal(roles.permissions.length, 33);
   await asAdmin('/admin/roles');
   await page.wait('document.body.innerText.includes("Roles are fixed in this version")', 'the roles page');
-  await page.wait(`${JSON.stringify(roles.permissions.map(p => p.name))}.every(n => document.body.innerText.includes(n))`, 'all 33 permission rows');
+  // The permissions are shown in words (src/Copy/Names.elm); every code of the server has one.
+  const source = readFileSync(new URL('../src/Copy/Names.elm', import.meta.url), 'utf8').split('permissionNames =')[1];
+  const words = roles.permissions.map(p => new RegExp('\\( "' + p.name.replace('.', '\\.') + '", \\{ nb = "[^"]+", en = "([^"]+)"').exec(source)?.[1] || p.name);
+  await page.wait(`${JSON.stringify(words)}.every(n => document.body.innerText.includes(n))`, 'all 33 permission rows');
   assert.equal(await page.evaluate('document.querySelectorAll("input[type=checkbox]:not([disabled])").length'), 0, 'every cell is read-only');
 });

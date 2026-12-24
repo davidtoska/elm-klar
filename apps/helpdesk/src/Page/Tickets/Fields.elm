@@ -8,6 +8,9 @@ parameters the server reads.
 import Api.Session as Session
 import Api.Tickets as Tickets exposing (QueueInfo, Ticket)
 import Copy
+import Copy.Customers
+import Copy.Names as Names
+import Copy.NewTicket
 import Copy.Topic
 import Fmt
 import Html
@@ -140,12 +143,12 @@ fields l o =
         (.topicId >> Maybe.map String.fromInt >> Maybe.withDefault "")
         "topic"
     , pick (Copy.p l "Type" "Type")
-        (List.map (\v -> ( v, v )) [ "question", "incident", "problem", "task" ])
+        (List.map (\v -> ( v, Names.ticketType l v )) Names.types)
         (\_ -> "")
         "type"
     , pick (Copy.p l "Problem" "Problem") [ ( "linked", Copy.p l "Knyttet til et problem" "Linked to a problem" ), ( "none", Copy.p l "Ikke knyttet" "Not linked" ) ] (\_ -> "") "problem"
-    , pick (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, v )) [ "email", "web", "chat", "phone" ]) .channel "channel"
-    , pick (Copy.p l "Kundeplan" "Customer plan") (List.map (\v -> ( v, v )) [ "standard", "business", "enterprise" ]) (\_ -> "") "plan"
+    , pick (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, Copy.NewTicket.channelName l v )) [ "email", "web", "chat", "phone" ]) .channel "channel"
+    , pick (Copy.p l "Kundeplan" "Customer plan") (List.map (\v -> ( v, Copy.Customers.planName l v )) [ "standard", "business", "enterprise" ]) (\_ -> "") "plan"
     , pick (Copy.p l "Venter på" "Awaiting") [ ( "agent", Copy.p l "Oss" "Us" ), ( "customer", Copy.p l "Kunden" "The customer" ) ] .waitingOn "awaiting"
     , pick (Copy.p l "Vurdering" "Rating") [ ( "bad", Copy.p l "Dårlig vurdering" "Bad rating" ) ] (\_ -> "") "rating"
     , pick (Copy.p l "Tidsrom" "Period")
@@ -180,6 +183,6 @@ columns settings =
     , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]
     , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 160 ]
     , Table.text (id "org") (Locale.pick l { nb = "Organisasjon", en = "Organisation" }) .org [ Table.width 170, Table.hiddenByDefault ]
-    , Table.text (id "channel") (Locale.pick l { nb = "Kanal", en = "Channel" }) .channel [ Table.width 100, Table.hiddenByDefault, Table.unsortable ]
+    , Table.text (id "channel") (Locale.pick l { nb = "Kanal", en = "Channel" }) (.channel >> Copy.NewTicket.channelName l) [ Table.width 100, Table.hiddenByDefault, Table.unsortable ]
     , Table.text (id "topic") (Copy.Topic.reason l) (\t -> Maybe.withDefault "—" (Copy.Topic.ofTicket l t)) [ Table.width 190, Table.hiddenByDefault ]
     ]
