@@ -235,14 +235,15 @@ func TestAcceptInvitationStates(t *testing.T) {
 	if _, err := ts.store.db.Exec(`DELETE FROM users WHERE email='nina@nordlys.example'`); err != nil {
 		t.Fatal(err)
 	}
-	// The accept: a member, a session, an audit row; the second try is 409 invitationUsed.
+	// The accept: a member, a session, two audit rows (the accept, and the auth.login of
+	// klar's SignIn); the second try is 409 invitationUsed.
 	users, audits := ts.count("users"), ts.count("klar_audit")
 	r = anon.send("POST", "/api/invitations/accept/"+token, map[string]any{"name": "Nina Vik", "password": "0123456789"})
 	if r.code != 201 {
 		t.Fatalf("accept: %d %s", r.code, r.body)
 	}
 	got := r.obj(t)
-	if got["scope"] != "member" || got["user"].(map[string]any)["name"] != "Nina Vik" || ts.count("users") != users+1 || ts.count("klar_audit") != audits+1 {
+	if got["scope"] != "member" || got["user"].(map[string]any)["name"] != "Nina Vik" || ts.count("users") != users+1 || ts.count("klar_audit") != audits+2 {
 		t.Errorf("accepted: %s", r.body)
 	}
 	if s := anon.get("/api/session"); s.code != 200 {

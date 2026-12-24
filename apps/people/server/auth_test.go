@@ -137,7 +137,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestWritesNeedJson(t *testing.T) {
 	_, r := setup(t)
-	if got := r.hr.sendWith("PUT", "/api/preferences", nil, "k-plain", map[string]string{"Content-Type": "text/plain"}); got.status != 415 { // klar checks the media type before it reads the body
+	if got := r.hr.sendWith("PUT", "/api/preferences", nil, "k-plain", map[string]string{"Content-Type": "text/plain"}); got.status != 400 { // no body has no media type to refuse, but this route needs one
 		t.Fatalf("empty body: %d", got.status)
 	}
 	req, _ := http.NewRequest("PUT", r.hr.base+"/api/preferences", strings.NewReader(`{"locale":"en"}`))

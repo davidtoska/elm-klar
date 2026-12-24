@@ -367,6 +367,11 @@ func TestEveryRouteIsHit(t *testing.T) {
 	t.Parallel()
 	for _, r := range newTestServer(t).s.routeTable() {
 		x := newTestServer(t)
+		if r.pattern == "/api/notifications/{id}/dismiss" { // only a person's own notification is found
+			if _, err := x.store.db.Exec(`UPDATE notifications SET user_id=(SELECT id FROM users WHERE email=?) WHERE id=1`, demoLogin["admin"][0]); err != nil {
+				t.Fatal(err)
+			}
+		}
 		w := x.do(req{as: "admin", method: r.method, path: walkPath(r.pattern), body: bodyFor(r), key: "walk"})
 		if w.Code == 404 || w.Code == 405 || w.Code >= 500 {
 			t.Errorf("%s %s: %d %s", r.method, r.pattern, w.Code, w.Body.String())
