@@ -20,7 +20,8 @@ Use when: a screen is a table of rows that the server searches, filters, sorts a
 Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
 Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` in place of init (with the same answer)
 
-**What happened, and what to call.** Each gives a `Step` to follow, as `update` does:
+**What happened, and what to call.** Each gives a `Step` to follow, as `update`
+does, except `mapRows`, which gives the new state:
 
   - The page was opened, or opened again (the route came from another page):
     `fromQueryString` with the address, and `refresh` when that step has no request.
@@ -31,7 +32,8 @@ Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedVie
   - A timer ticked, a live event came, or a row was added or changed on the server:
     `refresh`. (New rows at the top of a log: `rowsAdded`.)
   - The user saved one row, and the server answered with it: `mapRows` puts it on the screen
-    with no request; `refresh` instead when the change may move the row or take it away.
+    with no request, and gives the new `State` to keep, not a `Step`; `refresh` instead when
+    the change may move the row or take it away.
   - A control outside the table changed (a tab, a period, a `Select`): `setParams`, with the
     names declared once with `setParamNames` on the state of `init` (a name that is not
     declared is dropped, so the control does nothing). A filter that is shown as a chip is

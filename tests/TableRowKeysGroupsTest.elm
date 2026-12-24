@@ -379,6 +379,20 @@ suite =
                         |> groupTitles
                         |> Query.index 1
                         |> Query.hasNot [ S.text "17" ]
+            , test "with a footer on the first column the open group row draws no empty aggregate beside the name" <|
+                \_ ->
+                    let
+                        html =
+                            view (grouped ++ [ Table.columns (List.reverse columns) ]) start
+
+                        inline =
+                            Query.findAll [ S.class "klar-table__group-aggregate--inline" ]
+                    in
+                    Expect.all
+                        [ \_ -> groupTitles html |> Query.index 1 |> inline |> Query.count (Expect.equal 0)
+                        , \_ -> subtotalRows html |> Query.index 1 |> inline |> Query.first |> Query.has [ S.text "17" ]
+                        ]
+                        ()
             , test "a collapsed group has no subtotal row and shows its aggregates on its group row" <|
                 \_ ->
                     let

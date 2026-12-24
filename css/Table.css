@@ -384,6 +384,9 @@
 .klar-table__td--center .klar-skeleton { margin-inline: auto; }
 .klar-table__empty { color: var(--klar-text-disabled); }/* A Button.link in a cell (a figure that opens its entries) stands where the column's text stands: no inline padding or border, whatever its size, and a text shorter than the 24 px target keeps to the side of the column. The cell clips overflow, so its focus ring is drawn inside. */
 .klar-table__cell .klar-button--link { padding-inline: 0; border-inline-width: 0; font-size: inherit; justify-content: flex-start; }
+/* Neighbours (the buttons of Table.actions) keep the distance the padding gave them. */
+:is(.klar-table__cell, .klar-table__controls) > .klar-button--link + .klar-button,
+:is(.klar-table__cell, .klar-table__controls) > .klar-button + .klar-button--link { margin-inline-start: var(--klar-space-3); }
 .klar-table__td--right .klar-button--link { justify-content: flex-end; }
 .klar-table__td--center .klar-button--link { justify-content: center; }
 .klar-table__cell .klar-button--link:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; box-shadow: none; }/* The link of a Table.link column: the cell clips overflow, so its focus ring is drawn inside. */
@@ -570,8 +573,9 @@
 .klar-table__td--right > .klar-table__group-aggregate { justify-content: flex-start; }
 .klar-table__td--center > .klar-table__group-aggregate { justify-content: center; }
 .klar-table__group-aggregate .klar-table__aggregate-label { order: 1; height: 0; white-space: nowrap; }
-.klar-table__aggregate { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }/* The aggregate of a first column with a footer, at the end of the name cell: on a line of its own when the name leaves no room. */
-.klar-table__group-aggregate--inline { justify-content: flex-start; margin-inline-start: auto; text-align: end; }
+.klar-table__aggregate { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }/* The aggregate of a first column with a footer, at the end of the name cell: on a line of its own when the name leaves no room for the value. The word asks for no room of its own (a percentage counts as nothing when the width of the content is measured), only for some of what the name leaves, so it gives way before the value moves. */
+.klar-table__group-aggregate--inline { flex: 1 1 auto; column-gap: min(6px, 100%); justify-content: flex-start; margin-inline-start: auto; text-align: end; }
+.klar-table__group-aggregate--inline .klar-table__aggregate-label { width: 0; min-width: min(100%, 4.5em); }
 .klar-table__group-inner:has(.klar-table__group-aggregate--inline) { flex-wrap: wrap; }/* The subtotal row at the end of an open group (groupSubtotals): the cells of a group row, below the group's rows, with a line above it; one line high like any row. */
 .klar-table__subtotal-row { background: var(--klar-surface-subtle); }/* a line drawn inside the cells, so the row keeps the row height a table that scrolls counts on */
 .klar-table__subtotal-row > .klar-table__td { box-shadow: inset 0 1px 0 var(--klar-border); }
@@ -780,10 +784,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: var(--klar-leading-tight);
-}/* A group or subtotal row keeps the row height too: two lines of a wide total fit in it, and in the name cell the name and the number of rows give way to the aggregate. */
-.klar-table--virtual .klar-table__group-aggregate { line-height: 1; }
+}/* A group or subtotal row keeps the row height too: a wide aggregate goes over two lines, which fill the row, and what is longer ends in an ellipsis. In the name cell the name and the number of rows give way to the aggregate, which leaves a part of a wide cell to the name. */
+.klar-table--virtual .klar-table__group-aggregate { line-height: min(1.25em, calc((var(--_row-h) - 1px) / 2)); }
+.klar-table--virtual .klar-table__group-aggregate > .klar-table__aggregate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}/* Chrome sets the ellipsis after the end of a line, which for a value at the right edge is outside its box: it hangs in the padding of the cell, and the digits stay in line with the column. */
+.klar-table--virtual .klar-table__td--right > .klar-table__group-aggregate,
+.klar-table--virtual .klar-table__group-aggregate--inline { min-width: 0; overflow: visible clip; }
+.klar-table--virtual :is(.klar-table__td--right > .klar-table__group-aggregate, .klar-table__group-aggregate--inline) > .klar-table__aggregate {
+  max-width: calc(100% + var(--_cell-px));
+  margin-inline-end: calc(-1 * var(--_cell-px));
+  padding-inline-end: var(--_cell-px);
+}
+.klar-table--virtual .klar-table__group-aggregate--inline { max-width: max(66%, 120px); }
 .klar-table--virtual .klar-table__group-inner:has(.klar-table__group-aggregate--inline) { flex-wrap: nowrap; }
-.klar-table--virtual .klar-table__group-inner:has(.klar-table__group-aggregate--inline) > .klar-table__group-title { flex-shrink: 100; }/* ---- Popovers (filters, columns, export) -------------------------------- */
+.klar-table--virtual .klar-table__group-inner:has(.klar-table__group-aggregate--inline) > .klar-table__group-title { flex-shrink: 1000000; }/* ---- Popovers (filters, columns, export) -------------------------------- */
 .klar-table__popover {
   display: flex;
   flex-direction: column;

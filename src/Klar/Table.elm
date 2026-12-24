@@ -1997,8 +1997,12 @@ same rows as `footer`.
 A total is never cut. When the word and the value do not fit beside each other, the
 footer puts the word on a line above the value, and a group or subtotal row (`groupBy`,
 `groupSubtotals`) shows the value alone (a screen reader still reads the word). A value
-wider than the column goes over two lines: give the column a `width` then. This holds for
+wider than the column goes over more lines: give the column a `width` then. This holds for
 every footer.
+
+The one exception is a group or subtotal row of a table with `virtual`, where every row has
+the same height: a value that needs more than two lines there (three currencies in a narrow
+column, a long text of `footer`) ends in "…". Set a `width` that holds it in two lines.
 
 -}
 footerSum : ColumnAttribute row msg

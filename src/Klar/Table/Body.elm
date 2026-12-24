@@ -490,12 +490,16 @@ groupCells ctx key withAggregates title =
                     ]
 
             -- the first column has a footer: its aggregate goes into the name cell
+            -- (nothing at all without one, so that the name keeps the whole cell)
             first =
                 case ( leading, ctx.visible ) of
                     ( 0, col :: _ ) ->
-                        [ Html.span [ Internal.cls [ "klar-table__group-aggregate", "klar-table__group-aggregate--inline" ] ]
-                            (aggregate 0 col)
-                        ]
+                        case aggregate 0 col of
+                            [] ->
+                                []
+
+                            content ->
+                                [ Html.span [ Internal.cls [ "klar-table__group-aggregate", "klar-table__group-aggregate--inline" ] ] content ]
 
                     _ ->
                         []

@@ -38,7 +38,7 @@ gallery first used. If you built against a source checkout, change these before 
 - `Form.fillRows` keeps the ids of the rows that are there; only extra rows get new ones.
 - `Table.money` columns are 144 pixels wide instead of 136, so that seven digits fit
   (`−NOK 6,952,620.35`). A total in a group or subtotal row is never cut: the word (`Sum`)
-  gives way first.
+  gives way first. Only with `Table.virtual` a value of more than two lines ends in "…".
 - `Table.noMatchState` alone words a search that finds nothing; `emptyState` is only for a
   table with nothing filtered, in client and server mode. Row menu ids follow the row key.
 - `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings).
