@@ -280,6 +280,24 @@ frequencyTests =
 -- WEEKDAYS
 
 
+{-| Presses the weekdays one after another on the view as it is now: every message is
+made before the first of them is handled.
+-}
+togetherFromOneView : List ( Int, Bool ) -> State -> Result String State
+togetherFromOneView days state =
+    days
+        |> List.map
+            (\( weekday, on ) ->
+                query [] state
+                    |> Query.find [ Selector.id (weekdayId weekday) ]
+                    |> Event.simulate (Event.check on)
+                    |> Event.toResult
+            )
+        |> List.foldl
+            (\msg result -> Result.map2 (\m s -> Tuple.first (RecurrencePicker.update m s)) msg result)
+            (Ok state)
+
+
 weekdayTests : Test
 weekdayTests =
     let
@@ -297,6 +315,29 @@ weekdayTests =
             \_ ->
                 Expect.equal (built (Recurrence.weekly Thu []) [])
                     (valueAfter fresh [ frequency "weekly", tick 4 True, tick 2 False ])
+        , test "two weekdays pressed before the field has redrawn both count" <|
+            \_ ->
+                Expect.equal (built (Recurrence.weekly Mon [ Tue, Thu ]) [])
+                    (valueAfter fresh [ frequency "weekly", togetherFromOneView [ ( 1, True ), ( 4, True ) ] ])
+        , test "the same weekday pressed twice before a redraw is as it was" <|
+            \_ ->
+                Expect.equal (built (Recurrence.weekly Tue []) [])
+                    (valueAfter fresh [ frequency "weekly", togetherFromOneView [ ( 4, True ), ( 4, False ) ] ])
+        , test "two weekdays turned off before a redraw never leave none: the last one stays, with the reason" <|
+            \_ ->
+                case run [ frequency "weekly", tick 4 True, togetherFromOneView [ ( 2, False ), ( 4, False ) ] ] fresh of
+                    Ok state ->
+                        Expect.all
+                            [ \s -> Expect.equal (built (Recurrence.weekly Thu []) []) (Ok (RecurrencePicker.value s))
+                            , \s ->
+                                query [] s
+                                    |> Query.find [ Selector.id (id ++ "-note") ]
+                                    |> Query.has [ Selector.text "Thursday cannot be turned off" ]
+                            ]
+                            state
+
+                    Err message ->
+                        Expect.fail message
         , test "the last weekday cannot be turned off" <|
             \_ ->
                 Expect.equal (built (Recurrence.weekly Tue []) [])

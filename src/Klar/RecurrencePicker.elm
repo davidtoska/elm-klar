@@ -838,7 +838,7 @@ give that constructor to `view`, and pass what comes back to `update`.
 type Msg
     = FrequencyChosen Frequency
     | IntervalMsg NumberInput.Msg
-    | WeekdaysChanged (List Int)
+    | WeekdayPressed { shown : List Int, chosen : List Int }
     | ByChosen By
     | MissingChosen Spec.Missing
     | EndChosen EndKind
@@ -874,13 +874,17 @@ update msg (PickerState.State s) =
             in
             ( PickerState.State { s | interval = interval }, Cmd.map IntervalMsg cmd )
 
-        WeekdaysChanged days ->
+        WeekdayPressed pressed ->
+            let
+                days =
+                    List.sort (afterPress pressed s.weekdays)
+            in
             if List.isEmpty days then
                 -- the last weekday cannot be turned off: say so, do not just ignore the click
                 ( PickerState.State { s | refusals = s.refusals + 1 }, Cmd.none )
 
             else
-                ( PickerState.State { s | weekdays = List.sort days, weekdaysChosen = True, refusals = 0 }, Cmd.none )
+                ( PickerState.State { s | weekdays = days, weekdaysChosen = True, refusals = 0 }, Cmd.none )
 
         ByChosen by ->
             ( PickerState.State { s | by = by }, Cmd.none )
@@ -936,6 +940,28 @@ update msg (PickerState.State s) =
 
         Ignored ->
             ( PickerState.State s, Cmd.none )
+
+
+{-| The weekdays after a press on one of the checkboxes. The group gives the whole new
+list (`chosen`), worked out from the days the view was made with (`shown`), and two days
+may be pressed before the field has redrawn: so only the day that is different is taken
+from it, and turned on or off in the days of now (`current`). No difference is a day
+pressed twice before a redraw: the days are as they were shown.
+-}
+afterPress : { shown : List Int, chosen : List Int } -> List Int -> List Int
+afterPress { shown, chosen } current =
+    case List.filter (\day -> List.member day shown /= List.member day chosen) (List.range 1 7) of
+        day :: _ ->
+            List.filter (\other -> other /= day) current
+                ++ (if List.member day chosen then
+                        [ day ]
+
+                    else
+                        []
+                   )
+
+        [] ->
+            shown
 
 
 
@@ -1386,7 +1412,7 @@ viewWeekdays toMsg config text s =
                     (List.range 1 7)
                 )
             , CheckboxGroup.selected (List.map String.fromInt s.weekdays)
-            , CheckboxGroup.onChange (\keys -> toMsg (WeekdaysChanged (List.filterMap String.toInt keys)))
+            , CheckboxGroup.onChange (\keys -> toMsg (WeekdayPressed { shown = s.weekdays, chosen = List.filterMap String.toInt keys }))
             , CheckboxGroup.horizontal
             , CheckboxGroup.size config.size
             , CheckboxGroup.disabled config.disabled
