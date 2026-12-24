@@ -45,6 +45,7 @@ import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
 import Page.Views as Views
+import Page.Workspace as Workspace
 import Palette
 import Route exposing (Route(..))
 import Types exposing (Model, Msg(..), SessionState(..), context, localeOf, sessionOf, shortcutsOf)
@@ -186,6 +187,9 @@ pageView ctx model =
         VelocityRoute ->
             pageOr pages.velocity (ReportVelocity.view ctx.settings >> Html.map VelocityMsg)
 
+        WorkspaceRoute target ->
+            pageOr pages.workspace (Workspace.view ctx target >> Html.map WorkspaceMsg)
+
         AdminRoute tab ->
             pageOr pages.admin (Admin.view ctx tab >> Html.map AdminMsg)
 
@@ -275,6 +279,14 @@ pageOverlays ctx model =
             case model.pages.admin of
                 Just page ->
                     List.map (Overlay.map AdminMsg) (Admin.overlays ctx page)
+
+                Nothing ->
+                    []
+
+        ( WorkspaceRoute _, _, _ ) ->
+            case model.pages.workspace of
+                Just page ->
+                    List.map (Overlay.map WorkspaceMsg) (Workspace.overlays ctx page)
 
                 Nothing ->
                     []

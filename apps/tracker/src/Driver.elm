@@ -47,6 +47,7 @@ import Page.Search as Search
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
 import Page.Views as PageViews
+import Page.Workspace as Workspace
 import Pages exposing (Pages)
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 import Shortcuts exposing (Target(..))
@@ -178,6 +179,9 @@ enterRoute model0 =
 
         VelocityRoute ->
             into VelocityMsg (\p s -> { s | velocity = Just p }) model (ReportVelocity.init ctx)
+
+        WorkspaceRoute target ->
+            into WorkspaceMsg (\p s -> { s | workspace = Just p }) model (Workspace.init ctx target)
 
         BoardRoute ->
             into BoardMsg (\p s -> { s | board = Just p }) model (Board.init ctx.keySeed ctx.currentProject)
@@ -353,6 +357,12 @@ addressOfTarget model target =
 
         Audit ->
             Route.href (AdminRoute Route.AdminAudit)
+
+        Flow ->
+            Route.href (WorkspaceRoute Route.WorkspaceFlow)
+
+        Trash ->
+            Route.href (WorkspaceRoute Route.WorkspaceTrash)
 
 
 storeProject : Model -> String -> Cmd Msg

@@ -43,6 +43,7 @@ import Page.Sprints as Sprints
 import Page.Sprints.Report as SprintReport
 import Page.Sprints.Types as SprintsT
 import Page.Views as PageViews
+import Page.Workspace as Workspace
 import Pages
 import Palette
 import Preferences
@@ -415,6 +416,9 @@ update msg model =
 
         VelocityMsg inner ->
             step .velocity (\p s -> { s | velocity = Just p }) VelocityMsg (\ctx i p -> Events.outs (\_ -> ReportVelocity.update) ctx i p Events.expiredOuts) inner model
+
+        WorkspaceMsg inner ->
+            step .workspace (\p s -> { s | workspace = Just p }) WorkspaceMsg Workspace.update inner model
 
         LogsMsg inner ->
             step .logs (\p s -> { s | logs = Just p }) LogsMsg (\ctx i p -> Events.outs (\_ -> Logs.update) ctx i p Events.expiredOuts) inner model

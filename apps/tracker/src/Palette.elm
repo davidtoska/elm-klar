@@ -7,6 +7,7 @@ first. The palette owns its state and its requests; what a pick means is Main's 
 
 import Api exposing (Failure, Hits)
 import Context exposing (Context)
+import Copy.Flow as Flow
 import Copy.Frame as F
 import Copy.Roadmap as R
 import Klar.CommandPalette as CommandPalette exposing (Item)
@@ -199,6 +200,12 @@ overlay ctx input model =
                 Audit ->
                     'u'
 
+                Flow ->
+                    'f'
+
+                Trash ->
+                    'x'
+
         go target route label =
             if input.allowed route then
                 Just (pick label (GoTarget target) |> CommandPalette.withIcon Icon.arrowRight |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char (keys target) ]))
@@ -216,6 +223,8 @@ overlay ctx input model =
                 , go Projects (ProjectsRoute Route.ProjectsListing) (F.goProjects l)
                 , go Activity ActivityRoute (F.goActivity l)
                 , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)
+                , go Flow (WorkspaceRoute Route.WorkspaceFlow) (Flow.goFlow l)
+                , go Trash (WorkspaceRoute Route.WorkspaceTrash) (Flow.goTrash l)
                 ]
 
         create =

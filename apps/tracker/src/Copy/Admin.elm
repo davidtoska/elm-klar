@@ -378,6 +378,12 @@ actionName l action =
         "delete" ->
             pick l "Deleted" "Slettet"
 
+        "restore" ->
+            pick l "Restored" "Gjenopprettet"
+
+        "purge" ->
+            pick l "Deleted for good" "Slettet for godt"
+
         "export.csv" ->
             pick l "Exported" "Eksportert"
 

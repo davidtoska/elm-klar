@@ -7,12 +7,14 @@ module Route exposing
     , Route(..)
     , SettingsTab(..)
     , SprintsTarget(..)
+    , WorkspaceTarget(..)
     , href
     , issuesRule
     , issuesWhere
     , myCode
     , parse
     , title
+    , workspacePermission
     )
 
 {-| The addresses of the client, as paths (`/issues/WEB-12`), parsed with `Url.Parser`.
@@ -22,6 +24,7 @@ projects and sprints screens live here so that the router does not import its pa
 
 import Copy
 import Copy.Admin as CopyAdmin
+import Copy.Flow as CopyFlow
 import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
 import Copy.Releases as CopyReleases
@@ -40,6 +43,13 @@ type ProjectTab
     = TabGeneral
     | TabMembers
     | TabLabels
+
+
+{-| The screens over all projects that `Page.Workspace` draws.
+-}
+type WorkspaceTarget
+    = WorkspaceFlow
+    | WorkspaceTrash
 
 
 {-| Projects are addressed by key (`/projects/WEB`); a number is not a key and is not found.
@@ -94,6 +104,7 @@ type Route
     | ViewsRoute
     | DashboardRoute
     | VelocityRoute
+    | WorkspaceRoute WorkspaceTarget
     | BoardRoute
     | AdminRoute AdminTab
     | ActivityRoute
@@ -134,6 +145,8 @@ parser =
         , Parser.map (MyRoute MyWatching) (Parser.s "my" </> Parser.s "watching")
         , Parser.map ViewsRoute (Parser.s "views")
         , Parser.map DashboardRoute (Parser.s "dashboard")
+        , Parser.map (WorkspaceRoute WorkspaceFlow) (Parser.s "reports" </> Parser.s "flow")
+        , Parser.map (WorkspaceRoute WorkspaceTrash) (Parser.s "trash")
         , Parser.map VelocityRoute (Parser.s "reports" </> Parser.s "velocity")
         , Parser.map BoardRoute (Parser.s "board")
         , Parser.map (AdminRoute AdminUsers) (Parser.s "admin" </> Parser.s "users")
@@ -212,6 +225,12 @@ href route =
 
         VelocityRoute ->
             "/reports/velocity"
+
+        WorkspaceRoute WorkspaceFlow ->
+            "/reports/flow"
+
+        WorkspaceRoute WorkspaceTrash ->
+            "/trash"
 
         BoardRoute ->
             "/board"
@@ -399,6 +418,12 @@ title l route =
         VelocityRoute ->
             CopyReports.velocityTitle l
 
+        WorkspaceRoute WorkspaceFlow ->
+            CopyFlow.title l
+
+        WorkspaceRoute WorkspaceTrash ->
+            CopyFlow.trash l
+
         BoardRoute ->
             CopyReports.boardTitle l
 
@@ -425,3 +450,15 @@ title l route =
 
         NotFoundRoute ->
             Copy.notFound l
+
+
+{-| The permission a workspace screen needs.
+-}
+workspacePermission : WorkspaceTarget -> String
+workspacePermission target =
+    case target of
+        WorkspaceFlow ->
+            "report.read"
+
+        WorkspaceTrash ->
+            "trash.restore"

@@ -35,6 +35,12 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    (`mine`, `due`, `blocked`, `untriaged`, `burndown`, `created-closed`, `by-status`,
    `my-projects`). The old workload and by-type/priority charts of the first dashboard are gone
    (`GET /api/dashboard` stays).
+2c. Flow and cycle time (`/reports/flow`, built E4, `report.read`): project and period, tiles
+   (to do and in progress now, median and 85th percentile of the last 60 days), cumulative flow,
+   a point per finished issue, the two percentiles week by week, and the aging issues in
+   progress in a table that opens the issue.
+2d. Trash (`/trash`, built E4, `trash.restore`): deleted issues of the projects the person sees,
+   newest first, search, restore; delete for good with a confirmation (`user.manage`).
 2b. Velocity (`/reports/velocity`, built S23, `report.read`): project and period (at most 24
    months), committed against completed points per closed sprint, a line of the rolling
    three-sprint velocity, the same rows in a table, server CSV (`GET /api/reports/velocity`,

@@ -1,7 +1,7 @@
 module RouteTest exposing (suite)
 
 import Expect
-import Route exposing (AdminTab(..), MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SettingsTab(..), SprintsTarget(..))
+import Route exposing (AdminTab(..), MyTab(..), ProjectTab(..), ProjectsTarget(..), Route(..), SettingsTab(..), SprintsTarget(..), WorkspaceTarget(..))
 import Test exposing (Test, describe, test)
 import Url
 
@@ -36,6 +36,8 @@ routes =
     , ( "/projects/PKEY/settings/members", ProjectsRoute (ProjectsSettings "PKEY" TabMembers) )
     , ( "/projects/PKEY/settings/labels", ProjectsRoute (ProjectsSettings "PKEY" TabLabels) )
     , ( "/projects/PKEY/workflow", ProjectsRoute (ProjectsWorkflow "PKEY") )
+    , ( "/reports/flow", WorkspaceRoute WorkspaceFlow )
+    , ( "/trash", WorkspaceRoute WorkspaceTrash )
     , ( "/projects/PKEY/releases", ProjectsRoute (ProjectsReleases "PKEY") )
     , ( "/releases/1", ProjectsRoute (ProjectsRelease 1) )
     , ( "/print/release/1", ProjectsRoute (ProjectsReleasePrint 1) )

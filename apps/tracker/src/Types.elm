@@ -50,6 +50,7 @@ import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints.Types as SprintsT
 import Page.Views as Views
+import Page.Workspace as Workspace
 import Pages exposing (Pages)
 import Palette
 import Route exposing (Route(..))
@@ -126,6 +127,7 @@ type Msg
     | BacklogMsg Backlog.Msg
     | DashboardMsg Home.Msg
     | VelocityMsg ReportVelocity.Msg
+    | WorkspaceMsg Workspace.Msg
     | LogsMsg Logs.Msg
     | AdminMsg Admin.Msg
     | SettingsMsg PageSettings.Msg

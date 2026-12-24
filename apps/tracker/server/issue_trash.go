@@ -94,6 +94,11 @@ func (s *Server) restoreIssue(c *Ctx) (any, error) {
 	if !mayRestore(c, t) {
 		return nil, c.Require("trash.restore")
 	}
+	// A child does not come back under an epic that is itself deleted.
+	var epic string
+	if c.DB.QueryRow(`SELECT p.key||'-'||e.number FROM issues i JOIN issues e ON e.id=i.parent JOIN projects p ON p.id=e.project WHERE i.id=? AND e.deleted_at<>''`, id).Scan(&epic) == nil {
+		return nil, c.Fail(409, "parentDeleted", "Its epic "+epic+" is deleted too. Restore the epic first.", "Epicen "+epic+" er også slettet. Gjenopprett den først.")
+	}
 	if _, err = c.DB.Exec(`UPDATE issues SET deleted_at='',deleted_by=NULL WHERE id=?`, id); err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import Api exposing (Session)
 import Api.Views
 import Copy
 import Copy.Admin as CopyAdmin
+import Copy.Flow as CopyFlow
 import Copy.IssueForm as CopyForm
 import Copy.Live as CopyLive
 import Copy.Releases as CopyReleases
@@ -19,7 +20,7 @@ import Klar.Icon.People as People
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
-import Route exposing (AdminTab(..), MyTab(..), ProjectsTarget(..), Route(..))
+import Route exposing (AdminTab(..), MyTab(..), ProjectsTarget(..), Route(..), WorkspaceTarget(..))
 import Url
 
 
@@ -28,6 +29,8 @@ type Entry
     | EntryBoard
     | EntryActivity
     | EntryVelocity
+    | EntryFlow
+    | EntryTrash
     | EntryAudit
     | EntryUsers
     | EntryRoles
@@ -64,6 +67,12 @@ entryOf route =
 
         VelocityRoute ->
             Just EntryVelocity
+
+        WorkspaceRoute WorkspaceFlow ->
+            Just EntryFlow
+
+        WorkspaceRoute WorkspaceTrash ->
+            Just EntryTrash
 
         BoardRoute ->
             Just EntryBoard
@@ -130,7 +139,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTrash, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -171,6 +180,12 @@ keyOf entry =
 
         EntryVelocity ->
             "velocity"
+
+        EntryFlow ->
+            "flow"
+
+        EntryTrash ->
+            "trash"
 
         EntryAudit ->
             "audit"
@@ -223,6 +238,8 @@ entries l session views unread =
             , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.folder)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.activity)
             , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.trendUp)
+            , whenCan "report.read" session (item EntryFlow (CopyFlow.title l) "/reports/flow" Icon.layers)
+            , whenCan "trash.restore" session (item EntryTrash (CopyFlow.trash l) "/trash" Icon.trash)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]
         )
@@ -359,6 +376,9 @@ routeAllowed session route =
 
         VelocityRoute ->
             Api.can "report.read" session
+
+        WorkspaceRoute target ->
+            Api.can (Route.workspacePermission target) session
 
         NewIssueRoute ->
             Api.can "issue.create" session

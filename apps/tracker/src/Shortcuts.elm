@@ -6,6 +6,7 @@ the page, and the `g` sequences. The command palette and the help sheet show thi
 for its own keys; none of them starts with `g`.
 -}
 
+import Copy.Flow as Flow
 import Copy.Frame as F
 import Copy.Roadmap as R
 import Klar.Locale exposing (Locale)
@@ -24,6 +25,8 @@ type Target
     | Projects
     | Activity
     | Audit
+    | Flow
+    | Trash
 
 
 type alias Actions msg =
@@ -51,6 +54,8 @@ all l a =
     , go l a Projects 'p' (F.goProjects l)
     , go l a Activity 'a' (F.goActivity l)
     , go l a Audit 'u' (F.goAudit l)
+    , go l a Flow 'f' (Flow.goFlow l)
+    , go l a Trash 'x' (Flow.goTrash l)
     ]
 
 
@@ -72,6 +77,9 @@ searchBoxOf route =
 
         ProjectsRoute _ ->
             "projects-search"
+
+        WorkspaceRoute Route.WorkspaceTrash ->
+            "trash-search"
 
         AdminRoute Route.AdminAudit ->
             "audit-search"

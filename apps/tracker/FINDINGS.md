@@ -322,3 +322,10 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - C11 of the journeys was red one time in three: a key pressed at once after `g l` put the focus in the search box, and the shell's move of the focus to the new page's content took it away again. The case waits for the page's focus first. A person is not that fast.
 - An `h1` inside `RemoteView` was caught by klar-lint in the print view, but not in the same file where the `PageHeader` stood in a helper function. Both stand outside now.
 - The backlog case (S20) counted the table's skeleton rows as rows and then found no answer to time ("draws in -1 ms", red two times in three). It waits for rows with an issue key now. TEST TOOLS, minor: a helper that waits for real rows, since `tbody tr` matches the skeleton.
+
+## E4 Flow report and trash (24 Dec 2026)
+
+- KLAR GAP: `Chart.stacked` works on bars only, so a cumulative flow diagram (stacked areas) is not one attribute. The report sums the states itself, draws three area lines from the largest to the smallest, names each line after its sum ("In progress or done") and says so above the chart; the tooltip and the hidden table therefore show sums, not the count of each state. Wanted: `stacked` for `line` with `area`, with the tooltip giving each series its own value.
+- `Chart.byDate` on a narrow chart (390 px, 92 days) draws the first two date labels into each other ("16 Sep6 Oct"). LIBRARY, minor.
+- `Format.plural` gives the word without the number; "Last 60 days, issues" was read in the screenshot, not by the compiler. The doc's example is right; a `Format.count` (number and word) would take the trap away. LIBRARY, minor.
+- `Chart.scatterRemote` has no date axis: x is `Date.toEpochDay` and `xValueFormat` writes it back. Works; worth a line in the doc of `scatter`. DOCS, low.

@@ -36,38 +36,48 @@ type VelocityReport struct {
 	Average   int           `json:"average"`
 }
 
-func buildVelocity(c *Ctx) (*VelocityReport, error) {
+// reportQuestion reads what a report of one project is asked: the project (visible to the caller)
+// and the period, from a year back to today when nothing is named.
+func reportQuestion(c *Ctx) (id int64, from, to string, err error) {
 	v := c.Param("project")
 	if v == "" {
-		return nil, c.Invalid("project", "Name a project.", "Oppgi et prosjekt.")
+		return 0, "", "", c.Invalid("project", "Name a project.", "Oppgi et prosjekt.")
 	}
 	id, ok := projectID(c.DB, v)
 	if !ok || id < 0 {
-		return nil, c.NotFound()
+		return 0, "", "", c.NotFound()
 	}
-	if err := requireProjectVisible(c, id); err != nil {
-		return nil, err
+	if err = requireProjectVisible(c, id); err != nil {
+		return 0, "", "", err
 	}
-	to, from := c.Param("to"), c.Param("from")
+	to, from = c.Param("to"), c.Param("from")
 	if to == "" {
 		to = today(c)
 	}
 	end, ok := parseDate(to)
 	if !ok {
-		return nil, c.Invalid("to", "Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD.")
+		return 0, "", "", c.Invalid("to", "Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD.")
 	}
 	if from == "" {
 		from = end.AddDate(-1, 0, 0).Format("2006-01-02")
 	}
 	begin, ok := parseDate(from)
 	if !ok {
-		return nil, c.Invalid("from", "Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD.")
+		return 0, "", "", c.Invalid("from", "Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD.")
 	}
 	if begin.After(end) {
-		return nil, c.Invalid("from", "The period starts after it ends.", "Perioden starter etter at den slutter.")
+		return 0, "", "", c.Invalid("from", "The period starts after it ends.", "Perioden starter etter at den slutter.")
 	}
 	if begin.AddDate(0, maxReportMonths, 0).Before(end) {
-		return nil, c.Invalid("from", "The period is at most 24 months.", "Perioden er høyst 24 måneder.")
+		return 0, "", "", c.Invalid("from", "The period is at most 24 months.", "Perioden er høyst 24 måneder.")
+	}
+	return id, from, to, nil
+}
+
+func buildVelocity(c *Ctx) (*VelocityReport, error) {
+	id, from, to, err := reportQuestion(c)
+	if err != nil {
+		return nil, err
 	}
 	rep := &VelocityReport{ProjectID: id, From: from, To: to, Items: []VelocityRow{}}
 	if err := c.DB.QueryRow(`SELECT key,name FROM projects WHERE id=?`, id).Scan(&rep.Project, &rep.Name); err != nil {

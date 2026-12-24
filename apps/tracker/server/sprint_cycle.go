@@ -107,9 +107,12 @@ func snapshotDay(db DB, day string) error {
 }
 
 // catchUpSnapshots writes the days missing between the newest stored day and yesterday (Oslo), for
-// every active sprint. Startup and the ticker call it.
+// every active sprint, and for every project's flow. Startup and the ticker call it.
 func catchUpSnapshots(db DB, now time.Time) error {
 	yesterday := osloDate(now.AddDate(0, 0, -1))
+	if err := catchUpProjectDays(db, yesterday); err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT s.id, s.start_date, COALESCE((SELECT max(day) FROM sprint_days d WHERE d.sprint=s.id),'') FROM sprints s WHERE s.state='active'`)
 	if err != nil {
 		return err

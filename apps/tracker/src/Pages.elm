@@ -19,6 +19,7 @@ import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Sprints.Types as SprintsT
 import Page.Views as Views
+import Page.Workspace as Workspace
 
 
 type alias Pages =
@@ -35,6 +36,7 @@ type alias Pages =
     , backlog : Maybe Backlog.Model
     , dashboard : Maybe Home.Model
     , velocity : Maybe ReportVelocity.Model
+    , workspace : Maybe Workspace.Model
     , logs : Maybe Logs.Model
     , search : Maybe Search.Model
     }
@@ -55,6 +57,7 @@ none =
     , backlog = Nothing
     , dashboard = Nothing
     , velocity = Nothing
+    , workspace = Nothing
     , logs = Nothing
     , search = Nothing
     }
