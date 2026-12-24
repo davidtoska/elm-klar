@@ -154,7 +154,7 @@ func actionCatalog(kind string) []Action {
 			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer system", "sent", reasonField),
 		}
 	case "orders":
-		return append(orderActions(),
+		return append(append(orderActions(), allocationActions()...),
 			action("rfq", "Request supplier offers", "Invite the selected synthetic suppliers to quote the shortage. Each supplier sees only its own request.", "procurement", "confirmed|fulfilling", quantityField, field("suppliers", "Invited supplier IDs", "Comma-separated IDs from the supplier catalogue.").is("text"), dateField),
 			action("choose-offer", "Choose supplier offer", "Validate product, quantity, minimum order, charges and delivery date before creating a purchase draft.", "procurement", "confirmed|fulfilling", field("offer", "Supplier offer", "Choose an offer from this order's comparison.").is("choice"), quantityField, reasonField),
 			action("change", "Propose a delivery change", "Prepare a site-specific change for independent commercial and planning review, then customer acceptance.", "sales planner", "confirmed|fulfilling", field("line", "Delivery line", "Choose the location whose promise changes.").is("choice"), quantityField, dateField, reasonField),

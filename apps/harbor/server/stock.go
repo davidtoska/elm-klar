@@ -144,7 +144,12 @@ func (o Operation) stock(r Record) (Record, error) {
 		if warehouse.ID == str(r.Data, "warehouse") {
 			return r, invalid("warehouse", "Choose another warehouse.")
 		}
-		transfer, e := o.add("transfers", "Transfer · "+r.Title, "in transit", r.ID, "", "", Object{"product": str(r.Data, "product"), "source": str(r.Data, "warehouse"), "warehouse": warehouse.ID, "quantity": q, "evidence": f["reason"]})
+		days, _, e := laneDays(o.db, r.Org, str(r.Data, "warehouse"), warehouse.ID)
+		if e != nil {
+			return r, e
+		}
+		arrival := workday(clock(), days).Format("2006-01-02")
+		transfer, e := o.add("transfers", "Transfer · "+r.Title, "in transit", r.ID, "", "", Object{"product": str(r.Data, "product"), "source": str(r.Data, "warehouse"), "warehouse": warehouse.ID, "quantity": q, "evidence": f["reason"], "shipped": todayString(), "expected": arrival})
 		if e != nil {
 			return r, e
 		}
@@ -168,6 +173,7 @@ func (o Operation) receiveTransfer(r Record) (Record, error) {
 		return r, e
 	}
 	r.Status = "received"
+	r.Data["received"], r.Data["destinationBatch"] = todayString(), batch.ID
 	r.Data["evidence"] = o.command.Fields["reason"]
 	return r, o.save(&r)
 }

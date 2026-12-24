@@ -21,6 +21,7 @@ product page's `view` block, and the commands of the product form.
 -}
 
 import Api exposing (Failure)
+import Api.Allocation exposing (Claim)
 import Api.Records exposing (Action, Event, Outcome)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -107,6 +108,8 @@ type alias Product =
     , supply : List Flow
     , months : List Month
     , discontinuedAt : String
+    , claims : List Claim
+    , free : Int
     }
 
 
@@ -196,6 +199,8 @@ productDecoder =
         |> andView "supply" (D.list flowDecoder)
         |> andView "months" (D.list (D.map3 Month (text "month") (int "received") (int "shipped")))
         |> andView "discontinuedAt" D.string
+        |> andView "claims" (D.list Api.Allocation.claimDecoder)
+        |> andView "free" D.int
 
 
 andView : String -> Decoder a -> Decoder (a -> b) -> Decoder b

@@ -11,6 +11,12 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H39, transfers and allocation)
+
+Server: `server/allocation.go`. `products.transfer` (warehouse, from its own warehouses) takes free goods of the oldest batches and makes one transfer with `batches`, `shipped` and `expected` (the days of the lane, working days); `P/products/{id}/transfer-options` has the choices. A transfer on the way is supply on its day in the availability of an order. `orders.release-reservation` and `orders.move-reservation` (planner, manager) need a reason, change both orders in one transaction, work out `unallocated` and the shortage again and write one audit row on each. Units a planned delivery counts on stay, an order on hold neither gives nor gets, and an order gets at most what it waits for. The product's view has `claims` (who gets the free stock: earliest promised day, then the order made first) and `free`.
+Client: `src/Page/TransferForm.elm` (from a row of the stock levels and the product's Stock tab), `src/Page/ReservationForm.elm` (the product's Demand and supply tab), `src/Api/Allocation.elm`. The catalogue's screens moved from `src/Desk.elm` to the nested model `src/Catalogue.elm`.
+Tests: `-run 'Transfer|MoveReservation'`, `scripts/browser-allocation.test.mjs` (3: J25 in two parts, the warehouse in Norwegian with the refused roles).
+
 ## Status (H38, cycle counts)
 
 Server: `server/counts.go`, lines in `count_lines` (migration 10). `create` freezes what the ledger says of a warehouse or an aisle (at most 300 batches; a batch in another open count is left out), `enter` saves the changed lines (problems `lines.<n>.counted`), `submit` works out the differences, `recount` opens chosen lines, `approve` posts one `count` movement per line with a difference, all or nothing, `cancel`. A difference is what was counted minus what the ledger said at the moment the line was counted, so goods that leave afterwards are no difference. Five units or NOK 2 000 needs quality or a manager who did not count the line; under that the warehouse posts it. A warehouse member works only in its own warehouses, and gets neither `expected`, `variance` nor `value` until the count is posted (blind also during a recount). Stock pages still show the ledger's on-hand to the warehouse: the count is blind, the store is not closed. Units reserved for orders stop an approval that would leave fewer.

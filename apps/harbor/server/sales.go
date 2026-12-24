@@ -202,6 +202,8 @@ func (o Operation) order(r Record) (Record, error) {
 		return o.copyOrder(r)
 	case "release-credit":
 		return o.releaseCredit(r)
+	case "release-reservation", "move-reservation":
+		return o.changeReservation(r)
 	case "rfq":
 		return o.requestOffers(r)
 	case "choose-offer":

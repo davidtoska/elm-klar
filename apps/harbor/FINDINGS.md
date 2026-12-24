@@ -100,6 +100,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H39 notes (transfers and allocation)
+
+- A form that is a `Modal` with its own loading (`Modal`, `RemoteView`, `Form.Spec`) is the same 60 lines in each of Harbor's dialogs: open, submit, keep the command id when the answer is lost, finish, close. The state machine belongs in the library (`Form` in a `Modal` with a ticket and a key). Library request (gap).
+- The error summary of a form on a phone: when a problem wraps to two lines, its bullet stands beside the last line. Library request (minor).
+- `Table.actions` with `pinnedEnd` keeps the button of a wide table on the screen; a phone releases it again.
+
 ## H38 notes (cycle counts)
 
 - `DataGrid` loses Enter when it comes in the same frame as the last digit: the number stays in the cell's text box and the next number is written after it ("19", Enter, "46" became 1946). A person does not type that fast; a hand scanner with a keypad sends its digits and Enter within a few milliseconds. Library request (bug). The browser test waits a frame.

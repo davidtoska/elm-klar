@@ -318,7 +318,7 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "orders"), label = Copy.kind ctx.locale "orders" }
-            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq" ])) detail.actions)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq", "release-reservation", "move-reservation" ])) detail.actions)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config model))

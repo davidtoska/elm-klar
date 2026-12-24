@@ -165,6 +165,14 @@ SELECT (SELECT id FROM categories WHERE org=? AND path=?),en,nb FROM up WHERE pa
 	if e = productFlow(db, a, r.ID, out); e != nil {
 		return nil, e
 	}
+	out["claims"], out["free"] = []claim{}, 0
+	if a.Role != "supplier" {
+		claims, free, e := productClaims(db, a.Org, r.ID)
+		if e != nil {
+			return nil, e
+		}
+		out["claims"], out["free"] = claims[:min(len(claims), productRowsMax)], free
+	}
 	return out, productMonths(db, a, r.ID, out)
 }
 
@@ -191,7 +199,7 @@ FROM prices p LEFT JOIN records l ON l.id=p.list WHERE p.org=? AND p.product=? O
 // supply.read or sales.read the matching list stays empty and says so by its permission in the client.
 func productFlow(db DB, a Actor, id string, out Object) error {
 	flow := func(name, from, columns string) error {
-		rows, e := db.Query(`SELECT `+columns+` FROM `+from+` ORDER BY l.due,r.id LIMIT ?`, a.Org, id, productRowsMax)
+		rows, e := db.Query(`SELECT `+columns+` FROM `+from+` ORDER BY l.due,r.created,r.id LIMIT ?`, a.Org, id, productRowsMax)
 		if e != nil {
 			return e
 		}

@@ -47,6 +47,7 @@ func productActions() []Action {
 		entry("discontinue", text("Discontinue", "Utgå produktet"), text("The product can no longer be offered, ordered or replenished. Stock and open orders stay as they are.", "Produktet kan ikke lenger tilbys, bestilles eller etterfylles. Lager og åpne ordrer blir som de er."), who, "active", optional("substitute", "Substitute", "What to offer instead.").lookup("products"), reasonField),
 		entry("set-substitutes", text("Set substitutes", "Velg erstatninger"), text("Up to five active products to offer instead, the best one first.", "Opptil fem aktive produkter som kan tilbys i stedet, det beste først."), who, "active|discontinued", field("substitutes", "Substitutes (JSON)", "A list of product ids; an empty list removes them.").is("json")),
 		entry("set-reorder", text("Set reorder points", "Sett bestillingspunkter"), text("Replace the reorder point and quantity per warehouse.", "Erstatt bestillingspunkt og antall per lager."), who, "active|discontinued", field("reorder", "Reorder points (JSON)", "[{warehouse,point,quantity}]").is("json")),
+		productTransferAction(),
 	}
 }
 
@@ -246,6 +247,8 @@ func (o Operation) createProduct() (Record, error) {
 func (o Operation) changeProduct(r Record) (Record, error) {
 	f := o.command.Fields
 	switch o.command.Action {
+	case "transfer":
+		return o.transferProduct(r)
 	case "edit":
 		price, currency := num(r.Data, "price"), str(r.Data, "currency")
 		if e := o.productData(r.ID, r.Data); e != nil {

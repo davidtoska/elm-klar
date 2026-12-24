@@ -28,6 +28,8 @@ func memberWarehouses(db DB, a Actor) []string {
 // (H2 rule 3), or "" when the command is not one of those.
 func commandWarehouse(db DB, r Record, f map[string]string) string {
 	switch r.Kind {
+	case "products":
+		return f["from"] // only a transfer has one
 	case "stock", "transfers", "counts", "shipments", "purchases", "returns":
 		if f["warehouse"] != "" && (r.Kind == "purchases" || r.Kind == "returns") {
 			return f["warehouse"]

@@ -170,6 +170,9 @@ orderOverlays model ctx =
         ShowDeliveryBoard ->
             Page.ShipmentBoard.overlays ctx (DeliveryBoardMsg >> PagesMsg) model.pages.deliveryBoard
 
+        ShowStockLevels ->
+            Page.StockLevels.overlays ctx (LevelsMsg >> PagesMsg) model.pages.levels
+
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
 

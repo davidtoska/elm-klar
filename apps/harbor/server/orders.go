@@ -12,7 +12,7 @@ import (
 // document and across other open orders. The database part reads one grouped query per table;
 // `allocate` is the pure rule and is what the tests pin down.
 
-// supplyEvent is quantity that arrives on a date: an open purchase line.
+// supplyEvent is quantity that arrives on a date: an open purchase line or a transfer on its way.
 type supplyEvent struct {
 	Product, Warehouse, Date, Purchase string
 	Quantity                           int64
@@ -151,7 +151,8 @@ func availabilityOf(db DB, org, document string, own []demandLine, today time.Ti
 	rows.Close()
 	var events []supplyEvent
 	rows, e = db.Query(`SELECT pl.product, COALESCE(p.warehouse,''), pl.due, pl.purchase_id, pl.quantity-pl.received FROM purchase_lines pl JOIN records p ON p.id=pl.purchase_id
-		WHERE pl.org=? AND pl.product IN (`+in+`) AND pl.quantity>pl.received AND p.status IN ('approved','placed','acknowledged','delayed','partially received')`, append([]any{org}, args...)...)
+		WHERE pl.org=? AND pl.product IN (`+in+`) AND pl.quantity>pl.received AND p.status IN ('approved','placed','acknowledged','delayed','partially received')
+		UNION ALL SELECT product, warehouse, date, id, json_extract(data,'$.quantity') FROM records WHERE org=? AND kind='transfers' AND status='in transit' AND product IN (`+in+`)`, append(append([]any{org}, args...), append([]any{org}, args...)...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -203,7 +204,7 @@ func availabilityOf(db DB, org, document string, own []demandLine, today time.Ti
 		}
 		for w, q := range byProduct[l.Product] {
 			days, ok := transit[[2]string{w, l.Warehouse}]
-			if w == l.Warehouse || q < a.Short || !ok || today.AddDate(0, 0, days).Format("2006-01-02") > l.Due {
+			if w == l.Warehouse || q < a.Short || !ok || workday(today, days).Format("2006-01-02") > l.Due {
 				continue
 			}
 			if a.Transfer == "" || w < a.Transfer {

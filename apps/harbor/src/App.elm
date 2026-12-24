@@ -412,7 +412,7 @@ editHref model =
             Remote.toMaybe model.detail |> Maybe.andThen (.actions >> edit)
 
         Just Screen.ShowProduct ->
-            Remote.toMaybe model.pages.desk.product |> Maybe.andThen (.actions >> edit)
+            Remote.toMaybe model.pages.desk.catalogue.product |> Maybe.andThen (.actions >> edit)
 
         Just Screen.ShowSupplier ->
             Remote.toMaybe model.pages.desk.sourcing.supplier |> Maybe.andThen (.actions >> edit)

@@ -1,14 +1,16 @@
-module Page.StockLevels exposing (Model, Msg, Out, enter, init, update, view)
+module Page.StockLevels exposing (Model, Msg, Out, enter, init, isDirty, overlays, update, view)
 
 {-| Screen 10, Stock levels (H16): a `ServerList` over `P/stock-levels` (on hand, held, reserved,
 available, incoming per product and warehouse) with search, sort, pages, the "below reorder
 point" switch as a parameter of the list, the whole query in the address and the CSV link with
-the same filter. A warehouse member sees the rows of their own warehouses only (the server).
+the same filter. A warehouse member sees the rows of their own warehouses only (the server), and
+may send free goods from there to another one (H39).
 -}
 
 import Api exposing (Failure)
 import Api.Stock exposing (Level)
 import Context exposing (Context)
+import Copy.Allocation as A
 import Copy.Sales as T
 import Copy.Stock as S
 import Html exposing (Html)
@@ -20,6 +22,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
 import Klar.SegmentedControl as SegmentedControl
@@ -28,6 +31,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Narrowed
+import Page.TransferForm as TransferForm
 import Route
 import Url.Builder
 import Views
@@ -37,6 +41,7 @@ type alias Model =
     { list : ServerList.State String Level
     , views : Views.Model
     , asked : Bool
+    , transfer : TransferForm.Model
     }
 
 
@@ -46,6 +51,8 @@ type Msg
     | Answered ServerList.Request (Result Failure (ServerList.Answer Level))
     | SetBelow String
     | ClearFilters
+    | OpenTransfer String Level
+    | TransferMsg TransferForm.Msg
 
 
 init : Model
@@ -58,7 +65,18 @@ init =
             |> .state
     , views = Views.init
     , asked = False
+    , transfer = TransferForm.init "levels-transfer"
     }
+
+
+isDirty : Model -> Bool
+isDirty model =
+    TransferForm.isDirty model.transfer
+
+
+overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)
+overlays ctx toMsg model =
+    [ TransferForm.overlay ctx model.transfer |> Overlay.map (TransferMsg >> toMsg) ]
 
 
 type alias Out =
@@ -118,6 +136,28 @@ update env msg model =
 
         ClearFilters ->
             follow env model (ServerList.fromQueryString "" model.list)
+
+        OpenTransfer opener level ->
+            TransferForm.open env opener { product = level.product, title = level.title, from = Just level.warehouse } model.transfer
+                |> (\( transfer, cmd ) -> ( { model | transfer = transfer }, Cmd.map TransferMsg cmd, Ok Nothing ))
+
+        TransferMsg inner ->
+            let
+                ( transfer, cmd, out ) =
+                    TransferForm.update env inner model.transfer
+
+                next =
+                    { model | transfer = transfer }
+            in
+            case out of
+                TransferForm.Stay ->
+                    ( next, Cmd.map TransferMsg cmd, Ok Nothing )
+
+                TransferForm.Sent ->
+                    follow env next (ServerList.refresh next.list) |> (\( m, more, o ) -> ( m, Cmd.batch [ Cmd.map TransferMsg cmd, more ], o ))
+
+                TransferForm.SignedOut _ ->
+                    ( next, Cmd.map TransferMsg cmd, Err () )
 
 
 follow : Views.Env -> Model -> ServerList.Step String Level -> ( Model, Cmd Msg, Out )
@@ -202,6 +242,26 @@ view ctx config model =
                 , Progress.view [ Progress.outOf (max 0 level.available) (max 1 level.onHand), Progress.ariaLabel (S.available locale), Progress.tone (progressTone level), Progress.settings settings ]
                 ]
 
+        transfer level =
+            let
+                opener =
+                    "transfer-" ++ level.product ++ "-" ++ level.warehouse
+            in
+            if level.available > 0 then
+                [ Button.view
+                    [ Button.secondary
+                    , Button.size Theme.Small
+                    , Button.id opener
+                    , Button.ariaLabel (A.transferOf locale level.title level.warehouseTitle)
+                    , Button.onClick (config.toMsg (OpenTransfer opener level))
+                    , Button.settings settings
+                    ]
+                    (A.transfer locale)
+                ]
+
+            else
+                []
+
         reorderNote level =
             if level.below then
                 Tooltip.wrap [ Tooltip.settings settings ] (S.belowReorder locale ++ ": " ++ String.fromInt level.point) (\attrs -> Html.span attrs [ Badge.status Theme.Warning (S.belowReorder locale) ])
@@ -229,22 +289,30 @@ view ctx config model =
                 , SegmentedControl.settings settings
                 ]
             ]
+        , TransferForm.notice ctx model.transfer |> Html.map (TransferMsg >> config.toMsg)
         , Narrowed.note ctx "stock" (Route.listHref org "stock-levels" "") (List.filter (\( name, _ ) -> name /= "below") (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (S.levelsList locale)
             , Table.settings settings
             , Table.columns
-                [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
-                , Table.link (Table.columnId "title") (S.product locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "products" r.product)) } [ Table.minWidth 220 ]
-                , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 130 ]
-                , count "onHand" (S.onHand locale) .onHand
-                , count "held" (S.held locale) .held
-                , count "reserved" (S.reserved locale) .reserved
-                , Table.custom (Table.columnId "available") (S.available locale) availableCell [ Table.alignRight, Table.width 150 ]
-                , count "incoming" (S.incoming locale) .incoming
-                , Table.money (Table.columnId "value") (S.value locale) .value [ Table.width 130 ]
-                , Table.custom (Table.columnId "below") "" reorderNote [ Table.unsortable, Table.width 170 ]
-                ]
+                ([ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
+                 , Table.link (Table.columnId "title") (S.product locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "products" r.product)) } [ Table.minWidth 220 ]
+                 , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 130 ]
+                 , count "onHand" (S.onHand locale) .onHand
+                 , count "held" (S.held locale) .held
+                 , count "reserved" (S.reserved locale) .reserved
+                 , Table.custom (Table.columnId "available") (S.available locale) availableCell [ Table.alignRight, Table.width 150 ]
+                 , count "incoming" (S.incoming locale) .incoming
+                 , Table.money (Table.columnId "value") (S.value locale) .value [ Table.width 130 ]
+                 , Table.custom (Table.columnId "below") "" reorderNote [ Table.unsortable, Table.width 170 ]
+                 ]
+                    ++ (if ctx.can "products.transfer" then
+                            [ Table.actions (Table.columnId "transfer") (A.transfer locale) transfer [ Table.width 120, Table.pinnedEnd ] ]
+
+                        else
+                            []
+                       )
+                )
             , Table.rowId Ids.string (\r -> r.product ++ "/" ++ r.warehouse)
             , Table.rowLabel (\r -> r.title ++ ", " ++ r.warehouseTitle)
             , Table.searchable

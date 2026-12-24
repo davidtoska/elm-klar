@@ -33,7 +33,7 @@ func TestWarehouseScopeRefusesOtherWarehouse(t *testing.T) {
 		t.Fatalf("message %q, warehouse %q", p.Message, title)
 	}
 	var rows int
-	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE entity_id=? AND action='adjust'`, oslo.ID).Scan(&rows)
+	_ = s.db.QueryRow(`SELECT count(*) FROM klar_audit WHERE entity_id=? AND action='adjust'`, oslo.ID).Scan(&rows)
 	if rows != 0 {
 		t.Fatal("a refused command left an audit row")
 	}

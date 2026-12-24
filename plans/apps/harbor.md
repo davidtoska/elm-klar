@@ -1852,13 +1852,15 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   on the API answer).
   Built with the lines in `count_lines`, not on the record, so no generic answer can show them; the
   ledger is read up to the moment a line was counted. Blind until posted, also in a recount.
-- [ ] **H39 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
+- [x] **H39 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
   (reason required, one transaction, both orders' flags recomputed, an audit row on both), the
   automatic allocation order (promise date, then order date) stated in the product `view`. Client:
   a typed "Transfer" form on a stock-level row and the product Stock tab (from, to, quantity,
   transit days and arrival date from `lanes`); "Release" and "Move reservation to..." on the
   product's Demand and supply tab. Tests: the two H39 tests; browser J25. Done when: those pass;
   `checkInvariants` is empty after a move.
+  Built as `products.transfer`, `orders.release-reservation` and `orders.move-reservation` (the last
+  two planner and manager), with one dialog "Release or move" on the product.
 - [ ] **H40 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
   `report-delay` with a new date (raises the order exception `supplier delay` and a work item for
   the buyer). Client: the supplier's portal home, answer a request for offers (money and date
