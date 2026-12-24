@@ -430,3 +430,10 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - A list search asked twice for every word. The app called `ServerList.refresh` on every address change, its own `replaceUrl` included. The documentation of `ServerList` names this mistake exactly ("Opening the page is not every address change"); it was missed because everything still looked right. `Load.addressChanged` and `ListAddress.opened` are the two entries now, and `perf.mjs` counts the requests.
 - The size of `main.js` (6.7 MB) is over COMMON's budget of 3.5 MB in every application. Nothing in this one brings it near: the client's own code is a small part.
 - klar-go covers the origin check, the body limits and the sweep of stored idempotency answers, so nothing was written here. Serving embedded files took one line (`fs.FS`).
+
+## Slice S44 (measure against the bar)
+
+- Walking the tour in one sitting found what the tests of the parts had not: beside the chip "Breached 1 d 8 h ago" the Due column said "16 d 4 h late". The chip counted from the server's time, the column from the browser's. A wrong clock on one machine would do the same to a real desk, and "Snooze for a day" would ask for the wrong day. The session now carries `servedAt` and `Settings.withNow` gets the server's time.
+- docs: `Settings.withNow` could say that an application with times from a server should give it the server's time, with the three lines that do it.
+- Gaps that are still worked around (`KLAR GAP` in the code): no `Klar.Image` for a picture the application itself serves (`Page/Ticket/Files.elm` draws it through `Markdown`), and a `TimePicker` without 24:00 (`Page/Sla/Calendar.elm` reads 00:00 as midnight). The rest are described under their slices above.
+- What the application does not do: customers do not sign in, mail is not sent or read, nobody can make the first administrator without `--demo`, and the extras X1 to X3 of the plan are not built.

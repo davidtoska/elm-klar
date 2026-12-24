@@ -94,6 +94,7 @@ init flags url key =
       , route = route
       , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) Page.Inbox.init) (Route.key route)
       , settings = settings
+      , clockSkew = 0
       , session = Booting
       , signIn = Page.SignIn.empty
       , userMenu = Menu.init "user-menu"
@@ -153,6 +154,14 @@ goGuarded route model =
 -- UPDATE
 
 
+{-| This moment on the server's clock. A due time comes from the server, so what is left of it
+must be counted from the same clock, also when this machine's clock is wrong.
+-}
+onServer : Model -> Time.Posix -> Time.Posix
+onServer model now =
+    Time.millisToPosix (Time.posixToMillis now + model.clockSkew)
+
+
 {-| Someone is signed in: the sign-in address becomes the dashboard, any other is opened.
 -}
 signedIn : Session.User -> Model -> ( Model, Cmd Msg )
@@ -168,7 +177,7 @@ signedIn user model =
             else
                 enter model.route next
     in
-    ( entered, Cmd.batch [ cmd, keepLocally entered.settings, Cmd.map LiveMsg (Live.start (locale entered)), Cmd.map InboxMsg (Page.Inbox.badges (locale entered)) ] )
+    ( entered, Cmd.batch [ cmd, Task.perform (ServerClock user.servedAt) Time.now, keepLocally entered.settings, Cmd.map LiveMsg (Live.start (locale entered)), Cmd.map InboxMsg (Page.Inbox.badges (locale entered)) ] )
 
 
 {-| The preferences in `localStorage`: the sign-in page reads them before anyone is known.
@@ -258,13 +267,20 @@ update msg model =
         Clock zone now ->
             case model.session of
                 SignedIn _ ->
-                    ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+                    ( { model | settings = Settings.withNow (onServer model now) model.settings }, Cmd.none )
 
                 _ ->
-                    ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
+                    ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow (onServer model now) }, Cmd.none )
 
         Tick now ->
-            ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+            ( { model | settings = Settings.withNow (onServer model now) model.settings }, Cmd.none )
+
+        ServerClock servedAt now ->
+            let
+                next =
+                    { model | clockSkew = servedAt - Time.posixToMillis now }
+            in
+            ( { next | settings = Settings.withNow (onServer next now) model.settings }, Cmd.none )
 
         GotSession (Ok user) ->
             signedIn user model

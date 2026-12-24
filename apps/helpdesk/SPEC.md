@@ -29,7 +29,9 @@ unassigned to me and me to unassigned. Every ticket change writes `ticket_events
 Customers do not sign in. A customer's messages are recorded by staff (mail, chat, phone
 intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents do not enter it (S15 removed that form).
 
-## Screens (14)
+## Screens
+
+The numbers are those of the first plan; later slices added screens with a letter or in the sections below.
 
 1. **Sign in**: email and password, one button per demo user (from `/api/demo-users`, demo mode only), server errors per field; in the language and mode kept in the browser. After a lost session or a deep link the person returns to the address asked for. (built, S6)
 2. **Dashboard**: open, breached, at-risk and unassigned counts, first-response and
@@ -107,6 +109,8 @@ customers, 10 500 tickets and about 25 000 messages.
 Table `attachments` (migration 24): `ticket_id`, `message_id`, `name`, `mime`, `size`, `bytes`, `uploaded_by`, `created_at`. A file is uploaded alone (`POST /api/attachments`, multipart `file` and `ticketId`; `ticket.reply` and membership of the queue; at most 2 MiB; PNG, JPEG, GIF, WebP, PDF or text, decided by the first bytes) and is then *unsent*: `message_id` is NULL, only its owner sees it (`unsent` in the ticket answer, so it survives a reload like the draft), and at most 10 wait on one ticket. A reply, a note (`POST /api/tickets/{id}/messages`) or a new ticket (`POST /api/tickets`) takes files over with `attachmentIds`; an id that is not my unsent file for that ticket refuses the whole write (422). `GET /api/attachments/{id}` (`ticket.read`) answers 404 when the ticket is not visible to the person or the file is someone else's unsent one. `DELETE /api/attachments/{id}` removes my own unsent file; a sent one is 409 `attachmentSent`. A merge moves the sent files with their messages. The scheduler deletes an unsent file after 1 day (no ticket) or 30 days (on a ticket). The printed ticket names the files.
 
 Migration 25 (S43) adds indexes only: the two name lists, one covering index for the reports, commented ratings, agents' public replies, articles by date, and the ticket list in its two time orders with the queue in the index.
+
+`GET /api/session`, sign-in and the demo switch carry `servedAt`, the server's own time in milliseconds (S44). The client counts every "left" and "late" from the server's clock, not from the clock of the person's machine.
 
 In the client `Attach.elm` holds the queue (`UploadQueue`, one request and one key per file, progress, Retry, Cancel, Remove) for both the reply box and the new-ticket form; a send waits until no file is on its way or failed. Pictures are drawn in the conversation, every file has a download link with its size (`Page/Ticket/Files.elm`). Deviation: a klar-go file answer is always a download, so a picture opened from its link is saved, not shown in a tab.
 

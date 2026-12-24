@@ -33,9 +33,13 @@ func TestSessionCookie(t *testing.T) {
 		Permissions []string `json:"permissions"`
 		Demo        bool     `json:"demo"`
 		Prefs       any      `json:"preferences"`
+		ServedAt    int64    `json:"servedAt"`
 	}
 	c := e.lead()
 	c.get("/api/session", &s)
+	if s.ServedAt != testNow.UnixMilli() {
+		t.Errorf("servedAt = %d, want the server clock", s.ServedAt)
+	}
 	if !s.Demo || len(s.Permissions) == 0 || s.Permissions[0] > s.Permissions[len(s.Permissions)-1] {
 		t.Fatalf("session answer: %+v", s)
 	}

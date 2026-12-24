@@ -25,6 +25,7 @@ type alias User =
     , signature : String
     , availability : String
     , notificationsOff : List String
+    , servedAt : Int
     }
 
 
@@ -46,7 +47,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, signature = "", availability = "online", notificationsOff = [] })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, signature = "", availability = "online", notificationsOff = [], servedAt = 0 })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -65,10 +66,16 @@ users =
 
 {-| The answer of `GET /api/session` (and sign-in): the user, the permissions, the
 preferences (the object `Settings.encodePreferences` writes, kept as it came and read by
-`Settings.preferencesDecoder`; null before the first save) and `demo`.
+`Settings.preferencesDecoder`; null before the first save), `demo`, and `servedAt`, the
+server's own time in milliseconds.
 -}
 session : Decoder User
 session =
+    D.map2 (\servedAt u -> { u | servedAt = servedAt }) (D.field "servedAt" D.int) signedInUser
+
+
+signedInUser : Decoder User
+signedInUser =
     D.map7
         (\u permissions preferences demo zone queues profile ->
             { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues, singleKeys = profile.singleKeys, signature = profile.signature, availability = profile.availability, notificationsOff = profile.notificationsOff }

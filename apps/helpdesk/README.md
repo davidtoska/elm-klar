@@ -4,30 +4,36 @@ Customer support tickets with SLA timers, built with Klar (Elm), a Go HTTP serve
 SQLite. See [SPEC.md](SPEC.md) for the screens, roles and data model, and
 [FINDINGS.md](FINDINGS.md) for what the application found missing or awkward in Klar.
 
-Status: slices S1 to S6 (S5: path routes, pages with their own state behind a `Context`,
-`Accept-Language` from the chosen language on every request, elm-test; S6: language, mode and density kept per
-user on the server and in `localStorage` so the sign-in page already speaks the person's language, one exit for a lost
-session (401) that returns to the asked address, demo users on the sign-in page from `/api/demo-users`, theme plum,
-browser cases C2, C2b, C3, C9, C10). The Go server is complete for the specified API; the Elm client has
-sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its properties column (S15), the new ticket form, customers and organisations (list and detail), settings, and (S18) the inbox with keyboard triage, Take next, Undo and snooze
-(`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA plans
-and the audit log (the last three for team leads). S25 (reports): `GET /api/reports/sla` and `/api/reports/volume` (`report.read`; `from`, `to` at most 731 days, daily buckets up to 120 days and monthly above, `queue`), each number with the list query that opens the same tickets; `Page/Reports.elm`, `Page/Reports/Frame.elm`, `Sla.elm`, `Volume.elm`, routes `/reports/sla` and `/reports/volume`; Go tests `TestSlaReportAgreesWithList`, `TestVolumeBacklogIdentity`, `TestTopReasons`, `TestMonthlyBuckets`; browser file `scripts/browser-reports.test.mjs` (J17, D1 step 8, 731 days). S26 (users and roles): `Page/Admin.elm` with `Admin/Users.elm`, `UserEdit.elm`, `Roles.elm`, routes `/admin/users`, `/admin/users/:id`, `/admin/roles`; `GET /api/users?page=`, `GET /api/users/{id}`, `server/users_admin.go`; Go tests `TestUsersListAndDetail`, `TestDeactivateUnassigns`, `TestSelfDemotionRefused`; browser file `scripts/browser-admin.test.mjs`. S24 (finished): audit Actor and Period filters in the bar (cases in `scripts/browser-audit.test.mjs`); `GET /api/audit/export.csv`, `GET /api/print/ticket/{id}`, the audit Drawer with Diff, the print page (`Page/Print.elm`, `public/print.css`, port `printPage`), browser file `scripts/browser-audit.test.mjs`; Go tests `TestAuditFilters`, `TestAuditExportCsv`, `TestPrintHidesNotes`. S23 (dashboard): the eleven tiles of `GET /api/dashboard/{tile}?scope=me|queues|all&days=` (counts, compliance, csat, flow, byQueue, slaStates, backlogAge, dueNext, badRatings, agentLoad, mrrAtRisk), each with the list query that opens the same tickets; `Page/Dashboard.elm`, `Api/Dashboard.elm`; Go tests `TestDashboardTilesAgreeWithList`, `TestDashboardScopes`; browser file `scripts/browser-dashboard.test.mjs` (J23, a failing tile). `?fail=1` fails one tile in demo mode. List filter `when=solvedToday` added. S20: the command palette (`Ctrl+K`), the search page (`/search?q=`, FTS5 over messages), the shortcut help (`?`), `g` sequences and a Settings switch for single-key shortcuts; `GET /api/search`, `PUT /api/me`; browser cases C11 and K1 in `scripts/browser-keys.test.mjs`; Go tests `TestSearchKinds`, `TestSearchFtsFollowsNewMessages`, `TestSearchInjection`, `TestSearchBudget`, `TestProfile`.
+All planned slices are built (S1 to S44; the plan is `plans/apps/helpdesk.md`). The optional extras X1 to X3 (import of
+customers from CSV, a public survey page, a shift plan for agents) are not.
 
-S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice between keeping mine and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
+## The guided tour
 
-S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
+Five minutes with `npm start`. `scripts/browser-tour.test.mjs` walks the same eight steps through the same controls. The
+tickets named here are made for the tour and are the same in every demo database, but the desk ages: with a database that has been
+open for days other tickets come first. Delete `data/helpdesk.sqlite` to start again.
 
-S28 (macros): `/macros` lists macros grouped by queue (languages, actions, use count, active switch); `/macros/new` and `/macros/:id` edit one with an English and a Norwegian body, placeholder buttons, ordered actions and a live preview; applying a macro writes the customer's language (English with a visible note when the macro has no Norwegian text). API: `POST /api/macros/preview`, macros carry `bodies`, `actions`, `queueId`, `active`, `usageCount`, `version`; `GET /api/macros` lists only active macros of the person's queues unless they hold `macro.write`. Browser file: `scripts/browser-macros.test.mjs`.
-
-S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
-
-S34 (writing the knowledge base): an agent writes an article at `/kb/new` and asks a named editor for a review; the editor finds it under "Waiting for your review" on `/kb` and approves it or returns it with a comment; every save is a version that can be compared and restored; `i` in the reply box inserts a link to an article, and the article counts the tickets it was used in. Browser file `scripts/browser-kb-write.test.mjs` (J14 and four more). Articles are written in one language each (English or Norwegian); the app does not translate them.
-
-S27 (notifications): the bell shows the newest ten as a `NotificationCenter` with a link to `/notifications` (the full list); read, dismiss and read-all go to `POST /api/notifications/read|dismiss`; Settings, tab Notifications, switches a kind off (`users.notification_kinds_off`). Browser file `scripts/browser-notifications.test.mjs` (N1, N2).
-
-S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the tab is visible; when tickets changed, the dashboard, My queue, the ticket list (rows only) and the open ticket (detail only, the reply box and its draft stay) ask again and keep their old rows until the answer arrives. The header has a Live mark that pauses the polls, a bell (unread count from `GET /api/notifications`, the newest ten in a popover, each linking to its ticket) and, after two failed polls, an offline banner with Try again. With `--demo` the Demo menu has Simulate new ticket and, on a ticket, Simulate a customer rating (`POST /api/demo/new-ticket`, `/api/demo/csat`). `--simulate --simulate-interval 300ms` makes the desk move; the browser file `scripts/browser-live.test.mjs` (C16, L1 to L4) starts its own server that way. The ticker and the handlers share `insertTicket` and `recordRating` (`server/ticket_make.go`).
-
-S18 (inbox triage): `/inbox` with five views as tabs with counts, a `WorkQueue` beside the selected ticket (conversation, reply box with its draft, properties), every key of plan section 7 that is built (`src/Keys.elm`), Take next (`POST /api/inbox/next`, one statement, two agents never get the same ticket), snooze (`POST /api/tickets/{id}/snooze`, migration 12, woken by a customer message or the scheduler), next-after-action with an Undo toast, and the selected ticket in the address (`?t=`). Go: TestTakeNextIsAtomic, TestInboxOrder, TestInboxNeedsReply, TestSnooze. Browser: `scripts/browser-inbox.test.mjs`.
+1. Press **Sign in as Ada Lindqvist (agent)**. The dashboard shows her own tickets: what needs a reply, what is at risk, what she
+   solved today, her ratings and what is due next. Every number opens the list behind it. "Live" pauses the updates.
+2. Press `g` then `i`: the inbox opens on "Needs reply" with "Charged twice for the November invoice" (breached) among the
+   first. `j` and `k` move and the ticket follows. Press `m` and choose "Refund issued": the reply greets the customer by first
+   name. `Ctrl+Enter` sends it and solves the ticket, the queue moves on, and a toast offers Undo. `x` takes the next ticket.
+3. Tickets: find "Webhook signature check fails after key rotation". In the Demo menu choose "Simulate Jonas Moen replying here":
+   a banner says that he is replying. Write a reply, choose "Simulate customer reply", and send: the new message is shown above
+   your draft, with Review and Send anyway. Reload the page: the draft is still there.
+4. Find "SSO login loop for new employees". It waits for the customer, so its SLA is paused; the SLA tab shows the plan, the
+   targets and the paused time. Set it to open: the due time has moved by the time it waited.
+5. In the user menu, switch to Leon Berg. Open a new ticket, choose Assistant beside Details, and let it propose: queue, priority, contact
+   reason, tags and a reply, each with its reason and the solved tickets behind it. Approve two and reject the rest; a
+   rejection needs a reason. The assistant is simulated (see below).
+6. Find "Cannot download the October export" and open the newer of the two: "Possible duplicate: #n, 25 min earlier". Compare
+   and merge. Then find the problem "Webhook deliveries delayed", open Related and solve its linked incidents: every
+   customer gets the reply with their own name.
+7. Tickets, Saved views, "Breached SLA". Select the rows and choose "Assign round robin": it says how many it changed. In
+   Automations, open the run log for what each rule did, and "Pending 72 hours: remind" under Time-based: its second step counts the
+   tickets it matches now.
+8. SLA report: press the Technical bar, and the list opens with the same tickets and the same number. In Settings,
+   Appearance, choose Norsk bokmål and dark; then print a ticket: the paper stays light, without the internal notes.
 
 ## Run
 
@@ -73,6 +79,25 @@ up. Migrations run at start, each once; an older program refuses a newer databas
 What the server refuses before a handler runs: a write from another origin (403), a body above
 its limit (413; 1 MiB for JSON, 2 MiB for an attachment), a write without an `Idempotency-Key`. Stored answers to those keys
 are swept after a day.
+
+## Against the bar
+
+Section 11 of the plan, measured 24 December 2026. The machine was running other builds, so times are upper bounds.
+
+| Measure | Target | Now |
+| --- | --- | --- |
+| Routed screens | 36 | 42 routes besides sign-in and Not found; every one is opened in both languages by `browser-language.test.mjs` |
+| Application code | 26 000 lines | Elm 34 400, Go 15 700 without the seed's text, Go tests 9 200 |
+| File sizes | Elm 800, Go 600 lines | the largest are 796 and 580 |
+| Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **28 to 32 s on the busy machine**, 15.9 s when last measured alone |
+| Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
+| Roles | 5 roles, 33 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 204 functions, 80 %; `-short` took 117 to 168 s on the busy machine and **was not measured alone** |
+| elm-test | 35 | 120 |
+| Browser | 43 cases | 118 cases in 24 files; the time of all files together was not measured |
+| Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
+| Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
+| Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
 
 ## Demo users
 
@@ -136,35 +161,31 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
 
 ## Test
 
-    npm test          # go test ./server
-    npm run test:elm      # elm-test --offline: routes, list addresses, form errors
-    npm run test:browser  # browser.test.mjs (34 cases), browser-live.test.mjs (5), browser-inbox.test.mjs (6: J1 J2 J20 C14 N1 D1)
-    npm run verify    # Elm build, the Go tests, then the browser cases
+    npm test              # go test ./server; add -short to leave the full seed out
+    npm run test:elm      # elm-test --offline
+    node --test scripts/browser-tour.test.mjs    # one browser file; each starts its own server and database
+    npm run verify        # Elm build, the Go tests, then browser.test.mjs
+    node scripts/perf.mjs # the budgets, at the full seed
 
-The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
-field, idempotent writes, version conflicts, permissions, the SLA and macro behaviour, the
-audit row of every write, the dashboard, migrations and the size and determinism of the seed.
-One test seeds the full 10 500 tickets twice and takes about half a minute on a busy machine.
+The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
+the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.
+`TestEveryRouteHasATest` fails when a route has none.
 
 ## Layout
 
-    server/   main.go routes.go http.go store.go list.go auth.go audit.go export.go seed.go
-              tickets.go messages.go macros.go sla.go customers.go organisations.go users.go
-              views.go search.go dashboard.go calendar.go sla_plans.go sla_seed.go *_test.go (harness_test.go has the shared helpers)
-    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, R1, N1, K1, D0, C2, C2b, C3, C9, C10, J4, C8, C4/C12, C15, J8, J9, J9b, J8b, C7, J3, J7, J20, K2)
-    tests/    RouteTest.elm ListUrlTest.elm SubmissionTest.elm (npm run test:elm, 17 cases)
-    src/      Main.elm (flags, the preferences port, session, shell, one state per page; 599 lines) Types.elm (Model, Msg) View.elm (shell, dispatch)
-              Context.elm (Context in, Out back: Go, Address, SessionEnded, Notify) Route.elm (path routes)
-              Api.elm (transport with Accept-Language and Idempotency-Key, Failure, toProblem, toSubmission, listUrl)
-              Api/Tickets.elm Api/Session.elm (decoders)
-              Copy.elm Copy/Session.elm Copy/Customers.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
-    src/Page/ SignIn Tickets Ticket (own state, update and Out) Dashboard Settings NotFound Customers Organisations
-              NewTicket Ticket/Properties Ticket/Facts Ticket/Banner Inbox Views Macros Sla Audit
-              Keys.elm (every shortcut, one list; tests/ShortcutTest.elm checks Shortcut.conflicts) Api/Inbox.elm
-    routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /inbox, /inbox/mine?t=12, /settings ...
-              the server answers index.html for every path that is neither /api/ nor a file
-    public/   index.html boot.js (flags: seed, language, preferences from localStorage `helpdesk.preferences`; the
-              port `savePreferences`) (main.js is built)
+    server/     one Go package. routes.go has every route with its permission; store.go the migrations; seed*.go and topics_*.go the
+                synthetic company; perf_test.go the budgets. A subject has its reads, its writes and its tests in files that start
+                with its name (tickets, inbox, kb, sla, automation, reports, organisation, ...).
+    src/        Main.elm (session, shell, update), Load.elm (what an address asks for), Answer.elm (what a page asks of Main),
+                View.elm and AppView.elm (the pages in the shell), Types.elm, Route.elm, Context.elm, Keys.elm (every shortcut)
+    src/Api/    decoders and requests; Api.elm sends the language and the Idempotency-Key and reads the errors
+    src/Copy/   the words, English and Norwegian; Names.elm names the codes of the server
+    src/Page/   one module per page, with its parts in a folder of the same name
+    tests/      elm-test
+    scripts/    server.mjs (starts a server for a test), browser*.test.mjs, perf.mjs
+    public/     index.html, boot.js, print.css, embed.go; main.js is built
+
+The server answers index.html for every path that is neither under /api/ nor a file.
 
 ## The seed at scale (S11, partial)
 
@@ -237,3 +258,23 @@ The assistant on the ticket page is not an AI model and calls no outside service
 ## S32 Problems, incidents, follow-ups
 
 Migration 20: `tickets.problem_id` and `follow_up_of` (and a link of older databases by the fixture names). `POST /api/tickets/{id}/link` (ticket.update) links an incident to an open problem or unlinks it (`{problemId: n|null}`; 409 `notIncident`, `problemClosed`). `POST /api/tickets/{id}/solve-incidents` (ticket.bulk) sends one public reply per active linked incident, each with its own customer's placeholders (`body`, or a `macroId` read in each customer's language), solves them in one transaction and answers `{solved, detail}`. Solving an incident of an unsolved problem by hand is 409 `problemUnsolved` until `solveAnyway` is sent (the reply box asks to send again). A customer message on a closed ticket creates a follow-up ticket (`follow_up_of`, same customer, queue, priority and reason, a system message on both) and a message on a merged ticket goes to its target. The ticket answer carries `problem`, `incidents` (50), `incidentCount`, `followUpOf`, `followUps`; the list filter is `problem=linked|none|<id>`. Client: `Page/Ticket/Problem.elm` on the Related tab (link picker, linked incidents, reply text, count dialog). Seed: the fixture problem is linked to its incidents. Tests: `TestSolveIncidents`, `TestLinkProblem`, `TestClosedTicketCreatesFollowUp`, browser `J16` in `scripts/browser-problems.test.mjs`.
+
+## What the slices added
+
+Newer slices describe themselves in SPEC.md and in the sections above.
+
+S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice between keeping mine and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
+
+S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
+
+S28 (macros): `/macros` lists macros grouped by queue (languages, actions, use count, active switch); `/macros/new` and `/macros/:id` edit one with an English and a Norwegian body, placeholder buttons, ordered actions and a live preview; applying a macro writes the customer's language (English with a visible note when the macro has no Norwegian text). API: `POST /api/macros/preview`, macros carry `bodies`, `actions`, `queueId`, `active`, `usageCount`, `version`; `GET /api/macros` lists only active macros of the person's queues unless they hold `macro.write`. Browser file: `scripts/browser-macros.test.mjs`.
+
+S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
+
+S34 (writing the knowledge base): an agent writes an article at `/kb/new` and asks a named editor for a review; the editor finds it under "Waiting for your review" on `/kb` and approves it or returns it with a comment; every save is a version that can be compared and restored; `i` in the reply box inserts a link to an article, and the article counts the tickets it was used in. Browser file `scripts/browser-kb-write.test.mjs` (J14 and four more). Articles are written in one language each (English or Norwegian); the app does not translate them.
+
+S27 (notifications): the bell shows the newest ten as a `NotificationCenter` with a link to `/notifications` (the full list); read, dismiss and read-all go to `POST /api/notifications/read|dismiss`; Settings, tab Notifications, switches a kind off (`users.notification_kinds_off`). Browser file `scripts/browser-notifications.test.mjs` (N1, N2).
+
+S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the tab is visible; when tickets changed, the dashboard, My queue, the ticket list (rows only) and the open ticket (detail only, the reply box and its draft stay) ask again and keep their old rows until the answer arrives. The header has a Live mark that pauses the polls, a bell (unread count from `GET /api/notifications`, the newest ten in a popover, each linking to its ticket) and, after two failed polls, an offline banner with Try again. With `--demo` the Demo menu has Simulate new ticket and, on a ticket, Simulate a customer rating (`POST /api/demo/new-ticket`, `/api/demo/csat`). `--simulate --simulate-interval 300ms` makes the desk move; the browser file `scripts/browser-live.test.mjs` (C16, L1 to L4) starts its own server that way. The ticker and the handlers share `insertTicket` and `recordRating` (`server/ticket_make.go`).
+
+S18 (inbox triage): `/inbox` with five views as tabs with counts, a `WorkQueue` beside the selected ticket (conversation, reply box with its draft, properties), every key of plan section 7 that is built (`src/Keys.elm`), Take next (`POST /api/inbox/next`, one statement, two agents never get the same ticket), snooze (`POST /api/tickets/{id}/snooze`, migration 12, woken by a customer message or the scheduler), next-after-action with an Undo toast, and the selected ticket in the address (`?t=`). Go: TestTakeNextIsAtomic, TestInboxOrder, TestInboxNeedsReply, TestSnooze. Browser: `scripts/browser-inbox.test.mjs`.

@@ -80,6 +80,7 @@ type alias Model =
     , route : Route
     , shell : AppShell.State Route
     , settings : Settings
+    , clockSkew : Int -- milliseconds the server is ahead of this machine
     , session : Session
     , signIn : Page.SignIn.Form
     , userMenu : Menu.State
@@ -120,6 +121,7 @@ type alias Model =
 type Msg
     = ShellMsg AppShell.Msg
     | Clock Time.Zone Time.Posix
+    | ServerClock Int Time.Posix
     | Tick Time.Posix
     | GotSession (Result Api.Failure Api.User)
     | SignInMsg Page.SignIn.Msg
