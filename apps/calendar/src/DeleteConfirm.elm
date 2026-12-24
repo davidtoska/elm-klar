@@ -1,4 +1,4 @@
-module DeleteConfirm exposing (Model, Msg, Pending(..), ask, init, update, view)
+module DeleteConfirm exposing (Model, Msg, Pending(..), ask, init, isOpen, update, view)
 
 {-| The confirmation before something is deleted: an event (one occurrence or the whole
 series), a calendar, or a calendar taken off the person's list. The request is sent
@@ -280,3 +280,10 @@ view model =
                     ( "Are you sure?", [] )
     in
     ConfirmDialog.view DialogMsg (common ++ attributes) model.dialog question
+
+
+{-| Is the question on screen?
+-}
+isOpen : Model -> Bool
+isOpen model =
+    ConfirmDialog.isOpen model.dialog

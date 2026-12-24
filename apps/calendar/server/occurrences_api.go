@@ -26,6 +26,7 @@ type occurrenceQuery struct {
 	calendars      []string
 	allCalendars   bool
 	holidays       bool
+	match          string // only events with this text in the title or the place (the search)
 }
 
 func parseOccurrenceQuery(c *Ctx) (*occurrenceQuery, error) {
@@ -125,6 +126,10 @@ WHERE o.start_utc < ? AND o.end_utc >= ? AND e.status <> 'cancelled' AND `
 
 func queryOccurrences(tx *sql.Tx, email, condition string, args []any, q *occurrenceQuery, invited bool) ([]occurrenceRecord, error) {
 	full := append([]any{email, email, q.hi + zoneSlack, q.lo - zoneSlack}, args...)
+	if q.match != "" {
+		condition += ` AND (fold(e.summary) LIKE ? ESCAPE '\' OR fold(e.location) LIKE ? ESCAPE '\')`
+		full = append(full, likePattern(q.match), likePattern(q.match))
+	}
 	rows, err := tx.Query(occurrenceSelect+condition+" ORDER BY o.start_utc,o.calendar_id,o.event_id LIMIT ?", append(full, maxRows+1)...)
 	if err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-module Event.Details exposing (Model, Msg, close, init, open, refresh, update, view)
+module Event.Details exposing (Model, Msg, close, init, open, refresh, shortcuts, update, view)
 
 {-| The dialog that shows an event, and the state it needs: which occurrence is shown and
 whether the dialog is open. Editing, deleting and answering an invitation are asked of the
@@ -6,11 +6,16 @@ shell as an `Out`; the dialog itself is drawn by `EventDetails`.
 -}
 
 import Context exposing (Out(..))
+import Copy.Event
+import Copy.Replies
+import Copy.Search
 import Editor
 import EventDetails
-import Gcal exposing (Event, ResponseStatus)
+import Gcal exposing (Event, ResponseStatus(..))
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
+import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Occurrence exposing (Occurrence)
 
 
@@ -104,6 +109,33 @@ update msg model =
 
         Respond event status ->
             ( model, Cmd.none, [ Answer event status ] )
+
+
+{-| The keys of the dialog while it is open: `e` and Delete for one's own event, `y`, `m` and `n`
+for an invitation. The dialog has no text field, so they may fire inside it.
+-}
+shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut msg)
+shortcuts toMsg l model =
+    let
+        on keys label msg =
+            Shortcut.shortcut keys (Copy.Event.pageTitle l) label (toMsg msg) |> Shortcut.inInputs
+
+        reply char key status occ =
+            on (Shortcut.char char) (Copy.Replies.answerNames l key) (Respond occ.event status)
+    in
+    case ( Modal.isOpen model.modal, model.shown ) of
+        ( True, Just occ ) ->
+            if EventDetails.isEditable occ then
+                [ on (Shortcut.char 'e') (Copy.Event.edit l) (Edit occ), on Shortcut.delete (Copy.Search.deleteEvent l) (Delete occ) ]
+
+            else if EventDetails.isGuest occ then
+                [ reply 'y' "accepted" Accepted occ, reply 'm' "tentative" Tentative occ, reply 'n' "declined" Declined occ ]
+
+            else
+                []
+
+        _ ->
+            []
 
 
 view : Model -> Overlay Msg

@@ -111,6 +111,13 @@ prefill query state =
                 "description" ->
                     Form.set fields.description value s
 
+                "guest" ->
+                    let
+                        guests =
+                            Form.get fields.guests s ++ [ value ]
+                    in
+                    s |> Form.setOptions fields.guests (List.map (\g -> Select.option g g) guests) |> Form.set fields.guests guests
+
                 _ ->
                     s
     in

@@ -1,4 +1,4 @@
-module Navigation exposing (entries, keys)
+module Navigation exposing (entries, keys, places)
 
 {-| The side navigation: the pages a person may open, with the number of invitations waiting on
 the invitations page. The room requests are only listed for those who decide them.
@@ -44,37 +44,59 @@ keys =
                 EventEditPage ->
                     "event-edit"
 
+                SearchPage ->
+                    "search"
+
                 NotFoundPage ->
                     "not-found"
         )
         [ CalendarPage, EventsPage, RoomsPage, RoomRequestsPage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
-entries : { invitations : Int, permissions : List String, locale : Locale } -> List (SideNav.Entry Page msg)
-entries config =
+{-| A page a person may open: its entry in the navigation, in the command palette, and the letter
+after `g` that opens it.
+-}
+type alias Place =
+    { page : Page, label : String, href : String, icon : Icon.Icon, key : Maybe Char }
+
+
+places : { a | permissions : List String, locale : Locale } -> List Place
+places config =
     let
-        item page en nb href =
-            SideNav.item keys { key = page, label = Locale.pick config.locale { en = en, nb = nb }, href = href }
+        may permission allowed =
+            if List.member permission config.permissions then
+                [ allowed ]
+
+            else
+                []
+
+        place page en nb href icon key =
+            { page = page, label = Locale.pick config.locale { en = en, nb = nb }, href = href, icon = icon, key = key }
     in
     List.concat
-        [ [ item CalendarPage "Calendar" "Kalender" "#/" |> SideNav.withIcon Icon.calendar
-          , item EventsPage "Events" "Hendelser" "#/events" |> SideNav.withIcon Icon.list
-          , item RoomsPage "Rooms" "Rom" "#/rooms" |> SideNav.withIcon Icon.building
+        [ [ place CalendarPage "Calendar" "Kalender" "#/" Icon.calendar (Just 'c')
+          , place EventsPage "Events" "Hendelser" "#/events" Icon.list (Just 'e')
+          , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
           ]
-        , if List.member "room.decide" config.permissions then
-            [ item RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" |> SideNav.withIcon Icon.inbox ]
-
-          else
-            []
-        , [ item WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" |> SideNav.withIcon Icon.briefcase
-          , item InvitationsPage "Invitations" "Invitasjoner" "#/invitations"
-                |> SideNav.withIcon Icon.mail
-                |> (if config.invitations > 0 then
-                        SideNav.withCount config.invitations
-
-                    else
-                        identity
-                   )
-          , item ImportPage "Connections and import" "Tilkoblinger og import" "#/import" |> SideNav.withIcon Icon.upload
+        , may "room.decide" (place RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" Icon.inbox (Just 'q'))
+        , [ place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
+          , place InvitationsPage "Invitations" "Invitasjoner" "#/invitations" Icon.mail (Just 'i')
+          , place ImportPage "Connections and import" "Tilkoblinger og import" "#/import" Icon.upload Nothing
           ]
         ]
+
+
+entries : { invitations : Int, permissions : List String, locale : Locale } -> List (SideNav.Entry Page msg)
+entries config =
+    places config
+        |> List.map
+            (\place ->
+                SideNav.item keys { key = place.page, label = place.label, href = place.href }
+                    |> SideNav.withIcon place.icon
+                    |> (if place.page == InvitationsPage && config.invitations > 0 then
+                            SideNav.withCount config.invitations
+
+                        else
+                            identity
+                       )
+            )

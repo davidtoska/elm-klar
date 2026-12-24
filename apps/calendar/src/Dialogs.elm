@@ -1,4 +1,4 @@
-module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, settingsOf, start, update)
+module Dialogs exposing (Model, Msg, apply, init, newCalendar, overlays, settingsOf, shortcuts, start, update)
 
 {-| The four dialogs of the signed-in shell: the event details, the event editor, the
 confirmation before a deletion and the calendar dialog. They open one another (details
@@ -14,9 +14,10 @@ import DeleteConfirm exposing (Pending(..))
 import Event.Details as Details
 import Event.Quick as Quick
 import Gcal exposing (CalendarEntry, Event, ResponseStatus(..))
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote exposing (Problem)
+import Klar.Shortcut exposing (Shortcut)
 import Klar.Theme as Theme
 import Time
 
@@ -189,6 +190,17 @@ ask : Pending -> String -> Model -> ( Model, Cmd Msg, List Out )
 ask pending opener model =
     DeleteConfirm.ask pending opener model.confirm
         |> (\( s, cmd ) -> ( { model | confirm = s }, Cmd.map ConfirmMsg cmd, [] ))
+
+
+{-| The keys of the dialog on top: the event details have some, the question before a deletion has none.
+-}
+shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut msg)
+shortcuts toMsg l model =
+    if DeleteConfirm.isOpen model.confirm then
+        []
+
+    else
+        Details.shortcuts (DetailsMsg >> toMsg) l model.details
 
 
 {-| For `AppShell.overlays`, in the order they are laid over the page.

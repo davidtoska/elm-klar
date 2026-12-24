@@ -362,6 +362,7 @@ view ctx model =
                     , TextInput.id "event-title"
                     , TextInput.value editor.summary
                     , TextInput.onInput Summary
+                    , TextInput.onEnter Save
                     , TextInput.placeholder "Add a title"
                     ]
                 , Switch.view [ Switch.label "All day", Switch.checked editor.allDay, Switch.onCheck AllDay, Switch.id "event-all-day" ]

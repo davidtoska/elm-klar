@@ -19,8 +19,10 @@ type alias Shown a =
     { a | mode : Mode, focus : Date, grid : TimeGrid.State }
 
 
-spanOf : Mode -> TimeGrid.Span
-spanOf mode =
+{-| The span of a view. Without weekends a week is a work week; a month always has seven days.
+-}
+spanOf : Bool -> Mode -> TimeGrid.Span
+spanOf weekends mode =
     case mode of
         DayMode ->
             TimeGrid.day
@@ -32,7 +34,11 @@ spanOf mode =
             TimeGrid.month Time.Mon
 
         _ ->
-            TimeGrid.week Time.Mon
+            if weekends then
+                TimeGrid.week Time.Mon
+
+            else
+                TimeGrid.workWeek
 
 
 {-| The focus one period earlier (`-1`) or later (`1`).

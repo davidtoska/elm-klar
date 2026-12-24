@@ -26,6 +26,7 @@ type Page
     | RoomRequestsPage
     | EventPage
     | EventEditPage
+    | SearchPage
     | NotFoundPage
 
 
@@ -51,6 +52,7 @@ type Route
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | EventFind (Maybe { calendarId : String, eventId : String })
+    | Search
     | NotFound
 
 
@@ -65,6 +67,9 @@ parse url =
 
         [ "", "events" ] ->
             Events
+
+        [ "", "search" ] ->
+            Search
 
         [ "", "rooms" ] ->
             RoomsBoard Nothing
@@ -208,6 +213,9 @@ href route =
         EventFind target ->
             href (EventEdit target) ++ "/find"
 
+        Search ->
+            "#/search"
+
         NotFound ->
             "#/not-found"
 
@@ -248,6 +256,9 @@ page route =
         EventFind _ ->
             EventEditPage
 
+        Search ->
+            SearchPage
+
         NotFound ->
             NotFoundPage
 
@@ -263,6 +274,9 @@ navPage current =
 
         EventEditPage ->
             EventsPage
+
+        SearchPage ->
+            CalendarPage
 
         NotFoundPage ->
             CalendarPage
@@ -320,6 +334,9 @@ title locale route =
         EventFind _ ->
             pick "Find a time · Calendar" "Finn et tidspunkt · Kalender"
 
+        Search ->
+            pick "Search · Calendar" "Søk · Kalender"
+
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"
 
@@ -334,7 +351,7 @@ fragmentPath url =
         |> Maybe.withDefault ""
 
 
-{-| The query of the events list as the address holds it (`#/events?q=a&sort=title`),
+{-| The query of a page as the address holds it (`#/events?q=a&sort=title`),
 without the question mark.
 -}
 eventsQuery : Url -> String

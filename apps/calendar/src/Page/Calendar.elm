@@ -1,25 +1,7 @@
 module Page.Calendar exposing
-    ( Model
-    , Msg(..)
-    , clockMoved
-    , enter
-    , entries
-    , init
-    , loadCalendars
-    , occurrences
-    , openDemoWeek
-    , openRoute
-    , overlays
-    , quietly
-    , refresh
-    , replaceEntry
-    , returnFocus
-    , scrollToMorning
-    , setSecondZone
-    , shownDate
-    , signedOut
-    , tick
-    , update
+    ( Model, Msg(..), init, update, overlays
+    , enter, openRoute, openDemoWeek, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
+    , entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
     )
 
 {-| The calendar page: the grid (day, work week, week, month) or the agenda, moving
@@ -28,6 +10,10 @@ for the period on screen.
 
 The dialogs that start here (the event editor, the details, the confirmation) are other
 modules; this one asks for them through `Out`.
+
+@docs Model, Msg, init, update, overlays
+@docs enter, openRoute, openDemoWeek, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
+@docs entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
 
 -}
 
@@ -51,6 +37,7 @@ import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
+import Page.Calendar.Choices as Choices exposing (Choices)
 import Page.Calendar.Draft as Draft
 import Page.Calendar.Load as Load
 import Page.Calendar.Move as Move
@@ -91,6 +78,7 @@ type alias Model =
     , more : Int
     , context : ContextMenu.State String
     , move : Move.Model
+    , choices : Choices.Model
     }
 
 
@@ -125,6 +113,7 @@ type Msg
     | GotReplied (Result Problem Event)
     | Undo Undoable
     | MoveMsg Move.Msg
+    | ChoicesMsg Choices.Msg
 
 
 {-| The page for an address: a dated address opens that period.
@@ -153,7 +142,7 @@ init route =
     , ticket = 0
     , mode = mode
     , focus = focus
-    , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf mode) |> TimeGrid.showDate focus
+    , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf True mode) |> TimeGrid.showDate focus
     , moving = Nothing
     , returnTo = Nothing
     , mini = Calendar.init "mini-calendar"
@@ -162,6 +151,7 @@ init route =
     , more = 0
     , context = ContextMenu.init "agenda-context"
     , move = Move.init
+    , choices = Choices.init
     }
 
 
@@ -169,7 +159,7 @@ init route =
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | calendars = Loading, items = [], stale = [], days = Dict.empty }
+    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init }
 
 
 entries : Model -> List CalendarEntry
@@ -247,6 +237,13 @@ setSecondZone name model =
 
     else
         ( model, Zone.fetch name (GotSecondZone name) )
+
+
+{-| The choices of the "View" menu, as the session has them.
+-}
+setChoices : Choices -> Model -> Model
+setChoices choices model =
+    showFocus { model | choices = Choices.adopt choices model.choices }
 
 
 {-| The clock has been read: the first reading puts the calendar on today, unless
@@ -486,20 +483,7 @@ update ctx msg model =
         ToggleCalendar entry on ->
             let
                 next =
-                    { model
-                        | calendars =
-                            Remote.map
-                                (List.map
-                                    (\c ->
-                                        if c.id == entry.id then
-                                            { c | selected = on }
-
-                                        else
-                                            c
-                                    )
-                                )
-                                model.calendars
-                    }
+                    replaceEntry { entry | selected = on } model
             in
             ( next
             , Cmd.batch
@@ -557,6 +541,19 @@ update ctx msg model =
         Undo undoable ->
             Move.undo (Time.posixToMillis ctx.now) undoable model.move
                 |> (\( move, cmd ) -> ( { model | move = move }, Cmd.map MoveMsg cmd, [] ))
+
+        ChoicesMsg inner ->
+            Choices.update ctx inner model.choices
+                |> (\( choices, cmd, outs ) ->
+                        ( if choices.value == model.choices.value then
+                            { model | choices = choices }
+
+                          else
+                            showFocus { model | choices = choices }
+                        , Cmd.map ChoicesMsg cmd
+                        , outs
+                        )
+                   )
 
         OpenNew ->
             ( { model | returnTo = Nothing }
@@ -666,12 +663,12 @@ loadDaysIfMoved =
 
 
 {-| The occurrences on screen, in the wall minutes of the person's zone. Those the
-person declined are not drawn.
+person declined are not drawn unless the "View" menu asks for them.
 -}
 occurrences : Time.Zone -> Model -> List Occurrence
 occurrences zone model =
     model.items
-        |> List.filter (\item -> not (item.invited && item.response == "declined"))
+        |> List.filter (\item -> model.choices.value.declined || not (item.invited && item.response == "declined"))
         |> List.map (Occurrence.fromServed zone (entries model))
 
 
@@ -718,7 +715,7 @@ scrollToMorning =
 -}
 showFocus : Model -> Model
 showFocus model =
-    { model | grid = model.grid |> TimeGrid.setSpan (spanOf model.mode) |> TimeGrid.showDate model.focus }
+    { model | grid = model.grid |> TimeGrid.setSpan (spanOf model.choices.value.weekends model.mode) |> TimeGrid.showDate model.focus }
 
 
 primaryId : Model -> String

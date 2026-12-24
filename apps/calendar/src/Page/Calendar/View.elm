@@ -9,6 +9,7 @@ import Agenda
 import Api
 import Api.Occurrences as Served
 import Context exposing (Context)
+import Copy.Search
 import Dict
 import Gcal exposing (AccessRole(..), CalendarEntry)
 import Html exposing (Html)
@@ -32,6 +33,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar as Page exposing (Model, Msg(..))
+import Page.Calendar.Choices as Choices
 import Page.Calendar.Menu as RowMenu
 import Page.Calendar.Range as Range
 import Route exposing (Mode(..), modeKey)
@@ -47,7 +49,7 @@ import Ui exposing (domId)
 below the side navigation.
 -}
 viewSidebar :
-    { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg }
+    { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
     -> Date
     -> Time.Zone
     -> Model
@@ -63,7 +65,11 @@ viewSidebar config today zone model =
         others =
             List.filter (\c -> c.accessRole /= Owner) calendars
     in
-    [ Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] "Create event"
+    [ if config.mayCreate then
+        Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] "Create event"
+
+      else
+        Html.text ""
     , Calendar.view (config.toMsg << MiniMsg)
         [ Calendar.ariaLabel "Go to date"
         , Calendar.size Theme.Small
@@ -347,10 +353,16 @@ view ctx model =
                     , SegmentedControl.label "View"
                     , SegmentedControl.labelHidden
                     ]
-                , Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] "Create"
+                , Choices.view ctx model.choices |> Html.map ChoicesMsg
+                , if List.member "calendar.write" ctx.permissions then
+                    Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] "Create"
+
+                  else
+                    Html.text ""
                 ]
             ]
         , secondZoneLine ctx model
+        , outsideHoursLine ctx model occurrences
         , Layout.stack [ Layout.gap 2 ] (List.map (staleAlert ctx) model.stale)
         , case model.eventsProblem of
             Just problem ->
@@ -389,15 +401,51 @@ view ctx model =
                                 Range.fetchRange model
                         in
                         TimeGrid.view GridMsg
-                            [ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
-                            , TimeGrid.settings ctx.settings
-                            , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
-                            , TimeGrid.slotMinutes 30
-                            , TimeGrid.maxHeight 640
-                            , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
-                            , TimeGrid.onOpen OpenGridEvent
-                            , TimeGrid.onOpenDay GoDay
-                            , TimeGrid.onRetry Retry
-                            ]
+                            ([ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
+                             , TimeGrid.settings ctx.settings
+                             , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
+                             , TimeGrid.slotMinutes model.choices.value.slotMinutes
+                             , TimeGrid.maxHeight 640
+                             , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = Choices.workFrom * 60, to = Choices.workTo * 60 } ]
+                             , TimeGrid.onOpen OpenGridEvent
+                             , TimeGrid.onOpenDay GoDay
+                             , TimeGrid.onRetry Retry
+                             ]
+                                ++ (if model.choices.value.workingHoursOnly then
+                                        [ TimeGrid.hours { from = Choices.workFrom, to = Choices.workTo } ]
+
+                                    else
+                                        []
+                                   )
+                            )
                             model.grid
         ]
+
+
+{-| With "Working hours only" the grid draws nothing outside them, so the page says how many
+events that leaves out.
+-}
+outsideHoursLine : Context -> Model -> List Occurrence -> Html msg
+outsideHoursLine ctx model occurrences =
+    let
+        range =
+            TimeGrid.visibleRange model.grid
+
+        minuteOf wall =
+            modBy 1440 wall
+
+        outside occ =
+            not occ.allDay
+                && (occ.end - occ.start < 1440)
+                && (Date.compare occ.date range.from /= LT)
+                && (Date.compare occ.date range.to /= GT)
+                && (minuteOf occ.start >= Choices.workTo * 60 || (occ.start // 1440 == occ.end // 1440 && minuteOf occ.end <= Choices.workFrom * 60))
+
+        hidden =
+            List.length (List.filter outside occurrences)
+    in
+    if model.choices.value.workingHoursOnly && List.member model.mode [ DayMode, WorkWeekMode, WeekMode ] && hidden > 0 then
+        Text.muted (Copy.Search.hiddenByHours (Context.locale ctx) hidden)
+
+    else
+        Html.text ""

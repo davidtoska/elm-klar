@@ -81,6 +81,7 @@ var catalog = map[string][2]string{
 	"roomNotice":          {"This room must be booked at least %d minutes ahead.", "Dette rommet må bookes minst %d minutter i forveien."},
 	"roomTooSmall":        {"%s has %d seats for %d people.", "%s har %d plasser til %d personer."},
 	"tooFarAhead":         {"Rooms can be booked only as far ahead as the calendar reaches.", "Rom kan bare bookes så langt frem som kalenderen rekker."},
+	"searchLength":        {"Search for at least %d characters.", "Søk etter minst %d tegn."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 

@@ -11,14 +11,17 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, isSignedIn, navEntries, pageShortcuts, working)
+import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, isSignedIn, navEntries, working)
 import AppView
 import Away
 import Browser
 import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context, Out(..))
+import Copy.Search
 import Dialogs
+import Json.Decode as Decode
+import Keys
 import Klar.AppShell as AppShell
 import Klar.Date as Date
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..))
@@ -26,11 +29,13 @@ import Klar.Menu as Menu
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
 import Notices
 import Page.Calendar as Calendar
+import Page.Calendar.Choices as Choices
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
@@ -38,7 +43,9 @@ import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
+import Page.Search as SearchPage
 import Page.SignIn as SignIn
+import Palette
 import Preferences
 import Route exposing (Page(..), Route(..))
 import Url exposing (Url)
@@ -80,7 +87,7 @@ main =
 
                       else
                         Sub.none
-                    , Shortcut.subscription ShortcutMsg (pageShortcuts model) model.shortcuts
+                    , Shortcut.subscription ShortcutMsg (Keys.shortcuts model) model.shortcuts
                     ]
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
@@ -117,6 +124,9 @@ init flags url key =
       , inbox = Inbox.init
       , rooms = RoomsBoard.init
       , roomRequests = RoomRequests.init
+      , palette = Palette.init
+      , search = SearchPage.init
+      , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
       , calendar = Calendar.init route
@@ -248,25 +258,44 @@ update msg model =
             ( { model | signingOut = True }, Api.logout SignedOutDone )
 
         SignedOutDone _ ->
-            ( { model
-                | auth = SignedOut
-                , signingOut = False
-                , signIn = SignIn.idle model.signIn
-                , calendar = Calendar.signedOut model.calendar
-                , inbox = Inbox.init
-                , permissions = []
-                , rooms = RoomsBoard.init
-                , roomRequests = RoomRequests.init
-                , away = Away.init (Work.session model.work + 1)
-                , notices = Notices.init (Work.session model.work + 1)
-                , toasts = Toast.dismissAll model.toasts
-                , people = []
-                , work = Work.init (Work.session model.work + 1)
-                , events = Events.init
-                , eventPage = EventDetailPage.init
-              }
-            , Cmd.none
-            )
+            ( forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+
+        SwitchUser user ->
+            if EventEditPage.isDirty model.eventEdit then
+                toast Theme.Warning (Copy.Search.leaveDraftFirst (Settings.locale model.settings)) model
+
+            else
+                -- Nothing more is sent for the person who leaves (see `working`).
+                ( { model | signingOut = True }, Api.demoLogin user.email Switched )
+
+        Switched (Ok user) ->
+            signedIn user (forget { model | signingOut = False })
+
+        Switched (Err problem) ->
+            toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message problem)) { model | signingOut = False }
+
+        Visit address ->
+            ( model, Nav.pushUrl model.key address )
+
+        OpenPalette opener ->
+            Palette.open opener model.palette |> Tuple.mapBoth (\s -> { model | palette = s }) (Cmd.map PaletteMsg)
+
+        PaletteMsg inner ->
+            let
+                ( palette, cmd, action ) =
+                    Palette.update inner model.palette
+            in
+            ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+                |> andThen (\next -> Maybe.map (\a -> act a next) action |> Maybe.withDefault ( next, Cmd.none ))
+
+        OpenKeys opener ->
+            ShortcutHelp.open opener model.keyHelp |> Tuple.mapBoth (\s -> { model | keyHelp = s }) (Cmd.map KeysMsg)
+
+        KeysMsg inner ->
+            ShortcutHelp.update inner model.keyHelp |> Tuple.mapBoth (\s -> { model | keyHelp = s }) (Cmd.map KeysMsg)
+
+        SearchMsg inner ->
+            SearchPage.update model.key inner model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
 
         GotSession (Ok session) ->
             let
@@ -284,8 +313,11 @@ update msg model =
 
                 ( withZone, zoneCmd ) =
                     Calendar.setSecondZone session.secondZone withDemo
+
+                withChoices =
+                    Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> Calendar.setChoices choices withZone) |> Result.withDefault withZone
             in
-            ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withZone }
+            ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
             )
                 |> andThen
@@ -354,7 +386,7 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( shortcuts, fired ) =
-                    Shortcut.update (pageShortcuts model) inner model.shortcuts
+                    Shortcut.update (Keys.shortcuts model) inner model.shortcuts
             in
             case fired of
                 Just next ->
@@ -381,6 +413,50 @@ update msg model =
 
 
 -- UPDATE HELPERS
+
+
+{-| Nothing of the person who left stays on the page.
+-}
+forget : Model -> Model
+forget model =
+    let
+        session =
+            Work.session model.work + 1
+    in
+    { model
+        | calendar = Calendar.signedOut model.calendar
+        , inbox = Inbox.init
+        , permissions = []
+        , rooms = RoomsBoard.init
+        , roomRequests = RoomRequests.init
+        , away = Away.init session
+        , notices = Notices.init session
+        , toasts = Toast.dismissAll model.toasts
+        , people = []
+        , work = Work.init session
+        , events = Events.init
+        , eventPage = EventDetailPage.init
+        , palette = Palette.init
+        , search = SearchPage.init
+    }
+
+
+{-| What was picked in the command palette.
+-}
+act : Palette.Action -> Model -> ( Model, Cmd Msg )
+act action model =
+    case action of
+        Palette.Visit address ->
+            ( model, Nav.pushUrl model.key address )
+
+        Palette.OpenAway ->
+            update OpenAway model
+
+        Palette.Display settings ->
+            choosePreference settings model
+
+        Palette.SwitchUser user ->
+            update (SwitchUser user) model
 
 
 {-| The address changed (and no question is open): show its page and enter it.
@@ -421,7 +497,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    enterRoute (model.page == page && (page == EventsPage || Route.draft model.route == Route.draft route)) next
+                    enterRoute (model.page == page && (page == EventsPage || page == SearchPage || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
@@ -607,6 +683,9 @@ enterRoute alreadyThere model =
     case ( model.page, model.route ) of
         ( EventsPage, _ ) ->
             enterEvents alreadyThere model
+
+        ( SearchPage, _ ) ->
+            SearchPage.enter alreadyThere model.eventsQuery model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
 
         ( EventEditPage, Route.EventEdit target ) ->
             enterEditor alreadyThere False target model

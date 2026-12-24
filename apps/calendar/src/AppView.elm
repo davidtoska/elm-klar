@@ -8,13 +8,15 @@ the page of the route. Moved out of `Main` (N9, B25).
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), contextFor, missingPermission, navEntries, pageShortcuts)
+import App exposing (Auth(..), Model, Msg(..), contextFor, missingPermission, navEntries)
 import Away
 import Browser
 import Copy.Away
+import Copy.Search
 import Dialogs
 import Html exposing (Html)
 import Html.Keyed
+import Keys
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
@@ -26,6 +28,7 @@ import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Toast as Toast
@@ -40,8 +43,10 @@ import Page.Inbox as Inbox
 import Page.Invitations as Invitations
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
+import Page.Search as SearchPage
 import Page.SignIn as SignIn
 import Page.Status as Status
+import Palette
 import Preferences
 import Route exposing (Page(..))
 import Time
@@ -96,13 +101,15 @@ viewShell user model =
                 [ Menu.kebab "Account menu"
                 , Menu.alignEnd
                 , Menu.settings model.settings
-                , Menu.items (awayItem model ++ Preferences.menuItems Choose model.settings)
+                , Menu.items (awayItem model ++ keysItem model :: demoItems user model ++ Preferences.menuItems Choose model.settings)
                 ]
                 model.userMenu
             )
         , AppShell.actions [ Notices.viewLive ctx model.notices |> Html.map NoticesMsg, Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out", Notices.viewBell ctx model.notices |> Html.map NoticesMsg ]
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (pageShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
+        , AppShell.onSearch (OpenPalette "")
+        , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = Calendar.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -138,6 +145,9 @@ viewShell user model =
             ( Nothing, RoomsPage ) ->
                 RoomsBoard.view ctx model.rooms |> Html.map RoomsMsg
 
+            ( Nothing, SearchPage ) ->
+                SearchPage.view ctx model.search |> Html.map SearchMsg
+
             ( Nothing, RoomRequestsPage ) ->
                 RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg
 
@@ -161,12 +171,33 @@ awayItem model =
         []
 
 
+keysItem : Model -> Menu.Item Msg
+keysItem model =
+    Menu.item (Copy.Search.showKeys (Settings.locale model.settings)) (OpenKeys (Menu.triggerId model.userMenu))
+        |> Menu.withIcon Icon.keyboard
+        |> Menu.withShortcut (Shortcut.char '?')
+
+
+{-| The demo company: another person with one click. Without `--demo` the server names nobody.
+-}
+demoItems : User -> Model -> List (Menu.Item Msg)
+demoItems user model =
+    if List.isEmpty model.demoUsers then
+        [ Menu.separator ]
+
+    else
+        [ Menu.submenu (Copy.Search.demoUsers (Settings.locale model.settings))
+            (List.map (\other -> Menu.radioItem other.name (other.email == user.email) (SwitchUser other)) model.demoUsers)
+        , Menu.separator
+        ]
+
+
 viewSidebar : Model -> Html Msg
 viewSidebar model =
     Layout.stack [ Layout.gap 4, Layout.padding 3 ]
         (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel "Pages" ] model.shell
             :: CalendarView.viewSidebar
-                { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf }
+                { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf, mayCreate = List.member "calendar.write" model.permissions }
                 model.clock.today
                 model.clock.zone
                 model.calendar

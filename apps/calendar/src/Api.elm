@@ -728,18 +728,20 @@ type alias Session =
     , preferences : Decode.Value
     , demoWeek : Maybe String
     , secondZone : String
+    , settings : Decode.Value
     }
 
 
 session : (Result Failure Session -> msg) -> Cmd msg
 session toMsg =
     call { method = "GET", path = "api/session", key = Nothing, body = Nothing }
-        (Decode.map5 Session
+        (Decode.map6 Session
             (Decode.field "role" Decode.string)
             (Decode.field "permissions" (Decode.list Decode.string))
             (Decode.field "preferences" Decode.value)
             (Decode.oneOf [ Decode.field "demoWeek" (Decode.nullable Decode.string), Decode.succeed Nothing ])
             (Decode.oneOf [ Decode.at [ "settings", "secondZone" ] (Decode.nullable Decode.string) |> Decode.map (Maybe.withDefault ""), Decode.succeed "" ])
+            (Decode.oneOf [ Decode.field "settings" Decode.value, Decode.succeed Encode.null ])
         )
         toMsg
 

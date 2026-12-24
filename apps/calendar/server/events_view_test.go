@@ -154,6 +154,9 @@ func TestNoRouteLeaksPrivateTitle(t *testing.T) {
 		if strings.Contains(path, "/occurrences") || strings.Contains(path, "/api/events") {
 			path += "?from=2027-03-08&to=2027-03-14&zone=Europe/Oslo"
 		}
+		if path == "/api/search" {
+			path += "?q=secret"
+		}
 		status, body, _ := p.h.send("GET", path, p.rita, nil, "")
 		raw, _ := jsonText(body)
 		if status >= 500 || strings.Contains(raw, "Secret plan") || strings.Contains(raw, "Vault 7") {

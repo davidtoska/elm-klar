@@ -5,6 +5,7 @@ package main
 // notifyCode is the coded notification of the new writes (migration "notification codes").
 
 import (
+	"database/sql"
 	"encoding/json"
 	"strings"
 )
@@ -28,34 +29,40 @@ func likePattern(q string) string {
 	return "%" + r.Replace(strings.ToLower(q)) + "%"
 }
 
-func peopleRoute(c *Ctx) (any, error) {
-	query := c.r.URL.Query()
-	q := strings.TrimSpace(query.Get("q"))
+// findPeople are the people whose name or address holds the text, by name.
+func findPeople(tx *sql.Tx, q string, limit int) ([]object, error) {
 	like := likePattern(q)
-	rows, err := c.tx.Query(`SELECT email,name,title FROM work_employees WHERE active=1 AND (lower(name) LIKE ? ESCAPE '\' OR lower(email) LIKE ? ESCAPE '\')
+	rows, err := tx.Query(`SELECT email,name,title FROM work_employees WHERE active=1 AND (fold(name) LIKE ? ESCAPE '\' OR fold(email) LIKE ? ESCAPE '\')
 UNION SELECT u.email,json_extract(u.record,'$.name'),'' FROM users u WHERE NOT EXISTS(SELECT 1 FROM work_employees e WHERE e.email=u.email)
- AND (lower(json_extract(u.record,'$.name')) LIKE ? ESCAPE '\' OR lower(u.email) LIKE ? ESCAPE '\')
-ORDER BY 2,1 LIMIT ?`, like, like, like, like, peopleLimit)
+ AND (fold(json_extract(u.record,'$.name')) LIKE ? ESCAPE '\' OR fold(u.email) LIKE ? ESCAPE '\')
+ORDER BY 2,1 LIMIT ?`, like, like, like, like, limit)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	people := []object{}
 	for rows.Next() {
 		var email, name, title string
 		if err = rows.Scan(&email, &name, &title); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		people = append(people, object{"email": email, "name": name, "title": title})
 	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	return people, rows.Err()
+}
+
+func peopleRoute(c *Ctx) (any, error) {
+	query := c.r.URL.Query()
+	q := strings.TrimSpace(query.Get("q"))
+	people, err := findPeople(c.tx, q, peopleLimit)
+	if err != nil {
 		return nil, err
 	}
+	like := likePattern(q)
 	groups := []object{}
 	if query.Get("groups") == "1" {
 		for _, kind := range []string{"team", "department"} {
-			grows, err := c.tx.Query(`SELECT `+kind+`,COUNT(*) FROM work_employees WHERE active=1 AND `+kind+`<>'' AND lower(`+kind+`) LIKE ? ESCAPE '\' GROUP BY `+kind+` ORDER BY `+kind+` LIMIT ?`, like, peopleLimit)
+			grows, err := c.tx.Query(`SELECT `+kind+`,COUNT(*) FROM work_employees WHERE active=1 AND `+kind+`<>'' AND fold(`+kind+`) LIKE ? ESCAPE '\' GROUP BY `+kind+` ORDER BY `+kind+` LIMIT ?`, like, peopleLimit)
 			if err != nil {
 				return nil, err
 			}

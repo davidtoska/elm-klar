@@ -1366,7 +1366,7 @@ migrations at the end; uses no insert without a column list.
   Done when: C16 passes (a server with `--simulate --simulate-interval 300ms`: the bell count changes without reload while focus stays in a search field holding text; the bell button's accessible description then holds the count); `TestSimulate300StepsKeepsInvariants`, `TestTickerSparesFixtures`, `TestChangesSince` pass; a drag in progress is not interrupted by a refresh (browser check: hold a keyboard grab across two polls, then drop; the event lands where dropped).
   Verify: V.
 
-- [ ] **N19a Palette, search, shortcuts, view menu** (sonnet; needs N8c)
+- [x] HASH (24 Dec 2026: api/search, Palette/Keys/Search page/View menu, browser-keys.test.mjs 6/6; Go tests green) **N19a Palette, search, shortcuts, view menu** (sonnet; needs N8c)
   Goal: the keyboard and navigation layer of section 7.
   Server: `GET api/search`.
   Client: `CommandPalette` with `remote`, `Page/Search.elm`, the page-scoped shortcut list with `ShortcutHelp` and the `g` sequences, the "View" `Menu`, the "Switch demo user" in the user menu (demo mode; `POST auth/demo`, the route is kept), palette commands including "Go to week".

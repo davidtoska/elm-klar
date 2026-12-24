@@ -1,4 +1,4 @@
-module EventDetails exposing (view)
+module EventDetails exposing (isEditable, isGuest, view)
 
 {-| The dialog that shows an event: when, where, who is invited and how they answered,
 with the actions the person may take on it.
@@ -24,6 +24,20 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Occurrence exposing (Occurrence)
 import Ui
+
+
+{-| The person is invited to it by somebody else.
+-}
+isGuest : Occurrence -> Bool
+isGuest occ =
+    Gcal.selfAttendee occ.event |> Maybe.map (not << .organizer) |> Maybe.withDefault False
+
+
+{-| The person may change and delete it here.
+-}
+isEditable : Occurrence -> Bool
+isEditable occ =
+    Gcal.canEdit occ.calendar && not (isGuest occ) && occ.calendar.accessRole /= FreeBusyReader && not (Occurrence.isUnsupported occ)
 
 
 view :
@@ -52,17 +66,6 @@ view config details =
                 me =
                     Gcal.selfAttendee event
 
-                isGuest =
-                    case me of
-                        Just a ->
-                            not a.organizer
-
-                        Nothing ->
-                            False
-
-                editable =
-                    Gcal.canEdit occ.calendar && not isGuest && not busyOnly && not (Occurrence.isUnsupported occ)
-
                 openPage =
                     Button.view [ Button.ghost, Button.icon Icon.externalLink, Button.onClick (config.onOpenPage occ), Button.id "details-open-page" ]
                         (Copy.openPage Locale.en)
@@ -78,10 +81,10 @@ view config details =
                 , Modal.medium
                 , Modal.footerStart
                     (openPage
-                        :: (if editable then
+                        :: (if isEditable occ then
                                 [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] "Delete" ]
 
-                            else if isGuest then
+                            else if isGuest occ then
                                 [ Button.view [ Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] "Remove (declines)" ]
 
                             else
@@ -89,7 +92,7 @@ view config details =
                            )
                     )
                 , Modal.footer
-                    (if editable then
+                    (if isEditable occ then
                         [ Button.view [ Button.primary, Button.icon Icon.edit, Button.onClick (config.onEdit occ) ] "Edit" ]
 
                      else

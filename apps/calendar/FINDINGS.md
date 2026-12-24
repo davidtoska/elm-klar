@@ -269,3 +269,12 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `Popover.alignEnd` is not kept inside the window: with a button in the middle of a phone's top bar a panel wider than the room to its left is cut off at the left edge (seen at 390 px with `width 400`). `Popover.width` promises "never wider than the window", which does not help. Workaround: the page follows the window width and asks for 290 px. Asked for: shift the panel into the window.
 - Found by the old browser cases, a bug from N14b: an editor opened straight from the events list was empty ("New event" without a date), because "already there" was true for any page left for the list. Fixed in `Main.addressChanged`.
 - A refresh every ten seconds did not disturb a `TimeGrid` move held with the keyboard; nothing had to be deferred.
+
+## N19a, Palette, search, keys and the View menu (24 Dec 2026)
+
+- When nothing had the focus, `AppShell` moves it to the content a frame after the new page is drawn, also when the page has just focused a field of its own (seen 5 ms after `Klar.focus`, one time in ten). `Page.Search` asks for the focus once more after 120 ms (`-- KLAR GAP`). Asked for: look at the focus again at the moment of moving it.
+- `CommandPalette.ariaLabel` names the dialog, not its field: `#palette-input` has only its placeholder, which `checkPage` of the browser helper counts as unnamed.
+- `TimeGrid.hours` draws an event outside the hours as a line at the edge without a word about it. The page counts them and says so. Asked for: a "2 later" mark, or a sentence in the docs.
+- The session's answer could come after the first choice in the View menu and undo it; the menu now waits for the stored choices, and an older answer never replaces a newer choice.
+- Found on the way: Enter in the title of the quick dialog did not save, because the Save button stands outside the form (`TextInput.onEnter` now). The create buttons are hidden without `calendar.write`.
+- `MultiSelect` shows "Unknown value" for a value without an option, so a guest from the address needs `Form.setOptions` first.
