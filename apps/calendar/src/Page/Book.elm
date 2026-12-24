@@ -258,7 +258,11 @@ view visitor model =
                                     [ StatusPage.view [ StatusPage.onRetry Read, StatusPage.settings visitor.settings ] (StatusPage.fromProblem problem) ]
 
                             _ ->
-                                RemoteView.view [ RemoteView.id "book-read", RemoteView.settings visitor.settings ] model.page (\page -> [ viewPage visitor l page model ])
+                                [ Layout.stack [ Layout.gap 5 ]
+                                    (viewHeader l model.page
+                                        :: RemoteView.view [ RemoteView.id "book-read", RemoteView.settings visitor.settings ] model.page (\page -> [ viewPage visitor l page model ])
+                                    )
+                                ]
                         )
                     ]
                 ]
@@ -276,6 +280,22 @@ notHere settings =
     StatusPage.view
         [ StatusPage.title (Copy.notHere l), StatusPage.description (Copy.notHereHelp l), StatusPage.standalone, StatusPage.settings settings ]
         StatusPage.pageNotFound
+
+
+{-| The page's heading is there before the page is read.
+-}
+viewHeader : Locale -> Remote Page -> Html msg
+viewHeader l remote =
+    PageHeader.view
+        (case Remote.toMaybe remote of
+            Just page ->
+                [ PageHeader.title page.title
+                , PageHeader.subtitle (String.join " · " (List.filter (\text -> text /= "") [ Copy.with l page.ownerName, Copy.minutes l page.minutes, page.place ]))
+                ]
+
+            Nothing ->
+                [ PageHeader.title (Copy.title l) ]
+        )
 
 
 viewPage : Visitor -> Locale -> Page -> Model -> Html Msg
@@ -296,11 +316,7 @@ viewPage visitor l page model =
                     2
     in
     Layout.stack [ Layout.gap 5 ]
-        [ PageHeader.view
-            [ PageHeader.title page.title
-            , PageHeader.subtitle (String.join " · " (List.filter (\text -> text /= "") [ Copy.with l page.ownerName, Copy.minutes l page.minutes, page.place ]))
-            ]
-        , if page.description == "" || current == 2 then
+        [ if page.description == "" || current == 2 then
             Html.text ""
 
           else

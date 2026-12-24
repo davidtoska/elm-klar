@@ -8,6 +8,7 @@ import Api exposing (Failure)
 import Api.Booking as Booking exposing (Booking, Change, Detail, Page)
 import Api.Write as Write
 import Context exposing (Context, Out(..))
+import Copy.Admin
 import Copy.Booking as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -218,53 +219,70 @@ titleOf model =
 view : Context -> Model -> Html Msg
 view ctx model =
     Layout.stack [ Layout.gap 4 ]
-        (RemoteView.view [ RemoteView.id "booking-detail", RemoteView.onRetry Read, RemoteView.settings ctx.settings ]
-            model.detail
-            (\detail ->
-                [ header ctx model.turning detail.page
-                , if detail.page.problem == "" then
-                    Html.text ""
+        (header ctx model
+            :: RemoteView.view [ RemoteView.id "booking-detail", RemoteView.onRetry Read, RemoteView.settings ctx.settings ]
+                model.detail
+                (\detail ->
+                    [ if detail.page.problem == "" then
+                        Html.text ""
 
-                  else
-                    Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Copy.roomProblem (Context.locale ctx))
-                , link ctx detail.page
-                , numbers ctx detail
-                , bookings ctx model
-                , Layout.grid [ Layout.minColumn 320, Layout.gap 4 ] [ offer ctx detail.page, history ctx detail.history ]
-                ]
-            )
+                      else
+                        Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Copy.roomProblem (Context.locale ctx))
+                    , link ctx detail.page
+                    , numbers ctx detail
+                    , bookings ctx model
+                    , Layout.grid [ Layout.minColumn 320, Layout.gap 4 ] [ offer ctx detail.page, history ctx detail.history ]
+                    ]
+                )
         )
 
 
-header : Context -> Maybe Bool -> Page -> Html Msg
-header ctx turning page =
+{-| The page's heading is there before the page is read, and also when it cannot be read.
+-}
+header : Context -> Model -> Html Msg
+header ctx model =
+    let
+        l =
+            Context.locale ctx
+
+        back =
+            PageHeader.backLink { href = Links.bookingPages, label = Copy.back l }
+    in
+    case Remote.toMaybe model.detail of
+        Nothing ->
+            PageHeader.view [ back, PageHeader.title (Copy.Admin.entity l "booking") ]
+
+        Just { page } ->
+            PageHeader.view (back :: about ctx model.turning page)
+
+
+about : Context -> Maybe Bool -> Page -> List (PageHeader.Attribute Msg)
+about ctx turning page =
     let
         l =
             Context.locale ctx
     in
-    PageHeader.view
-        [ PageHeader.title page.title
-        , PageHeader.subtitle
-            (if page.mine then
-                Copy.minutes l page.minutes
+    [ PageHeader.title page.title
+    , PageHeader.subtitle
+        (if page.mine then
+            Copy.minutes l page.minutes
 
-             else
-                Copy.minutes l page.minutes ++ " · " ++ page.ownerName
-            )
-        , PageHeader.backLink { href = Links.bookingPages, label = Copy.back l }
-        , PageHeader.actions
-            [ Switch.view
-                [ Switch.id "booking-active"
-                , Switch.label (Copy.active l)
-                , Switch.checked (Maybe.withDefault page.active turning)
-                , Switch.loading (turning /= Nothing)
-                , Switch.onCheck (Turn page)
-                , Switch.settings ctx.settings
-                ]
-            , Button.view [ Button.id "booking-delete", Button.icon Icon.trash, Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deletePage l)
-            , Button.view [ Button.primary, Button.id "booking-edit", Button.icon Icon.edit, Button.href (Link.internal (Links.bookingPageEdit page.id)), Button.settings ctx.settings ] (Copy.edit l)
+         else
+            Copy.minutes l page.minutes ++ " · " ++ page.ownerName
+        )
+    , PageHeader.actions
+        [ Switch.view
+            [ Switch.id "booking-active"
+            , Switch.label (Copy.active l)
+            , Switch.checked (Maybe.withDefault page.active turning)
+            , Switch.loading (turning /= Nothing)
+            , Switch.onCheck (Turn page)
+            , Switch.settings ctx.settings
             ]
+        , Button.view [ Button.id "booking-delete", Button.icon Icon.trash, Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deletePage l)
+        , Button.view [ Button.primary, Button.id "booking-edit", Button.icon Icon.edit, Button.href (Link.internal (Links.bookingPageEdit page.id)), Button.settings ctx.settings ] (Copy.edit l)
         ]
+    ]
 
 
 {-| The address is there to be marked and copied: the app has no port for the clipboard.

@@ -108,7 +108,7 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A first command id per step was reused after an answer, and klar-go refused it as "used for a different request". The page takes a new id after every answer and keeps it only when the answer is lost.
 - 20 000 rows: read and checked in 2 s, committed in 8 s on a loaded machine (`TestImportTwentyThousandRows`, not run with `-short`). The page itself was not tried with a file that long.
 - The approver's page shows the first 500 rows of a plan and says how many there are.
-- KLAR GAP: `Spec.step` takes its name as plain text, so the form is a function of the language (as in the return form).
+- FIXED (24 Dec, library: `Spec.step` and the `item` of `Spec.rows` take a `Locale -> String`): the import, return and inspection forms were functions of the language and are plain values now.
 - A `Table.virtual` row is one line high, so a long refusal is cut on a phone; the table of wrong rows uses pages and `wrap` instead.
 
 ## H36 notes (the tour)
@@ -122,7 +122,7 @@ Walking the whole chain in one browser found what each slice's own test had step
 - Eight choices in a `SegmentedControl` are single letters on a phone; the ledger's type is a `Select`.
 - A shipment dispatched by a person kept no time; `dispatchedAt` is written now, as the seed did.
 
-`KLAR GAP` marks left in the source: `Dialog.elm` (a form in a dialog has no state machine), `Page/Count.elm` (no table column for a number that may be missing), `Page/InspectForm.elm`, `Page/ProductForm.elm` and `Page/ReturnForm.elm` (`item` of `Spec.rows` and `Spec.step` do not follow the language), `Page/PriceChange.elm` (no width on a `DataGrid` column), `Page/Work.elm` (no focus command and no checkbox on a `WorkQueue` row).
+`KLAR GAP` marks left in the source: `Dialog.elm` (a form in a dialog has no state machine), `Page/Count.elm` (no table column for a number that may be missing), `Page/PriceChange.elm` (no width on a `DataGrid` column), `Page/Work.elm` (no focus command and no checkbox on a `WorkQueue` row).
 
 ## H41 notes (recovery plan)
 
@@ -189,7 +189,7 @@ Walking the whole chain in one browser found what each slice's own test had step
 
 - `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
 - Library request: with `Splitter.stackBelow` every pane is as high as the splitter, so on a phone a short navigator fills the first screen and the list starts below it. A height for a pane when stacked (or "as high as its content") would fix it.
-- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form (and since H33 the customer form) is a function of the language instead; `Spec.label` does translate the name of the rows field.
+- FIXED (24 Dec, library: `Spec.step` and the `item` of `Spec.rows` take a `Locale -> String`): "Warehouse 1, Reorder point" stayed English in a Norwegian form.
 - `Form.setCurrency` made one currency field govern two amounts in three lines.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
 - The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).

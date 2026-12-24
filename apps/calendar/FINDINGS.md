@@ -289,7 +289,7 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 
 ## N13a, People (24 Dec 2026)
 
-- A form declared with translated words as the names of its fields shows no rows and says nothing when it is drawn in another language than it was filled in: the names are the keys. `Spec.label` is the right way and the module's docs say so, but `Spec.rows` takes `item` as plain text, which invites a `Locale -> Form` and with it the mistake. Asked for: `item` as `Locale -> String`, or a warning when a handle is unknown to the state.
+- A form declared with translated words as the names of its fields shows no rows and says nothing when it is drawn in another language than it was filled in: the names are the keys. `Spec.label` is the right way and the module's docs say so, but `Spec.rows` takes `item` as plain text, which invites a `Locale -> Form` and with it the mistake. Both came in the library on 24 Dec: `item` is a `Locale -> String`, and a field of another declaration is named in an alert.
 - A list's own "Clear search and filters" replaces the `EmptyState.actions` given to `Table.noMatchState` in a `ServerList`; the page's own button was never drawn. No word about it.
 - `TimeGrid.reveal 420` puts 07:00 behind the sticky header: the first hour in view is 08:00. The page asks for 06:00.
 - A toast after "Save" lay on top of the Save button at the end of the page; the form's own "saved" is enough, and the toast is gone.
@@ -354,7 +354,7 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 
 ## E1 and E2, Booking pages (24 Dec 2026)
 
-- KLAR GAP: `Spec.step` takes the name of a step as plain text, not `Locale -> String`; the form is made for one language (`form l`).
+- FIXED (24 Dec, library: `Spec.step` and the `item` of `Spec.rows` take a `Locale -> String`): the wizard was made for one language (`form l`) and is a plain value now.
 - KLAR GAP: `DescriptionList.values` puts several values after each other without a space or a line break ("15:00Tuesday"). The page gives `DescriptionList.html` a stack of lines.
 - The children of `Form.stepBody` have no space between them, unlike a form's own body; each step wraps its content in a `Layout.stack`.
 - There is no way to copy a text without a port; the link is a read-only field.

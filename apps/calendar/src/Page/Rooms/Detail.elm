@@ -131,54 +131,71 @@ update ctx msg model =
 view : Context -> Model -> Html Msg
 view ctx model =
     Layout.stack [ Layout.gap 4 ]
-        (RemoteView.view [ RemoteView.id "room-detail", RemoteView.onRetry ReadDetail, RemoteView.settings ctx.settings ]
-            model.detail
-            (\detail ->
-                [ header ctx detail
-                , Layout.grid [ Layout.minColumn 320, Layout.gap 4 ] [ facts ctx detail.room, bookings ctx model detail ]
-                , useOf ctx model.use
-                , history ctx detail
-                ]
-            )
+        (header ctx model
+            :: RemoteView.view [ RemoteView.id "room-detail", RemoteView.onRetry ReadDetail, RemoteView.settings ctx.settings ]
+                model.detail
+                (\detail ->
+                    [ Layout.grid [ Layout.minColumn 320, Layout.gap 4 ] [ facts ctx detail.room, bookings ctx model detail ]
+                    , useOf ctx model.use
+                    , history ctx detail
+                    ]
+                )
         )
 
 
-header : Context -> Detail -> Html Msg
-header ctx { room } =
+{-| The page's heading is there before the room is, and also when it cannot be read.
+-}
+header : Context -> Model -> Html Msg
+header ctx model =
+    let
+        l =
+            Context.locale ctx
+
+        back =
+            PageHeader.backLink { href = "#/rooms/list", label = Copy.back l }
+    in
+    case Remote.toMaybe model.detail of
+        Nothing ->
+            PageHeader.view [ back, PageHeader.title (Copy.Admin.entity l "room") ]
+
+        Just { room } ->
+            PageHeader.view (back :: about ctx room)
+
+
+about : Context -> Room -> List (PageHeader.Attribute Msg)
+about ctx room =
     let
         l =
             Context.locale ctx
     in
-    PageHeader.view
-        [ PageHeader.title room.name
-        , PageHeader.subtitle (room.site ++ " · " ++ Copy.Rooms.floorName l room.floor)
-        , PageHeader.backLink { href = "#/rooms/list", label = Copy.back l }
-        , PageHeader.badges
-            (if room.active then
-                []
+    [ PageHeader.title room.name
+    , PageHeader.subtitle (room.site ++ " · " ++ Copy.Rooms.floorName l room.floor)
+    , PageHeader.badges
+        (if room.active then
+            []
 
-             else
-                [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Warning ] (Copy.outOfUse l) ]
-            )
-        , PageHeader.actions
-            (Button.view [ Button.id "room-display", Button.href (Link.internal (Links.roomDisplay room.id)), Button.newTab, Button.settings ctx.settings ] (Copy.Door.open l)
-                :: Button.view [ Button.id "room-sign", Button.icon Icon.print, Button.href (Link.internal (Links.roomSign room.id ctx.today)), Button.newTab, Button.settings ctx.settings ] (Copy.doorSign l)
-                :: (if List.member "room.manage" ctx.permissions then
-                        [ Button.view [ Button.id "room-active", Button.onClick (SetActive room), Button.settings ctx.settings ]
-                            (if room.active then
-                                Copy.takeOut l
+         else
+            [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Warning ] (Copy.outOfUse l) ]
+        )
+    , PageHeader.actions
+        (Button.view [ Button.id "room-display", Button.href (Link.internal (Links.roomDisplay room.id)), Button.newTab, Button.settings ctx.settings ] (Copy.Door.open l)
+            :: Button.view [ Button.id "room-sign", Button.icon Icon.print, Button.href (Link.internal (Links.roomSign room.id ctx.today)), Button.newTab, Button.settings ctx.settings ] (Copy.doorSign l)
+            :: (if List.member "room.manage" ctx.permissions then
+                    [ Button.view [ Button.id "room-active", Button.onClick (SetActive room), Button.settings ctx.settings ]
+                        (if room.active then
+                            Copy.takeOut l
 
-                             else
-                                Copy.reactivate l
-                            )
-                        , Button.view [ Button.primary, Button.id "room-edit", Button.icon Icon.edit, Button.href (Link.internal (Links.roomEdit room.id)), Button.settings ctx.settings ] (Copy.edit l)
-                        ]
+                         else
+                            Copy.reactivate l
+                        )
+                    , Button.view [ Button.primary, Button.id "room-edit", Button.icon Icon.edit, Button.href (Link.internal (Links.roomEdit room.id)), Button.settings ctx.settings ] (Copy.edit l)
+                    ]
 
-                    else
-                        []
-                   )
-            )
-        ]
+                else
+                    []
+               )
+        )
+    ]
 
 
 facts : Context -> Room -> Html Msg

@@ -71,7 +71,8 @@ test('X1: the wizard makes a booking page, and a taken address goes back to its 
   await fill('booking-where', 'At the gate');
   await page.click('#booking-next');
   await page.wait(there('#booking-form [id*="working-hours"], #booking-form [id*="hours"]'), 'the rows of the week');
-  await shows('Row 5, Day');
+  // The row's name ("Row 5, ") is hidden text in the label, so it is read from the label and not from the page's text.
+  await page.wait(`[...document.querySelectorAll('#booking-form label')].some(l => l.getClientRects().length && l.textContent.trim().startsWith('Row 5, Day'))`, 'the day of row 5');
   await page.click('#booking-next');
   await page.wait(there('#booking-length'), 'the rules');
   await fill('booking-length', '45');

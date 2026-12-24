@@ -274,7 +274,6 @@ S11b (absence calendar, deputy, CSV). Notes:
 | --- | --- | --- |
 | `Page/Inbox.elm` | `WorkQueue` cannot focus its selected line after the decided one left | `Klar.focus` on the region of the queue |
 | `Page/Inbox.elm` | `WorkQueue` has no text for an empty queue | its own `EmptyState` |
-| `Page/EmployeeEdit.elm`, `Page/NewHire.elm` | the item of `Spec.rows` and the label of `Spec.step` are one text, not one per language | a spec per language |
 | `Page/Org/View.elm` | `Splitter` does not stack on a narrow screen | a stack chosen from the viewport width |
 | `Page/PayRound.elm` | `Grid.money` has one currency for the column | number columns beside a currency column |
 | `Ui/Leave.elm` | `ApprovalFlow.withDue` takes a moment, not a day | the day as a text |

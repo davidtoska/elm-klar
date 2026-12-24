@@ -213,7 +213,11 @@ view visitor model =
                                     [ StatusPage.view [ StatusPage.onRetry Read, StatusPage.settings settings ] (StatusPage.fromProblem problem) ]
 
                             _ ->
-                                RemoteView.view [ RemoteView.id "book-manage-read", RemoteView.settings settings ] model.booking (viewBooking settings l model)
+                                [ Layout.stack [ Layout.gap 5 ]
+                                    (PageHeader.view (PageHeader.title (Copy.titleManage l) :: (Remote.toMaybe model.booking |> Maybe.map (\booking -> [ PageHeader.subtitle booking.title ]) |> Maybe.withDefault []))
+                                        :: RemoteView.view [ RemoteView.id "book-manage-read", RemoteView.settings settings ] model.booking (viewBooking settings l model)
+                                    )
+                                ]
                         )
                     ]
                 ]
@@ -244,8 +248,7 @@ viewBooking settings l model booking =
                 Just text
     in
     [ Layout.stack [ Layout.gap 5 ]
-        [ PageHeader.view [ PageHeader.title (Copy.titleManage l), PageHeader.subtitle booking.title ]
-        , word settings l model booking
+        [ word settings l model booking
         , Card.view []
             [ Layout.stack [ Layout.gap 4 ]
                 [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
