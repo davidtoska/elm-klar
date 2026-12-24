@@ -117,8 +117,8 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.container [ Layout.padding 24, Layout.id "print-document" ]
-        [ Layout.stack [ Layout.gap 16 ]
+    Layout.container [ Layout.padding 6, Layout.id "print-document" ]
+        [ Layout.stack [ Layout.gap 4 ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "print-region", RemoteView.settings settings ]
                 state.doc
@@ -151,7 +151,7 @@ document settings l doc =
         , DescriptionList.text (p "Organisasjon" "Organisation") doc.org
         , DescriptionList.text (p "Opprettet" "Created") (Fmt.dateTime settings doc.createdAt)
         ]
-    , Layout.stack [ Layout.gap 12 ]
+    , Layout.stack [ Layout.gap 3 ]
         (List.map
             (\m ->
                 Html.div [ Attr.class "print-row" ]

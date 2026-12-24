@@ -68,6 +68,7 @@ type Session
 type Source
     = TicketFormSource
     | CustomerFormSource
+    | ArticleFormSource
 
 
 type alias Model =

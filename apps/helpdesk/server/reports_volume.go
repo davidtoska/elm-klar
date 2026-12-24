@@ -43,6 +43,7 @@ type VolumeReport struct {
 	Channels    []ChannelRow   `json:"channels"`
 	Heat        [][]int        `json:"heat"` // Monday first, 24 hours
 	Reasons     []ReasonRow    `json:"reasons"`
+	Gaps        []GapRow       `json:"gaps"`
 	PreviousTo  string         `json:"previousTo"`
 	Query       string         `json:"query"`
 }
@@ -192,6 +193,9 @@ func volumeReport(c *Ctx) (any, error) {
 
 	out.Reasons, out.PreviousTo, err = topReasons(c, r)
 	if err != nil {
+		return nil, err
+	}
+	if out.Gaps, err = articleGaps(c, r); err != nil {
 		return nil, err
 	}
 	return out, nil

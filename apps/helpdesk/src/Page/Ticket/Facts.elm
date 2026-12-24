@@ -126,4 +126,13 @@ related settings detail =
     Layout.stack [ Layout.gap 4, Layout.id "ticket-related" ]
         [ group (Props.customerTickets l) detail.related
         , group (Props.organisationTickets l) detail.orgRelated
+        , Card.view [ Card.title (Locale.pick l { nb = "Lenkede artikler", en = "Linked articles" }), Card.headingLevel 2, Card.id "ticket-articles" ]
+            (if List.isEmpty detail.articles then
+                [ Text.muted (Locale.pick l { nb = "Ingen svar har lenket til en artikkel.", en = "No reply has linked an article." }) ]
+
+             else
+                [ Layout.stack [ Layout.gap 2 ]
+                    (List.map (\a -> Html.a [ Attr.href (Route.href (KbArticle a.id)) ] [ Html.text a.title ]) detail.articles)
+                ]
+            )
         ]

@@ -28,6 +28,7 @@ type alias State =
     , address : String
     , channels : Table.State Int
     , reasons : Table.State Int
+    , gaps : Table.State Int
     }
 
 
@@ -35,6 +36,7 @@ type Msg
     = Got (Result Api.Failure Report.Volume)
     | ChannelsMsg Table.Msg
     | ReasonsMsg Table.Msg
+    | GapsMsg Table.Msg
     | OpenList String
     | PickReason Int
     | Retry
@@ -46,6 +48,7 @@ init =
     , address = ""
     , channels = Table.init "volume-channels"
     , reasons = Table.init "volume-reasons"
+    , gaps = Table.init "volume-gaps"
     }
 
 
@@ -86,6 +89,13 @@ update context msg state =
             in
             ( { state | reasons = table }, Cmd.map ReasonsMsg cmd, Nothing )
 
+        GapsMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner state.gaps
+            in
+            ( { state | gaps = table }, Cmd.map GapsMsg cmd, Nothing )
+
         OpenList params ->
             ( state, Cmd.none, Just (Go (ticketsRoute params)) )
 
@@ -114,24 +124,29 @@ view settings state =
                 , Stat.remote state.report (\r -> [ Stat.int (read r) ])
                 ]
     in
-    Layout.stack [ Layout.gap 16, Layout.id "report-volume" ]
-        [ Layout.grid [ Layout.columns 3, Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4, Layout.id "report-volume" ]
+        [ Layout.grid [ Layout.columns 3, Layout.gap 4 ]
             [ count "stat-created" (Copy.p l "Opprettet" "Created") .created
             , count "stat-solved" (Copy.p l "Løst" "Solved") .solved
             , count "stat-backlog" (Copy.p l "Restanse ved slutten" "Backlog at the end") .backlog
             ]
         , flowChart settings state
-        , Layout.stack [ Layout.gap 8, Layout.id "volume-reasons-section" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "volume-reasons-section" ]
             [ Text.headingAt 2 (Copy.p l "Vanligste kontaktårsaker" "Top contact reasons")
             , reasonChart settings state
             , reasonTable settings state
             ]
-        , Layout.grid [ Layout.columns 2, Layout.gap 16 ]
-            [ Layout.stack [ Layout.gap 8, Layout.id "volume-channels-section" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "volume-gaps-section" ]
+            [ Text.headingAt 2 (Copy.p l "Årsaker uten lenket artikkel" "Reasons with no linked article")
+            , Text.paragraph (Copy.p l "Kontaktårsaker med saker i perioden der ingen svar lenket til en artikkel. Uten en publisert artikkel mangler den; med en blir den ikke brukt." "Contact reasons with tickets in the period where no reply linked an article. With no published article one is missing; with one, it is not used.")
+            , gapTable settings state
+            ]
+        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+            [ Layout.stack [ Layout.gap 2, Layout.id "volume-channels-section" ]
                 [ Text.headingAt 2 (Copy.p l "Per kanal" "By channel")
                 , channelTable settings state
                 ]
-            , Layout.stack [ Layout.gap 8, Layout.id "volume-heat-section" ]
+            , Layout.stack [ Layout.gap 2, Layout.id "volume-heat-section" ]
                 [ Text.headingAt 2 (Copy.p l "Når sakene kommer inn" "When tickets arrive")
                 , heatmap settings state
                 ]
@@ -229,6 +244,34 @@ reasonTable settings state =
         , Table.emptyState [ EmptyState.title (Copy.p l "Ingen årsaker i perioden" "No reasons in the period"), EmptyState.settings settings ]
         ]
         state.reasons
+
+
+gapTable : Settings -> State -> Html Msg
+gapTable settings state =
+    let
+        l =
+            Settings.locale settings
+
+        name gap =
+            Copy.p l gap.nameNb gap.name
+    in
+    Table.view GapsMsg
+        [ Table.columns
+            [ Table.text (Table.columnId "reason") (Copy.p l "Årsak" "Reason") name [ Table.minWidth 200 ]
+            , Table.int (Table.columnId "count") (Copy.p l "Saker" "Tickets") .count []
+            , Table.int (Table.columnId "articles") (Copy.p l "Publiserte artikler" "Published articles") .articles []
+            ]
+        , Table.rowId Ids.int .id
+        , Table.rowLabel name
+        , Table.remote (Remote.map .gaps state.report)
+        , Table.onRetry Retry
+        , Table.onRowClick (\row -> OpenList row.query)
+        , Table.exportCsv "reasons-without-article.csv"
+        , Table.ariaLabel (Copy.p l "Årsaker uten lenket artikkel" "Reasons with no linked article")
+        , Table.settings settings
+        , Table.emptyState [ EmptyState.title (Copy.p l "Alle årsaker har en lenket artikkel" "Every reason has a linked article"), EmptyState.settings settings ]
+        ]
+        state.gaps
 
 
 channelTable : Settings -> State -> Html Msg

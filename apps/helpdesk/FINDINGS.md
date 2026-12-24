@@ -356,3 +356,11 @@ where, and the application workaround.
 - No library gap blocks the slice. Two frictions: (1) `Markdown.headings` ids are only reachable as `#md-...` fragment links; they work through `AppShell`'s fragment handling, but the contents list is hand-built `Html.a` because there is no contents component. (2) `Tree.fromFlat` needs the counts of a parent summed by the app (`decorate` sees one row at a time).
 - Main.elm is at 599: `Answer.updateKb` and `Answer.kbInit` carry the page so Main only holds the field and one case. The article page state lives inside `Page.Kb.State` (its message is `Page.Kb.ArticleMsg`), so the shell has one `KbMsg`.
 - Left for S34: `ticket_articles` exists (migration 21) but nothing writes it, so "linked in N tickets" is 0; the reviewer strip, edit, history and approval flow are S34. Norwegian rows are 7 (not 8), so the seed has 55 articles and 171 revisions on the full seed (plan: 56 / 150).
+
+## Slice S34 (knowledge base: editor, review, history, article picker)
+
+- No library gap blocks the slice. `Klar.Layout.gap` is on the 4px scale, and most pages of this app had been written with pixels (`gap 16` = 64 px, 90 places); every page is now on the scale. `klar-lint` does not notice a gap or padding above 12, which is nearly always this mistake.
+- `ListItem.meta` is cut with an ellipsis before the secondary line is, so a short but important count ("Linked in 3 tickets") was unreadable beside a long summary. It is the start of the secondary line instead.
+- `ApprovalFlow` names the viewer "(you)" by the approver id. A lead who decides in the named reviewer's place is therefore shown as a second approver of whom one is enough.
+- The ids of a reply's articles are read from the addresses in its text (`Api.Kb.linkedIn`), so a link from the picker, the assistant or a kept draft counts the same, and a link that was deleted again does not.
+- `Page/Ticket.elm` (799) and `Page/Ticket/Composer.elm` (797) are at the line limit; the picker is a module of its own.

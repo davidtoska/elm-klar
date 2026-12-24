@@ -1,10 +1,11 @@
-module Api.Kb exposing (Article, Category, article, articleUrl, articles, categories, statusTone)
+module Api.Kb exposing (Article, Category, Detail, LinkedTicket, Person, Revision, Revisions, article, articleUrl, articles, categories, detail, linkedIn, may, reviewUrl, revisions, statusTone)
 
-{-| The knowledge base: `GET /api/kb/categories`, `GET /api/kb/articles` and
-`GET /api/kb/articles/{id}`.
+{-| The knowledge base: `GET /api/kb/categories`, `GET /api/kb/articles`,
+`GET /api/kb/articles/{id}` with what the reader may do, and the revisions.
 -}
 
 import Api
+import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Klar.Theme as Theme exposing (Tone)
 import Time
@@ -16,6 +17,7 @@ type alias Category =
     , parentId : Maybe Int
     , name : String
     , nameNb : String
+    , version : Int
     , articles : Int
     }
 
@@ -34,6 +36,8 @@ type alias Article =
     , authorName : String
     , summary : String
     , body : String
+    , authorId : Int
+    , reviewerId : Maybe Int
     , reviewerName : Maybe String
     , reviewComment : String
     , publishedAt : Time.Posix
@@ -50,16 +54,18 @@ field name decoder =
 
 categories : Decoder (List Category)
 categories =
-    D.field "items"
-        (D.list
-            (D.succeed Category
-                |> field "id" D.int
-                |> field "parentId" (D.nullable D.int)
-                |> field "name" D.string
-                |> field "nameNb" D.string
-                |> field "articles" D.int
-            )
-        )
+    D.field "items" (D.list oneCategory)
+
+
+oneCategory : Decoder Category
+oneCategory =
+    D.succeed Category
+        |> field "id" D.int
+        |> field "parentId" (D.nullable D.int)
+        |> field "name" D.string
+        |> field "nameNb" D.string
+        |> field "version" D.int
+        |> field "articles" D.int
 
 
 article : Decoder Article
@@ -75,12 +81,111 @@ article =
         |> field "authorName" D.string
         |> optional "summary" D.string ""
         |> optional "body" D.string ""
+        |> field "authorId" D.int
+        |> field "reviewerId" (D.nullable D.int)
         |> field "reviewerName" (D.nullable D.string)
         |> field "reviewComment" D.string
         |> field "publishedAt" Api.moment
         |> field "updatedAt" Api.moment
         |> field "version" D.int
         |> field "linkedTickets" D.int
+
+
+{-| The article page's answer: the article, what the reader may do (`edit`, `submit`,
+`decide`, `archive`, `reopen`, `restore`), who can review it and where it was linked.
+-}
+type alias Detail =
+    { article : Article
+    , allowed : Dict String Bool
+    , reviewers : List Person
+    , tickets : List LinkedTicket
+    , solved : Int
+    }
+
+
+type alias Person =
+    { id : Int, name : String }
+
+
+type alias LinkedTicket =
+    { id : Int, subject : String, status : String }
+
+
+may : String -> Detail -> Bool
+may action answer =
+    Dict.get action answer.allowed |> Maybe.withDefault False
+
+
+detail : Decoder Detail
+detail =
+    D.map5 Detail
+        article
+        (D.field "allowed" (D.dict D.bool))
+        (D.field "reviewers" (D.list (D.map2 Person (D.field "id" D.int) (D.field "name" D.string))))
+        (D.field "tickets" (D.list (D.map3 LinkedTicket (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string))))
+        (D.field "solvedWithoutReopen" D.int)
+
+
+type alias Revision =
+    { id : Int, version : Int, title : String, body : String, authorName : String, at : Time.Posix, note : String }
+
+
+type alias Revisions =
+    { items : List Revision, title : String, version : Int, canRestore : Bool }
+
+
+revisions : Decoder Revisions
+revisions =
+    D.map4 Revisions
+        (D.field "items"
+            (D.list
+                (D.map7 Revision
+                    (D.field "id" D.int)
+                    (D.field "version" D.int)
+                    (D.field "title" D.string)
+                    (D.field "body" D.string)
+                    (D.field "authorName" D.string)
+                    (D.field "at" Api.moment)
+                    (D.field "note" D.string)
+                )
+            )
+        )
+        (D.field "title" D.string)
+        (D.field "version" D.int)
+        (D.field "canRestore" D.bool)
+
+
+{-| The articles a reply links to, found by their address `/kb/12` in its text, so a link
+that was picked, proposed by the assistant or kept in a draft counts the same.
+-}
+linkedIn : String -> List Int
+linkedIn text =
+    String.split "/kb/" text
+        |> List.drop 1
+        |> List.filterMap (digits >> String.toInt)
+        |> List.foldr
+            (\id kept ->
+                if List.member id kept then
+                    kept
+
+                else
+                    id :: kept
+            )
+            []
+
+
+digits : String -> String
+digits text =
+    case String.uncons text of
+        Just ( c, rest ) ->
+            if Char.isDigit c then
+                String.cons c (digits rest)
+
+            else
+                ""
+
+        Nothing ->
+            ""
 
 
 optional : String -> Decoder a -> a -> Decoder (a -> b) -> Decoder b
@@ -91,6 +196,13 @@ optional name decoder fallback =
 articles : Decoder (Api.Page Article)
 articles =
     Api.page article
+
+
+{-| The articles that wait for the signed-in person's review.
+-}
+reviewUrl : String
+reviewUrl =
+    "/api/kb/articles?status=review&reviewer=me&pageSize=5"
 
 
 {-| The list address: category (with its children), text and page.

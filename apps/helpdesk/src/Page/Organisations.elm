@@ -290,7 +290,7 @@ viewList settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.organisationsTitle l)
             , PageHeader.badges
@@ -359,7 +359,7 @@ viewDetail settings state =
         title =
             Remote.toMaybe state.organisation |> Maybe.map .name |> Maybe.withDefault (Route.title l (Route.Organisation state.id))
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             ([ PageHeader.title title, PageHeader.backLink { href = Route.href (Route.Organisations ""), label = Copy.backToOrganisations l } ]
                 ++ (case Remote.toMaybe state.organisation of
@@ -370,7 +370,7 @@ viewDetail settings state =
                             []
                    )
             )
-        , Layout.stack [ Layout.gap 16, Layout.id "organisation-body" ]
+        , Layout.stack [ Layout.gap 4, Layout.id "organisation-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "organisation-region", RemoteView.loadingLabel (Copy.loadingOrganisation l), RemoteView.settings settings ]
                 state.organisation
@@ -383,7 +383,7 @@ viewDetail settings state =
                             , DescriptionList.text (Copy.customerCount l) (String.fromInt organisation.customers)
                             ]
                         ]
-                    , Layout.stack [ Layout.gap 8 ]
+                    , Layout.stack [ Layout.gap 2 ]
                         [ Text.headingAt 2 (Copy.customersOf l)
                         , Table.view TableMsg
                             [ Table.columns (customerColumns l)

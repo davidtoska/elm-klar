@@ -106,15 +106,15 @@ view settings notice demoUsers form =
                 ]
                 (Copy.signInAs l user.name user.role)
     in
-    Layout.container [ Layout.maxWidth 440, Layout.padding 32 ]
-        [ Layout.stack [ Layout.gap 16 ]
+    Layout.container [ Layout.maxWidth 440, Layout.padding 8 ]
+        [ Layout.stack [ Layout.gap 4 ]
             [ Text.title Copy.appName
             , Text.secondary (Copy.signInLead l)
             , notice |> Maybe.map (Alert.view [ Alert.tone Theme.Info, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
             , form.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed l), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
             , Card.view [ Card.title (Copy.signIn l) ]
                 [ Html.form [ Attr.novalidate True ]
-                    [ Layout.stack [ Layout.gap 12 ]
+                    [ Layout.stack [ Layout.gap 3 ]
                         [ TextInput.view
                             [ TextInput.id "sign-in-email"
                             , TextInput.label (Copy.email l)
@@ -149,6 +149,6 @@ view settings notice demoUsers form =
 
               else
                 Card.view [ Card.title (Copy.demoHint l), Card.headingLevel 2 ]
-                    [ Layout.stack [ Layout.gap 8 ] (List.map demo demoUsers) ]
+                    [ Layout.stack [ Layout.gap 2 ] (List.map demo demoUsers) ]
             ]
         ]

@@ -6,6 +6,7 @@ module Api.Tickets exposing
     , Duplicate
     , Follower
     , History
+    , LinkedArticle
     , Macro
     , MacroPreview
     , Message
@@ -127,7 +128,14 @@ type alias Detail =
     , incidentCount : Int
     , followUpOf : Maybe Brief
     , followUps : List Brief
+    , articles : List LinkedArticle
     }
+
+
+{-| A knowledge-base article linked in a reply of the ticket.
+-}
+type alias LinkedArticle =
+    { id : Int, title : String }
 
 
 {-| The duplicate hint: another active ticket of the same customer and reason, `minutes` apart.
@@ -258,6 +266,7 @@ detail =
         |> field "incidentCount" (D.oneOf [ D.int, D.succeed 0 ])
         |> field "followUpOf" (D.oneOf [ D.nullable brief, D.succeed Nothing ])
         |> field "followUps" (D.oneOf [ D.list brief, D.succeed [] ])
+        |> field "articles" (D.list (D.map2 LinkedArticle (D.field "id" D.int) (D.field "title" D.string)))
 
 
 draft : Decoder Draft

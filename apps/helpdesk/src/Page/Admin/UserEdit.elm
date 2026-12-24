@@ -378,7 +378,7 @@ view settings selfId state =
         title =
             Remote.toMaybe state.loaded |> Maybe.map .name |> Maybe.withDefault (Copy.p l "Bruker" "User")
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         (PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href Route.Users, label = Copy.p l "Tilbake til brukere" "Back to users" }
@@ -421,7 +421,7 @@ body settings selfId state person =
         self =
             person.id == selfId
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ case state.notice of
             Just text ->
                 Alert.view [ Alert.tone Theme.Success, Alert.id "user-notice", Alert.settings settings ] text
@@ -449,16 +449,16 @@ body settings selfId state person =
 
           else if person.active then
             Card.view [ Card.title (Copy.p l "Deaktiver" "Deactivate"), Card.headingLevel 2 ]
-                [ Layout.stack [ Layout.gap 8 ]
+                [ Layout.stack [ Layout.gap 2 ]
                     [ Html.text (Copy.p l "En deaktivert bruker kan ikke logge inn, og sakene går tilbake til køene." "A deactivated user cannot sign in, and their tickets return to the queues.")
                     , Html.div [ Html.Attributes.id "user-open-count" ] [ Html.text (consequence l person.activeTickets) ]
-                    , Layout.row [ Layout.gap 8 ]
+                    , Layout.row [ Layout.gap 2 ]
                         [ Button.view [ Button.danger, Button.id "user-deactivate", Button.onClick AskDeactivate, Button.settings settings ] (Copy.p l "Deaktiver bruker" "Deactivate user") ]
                     ]
                 ]
 
           else
-            Layout.row [ Layout.gap 8 ]
+            Layout.row [ Layout.gap 2 ]
                 [ Button.view [ Button.secondary, Button.id "user-reactivate", Button.onClick Reactivate, Button.settings settings ] (Copy.p l "Aktiver igjen" "Reactivate") ]
         ]
 

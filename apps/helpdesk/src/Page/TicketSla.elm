@@ -34,7 +34,7 @@ view settings ticket =
             Sla.chip l (Sla.elapsedSince (Settings.now settings) sla) sla
     in
     Card.view [ Card.title (Copy.cardTitle l), Card.headingLevel 2 ]
-        [ Layout.stack [ Layout.gap 12 ]
+        [ Layout.stack [ Layout.gap 3 ]
             [ DescriptionList.view [ DescriptionList.settings settings ]
                 [ DescriptionList.text (Copy.plan l)
                     (if sla.planName == "" then

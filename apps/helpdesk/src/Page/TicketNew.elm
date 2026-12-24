@@ -515,7 +515,7 @@ view settings state =
         selected =
             Form.get f.customer state.form |> Maybe.andThen (\id -> List.filter (\c -> c.id == id) state.known |> List.head)
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Copy.NewTicket.newTicketTitle l), PageHeader.backLink { href = Route.href (Route.Tickets ""), label = Copy.back l } ]
         , if failedChoices then
             Alert.view
@@ -534,17 +534,17 @@ view settings state =
 
             Nothing ->
                 Html.text ""
-        , Layout.grid [ Layout.minColumn 340, Layout.gap 16 ]
+        , Layout.grid [ Layout.minColumn 340, Layout.gap 4 ]
             [ Card.view []
                 [ FormLayout.view [ FormLayout.id "new-ticket-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.NewTicket.newTicketTitle l) ]
                     [ Form.summary bound
                     , Form.textInput bound f.subject [ TextInput.autofocus, TextInput.settings settings ]
-                    , Layout.row [ Layout.gap 8, Layout.alignEnd ]
+                    , Layout.row [ Layout.gap 2, Layout.alignEnd ]
                         [ Html.div [ Attr.style "flex" "1" ]
                             [ Form.select bound f.customer state.customers [ Select.serverSearch, Select.searchPlaceholder (Copy.NewTicket.customerSearchPlaceholder l), Select.onRetry Retry, Select.settings settings ] ]
                         , Button.view [ Button.secondary, Button.id "new-ticket-customer-add", Button.onClick OpenCustomer, Button.settings settings ] (Text.newCustomerButton l)
                         ]
-                    , Layout.grid [ Layout.minColumn 220, Layout.gap 16 ]
+                    , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
                         [ Form.select bound f.channel (Remote.Loaded (Options.channels l)) [ Select.settings settings ]
                         , Form.select bound f.priority (Remote.Loaded (Options.priorities l)) [ Select.settings settings ]
                         , Form.select bound f.queue (Options.queues state.queues) [ Select.onRetry Retry, Select.settings settings ]
@@ -610,7 +610,7 @@ previewCard settings selected preview =
                     ]
     in
     Html.div [ Attr.id "sla-preview" ]
-        [ Card.view [ Card.title (Text.slaTitle l), Card.headingLevel 2 ] [ Layout.stack [ Layout.gap 8 ] lines ] ]
+        [ Card.view [ Card.title (Text.slaTitle l), Card.headingLevel 2 ] [ Layout.stack [ Layout.gap 2 ] lines ] ]
 
 
 {-| The "New customer" dialog.

@@ -73,7 +73,7 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Roller" "Roles")
             , PageHeader.subtitle (Copy.p l "Hva hver rolle kan gjøre." "What each role may do.")

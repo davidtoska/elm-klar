@@ -103,5 +103,12 @@ func (s *Server) routes() {
 	a.Route("GET /api/kb/categories", "kb.read", handle(listKbCategories))
 	a.Route("GET /api/kb/articles", "kb.read", handle(listKbArticles))
 	a.Route("GET /api/kb/articles/{id}", "kb.read", handle(showKbArticle))
+	a.Route("GET /api/kb/articles/{id}/revisions", "kb.read", handle(listRevisions))
+	a.Route("POST /api/kb/articles", "kb.write", handle(createArticle))
+	a.Route("PUT /api/kb/articles/{id}", "kb.write", handle(updateArticle))
+	a.Route("POST /api/kb/articles/{id}/status", "kb.write", handle(articleStatus))
+	a.Route("POST /api/kb/articles/{id}/restore", "kb.publish", handle(restoreRevision))
+	a.Route("POST /api/kb/categories", "kb.publish", handle(createCategory))
+	a.Route("PUT /api/kb/categories/{id}", "kb.publish", handle(updateCategory))
 	a.Route("GET /api/search", "ticket.read", handle(search))
 }

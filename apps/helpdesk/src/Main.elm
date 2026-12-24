@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; ports `savePreferences`, `printPage`.
 -}
 
-import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, kbInit, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, updateKb, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -31,6 +31,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Kb
 import Page.Macros
 import Page.Organisations
 import Page.Print
@@ -112,7 +113,7 @@ init flags url key =
       , print = Page.Print.init
       , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
-      , kb = kbInit
+      , kb = Page.Kb.init Locale.en
       , settingsPage = Page.Settings.init
       , palette = Palette.init
       , shortcuts = Shortcut.init
@@ -347,8 +348,8 @@ update msg model =
                 Live.Refresh entities ->
                     refreshed entities (Cmd.map LiveMsg cmd) next
 
-                Live.Open id ->
-                    update (Go (Ticket id)) next |> Tuple.mapSecond (\go -> Cmd.batch [ Cmd.map LiveMsg cmd, go ])
+                Live.Open route ->
+                    update (Go route) next |> Tuple.mapSecond (\go -> Cmd.batch [ Cmd.map LiveMsg cmd, go ])
 
         TicketsMsg inner ->
             withContext model
@@ -410,7 +411,7 @@ update msg model =
             fromAutomationRuns (Page.AutomationRuns.update l (seed model) inner model.automationRuns) model
 
         KbMsg inner ->
-            updateKb l inner model
+            withContext model (\ctx -> fromKb (Page.Kb.update ctx inner model.kb) model)
 
         SearchMsg inner ->
             fromSearch (Page.Search.update l inner model.search) model

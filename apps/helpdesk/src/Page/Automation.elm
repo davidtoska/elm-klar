@@ -571,9 +571,9 @@ view settings state =
                 _ ->
                     Remote.map (\_ -> ()) state.options
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title title, PageHeader.backLink { href = Route.href Route.Automations, label = Copy.back l } ]
-        , Layout.stack [ Layout.gap 16, Layout.id "automation-form-body" ]
+        , Layout.stack [ Layout.gap 4, Layout.id "automation-form-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "automation-form-region", RemoteView.loadingLabel (Copy.p l "Laster" "Loading"), RemoteView.settings settings ]
                 ready
@@ -710,7 +710,7 @@ actionRows settings options state =
                     else
                         Html.text ""
             in
-            Layout.row [ Layout.gap 8, Layout.wrap, Layout.alignCenter ]
+            Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
                 [ Form.select bound fieldsOfRow.kind kinds [ Select.settings settings ]
                 , valueControl
                 , Form.moveRowUp bound f.actions i [ Button.settings settings ]
@@ -718,7 +718,7 @@ actionRows settings options state =
                 , Form.removeRow bound f.actions i [ Button.settings settings ]
                 ]
     in
-    Layout.stack [ Layout.gap 8, Layout.id "automation-actions" ]
+    Layout.stack [ Layout.gap 2, Layout.id "automation-actions" ]
         (Text.paragraph (Copy.p l "Utføres i denne rekkefølgen, én til ti." "Done in this order, one to ten.")
             :: List.indexedMap row (Form.rowFields f.actions state.form)
             ++ [ Form.addRow bound f.actions [ Button.secondary, Button.settings settings ] (Copy.p l "Legg til handling" "Add action") ]

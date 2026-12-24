@@ -493,9 +493,9 @@ view settings state =
                 _ ->
                     Copy.p l "Ny makro" "New macro"
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title title, PageHeader.backLink { href = Route.href Route.Macros, label = Copy.back l } ]
-        , Layout.stack [ Layout.gap 16, Layout.id "macro-form-body" ]
+        , Layout.stack [ Layout.gap 4, Layout.id "macro-form-body" ]
             (case state.target of
                 Just (Edit _) ->
                     RemoteView.view
@@ -624,7 +624,7 @@ actionRows settings tagPairs state =
                 values =
                     Remote.Loaded (List.map (\( v, label ) -> Select.option v label) (Macros.valueOptions l tagPairs kind))
             in
-            Layout.row [ Layout.gap 8, Layout.wrap ]
+            Layout.row [ Layout.gap 2, Layout.wrap ]
                 [ Form.select bound fieldsOfRow.kind kindOptions [ Select.settings settings ]
                 , Form.select bound fieldsOfRow.value values [ Select.settings settings ]
                 , Form.moveRowUp bound f.actions i [ Button.settings settings ]
@@ -632,7 +632,7 @@ actionRows settings tagPairs state =
                 , Form.removeRow bound f.actions i [ Button.settings settings ]
                 ]
     in
-    Layout.stack [ Layout.gap 8, Layout.id "macro-actions" ]
+    Layout.stack [ Layout.gap 2, Layout.id "macro-actions" ]
         (Text.headingAt 3 (Copy.p l "Handlinger" "Actions")
             :: Text.paragraph (Copy.p l "Utføres i denne rekkefølgen når makroen brukes." "Done in this order when the macro is applied.")
             :: List.indexedMap row (Form.rowFields f.actions state.form)

@@ -242,7 +242,7 @@ view settings user state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Lagrede visninger" "Saved views")
             , PageHeader.subtitle (Copy.p l "Filtre for sakslisten. Personlige, eller delt av en teamleder." "Filters for the ticket list. Personal, or shared by a team lead.")
@@ -251,7 +251,7 @@ view settings user state =
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings settings ] text)
             |> Maybe.withDefault (Html.text "")
         , Card.view [ Card.title (Copy.p l "Ny visning" "New view"), Card.headingLevel 2 ]
-            [ Layout.stack [ Layout.gap 12 ]
+            [ Layout.stack [ Layout.gap 3 ]
                 [ state.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Visningen ble ikke lagret" "The view was not saved"), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
                 , TextInput.view
                     [ TextInput.id "view-name"
@@ -279,11 +279,11 @@ view settings user state =
                   else
                     Checkbox.view [ Checkbox.id "view-shared", Checkbox.label (Copy.p l "Del med alle" "Share with everyone"), Checkbox.checked state.shared, Checkbox.onCheck Shared ]
                 , Dict.get "shared" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
-                , Layout.row [ Layout.gap 8 ]
+                , Layout.row [ Layout.gap 2 ]
                     [ Button.view [ Button.primary, Button.id "view-save", Button.icon Icon.plus, Button.onClick Create, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre visning" "Save view") ]
                 ]
             ]
-        , Layout.stack [ Layout.gap 12, Layout.id "views-body" ]
+        , Layout.stack [ Layout.gap 3, Layout.id "views-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "views-region", RemoteView.loadingLabel (Copy.p l "Laster visninger" "Loading views"), RemoteView.settings settings ]
                 state.views
@@ -319,7 +319,7 @@ card settings user state view_ =
                     []
                )
         )
-        [ Layout.stack [ Layout.gap 8 ]
+        [ Layout.stack [ Layout.gap 2 ]
             [ Text.caption
                 (if String.isEmpty view_.query then
                     Copy.p l "Alle saker" "All tickets"
@@ -327,7 +327,7 @@ card settings user state view_ =
                  else
                     view_.query
                 )
-            , Layout.row [ Layout.gap 8, Layout.wrap, Layout.alignBaseline ]
+            , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignBaseline ]
                 (Html.a [ Attr.href (Route.href (Route.Tickets (String.dropLeft 1 (Builder.toQuery [ Builder.string "view" view_.name ])))), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
                     :: (if not mayDelete then
                             []

@@ -10,9 +10,10 @@ import (
 // Notifications (plan section 3, S19) and the change feed. A notification is a row for one
 // person; the text is made by the client from `kind`, `title` (the ticket's subject) and
 // `body` (a name or a number), so it follows the reader's language. Kinds written so far:
-// assigned, customerReply, slaBreached, badRating, unassigned, automation. A person may
+// assigned, customerReply, slaBreached, badRating, unassigned, automation, and about an
+// article reviewRequested, articlePublished, articleReturned (kb_review.go). A person may
 // switch a kind off (users.notification_kinds_off, S27); notify then writes nothing for them.
-var notificationKinds = []string{"assigned", "customerReply", "slaBreached", "badRating", "unassigned", "automation"}
+var notificationKinds = []string{"assigned", "customerReply", "slaBreached", "badRating", "unassigned", "automation", "reviewRequested", "articlePublished", "articleReturned"}
 
 // kindOff says whether the person has switched the kind off.
 func kindOff(db DB, user int64, kind string) (bool, error) {
@@ -62,10 +63,12 @@ type Notification struct {
 	ID       int64  `json:"id"`
 	Kind     string `json:"kind"`
 	TicketID *int64 `json:"ticketId"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	At       moment `json:"at"`
-	Read     bool   `json:"read"`
+	// ArticleID is set on a notification about an article (S34).
+	ArticleID *int64 `json:"articleId"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	At        moment `json:"at"`
+	Read      bool   `json:"read"`
 }
 
 // listNotifications is GET /notifications: my newest that I have not dismissed (30, or
@@ -79,7 +82,7 @@ func listNotifications(c *Ctx) (any, error) {
 		}
 		limit = n
 	}
-	rows, err := c.DB.Query(`SELECT id,kind,ticket_id,title,body,at,read_at IS NOT NULL FROM notifications
+	rows, err := c.DB.Query(`SELECT id,kind,ticket_id,article_id,title,body,at,read_at IS NOT NULL FROM notifications
 	  WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT ?`, c.User.ID, limit)
 	if err != nil {
 		return nil, err
@@ -88,7 +91,7 @@ func listNotifications(c *Ctx) (any, error) {
 	for rows.Next() {
 		var n Notification
 		var ticket sql.NullInt64
-		if err = rows.Scan(&n.ID, &n.Kind, &ticket, &n.Title, &n.Body, &n.At, &n.Read); err != nil {
+		if err = rows.Scan(&n.ID, &n.Kind, &ticket, &n.ArticleID, &n.Title, &n.Body, &n.At, &n.Read); err != nil {
 			rows.Close()
 			return nil, err
 		}

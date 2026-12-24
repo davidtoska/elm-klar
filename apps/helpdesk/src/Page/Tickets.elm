@@ -697,7 +697,7 @@ view context state =
         active =
             ServerList.activeView tickets
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.ticketsTitle l)
             , PageHeader.badges
@@ -713,7 +713,7 @@ view context state =
                     []
                 )
             ]
-        , Layout.row [ Layout.gap 8, Layout.wrap, Layout.alignBaseline ]
+        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignBaseline ]
             (ServerList.viewSavedViews ListMsg
                 [ SavedViews.settings settings
                 , SavedViews.remote state.viewRows

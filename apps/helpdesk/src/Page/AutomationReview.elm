@@ -38,7 +38,7 @@ view settings r =
             else
                 String.join "; " (List.map change it.changes)
     in
-    Layout.stack [ Layout.gap 12, Layout.id "automation-review" ]
+    Layout.stack [ Layout.gap 3, Layout.id "automation-review" ]
         [ DescriptionList.view [ DescriptionList.settings settings ]
             [ DescriptionList.text (Copy.p l "Navn" "Name") r.name
             , DescriptionList.text (Copy.p l "Når" "When") r.when
@@ -46,7 +46,7 @@ view settings r =
             , DescriptionList.text (Copy.p l "Handlinger" "Actions") r.actions
             ]
         , Text.headingAt 3 (Copy.p l "Prøvekjøring: de første ti sakene" "Dry run: the first ten tickets")
-        , Layout.stack [ Layout.gap 8, Layout.id "automation-dry-run" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "automation-dry-run" ]
             (RemoteView.view
                 [ RemoteView.onRetry r.retry, RemoteView.id "dry-run-region", RemoteView.loadingLabel (Copy.p l "Prøvekjører" "Running the rule"), RemoteView.settings settings ]
                 r.dry

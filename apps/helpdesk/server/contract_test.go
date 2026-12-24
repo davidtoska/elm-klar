@@ -214,6 +214,13 @@ var routeTests = map[string]string{
 	"GET /api/kb/categories":                       "TestDraftVisibleToAuthorOnly",
 	"GET /api/kb/articles":                         "TestArticleSearch",
 	"GET /api/kb/articles/{id}":                    "TestDraftVisibleToAuthorOnly",
+	"GET /api/kb/articles/{id}/revisions":          "TestRevisionOnSave",
+	"POST /api/kb/articles":                        "TestArticleStatusTransitions",
+	"PUT /api/kb/articles/{id}":                    "TestRevisionOnSave",
+	"POST /api/kb/articles/{id}/status":            "TestArticleStatusTransitions",
+	"POST /api/kb/articles/{id}/restore":           "TestRestoreRevision",
+	"POST /api/kb/categories":                      "TestCategoryWrites",
+	"PUT /api/kb/categories/{id}":                  "TestCategoryWrites",
 	"GET /api/search":                              "TestSearchKinds",
 	"GET /api/tickets/{id}/suggestions":            "TestSuggestionsAreDeterministic",
 	"POST /api/tickets/{id}/suggestions":           "TestSuggestionsAreDeterministic",
@@ -357,6 +364,8 @@ func TestNorwegianMessages(t *testing.T) {
 		{lead, "PUT", "/api/sla", map[string]any{"items": []Policy{}}, 422},
 		{admin, "POST", "/api/users", map[string]any{"email": "x", "name": "", "role": "king", "password": "s"}, 422},
 		{agent, "GET", "/api/dashboard/flow?days=1", nil, 422},
+		{agent, "POST", "/api/kb/articles", map[string]any{"title": "", "body": "", "locale": "x"}, 422},
+		{lead, "POST", "/api/kb/categories", map[string]any{"name": ""}, 422},
 	}
 	for i, s := range steps {
 		var en, nb klar.Problem

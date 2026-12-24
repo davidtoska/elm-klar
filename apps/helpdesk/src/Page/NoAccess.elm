@@ -17,7 +17,7 @@ view settings permission =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Copy.noAccessTitle l) ]
         , EmptyState.view
             [ EmptyState.title (Copy.noAccessTitle l)

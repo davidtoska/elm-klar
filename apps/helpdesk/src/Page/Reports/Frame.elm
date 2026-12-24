@@ -135,7 +135,7 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.row [ Layout.gap 16, Layout.id "report-frame" ]
+    Layout.row [ Layout.gap 4, Layout.id "report-frame" ]
         [ DateRangePicker.view PickerMsg
             (DateRangePicker.label (Copy.p l "Periode" "Period") :: limits settings)
             state.picker

@@ -251,7 +251,7 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Brukere" "Users")
             , PageHeader.subtitle (Copy.p l "Ansatte, roller og køer." "Staff, roles and queues.")

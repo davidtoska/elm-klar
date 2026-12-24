@@ -326,7 +326,7 @@ view context state =
         scope =
             scopeOf context state
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.dashboardTitle l)
             , PageHeader.subtitle (Copy.welcome l context.user.name)
@@ -346,15 +346,15 @@ view context state =
                     ]
                 ]
             ]
-        , Layout.stack [ Layout.gap 16, Layout.id "dashboard-body" ]
+        , Layout.stack [ Layout.gap 4, Layout.id "dashboard-body" ]
             [ stats context state scope
-            , Layout.grid [ Layout.minColumn 360, Layout.gap 16 ]
+            , Layout.grid [ Layout.minColumn 360, Layout.gap 4 ]
                 [ flowCard settings state
                 , Card.view [ Card.title (Copy.p l "Åpne saker per kø" "Open tickets by queue"), Card.id "card-by-queue" ] [ byQueueChart settings state ]
                 , Card.view [ Card.title (Copy.p l "SLA-tilstand" "SLA state"), Card.id "card-sla" ] [ slaChart settings state ]
                 , Card.view [ Card.title (Copy.p l "Alder på restansen" "Backlog by age"), Card.id "card-age" ] [ ageChart settings state ]
                 ]
-            , Layout.grid [ Layout.minColumn 360, Layout.gap 16 ]
+            , Layout.grid [ Layout.minColumn 360, Layout.gap 4 ]
                 [ Card.view [ Card.title (Copy.p l "Neste frister" "Due next"), Card.id "card-due" ] [ dueList settings state ]
                 , Card.view [ Card.title (Copy.p l "Nylige dårlige vurderinger" "Recent bad ratings"), Card.id "card-ratings" ] [ ratingList settings state ]
                 ]
@@ -388,7 +388,7 @@ stats context state scope =
         percent value =
             String.fromInt (round value) ++ " %"
     in
-    Layout.grid [ Layout.minColumn 190, Layout.gap 16 ]
+    Layout.grid [ Layout.minColumn 190, Layout.gap 4 ]
         (List.filterMap identity
             [ Just (tile "stat-needs-reply" (Copy.p l "Trenger svar" "Needs reply") .needsReply)
             , Just (tile "stat-at-risk" (Copy.atRiskTickets l) .atRisk)

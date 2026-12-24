@@ -27,6 +27,7 @@ type kbCategory struct {
 	Name     string `json:"name"`
 	NameNb   string `json:"nameNb"`
 	Position int    `json:"position"`
+	Version  int    `json:"version"`
 	// Articles counts the articles of this category alone that the user may see.
 	Articles int `json:"articles"`
 }
@@ -34,7 +35,7 @@ type kbCategory struct {
 // listKbCategories answers GET /api/kb/categories: parents first, each followed by its
 // children.
 func listKbCategories(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT k.id,k.parent_id,k.name,k.name_nb,k.position,
+	rows, err := c.DB.Query(`SELECT k.id,k.parent_id,k.name,k.name_nb,k.position,k.version,
 	  (SELECT COUNT(*) FROM kb_articles a WHERE a.category_id=k.id AND ` + c.visibleArticles("a") + `)
 	  FROM kb_categories k ORDER BY COALESCE(k.parent_id,k.id), k.parent_id IS NOT NULL, k.position`)
 	if err != nil {
@@ -44,7 +45,7 @@ func listKbCategories(c *Ctx) (any, error) {
 	items := []kbCategory{}
 	for rows.Next() {
 		var k kbCategory
-		if err = rows.Scan(&k.ID, &k.ParentID, &k.Name, &k.NameNb, &k.Position, &k.Articles); err != nil {
+		if err = rows.Scan(&k.ID, &k.ParentID, &k.Name, &k.NameNb, &k.Position, &k.Version, &k.Articles); err != nil {
 			return nil, err
 		}
 		items = append(items, k)
@@ -77,9 +78,12 @@ type kbArticle struct {
 
 const kbFrom = `kb_articles a JOIN users au ON au.id=a.author_id LEFT JOIN users rv ON rv.id=a.reviewer_id`
 
-const kbListColumns = `a.id,a.category_id,a.topic_id,a.title,a.slug,a.keywords,a.status,a.locale,a.author_id,au.name,substr(a.body,1,220),'',
+// kbListColumns counts only linked tickets the user may see.
+func (c *Ctx) kbListColumns() string {
+	return `a.id,a.category_id,a.topic_id,a.title,a.slug,a.keywords,a.status,a.locale,a.author_id,au.name,substr(a.body,1,220),'',
  a.reviewer_id,rv.name,a.review_comment,a.published_at,a.updated_at,a.version,
- (SELECT COUNT(*) FROM ticket_articles ta WHERE ta.article_id=a.id)`
+ (SELECT COUNT(*) FROM ticket_articles ta JOIN tickets t ON t.id=ta.ticket_id WHERE ta.article_id=a.id AND ` + c.visibleTickets() + `)`
+}
 
 func scanKbArticle(row scanner) (kbArticle, error) {
 	var a kbArticle
@@ -91,7 +95,7 @@ func scanKbArticle(row scanner) (kbArticle, error) {
 // listKbArticles answers GET /api/kb/articles: search over title, keywords and body, the
 // category (with its children), status, language and contact reason, the newest first.
 func listKbArticles(c *Ctx) (any, error) {
-	l := &klar.List{Columns: kbListColumns, From: kbFrom, Key: "a.id", Sort: "updated", Desc: true, PageSize: 20,
+	l := &klar.List{Columns: c.kbListColumns(), From: kbFrom, Key: "a.id", Sort: "updated", Desc: true, PageSize: 20,
 		Sorts: map[string]string{"updated": "a.updated_at", "title": "a.title COLLATE NOCASE", "status": "a.status"}}
 	l.Where(c.visibleArticles("a"))
 	l.Search(c.Param("q"), "a.title", "a.keywords", "a.body")
@@ -108,6 +112,13 @@ func listKbArticles(c *Ctx) (any, error) {
 			return nil, c.Invalid("topic", "Use a number.", "Bruk et tall.")
 		}
 		l.Where(`a.topic_id=?`, id)
+	}
+	switch c.Param("reviewer") {
+	case "":
+	case "me": // the strip "Waiting for your review"
+		l.Where(`a.reviewer_id=? AND a.status='review'`, c.User.ID)
+	default:
+		return nil, c.Invalid("reviewer", "Reviewer must be me.", "Vurderer må være me.")
 	}
 	statuses, err := c.Values("status", "draft", "review", "published", "archived")
 	if err != nil {
@@ -129,16 +140,23 @@ func showKbArticle(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a, err := scanKbArticle(c.DB.QueryRow(`SELECT `+kbListColumns+` FROM `+kbFrom+` WHERE a.id=? AND `+c.visibleArticles("a"), id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.Fail(404, "notFound", "That article does not exist.", "Artikkelen finnes ikke.")
-	}
+	a, err := c.article(id)
 	if err != nil {
 		return nil, err
 	}
-	a.Summary = ""
-	if err = c.DB.QueryRow(`SELECT body FROM kb_articles WHERE id=?`, id).Scan(&a.Body); err != nil {
-		return nil, err
+	return c.articleDetail(a)
+}
+
+// article reads one article with its whole text, when the user may see it.
+func (c *Ctx) article(id int64) (kbArticle, error) {
+	a, err := scanKbArticle(c.DB.QueryRow(`SELECT `+c.kbListColumns()+` FROM `+kbFrom+` WHERE a.id=? AND `+c.visibleArticles("a"), id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, c.Fail(404, "notFound", "That article does not exist.", "Artikkelen finnes ikke.")
 	}
-	return a, nil
+	if err != nil {
+		return a, err
+	}
+	a.Summary = ""
+	err = c.DB.QueryRow(`SELECT body FROM kb_articles WHERE id=?`, id).Scan(&a.Body)
+	return a, err
 }

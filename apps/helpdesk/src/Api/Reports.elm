@@ -2,6 +2,7 @@ module Api.Reports exposing
     ( Breach
     , Channel
     , Clock
+    , Gap
     , Reason
     , Sla
     , SlaRow
@@ -63,6 +64,18 @@ type alias Reason =
     { id : Int, name : String, nameNb : String, count : Int, previous : Int, change : Int, query : String }
 
 
+{-| A contact reason with tickets in the period and no article linked in any of them;
+`articles` counts its published articles.
+-}
+type alias Gap =
+    { id : Int, name : String, nameNb : String, count : Int, articles : Int, query : String }
+
+
+gap : Decoder Gap
+gap =
+    D.map6 Gap (D.field "id" D.int) (D.field "name" D.string) (D.field "nameNb" D.string) (D.field "count" D.int) (D.field "articles" D.int) (D.field "query" D.string)
+
+
 type alias Volume =
     { granularity : String
     , buckets : List VolumeBucket
@@ -72,6 +85,7 @@ type alias Volume =
     , channels : List Channel
     , heat : List (List Int)
     , reasons : List Reason
+    , gaps : List Gap
     , query : String
     }
 
@@ -169,4 +183,5 @@ volume =
         |> field "channels" (D.list channel |> D.map (List.indexedMap (\i make -> make i)))
         |> field "heat" (D.list (D.list D.int))
         |> field "reasons" (D.list reason)
+        |> field "gaps" (D.list gap)
         |> field "query" D.string

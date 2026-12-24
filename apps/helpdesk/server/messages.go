@@ -27,6 +27,8 @@ type messageInput struct {
 	Force         bool  `json:"force"`
 	// SolveAnyway confirms solving an incident whose problem is not solved (S32).
 	SolveAnyway bool `json:"solveAnyway"`
+	// ArticleIDs are the knowledge-base articles a public reply links to (S34).
+	ArticleIDs []int64 `json:"articleIds"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
@@ -174,6 +176,11 @@ func postMessage(c *Ctx) (any, error) {
 	}
 	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID); err != nil {
 		return nil, err
+	}
+	if !in.Internal {
+		if err = c.linkArticles(id, in.ArticleIDs); err != nil {
+			return nil, err
+		}
 	}
 	if in.MacroID != nil {
 		if err = c.macroActions(t, macro); err != nil {

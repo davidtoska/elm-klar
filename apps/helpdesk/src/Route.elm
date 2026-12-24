@@ -45,6 +45,9 @@ type Route
     | Search String
     | Kb (Maybe Int)
     | KbArticle Int
+    | KbNew
+    | KbEdit Int
+    | KbHistory Int
     | ReportSla String
     | ReportVolume String
     | NotFound
@@ -187,6 +190,15 @@ fromUrl url =
         [ "kb" ] ->
             Kb Nothing
 
+        [ "kb", "new" ] ->
+            KbNew
+
+        [ "kb", id, "edit" ] ->
+            String.toInt id |> Maybe.map KbEdit |> Maybe.withDefault NotFound
+
+        [ "kb", id, "history" ] ->
+            String.toInt id |> Maybe.map KbHistory |> Maybe.withDefault NotFound
+
         [ "kb", "category", id ] ->
             String.toInt id |> Maybe.map (Just >> Kb) |> Maybe.withDefault NotFound
 
@@ -265,6 +277,12 @@ permission route =
 
         CustomerEdit _ ->
             Just "customer.write"
+
+        KbNew ->
+            Just "kb.write"
+
+        KbEdit _ ->
+            Just "kb.write"
 
         _ ->
             Nothing
@@ -399,6 +417,15 @@ href route =
         KbArticle id ->
             "/kb/" ++ String.fromInt id
 
+        KbNew ->
+            "/kb/new"
+
+        KbEdit id ->
+            "/kb/" ++ String.fromInt id ++ "/edit"
+
+        KbHistory id ->
+            "/kb/" ++ String.fromInt id ++ "/history"
+
         Search "" ->
             "/search"
 
@@ -526,6 +553,15 @@ key route =
             Kb Nothing
 
         KbArticle _ ->
+            Kb Nothing
+
+        KbNew ->
+            Kb Nothing
+
+        KbEdit _ ->
+            Kb Nothing
+
+        KbHistory _ ->
             Kb Nothing
 
         AutomationRuns ->
@@ -663,6 +699,15 @@ title locale route =
 
         KbArticle _ ->
             Locale.pick locale { nb = "Artikkel", en = "Article" }
+
+        KbNew ->
+            Locale.pick locale { nb = "Ny artikkel", en = "New article" }
+
+        KbEdit _ ->
+            Locale.pick locale { nb = "Rediger artikkel", en = "Edit article" }
+
+        KbHistory _ ->
+            Locale.pick locale { nb = "Artikkelhistorikk", en = "Article history" }
 
         ReportSla _ ->
             Locale.pick locale { nb = "SLA-rapport", en = "SLA report" }

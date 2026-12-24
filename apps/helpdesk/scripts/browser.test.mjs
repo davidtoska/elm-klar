@@ -274,6 +274,8 @@ test('C2 Deep link and sign out: a ticket address asked for signed out opens aft
 test('C2b A lost session: the next action shows sign-in with a message, and after sign-in the same page', { timeout: 90000 }, async () => {
   page.errors.length = 0; // each case judges only its own console
   await signInAt('/', ADMIN, 'Dashboard');
+  // The dashboard's own requests are done first: one that meets the ended session would show sign-in before the click.
+  await page.wait('document.querySelectorAll("main [aria-busy=true]").length === 0 && !/Loading/.test(document.body.innerText)', 'the dashboard to finish loading');
   // The server forgets the session while the page stays open; the next thing the person does is a click.
   await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'lost-' + Math.random() } }).then(r => r.status)`);
   await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/customers').click()`);

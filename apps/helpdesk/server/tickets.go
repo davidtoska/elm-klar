@@ -238,6 +238,8 @@ type Detail struct {
 	IncidentCount int     `json:"incidentCount"`
 	FollowUpOf    *Brief  `json:"followUpOf"`
 	FollowUps     []Brief `json:"followUps"`
+	// Articles are the knowledge-base articles linked in replies (S34).
+	Articles []ArticleBrief `json:"articles"`
 }
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
@@ -257,6 +259,9 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	if d.PossibleDuplicate, err = c.possibleDuplicate(t); err != nil {
+		return d, err
+	}
+	if d.Articles, err = c.articlesOf(id); err != nil {
 		return d, err
 	}
 	if err = c.problemDetail(&d); err != nil {

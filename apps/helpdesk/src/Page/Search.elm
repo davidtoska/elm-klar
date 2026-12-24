@@ -180,7 +180,7 @@ view settings state =
                 |> List.map .total
                 |> List.sum
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         ([ PageHeader.view
             [ PageHeader.title (Copy.p l "Søk" "Search")
             , PageHeader.subtitle (Copy.p l "Saker, meldinger, kunder og organisasjoner." "Tickets, messages, customers and organisations.")

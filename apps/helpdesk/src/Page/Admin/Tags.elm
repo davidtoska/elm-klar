@@ -361,7 +361,7 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Merker" "Tags")
             , PageHeader.subtitle (Copy.p l "Farge, navn og bruk. Arkiverte merker tilbys ikke på nye saker." "Colour, name and use. Archived tags are not offered on new tickets.")

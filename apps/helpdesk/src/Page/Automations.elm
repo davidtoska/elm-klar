@@ -259,7 +259,7 @@ view settings user state =
         canWrite =
             List.member "automation.write" user.permissions
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Automatiseringer" "Automations")
             , PageHeader.subtitle (Copy.p l "Reglene kjører i denne rekkefølgen. Dra i håndtaket eller bruk pilene for å endre den." "The rules run in this order. Drag the handle or use the arrows to change it.")
@@ -277,7 +277,7 @@ view settings user state =
             |> Maybe.withDefault (Html.text "")
         , case state.undo of
             Just _ ->
-                Layout.row [ Layout.gap 8, Layout.alignCenter, Layout.id "automation-order-saved" ]
+                Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.id "automation-order-saved" ]
                     [ Text.paragraph (Copy.p l "Rekkefølgen er lagret." "The order is saved.")
                     , Button.view [ Button.secondary, Button.id "automation-order-undo", Button.onClick Undo, Button.settings settings ] (Copy.p l "Angre" "Undo")
                     ]
@@ -295,7 +295,7 @@ view settings user state =
             , SegmentedControl.selected state.tab
             , SegmentedControl.onChange SetTab
             ]
-        , Layout.stack [ Layout.gap 8, Layout.id "automation-rules" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "automation-rules" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "rules-region", RemoteView.loadingLabel (Copy.p l "Laster regler" "Loading rules"), RemoteView.settings settings ]
                 state.rules
@@ -334,7 +334,7 @@ ruleCard settings canWrite state r =
     in
     Card.view [ Card.title r.name, Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 6 ]
-            [ Layout.row [ Layout.gap 12, Layout.wrap, Layout.alignCenter ]
+            [ Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter ]
                 [ Switch.view
                     [ Switch.ariaLabel (Copy.p l "Aktiv: " "Active: " ++ r.name)
                     , Switch.checked r.active

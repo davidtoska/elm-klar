@@ -142,7 +142,7 @@ view toMsg settings state notice msgs =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Copy.settingsTitle l) ]
         , notice
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss msgs.dismiss, Alert.settings settings ] text)
@@ -170,7 +170,7 @@ profile toMsg settings state =
             Dict.get name state.errors
     in
     Card.view [ Card.title (Copy.p l "Din profil" "Your profile") ]
-        [ Layout.stack [ Layout.gap 12 ]
+        [ Layout.stack [ Layout.gap 3 ]
             [ case problem "form" of
                 Just text ->
                     Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] text
@@ -208,7 +208,7 @@ profile toMsg settings state =
                 , SegmentedControl.selected state.availability
                 , SegmentedControl.onChange (SetAvailability >> toMsg)
                 ]
-            , Layout.row [ Layout.gap 12 ]
+            , Layout.row [ Layout.gap 3 ]
                 [ Button.view
                     [ Button.primary
                     , Button.id "profile-save"
@@ -233,7 +233,7 @@ appearance settings msgs =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ Card.view [ Card.title (Copy.language l) ]
             [ SegmentedControl.view
                 [ SegmentedControl.id "setting-language"
@@ -304,7 +304,7 @@ notificationTab settings msgs =
                 ]
     in
     Card.view [ Card.title (Copy.p l "Hva du får varsel om" "What you are notified about") ]
-        [ Layout.stack [ Layout.gap 12 ]
+        [ Layout.stack [ Layout.gap 3 ]
             (List.map one
                 [ ( "assigned", "En sak er tildelt deg", "A ticket is assigned to you" )
                 , ( "customerReply", "Kunden svarer på en sak du eier", "A customer replies on your ticket" )
@@ -312,6 +312,9 @@ notificationTab settings msgs =
                 , ( "badRating", "Kunden gir en dårlig vurdering", "A customer gives a bad rating" )
                 , ( "unassigned", "En sak går tilbake til køen", "A ticket returns to the queue" )
                 , ( "automation", "En automatisering rører saken din", "An automation changes your ticket" )
+                , ( "reviewRequested", "En artikkel venter på din vurdering", "An article waits for your review" )
+                , ( "articlePublished", "Artikkelen din blir publisert", "Your article is published" )
+                , ( "articleReturned", "Artikkelen din må endres", "Your article needs changes" )
                 ]
             )
         ]

@@ -14,6 +14,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Page.Inbox as Inbox
 import Page.Ticket
+import Page.Ticket.ArticlePicker as ArticlePicker
 import Page.Ticket.Assistant as Assistant
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Properties as Properties
@@ -91,6 +92,9 @@ routeKeys l route composing =
         macro =
             Shortcut.shortcut (key 'm') ticketGroup (Copy.p l "Velg en makro" "Pick a macro") (TicketMsg Page.Ticket.openMacros)
 
+        article =
+            Shortcut.shortcut (key 'i') ticketGroup (Copy.p l "Sett inn en artikkel" "Insert an article") (TicketMsg (Page.Ticket.ComposerMsg (Composer.ArticlesMsg ArticlePicker.openMsg)))
+
         tags =
             Shortcut.shortcut (key 'l') inboxGroup (Copy.p l "Gå til etikettene" "Go to the tags") (TicketMsg (Page.Ticket.PropertiesMsg Properties.focusTags))
 
@@ -120,6 +124,7 @@ routeKeys l route composing =
             , tags
             , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
             , macro
+            , article
             ]
                 ++ assist
     in
@@ -139,6 +144,7 @@ routeKeys l route composing =
                     , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (TicketMsg Page.Ticket.writeReply)
                     , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg Page.Ticket.writeNote)
                     , macro
+                    , article
                     , tags
                     , triage 'p' (Copy.p l "Sett på vent" "Set pending") Inbox.Pending
                     , triage 's' (Copy.p l "Løs" "Solve") Inbox.Solve

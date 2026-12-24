@@ -196,13 +196,13 @@ view settings user state =
             Settings.locale settings
     in
     if user.role == "agent" then
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view [ PageHeader.title (Copy.p l "SLA-avtaler" "SLA policies") ]
             , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere kan endre SLA-avtaler." "Only team leads can edit SLA policies.")
             ]
 
     else
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view
                 [ PageHeader.title (Copy.p l "SLA-avtaler" "SLA policies")
                 , PageHeader.subtitle (Copy.p l "Minutter til første svar og til løsning, per prioritet." "Minutes to first response and to resolution, per priority.")
@@ -213,13 +213,13 @@ view settings user state =
             , state.message
                 |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Målene ble ikke lagret" "The targets were not saved"), Alert.settings settings ])
                 |> Maybe.withDefault (Html.text "")
-            , Layout.stack [ Layout.gap 12, Layout.id "sla-body" ]
+            , Layout.stack [ Layout.gap 3, Layout.id "sla-body" ]
                 (RemoteView.view
                     [ RemoteView.onRetry Retry, RemoteView.id "sla-region", RemoteView.loadingLabel (Copy.p l "Laster SLA-avtaler" "Loading SLA policies"), RemoteView.settings settings ]
                     state.policies
                     (\_ ->
                         List.map (card settings state) state.rows
-                            ++ [ Layout.row [ Layout.gap 8 ]
+                            ++ [ Layout.row [ Layout.gap 2 ]
                                     [ Button.view [ Button.primary, Button.id "sla-save", Button.onClick Save, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre" "Save") ]
                                , Dict.get "items" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
                                ]
@@ -235,7 +235,7 @@ card settings state row =
             Settings.locale settings
     in
     Card.view [ Card.title (Copy.priorityName l row.priority), Card.headingLevel 2 ]
-        [ Layout.grid [ Layout.minColumn 220, Layout.gap 12 ]
+        [ Layout.grid [ Layout.minColumn 220, Layout.gap 3 ]
             [ TextInput.view
                 [ TextInput.id ("sla-" ++ row.priority ++ "-first")
                 , TextInput.label (Copy.p l "Første svar (minutter)" "First response (minutes)")

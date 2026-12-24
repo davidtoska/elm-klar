@@ -229,13 +229,13 @@ view settings user state =
             Settings.locale settings
     in
     if not (List.member "macro.write" user.permissions) then
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view [ PageHeader.title (Copy.p l "Makroer" "Macros") ]
             , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere og redaktører kan endre makroer." "Only team leads and editors can edit macros.")
             ]
 
     else
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view
                 [ PageHeader.title (Copy.p l "Makroer" "Macros")
                 , PageHeader.subtitle (Copy.p l "Ferdige svar med handlinger, på kundens språk. Plassholdere: {{customer.name}}, {{agent.name}}, {{ticket.id}}." "Canned replies with actions, in the customer's language. Placeholders: {{customer.name}}, {{agent.name}}, {{ticket.id}}.")

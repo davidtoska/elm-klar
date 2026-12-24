@@ -131,8 +131,8 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16, Layout.id "report-sla" ]
-        [ Layout.grid [ Layout.columns 3, Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4, Layout.id "report-sla" ]
+        [ Layout.grid [ Layout.columns 3, Layout.gap 4 ]
             [ stat settings state "stat-sla-total" (Copy.p l "Overholdt SLA" "SLA met") .total
             , clockStat settings state "stat-sla-first" (Copy.p l "Første svar i tide" "First response on time") .firstResponse
             , clockStat settings state "stat-sla-resolution" (Copy.p l "Løsning i tide" "Resolved in time") .resolution
@@ -146,7 +146,7 @@ view settings state =
                 ]
             ]
             state.tabs
-        , Layout.stack [ Layout.gap 8, Layout.id "sla-breaches" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "sla-breaches" ]
             [ Text.headingAt 2 (Copy.p l "Brudd" "Breaches")
             , breaches settings state
             ]
@@ -215,7 +215,7 @@ panel settings state dimension =
         rows =
             Remote.map (rowsOf dimension) state.report
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ Chart.barRemote
             [ Chart.id "chart-sla-report"
             , Chart.ariaLabel (Copy.p l "SLA-utfall per kø eller prioritet" "SLA outcome by queue or priority")

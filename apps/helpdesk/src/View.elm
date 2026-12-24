@@ -238,7 +238,7 @@ view model =
 
         Booting ->
             { title = Copy.appName
-            , body = [ Klar.stylesheetFor model.settings, Layout.container [ Layout.padding 32 ] [ Text.paragraph "Helpdesk ..." ] ]
+            , body = [ Klar.stylesheetFor model.settings, Layout.container [ Layout.padding 8 ] [ Text.paragraph "Helpdesk ..." ] ]
             }
 
 
@@ -339,6 +339,9 @@ shellView model user =
 
                         AutomationRuns ->
                             Page.AutomationRuns.overlays model.settings model.automationRuns |> List.map (Overlay.map AutomationRunsMsg)
+
+                        Kb _ ->
+                            Page.Kb.overlays model.settings model.kb |> List.map (Overlay.map KbMsg)
 
                         NewTicket ->
                             Page.TicketNew.overlays model.settings { canBlock = canDo model "customer.block" } model.newTicket |> List.map (Overlay.map NewTicketMsg)
@@ -515,7 +518,7 @@ allowedPage model user =
             Page.Organisations.viewDetail model.settings model.organisations |> Html.map OrganisationsMsg
 
         Notifications ->
-            Layout.stack [ Layout.gap 16 ]
+            Layout.stack [ Layout.gap 4 ]
                 [ PageHeader.view [ PageHeader.title (Copy.Live.pageTitle (Settings.locale model.settings)) ]
                 , Live.center model.settings model.live |> Html.map LiveMsg
                 ]
@@ -524,10 +527,19 @@ allowedPage model user =
             Page.Search.view model.settings model.search |> Html.map SearchMsg
 
         Kb _ ->
-            Page.Kb.view model.settings model.kb |> Html.map KbMsg
+            Page.Kb.view (context model user) model.kb |> Html.map KbMsg
 
         KbArticle _ ->
-            Page.Kb.viewArticle model.settings model.kb |> Html.map KbMsg
+            Page.Kb.viewArticle (context model user) model.kb |> Html.map KbMsg
+
+        KbNew ->
+            Page.Kb.viewEdit (context model user) model.kb |> Html.map KbMsg
+
+        KbEdit _ ->
+            Page.Kb.viewEdit (context model user) model.kb |> Html.map KbMsg
+
+        KbHistory _ ->
+            Page.Kb.viewHistory (context model user) model.kb |> Html.map KbMsg
 
         NotFound ->
             Page.NotFound.view model.settings

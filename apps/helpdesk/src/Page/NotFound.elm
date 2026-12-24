@@ -17,7 +17,7 @@ view settings =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Route.title l Route.NotFound) ]
         , EmptyState.view [ EmptyState.title (Route.title l Route.NotFound), EmptyState.settings settings ]
         ]

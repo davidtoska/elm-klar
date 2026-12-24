@@ -296,7 +296,7 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Køer" "Queues")
             , PageHeader.subtitle (Copy.p l "Hvem som er medlem av hver kø, og hvilke køer som er begrenset." "Who is a member of each queue, and which queues are restricted.")

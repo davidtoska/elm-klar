@@ -1,6 +1,6 @@
 module FormCheckTest exposing (suite)
 
-{-| `Form.Check.roundTrip` for the two forms: a record with a different value in every field goes
+{-| `Form.Check.roundTrip` for the forms: a record with a different value in every field goes
 into a fresh form and comes back as it was, so no two fields of the same type are swapped in
 `Fields` or `Values`, and the fill function forgets none.
 -}
@@ -8,7 +8,9 @@ into a fresh form and comes back as it was, so no two fields of the same type ar
 import Expect
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
+import Page.ArticleEdit as ArticleEdit
 import Page.CustomerForm as CustomerForm
+import Page.KbCategory as KbCategory
 import Page.TicketNew as TicketNew
 import Test exposing (Test, describe, test)
 
@@ -48,5 +50,30 @@ suite =
                         }
                 in
                 Check.roundTrip (CustomerForm.form Locale.en) (CustomerForm.fillValues Locale.en) sample
+                    |> Expect.equal (Ok sample)
+        , test "the article form keeps every value in its own field" <|
+            \_ ->
+                let
+                    sample : ArticleEdit.Values
+                    sample =
+                        { title = "Request a refund"
+                        , category = 4
+                        , topic = Just 9
+                        , locale = "nb"
+                        , keywords = [ "refund", "money back" ]
+                        , body = "## Steps"
+                        , note = Just "New steps"
+                        }
+                in
+                Check.roundTrip (ArticleEdit.form Locale.en) (ArticleEdit.fillValues Locale.en) sample
+                    |> Expect.equal (Ok sample)
+        , test "the category form keeps every value in its own field" <|
+            \_ ->
+                let
+                    sample : KbCategory.Values
+                    sample =
+                        { nameNb = "Fakturaer", name = "Invoices", parent = Just 3 }
+                in
+                Check.roundTrip (KbCategory.form Locale.en) (KbCategory.fillValues Locale.en) sample
                     |> Expect.equal (Ok sample)
         ]

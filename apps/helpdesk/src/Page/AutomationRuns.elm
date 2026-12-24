@@ -242,13 +242,13 @@ view settings _ state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Kjøringer av automatiseringer" "Automation run log")
             , PageHeader.subtitle (Copy.p l "Hva hver kjøring endret. Nyeste først." "What each run changed. Newest first.")
             , PageHeader.backLink { href = Route.href Route.Automations, label = Copy.p l "Automatiseringer" "Automations" }
             ]
-        , Layout.stack [ Layout.gap 8, Layout.id "automation-log" ]
+        , Layout.stack [ Layout.gap 2, Layout.id "automation-log" ]
             [ Text.headingAt 2 (Copy.p l "Kjøringer" "Runs")
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)

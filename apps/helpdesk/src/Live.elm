@@ -56,7 +56,7 @@ import Time
 type alias Item =
     { id : Int
     , kind : String
-    , ticketId : Maybe Int
+    , route : Maybe Route
     , title : String
     , body : String
     , at : Time.Posix
@@ -101,7 +101,7 @@ type Msg
 type Out
     = Quiet
     | Refresh (List String)
-    | Open Int
+    | Open Route
     | Expired
 
 
@@ -186,7 +186,21 @@ itemDecoder =
     D.map7 Item
         (D.field "id" D.int)
         (D.field "kind" D.string)
-        (D.field "ticketId" (D.nullable D.int))
+        (D.map2
+            (\ticket article ->
+                case ( ticket, article ) of
+                    ( Just id, _ ) ->
+                        Just (Ticket id)
+
+                    ( _, Just id ) ->
+                        Just (KbArticle id)
+
+                    _ ->
+                        Nothing
+            )
+            (D.field "ticketId" (D.nullable D.int))
+            (D.field "articleId" (D.nullable D.int))
+        )
         (D.field "title" D.string)
         (D.field "body" D.string)
         (D.field "at" Api.moment)
@@ -316,7 +330,7 @@ update l seed msg state =
                     Popover.close state.popover
 
                 target =
-                    List.filter (\i -> i.id == id) state.items |> List.head |> Maybe.andThen .ticketId
+                    List.filter (\i -> i.id == id) state.items |> List.head |> Maybe.andThen .route
             in
             ( { state | popover = popover }
                 |> markRead [ id ]
@@ -505,7 +519,7 @@ bell settings state =
         ]
         state.popover
         (Copy.bell l)
-        [ Layout.stack [ Layout.gap 8 ]
+        [ Layout.stack [ Layout.gap 2 ]
             [ centre settings state "bell-center" (List.take 10 state.items)
             , Link.view [ Link.settings settings ] (Link.internal (Route.href Notifications)) (Copy.seeAll l)
             ]

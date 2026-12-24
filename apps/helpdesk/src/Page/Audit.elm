@@ -242,13 +242,13 @@ view settings user state =
             Settings.locale settings
     in
     if user.role == "agent" then
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view [ PageHeader.title (Copy.p l "Revisjonslogg" "Audit log") ]
             , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere kan lese revisjonsloggen." "Only team leads can read the audit log.")
             ]
 
     else
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view
                 [ PageHeader.title (Copy.p l "Revisjonslogg" "Audit log")
                 , PageHeader.subtitle (Copy.p l "Hvem gjorde hva, og når. Nyeste først." "Who did what, and when. Newest first.")

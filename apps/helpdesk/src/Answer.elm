@@ -10,6 +10,7 @@ module Answer exposing
     , fromDashboard
     , fromGuard
     , fromInbox
+    , fromKb
     , fromMacros
     , fromNewTicket
     , fromOrganisations
@@ -21,14 +22,12 @@ module Answer exposing
     , fromTickets
     , fromViews
     , inboxFollows
-    , kbInit
     , resetSession
     , setNotificationKind
     , setSingleKeys
     , staying
     , syncGuard
     , unlessExpired
-    , updateKb
     , withExpiry
     )
 
@@ -89,6 +88,7 @@ syncGuard model =
             model.guard
                 |> LeaveGuard.setDirty TicketFormSource (Page.TicketNew.isDirty model.newTicket)
                 |> LeaveGuard.setDirty CustomerFormSource (Page.CustomerForm.isDirty model.customerForm)
+                |> LeaveGuard.setDirty ArticleFormSource (Page.Kb.isDirty model.kb)
     }
 
 
@@ -101,7 +101,7 @@ withExpiry cmd model =
             resetSession (Just (Copy.signedOutNotice (locale model))) model
     in
     -- A form someone was filling in is kept: after signing in again the draft is still there.
-    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm }, cmd )
+    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
 
 
 {-| A page of the older kind answers `Stay` or `Expired`.
@@ -392,7 +392,7 @@ resetSession notice model =
         , print = Page.Print.init
         , automationRuns = Page.AutomationRuns.init
         , search = Page.Search.init
-        , kb = Page.Kb.init
+        , kb = Page.Kb.init (locale model)
         , palette = Palette.init
         , organisations = Page.Organisations.init
         , writes = model.writes + 1
@@ -455,6 +455,12 @@ fromGuard inner model =
 
                     else
                         next.customerForm
+                , kb =
+                    if List.member ArticleFormSource givenUp then
+                        Page.Kb.init l
+
+                    else
+                        next.kb
               }
             , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
             )
@@ -482,31 +488,9 @@ fromReports ( state, cmd, out ) model =
     following out (Cmd.map ReportsMsg cmd) { model | reports = state }
 
 
-{-| The knowledge base as a page of the model (kept here so `Main` stays small).
--}
-kbInit : Page.Kb.State
-kbInit =
-    Page.Kb.init
-
-
-updateKb : Locale -> Page.Kb.Msg -> Model -> ( Model, Cmd Msg )
-updateKb l inner model0 =
-    let
-        ( kb, cmd, out ) =
-            Page.Kb.update l inner model0.kb
-
-        model =
-            { model0 | kb = kb }
-    in
-    case out of
-        Page.Kb.Stay ->
-            ( model, Cmd.map KbMsg cmd )
-
-        Page.Kb.Expired ->
-            withExpiry (Cmd.map KbMsg cmd) model
-
-        Page.Kb.Push route ->
-            ( model, Cmd.batch [ Cmd.map KbMsg cmd, Nav.pushUrl model.key (Route.href route) ] )
+fromKb : ( Page.Kb.State, Cmd Page.Kb.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
+fromKb ( kb, cmd, out ) model =
+    following out (Cmd.map KbMsg cmd) (syncGuard { model | kb = kb })
 
 
 fromSearch : ( Page.Search.State, Cmd Page.Search.Msg, Page.Search.Out ) -> Model -> ( Model, Cmd Msg )

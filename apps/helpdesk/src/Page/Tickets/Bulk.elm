@@ -292,7 +292,7 @@ resultView config state maybeDone =
         body =
             case maybeDone of
                 Just done ->
-                    [ Layout.stack [ Layout.gap 12 ]
+                    [ Layout.stack [ Layout.gap 3 ]
                         [ Html.p [ Attr.id "bulk-result-summary" ]
                             [ Html.text
                                 (Copy.p l

@@ -13,6 +13,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Live
 import Page.Admin
+import Page.ArticleEdit
 import Page.Audit
 import Page.Automation
 import Page.AutomationRuns
@@ -132,18 +133,19 @@ loadAllowed user model =
             fromSla (Page.Sla.open model.settings model.sla) model
 
         Kb selected ->
-            let
-                ( kb, cmd ) =
-                    Page.Kb.openList l selected model.kb
-            in
-            ( { model | kb = kb }, Cmd.map KbMsg cmd )
+            openKb (Page.Kb.openList ctx selected model.kb) model
 
         KbArticle id ->
-            let
-                ( kb, cmd ) =
-                    Page.Kb.openArticle l id model.kb
-            in
-            ( { model | kb = kb }, Cmd.map KbMsg cmd )
+            openKb (Page.Kb.openArticle l id model.kb) model
+
+        KbNew ->
+            openKb (Page.Kb.openEdit l Page.ArticleEdit.New model.kb) model
+
+        KbEdit id ->
+            openKb (Page.Kb.openEdit l (Page.ArticleEdit.Edit id) model.kb) model
+
+        KbHistory id ->
+            openKb (Page.Kb.openHistory l id model.kb) model
 
         Search text ->
             let
@@ -246,6 +248,11 @@ loadAllowed user model =
 
         _ ->
             ( model, Cmd.none )
+
+
+openKb : ( Page.Kb.State, Cmd Page.Kb.Msg ) -> Model -> ( Model, Cmd Msg )
+openKb ( kb, cmd ) model =
+    ( { model | kb = kb }, Cmd.map KbMsg cmd )
 
 
 openReport : Page.Reports.Kind -> String -> Context.Context -> Model -> ( Model, Cmd Msg )

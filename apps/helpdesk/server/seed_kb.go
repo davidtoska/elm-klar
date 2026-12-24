@@ -7,7 +7,8 @@ import (
 )
 
 func init() {
-	extraSeedAreas = append(extraSeedAreas, seedArea{name: "kb", version: 1, run: seedKb})
+	extraSeedAreas = append(extraSeedAreas, seedArea{name: "kb", version: 1, run: seedKb},
+		seedArea{name: "kbLinks", version: 1, run: seedArticleLinks})
 }
 
 // kbDoc is one hand-written article. Topic is an index into topicDefs (the contact reason
@@ -181,4 +182,15 @@ func seedKb(db DB, now time.Time, cfg seedSize) error {
 		}
 	}
 	return nil
+}
+
+// seedArticleLinks links published articles to every third solved ticket of their contact
+// reason, but leaves every fourth reason without any, so the volume report has gaps.
+func seedArticleLinks(db DB, _ time.Time, _ seedSize) error {
+	_, err := db.Exec(`INSERT INTO ticket_articles(ticket_id,article_id,linked_at)
+	  SELECT t.id,a.id,t.resolved_at FROM tickets t
+	  JOIN kb_articles a ON a.id=(SELECT MIN(x.id) FROM kb_articles x WHERE x.topic_id=t.topic_id AND x.status='published')
+	  WHERE t.resolved_at IS NOT NULL AND t.resolved_at<>'' AND t.id%3=0 AND t.topic_id%4<>0
+	  ON CONFLICT DO NOTHING`)
+	return err
 }

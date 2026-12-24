@@ -122,6 +122,15 @@ notificationLine l kind body =
         "automation" ->
             p l ("Automatisering: " ++ body) ("Automation: " ++ body)
 
+        "reviewRequested" ->
+            p l "En artikkel venter på din vurdering" "An article waits for your review"
+
+        "articlePublished" ->
+            p l "Artikkelen din er publisert" "Your article was published"
+
+        "articleReturned" ->
+            p l "Artikkelen din må endres" "Your article needs changes"
+
         _ ->
             p l "Nytt varsel" "New notification"
 

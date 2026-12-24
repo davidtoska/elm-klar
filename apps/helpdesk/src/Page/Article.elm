@@ -2,97 +2,234 @@ module Page.Article exposing (Msg, State, init, open, statusLabel, update, view)
 
 {-| One knowledge-base article (screen 14): the text as Markdown, a contents list built
 from `Markdown.headings` whose links scroll the content to the heading, the status, the
-language and the author. Editing, review and history are S34.
+language and the author, the tickets it was linked in, and the way to publishing: the
+author asks a named editor for a review, and the editor approves or returns it with a
+comment (`ApprovalFlow`). What the reader may do comes from the server (`allowed`).
 -}
 
 import Api
 import Api.Kb as Kb
+import Context exposing (Context, Out(..))
 import Copy
+import Dict
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.ApprovalFlow as ApprovalFlow
+import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Breadcrumbs as Breadcrumbs
+import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
+import Klar.TextArea as TextArea
+import Klar.Theme as Theme
 import Route
 
 
 type alias State =
     { id : Int
-    , article : Remote ( Kb.Article, Markdown.Document )
+    , answer : Remote ( Kb.Detail, Markdown.Document )
+    , reviewer : Select.State Int
+    , reviewerError : Maybe String
+    , comment : String
+    , commentError : Maybe String
+    , problem : Maybe String
+    , busy : Bool
+    , writes : Int
     }
 
 
 type Msg
-    = Got Int (Result Api.Failure Kb.Article)
+    = Got Int (Result Api.Failure Kb.Detail)
     | Retry
+    | ReviewerMsg (Select.Msg Int)
+    | Comment String
+    | Submit
+    | Move String
+    | Moved String (Result Api.Failure Kb.Detail)
 
 
 init : State
 init =
-    { id = 0, article = Remote.NotAsked }
+    { id = 0
+    , answer = Remote.NotAsked
+    , reviewer = Select.init "article-reviewer"
+    , reviewerError = Nothing
+    , comment = ""
+    , commentError = Nothing
+    , problem = Nothing
+    , busy = False
+    , writes = 0
+    }
 
 
+{-| Opening asks again each time: a review or an edit may have changed the article.
+-}
 open : Locale -> Int -> State -> ( State, Cmd Msg )
 open l id state =
-    if id == state.id && Remote.isLoaded state.article then
-        ( state, Cmd.none )
+    if id == state.id then
+        ( { state | answer = Remote.refresh state.answer, problem = Nothing }, fetch l id )
 
     else
-        ( { id = id, article = Remote.Loading }, fetch l id )
+        ( { init | id = id, answer = Remote.Loading, writes = state.writes }, fetch l id )
 
 
 fetch : Locale -> Int -> Cmd Msg
 fetch l id =
-    Api.get l ("/api/kb/articles/" ++ String.fromInt id) Kb.article (Got id)
+    Api.get l ("/api/kb/articles/" ++ String.fromInt id) Kb.detail (Got id)
 
 
-{-| The second part is true when the session has ended.
--}
-update : Locale -> Msg -> State -> ( State, Cmd Msg, Bool )
-update l msg state =
+update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+update context msg state =
+    let
+        l =
+            Context.locale context
+
+        send status reviewer =
+            case ( state.busy, Remote.toMaybe state.answer ) of
+                ( False, Just ( detail, _ ) ) ->
+                    ( { state | busy = True, problem = Nothing, reviewerError = Nothing, commentError = Nothing, writes = state.writes + 1 }
+                    , Api.write l
+                        "POST"
+                        (context.keySeed ++ "-kbstatus-" ++ String.fromInt (state.writes + 1))
+                        ("/api/kb/articles/" ++ String.fromInt state.id ++ "/status")
+                        (E.object
+                            [ ( "status", E.string status )
+                            , ( "reviewerId", Maybe.map E.int reviewer |> Maybe.withDefault E.null )
+                            , ( "comment", E.string state.comment )
+                            , ( "version", E.int detail.article.version )
+                            ]
+                        )
+                        Kb.detail
+                        (Moved status)
+                    , Nothing
+                    )
+
+                _ ->
+                    ( state, Cmd.none, Nothing )
+    in
     case msg of
         Retry ->
-            ( { state | article = Remote.Loading }, fetch l state.id, False )
+            ( { state | answer = Remote.Loading }, fetch l state.id, Nothing )
 
         Got id result ->
             if id /= state.id then
-                ( state, Cmd.none, False )
+                ( state, Cmd.none, Nothing )
 
             else
                 case result of
-                    Ok article ->
-                        ( { state | article = Remote.settle state.article (Ok ( article, Markdown.parse article.body )) }, Cmd.none, False )
+                    Ok detail ->
+                        ( loaded detail state, Cmd.none, Nothing )
 
                     Err error ->
-                        ( { state | article = Remote.settle state.article (Err error.problem) }
-                        , Cmd.none
-                        , Remote.kind error.problem == Remote.unauthorized
-                        )
+                        ( { state | answer = Remote.settle state.answer (Err error.problem) }, Cmd.none, ended error )
+
+        ReviewerMsg inner ->
+            let
+                ( reviewer, cmd ) =
+                    Select.update inner state.reviewer
+            in
+            ( { state | reviewer = reviewer, reviewerError = Nothing }, Cmd.map ReviewerMsg cmd, Nothing )
+
+        Comment text ->
+            ( { state | comment = text, commentError = Nothing }, Cmd.none, Nothing )
+
+        Submit ->
+            case Select.value state.reviewer of
+                Just reviewer ->
+                    send "review" (Just reviewer)
+
+                Nothing ->
+                    ( { state | reviewerError = Just (Copy.p l "Velg hvem som skal vurdere artikkelen." "Choose who reviews the article.") }, Cmd.none, Nothing )
+
+        Move status ->
+            if status == "draft" && reviewing state && String.trim state.comment == "" then
+                ( { state | commentError = Just (Copy.p l "Skriv hva som må endres." "Say what must change.") }, Cmd.none, Nothing )
+
+            else
+                send status Nothing
+
+        Moved status (Ok detail) ->
+            ( loaded detail { state | busy = False, comment = "", reviewer = Select.clear state.reviewer }
+            , Cmd.none
+            , Just (Notify Theme.Success (movedText l status))
+            )
+
+        Moved _ (Err error) ->
+            let
+                field name =
+                    Dict.get name error.fields
+            in
+            if error.status == 422 && (field "reviewerId" /= Nothing || field "comment" /= Nothing) then
+                ( { state | busy = False, reviewerError = field "reviewerId", commentError = field "comment" }, Cmd.none, Nothing )
+
+            else
+                -- The article changed meanwhile, or someone else decided: show it as it is now.
+                ( { state | busy = False, problem = Just error.message }, fetch l state.id, ended error )
 
 
-view : Settings -> List Kb.Category -> State -> Html Msg
-view settings categories state =
+reviewing : State -> Bool
+reviewing state =
+    Remote.toMaybe state.answer |> Maybe.map (\( detail, _ ) -> detail.article.status == "review") |> Maybe.withDefault False
+
+
+loaded : Kb.Detail -> State -> State
+loaded detail state =
+    { state | answer = Remote.Loaded ( detail, Markdown.parse detail.article.body ) }
+
+
+ended : Api.Failure -> Maybe Out
+ended error =
+    if Api.expired error then
+        Just SessionEnded
+
+    else
+        Nothing
+
+
+movedText : Locale -> String -> String
+movedText l status =
+    case status of
+        "review" ->
+            Copy.p l "Artikkelen er sendt til vurdering." "The article was sent for review."
+
+        "published" ->
+            Copy.p l "Artikkelen er publisert." "The article is published."
+
+        "archived" ->
+            Copy.p l "Artikkelen er arkivert." "The article is archived."
+
+        _ ->
+            Copy.p l "Artikkelen er et utkast igjen." "The article is a draft again."
+
+
+view : Context -> List Kb.Category -> State -> Html Msg
+view context categories state =
     let
         l =
-            Settings.locale settings
+            Context.locale context
     in
     Layout.stack []
         (RemoteView.view
             [ RemoteView.onRetry Retry
             , RemoteView.loadingLabel (Copy.p l "Henter artikkel" "Loading the article")
-            , RemoteView.settings settings
+            , RemoteView.settings context.settings
             ]
-            state.article
-            (\( article, document ) -> [ articleView settings categories article document ])
+            state.answer
+            (\( detail, document ) -> [ articleView context categories state detail document ])
         )
 
 
@@ -116,56 +253,288 @@ crumbs l categories article =
         ++ [ Breadcrumbs.text article.title ]
 
 
-articleView : Settings -> List Kb.Category -> Kb.Article -> Markdown.Document -> Html Msg
-articleView settings categories article document =
+articleView : Context -> List Kb.Category -> State -> Kb.Detail -> Markdown.Document -> Html Msg
+articleView context categories state detail document =
     let
+        settings =
+            context.settings
+
         l =
             Settings.locale settings
 
-        headings =
-            Markdown.headings [] document
-    in
-    Layout.stack [ Layout.gap 16 ]
-        [ Breadcrumbs.viewStatic [ Breadcrumbs.items (crumbs l categories article), Breadcrumbs.ariaLabel (Copy.p l "Brødsmulesti" "Breadcrumb"), Breadcrumbs.settings settings ]
-        , PageHeader.view
-            [ PageHeader.title article.title
-            , PageHeader.subtitle
-                (Copy.p l "Innholdsspråk: " "Content language: "
-                    ++ (if article.locale == "nb" then
-                            Copy.p l "norsk" "Norwegian"
+        article =
+            detail.article
 
-                        else
-                            Copy.p l "engelsk" "English"
-                       )
-                    ++ " · "
-                    ++ Copy.p l "Skrevet av " "Written by "
-                    ++ article.authorName
-                    ++ " · "
-                    ++ Copy.p l "Oppdatert " "Updated "
-                    ++ Fmt.dateTime settings article.updatedAt
+        when action html =
+            if Kb.may action detail then
+                [ html ]
+
+            else
+                []
+
+        toLink id icon route text =
+            Button.view [ Button.id id, Button.icon icon, Button.href (Link.internal (Route.href route)), Button.settings settings ] text
+
+        move id status text =
+            Button.view [ Button.id id, Button.onClick (Move status), Button.loading state.busy, Button.settings settings ] text
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view
+            [ PageHeader.title article.title
+            , PageHeader.breadcrumbs (Breadcrumbs.viewStatic [ Breadcrumbs.items (crumbs l categories article), Breadcrumbs.ariaLabel (Copy.p l "Brødsmulesti" "Breadcrumb"), Breadcrumbs.settings settings ])
+            , PageHeader.badges [ Badge.status (Kb.statusTone article.status) (statusLabel l article.status) ]
+            , PageHeader.meta
+                [ PageHeader.metaItem (Copy.p l "Innholdsspråk" "Content language")
+                    (if article.locale == "nb" then
+                        Copy.p l "Norsk" "Norwegian"
+
+                     else
+                        Copy.p l "Engelsk" "English"
+                    )
+                , PageHeader.metaItem (Copy.p l "Skrevet av" "Written by") article.authorName
+                , PageHeader.metaItem (Copy.p l "Oppdatert" "Updated") (Fmt.dateTime settings article.updatedAt)
+                ]
+            , PageHeader.actions
+                (toLink "article-history" Icon.history (Route.KbHistory article.id) (Copy.p l "Historikk" "History")
+                    :: when "edit" (toLink "article-edit" Icon.edit (Route.KbEdit article.id) (Copy.p l "Rediger" "Edit"))
+                    ++ when "archive" (move "article-archive" "archived" (Copy.p l "Arkiver" "Archive"))
+                    ++ when "reopen" (move "article-reopen" "draft" (Copy.p l "Gjenåpne som utkast" "Reopen as a draft"))
                 )
-            , PageHeader.actions [ Badge.status (Kb.statusTone article.status) (statusLabel l article.status) ]
             ]
-        , Layout.row [ Layout.gap 24, Layout.wrap ]
-            [ Html.div [ Attr.style "flex" "1 1 420px", Attr.style "min-width" "0", Attr.id "article-body" ]
+        , case state.problem of
+            Just text ->
+                Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Artikkelen ble ikke endret" "The article was not changed"), Alert.settings settings ] text
+
+            Nothing ->
+                Html.text ""
+        , review context state detail
+        , Layout.grid [ Layout.columns 3, Layout.minColumn 260, Layout.gap 6, Layout.alignStart ]
+            [ Layout.stack [ Layout.columnSpan 2, Layout.gap 4, Layout.id "article-body" ]
                 [ Markdown.viewDocument [ Markdown.settings settings ] document ]
-            , Html.div [ Attr.style "flex" "0 1 260px" ]
-                [ Card.view [ Card.title (Copy.p l "Innhold" "Contents"), Card.id "article-contents" ]
-                    [ Html.nav [ Attr.attribute "aria-label" (Copy.p l "Innhold" "Contents") ]
-                        [ Html.ul [ Attr.style "list-style" "none", Attr.style "padding" "0", Attr.style "margin" "0" ]
-                            (List.map (contentsItem headings) headings)
-                        ]
-                    , Text.paragraph (Copy.p l "Nøkkelord: " "Keywords: " ++ article.keywords)
-                    ]
+            , Layout.stack [ Layout.gap 4 ]
+                [ contents l article document
+                , use l detail
                 ]
             ]
         ]
 
 
-contentsItem : List Markdown.Heading -> Markdown.Heading -> Html msg
-contentsItem _ heading =
-    Html.li [ Attr.style "padding" "4px 0" ]
-        [ Html.a [ Attr.href ("#" ++ Markdown.headingId heading) ] [ Html.text (Markdown.headingText heading) ] ]
+contents : Locale -> Kb.Article -> Markdown.Document -> Html msg
+contents l article document =
+    let
+        headings =
+            Markdown.headings [] document
+    in
+    Card.view [ Card.title (Copy.p l "Innhold" "Contents"), Card.headingLevel 2, Card.id "article-contents" ]
+        [ Layout.stack [ Layout.gap 3 ]
+            [ if List.isEmpty headings then
+                Text.muted (Copy.p l "Artikkelen har ingen overskrifter." "The article has no headings.")
+
+              else
+                Html.nav [ Attr.attribute "aria-label" (Copy.p l "Innhold" "Contents") ]
+                    [ Layout.stack [ Layout.gap 2 ]
+                        (List.map (\heading -> Html.a [ Attr.href ("#" ++ Markdown.headingId heading) ] [ Html.text (Markdown.headingText heading) ]) headings)
+                    ]
+            , if String.isEmpty article.keywords then
+                Html.text ""
+
+              else
+                Text.caption (Copy.p l "Nøkkelord: " "Keywords: " ++ article.keywords)
+            ]
+        ]
+
+
+{-| Where the article was used: the count, how many of those tickets stayed solved, and the
+newest ones.
+-}
+use : Locale -> Kb.Detail -> Html msg
+use l detail =
+    let
+        n =
+            detail.article.linkedTickets
+
+        line =
+            if n == 0 then
+                Copy.p l "Ikke lenket i noe svar ennå." "Not linked in any reply yet."
+
+            else
+                Copy.p l
+                    ("Lenket i "
+                        ++ String.fromInt n
+                        ++ (if n == 1 then
+                                " sak, "
+
+                            else
+                                " saker, "
+                           )
+                        ++ String.fromInt detail.solved
+                        ++ " løst uten gjenåpning."
+                    )
+                    ("Linked in "
+                        ++ String.fromInt n
+                        ++ (if n == 1 then
+                                " ticket, "
+
+                            else
+                                " tickets, "
+                           )
+                        ++ String.fromInt detail.solved
+                        ++ " solved without a reopen."
+                    )
+    in
+    Card.view [ Card.title (Copy.p l "Bruk" "Use"), Card.headingLevel 2, Card.id "article-use" ]
+        [ Layout.stack [ Layout.gap 2 ]
+            (Text.paragraph line
+                :: List.map
+                    (\t -> Html.a [ Attr.href (Route.href (Route.Ticket t.id)) ] [ Html.text ("#" ++ String.fromInt t.id ++ " " ++ t.subject) ])
+                    detail.tickets
+            )
+        ]
+
+
+{-| The way to publishing: what a returned article must change, the choice of a reviewer for
+a draft, and the review itself. A published article shows none of it.
+-}
+review : Context -> State -> Kb.Detail -> Html Msg
+review context state detail =
+    let
+        settings =
+            context.settings
+
+        l =
+            Settings.locale settings
+
+        article =
+            detail.article
+
+        returned =
+            if article.status == "draft" && article.reviewComment /= "" then
+                [ Alert.view
+                    [ Alert.tone Theme.Warning
+                    , Alert.title (Copy.p l ("Returnert av " ++ Maybe.withDefault "" article.reviewerName) ("Returned by " ++ Maybe.withDefault "" article.reviewerName))
+                    , Alert.settings settings
+                    ]
+                    article.reviewComment
+                ]
+
+            else
+                []
+
+        ask =
+            if Kb.may "submit" detail then
+                [ Card.view [ Card.title (Copy.p l "Send til vurdering" "Submit for review"), Card.headingLevel 2, Card.id "article-submit-card" ]
+                    [ Layout.stack [ Layout.gap 3, Layout.maxWidth 480 ]
+                        [ Text.paragraph (Copy.p l "En annen redaktør leser artikkelen før den publiseres." "Another editor reads the article before it is published.")
+                        , Select.view ReviewerMsg
+                            [ Select.label (Copy.p l "Vurderes av" "Reviewer")
+                            , Select.placeholder (Copy.p l "Velg en redaktør" "Choose an editor")
+                            , Select.options (List.map (\p -> Select.option p.id p.name) detail.reviewers)
+                            , Select.errorMaybe state.reviewerError
+                            , Select.required
+                            , Select.settings settings
+                            ]
+                            state.reviewer
+                        , Layout.row []
+                            [ Button.view [ Button.id "article-send-review", Button.primary, Button.onClick Submit, Button.loading state.busy, Button.settings settings ]
+                                (Copy.p l "Send til vurdering" "Submit for review")
+                            ]
+                        ]
+                    ]
+                ]
+
+            else
+                []
+
+        decide =
+            if article.status /= "review" then
+                []
+
+            else
+                [ Card.view [ Card.title (Copy.p l "Vurdering" "Review"), Card.headingLevel 2, Card.id "article-review" ]
+                    [ Layout.stack [ Layout.gap 4 ]
+                        ((if Kb.may "decide" detail then
+                            [ TextArea.view
+                                [ TextArea.id "review-comment"
+                                , TextArea.label (Copy.p l "Kommentar" "Comment")
+                                , TextArea.hint (Copy.p l "Forfatteren ser den. Du må skrive en når artikkelen returneres." "The author sees it. It is required when you return the article.")
+                                , TextArea.value state.comment
+                                , TextArea.onInput Comment
+                                , TextArea.errorMaybe state.commentError
+                                , TextArea.maxLength 1000
+                                , TextArea.settings settings
+                                ]
+                            ]
+
+                          else
+                            []
+                         )
+                            ++ [ flow context state detail ]
+                        )
+                    ]
+                ]
+    in
+    case returned ++ ask ++ decide of
+        [] ->
+            Html.text ""
+
+        cards ->
+            Layout.stack [ Layout.gap 4 ] cards
+
+
+{-| The review as a flow of one step. A lead may decide in the named reviewer's place, and is
+then shown as a second approver of whom one is enough.
+-}
+flow : Context -> State -> Kb.Detail -> Html Msg
+flow context state detail =
+    let
+        settings =
+            context.settings
+
+        l =
+            Settings.locale settings
+
+        article =
+            detail.article
+
+        reviewer =
+            Maybe.withDefault 0 article.reviewerId
+
+        me =
+            context.user.id
+
+        name id =
+            if id == me then
+                context.user.name
+
+            else
+                Maybe.withDefault "" article.reviewerName
+
+        deputy =
+            if Kb.may "decide" detail && reviewer /= me then
+                [ ApprovalFlow.approver me ApprovalFlow.pending ]
+
+            else
+                []
+    in
+    ApprovalFlow.view (name >> Avatar.entry)
+        [ ApprovalFlow.id "article-flow"
+        , ApprovalFlow.headingLevel 3
+        , ApprovalFlow.viewer
+            (if Kb.may "decide" detail then
+                Just me
+
+             else
+                Nothing
+            )
+        , ApprovalFlow.onApprove (Move "published")
+        , ApprovalFlow.onReturn (Move "draft")
+        , ApprovalFlow.deciding state.busy
+        , ApprovalFlow.ariaLabel (Copy.p l "Vurdering av artikkelen" "Review of the article")
+        , ApprovalFlow.settings settings
+        ]
+        (ApprovalFlow.flow
+            [ ApprovalFlow.step (Copy.p l "Redaktørens vurdering" "Editor's review") ApprovalFlow.any (ApprovalFlow.approver reviewer ApprovalFlow.pending) deputy ]
+        )
 
 
 statusLabel : Locale -> String -> String

@@ -231,7 +231,7 @@ view settings canWrite state =
         title =
             Remote.toMaybe state.detail |> Maybe.map (.customer >> .name) |> Maybe.withDefault (Route.title l (Route.Customer state.id))
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             ([ PageHeader.title title
              , PageHeader.backLink { href = Route.href (Route.Customers ""), label = Copy.backToCustomers l }
@@ -255,7 +255,7 @@ view settings canWrite state =
                             []
                    )
             )
-        , Layout.stack [ Layout.gap 16, Layout.id "customer-body" ]
+        , Layout.stack [ Layout.gap 4, Layout.id "customer-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "customer-region", RemoteView.loadingLabel (Copy.loadingCustomer l), RemoteView.settings settings ]
                 state.detail
@@ -347,7 +347,7 @@ ticketsPanel settings state =
                 _ ->
                     []
     in
-    Layout.stack [ Layout.gap 8 ]
+    Layout.stack [ Layout.gap 2 ]
         (Table.view TableMsg
             [ Table.columns (ticketColumns settings)
             , Table.remote (Remote.map .items state.tickets)

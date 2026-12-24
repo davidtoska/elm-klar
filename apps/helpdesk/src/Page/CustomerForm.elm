@@ -588,12 +588,12 @@ view settings options state =
             formBody settings options state
     in
     if options.dialog then
-        Layout.stack [ Layout.gap 12 ] body
+        Layout.stack [ Layout.gap 3 ] body
 
     else
-        Layout.stack [ Layout.gap 16 ]
+        Layout.stack [ Layout.gap 4 ]
             [ PageHeader.view [ PageHeader.title title, PageHeader.backLink back ]
-            , Layout.stack [ Layout.gap 16, Layout.id "customer-form-body" ] body
+            , Layout.stack [ Layout.gap 4, Layout.id "customer-form-body" ] body
             ]
 
 
@@ -653,7 +653,7 @@ formCard settings options state =
                 _ ->
                     []
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         (conflictView
             ++ [ Card.view []
                     [ FormLayout.view [ FormLayout.id "customer-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Text.newCustomerTitle l) ]

@@ -13,6 +13,7 @@ has answered, so a second press or a retry stores one message.
 -}
 
 import Api
+import Api.Kb
 import Api.Tickets as Api
 import Browser.Dom as Dom
 import Context exposing (Context)
@@ -37,6 +38,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.SplitButton as SplitButton
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Ticket.ArticlePicker as ArticlePicker
 import Process
 import Task
 import Time
@@ -49,6 +51,7 @@ type alias State =
     , internal : Bool
     , split : SplitButton.State
     , macroMenu : Menu.State
+    , articles : ArticlePicker.State
     , macro : Maybe ( String, Api.MacroPreview )
     , key : Maybe String
     , pending : Bool
@@ -103,6 +106,7 @@ type Msg
     | Blur
     | Blurred
     | OpenMacros
+    | ArticlesMsg ArticlePicker.Msg
     | ReviewActivity
     | SendAnyway
 
@@ -130,6 +134,7 @@ init ticketId =
     , internal = False
     , split = SplitButton.init "send-reply"
     , macroMenu = Menu.init "macro-menu"
+    , articles = ArticlePicker.init
     , macro = Nothing
     , key = Nothing
     , pending = False
@@ -399,6 +404,38 @@ update context msg state =
             in
             ( next, cmd, Stay )
 
+        ArticlesMsg inner ->
+            let
+                answer =
+                    ArticlePicker.update context inner state.articles
+
+                next =
+                    { state | articles = answer.state }
+
+                cmd =
+                    Cmd.map ArticlesMsg answer.cmd
+            in
+            case answer.insert of
+                Just text ->
+                    let
+                        ( editor, insert ) =
+                            MarkdownEditor.insert text state.editor
+
+                        ( saving, timer ) =
+                            changed { next | editor = editor }
+                    in
+                    ( saving, Cmd.batch [ cmd, Cmd.map EditorMsg insert, timer ], Stay )
+
+                Nothing ->
+                    ( next
+                    , cmd
+                    , if answer.expired then
+                        Expired
+
+                      else
+                        Stay
+                    )
+
 
 {-| A send that failed: the text stays, the button is free again, and the server's reason
 is shown under the editor (the field's message when there is one: a body that is too
@@ -422,7 +459,7 @@ afterFailure error state =
 
                     else
                         state.key
-                , error = Just (Dict.get "body" error.fields |> Maybe.withDefault (Dict.get "status" error.fields |> Maybe.withDefault error.message))
+                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "status" ] |> List.head |> Maybe.withDefault error.message)
             }
 
 
@@ -487,6 +524,13 @@ submit context force choice state =
                     Nothing ->
                         []
 
+            articles =
+                if state.internal then
+                    []
+
+                else
+                    [ ( "articleIds", E.list E.int (Api.Kb.linkedIn body) ) ]
+
             seen =
                 if force then
                     [ ( "force", E.bool True ) ]
@@ -498,7 +542,7 @@ submit context force choice state =
                     []
         in
         ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ) ] ++ status ++ macro ++ seen)) Api.detail (Sent state.ticketId)
+        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ) ] ++ status ++ macro ++ articles ++ seen)) Api.detail (Sent state.ticketId)
         , Stay
         )
 
@@ -613,7 +657,7 @@ editorView data state current =
                 , SegmentedControl.size Theme.Small
                 , SegmentedControl.settings data.settings
                 ]
-            , Layout.row [ Layout.gap 2, Layout.alignCenter ]
+            , Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
                 ((case Copy.customerWrites l data.detail.customer.language of
                     Just text ->
                         [ Badge.status Theme.Info text ]
@@ -621,6 +665,12 @@ editorView data state current =
                     Nothing ->
                         []
                  )
+                    ++ (if (allow "reply" data.detail).ok && not state.internal then
+                            [ ArticlePicker.view data.settings state.articles |> Html.map (ArticlesMsg >> toMsg) ]
+
+                        else
+                            []
+                       )
                     ++ (if macroAllowed then
                             [ Menu.view (MacroMenuMsg >> toMsg)
                                 [ Menu.label (Copy.macroMenu l)

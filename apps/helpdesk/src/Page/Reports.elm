@@ -149,7 +149,7 @@ view settings kind state =
                     , Copy.p l "Opprettet, løst og restanse, og hva kundene tar kontakt om." "Created, solved and backlog, and what customers contact us about."
                     )
     in
-    Layout.stack [ Layout.gap 16 ]
+    Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title title, PageHeader.subtitle subtitle ]
         , Frame.view settings state.frame |> Html.map FrameMsg
         , case kind of
