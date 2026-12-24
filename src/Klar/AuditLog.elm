@@ -42,7 +42,8 @@ zone, or explicitly UTC until one is supplied. All `Remote` states are handled.
 
 Paging is yours: `onLoadMore` sends one message and the application appends the next page,
 asked for with the server's cursor, to the rows it holds (the log keeps an open diff by
-entry id). Recipe 25 in `website/RECIPES.md` shows the model, the update and the traps.
+entry id). The button goes away with the last page, and the keyboard focus with it: see
+`onLoadMore`. Recipe 25 in `website/RECIPES.md` shows the model, the update and the traps.
 
 @docs view
 
@@ -147,7 +148,10 @@ type alias Config msg =
     }
 
 
-{-| A DOM id unique on the page, and a stable focus target after retry. It also
+{-| A DOM id unique on the page. It is on the log in every state (loading, failed, empty,
+the events), and the log can always take focus, so `Klar.focus` with it is the way back
+when a button that had the focus goes away: "Try again", and "Load more" with the last page
+(see `onLoadMore`). It also
 names the search input, so use it when two histories appear on the same page.
 Absent by default; then the search field derives its id from its label.
 -}
@@ -164,7 +168,19 @@ search query toMsg =
     Attribute (\c -> { c | search = Just ( query, toMsg ) })
 
 
-{-| Adds a load-more button; it also appears when search has no matches.
+{-| Adds a load-more button; it also appears when search has no matches. Leave it out once
+the last page has come. The button is then gone, and the focus with it, so give the log an
+`id` and move the focus there in the same `update`:
+
+    GotPage (Ok page) ->
+        ( { model | events = Remote.map (\loaded -> loaded ++ page.rows) model.events, next = page.next }
+        , if page.next == Nothing then
+            Klar.focus "order-history" NoOp
+
+          else
+            Cmd.none
+        )
+
 -}
 onLoadMore : msg -> Attribute msg
 onLoadMore msg =
@@ -257,7 +273,7 @@ view attributes data =
 
                         Nothing ->
                             Html.text ""
-                    , Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length visible) ++ pick " of " " av " ++ Format.int c.locale (List.length entries) ++ pick " loaded events" " innlastede hendelser") ]
+                    , Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length visible) ++ pick " of " " av " ++ Format.int c.locale (List.length entries) ++ " " ++ Format.plural c.locale (List.length entries) { one = pick "loaded event" "innlastet hendelse", other = pick "loaded events" "innlastede hendelser" }) ]
                     ]
                 , if List.isEmpty visible then
                     Collection.empty (pick "No matching events" "Ingen samsvarende hendelser")

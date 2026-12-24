@@ -3,7 +3,7 @@ module Klar.AiReview exposing
     , Proposal, proposal, Source, source
     , State, init, Msg, update, reset
     , Decision, decisions
-    , Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, settings
+    , Attribute, onSubmit, saving, errorMaybe, discussion, notAi, onRetry, settings
     )
 
 {-| Review server-generated AI proposals one statement or change at a time, with
@@ -47,7 +47,9 @@ ignore late responses. Reset when changing case or tenant, even with identical i
 evidence beside each statement. Its callback receives id and revision; store threads
 by both so a comment never silently moves to a revised statement. Source excerpts
 are plain text and URLs are checked. Evidence is supplied by the application; the
-component does not verify claims or manufacture confidence scores. All proposal
+component does not verify claims or manufacture confidence scores. Every proposal is
+labelled "AI proposal"; for proposals that no model made (from rules, a lookup, an import)
+say `notAi`. All proposal
 text is shown in full as plain text, including unusually long values.
 
 @docs view
@@ -70,7 +72,7 @@ text is shown in full as plain text, including unusually long values.
 
 # Attributes
 
-@docs Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, settings
+@docs Attribute, onSubmit, saving, errorMaybe, discussion, notAi, onRetry, settings
 
 -}
 
@@ -280,7 +282,7 @@ type Attribute id msg
 
 
 type alias Config id msg =
-    { onSubmit : Maybe (List (Decision id) -> msg), saving : Bool, error : Maybe String, discussion : Maybe (id -> String -> Html msg), onRetry : Maybe msg, locale : Locale, settings : Settings }
+    { onSubmit : Maybe (List (Decision id) -> msg), saving : Bool, error : Maybe String, discussion : Maybe (id -> String -> Html msg), ai : Bool, onRetry : Maybe msg, locale : Locale, settings : Settings }
 
 
 {-| Adds the explicit save action. It receives the `decisions`: every proposal
@@ -314,6 +316,23 @@ discussion f =
     Attribute (\c -> { c | discussion = Just f })
 
 
+{-| Says that no model made these proposals: the built-in text calls them "Proposal" and
+not "AI proposal" ("Forslag", not "AI-forslag"), on each card, when there are none and
+while they load. Only for proposals made without a model, such as those of your own rules or
+an import. A proposal from a model must say so, which is the default, also when a rule
+chose which ones to show; for a mix, leave this out or draw two reviews.
+
+    Review.view ReviewMsg
+        [ Review.notAi, Review.onSubmit SaveDecisions ]
+        { label = "Review suggested corrections", ids = proposalIds, proposals = model.proposals }
+        model.review
+
+-}
+notAi : Attribute id msg
+notAi =
+    Attribute (\c -> { c | ai = False })
+
+
 {-| Retries initial load or refresh failures. Absent by default.
 -}
 onRetry : msg -> Attribute id msg
@@ -339,10 +358,18 @@ view toMsg attributes data state =
             state
 
         c =
-            List.foldl (\(Attribute f) acc -> f acc) { onSubmit = Nothing, saving = False, error = Nothing, discussion = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default } attributes
+            List.foldl (\(Attribute f) acc -> f acc) { onSubmit = Nothing, saving = False, error = Nothing, discussion = Nothing, ai = True, onRetry = Nothing, locale = Locale.default, settings = Settings.default } attributes
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
+
+        -- a proposal from a model says so, unless the application has said that none was
+        origin ai other =
+            if c.ai then
+                ai
+
+            else
+                other
 
         locked =
             c.saving || Remote.isRefreshing data.proposals || Remote.isStale data.proposals
@@ -404,7 +431,7 @@ view toMsg attributes data state =
                 key
             , Html.article [ Internal.cls [ "klar-ai-review__proposal" ], Attr.attribute "aria-labelledby" (domId ++ "-title") ]
                 [ Html.h3 [ Attr.id (domId ++ "-title") ] [ Html.text p.title ]
-                , Html.p [ Internal.cls [ "klar-ai__meta" ] ] [ Html.text (pick "AI proposal · Revision " "AI-forslag · Versjon " ++ p.revision) ]
+                , Html.p [ Internal.cls [ "klar-ai__meta" ] ] [ Html.text (origin (pick "AI proposal" "AI-forslag") (pick "Proposal" "Forslag") ++ pick " · Revision " " · Versjon " ++ p.revision) ]
                 , Html.div [ Internal.cls [ "klar-ai-review__comparison" ] ] [ value (pick "Current" "Nåværende") p.before, value (pick "Proposed" "Foreslått") p.after ]
                 , Html.h4 [] [ Html.text (pick "Reasoning and limitations" "Begrunnelse og begrensninger") ]
                 , Html.p [ Internal.cls [ "klar-ai-review__rationale" ] ] [ Html.text p.rationale ]
@@ -449,7 +476,7 @@ view toMsg attributes data state =
                         []
                         freshness
                         (if List.isEmpty items then
-                            [ Html.p [] [ Html.text (pick "No AI proposals to review" "Ingen AI-forslag å vurdere") ] ]
+                            [ Html.p [] [ Html.text (origin (pick "No AI proposals to review" "Ingen AI-forslag å vurdere") (pick "No proposals to review" "Ingen forslag å vurdere")) ] ]
 
                          else
                             render items
@@ -462,7 +489,7 @@ view toMsg attributes data state =
     Freshness.region local.id
         [ Internal.cls [ "klar-ai-review" ], Attr.attribute "aria-label" data.label ]
         (if Freshness.waiting data.proposals then
-            pick "Loading AI proposals" "Laster AI-forslag"
+            origin (pick "Loading AI proposals" "Laster AI-forslag") (pick "Loading proposals" "Laster forslag")
 
          else
             ""

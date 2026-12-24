@@ -196,8 +196,12 @@ render c run =
                                       else
                                         "↰ "
                                      )
-                                        ++ e.label
-                                        ++ " → "
+                                        ++ (if String.trim e.label == "" then
+                                                ""
+
+                                            else
+                                                e.label ++ " → "
+                                           )
                                         ++ (Workflow.find e.to run.definition |> Maybe.map .title |> Maybe.withDefault "?")
                                         ++ (e.maxVisits |> Maybe.map (\limit -> " · " ++ tr "max " "maks " ++ String.fromInt limit) |> Maybe.withDefault "")
                                     )
@@ -228,7 +232,7 @@ render c run =
                     Html.p [] [ Html.text (tr "No result yet. Results appear after a server acknowledgement." "Ingen resultater ennå. Resultater vises når serveren har bekreftet dem.") ]
 
                   else
-                    Html.div [] (List.map (\a -> Html.details [] [ Html.summary [] [ Html.text (tr "Attempt " "Forsøk " ++ String.fromInt a.number ++ " · " ++ a.outcome ++ (a.actor |> Maybe.map ((++) " · ") |> Maybe.withDefault "")) ], json a.result ]) history)
+                    Html.div [] (List.map (\a -> Html.details [] [ Html.summary [] [ Html.text (tr "Attempt " "Forsøk " ++ String.fromInt a.number ++ (Internal.nonEmpty a.outcome |> Maybe.map ((++) " · ") |> Maybe.withDefault "") ++ (a.actor |> Maybe.map ((++) " · ") |> Maybe.withDefault "")) ], json a.result ]) history)
                 , Html.h3 [] [ Html.text (tr "Node state" "Stegets tilstand") ]
                 , Html.div [] (run.nodeStates |> List.filter (\s -> target == Just s.node) |> List.map (\s -> json (Encode.object [ ( "initial", s.config ), ( "output", s.output |> Maybe.withDefault Encode.null ) ])))
                 , Html.h3 [] [ Html.text (tr "Process context" "Prosessens kontekst") ]

@@ -54,49 +54,24 @@ result count of the search, rather than in the empty state.
 -}
 
 import Html exposing (Html)
+import Klar.EmptyState.Setup as Setup
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
-import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of an empty state. Make them with the functions below and pass a
 list to `view`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config msg -> Config msg)
-
-
-type alias Config msg =
-    { icon : Icon
-    , title : Maybe String
-    , description : Maybe String
-    , actions : List (Html msg)
-    , compact : Bool
-    , headingLevel : Maybe Int
-    , locale : Locale
-    }
-
-
-configure : List (Attribute msg) -> Config msg
-configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
-        { icon = Icon.inbox
-        , title = Nothing
-        , description = Nothing
-        , actions = []
-        , compact = False
-        , headingLevel = Nothing
-        , locale = Locale.default
-        }
-        attributes
+type alias Attribute msg =
+    Setup.Attribute msg
 
 
 {-| The large icon above the title. The default is `Icon.inbox`.
 -}
 icon : Icon -> Attribute msg
 icon value =
-    Attribute (\config -> { config | icon = value })
+    Setup.Attribute (\config -> { config | icon = value })
 
 
 {-| The headline, such as "No orders yet": say what is missing. Without one the
@@ -105,7 +80,7 @@ empty title (or one of spaces only) renders no headline element at all.
 -}
 title : String -> Attribute msg
 title value =
-    Attribute (\config -> { config | title = Just value })
+    Setup.Attribute (\config -> { config | title = Just value })
 
 
 {-| A sentence under the title that says why there is nothing here or what to
@@ -113,7 +88,7 @@ do about it. There is none by default.
 -}
 description : String -> Attribute msg
 description value =
-    Attribute (\config -> { config | description = Just value })
+    Setup.Attribute (\config -> { config | description = Just value })
 
 
 {-| Buttons or links below the text, for the obvious next steps, such as
@@ -122,7 +97,7 @@ by default.
 -}
 actions : List (Html msg) -> Attribute msg
 actions value =
-    Attribute (\config -> { config | actions = value })
+    Setup.Attribute (\config -> { config | actions = value })
 
 
 {-| Less vertical space and a smaller icon, for use inside tables and small
@@ -130,7 +105,7 @@ panels. It follows a compact density of the application (`Klar.Settings`) withou
 -}
 compact : Attribute msg
 compact =
-    Attribute (\config -> { config | compact = True })
+    Setup.Attribute (\config -> { config | compact = True })
 
 
 {-| Makes the title a heading of this level (1 to 6), for an empty state that is
@@ -140,7 +115,7 @@ or a popup.
 -}
 headingLevel : Int -> Attribute msg
 headingLevel level =
-    Attribute (\config -> { config | headingLevel = Just level })
+    Setup.Attribute (\config -> { config | headingLevel = Just level })
 
 
 {-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the default title ("Nothing to
@@ -148,7 +123,7 @@ show" in English). The default is `Locale.default`, which is English.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Setup.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A centered block with an icon, a title, an optional description and
@@ -161,15 +136,7 @@ view : List (Attribute msg) -> Html msg
 view attributes =
     let
         config =
-            configure attributes
-
-        titleText =
-            case config.title of
-                Just text ->
-                    Internal.nonEmpty text
-
-                Nothing ->
-                    Just (Locale.pick config.locale { nb = "Ingenting å vise", en = "Nothing to show" })
+            Setup.configure attributes
     in
     Html.div
         [ Internal.cls
@@ -183,7 +150,7 @@ view attributes =
             ]
         ]
         [ Html.span [ Internal.cls [ "klar-state__icon" ] ] [ Icon.sized Icon.ExtraLarge config.icon ]
-        , Internal.viewMaybe (viewTitle config.headingLevel) titleText
+        , Internal.viewMaybe (viewTitle config.headingLevel) (Setup.titleText config)
         , Internal.viewMaybe (\text -> Html.p [ Internal.cls [ "klar-state__description" ] ] [ Html.text text ]) config.description
         , Internal.viewIf (not (List.isEmpty config.actions))
             (Html.div [ Internal.cls [ "klar-state__actions" ] ] config.actions)

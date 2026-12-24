@@ -196,6 +196,27 @@ suite =
                         , Query.find [ S.tag "li" ] >> Query.hasNot [ S.containing [ S.text "·" ] ]
                         , Query.findAll [ S.tag "blockquote" ] >> Query.count (Expect.equal 0)
                         ]
+        , test "a proposal says that a model made it, unless notAi says that none did" <|
+            \_ ->
+                let
+                    shows text attributes proposals =
+                        \_ -> widget attributes proposals (Review.init "review") |> Query.fromHtml |> Query.has [ S.text text ]
+
+                    nb =
+                        Review.settings (Settings.withLocale Locale.nb Settings.default)
+                in
+                Expect.all
+                    [ shows "AI proposal · Revision v1" [] remote
+                    , shows "Proposal · Revision v1" [ Review.notAi ] remote
+                    , shows "Forslag · Versjon v1" [ Review.notAi, nb ] remote
+                    , shows "No AI proposals to review" [] (Remote.Loaded [])
+                    , shows "No proposals to review" [ Review.notAi ] (Remote.Loaded [])
+                    , shows "Ingen forslag å vurdere" [ Review.notAi, nb ] (Remote.Loaded [])
+                    , shows "Loading proposals" [ Review.notAi ] Remote.Loading
+                    , shows "Laster forslag" [ Review.notAi, nb ] Remote.Loading
+                    , \_ -> widget [ Review.notAi ] remote (Review.init "review") |> Query.fromHtml |> Query.hasNot [ S.text "AI proposal" ]
+                    ]
+                    ()
         , test "Norwegian loading text remains inside the retry focus target" <|
             \_ ->
                 widget [ Review.settings (Settings.withLocale Locale.nb Settings.default) ] Remote.Loading (Review.init "review") |> Query.fromHtml |> Query.has [ S.id "review", S.containing [ S.text "Laster AI-forslag" ] ]

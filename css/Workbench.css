@@ -66,6 +66,9 @@
   padding: var(--klar-space-3) 0;
   margin: 0;
 }
+/* No bar above the cards: they stand on the page itself, with its own gaps around them. */
+.klar-card-list--alone { background: transparent; }
+.klar-card-list--alone .klar-card-list__grid { padding: 0; }
 .klar-card-list__card {
   min-inline-size: 0;
   display: flex;

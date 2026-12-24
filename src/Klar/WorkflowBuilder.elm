@@ -20,7 +20,9 @@ Do not use when: following an executing instance; use `Klar.WorkflowRun`.
 The application owns the definition, selection and new identifiers. Changes are
 emitted as a complete proposed definition. The editor never repairs invalid
 input; validation remains visible and execution can be blocked by the host.
-Connection labels, endpoints and loop budgets are editable in the inspector.
+Connection labels, endpoints and loop budgets are editable in the inspector. A connection
+with an empty label (the only way out of a step, see `Workflow.edge`) is drawn as its
+destination alone.
 
 @docs view, Attribute, settings, selected, onSelect, onAdd, onChange, readOnly, id
 
@@ -158,7 +160,7 @@ view ids attributes definition =
                                                     [ Button.disabled True ]
                                            )
                                     )
-                                    (e.label ++ " → " ++ titleOf e.to)
+                                    (routeText (titleOf e.to) e)
                                 , Html.small [] [ Html.text (e.maxVisits |> Maybe.map (\limit -> tr "max " "maks " ++ String.fromInt limit) |> Maybe.withDefault "") ]
                                 ]
                         )
@@ -428,6 +430,17 @@ inspector ids c editable definition n =
     ]
 
 
+{-| "Approve → Package", or the destination alone for a connection without a label.
+-}
+routeText : String -> Workflow.Edge id -> String
+routeText destination e =
+    if String.trim e.label == "" then
+        destination
+
+    else
+        e.label ++ " → " ++ destination
+
+
 connectionEditor : Ids id -> Config id msg -> Bool -> Definition id -> Int -> Workflow.Edge id -> Html msg
 connectionEditor ids c editable definition index e =
     let
@@ -467,4 +480,4 @@ connectionEditor ids c editable definition index e =
             , Button.view [ Button.ghost, Button.small, Button.disabled (not editable), Button.onClick (send { definition | edges = List.indexedMap Tuple.pair definition.edges |> List.filter (Tuple.first >> (/=) index) |> List.map Tuple.second }) ] (tr "Remove connection" "Fjern forbindelse")
             ]
     in
-    Html.div [ Attr.class "klar-workflow-builder__connection" ] (c.onChange |> Maybe.map editor |> Maybe.withDefault [ Html.text e.label ])
+    Html.div [ Attr.class "klar-workflow-builder__connection" ] (c.onChange |> Maybe.map editor |> Maybe.withDefault [ Html.text (routeText (Workflow.find e.to definition |> Maybe.map .title |> Maybe.withDefault (Ids.toKey ids e.to)) e) ])

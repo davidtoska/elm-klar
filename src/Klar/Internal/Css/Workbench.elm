@@ -25,6 +25,7 @@ css =
         , "font-variant-numeric: tabular-nums}.klar-workbench__more{padding: var(--klar-space-3);display: flex;"
         , "justify-content: center}.klar-card-list__grid{display: grid;grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem"
         , "),1fr));gap: var(--klar-space-3);list-style: none;padding: var(--klar-space-3) 0;margin: 0}"
+        , ".klar-card-list--alone{background: transparent}.klar-card-list--alone .klar-card-list__grid{padding: 0}"
         , ".klar-card-list__card{min-inline-size: 0;display: flex;flex-direction: column;gap: var(--klar-space-3);"
         , "padding: var(--klar-space-4);border: 1px solid var(--klar-border);border-radius: var(--klar-radius-lg);"
         , "background: var(--klar-surface)}.klar-card-list__card--selected{border-color: var(--klar-primary);"

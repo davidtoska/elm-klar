@@ -32,6 +32,9 @@ actions and checkboxes are never nested in that button or link.
 Records and ids must be unique within the list. Ordering and paging belong to the
 application; this component never truncates the supplied records.
 
+With `selection` or `onLoadMore` a bar above the cards says how many are loaded.
+Without them the cards stand alone, and the count is there for screen readers only.
+
 Every remote state is drawn, including empty retained data, refresh and failed
 refresh with retry. Give the region a surrounding focus target and use
 `Klar.focus` in its retry handler when the retry button would disappear.
@@ -199,6 +202,12 @@ view attributes data =
         key =
             Ids.toKey data.ids
 
+        -- the count says something to the eye only where cards are selected or more can be
+        -- loaded; elsewhere the same elements stay for screen readers, so the live
+        -- region is never replaced (the last page takes `onLoadMore` away)
+        hasBar =
+            config.selection /= Nothing || config.onLoadMore /= Nothing
+
         render records =
             let
                 selected =
@@ -298,13 +307,13 @@ view attributes data =
                     )
             in
             Html.div []
-                [ Html.div [ Internal.cls [ "klar-workbench__bar" ] ]
+                [ Html.div [ Internal.classes [ ( "klar-workbench__bar", hasBar ), ( "klar-sr-only", not hasBar ) ] ]
                     (Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int config.locale (List.length records) ++ pick " loaded" " innlastet") ] :: selectControl)
                 , Keyed.ul [ Internal.cls [ "klar-card-list__grid" ] ] (List.map card records)
                 , Collection.more config.locale config.onLoadMore
                 ]
     in
-    Html.section [ Internal.cls [ "klar-card-list" ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.idMaybe config.domId ]
+    Html.section [ Internal.classes [ ( "klar-card-list", True ), ( "klar-card-list--alone", not hasBar ) ], Attr.attribute "aria-label" data.label, Attr.tabindex -1, Internal.idMaybe config.domId ]
         (Collection.view { locale = config.locale, settings = config.settings, onRetry = config.onRetry, onLoadMore = config.onLoadMore }
             (pick "No records" "Ingen poster")
             data.items

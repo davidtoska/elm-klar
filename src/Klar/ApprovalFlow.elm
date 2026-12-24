@@ -1,6 +1,6 @@
 module Klar.ApprovalFlow exposing
     ( view, viewRemote
-    , Flow, flow, Step, step, withDue, overriddenBy, Quorum, all, any, atLeast
+    , Flow, flow, Step, step, withDue, withDueDate, overriddenBy, Quorum, all, any, atLeast
     , Approver, approver, decidedBy, Decision, pending, approved, rejected, returned
     , Status, status, isInProgress, isApproved, isRejected, isReturned
     , StepStatus, stepStatuses, stepIsWaiting, stepIsInProgress, stepIsApproved, stepIsRejected, stepIsReturned, stepIsSkipped
@@ -192,7 +192,7 @@ step that person in place of the role (`approver (Person grace) (approved ...)`)
 shows its title as a heading (`headingLevel`, `h3` by default), its status as an icon
 and in words (never in colour alone), its rule ("All must approve", "Any one of 2 must
 approve", "1 of 2 approved"), its approvers with their decision, the time and the comment,
-and a due time. Only the approvers of the step being decided are "Pending": on a step that
+and when it is due. Only the approvers of the step being decided are "Pending": on a step that
 is decided the others are "Not needed", on a step that waits they are "Not asked yet", and
 on a step that is not reached "Not reached". The current step is marked with
 `aria-current="step"` and drawn stronger. A line above the steps says where the flow stands,
@@ -202,9 +202,9 @@ announced. The layout is vertical, or `horizontal` for a wide, short strip, whic
 scrolled with the keyboard. A person listed twice in a step counts once: the first entry
 is kept.
 
-**Overdue.** Give the step a due time (`withDue`) and the flow the `settings` with
-the time now (`Settings.withNow`), and an unfinished current step past its due time says
-"Overdue". The component never reads the clock itself: keep the settings in your model
+**Overdue.** Give the step a due time (`withDue`) or a due day (`withDueDate`) and the
+flow the `settings` with the time now (`Settings.withNow`), and an unfinished current step
+past its due time, or on a day after its due day, says "Overdue". The component never reads the clock itself: keep the settings in your model
 and update the time, for example with `Time.every`.
 
 **Deciding.** When `viewer` is one of the approvers who still has to decide on the
@@ -222,6 +222,20 @@ buttons are still there with the focus on them, so the viewer can try again. Whe
 success, reload the flow: the buttons leave with the new decision, and the focus with them
 (it would fall to the page body and a screen reader would say nothing), so give the flow an
 `id` and call `Klar.focus` with it in the same `update`.
+
+With an `id` on the flow the buttons have ids of their own: `<id>-approve`, `<id>-return`
+and `<id>-reject`. Name the one that was pressed as the opener of the dialog that asks for
+the reason ([Klar.ConfirmDialog](Klar-ConfirmDialog), [Klar.Modal](Klar-Modal)), so that
+Cancel and Escape give the focus back to it. (When the decision is sent, the buttons go
+away: focus the flow, as above.)
+
+    -- ApprovalFlow.id "credit-note-approval", ApprovalFlow.onReject AskWhyRejected
+    AskWhyRejected ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.open "credit-note-approval-reject" model.rejectDialog
+        in
+        ( { model | rejectDialog = dialog }, Cmd.map RejectDialogMsg cmd )
 
 **Remote data.** `viewRemote` draws a skeleton while the flow loads and the problem with
 "Try again" (`onRetry`) when it failed. Data that is `Kept` stays: dimmed and `aria-busy`
@@ -241,7 +255,7 @@ buttons) is English unless the `settings` give a language. Names and comments co
 
 # The flow
 
-@docs Flow, flow, Step, step, withDue, overriddenBy, Quorum, all, any, atLeast
+@docs Flow, flow, Step, step, withDue, withDueDate, overriddenBy, Quorum, all, any, atLeast
 
 
 # Approvers and decisions
@@ -266,18 +280,17 @@ buttons) is English unless the `settings` give a language. Names and comments co
 
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Klar.ApprovalFlow.Helpers exposing (timeElement, viewDue)
+import Klar.ApprovalFlow.Helpers exposing (isPast, timeElement, viewDue)
 import Klar.ApprovalFlow.Text exposing (Texts, texts)
-import Klar.ApprovalFlow.Types exposing (Config, Env, defaultConfig)
+import Klar.ApprovalFlow.Types exposing (Config, Due(..), Env, defaultConfig)
 import Klar.Avatar as Avatar
 import Klar.Avatar.Entry as AvatarEntry
 import Klar.Badge as Badge
 import Klar.Button as Button
-import Klar.Date as Date
+import Klar.Date exposing (Date)
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
 import Klar.ErrorState.Setup as ErrorStateSetup
-import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
@@ -314,7 +327,7 @@ type alias StepData approver =
     , quorum : Quorum
     , first : Approver approver
     , rest : List (Approver approver)
-    , due : Maybe Time.Posix
+    , due : Maybe Due
     , override : Maybe { by : approver, decision : Decision }
     }
 
@@ -425,11 +438,33 @@ settle quorum total =
 
 {-| The time by which the step should be decided. It is shown on a step that is
 in progress or waiting, and marks the current step "Overdue" once the time now of
-the `settings` (`Settings.now`) is later. Without it a step has no deadline.
+the `settings` (`Settings.now`) is later. It is shown as a date and a time, in the zone of
+the `settings`. For a step that is due on a day, with no time, use `withDueDate`; of the
+two the last one wins. Without either a step has no deadline.
 -}
 withDue : Time.Posix -> Step approver -> Step approver
 withDue time (Step data) =
-    Step { data | due = Just time }
+    Step { data | due = Just (DueAt time) }
+
+
+{-| The day by which the step should be decided, for a deadline that has no time of day.
+It is shown as the date alone, in the language of the `settings` ("Due 2026-06-17", "Frist
+17.06.2026"), on a step that is in progress or waiting. The whole day counts: the current
+step is "Overdue" from the day after, by the day today of the `settings`
+(`Settings.today`, so in their zone). Of `withDue` and `withDueDate` the last one wins.
+
+    import Klar.ApprovalFlow as ApprovalFlow
+    import Klar.Date exposing (Date)
+
+    leaveStep : Date -> ApprovalFlow.Step String
+    leaveStep lastDay =
+        ApprovalFlow.step "Manager" ApprovalFlow.all (ApprovalFlow.approver "Ada" ApprovalFlow.pending) []
+            |> ApprovalFlow.withDueDate lastDay
+
+-}
+withDueDate : Date -> Step approver -> Step approver
+withDueDate day (Step data) =
+    Step { data | due = Just (DueOn day) }
 
 
 {-| A decision that settles the step whatever its approvers decided: an override by
@@ -1124,7 +1159,9 @@ onRetry msg =
 {-| The DOM id of the flow, which must be unique on the page. It is on the flow in every
 state (loading, failed, empty, the steps), and the flow can then take focus
 (`tabindex` -1), so `Klar.focus` finds it after "Try again" and after a decision, when the
-buttons that had the focus are gone. There is no id by default.
+buttons that had the focus are gone. It also gives the decide buttons their ids,
+`<id>-approve`, `<id>-return` and `<id>-reject`, to name as the opener of a dialog (see
+"Deciding" above). There is no id by default, and then the buttons have none.
 -}
 id : String -> Attribute approver msg
 id value =
@@ -1533,12 +1570,7 @@ viewStep env index (Step data) state =
             countWhere isApproval data
 
         isOverdue =
-            case ( data.due, Settings.now env.config.settings ) of
-                ( Just due, Just current ) ->
-                    state == StepInProgress && Time.posixToMillis current > Time.posixToMillis due
-
-                _ ->
-                    False
+            state == StepInProgress && Maybe.withDefault False (Maybe.map (isPast env.config.settings) data.due)
 
         rule =
             if total == 1 then
@@ -1872,13 +1904,29 @@ viewActions env state isCurrent title =
         t =
             env.t
 
+        -- the openers of the application's dialogs. One step is being decided, so each of the
+        -- three is drawn at most once in a flow and the ids are as unique as the flow's own
+        button part look text msg =
+            Button.view
+                ([ Button.small, Button.loading env.busy, Button.onClick msg ]
+                    ++ look
+                    ++ (case Maybe.andThen Internal.nonEmpty env.config.id of
+                            Just flowId ->
+                                [ Button.id (flowId ++ "-" ++ part) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+                text
+
         -- busy while the viewer's decision is on its way: the buttons stay, keep the focus and
         -- ignore a second click (a refresh of the flow does not make them busy)
         buttons =
             List.filterMap identity
-                [ Maybe.map (\msg -> Button.view [ Button.small, Button.primary, Button.icon Icon.check, Button.loading env.busy, Button.onClick msg ] t.approve) env.config.onApprove
-                , Maybe.map (\msg -> Button.view [ Button.small, Button.secondary, Button.icon Icon.undo, Button.loading env.busy, Button.onClick msg ] t.returnForChanges) env.config.onReturn
-                , Maybe.map (\msg -> Button.view [ Button.small, Button.danger, Button.icon Icon.close, Button.loading env.busy, Button.onClick msg ] t.reject) env.config.onReject
+                [ Maybe.map (button "approve" [ Button.primary, Button.icon Icon.check ] t.approve) env.config.onApprove
+                , Maybe.map (button "return" [ Button.secondary, Button.icon Icon.undo ] t.returnForChanges) env.config.onReturn
+                , Maybe.map (button "reject" [ Button.danger, Button.icon Icon.close ] t.reject) env.config.onReject
                 ]
     in
     if state == StepInProgress && isCurrent && env.canDecide && not (List.isEmpty buttons) then

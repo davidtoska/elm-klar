@@ -254,7 +254,9 @@ complete result run =
                                 { settled | status = AwaitingInput }
 
 
-{-| Choose an available labelled branch, attaching feedback to the context.
+{-| Choose an available branch by its label, attaching feedback to the context. The only way
+out of a step may have no label (see `Workflow.edge`): choose `""`, and the attempt is
+recorded as "completed".
 Invalid labels, exhausted loops and decisions outside a review phase are ignored.
 -}
 choose : String -> String -> Run id -> Run id
@@ -266,7 +268,11 @@ choose label feedback run =
         fail ("Missing input: " ++ (missingInput run |> Maybe.withDefault "")) run
 
     else
-        case List.filter (\e -> e.label == label) (available run) |> List.head of
+        let
+            isBlank text =
+                String.trim text == ""
+        in
+        case List.filter (\e -> e.label == label || (isBlank e.label && isBlank label)) (available run) |> List.head of
             Nothing ->
                 run
 
@@ -275,8 +281,15 @@ choose label feedback run =
                     result =
                         Encode.object [ ( "decision", Encode.string label ), ( "feedback", Encode.string feedback ) ]
 
+                    outcome =
+                        if isBlank label then
+                            "completed"
+
+                        else
+                            label
+
                     recorded =
-                        record label result run
+                        record outcome result run
 
                     binding =
                         current run

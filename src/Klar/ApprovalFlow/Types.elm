@@ -6,8 +6,17 @@ The public types stay in `Klar.ApprovalFlow` so that they remain opaque and docu
 
 import Klar.ApprovalFlow.Text exposing (Texts)
 import Klar.Avatar as Avatar
+import Klar.Date exposing (Date)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Time
+
+
+{-| When a step is due: at a moment (`withDue`) or on a day (`withDueDate`).
+-}
+type Due
+    = DueAt Time.Posix
+    | DueOn Date
 
 
 type alias Config approver msg =

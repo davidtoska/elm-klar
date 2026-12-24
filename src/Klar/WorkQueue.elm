@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, checkedIds, setCheckedIds
-    , Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+    , Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, emptyState, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -67,7 +67,8 @@ the list for the detail pane. Search matches loaded titles, summaries, `meta` te
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
-states, including retained empty data, are drawn.
+states, including retained empty data, are drawn; say what an empty queue means here
+("Nothing waits for you") with `emptyState`.
 
 **Opening a record.** Selecting a row already shows its `detail` beside the list,
 so most queues need nothing more. When a record also has a page or a drawer of its
@@ -249,7 +250,7 @@ when a view should start from no record. The queue's own search is not part of a
 
 # Attributes
 
-@docs Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+@docs Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, emptyState, settings
 
 -}
 
@@ -263,6 +264,7 @@ import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
+import Klar.EmptyState as EmptyState
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -544,6 +546,7 @@ type alias Config record id msg =
     , loadingMore : Bool
     , total : Maybe Int
     , onRetry : Maybe msg
+    , emptyState : List (EmptyState.Attribute msg)
     , locale : Locale
     , settings : Settings
     , meta : Maybe (record -> List { text : String, tone : Maybe Tone })
@@ -749,6 +752,33 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
+{-| Changes the empty state of a queue that loaded with no records (titled "Queue is
+empty" by default): say what an empty queue means here, and what to do next. The
+attributes are those of [Klar.EmptyState](Klar-EmptyState), applied after the built-in
+ones, so yours win, as with `Table.emptyState`. The title is also what a screen reader
+hears when the last record leaves the queue.
+
+    import Klar.EmptyState as EmptyState
+    import Klar.Icon as Icon
+    import Klar.WorkQueue as WorkQueue
+
+    nothingWaits : WorkQueue.Attribute record id msg
+    nothingWaits =
+        WorkQueue.emptyState
+            [ EmptyState.icon Icon.checkCircle
+            , EmptyState.title "Nothing waits for you"
+            , EmptyState.description "New requests from your team show up here."
+            ]
+
+It is never drawn while the queue loads or has failed, nor for a search that matches
+nothing ("No matches in loaded queue").
+
+-}
+emptyState : List (EmptyState.Attribute msg) -> Attribute record id msg
+emptyState attributes =
+    Attribute (\c -> { c | emptyState = attributes })
+
+
 {-| Built-in text language, how the keys of `onKey` are shown and announced (PC or Mac
 key caps; the keys fire with Ctrl or Cmd either way) and formatting of retained-data
 timestamps. Defaults to `Settings.default`: English, a PC keyboard, explicitly UTC.
@@ -778,7 +808,7 @@ view toMsg attributes data (State state) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { searchable = False, selectable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, assignee = Nothing, keys = [], shortcuts = Nothing }
+                { searchable = False, selectable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, emptyState = [], locale = Locale.default, settings = Settings.default, meta = Nothing, assignee = Nothing, keys = [], shortcuts = Nothing }
                 attributes
 
         reserved =
@@ -1162,7 +1192,7 @@ view toMsg attributes data (State state) =
                 ]
     in
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-work-queue" ] ]
-        (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (pick "Queue is empty" "Køen er tom") data.items render
+        (Collection.viewWith { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (EmptyState.title (pick "Queue is empty" "Køen er tom") :: c.emptyState) data.items render
             -- an empty first page draws the queue's own Load more, busy while `loadingMore`, as under a list
             ++ [ if Remote.toMaybe data.items == Just [] && loadMore 0 /= Nothing then
                     moreButton 0

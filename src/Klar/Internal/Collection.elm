@@ -1,4 +1,4 @@
-module Klar.Internal.Collection exposing (Config, empty, more, view)
+module Klar.Internal.Collection exposing (Config, empty, more, view, viewWith)
 
 {-| Shared remote states for the workbench components. Keep the outer region and
 its focus target in the calling component, including while data is unavailable.
@@ -8,6 +8,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
+import Klar.EmptyState.Setup as EmptyStateSetup
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
@@ -24,8 +25,18 @@ type alias Config msg =
     }
 
 
+{-| With a title of the component's own for the empty state.
+-}
 view : Config msg -> String -> Remote (List a) -> (List a -> Html msg) -> List (Html msg)
-view config emptyTitle remote render =
+view config emptyTitle =
+    viewWith config [ EmptyState.title emptyTitle ]
+
+
+{-| With the attributes of the empty state: the component's title first, then the
+application's. The title that is drawn is the one that is announced.
+-}
+viewWith : Config msg -> List (EmptyState.Attribute msg) -> Remote (List a) -> (List a -> Html msg) -> List (Html msg)
+viewWith config emptyAttributes remote render =
     let
         ( settled, freshness ) =
             Freshness.settle remote
@@ -35,7 +46,7 @@ view config emptyTitle remote render =
         announced =
             case settled of
                 Remote.Loaded [] ->
-                    emptyTitle
+                    EmptyStateSetup.titleText (EmptyStateSetup.configure emptyAttributes) |> Maybe.withDefault ""
 
                 _ ->
                     ""
@@ -47,7 +58,7 @@ view config emptyTitle remote render =
             case settled of
                 Remote.Loaded items ->
                     if List.isEmpty items then
-                        [ EmptyState.view [ EmptyState.compact, EmptyState.title emptyTitle ], more config.locale config.onLoadMore ]
+                        [ EmptyState.view (EmptyState.compact :: emptyAttributes), more config.locale config.onLoadMore ]
 
                     else
                         [ render items ]

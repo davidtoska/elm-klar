@@ -20,12 +20,13 @@ Do not use when: only a form's progress is needed; use `Klar.Stepper`.
             , Workflow.node "done" Workflow.output "Deliver artwork"
             ]
         , edges =
-            [ Workflow.edge "brief" "draw" "Continue"
-            , Workflow.edge "draw" "done" "Continue"
+            [ Workflow.edge "brief" "draw" ""
+            , Workflow.edge "draw" "done" ""
             ]
         }
 
-The list of nodes is the visual order. Every connection is explicit. A return
+The list of nodes is the visual order. Every connection is explicit. It needs a label only
+where there is something to choose between (see `edge`). A return
 must have a positive traversal limit; this makes every accepted cycle bounded.
 Definitions are plain data, suitable for encoding in your own API.
 
@@ -59,7 +60,7 @@ type alias Node id =
     { id : id, kind : Kind, title : String, instructions : String, inputKey : String, outputKey : String, waitSeconds : Int, state : String, performerRole : String, approverRole : String }
 
 
-{-| An explicitly labelled transition. `maxVisits` limits traversals of this edge,
+{-| A transition. The `label` may be empty on the only way out of a step (see `edge`). `maxVisits` limits traversals of this edge,
 not attempts at the destination. `Nothing` is only valid for forward edges.
 -}
 type alias Edge id =
@@ -73,14 +74,27 @@ node id kind title =
     { id = id, kind = kind, title = title, instructions = "", inputKey = "", outputKey = "", waitSeconds = 2, state = "{}", performerRole = "operator", approverRole = "reviewer" }
 
 
-{-| A forward transition, chosen by its unique label at a branch.
+{-| A forward transition: from, to and the label. Where a step has two or more ways out, and
+on a `decision`, each needs a label of its own ("Approve", "Reject"), since the label is what a
+person or your server chooses. The only way out of any other step can have an empty label:
+nothing is chosen there, and the builder and the runner then show the destination alone.
+
+    [ Workflow.edge "brief" "review" ""
+    , Workflow.edge "review" "done" "Approve"
+    , Workflow.loop 2 "review" "brief" "Ask for more"
+    ]
+
+A person's step (`human`, `task`) with one unlabelled way out goes on with
+`Engine.choose ""`, so give the button for it a text of your own.
+
 -}
 edge : id -> id -> String -> Edge id
 edge from to label =
     { from = from, to = to, label = label, maxVisits = Nothing }
 
 
-{-| A bounded return. Invalid limits remain visible to `validate`.
+{-| A bounded return: the limit, from, to and the label, which follows the same rule as that
+of `edge`. Invalid limits remain visible to `validate`.
 -}
 loop : Int -> id -> id -> String -> Edge id
 loop limit from to label =
@@ -270,7 +284,7 @@ issueText locale definition (Issue target code) =
                     { en = "Return connections need a positive limit.", nb = "Tilbakekoblinger må ha en positiv grense." }
 
                 "labels" ->
-                    { en = "Outgoing connections need unique, nonempty labels.", nb = "Utgående forbindelser må ha unike, utfylte navn." }
+                    { en = "Name every connection out of this step, each with a different name, so that they can be told apart.", nb = "Gi alle forbindelser ut av dette steget hvert sitt navn, så de kan skilles fra hverandre." }
 
                 "unreachable" ->
                     { en = "This step cannot be reached from the start.", nb = "Dette steget kan ikke nås fra starten." }
@@ -300,7 +314,7 @@ issueText locale definition (Issue target code) =
                     { en = "Assign an owner and an acting role for every human step.", nb = "Velg en eierrolle og en utførende rolle for alle menneskelige steg." }
 
                 "state" ->
-                    { en = "Initial state must be a JSON object.", nb = "Starttilstand m� v�re et JSON-objekt." }
+                    { en = "Initial state must be a JSON object.", nb = "Starttilstand må være et JSON-objekt." }
 
                 "wait" ->
                     { en = "Wait duration must be a nonnegative whole number.", nb = "Ventetid må være et ikke-negativt heltall." }
@@ -328,7 +342,9 @@ outgoing id definition =
     List.filter (\e -> e.from == id) definition.edges
 
 
-{-| Check start/end nodes, reachability, labels, bindings and bounded cycles.
+{-| Check start/end nodes, reachability, labels, bindings and bounded cycles. Labels must be
+unique and nonempty where a step has two or more ways out and on a `decision`; the only way
+out of another step may have an empty one.
 No repair or clamping is performed. An empty list means the design is executable.
 -}
 validate : Definition id -> List (Issue id)
@@ -383,6 +399,10 @@ validate definition =
 
                 labels =
                     List.map .label exits
+
+                -- with one way out there is nothing to tell apart, unless the step is a choice
+                needsLabels =
+                    n.kind == decision || List.length exits > 1
             in
             check (String.isEmpty (String.trim n.title)) (Just n.id) "title"
                 ++ check (not (List.member n.id reachable)) (Just n.id) "unreachable"
@@ -396,7 +416,7 @@ validate definition =
                 ++ check (Result.toMaybe (Decode.decodeString (Decode.dict Decode.value) n.state) == Nothing) (Just n.id) "state"
                 ++ check ((n.kind == human && String.isEmpty (String.trim n.approverRole)) || (List.member n.kind [ input, task, decision ] && String.isEmpty (String.trim n.performerRole))) (Just n.id) "role"
                 ++ check (n.waitSeconds < 0) (Just n.id) "wait"
-                ++ check (List.any (String.trim >> String.isEmpty) labels || List.any (\label -> List.length (List.filter ((==) label) labels) > 1) labels) (Just n.id) "labels"
+                ++ check (needsLabels && (List.any (String.trim >> String.isEmpty) labels || List.any (\label -> List.length (List.filter ((==) label) labels) > 1) labels)) (Just n.id) "labels"
 
         perEdge e =
             check ((find e.to definition |> Maybe.map .kind) == Just input) (Just e.from) "entry"

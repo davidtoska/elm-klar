@@ -297,8 +297,12 @@ fs.mkdirSync(screenshots,{recursive:true});
     const review=page.locator('#component-AiReview');
     await review.getByRole('radio',{name:'Approve',exact:true}).focus();await page.keyboard.press('Space');
     const saved=page.waitForResponse(r=>r.url().endsWith('/api/documents/review')&&r.request().method()==='PUT');
-    await review.getByRole('button',{name:'Save review decisions',exact:true}).click();
-    assert((await saved).ok());
+    // The button counts the decisions once Elm has drawn one ("Save review decisions (1 of 1)"). The bare name belongs to the
+    // disabled button before that: a click on it only worked when it was found in the moment before the redraw.
+    await review.getByRole('button',{name:'Save review decisions (1 of 1)',exact:true}).click();
+    const answer=await saved;
+    assert(answer.ok());
+    assert.deepEqual(answer.request().postDataJSON().map(d=>[d.id,d.approved]),[['customer-name',true]]);
   });
   await test('context menu and split button',async()=>{
     await go('Overlays');
