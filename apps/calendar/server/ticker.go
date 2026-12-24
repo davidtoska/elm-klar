@@ -79,6 +79,13 @@ func (a *application) simulateStep(ctx context.Context, now time.Time, rng *rand
 	defer tx.Rollback()
 	s := &simulated{a: a, tx: tx, now: now, rng: rng}
 	name, step := s.pick()
+	newcomer, err := s.newcomer()
+	if err != nil {
+		return "", err
+	}
+	if newcomer != "" {
+		name, step = "invite", func() error { return s.invite(newcomer) }
+	}
 	if err = step(); err != nil {
 		var refused *Problem
 		_, busy := asRoomBusy(err)
@@ -95,7 +102,7 @@ func (s *simulated) pick() (string, func() error) {
 	case n < 35:
 		return "reply", s.reply
 	case n < 55:
-		return "invite", s.invite
+		return "invite", func() error { return s.invite(s.persona()) }
 	case n < 70:
 		return "move", s.move
 	case n < 85:
@@ -195,16 +202,45 @@ WHERE a.response='needsAction' AND a.is_resource=0 AND e.status<>'cancelled' AND
 	return s.as(guest, "calendar.write", map[string]string{"cal": cal, "id": id}, object{"response": answer, "comment": simulatedNotes[s.rng.IntN(len(simulatedNotes))], "scope": "all"}, respondRoute)
 }
 
+// newcomer is the demo persona who signed in last, while nobody has invited them since: the bell of
+// a presenter moves within a minute, whoever they are. "" when there is no such persona.
+func (s *simulated) newcomer() (string, error) {
+	var email string
+	var since int64
+	err := s.tx.QueryRow("SELECT email,created_utc FROM sessions WHERE email IN ("+personaMarks+") ORDER BY created_utc DESC,rowid DESC LIMIT 1", personaArgs()...).Scan(&email, &since)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var invited, waiting int
+	err = s.tx.QueryRow("SELECT COUNT(*) FROM notifications WHERE recipient=? AND code='event.invited' AND created>=?", email, time.Unix(since, 0).UTC().Format("2006-01-02T15:04:05.000Z")).Scan(&invited)
+	if err == nil {
+		waiting, err = s.waiting(email)
+	}
+	if err != nil || invited > 0 || waiting >= waitingLimit {
+		return "", err
+	}
+	return email, nil
+}
+
+// waiting counts the coming invitations a persona has not answered.
+func (s *simulated) waiting(email string) (int, error) {
+	var n int
+	err := s.tx.QueryRow(`SELECT COUNT(*) FROM event_attendees a JOIN events e ON e.calendar_id=a.calendar_id AND e.id=a.event_id
+WHERE a.email=? AND a.response='needsAction' AND e.status<>'cancelled' AND e.start_utc>?`, email, s.now.Unix()).Scan(&n)
+	return n, err
+}
+
 // invite: a colleague invites a demo persona.
-func (s *simulated) invite() error {
+func (s *simulated) invite(persona string) error {
 	who, err := s.colleague()
 	if err != nil {
 		return err
 	}
-	persona := s.persona()
-	var waiting int
-	if err = s.tx.QueryRow(`SELECT COUNT(*) FROM event_attendees a JOIN events e ON e.calendar_id=a.calendar_id AND e.id=a.event_id
-WHERE a.email=? AND a.response='needsAction' AND e.status<>'cancelled' AND e.start_utc>?`, persona, s.now.Unix()).Scan(&waiting); err != nil {
+	waiting, err := s.waiting(persona)
+	if err != nil {
 		return err
 	}
 	if waiting >= waitingLimit {
