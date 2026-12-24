@@ -60,7 +60,7 @@ Tail, in this order (taken only while the closing rule below allows):
 
 Depth, from "Discovered" (designed here, small):
 
-- [x] S36 Supplier payment run. needs: S27 (migration 28; `/bills/pay` and `/bills/pay/:id`: approved bills ticked, day, account, balance against earlier runs, bank file as CSV, cancel while nothing is paid; score 95 for a bill in a run; posts nothing; roles in TestPaymentRunRoles and browser-payruns)
+- [x] S36 Supplier payment run. needs: S27 0704ffc3 (migration 28; `/bills/pay` and `/bills/pay/:id`: approved bills ticked, day, account, balance against earlier runs, bank file as CSV, cancel while nothing is paid; score 95 for a bill in a run; posts nothing; roles in TestPaymentRunRoles and browser-payruns)
 
 Closing (always run, last):
 
@@ -2000,7 +2000,7 @@ Measured 24 December 2026 (S35); the full table is "Against the bar" in the appl
 |---|---|
 | Routed screens | 44 addresses in SPEC section 4, plus 5 print documents |
 | Application code | Elm 45 700, Go 24 500, of which 7 400 tests |
-| Seed, full | 136 400 journal lines; 51.1 MB; 11-13 s on a half busy machine, up to 25 s on a full one (124 s before S34) |
+| Seed, full | 136 400 journal lines; 51.1 MB; 11-13 s when the test runs alone, up to 25 s on a full one (124 s before S34) |
 | Roles, permissions, demo users | 5, 30, 10 (two deactivated) |
 | Go tests; coverage; `-short` | 209; 78.6 %; 21-37 s on a busy machine |
 | elm-test; browser cases | 186; 118 in 24 files, no file over 4 minutes |
