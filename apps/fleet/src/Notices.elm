@@ -212,6 +212,9 @@ address item =
         "workOrder" ->
             Route.toPath Route.Vehicles
 
+        "customer" ->
+            Route.toPath (Route.CustomerShow item.entityId)
+
         "maintenancePlan" ->
             Route.toPath Route.Vehicles
 

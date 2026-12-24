@@ -357,6 +357,15 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## D3 Standing orders (24 Dec 2026)
+
+- Differs from the plan: `generate` takes no dates of its own; it uses the dates the last save stored, so a press or the day
+  roll can never make an order the rule does not have. Saving makes the first orders at once.
+- The notification that a standing order runs out pointed at an entity no page showed; it now opens the customer.
+- KLAR GAP (bug): `RecurrencePicker` loses a click when two weekdays are pressed before it has drawn again: Monday and Thursday
+  in one frame give "Weekly on Thursday and Sunday". The list of days is taken from the last view, not from the state. The
+  browser case waits two frames after each press.
+
 ## D2 Breakdown, rescue and the driver's notices (24 Dec 2026)
 
 - Differs from the plan: the rescue is a form in the exception pane, not the Move stops dialog. That dialog moves to one

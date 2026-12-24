@@ -121,6 +121,9 @@ word locale key =
         "recipients" ->
             pick locale "Mottakeradresser" "Recipient addresses"
 
+        "dueOn" ->
+            pick locale "Leveres" "Due"
+
         "ordersSection" ->
             pick locale "Ordrer" "Orders"
 

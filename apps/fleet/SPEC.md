@@ -75,6 +75,14 @@ The navigation is built from permissions: an entry shows only with its read perm
     An arrival or a result without a network is kept on the page with its Idempotency-Key and sent in order when the run sheet
     answers, every 15 seconds, or by "Send now"; a refused one says why. Closing the tab loses what is not sent.
 
+19. built (D3, 24 Dec 2026): Standing orders, a card on the customer page. Each one shows its rule as a sentence ("Weekly on
+    Monday and Thursday"), the site, what a delivery holds, how many orders it has made and its next five dates in the person's
+    language. With `order.write`: a drawer with the site, the `RecurrencePicker`, the window and the goods; Change, Stop and
+    Start again. Saving makes one order for each date of the next 14 days; the day roll makes the next ones, and "Make the
+    orders" shows when a date has none yet. A date never gets two orders, and a change leaves the orders that exist. An order
+    says which rule it came from. Dispatchers hear when the dates run out within four weeks; saving gives 26 new weeks.
+    A viewer reads the card without buttons; a driver gets no standing orders.
+
 16. built (F32): Command palette, keys and search. `Mod+K` or the search field of the top bar opens the palette: hits of
     `GET /api/search` (from two characters), "Go to" (the navigation of the role), "Create", "Actions" (language, mode,
     density, live updates, help, sign out) and the last five records. Keys: `g` then `o` orders, `p` plan for tomorrow, `d`

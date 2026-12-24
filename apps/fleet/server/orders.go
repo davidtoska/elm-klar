@@ -241,6 +241,13 @@ type orderDetail struct {
 	Messages    []orderMessage   `json:"messages"`
 	Exceptions  []orderException `json:"exceptions"`
 	Trail       []trailEntry     `json:"trail"`
+	Standing    *standingRef     `json:"standing"` // the standing order it was made from (D3)
+}
+
+type standingRef struct {
+	ID      int64  `json:"id"`
+	Rrule   string `json:"rrule"`
+	StartOn string `json:"startOn"`
 }
 
 // orderDetail answers one order with its address, recipient, current stop and attempts. The

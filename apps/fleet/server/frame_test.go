@@ -440,6 +440,9 @@ func TestEveryRouteIsHit(t *testing.T) {
 		if strings.HasSuffix(path, "/api/absences") || strings.HasSuffix(path, "/api/shifts") {
 			path += "?from=2026-12-14&to=2026-12-18"
 		}
+		if strings.HasSuffix(path, "/standing-orders") {
+			path += "?customer=1"
+		}
 		who := c
 		if strings.Contains(path, "/my/route") {
 			who = app.driver() // the run sheet is the driver's own

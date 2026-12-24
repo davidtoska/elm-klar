@@ -92,6 +92,9 @@ func (m *simulator) openDay(day string, now time.Time, last bool, rng *rand.Rand
 	if err := extendShifts(db, day, now); err != nil {
 		return err
 	}
+	if err := m.rollStanding(day); err != nil {
+		return err
+	}
 	if err := m.topUpOrders(day, now, rng); err != nil {
 		return err
 	}

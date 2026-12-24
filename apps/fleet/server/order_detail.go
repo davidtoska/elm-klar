@@ -82,6 +82,13 @@ const trackingLimit = 100
 // message body may contain: without order.write it is masked as ****.
 func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 	id := d.ID
+	var from standingRef
+	err := c.db.QueryRow("SELECT s.id,s.rrule,s.start_on FROM standing_orders s JOIN orders o ON o.standing_id=s.id WHERE o.id=?", id).Scan(&from.ID, &from.Rrule, &from.StartOn)
+	if err == nil {
+		d.Standing = &from
+	} else if err != sql.ErrNoRows {
+		return err
+	}
 	d.AttemptList, d.Tracking, d.Files = []orderAttempt{}, []trackingEntry{}, []orderFile{}
 	d.Messages, d.Exceptions, d.Trail = []orderMessage{}, []orderException{}, []trailEntry{}
 

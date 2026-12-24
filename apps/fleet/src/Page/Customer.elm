@@ -35,6 +35,7 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.Customer.History as History
+import Page.Customer.Standing as Standing
 import Ui
 import Ui.Detail as Detail
 
@@ -54,6 +55,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , flash : Maybe String
+    , standing : Standing.Model
     }
 
 
@@ -75,6 +77,7 @@ type Msg
     | TableMsg Which Table.Msg
     | WeekSelected Int
     | Reload
+    | StandingMsg Standing.Msg
 
 
 type Which
@@ -85,6 +88,10 @@ type Which
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )
 open seed flash id =
+    let
+        ( standing, standingCmd ) =
+            Standing.open (seed ++ "-standing") id
+    in
     ( { id = id
       , detail = Remote.Loading
       , stats = Remote.Loading
@@ -99,8 +106,9 @@ open seed flash id =
       , seed = seed
       , counter = 0
       , flash = flash
+      , standing = standing
       }
-    , Cmd.batch [ loadDetail id, loadStats id, loadOrders id 1, loadRecipients id ]
+    , Cmd.batch [ loadDetail id, loadStats id, loadOrders id 1, loadRecipients id, Cmd.map StandingMsg standingCmd ]
     )
 
 
@@ -172,6 +180,9 @@ failure msg =
 
         GotRecipients (Err f) ->
             Just f
+
+        StandingMsg inner ->
+            Standing.failure inner
 
         Deactivated (Err f) ->
             if f.status == 401 then
@@ -273,7 +284,23 @@ update ctx msg model =
 
         Reload ->
             ( { model | detail = Remote.refresh model.detail, stats = Remote.refresh model.stats, orders = Remote.refresh model.orders, recipients = Remote.refresh model.recipients }
-            , Cmd.batch [ loadDetail model.id, loadStats model.id, loadOrders model.id model.ordersPage, loadRecipients model.id ]
+            , Cmd.batch [ loadDetail model.id, loadStats model.id, loadOrders model.id model.ordersPage, loadRecipients model.id, Cmd.map StandingMsg (Standing.load model.id) ]
+            )
+
+        StandingMsg inner ->
+            let
+                ( standing, cmd, made ) =
+                    Standing.update ctx inner model.standing
+            in
+            ( { model | standing = standing }
+            , Cmd.batch
+                [ Cmd.map StandingMsg cmd
+                , if made then
+                    loadOrders model.id model.ordersPage
+
+                  else
+                    Cmd.none
+                ]
             )
 
         TableMsg which inner ->
@@ -316,6 +343,7 @@ overlays ctx model =
         model.dialog
         (Words.word ctx.locale "deactivateTitle")
     ]
+        ++ List.map (Overlay.map StandingMsg) (Standing.overlays ctx (Remote.toMaybe model.detail |> Maybe.map .sites |> Maybe.withDefault []) model.standing)
 
 
 
@@ -375,7 +403,7 @@ view ctx permissions model =
             , [ Stat.row (tiles ctx model)
               , chartCard ctx (word "weekly") (weeklyChart ctx model)
               ]
-            , RemoteView.view [ RemoteView.id "customer-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (detailBody ctx model)
+            , RemoteView.view [ RemoteView.id "customer-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (detailBody ctx permissions model)
             ]
         )
 
@@ -454,8 +482,8 @@ weeklyChart ctx model =
         (Remote.map data model.stats)
 
 
-detailBody : Context -> Model -> Detail -> List (Html Msg)
-detailBody ctx model detail =
+detailBody : Context -> List String -> Model -> Detail -> List (Html Msg)
+detailBody ctx permissions model detail =
     let
         word =
             Words.word ctx.locale
@@ -488,6 +516,7 @@ detailBody ctx model detail =
     [ Detail.card ctx (word "facts") [ facts ]
     , Detail.card ctx (word "sites") [ sitesTable ctx model detail.sites ]
     , Detail.card ctx (word "recipients" ++ " (" ++ String.fromInt detail.recipientCount ++ ")") [ recipientsTable ctx model ]
+    , Standing.view ctx (List.member "order.write" permissions && r.active && not (List.isEmpty detail.sites)) model.standing |> Html.map StandingMsg
     , Detail.card ctx (word "ordersSection") (ordersPart ctx model)
     , Detail.card ctx (word "trail") [ History.view ctx detail.trail ]
     ]
@@ -563,11 +592,12 @@ ordersPart ctx model =
         , Table.columns
             [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
             , Table.text (Table.columnId "city") (word "city") .city []
-            , Table.text (Table.columnId "dueOn") (word "ordersSection") (\o -> Ui.dateText settings o.dueOn) []
+            , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> Ui.dateText settings o.dueOn) []
             , Table.status (Table.columnId "status") (word "status") (\o -> ( Ui.orderTone o.status, Copy.status ctx.locale o.status )) []
             ]
         , Table.ariaLabel (word "ordersSection")
         , Table.onRetry RetryOrders
+        , Table.unpaged
         , Table.emptyState [ EmptyState.title (word "noOrders") ]
         , Table.settings settings
         ]

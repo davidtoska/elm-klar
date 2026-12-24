@@ -8,6 +8,7 @@ import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
 import Copy.OrderPage as Words
+import Copy.Standing as StandingWords
 import Copy.Trail as Trail
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -95,6 +96,7 @@ overview ctx detail =
                      else
                         Detail.none ctx
                     )
+                , DescriptionList.maybe (StandingWords.word ctx.locale "one") (Maybe.map (\s -> StandingWords.rule ctx.locale s.startOn s.rrule) detail.standing)
                 , DescriptionList.maybe (fact "reference") (nonEmpty detail.reference)
                 , DescriptionList.maybe (fact "instructions") (nonEmpty detail.instructions)
                 ]

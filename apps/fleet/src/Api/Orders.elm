@@ -135,7 +135,14 @@ type alias Detail =
     , messages : List Message
     , exceptions : List Exception
     , trail : List Trail
+    , standing : Maybe Standing
     }
+
+
+{-| The standing order this order was made from: its rule text and first day.
+-}
+type alias Standing =
+    { id : Int, rrule : String, startOn : String }
 
 
 instant : Decoder Time.Posix
@@ -198,6 +205,7 @@ decoder =
         |> with "messages" (D.list messageDecoder)
         |> with "exceptions" (D.list exceptionDecoder)
         |> with "trail" (D.list trailDecoder)
+        |> with "standing" (D.nullable (D.map3 Standing (D.field "id" D.int) (D.field "rrule" D.string) (D.field "startOn" D.string)))
 
 
 addressDecoder : Decoder Address

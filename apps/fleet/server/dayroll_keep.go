@@ -199,13 +199,13 @@ func notifyDue(db querier, today string, now time.Time) error {
 			return err
 		}
 	}
-	standing, err := read(`SELECT s.id,c.name,s.rrule FROM standing_orders s JOIN customers c ON c.id=s.customer_id WHERE s.active=1
+	standing, err := read(`SELECT c.id,c.name,s.rrule FROM standing_orders s JOIN customers c ON c.id=s.customer_id WHERE s.active=1
 		AND EXISTS(SELECT 1 FROM standing_order_dates d WHERE d.standing_id=s.id) AND (SELECT MAX(due_on) FROM standing_order_dates d WHERE d.standing_id=s.id)<? ORDER BY s.id LIMIT 50`, horizon)
 	if err != nil {
 		return err
 	}
 	for _, it := range standing {
-		if err := notifyUsers(db, dispatchers, notifyStanding, "standingOrder", it.id, "Standing order runs out of dates: "+it.title, it.body, now); err != nil {
+		if err := notifyUsers(db, dispatchers, notifyStanding, "customer", it.id, "Standing order runs out of dates: "+it.title, it.body, now); err != nil {
 			return err
 		}
 	}

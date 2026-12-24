@@ -2041,7 +2041,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   in section 1 and the README includes the check.
   Must not touch: seeded ids.
 
-- [x] HASHD2 (report, rescue with a suggested route per stop, notices, offline queue; 3 Go tests, browser-rescue 2/2, J7 offline) **D2 Breakdown, rescue and the driver's notices** (sonnet; needs: F14)
+- [x] 47ac2dd4 (report, rescue with a suggested route per stop, notices, offline queue; 3 Go tests, browser-rescue 2/2, J7 offline) **D2 Breakdown, rescue and the driver's notices** (sonnet; needs: F14)
   Goal: the rest of 5.4.
   Server: `POST /api/my/route/problem`, `/routes/{id}/problem`, the `rescue` resolution (a
   `split` of all remaining stops over one or more routes), `driver_seen_version` and `seen`.
@@ -2053,7 +2053,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   gains: go offline, deliver, go online, the API has the stop once.
   Must not touch: `plan.go`.
 
-- [ ] **D3 Standing orders** (sonnet; needs: F21)
+- [x] HASHD3 (customer card and drawer, one order per date 14 days ahead, day roll; 3 Go tests, browser-standing 3/3 with J17) **D3 Standing orders** (sonnet; needs: F21)
   Goal: repeating deliveries for contract customers.
   Server: `standing.go` (CRUD with rule text and 26 weeks of dates, `generate` once per date for
   the next 14 days, called by the day roll; a notification under 4 weeks of dates); a seed
