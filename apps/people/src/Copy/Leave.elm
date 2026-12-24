@@ -126,6 +126,9 @@ stepLabel locale label =
         "HR" ->
             p "HR" "HR" locale
 
+        "Payroll" ->
+            p "Lønn" "Payroll" locale
+
         other ->
             other
 

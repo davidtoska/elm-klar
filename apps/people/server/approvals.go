@@ -105,8 +105,11 @@ func flowStatus(steps []approvalStep) (string, int) {
 }
 
 // loadSteps reads the steps of a leave request with their approvers.
-func loadSteps(db DB, request int64) ([]approvalStep, error) {
-	rows, err := db.Query(`SELECT id,position,label,quorum,due FROM approval_steps WHERE subject='leave' AND subject_id=? ORDER BY position,id`, request)
+func loadSteps(db DB, request int64) ([]approvalStep, error) { return flowSteps(db, "leave", request) }
+
+// flowSteps reads the steps of a subject: leave, change, bank or merit.
+func flowSteps(db DB, subject string, id int64) ([]approvalStep, error) {
+	rows, err := db.Query(`SELECT id,position,label,quorum,due FROM approval_steps WHERE subject=? AND subject_id=? ORDER BY position,id`, subject, id)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +129,7 @@ func loadSteps(db DB, request int64) ([]approvalStep, error) {
 	}
 	arows, err := db.Query(`SELECT a.step_id,a.employee_id,e.first_name||' '||e.last_name,a.decision,COALESCE(a.decided_at,''),a.comment,COALESCE(a.acting_for,0),COALESCE(f.first_name||' '||f.last_name,''),a.override,a.escalated
 		FROM approval_approvers a JOIN employees e ON e.id=a.employee_id LEFT JOIN employees f ON f.id=a.acting_for
-		WHERE a.step_id IN (SELECT id FROM approval_steps WHERE subject='leave' AND subject_id=?) ORDER BY a.step_id,a.rowid`, request)
+		WHERE a.step_id IN (SELECT id FROM approval_steps WHERE subject=? AND subject_id=?) ORDER BY a.step_id,a.rowid`, subject, id)
 	if err != nil {
 		return nil, err
 	}
@@ -280,10 +283,14 @@ func addWorkingDays(day string, n int) string {
 // insertChain stores the steps of a request, due five working days after the day of
 // creation, and answers the approvers of the first step.
 func insertChain(db DB, request int64, plan []planStep, day string) ([]int64, error) {
+	return insertChainOf(db, "leave", request, plan, day)
+}
+
+func insertChainOf(db DB, subject string, request int64, plan []planStep, day string) ([]int64, error) {
 	var first []int64
 	due := addWorkingDays(day, 5)
 	for i, st := range plan {
-		res, err := db.Exec(`INSERT INTO approval_steps(subject,subject_id,position,label,quorum,due) VALUES('leave',?,?,?,'any',?)`, request, i+1, st.label, due)
+		res, err := db.Exec(`INSERT INTO approval_steps(subject,subject_id,position,label,quorum,due) VALUES(?,?,?,?,'any',?)`, subject, request, i+1, st.label, due)
 		if err != nil {
 			return nil, err
 		}

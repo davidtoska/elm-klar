@@ -52,6 +52,7 @@ import Page.EmployeeJob as JobTab
 import Page.EmployeeLeave as TimeOff
 import Page.EmployeeReviews as ReviewsTab
 import Page.EmployeeTerminate as Terminate
+import Page.PendingChanges as PendingChanges
 import Route
 import Ui
 
@@ -83,6 +84,7 @@ type alias Model =
     , notice : Maybe String
     , menu : Menu.State
     , terminate : Terminate.Model
+    , pending : PendingChanges.Model
     }
 
 
@@ -111,6 +113,7 @@ type Msg
     | TerminateMsg Terminate.Msg
     | CancelScheduled String Int
     | Cancelled (Result Failure ())
+    | PendingMsg PendingChanges.Msg
 
 
 init : Context -> Int -> Tab -> ( Model, Cmd Msg )
@@ -134,9 +137,10 @@ init ctx id tab =
             , notice = Nothing
             , menu = Menu.init ("employee-actions-" ++ String.fromInt id)
             , terminate = Terminate.init id
+            , pending = PendingChanges.init
             }
     in
-    ( model, get ctx (path id) Api.Employee.detailDecoder GotDetail )
+    ( model, Cmd.batch [ get ctx (path id) Api.Employee.detailDecoder GotDetail, Cmd.map PendingMsg (PendingChanges.load ctx id) ] )
 
 
 {-| The router opened another tab of the same employee: keep what is loaded.
@@ -247,6 +251,13 @@ update ctx msg model =
                     loadTab ctx { model | detail = Ui.settle model.detail result }
             in
             ( next, cmd, Ui.expired result )
+
+        PendingMsg inner ->
+            let
+                ( pending, cmd, ended ) =
+                    PendingChanges.update ctx model.id inner model.pending
+            in
+            ( { model | pending = pending }, Cmd.map PendingMsg cmd, ended )
 
         GotRecords result ->
             ( { model | records = Ui.settle model.records result }, Cmd.none, Ui.expired result )
@@ -499,10 +510,10 @@ tabBody ctx model detail =
     )
         :: (case Tabs.active model.tabs of
                 Overview ->
-                    overview ctx model detail
+                    List.map (Html.map PendingMsg) (PendingChanges.view ctx [ "change", "bank" ] model.pending) ++ overview ctx model detail
 
                 JobPay ->
-                    jobPay ctx model detail
+                    List.map (Html.map PendingMsg) (PendingChanges.view ctx [ "change" ] model.pending) ++ jobPay ctx model detail
 
                 Activity ->
                     ActivityView.activity ctx { canSee = seesActivity ctx model, onRetry = RetryActivity } model.trail model.seen

@@ -83,6 +83,18 @@ field locale key =
         "hireDate" ->
             pick locale "Ansatt fra" "Hire date"
 
+        "bankAccount" ->
+            pick locale "Bankkonto" "Bank account"
+
+        "jobFamily" ->
+            pick locale "Stillingsfamilie" "Job family"
+
+        "ftePercent" ->
+            pick locale "Stillingsprosent" "FTE percent"
+
+        "workDays" ->
+            pick locale "Arbeidsdager" "Work days"
+
         "birthDate" ->
             pick locale "Fødselsdato" "Date of birth"
 

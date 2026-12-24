@@ -13,6 +13,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Text as Text
 import Route exposing (Route)
 import Ui
+import Ui.Change
 import Ui.Leave
 
 
@@ -41,6 +42,9 @@ title ctx item =
         FollowUp f ->
             f.employeeName ++ ": " ++ C.followUpName lang f.kind
 
+        Change r ->
+            r.employeeName ++ ": " ++ Ui.Change.title ctx r
+
 
 meta : Context -> Item -> String
 meta ctx item =
@@ -50,6 +54,9 @@ meta ctx item =
 
         FollowUp f ->
             Ui.pick ctx "Dag " "Day " ++ String.fromInt f.day
+
+        Change r ->
+            Ui.pick ctx "Fra " "From " ++ r.requestedByName
 
 
 summary : Context -> Item -> String
@@ -67,6 +74,9 @@ summary ctx item =
         FollowUp f ->
             Ui.pick ctx "Frist " "Due " ++ C.date (Ui.lang ctx) f.dueDay
 
+        Change r ->
+            Ui.Change.summary ctx r
+
 
 route : Item -> Route
 route item =
@@ -76,6 +86,9 @@ route item =
 
         FollowUp f ->
             Route.LeaveRequest f.requestId
+
+        Change r ->
+            Route.Employee r.employeeId
 
 
 facts : Context -> Item -> List (Html msg)
@@ -93,6 +106,9 @@ facts ctx item =
 
         FollowUp f ->
             followUpFacts ctx f
+
+        Change r ->
+            Ui.Change.facts ctx r
 
 
 followUpFacts : Context -> Leave.FollowUp -> List (Html msg)

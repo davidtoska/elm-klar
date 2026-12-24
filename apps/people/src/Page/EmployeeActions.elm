@@ -53,6 +53,9 @@ view ctx { toMsg, go, terminate } menu detail =
             if ctx.can "employment.change" then
                 [ Menu.item (t C.changeJobPay) (go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
 
+            else if ctx.can "employment.propose" && e.status /= "terminated" && List.any (\m -> m.id == ctx.user.employeeId) detail.chain then
+                [ Menu.item (Ui.pick ctx "Foreslå endring" "Propose a change") (go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
+
             else
                 []
 

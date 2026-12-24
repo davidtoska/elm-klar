@@ -51,6 +51,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.PendingChanges as PendingChanges
 import Route
 import Ui
 
@@ -147,6 +148,7 @@ type alias Model =
     , writes : Api.Writes
     , conflict : Maybe Conflict
     , resolver : ConflictResolver.State
+    , pending : PendingChanges.Model
     }
 
 
@@ -166,6 +168,7 @@ type Msg
     | ResolverMsg ConflictResolver.Msg
     | ApplyMerge (List ( String, Maybe String ))
     | CancelMerge
+    | PendingMsg PendingChanges.Msg
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -176,8 +179,9 @@ init ctx id =
       , writes = Api.noWrites
       , conflict = Nothing
       , resolver = ConflictResolver.init "employee-conflict"
+      , pending = PendingChanges.init
       }
-    , load ctx id GotDetail
+    , Cmd.batch [ load ctx id GotDetail, Cmd.map PendingMsg (PendingChanges.load ctx id) ]
     )
 
 
@@ -492,6 +496,13 @@ update ctx msg model =
             in
             ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, False )
 
+        PendingMsg inner ->
+            let
+                ( pending, cmd, ended ) =
+                    PendingChanges.update ctx model.id inner model.pending
+            in
+            ( { model | pending = pending }, Cmd.map PendingMsg cmd, ended )
+
         CancelMerge ->
             ( { model | conflict = Nothing }, Cmd.none, False )
 
@@ -711,6 +722,7 @@ formView ctx model detail backTo =
                 [ Form.maskedInput v (bankField detail) [ MaskedInput.settings ctx.settings ]
                 , DescriptionList.view [ DescriptionList.settings ctx.settings ] [ DescriptionList.text (t C.nationalId) (detail.nationalId |> Maybe.withDefault "-") ]
                 ]
+            , Layout.stack [] (List.map (Html.map PendingMsg) (PendingChanges.view ctx [ "bank" ] model.pending))
             ]
         , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions

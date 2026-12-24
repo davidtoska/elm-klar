@@ -2096,7 +2096,7 @@ Optional (in this order):
   amounts; (3) a manager's request for another manager's sheet is 404; (4) after both
   approvals "Apply" creates scheduled pay records visible on a person's record.
 
-- [ ] S27 Proposals and the payroll check (sonnet). needs: S11a, S7.
+- [x] (hash in the next board commit; three proposals_test.go tests, browser-proposals 3/3) S27 Proposals and the payroll check (sonnet). needs: S11a, S7.
   Server: migration "proposals", `proposals.go` (3.2), kinds `change` and `bank` in
   `/inbox`. Client: "Send for approval" mode of screen 8, the pending-change card on the
   record, the Inbox detail for both kinds (a `Diff.fields` of what will change with the
@@ -2106,7 +2106,7 @@ Optional (in this order):
   whose change is refused at the last approval stays pending and shows the rule's
   message; (4) the old bank account is in force until payroll approves.
 
-- [x] (hash in the next board commit; five sick_test.go tests, browser-sick 4/4) S28 Sick leave follow-up (sonnet). needs: S11a, S9c.
+- [x] e52f992c (five sick_test.go tests, browser-sick 4/4) S28 Sick leave follow-up (sonnet). needs: S11a, S9c.
   Server: open spells, return, grade, registering for a report, follow-up tasks in
   roll-forward and `/inbox` (3.2). Client: "Register absence" without an end date and
   with a grade, "Back at work" on the request, the employer-period `Progress` on the

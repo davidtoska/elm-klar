@@ -27,6 +27,10 @@ const inboxFrom = `(
 		WHERE r.status='pending' AND r.employee_id<>a.employee_id AND ` + itsTurn + `
 	UNION ALL
 	SELECT 'followup',f.id,f.created_at,f.assignee_id FROM sick_followups f WHERE f.status='open'
+	UNION ALL
+	SELECT c.kind,c.id,c.created_at,a.employee_id
+		FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id AND s.subject IN ('change','bank') JOIN change_requests c ON c.id=s.subject_id AND c.kind=s.subject
+		WHERE c.status='pending' AND ` + itsTurn + `
 ) i`
 
 type inboxItem struct {
@@ -42,6 +46,7 @@ type inboxItem struct {
 	Steps         []approvalStep `json:"steps,omitempty"`
 	Flow          string         `json:"flow,omitempty"`
 	FollowUp      *followUp      `json:"followUp,omitempty"`
+	Change        *changeRequest `json:"change,omitempty"`
 }
 
 func (s *Server) inbox(q *req, db DB) (any, error) {
@@ -74,6 +79,14 @@ func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
 		item.FollowUp = &f
 		item.Title = f.Name + ", " + f.Kind
 		item.Summary = f.DueDay
+	case "change", "bank":
+		c, err := s.changeRequestFor(q, db, item.ID)
+		if err != nil {
+			return item, err
+		}
+		item.Change = c
+		item.Title = c.EmployeeName + ", " + c.Kind
+		item.Summary = c.EffectiveFrom
 	default:
 		r, err := s.loadLeave(db, item.ID, q.user)
 		if err != nil {

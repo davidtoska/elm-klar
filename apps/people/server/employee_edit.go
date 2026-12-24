@@ -190,6 +190,27 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 	if len(changed) == 0 {
 		return s.detailFor(db, old, g)
 	}
+	// A new account of one's own waits for Payroll, the old one stays in force; the first
+	// account of a new employee has nothing to protect and is saved at once.
+	held := ""
+	for i, c := range changed {
+		if c.field == "bankAccount" && id == q.user.EmployeeID && c.old != "" {
+			held = c.new
+			if held == "" {
+				return nil, fieldErrors(map[string]string{"bankAccount": q.say("Enter the new account; an account cannot be removed.", "Skriv inn den nye kontoen; en konto kan ikke fjernes.")})
+			}
+			changed = append(changed[:i], changed[i+1:]...)
+			break
+		}
+	}
+	if held != "" {
+		if err := s.holdBankAccount(q, db, old, held); err != nil {
+			return nil, err
+		}
+		if len(changed) == 0 {
+			return s.detailFor(db, old, g)
+		}
+	}
 	stamp := s.stamp()
 	sort.Slice(changed, func(i, j int) bool { return changed[i].field < changed[j].field })
 	sets, args := []string{}, []any{}

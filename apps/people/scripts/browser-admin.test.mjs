@@ -99,7 +99,7 @@ test('J7 Restricted pay: the manager sees Restricted, the preview changes before
 
   // Switch demo user to the manager: an amount on the record, the page stays on its address.
   await page.navigate(server.url + '/people/20/job');
-  await page.wait('document.querySelector("h1")', 'the record');
+  await page.wait('document.querySelector("h1") && document.querySelector("button[aria-haspopup=menu][id^=user-menu]")', 'the record and the user menu');
   await page.evaluate(`document.querySelector('button[aria-haspopup="menu"][id^="user-menu"]').click()`);
   await page.wait('Array.from(document.querySelectorAll("[role=menuitemradio], [role=menuitem]")).some(i => i.textContent.includes("Henrik Solberg"))', 'the demo users');
   await page.evaluate('Array.from(document.querySelectorAll("[role=menuitemradio], [role=menuitem]")).find(i => i.textContent.includes("Henrik Solberg")).click()');

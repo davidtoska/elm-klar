@@ -9,8 +9,8 @@ import Route exposing (Route)
 
 {-| The permission a route needs; a person without it sees No access.
 -}
-requires : Route -> Maybe String
-requires route =
+requires : (String -> Bool) -> Route -> Maybe String
+requires can route =
     case route of
         Route.Audit ->
             Just "audit.view"
@@ -43,7 +43,12 @@ requires route =
             Just "roles.manage"
 
         Route.EmployeeChange _ ->
-            Just "employment.change"
+            -- Whoever may not change a job may still propose it, to be approved.
+            if can "employment.propose" then
+                Nothing
+
+            else
+                Just "employment.change"
 
         Route.NewHire ->
             Just "employee.create"

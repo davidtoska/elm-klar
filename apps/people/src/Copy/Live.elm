@@ -88,6 +88,24 @@ title locale kind params =
         "sick.meeting" ->
             p ("Hold dialogmøte med " ++ param "name" params) ("Hold a dialogue meeting with " ++ param "name" params) locale
 
+        "proposal.waiting" ->
+            p "Et forslag venter på deg" "A proposal is waiting for you" locale
+
+        "proposal.approved" ->
+            p "Forslaget ditt er godkjent" "Your proposal is approved" locale
+
+        "proposal.rejected" ->
+            p "Forslaget ditt er avslått" "Your proposal is rejected" locale
+
+        "bank.waiting" ->
+            p "En bankkonto venter på godkjenning" "A bank account is waiting for approval" locale
+
+        "bank.approved" ->
+            p "Den nye bankkontoen din er i bruk" "Your new bank account is in use" locale
+
+        "bank.rejected" ->
+            p "Den nye bankkontoen din er avslått" "Your new bank account was rejected" locale
+
         "probation.ends" ->
             p ("Prøvetiden til " ++ param "name" params ++ " går ut") ("The probation of " ++ param "name" params ++ " ends") locale
 
@@ -114,6 +132,15 @@ body locale kind params =
 
         by =
             param "by" params
+
+        decided =
+            p (param "name" params ++ ", av " ++ by) (param "name" params ++ ", by " ++ by) locale
+                ++ (if param "reason" params == "" then
+                        ""
+
+                    else
+                        ": " ++ param "reason" params
+                   )
     in
     case kind of
         "leave.waiting" ->
@@ -142,6 +169,24 @@ body locale kind params =
 
         "sick.meeting" ->
             p ("Frist " ++ Leave.date locale (param "date" params)) ("Due " ++ Leave.date locale (param "date" params)) locale
+
+        "proposal.waiting" ->
+            p (param "name" params ++ ", foreslått av " ++ by) (param "name" params ++ ", proposed by " ++ by) locale
+
+        "bank.waiting" ->
+            param "name" params
+
+        "proposal.approved" ->
+            decided
+
+        "proposal.rejected" ->
+            decided
+
+        "bank.approved" ->
+            decided
+
+        "bank.rejected" ->
+            decided
 
         "probation.ends" ->
             Leave.date locale (param "date" params)

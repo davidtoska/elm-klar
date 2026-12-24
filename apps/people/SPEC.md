@@ -402,3 +402,13 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - `GET /api/leave/requests/{id}` has `spell` for an approved sick leave: the day it is on, the days of the employer period (16 in Norway), `canReturn` and the follow-ups. `GET /api/employees/{id}/leave-balances` has `canRegister` and `openSpell`.
 - The Inbox is a union of kinds (`leave`, `followup`); an item is listed only while the step it belongs to is the one being decided and the person has not decided it.
 - Client: `/leave/absence` (oneself) and `/people/:id/absence` (`Page/Absence.elm`), the card "Following up the sick leave" on the request (`Page/SickSpell.elm`).
+
+## Proposals and the payroll check (S27)
+
+- Migration 15 `change_requests` (kind `change` or `bank`, the input and the difference as JSON, at most one pending of each kind per person); the steps are `approval_steps` with the same subject. Seed version 12 has one of each.
+- `POST /api/employees/{id}/change-requests` (`employment.propose`, for somebody below the proposer): the body of a change. Steps: the proposer's manager, then the HR partner of the person's department, with the fallbacks of leave; nobody approves what they asked for. A second one while one waits is 409 `proposalPending`. A pay change needs a note.
+- Somebody without sight of the pay gets `band` (`inside`/`outside`) from `change-preview` and from the proposal, never the pay in force, the ends of the band or whether it is a decrease.
+- `GET /api/employees/{id}/change-requests` lists what waits for a person; `GET /api/change-requests/{id}`, `POST .../decision` (approve, comment; a rejection needs one) and `.../cancel` (whoever sent it). Visible to whoever sent it, the approvers, and who may make the change directly; 404 for everybody else, also the person a proposal is about.
+- The last approval runs `scheduleChange` in the same transaction. If a rule refuses it now, the answer is 409 with the rule's code, the decision is undone and the proposal stays pending; `problem` tells the approvers beforehand.
+- A new bank account of one's own is held until somebody in Payroll approves it, and the old one stays in force. HR changes other people's accounts directly, and the first account of a new employee is saved at once.
+- Client: `/people/:id/change` is "Propose a change" for who may only propose; the pending cards on the record and in the edit form (`Page/PendingChanges.elm`); the kinds `change` and `bank` in the Inbox (`Ui/Change.elm`).

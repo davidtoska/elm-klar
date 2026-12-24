@@ -10,6 +10,9 @@ effective date before the latest record) come back on the fields they belong to.
   - Only fields that differ from the record in force are sent.
   - A scheduled change shows an `Alert` with "Cancel it and continue": one write that
     cancels it and keeps the draft.
+  - A manager who may only propose (S27) gets the same form with "Send for approval". The
+    pay in force and the ends of the band are not theirs to see: the server says only on
+    which side of the band the salary is.
 
 -}
 
@@ -50,6 +53,8 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 import Ui
+import Ui.Change
+import Url.Builder
 
 
 
@@ -124,6 +129,8 @@ type alias Model =
     , form : Form.State ()
     , writes : Api.Writes
     , cancelling : Bool
+    , band : Maybe String
+    , bandAsked : Maybe String
     }
 
 
@@ -138,6 +145,7 @@ type Msg
     | Replied Submission.Ticket (Result Failure ())
     | CancelScheduled String Int
     | Cancelled (Result Failure ())
+    | GotBand String (Result Failure (Maybe String))
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -151,6 +159,8 @@ init ctx id =
       , form = Form.init form
       , writes = Api.noWrites
       , cancelling = False
+      , band = Nothing
+      , bandAsked = Nothing
       }
     , Cmd.batch
         [ Api.get (Ui.lang ctx) (path id) Api.Employee.detailDecoder GotDetail
@@ -240,7 +250,14 @@ update ctx msg model =
                     else
                         Cmd.none
             in
-            ( { model | form = state }, Cmd.batch [ Cmd.map FormMsg cmd, search ], False )
+            askBand ctx { model | form = state } |> (\( next, ask ) -> ( next, Cmd.batch [ Cmd.map FormMsg cmd, search, ask ], False ))
+
+        GotBand asked result ->
+            if model.bandAsked /= Just asked then
+                ( model, Cmd.none, False )
+
+            else
+                ( { model | band = result |> Result.toMaybe |> Maybe.andThen identity }, Cmd.none, Ui.expired result )
 
         GotDetail result ->
             case result of
@@ -296,7 +313,16 @@ update ctx msg model =
                     Api.settleWrite result model.writes
 
                 outcome =
-                    result |> Result.map (\_ -> words "Endringen er lagret." "The change is saved." (Ui.lang ctx)) |> Result.mapError (fromServer >> Api.toSubmission)
+                    result
+                        |> Result.map
+                            (\_ ->
+                                if proposes ctx then
+                                    words "Forslaget er sendt." "The proposal is sent." (Ui.lang ctx)
+
+                                else
+                                    words "Endringen er lagret." "The change is saved." (Ui.lang ctx)
+                            )
+                        |> Result.mapError (fromServer >> Api.toSubmission)
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
@@ -323,6 +349,58 @@ update ctx msg model =
 
         Cancelled result ->
             ( { model | writes = Api.settleWrite result model.writes }, loadRecords ctx model.id, Ui.expired result )
+
+
+{-| Whether the viewer can only propose: a manager without the right to change a job.
+-}
+proposes : Context -> Bool
+proposes ctx =
+    ctx.can "employment.propose" && not (ctx.can "employment.change")
+
+
+{-| Asks on which side of the band a proposed salary is, once for each thing asked.
+-}
+askBand : Context -> Model -> ( Model, Cmd Msg )
+askBand ctx model =
+    let
+        kind =
+            Form.get fields.kind model.form |> Maybe.withDefault ""
+
+        asked =
+            case ( proposes ctx && showsPay kind, Form.get fields.salary model.form, Form.get fields.effectiveFrom model.form ) of
+                ( True, Just salary, Just from ) ->
+                    Just
+                        (Url.Builder.toQuery
+                            ([ Url.Builder.string "effectiveFrom" (Date.toIso from)
+                             , Url.Builder.string "reason" "promotion"
+                             , Url.Builder.string "payReason" "promotion"
+                             , Url.Builder.int "salaryMinor" (round salary * 100)
+                             ]
+                                ++ (case ( showsJob kind, Form.get fields.level model.form ) of
+                                        ( True, Just level ) ->
+                                            [ Url.Builder.int "level" (round level) ]
+
+                                        _ ->
+                                            []
+                                   )
+                            )
+                        )
+
+                _ ->
+                    Nothing
+    in
+    if asked == model.bandAsked then
+        ( model, Cmd.none )
+
+    else
+        ( { model | bandAsked = asked, band = Nothing }
+        , case asked of
+            Just query ->
+                Api.get (Ui.lang ctx) (path model.id ++ "/change-preview" ++ query) (D.maybe (D.field "band" D.string)) (GotBand query)
+
+            Nothing ->
+                Cmd.none
+        )
 
 
 {-| `payReason` is the same choice as the kind in the form.
@@ -363,7 +441,20 @@ save ctx detail model =
                 ( { model | form = attempt.state, writes = writes }
                 , Cmd.batch
                     [ Cmd.map FormMsg attempt.cmd
-                    , Api.send (Ui.lang ctx) "POST" (path model.id ++ "/changes") key payload (D.succeed ()) (Replied request.ticket)
+                    , Api.send (Ui.lang ctx)
+                        "POST"
+                        (path model.id
+                            ++ (if proposes ctx then
+                                    "/change-requests"
+
+                                else
+                                    "/changes"
+                               )
+                        )
+                        key
+                        payload
+                        (D.succeed ())
+                        (Replied request.ticket)
                     ]
                 , False
                 )
@@ -492,7 +583,13 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 6 ]
         (PageHeader.view
-            [ PageHeader.title (Ui.t ctx C.changeJobPay)
+            [ PageHeader.title
+                (if proposes ctx then
+                    Ui.pick ctx "Foreslå endring" "Propose a change"
+
+                 else
+                    Ui.t ctx C.changeJobPay
+                )
             , PageHeader.subtitle (Remote.toMaybe model.source |> Maybe.map (\d -> d.employee.firstName ++ " " ++ d.employee.lastName) |> Maybe.withDefault "")
             , PageHeader.backLink { href = backTo, label = Ui.t ctx Copy.back }
             ]
@@ -561,10 +658,20 @@ formView ctx model detail backTo =
             detail.employee
 
         canPay =
-            detail.salaryMinor /= Nothing && ctx.can "compensation.change"
+            propose || (detail.salaryMinor /= Nothing && ctx.can "compensation.change")
+
+        propose =
+            proposes ctx
 
         canJob =
-            ctx.can "employment.change"
+            propose || ctx.can "employment.change"
+
+        hidden before =
+            if propose && before == Nothing then
+                Just (Ui.pick ctx "Skjult for deg" "Hidden from you")
+
+            else
+                before
 
         job =
             kind /= "" && canJob && (showsJob kind || showsPart kind)
@@ -594,11 +701,11 @@ formView ctx model detail backTo =
             )
                 ++ (if pay then
                         [ { label = Copy.salary (Ui.lang ctx)
-                          , before = detail.salaryMinor |> Maybe.map (\m -> money ctx m detail.currency)
+                          , before = hidden (detail.salaryMinor |> Maybe.map (\m -> money ctx m detail.currency))
                           , after = Form.get fields.salary model.form |> Maybe.map (\s -> money ctx (round s * 100) detail.currency)
                           }
                         , { label = Copy.bonus (Ui.lang ctx)
-                          , before = detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %")
+                          , before = hidden (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
                           , after = Form.get fields.bonus model.form |> Maybe.map (\p -> String.fromInt (round p) ++ " %")
                           }
                         ]
@@ -643,17 +750,31 @@ formView ctx model detail backTo =
             Html.text ""
         , FormLayout.section (Ui.t ctx C.noteSection) "" [ Form.textInput v fields.note [ TextInput.settings ctx.settings ] ]
         , Card.view [ Card.title (Ui.t ctx C.whatWillChange) ]
-            [ if List.isEmpty rows then
-                Text.muted (Ui.t ctx C.chooseKindToSee)
+            [ Layout.stack [ Layout.gap 3 ]
+                [ if List.isEmpty rows then
+                    Text.muted (Ui.t ctx C.chooseKindToSee)
 
-              else
-                Diff.viewStatic [ Diff.ariaLabel (Ui.t ctx C.whatWillChange), Diff.settings ctx.settings ] (Diff.fields rows)
+                  else
+                    Diff.viewStatic [ Diff.ariaLabel (Ui.t ctx C.whatWillChange), Diff.settings ctx.settings ] (Diff.fields rows)
+                , model.band |> Maybe.andThen (Ui.Change.bandText ctx) |> Maybe.map Text.paragraph |> Maybe.withDefault (Html.text "")
+                , if propose then
+                    Text.muted (Ui.pick ctx "Forslaget går til lederen din og så til HR. Ingenting endres før begge har godkjent." "The proposal goes to your manager and then to HR. Nothing changes until both have approved.")
+
+                  else
+                    Html.text ""
+                ]
             ]
         , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
             , Button.view [ Button.secondary, Button.href (Link.internal backTo), Button.settings ctx.settings ] (t Copy.cancel)
-            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-change", Button.loading saving, Button.settings ctx.settings ] (t Copy.save)
+            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-change", Button.loading saving, Button.settings ctx.settings ]
+                (if propose then
+                    Ui.pick ctx "Send til godkjenning" "Send for approval"
+
+                 else
+                    t Copy.save
+                )
             ]
         ]

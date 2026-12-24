@@ -48,6 +48,7 @@ type changeResult struct {
 	Diff      []diffRow  `json:"diff"`
 	Warnings  []string   `json:"warnings"`
 	Scheduled bool       `json:"scheduled"`
+	Band      string     `json:"band,omitempty"` // of a proposal: inside or outside
 	Job       *jobRecord `json:"job,omitempty"`
 	Pay       *payRecord `json:"pay,omitempty"`
 }
@@ -435,6 +436,9 @@ func (s *Server) changePreview(q *req, db DB) (any, error) {
 	}
 	if !s.mayChange(db, q.user, e, in, true) || !(q.user.can("employment.change") || q.user.can("compensation.change") || q.user.can("employment.propose")) {
 		return nil, forbidden()
+	}
+	if !s.mayChange(db, q.user, e, in, false) {
+		return s.planProposal(q, db, e, in)
 	}
 	return s.scheduleChange(q, db, e, in, true)
 }

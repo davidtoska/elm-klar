@@ -247,3 +247,5 @@ S11b (absence calendar, deputy, CSV). Notes:
 
 - **S28, sick leave.** `Spec.shownWhen` with `requiredWhen` for a last day that is only asked for when it is known, `Form.switch`, `NumberInput.suffixText`, `Progress.outOf` with `valueText` and `Form.bind` in a `Modal` worked from the docs. KLAR GAP: `ApprovalFlow.withDue` takes a moment, so a step that is due on a day reads "Due 2026-06-17 00:00 UTC"; wanted: a due day without a clock (`Ui/Leave.elm`).
 - **Full seed, speed.** Indexes of the leave tables are dropped while the seed runs and made again after it, days and ledger rows are inserted many at a time, and holidays, work patterns and chains are read once: `TestFullSeedLeaveVolume` went from 28 s to 18-20 s on the same machine, still over its 15 s. SQLite chose the date index for `updateOnLeave` on the full seed and took 95 s; `INDEXED BY leave_employee` names the right one.
+
+- **S27, proposals.** `WorkQueue` with several kinds of line, `Diff.fields` and `ApprovalFlow` together in its detail worked from the docs. The old `GET change-preview` told a manager without `compensation.viewTeam` the pay in force and the ends of the band; it does not any more.

@@ -125,7 +125,7 @@ empty =
 
 allowed : Context -> Route -> Bool
 allowed ctx route =
-    requires route |> Maybe.map ctx.can |> Maybe.withDefault True
+    requires ctx.can route |> Maybe.map ctx.can |> Maybe.withDefault True
 
 
 wrap : (a -> Page) -> (b -> Msg) -> ( a, Cmd b ) -> ( Page, Cmd Msg )
@@ -498,7 +498,7 @@ step toPage toMsg ( pm, cmd, ended ) =
 
 view : Context -> Route -> Page -> Html Msg
 view ctx route page =
-    case ( requires route, page ) of
+    case ( requires ctx.can route, page ) of
         ( Just permission, _ ) ->
             if ctx.can permission then
                 draw ctx route page
@@ -659,7 +659,7 @@ refresh ctx entities page =
                 ( page, Cmd.none )
 
         Inbox pm ->
-            if has [ "leave" ] then
+            if has [ "leave", "change" ] then
                 wrap Inbox InboxMsg (Page.Inbox.refresh ctx pm)
 
             else

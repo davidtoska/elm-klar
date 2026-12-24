@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "11"
+const seedVersion = "12"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -437,6 +437,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedSick(tx, today); err != nil {
+		return err
+	}
+	if err := seedProposals(tx, today); err != nil {
 		return err
 	}
 	if err := seedNotifications(tx, n); err != nil {

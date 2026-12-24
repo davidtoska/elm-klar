@@ -301,7 +301,7 @@ bankAccount l =
 
 bankHint : Locale -> String
 bankHint l =
-    pick l "Lønnen utbetales til denne kontoen." "Pay is paid into this account."
+    pick l "Lønnen utbetales til denne kontoen. Endrer du din egen konto, må Lønn godkjenne den før den tas i bruk." "Pay is paid into this account. When you change your own account, Payroll approves it before it is used."
 
 
 nationalId : Locale -> String

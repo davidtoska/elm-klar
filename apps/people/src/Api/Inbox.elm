@@ -5,6 +5,7 @@ follow-ups of a long sick leave. Each kind has its own part; `key` is unique acr
 -}
 
 import Api exposing (andMap)
+import Api.Change as Change
 import Api.Leave as Leave
 import Json.Decode as D exposing (Decoder)
 
@@ -16,6 +17,7 @@ type alias Item =
 type Kind
     = LeaveRequest LeaveItem
     | FollowUp Leave.FollowUp
+    | Change Change.Request
 
 
 type alias LeaveItem =
@@ -38,6 +40,9 @@ decisionPath item =
         FollowUp _ ->
             completeFollowUpPath item.id
 
+        Change _ ->
+            Change.decisionPath item.id
+
 
 {-| Only a leave decision can be taken back.
 -}
@@ -47,7 +52,7 @@ revokePath item =
         LeaveRequest _ ->
             Just (decisionPath item ++ "/revoke")
 
-        FollowUp _ ->
+        _ ->
             Nothing
 
 
@@ -73,6 +78,12 @@ decoder =
 
                         "followup" ->
                             D.map FollowUp (D.field "followUp" Leave.followUpDecoder)
+
+                        "change" ->
+                            D.map Change (D.field "change" Change.decoder)
+
+                        "bank" ->
+                            D.map Change (D.field "change" Change.decoder)
 
                         _ ->
                             D.fail ("An Inbox line of an unknown kind: " ++ kind)
