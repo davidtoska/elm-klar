@@ -2088,7 +2088,7 @@ the order in which the slice lists its work.
   Done when: J18, `TestErrorRegression`, `TestErrorIntroducedIn` pass; the group's event
   count equals the number of log lines with its fingerprint in the kept window; the
   trace is drawn with the in-app frame highlighted.
-- [ ] X15 Rotation and policy editors. Needs S20. Screen 24.
+- [x] HASH (24 Dec: the four routes of screen 24, `Rotation.elm`; browser-rotation 4/4) X15 Rotation and policy editors. Needs S20. Screen 24.
   Done when: `Shifts.rotationOf` has 8 elm-test cases; a monthly pattern is refused at
   the picker's row before Save; the rotation preview marks the days the server's shifts
   start on; a saved schedule with a gap shows the warning list.

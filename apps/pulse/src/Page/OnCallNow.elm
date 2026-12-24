@@ -8,8 +8,10 @@ day the person is on call.
 import Api
 import Api.OnCall as OnCall exposing (Mine, NowItem, Policy)
 import Context exposing (Context, Out(..))
+import Copy.OnCall as Copy
 import Html exposing (Html)
 import Klar.Avatar as Avatar
+import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Card as Card
 import Klar.CardList as CardList
@@ -26,6 +28,7 @@ import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Klar.Theme as Theme
 import Route
+import Teams
 import Ui
 import Ui.Signals as Signals
 
@@ -170,6 +173,15 @@ view ctx model =
         PageHeader.view
             [ PageHeader.title (pick l "On call now" "På vakt nå")
             , PageHeader.subtitle (pick l "Who answers a page now and next, per schedule." "Hvem som svarer på et varsel nå og neste gang, per vaktplan.")
+            , PageHeader.actions
+                (if ctx.can "oncall.edit" then
+                    [ Button.view [ Button.id "new-policy", Button.href (Link.internal (Route.href Route.PolicyNew)), Button.settings ctx.settings ] (Copy.newPolicy l)
+                    , Button.view [ Button.id "new-schedule", Button.href (Link.internal (Route.href Route.ScheduleNew)), Button.settings ctx.settings ] (Copy.newSchedule l)
+                    ]
+
+                 else
+                    []
+                )
             ]
     , body =
         Layout.stack [ Layout.gap 4 ]
@@ -252,7 +264,16 @@ policyView ctx policy =
                 level.scheduleName
     in
     Layout.stack [ Layout.gap 1 ]
-        [ Html.strong [] [ Html.text policy.name ]
+        [ Layout.row [ Layout.gap 2 ]
+            (Html.strong [] [ Html.text policy.name ]
+                :: (if ctx.can "oncall.edit" && Teams.owns ctx policy.teamId then
+                        [ Button.view [ Button.small, Button.id ("edit-policy-" ++ String.fromInt policy.id), Button.ariaLabel (Copy.editNamed l policy.name), Button.href (Link.internal (Route.href (Route.PolicyEdit policy.id))), Button.settings ctx.settings ] (Copy.edit l)
+                        ]
+
+                    else
+                        []
+                   )
+            )
         , Stepper.view
             [ Stepper.vertical
             , Stepper.small
@@ -263,7 +284,7 @@ policyView ctx policy =
             (List.map
                 (\level ->
                     Stepper.step (target level)
-                        |> Stepper.withDescription (pick l "After " "Etter " ++ String.fromInt level.delayMinutes ++ " min")
+                        |> Stepper.withDescription (pick l "Waits " "Venter " ++ String.fromInt level.delayMinutes ++ pick l " min for an answer" " min på svar")
                 )
                 policy.levels
             )

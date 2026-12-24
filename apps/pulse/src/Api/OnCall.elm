@@ -75,6 +75,7 @@ type alias Layer =
 type alias Schedule =
     { id : Int
     , name : String
+    , teamId : Int
     , teamName : String
     , timeZone : String
     , layers : List Layer
@@ -145,9 +146,10 @@ shifts =
 
 schedule : D.Decoder Schedule
 schedule =
-    D.map5 Schedule
+    D.map6 Schedule
         (D.field "id" D.int)
         (D.field "name" D.string)
+        (D.field "teamId" D.int)
         (D.field "teamName" D.string)
         (D.field "timeZone" D.string)
         (D.field "layers" (D.list (D.map3 Layer (D.field "id" D.int) (D.field "name" D.string) (D.field "members" (D.list person)))))
@@ -200,6 +202,7 @@ updateOverride l key id d toMsg =
 type alias Policy =
     { id : Int
     , name : String
+    , teamId : Int
     , teamName : String
     , levels : List { delayMinutes : Int, scheduleName : String, userName : String }
     }
@@ -215,9 +218,10 @@ fetchPolicies l toMsg =
         "/policies"
         (D.field "items"
             (D.list
-                (D.map4 Policy
+                (D.map5 Policy
                     (D.field "id" D.int)
                     (D.field "name" D.string)
+                    (D.field "teamId" D.int)
                     (D.field "teamName" D.string)
                     (D.field "levels"
                         (D.list

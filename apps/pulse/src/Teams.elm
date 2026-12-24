@@ -1,0 +1,81 @@
+module Teams exposing (conflict, ended, fetchPeople, first, notYours, options, owns, timeZones)
+
+{-| What the editors of a team's records share: which teams the person may write for (`ownsTeam` on the server), the
+people to choose from, and the two notices that stand above a form.
+-}
+
+import Api
+import Api.OnCall exposing (Person)
+import Context exposing (Context, Out(..))
+import Copy.OnCall as Copy
+import Html exposing (Html)
+import Json.Decode as D
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.Locale exposing (Locale)
+import Klar.Select as Select
+import Klar.Settings as Settings
+import Klar.Theme as Theme
+
+
+owns : Context -> Int -> Bool
+owns ctx teamId =
+    ctx.user.role == "admin" || List.any (\t -> t.id == teamId) ctx.user.teams
+
+
+options : Context -> List (Select.Option Int)
+options ctx =
+    List.filter (\t -> owns ctx t.id) ctx.teams |> List.map (\t -> Select.option t.id t.name)
+
+
+first : Context -> Maybe Int
+first ctx =
+    List.head ctx.user.teams |> Maybe.map .id
+
+
+fetchPeople : Locale -> (Result Api.Failure (List Person) -> msg) -> Cmd msg
+fetchPeople l toMsg =
+    Api.get l
+        "/users?active=1&pageSize=200&sort=name&dir=asc"
+        (D.field "items" (D.list (D.map2 Person (D.field "id" D.int) (D.field "name" D.string))))
+        toMsg
+
+
+timeZones : List String
+timeZones =
+    [ "Europe/Oslo", "Europe/Stockholm", "Europe/Copenhagen", "Europe/Helsinki", "Europe/London", "Europe/Berlin", "UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney" ]
+
+
+ended : Api.Failure -> List Out
+ended failure =
+    if Api.endsSession failure then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+{-| In place of a form the server would refuse (403 `notYourTeam`).
+-}
+notYours : Context -> String -> Html msg
+notYours ctx team =
+    Alert.view [ Alert.tone Theme.Info, Alert.id "not-your-team", Alert.settings ctx.settings ] (Copy.notYours (Settings.locale ctx.settings) team)
+
+
+conflict : Context -> msg -> Bool -> Html msg
+conflict ctx useTheirs shown =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    if shown then
+        Alert.view
+            [ Alert.tone Theme.Warning
+            , Alert.id "edit-conflict"
+            , Alert.actions [ Button.view [ Button.small, Button.id "use-theirs", Button.onClick useTheirs, Button.settings ctx.settings ] (Copy.useTheirs l) ]
+            , Alert.settings ctx.settings
+            ]
+            (Copy.conflict l)
+
+    else
+        Html.text ""

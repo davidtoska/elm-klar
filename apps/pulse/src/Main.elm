@@ -26,6 +26,7 @@ import Page.PublicStatus as PublicStatus
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Pages
+import Pages.View as PagesView
 import Paging
 import Palette
 import Route exposing (Route)
@@ -159,7 +160,7 @@ subscriptions model =
             SignedIn _ ->
                 Sub.batch
                     [ Shortcut.subscription ShortcutMsg (keys model) model.shortcuts
-                    , Sub.map PageMsg (Pages.subscriptions model.page)
+                    , Sub.map PageMsg (PagesView.subscriptions model.page)
                     , Sub.map LiveMsg (Live.subscriptions model.live)
                     , Sub.map PagingMsg Paging.subscriptions
                     ]
@@ -336,9 +337,12 @@ nextKey model =
     model.seed ++ "-" ++ String.fromInt model.counter
 
 
+{-| What a page gets. A page counts its own requests from 0, so its keys start with a number that is new for every page
+that is opened: the server refuses a key it has seen with another request.
+-}
 context : Session -> Model -> Context
 context session model =
-    Frame.context session model.settings model.seed
+    Frame.context session model.settings (nextKey model)
 
 
 remember : Model -> ( Model, Cmd Msg )
@@ -436,7 +440,11 @@ routeChanged url model =
 
 
 openRoute : Model -> ( Model, Cmd Msg )
-openRoute model =
+openRoute before =
+    let
+        model =
+            { before | counter = before.counter + 1 }
+    in
     case model.auth of
         SignedIn session ->
             let
@@ -550,10 +558,10 @@ view : Model -> Browser.Document Msg
 view model =
     { title = Paging.titlePrefix (Settings.locale model.settings) model.paging ++ Copy.pageTitle (Settings.locale model.settings) (Route.title (Settings.locale model.settings) model.route)
     , body =
-        [ Klar.stylesheetFor (Pages.styleSettings model.page model.settings)
+        [ Klar.stylesheetFor (PagesView.styleSettings model.page model.settings)
         , case model.auth of
             SignedIn session ->
-                Pages.printView (context session model) model.page |> Maybe.map (Html.map PageMsg) |> Maybe.withDefault (frame model (context session model))
+                PagesView.printView (context session model) model.page |> Maybe.map (Html.map PageMsg) |> Maybe.withDefault (frame model (context session model))
 
             SignedOut state ->
                 Frame.signedOutPage SignInMsg ToastMsg model.settings model.toasts state
@@ -578,7 +586,7 @@ pageKeys : Model -> List (Shortcut.Shortcut Msg)
 pageKeys model =
     case model.auth of
         SignedIn session ->
-            Pages.shortcuts (context session model) PageMsg model.page
+            PagesView.shortcuts (context session model) PageMsg model.page
 
         _ ->
             []

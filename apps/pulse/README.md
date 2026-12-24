@@ -35,6 +35,12 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Slice X15 (24 Dec 2026)
+
+X15 adds the editors of screen 24: `/oncall/schedules/new` and `/oncall/schedules/:id/edit` (layers as rows: first day, handoff, repeat, people and their order, a daily window), and `/oncall/policies/new` and `/oncall/policies/:id/edit` (levels as rows). The routes behind them are from S15. `src/Rotation.elm` decides which repeats are rotations and counts the handoffs of the preview as the server does. Tests: `oncall_edit_test.go` (2), `tests/RotationTest.elm` (13), `tests/OnCallFormsTest.elm` (9), browser file `browser-rotation.test.mjs` (4: a rotation against the server's shifts, a gap, a policy with a conflict, roles). `Pages.elm` is split: types in `Pages/Model.elm`, drawing in `Pages/View.elm`.
+
+It also repairs a fault in every page that writes: the pages counted their Idempotency-Keys from 0 each time they were opened, so a second save from the same kind of page without a reload was refused ("Use a new key"). `Main.context` now gives each opened page its own prefix.
+
 ## Slice X9 (24 Dec 2026)
 
 X9 is the live tail and the patterns. Server: `logs_patterns.go`. Client: `Page/Tail.elm` (`/logs/live`) and `Page/Logs/Patterns.elm`; both use the pane `Page/Logs/Detail.elm`. Tests: `logs_patterns_test.go`, browser file `browser-tail.test.mjs` (3: J15 with counted requests, patterns, a wrong query with 390 px and roles). The clock must run or be stepped in the simulator for lines to arrive.

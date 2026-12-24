@@ -9,6 +9,7 @@ saved at once, drawn `pending` until the server answers, and springs back when i
 import Api
 import Api.OnCall as OnCall exposing (Schedule, Shifts)
 import Context exposing (Context, Out(..))
+import Copy.OnCall as Copy
 import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -21,6 +22,7 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
@@ -30,10 +32,13 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
+import Route
 import Shifts
+import Teams
 import Time
 import Ui
 import Ui.Signals as Signals
@@ -486,12 +491,15 @@ view ctx model =
         PageHeader.view
             [ PageHeader.title title
             , PageHeader.subtitle (Remote.toMaybe model.schedule |> Maybe.map (\s -> s.teamName ++ " · " ++ s.timeZone) |> Maybe.withDefault "")
+            , PageHeader.backLink { href = Route.href Route.OnCall, label = Copy.back l }
             , PageHeader.actions
-                (if ctx.can "oncall.override" then
-                    [ Button.view [ Button.primary, Button.id "new-override", Button.onClick OpenForm, Button.settings ctx.settings ] (named "New override" "Nytt vaktbytte" l) ]
+                (editAction ctx model
+                    ++ (if ctx.can "oncall.override" then
+                            [ Button.view [ Button.primary, Button.id "new-override", Button.onClick OpenForm, Button.settings ctx.settings ] (named "New override" "Nytt vaktbytte" l) ]
 
-                 else
-                    []
+                        else
+                            []
+                       )
                 )
             ]
     , body =
@@ -544,6 +552,29 @@ view ctx model =
             ]
     , overlays = [ formDialog ctx model ]
     }
+
+
+{-| Edit, for a person who may edit schedules: open to the team that owns it; anyone else sees whose it is.
+-}
+editAction : Context -> Model -> List (Html Msg)
+editAction ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        edit owned =
+            Button.view [ Button.id "edit-schedule", Button.href (Link.internal (Route.href (Route.ScheduleEdit model.id))), Button.disabled (not owned), Button.settings ctx.settings ] (Copy.edit l)
+    in
+    case ( ctx.can "oncall.edit", Remote.toMaybe model.schedule ) of
+        ( True, Just s ) ->
+            if Teams.owns ctx s.teamId then
+                [ edit True ]
+
+            else
+                [ Text.text (Copy.ownedBy l s.teamName), edit False ]
+
+        _ ->
+            []
 
 
 tableColumns : Context -> List (Table.Column OnCall.Span Msg)

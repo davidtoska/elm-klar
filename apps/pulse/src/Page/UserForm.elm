@@ -33,6 +33,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
+import Teams
 
 
 
@@ -133,11 +134,6 @@ fromUser u =
     , timeZone = u.timeZone
     , teams = List.map (\t -> { teamId = t.id, isLead = t.isLead }) u.teams
     }
-
-
-timeZones : List String
-timeZones =
-    [ "Europe/Oslo", "Europe/Stockholm", "Europe/Copenhagen", "Europe/Helsinki", "Europe/London", "Europe/Berlin", "UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney" ]
 
 
 
@@ -379,7 +375,7 @@ formView ctx model =
             List.map (\r -> Select.option r (Copy.roleName l r)) [ "admin", "lead", "engineer", "comms", "viewer" ]
 
         zones =
-            List.map (\z -> Select.option z z) timeZones
+            List.map (\z -> Select.option z z) Teams.timeZones
 
         teams =
             List.map (\t -> Select.option t.id t.name) ctx.teams

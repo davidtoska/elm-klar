@@ -12,6 +12,7 @@ import Klar.Toast as Toast
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Pages
+import Pages.View as PagesView
 import Route exposing (Route)
 import Shell
 
@@ -35,7 +36,7 @@ parts :
     -> Pages.Page
     -> { header : Html msg, body : Html msg, overlays : List (Overlay msg) }
 parts tags ctx route page =
-    case ( Pages.fixed ctx route, Pages.view ctx page, route ) of
+    case ( PagesView.fixed ctx route, PagesView.view ctx page, route ) of
         ( Just fixed, _, _ ) ->
             Shell.plain fixed
 

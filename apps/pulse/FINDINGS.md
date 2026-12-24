@@ -194,6 +194,14 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
 - `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.
 
+## X15 (24 Dec 2026)
+
+- `Spec.recurrence` with `Form.recurrencePicker` replaced the plan's `Dict` of picker states and `Form.outside`: one `checkFields` in the row's form refuses monthly rules at the row. G13 is half closed: the picker still offers Monthly, Yearly and an end that a rotation cannot have, and there is no attribute to leave them out.
+- `Recurrence.toRRule` is the only way to read a rule's frequency and weekdays; `Rotation.periodDays` parses the text it has just had written.
+- Order in a `MultiSelect` is the order of picking. The people's order is a `Sortable` under it, fed by `Form.get` and `Form.edit`; this works without a second copy of the list.
+- `Spec.rows` takes the row's name as a plain String, so a row is "# 1" in both languages (as in X7).
+- The app's own fault, found by this slice's browser test: Idempotency-Keys that begin again at 0 on every page. No test had saved twice from one kind of page without a reload.
+
 ## X9 (24 Dec 2026)
 
 - The tail is a `VirtualList`, not the client `Table` the plan names: `reveal` scrolls to the last row, which is what following is, and the rows are one line of text with its source, not columns to sort. `reveal` also makes the row active, so a person who moves in the list with the arrow keys is taken to the bottom by new lines unless they pause; opening a line pauses for them.

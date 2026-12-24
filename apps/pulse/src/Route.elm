@@ -42,6 +42,10 @@ type Route
     | ActionItems
     | PrintPostmortem Int
     | OnCall
+    | ScheduleNew
+    | ScheduleEdit Int
+    | PolicyNew
+    | PolicyEdit Int
     | Schedule Int
     | Status
     | StatusPage
@@ -98,6 +102,10 @@ parser =
         , Parser.map Status (Parser.s "status")
         , Parser.map StatusPage (Parser.s "status-page")
         , Parser.map OnCall (Parser.s "oncall")
+        , Parser.map ScheduleNew (Parser.s "oncall" </> Parser.s "schedules" </> Parser.s "new")
+        , Parser.map ScheduleEdit (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int </> Parser.s "edit")
+        , Parser.map PolicyNew (Parser.s "oncall" </> Parser.s "policies" </> Parser.s "new")
+        , Parser.map PolicyEdit (Parser.s "oncall" </> Parser.s "policies" </> Parser.int </> Parser.s "edit")
         , Parser.map Schedule (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int)
         , Parser.map Audit (Parser.s "audit")
         , Parser.map Users (Parser.s "admin" </> Parser.s "users")
@@ -210,6 +218,18 @@ href route =
 
         OnCall ->
             "/oncall"
+
+        ScheduleNew ->
+            "/oncall/schedules/new"
+
+        ScheduleEdit id ->
+            "/oncall/schedules/" ++ String.fromInt id ++ "/edit"
+
+        PolicyNew ->
+            "/oncall/policies/new"
+
+        PolicyEdit id ->
+            "/oncall/policies/" ++ String.fromInt id ++ "/edit"
 
         Schedule id ->
             "/oncall/schedules/" ++ String.fromInt id
@@ -340,6 +360,18 @@ permission route =
         OnCall ->
             Just "oncall.read"
 
+        ScheduleNew ->
+            Just "oncall.edit"
+
+        ScheduleEdit _ ->
+            Just "oncall.edit"
+
+        PolicyNew ->
+            Just "oncall.edit"
+
+        PolicyEdit _ ->
+            Just "oncall.edit"
+
         Schedule _ ->
             Just "oncall.read"
 
@@ -466,6 +498,18 @@ key route =
         OnCall ->
             "oncall"
 
+        ScheduleNew ->
+            "oncall"
+
+        ScheduleEdit _ ->
+            "oncall"
+
+        PolicyNew ->
+            "oncall"
+
+        PolicyEdit _ ->
+            "oncall"
+
         Schedule _ ->
             "oncall"
 
@@ -581,6 +625,18 @@ title locale route =
 
         OnCall ->
             pick "On call" "Vakt"
+
+        ScheduleNew ->
+            pick "New schedule" "Ny vaktplan"
+
+        ScheduleEdit _ ->
+            pick "Edit schedule" "Endre vaktplan"
+
+        PolicyNew ->
+            pick "New escalation policy" "Ny eskaleringsregel"
+
+        PolicyEdit _ ->
+            pick "Edit escalation policy" "Endre eskaleringsregel"
 
         Schedule _ ->
             pick "Schedule" "Vaktplan"
