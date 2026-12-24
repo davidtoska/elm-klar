@@ -1,4 +1,4 @@
-module Enter exposing (changed, everything, inbox, route, withEditor)
+module Enter exposing (changed, everything, inbox, route, withEditor, withPerson)
 
 {-| What is read when a page is opened, when others changed something, and when everything is read again.
 -}
@@ -11,6 +11,8 @@ import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Inbox as Inbox
+import Page.People.Detail as PersonPage
+import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -38,6 +40,9 @@ changed entities model =
                     DashboardPage ->
                         Dashboard.quietly ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg)
 
+                    PersonPage ->
+                        PersonPage.quietly ctx model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg)
+
                     RoomRequestsPage ->
                         RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
 
@@ -61,6 +66,25 @@ route alreadyThere model =
 
         ( DashboardPage, _ ) ->
             withContext model (\ctx -> Dashboard.enter ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg))
+
+        ( PeoplePage, _ ) ->
+            withContext model
+                (\ctx ->
+                    (if alreadyThere then
+                        PeopleList.addressChanged
+
+                     else
+                        PeopleList.enter
+                    )
+                        ctx
+                        model.key
+                        model.eventsQuery
+                        model.peopleList
+                        |> Tuple.mapBoth (\s -> { model | peopleList = s }) (Cmd.map PeopleMsg)
+                )
+
+        ( PersonPage, Route.Person email ) ->
+            withContext model (\ctx -> PersonPage.enter ctx email model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg))
 
         ( EventEditPage, Route.EventEdit target ) ->
             enterEditor alreadyThere False target model
@@ -139,11 +163,26 @@ everything model =
     Calendar.refresh model.calendar
         |> (\( s, cmd ) -> ( { model | calendar = s }, Cmd.map CalendarMsg cmd ))
         |> andThen inbox
+        |> andThen
+            (\next ->
+                if next.page == PersonPage then
+                    withContext next (\ctx -> PersonPage.quietly ctx next.person |> Tuple.mapBoth (\s -> withPerson s next) (Cmd.map PersonMsg))
+
+                else
+                    ( next, Cmd.none )
+            )
 
 
 inbox : Model -> ( Model, Cmd Msg )
 inbox model =
     Inbox.load model.inbox |> Tuple.mapBoth (\s -> { model | inbox = s }) (Cmd.map InboxMsg)
+
+
+{-| The person's page, and whether leaving it loses working hours that were typed.
+-}
+withPerson : PersonPage.Model -> Model -> Model
+withPerson person model =
+    { model | person = person, guard = LeaveGuard.setDirty HoursSource (PersonPage.isDirty person) model.guard }
 
 
 {-| The editor's state, and whether leaving the page must ask first.

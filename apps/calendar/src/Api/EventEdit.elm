@@ -10,6 +10,7 @@ module Api.EventEdit exposing
     , get
     , people
     , save
+    , siteChoices
     , sites
     , zones
     )
@@ -223,6 +224,16 @@ sites =
                     (Decode.field "city" Decode.string)
                 )
             )
+        )
+
+
+{-| The sites as the choices of a filter: their ids and names.
+-}
+siteChoices : (Result Failure (List { value : String, label : String }) -> msg) -> Cmd msg
+siteChoices =
+    Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
+        (Decode.field "items"
+            (Decode.list (Decode.map2 (\id name -> { value = id, label = name }) (Decode.field "id" Decode.string) (Decode.field "name" Decode.string)))
         )
 
 

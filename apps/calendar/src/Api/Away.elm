@@ -1,4 +1,4 @@
-module Api.Away exposing (Stretch, end, mine, set)
+module Api.Away exposing (Stretch, end, mine, of_, set)
 
 {-| Days out of office (N15b): `GET`, `POST` and `DELETE api/out-of-office[/<id>]`. The server puts
 them in the calendar as an all-day event and answers the invitations they cover.
@@ -21,6 +21,14 @@ type alias Stretch =
 mine : (Result Failure (List Stretch) -> msg) -> Cmd msg
 mine =
     Api.call { method = "GET", path = "api/out-of-office", key = Nothing, body = Nothing }
+        (Decode.field "items" (Decode.list stretchDecoder))
+
+
+{-| A colleague's days away; the note stays theirs.
+-}
+of_ : String -> (Result Failure (List Stretch) -> msg) -> Cmd msg
+of_ email =
+    Api.call { method = "GET", path = Builder.relative [ "api", "out-of-office" ] [ Builder.string "person" email ], key = Nothing, body = Nothing }
         (Decode.field "items" (Decode.list stretchDecoder))
 
 

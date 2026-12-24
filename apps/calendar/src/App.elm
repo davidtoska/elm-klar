@@ -40,6 +40,8 @@ import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
+import Page.People.Detail as PersonPage
+import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -94,6 +96,8 @@ type alias Model =
     , palette : Palette.Model
     , search : SearchPage.Model
     , dashboard : DashboardPage.Model
+    , peopleList : PeopleList.Model
+    , person : PersonPage.Model
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
     }
@@ -103,6 +107,7 @@ type alias Model =
 -}
 type Source
     = EditorSource
+    | HoursSource
 
 
 
@@ -150,6 +155,8 @@ type Msg
     | KeysMsg ShortcutHelp.Msg
     | SearchMsg SearchPage.Msg
     | DashboardMsg DashboardPage.Msg
+    | PeopleMsg PeopleList.Msg
+    | PersonMsg PersonPage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
 
@@ -217,6 +224,12 @@ missingPermission model =
 
         EventPage ->
             lacking "calendar.read" model
+
+        PeoplePage ->
+            lacking "directory.read" model
+
+        PersonPage ->
+            lacking "directory.read" model
 
         RoomsPage ->
             lacking "room.read" model

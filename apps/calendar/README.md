@@ -231,6 +231,10 @@ With `--simulate` (`npm start` passes it; `--simulate=false` stops it) one thing
 
 `src/Notices.elm` asks `api/changes` every ten seconds while the tab is shown. When events changed, `Main.followChanges` lets the calendar, the rooms board or the room requests read again without dimming, and the invitations with their number; a move in progress is not touched. "Live" in the top bar pauses it. The bell shows the notifications in the reader's language, from their code and data (`Copy/Notice.elm`). `scripts/browser-live.test.mjs` holds C16.
 
+### People and working hours (N13a)
+
+`server/people_list.go` has the directory, its CSV, one person and the change of the own working hours. In the client `Page/People/List.elm` follows `Page/Events.elm`, and `Page/People/Detail.elm` holds the page with `Hours.elm` for the form. The keys of that form are English words in both languages; the labels come from `Spec.label`. `Api/Csv.elm` is the CSV of any list.
+
 ### The dashboard (N18a)
 
 `server/dashboard.go` has one small read per tile and `src/Page/Dashboard.elm` one `Remote` per tile, so a tile that fails is alone in it. To add one: a handler in the table at the top of the Go file, a decoder in `Api/Dashboard.elm`, a `Tile`, and its place in `ownTiles`, `teamTiles` or `roomTiles`. `scripts/browser-dashboard.test.mjs` holds the roles, the failure and the links.
@@ -259,7 +263,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 
 | | Bar | Now |
 | --- | --- | --- |
-| Routed screens | 24+ | the dashboard (N18a), the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
+| Routed screens | 24+ | the people directory and a person's page (N13a), the dashboard (N18a), the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
 | Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
 | Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |

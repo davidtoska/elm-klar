@@ -50,10 +50,16 @@ keys =
                 DashboardPage ->
                     "dashboard"
 
+                PeoplePage ->
+                    "people"
+
+                PersonPage ->
+                    "person"
+
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -83,7 +89,8 @@ places config =
           , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
           ]
         , may "room.decide" (place RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" Icon.inbox (Just 'q'))
-        , [ place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
+        , [ place PeoplePage "People" "Personer" "#/people" Icon.users (Just 'p')
+          , place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
           , place InvitationsPage "Invitations" "Invitasjoner" "#/invitations" Icon.mail (Just 'i')
           , place ImportPage "Connections and import" "Tilkoblinger og import" "#/import" Icon.upload Nothing
           ]

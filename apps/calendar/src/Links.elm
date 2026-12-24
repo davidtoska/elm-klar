@@ -1,4 +1,4 @@
-module Links exposing (event, newEventAt, person, room)
+module Links exposing (event, meetWith, newEventAt, person, room)
 
 {-| The addresses that pages, the palette and the dashboard write themselves.
 -}
@@ -18,10 +18,17 @@ event at =
     Route.href (Route.EventDetail { calendarId = at.calendarId, eventId = at.eventId, at = Just at.startMs })
 
 
-{-| A person: a meeting with them.
+{-| The page of a person.
 -}
 person : String -> String
 person email =
+    Route.href (Route.Person email)
+
+
+{-| The editor with a guest filled in.
+-}
+meetWith : String -> String
+meetWith email =
     Route.href (Route.EventEdit Nothing) ++ "?guest=" ++ Url.percentEncode email
 
 

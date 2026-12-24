@@ -1,6 +1,6 @@
 package main
 
-// GET api/people?q=&groups=1 (N9): the guest picker. People by name or address (at most 20),
+// GET api/people?q=&groups=1 (N9): the guest picker (without groups it is the directory, N13a). People by name or address (at most 20),
 // and with groups=1 the teams and departments whose name matches, with their member count.
 // notifyCode is the coded notification of the new writes (migration "notification codes").
 
@@ -53,6 +53,9 @@ ORDER BY 2,1 LIMIT ?`, like, like, like, like, limit)
 
 func peopleRoute(c *Ctx) (any, error) {
 	query := c.r.URL.Query()
+	if !query.Has("groups") {
+		return peopleListRoute(c) // the directory (people_list.go)
+	}
 	q := strings.TrimSpace(query.Get("q"))
 	people, err := findPeople(c.tx, q, peopleLimit)
 	if err != nil {

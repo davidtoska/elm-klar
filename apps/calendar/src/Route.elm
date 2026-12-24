@@ -28,6 +28,8 @@ type Page
     | EventEditPage
     | SearchPage
     | DashboardPage
+    | PeoplePage
+    | PersonPage
     | NotFoundPage
 
 
@@ -55,6 +57,8 @@ type Route
     | EventFind (Maybe { calendarId : String, eventId : String })
     | Search
     | Dashboard
+    | People
+    | Person String
     | NotFound
 
 
@@ -75,6 +79,21 @@ parse url =
 
         [ "", "dashboard" ] ->
             Dashboard
+
+        [ "", "people" ] ->
+            People
+
+        [ "", "people", encoded ] ->
+            case Url.percentDecode encoded of
+                Just email ->
+                    if String.isEmpty email then
+                        People
+
+                    else
+                        Person email
+
+                Nothing ->
+                    NotFound
 
         [ "", "rooms" ] ->
             RoomsBoard Nothing
@@ -224,6 +243,12 @@ href route =
         Dashboard ->
             "#/dashboard"
 
+        People ->
+            "#/people"
+
+        Person email ->
+            "#/people/" ++ Url.percentEncode email
+
         NotFound ->
             "#/not-found"
 
@@ -270,6 +295,12 @@ page route =
         Dashboard ->
             DashboardPage
 
+        People ->
+            PeoplePage
+
+        Person _ ->
+            PersonPage
+
         NotFound ->
             NotFoundPage
 
@@ -285,6 +316,9 @@ navPage current =
 
         EventEditPage ->
             EventsPage
+
+        PersonPage ->
+            PeoplePage
 
         SearchPage ->
             CalendarPage
@@ -350,6 +384,12 @@ title locale route =
 
         Dashboard ->
             pick "Dashboard · Calendar" "Dashbord · Kalender"
+
+        People ->
+            pick "People · Calendar" "Personer · Kalender"
+
+        Person _ ->
+            pick "Person · Calendar" "Person · Kalender"
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"

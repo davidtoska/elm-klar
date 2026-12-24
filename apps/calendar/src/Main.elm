@@ -43,6 +43,8 @@ import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
+import Page.People.Detail as PersonPage
+import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -129,6 +131,8 @@ init flags url key =
       , palette = Palette.init
       , search = SearchPage.init
       , dashboard = DashboardPage.init
+      , peopleList = PeopleList.init
+      , person = PersonPage.init
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
@@ -198,7 +202,7 @@ update msg model =
             case decision of
                 Just answer ->
                     -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit }
+                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 
@@ -302,6 +306,12 @@ update msg model =
 
         DashboardMsg inner ->
             withContext model (\ctx -> DashboardPage.update ctx inner model.dashboard |> lift (\s -> { model | dashboard = s }) DashboardMsg)
+
+        PeopleMsg inner ->
+            withContext model (\ctx -> PeopleList.update ctx model.key inner model.peopleList |> lift (\s -> { model | peopleList = s }) PeopleMsg)
+
+        PersonMsg inner ->
+            withContext model (\ctx -> PersonPage.update ctx inner model.person |> lift (\s -> Enter.withPerson s model) PersonMsg)
 
         GotSession (Ok session) ->
             let
@@ -448,6 +458,8 @@ forget model =
         , palette = Palette.init
         , search = SearchPage.init
         , dashboard = DashboardPage.init
+        , peopleList = PeopleList.init
+        , person = PersonPage.init
     }
 
 
@@ -507,7 +519,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || page == PeoplePage || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
@@ -555,6 +567,9 @@ applyOut out model =
         OfferUndo text undoable ->
             Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action "Undo" (CalendarMsg (Calendar.Undo undoable)), Toast.duration 8000 ] model.toasts
                 |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
+
+        Context.OpenDaysAway opener ->
+            Away.open opener model.away |> Tuple.mapBoth (\s -> { model | away = s }) (Cmd.map AwayMsg)
 
         Context.Reload ->
             Enter.everything model

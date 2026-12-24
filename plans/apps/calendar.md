@@ -1383,7 +1383,7 @@ migrations at the end; uses no insert without a column list.
   Done when: `TestDashboardTilesByRole`, `TestFocusTimeDefinition` pass; a browser case blocks one tile endpoint (`Network.setBlockedURLs`) and that tile alone shows failure and retries; "Conflicts this week" opens `#/events` with the saved view and the same count; Gro sees the room tiles and Cleo does not.
   Verify: V.
 
-- [ ] **N13a People directory and person page** (sonnet; needs N14a)
+- [x] HASH (24 Dec 2026: people_list.go, Page/People/*, browser-people.test.mjs 5/5; Go tests green) **N13a People directory and person page** (sonnet; needs N14a)
   Goal: screens 14 and 15.
   Server: `people.go`: `api/people` list contract, export, detail, `PATCH .../working-hours`.
   Client: `Page/People/List.elm` (copy of the list pattern), `Page/People/Detail.elm` (facts, local time, read-only week from `api/freebusy`, "Meet with", working-hours rows as `Form` with `Spec.rows`, out-of-office list).

@@ -55,6 +55,7 @@ type Out
     | Deleted
     | Go String
     | SessionLost
+    | OpenDaysAway String
 
 
 {-| The language a page writes in.

@@ -42,6 +42,8 @@ import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.Invitations as Invitations
+import Page.People.Detail as PersonPage
+import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -151,6 +153,12 @@ viewShell user model =
 
             ( Nothing, DashboardPage ) ->
                 DashboardPage.view ctx model.dashboard |> Html.map DashboardMsg
+
+            ( Nothing, PeoplePage ) ->
+                PeopleList.view ctx model.peopleList |> Html.map PeopleMsg
+
+            ( Nothing, PersonPage ) ->
+                PersonPage.view ctx model.person |> Html.map PersonMsg
 
             ( Nothing, RoomRequestsPage ) ->
                 RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg

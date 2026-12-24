@@ -286,3 +286,11 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `Format.duration` turns 26 hours into "1 d 2 h", which is wrong for working hours; the page writes decimal hours. Asked for: a duration in hours and minutes only.
 - `Main.elm` was at 785 lines; what is read when a page opens moved to `src/Enter.elm`, the addresses to `src/Links.elm`.
 - "Find a time" stayed at midnight in about one opening of six: `TimeGrid.reveal` sent together with the answer that draws the columns runs before the hours stand in their place, and does nothing. The page asks a second time after 150 ms (`RevealAgain`). Asked for: a `reveal` that waits for the body, or a start minute in `init`. `FindTime.elm` was over 800 lines and is split into state and view.
+
+## N13a, People (24 Dec 2026)
+
+- A form declared with translated words as the names of its fields shows no rows and says nothing when it is drawn in another language than it was filled in: the names are the keys. `Spec.label` is the right way and the module's docs say so, but `Spec.rows` takes `item` as plain text, which invites a `Locale -> Form` and with it the mistake. Asked for: `item` as `Locale -> String`, or a warning when a handle is unknown to the state.
+- A list's own "Clear search and filters" replaces the `EmptyState.actions` given to `Table.noMatchState` in a `ServerList`; the page's own button was never drawn. No word about it.
+- `TimeGrid.reveal 420` puts 07:00 behind the sticky header: the first hour in view is 08:00. The page asks for 06:00.
+- A toast after "Save" lay on top of the Save button at the end of the page; the form's own "saved" is enough, and the toast is gone.
+- "Find a time" moved down when the availability answer came, just as it was pressed; it stands above that list now.

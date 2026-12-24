@@ -742,9 +742,11 @@ editor ctx locale model =
                 ]
             , Form.select bound fields.zone zoneOptions []
             , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity, MultiSelect.hint (Copy.guestHint locale) ]
-            , Html.map AvailabilityMsg (Availability.view ctx.settings model.availability)
+
+            -- Above the availability: that list grows when its answer comes, and would push the button away.
             , Layout.row []
                 [ Button.view [ Button.id "find-time", Button.icon Icon.search, Button.settings ctx.settings, Button.href (Link.internal (address Route.EventFind model)) ] (Copy.FindTime.find locale) ]
+            , Html.map AvailabilityMsg (Availability.view ctx.settings model.availability)
             , Html.map RoomsMsg (Rooms.view ctx.settings locale ctx.zone Nothing model.rooms)
             , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
                 [ Autocomplete.view LocationMsg

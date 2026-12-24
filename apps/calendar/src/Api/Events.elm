@@ -22,9 +22,8 @@ server's parameters is `parameters`, which reads each filter with `Rule.valuesOf
 -}
 
 import Api
+import Api.Csv as Csv
 import Api.Occurrences as Occurrences exposing (Occurrence)
-import Dict
-import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Remote exposing (Problem)
@@ -32,7 +31,6 @@ import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Klar.Table as Table
-import Url.Builder as Builder
 
 
 {-| One row of the list: an occurrence, the name of its calendar and whether it overlaps
@@ -96,29 +94,7 @@ fetch fields request toMsg =
 -}
 csv : List (Rule.Field Row) -> { query : Table.Query, rule : Rule.Rule } -> (Result Problem String -> msg) -> Cmd msg
 csv fields current toMsg =
-    Http.request
-        { method = "GET"
-        , headers = []
-        , url = csvUrl fields current
-        , body = Http.emptyBody
-        , expect =
-            Http.expectStringResponse (Result.mapError Api.toProblem >> toMsg) <|
-                \response ->
-                    case response of
-                        Http.GoodStatus_ _ body ->
-                            Ok body
-
-                        Http.BadStatus_ metadata _ ->
-                            Err { status = metadata.statusCode, code = "http", message = "", fields = Dict.empty, current = "" }
-
-                        Http.Timeout_ ->
-                            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, current = "" }
-
-                        _ ->
-                            Err { status = 0, code = "network", message = "", fields = Dict.empty, current = "" }
-        , timeout = Just 20000
-        , tracker = Nothing
-        }
+    Csv.get toMsg (csvUrl fields current)
 
 
 {-| The views the person saved (the built-in ones are the page's own).
@@ -141,29 +117,4 @@ putViews key views toMsg =
 -}
 csvUrl : List (Rule.Field Row) -> { query : Table.Query, rule : Rule.Rule } -> String
 csvUrl fields current =
-    let
-        sort =
-            case current.query.sort of
-                ( column, direction ) :: _ ->
-                    [ Builder.string "sort" (Table.columnName column)
-                    , Builder.string "dir"
-                        (if direction == Table.Descending then
-                            "desc"
-
-                         else
-                            "asc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        search =
-            if String.isEmpty (String.trim current.query.search) then
-                []
-
-            else
-                [ Builder.string "q" (String.trim current.query.search) ]
-    in
-    Builder.relative [ "api", "events", "export.csv" ]
-        (sort ++ search ++ List.map (\( name, value ) -> Builder.string name value) (parameters fields current.rule))
+    Csv.url "events" (parameters fields current.rule) current.query
