@@ -2,7 +2,9 @@ module Page.VatReturn exposing (Model, Msg, init, overlays, update, view)
 
 {-| The VAT return of one term (screen 22): one row per VAT code with basis and tax, grouped as
 sales, purchases and reverse charge; the reconciliation box; the lines behind a row; and
-"File return" in a `ConfirmDialog` that asks for the term label to be typed. Ledger submits nothing to
+"File return" in a `ConfirmDialog` that asks for the term label to be typed. A filed term can be
+reopened for correction with a reason; the filed revisions are listed, and a `Diff` shows what changed
+(`Page.VatRevisions`). Ledger submits nothing to
 an authority and the page says so.
 -}
 
@@ -30,8 +32,10 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Text as Text
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.StatementKit as Kit
+import Page.VatRevisions as Revisions
 import Route
 import Ui exposing (Effect(..))
 
@@ -44,9 +48,18 @@ type alias Model =
     , lines : Remote LineList
     , lineTable : Table.State Int
     , dialog : ConfirmDialog.State
+    , asking : Asking
+    , reason : String
+    , reasonError : Maybe String
+    , revisions : Table.State Int
     , keys : Api.Keys
     , print : Bool
     }
+
+
+type Asking
+    = ToFile
+    | ToReopen
 
 
 type Msg
@@ -56,7 +69,9 @@ type Msg
     | TableMsg Table.Msg
     | LineTableMsg Table.Msg
     | ShowCode String
-    | Ask
+    | Ask Asking
+    | ReasonChanged String
+    | RevisionsMsg Table.Msg
     | Cancel
     | Confirm
     | DialogMsg ConfirmDialog.Msg
@@ -73,6 +88,10 @@ init seed print term =
       , lines = Remote.NotAsked
       , lineTable = Table.init "vat-lines"
       , dialog = ConfirmDialog.init "vat-file-dialog"
+      , asking = ToFile
+      , reason = ""
+      , reasonError = Nothing
+      , revisions = Table.init "vat-revisions-table"
       , keys = Api.initKeys (seed ++ "-vat")
       , print = print
       }
@@ -128,12 +147,22 @@ update settings msg model =
             , NoEffect
             )
 
-        Ask ->
+        RevisionsMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner model.revisions
+            in
+            ( { model | revisions = table }, Cmd.map RevisionsMsg cmd, NoEffect )
+
+        ReasonChanged text ->
+            ( { model | reason = text, reasonError = Nothing }, Cmd.none, NoEffect )
+
+        Ask asking ->
             let
                 ( dialog, cmd ) =
-                    ConfirmDialog.open "vat-file" (ConfirmDialog.clearFailure model.dialog)
+                    ConfirmDialog.open (openerOf asking) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, asking = asking, reason = "", reasonError = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
 
         Cancel ->
             if ConfirmDialog.isBusy model.dialog then
@@ -161,13 +190,21 @@ update settings msg model =
                 let
                     ( key, keys ) =
                         Api.takeKey model.keys
+
+                    ( action, body ) =
+                        case model.asking of
+                            ToFile ->
+                                ( "file", Encode.object [] )
+
+                            ToReopen ->
+                                ( "reopen", Encode.object [ ( "reason", Encode.string model.reason ) ] )
                 in
                 ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                 , Api.requestIn (Settings.locale settings)
                     { method = "POST"
-                    , path = "/api/vat/terms/" ++ model.term ++ "/file"
+                    , path = "/api/vat/terms/" ++ model.term ++ "/" ++ action
                     , key = key
-                    , body = Just (Encode.object [])
+                    , body = Just body
                     , decoder = Api.Vat.returnDecoder
                     , toMsg = Filed
                     }
@@ -188,7 +225,7 @@ update settings msg model =
                     ( { model | ret = Remote.settle model.ret (Ok ret), dialog = dialog, keys = keys }, Cmd.map DialogMsg cmd, NoEffect )
 
                 Err failure ->
-                    ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = keys }
+                    ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = keys, reasonError = Api.fieldMessage "reason" failure }
                     , Cmd.none
                     , if failure.status == 401 then
                         Unauthorized
@@ -196,6 +233,16 @@ update settings msg model =
                       else
                         NoEffect
                     )
+
+
+openerOf : Asking -> String
+openerOf asking =
+    case asking of
+        ToFile ->
+            "vat-file"
+
+        ToReopen ->
+            "vat-reopen"
 
 
 
@@ -207,18 +254,45 @@ overlays settings model =
     let
         locale =
             Settings.locale settings
+
+        ( title, attributes ) =
+            case model.asking of
+                ToFile ->
+                    ( V.confirmTitle locale model.term
+                    , [ ConfirmDialog.message (V.confirmBody locale)
+                      , ConfirmDialog.confirmLabel (V.confirmLabel locale)
+                      , ConfirmDialog.typeToConfirm model.term
+                      ]
+                    )
+
+                ToReopen ->
+                    ( V.reopen locale ++ ": " ++ model.term
+                    , [ ConfirmDialog.message (V.reopenText locale)
+                      , ConfirmDialog.confirmLabel (V.reopen locale)
+                      , ConfirmDialog.body
+                            [ TextInput.view
+                                [ TextInput.id "vat-reason"
+                                , TextInput.label (V.reopenReason locale)
+                                , TextInput.required
+                                , TextInput.value model.reason
+                                , TextInput.onInput ReasonChanged
+                                , TextInput.errorMaybe model.reasonError
+                                , TextInput.settings settings
+                                ]
+                            ]
+                      ]
+                    )
     in
     [ ConfirmDialog.view DialogMsg
-        [ ConfirmDialog.tone Theme.Warning
-        , ConfirmDialog.message (V.confirmBody locale)
-        , ConfirmDialog.confirmLabel (V.confirmLabel locale)
-        , ConfirmDialog.typeToConfirm model.term
-        , ConfirmDialog.onConfirm Confirm
-        , ConfirmDialog.onCancel Cancel
-        , ConfirmDialog.settings settings
-        ]
+        (attributes
+            ++ [ ConfirmDialog.tone Theme.Warning
+               , ConfirmDialog.onConfirm Confirm
+               , ConfirmDialog.onCancel Cancel
+               , ConfirmDialog.settings settings
+               ]
+        )
         model.dialog
-        (V.confirmTitle locale model.term)
+        title
     ]
 
 
@@ -253,7 +327,7 @@ rowColumns settings =
         ]
     , Table.text (Table.columnId "name") (V.colName locale) (Kit.nameOf locale) [ Table.unsortable, Table.minWidth 220 ]
     , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable, Table.footerSum ]
+    , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable, Table.footerSum, Table.width 180 ]
     ]
 
 
@@ -279,20 +353,22 @@ view settings permissions model =
         case model.ret of
             Remote.Loaded r ->
                 Layout.stack [ Layout.gap 4 ]
-                    [ header [ statusBadge settings r ] (fileButton settings permissions r)
-                    , Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (V.notSent locale)
-                    , stats settings r
-                    , if r.status == "filed" then
+                    ([ header (statusBadge settings r :: Revisions.badges settings r) (fileButton settings permissions r)
+                     , Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (V.notSent locale)
+                     , stats settings r
+                     , if r.status == "filed" then
                         Text.caption (V.filedBy locale r.filedBy)
 
-                      else if r.canFile then
+                       else if r.canFile then
                         Html.text ""
 
-                      else
+                       else
                         Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (V.blockedText locale r.blocked)
-                    , returnTable settings model r
-                    , linesCard settings model
-                    ]
+                     , returnTable settings model r
+                     , linesCard settings model
+                     ]
+                        ++ Revisions.view settings RevisionsMsg model.revisions r
+                    )
 
             _ ->
                 Layout.stack [ Layout.gap 4 ]
@@ -304,11 +380,14 @@ view settings permissions model =
 fileButton : Settings -> List String -> Return -> List (Html Msg)
 fileButton settings permissions r =
     printButton settings r
-        :: (if r.status == "open" && Ui.roleOf permissions "vat.file" then
+        :: (if not (Ui.roleOf permissions "vat.file") then
+                []
+
+            else if r.status == "open" then
                 fileOnly settings r
 
             else
-                []
+                [ Button.view [ Button.secondary, Button.icon Icon.undo, Button.id "vat-reopen", Button.onClick (Ask ToReopen), Button.settings settings ] (V.reopen (Settings.locale settings)) ]
            )
 
 
@@ -322,7 +401,7 @@ fileOnly settings r =
     [ Button.view
         ([ Button.primary, Button.icon Icon.check, Button.id "vat-file", Button.settings settings ]
             ++ (if r.canFile then
-                    [ Button.onClick Ask ]
+                    [ Button.onClick (Ask ToFile) ]
 
                 else
                     [ Button.ariaDisabled True ]
@@ -359,7 +438,7 @@ stats settings r =
 
 emptyReturn : Return
 emptyReturn =
-    { term = "", from = "", to = "", dueDate = "", status = "open", rows = [], payable = Money.zero Money.nok, movement = Money.zero Money.nok, difference = Money.zero Money.nok, uncoded = 0, filedBy = "", entryId = Nothing, ended = False, canFile = False, blocked = "" }
+    { term = "", from = "", to = "", dueDate = "", status = "open", rows = [], payable = Money.zero Money.nok, movement = Money.zero Money.nok, difference = Money.zero Money.nok, uncoded = 0, filedBy = "", entryId = Nothing, ended = False, canFile = False, blocked = "", revision = 0, reason = "", versions = [] }
 
 
 returnTable : Settings -> Model -> Return -> Html Msg

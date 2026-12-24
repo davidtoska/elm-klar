@@ -281,7 +281,8 @@ test('demo steps 1-7', { timeout: 60000 * 10 }, async () => {
   await clickInDialog('Create entry');
   await page.wait(`!document.getElementById('reconcile-line-384')`, 'Bank charges is booked');
   await page.navigate(app.url + periodPath);
-  await page.wait(`document.body.innerText.includes('Close checklist') && !document.body.innerText.includes('to fix')`, 'the checklist is green');
+  await page.wait(`document.body.innerText.includes('Close checklist') && !document.body.innerText.includes('to fix')
+    && document.getElementById('period-request')?.getAttribute('aria-disabled') !== 'true'`, 'the checklist is green and the request is enabled');
   await click(page, 'button', 'Request close');
   await page.wait(`!!document.querySelector('[role=dialog],[role=alertdialog],dialog')`, 'the request dialog');
   await clickInDialog('Request close');

@@ -43,5 +43,6 @@ names =
         , ( "period.reopen", { en = "Reopened", nb = "Gjenåpnet" } )
         , ( "supplier.create", { en = "Created", nb = "Opprettet" } )
         , ( "supplier.update", { en = "Changed", nb = "Endret" } )
+        , ( "vat.reopen", { en = "Reopened for correction", nb = "Åpnet for rettelse" } )
         , ( "vat.file", { en = "Filed", nb = "Levert" } )
         ]

@@ -41,7 +41,7 @@ func getVatTerm(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return termState(c.db, t, c.today)
+	return termDetail(c, t)
 }
 
 type vatLine struct {
@@ -110,5 +110,5 @@ func fileVatTerm(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.status = 201
-	return termState(c.db, t, c.today)
+	return termDetail(c, t)
 }

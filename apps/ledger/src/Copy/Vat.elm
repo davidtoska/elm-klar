@@ -1,5 +1,8 @@
 module Copy.Vat exposing
-    ( blockedText
+    ( basisAndTax
+    , blockedText
+    , changedBetween
+    , changedSince
     , colAccount
     , colBasis
     , colCode
@@ -20,25 +23,36 @@ module Copy.Vat exposing
     , fileReturn
     , filed
     , filedBy
+    , filedByWord
+    , filedOn
     , groupLabel
     , linesOf
     , movementLabel
+    , noChanges
     , noLines
     , notSent
     , nothingToReport
     , open
     , payableLabel
     , printWord
+    , reasonWord
     , reconciles
+    , reopen
+    , reopenReason
+    , reopenText
+    , reopenedFor
     , returnIntro
+    , revisionWord
+    , settledWord
     , statusLabel
     , termsIntro
     , uncodedText
     , vatReturn
     , vatTerms
+    , versionsTitle
     )
 
-{-| The texts of the VAT screens (S20).
+{-| The texts of the VAT screens (S20 and S32).
 -}
 
 import Klar.Locale as Locale exposing (Locale)
@@ -265,3 +279,73 @@ blockedNb reason =
 printWord : Locale -> String
 printWord =
     t "Print" "Skriv ut"
+
+
+reopen : Locale -> String
+reopen =
+    t "Reopen for correction" "Åpne for rettelse"
+
+
+reopenText : Locale -> String
+reopenText =
+    t "The term can be posted to again. What you file afterwards is a new revision, and only the difference is settled." "Terminen kan bokføres på igjen. Det du leverer etterpå, er en ny revisjon, og bare forskjellen gjøres opp."
+
+
+reopenReason : Locale -> String
+reopenReason =
+    t "What is the correction for?" "Hva gjelder rettelsen?"
+
+
+reopenedFor : Locale -> String
+reopenedFor =
+    t "Open for correction" "Åpen for rettelse"
+
+
+versionsTitle : Locale -> String
+versionsTitle =
+    t "Filed revisions" "Leverte revisjoner"
+
+
+revisionWord : Locale -> String
+revisionWord =
+    t "Revision" "Revisjon"
+
+
+filedOn : Locale -> String
+filedOn =
+    t "Filed" "Levert"
+
+
+filedByWord : Locale -> String
+filedByWord =
+    t "By" "Av"
+
+
+reasonWord : Locale -> String
+reasonWord =
+    t "Reason" "Begrunnelse"
+
+
+settledWord : Locale -> String
+settledWord =
+    t "Settled" "Gjort opp"
+
+
+changedSince : Locale -> String
+changedSince =
+    t "Changes since the filed return" "Endringer siden den leverte meldingen"
+
+
+changedBetween : Locale -> String
+changedBetween =
+    t "What the correction changed" "Hva rettelsen endret"
+
+
+noChanges : Locale -> String
+noChanges =
+    t "Nothing has changed yet." "Ingenting er endret ennå."
+
+
+basisAndTax : Locale -> String -> String -> String
+basisAndTax locale basis tax =
+    t ("Basis " ++ basis ++ ", tax " ++ tax) ("Grunnlag " ++ basis ++ ", mva " ++ tax) locale

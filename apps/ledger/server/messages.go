@@ -10,6 +10,8 @@ import "regexp"
 // forms, keyed by the English text; Server.handle applies it. New messages are written
 // with c.say where they are made.
 var nbMessages = map[string]string{
+	"Say what the correction is for.":                                                             "Skriv hva rettelsen gjelder.",
+	"Only a filed term can be reopened for correction.":                                           "Bare en levert termin kan åpnes for rettelse.",
 	"This step is decided by an administrator.":                                                   "Dette trinnet avgjøres av en administrator.",
 	"You approved the first step, so someone else decides the second.":                            "Du godkjente første trinn, så noen andre avgjør det andre.",
 	"No other administrator can approve the second step of this bill.":                            "Ingen annen administrator kan godkjenne andre trinn av denne regningen.",

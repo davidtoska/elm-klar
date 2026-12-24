@@ -93,6 +93,8 @@ type vatReturn struct {
 	PaidEntry  int64    `json:"paidEntryId,omitempty"`
 	Ended      bool     `json:"ended"`
 	CanFile    bool     `json:"canFile"`
+	Revision   int      `json:"revision"` // the last filed one, 0 before the first
+	Reason     string   `json:"reason"`   // why a filed term is open again
 	Blocked    string   `json:"blocked,omitempty"`
 }
 
@@ -166,10 +168,11 @@ func termState(db DB, t vatTerm, today string) (*vatReturn, error) {
 	var filedBy sql.NullString
 	var entry, paid sql.NullInt64
 	var payable int64
-	err = db.QueryRow(`SELECT r.filed_at,COALESCE(u.name,''),r.entry_id,r.paid_entry_id,r.payable FROM vat_returns r
-LEFT JOIN users u ON u.id=r.filed_by WHERE r.term=? AND r.status='filed'`, t.Label).Scan(&filedAt, &filedBy, &entry, &paid, &payable)
+	var status string
+	err = db.QueryRow(`SELECT r.status,r.revision,r.reopen_reason,r.filed_at,COALESCE(u.name,''),r.entry_id,r.paid_entry_id,r.payable FROM vat_returns r
+LEFT JOIN users u ON u.id=r.filed_by WHERE r.term=?`, t.Label).Scan(&status, &ret.Revision, &ret.Reason, &filedAt, &filedBy, &entry, &paid, &payable)
 	switch {
-	case err == nil:
+	case err == nil && status == "filed":
 		ret.Status = "filed"
 		if ts, e := time.Parse(time.RFC3339, filedAt.String); e == nil {
 			ret.FiledAt = ts.UnixMilli()
@@ -177,7 +180,7 @@ LEFT JOIN users u ON u.id=r.filed_by WHERE r.term=? AND r.status='filed'`, t.Lab
 		ret.FiledBy, ret.EntryID, ret.PaidEntry = filedBy.String, entry.Int64, paid.Int64
 		ret.Payable = payable
 		return ret, nil
-	case err != sql.ErrNoRows:
+	case err != nil && err != sql.ErrNoRows:
 		return nil, err
 	}
 	ret.Blocked, err = fileBlock(db, ret, today)
@@ -218,11 +221,15 @@ func fileBlock(db DB, ret *vatReturn, today string) (string, error) {
 	return "", nil
 }
 
-// fileVatCore files a term: it stores the snapshot and posts the settlement entry dated on the
-// day given (today for a user), source `vat`, one line per VAT account moving its term balance
-// to the settlement account. No line carries a VAT code.
+// fileVatCore files a term: it stores the revision and posts the settlement entry dated on the
+// day given (today for a user), source `vat`, one line per VAT account moving what is not settled
+// yet to the settlement account. No line carries a VAT code.
 func fileVatCore(db DB, userID int64, at string, t vatTerm, day string) (int64, error) {
 	ret, err := computeVatReturn(db, t)
+	if err != nil {
+		return 0, err
+	}
+	settled, err := settledVat(db, t.Label)
 	if err != nil {
 		return 0, err
 	}
@@ -235,12 +242,29 @@ GROUP BY l.account_id HAVING SUM(l.base_credit-l.base_debit)<>0 ORDER BY l.accou
 	if err != nil {
 		return 0, err
 	}
-	var total int64
+	var total, change int64
+	nets := []([2]int64){}
 	for rows.Next() {
 		var acc, net int64
 		if err := rows.Scan(&acc, &net); err != nil {
 			rows.Close()
 			return 0, err
+		}
+		total += net
+		nets = append(nets, [2]int64{acc, net - settled[acc]})
+		delete(settled, acc)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	rows.Close()
+	for _, acc := range sortedKeys(settled) {
+		nets = append(nets, [2]int64{acc, -settled[acc]})
+	}
+	for _, n := range nets {
+		acc, net := n[0], n[1]
+		if net == 0 {
+			continue
 		}
 		l := postLine{Account: acc, Memo: "VAT " + t.Label}
 		if net > 0 {
@@ -249,12 +273,8 @@ GROUP BY l.account_id HAVING SUM(l.base_credit-l.base_debit)<>0 ORDER BY l.accou
 			l.Credit, l.BaseCredit = -net, -net
 		}
 		lines = append(lines, l)
-		total += net
+		change += net
 	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	rows.Close()
 	var settle int64
 	if err := db.QueryRow(`SELECT id FROM accounts WHERE system_key='vat_settlement'`).Scan(&settle); err != nil {
 		return 0, err
@@ -262,26 +282,21 @@ GROUP BY l.account_id HAVING SUM(l.base_credit-l.base_debit)<>0 ORDER BY l.accou
 	var entry any
 	if len(lines) > 0 {
 		l := postLine{Account: settle, Memo: "VAT " + t.Label}
-		if total > 0 {
-			l.Credit, l.BaseCredit = total, total
+		if change > 0 {
+			l.Credit, l.BaseCredit = change, change
 		} else {
-			l.Debit, l.BaseDebit = -total, -total
+			l.Debit, l.BaseDebit = -change, -change
 		}
-		lines = append(lines, l)
+		if change != 0 {
+			lines = append(lines, l)
+		}
 		id, _, err := postEntry(db, entryHeader{Date: day, Memo: "VAT return " + t.Label, Currency: "NOK", RatePpm: ppm, Source: "vat", UserID: userID, At: at}, lines)
 		if err != nil {
 			return 0, err
 		}
 		entry = id
 	}
-	snap := fmt.Sprintf(`{"payable":%d,"movement":%d,"rows":%d}`, ret.Payable, ret.Movement, len(ret.Rows))
-	res, err := db.Exec(`INSERT INTO vat_returns(term,from_date,to_date,due_date,status,filed_by,filed_at,entry_id,payable,snapshot_json)
-VALUES(?,?,?,?,'filed',?,?,?,?,?)`, t.Label, t.From, t.To, t.Due, userID, at, entry, total, snap)
-	if err != nil {
-		return 0, err
-	}
-	id, _ := res.LastInsertId()
-	return id, nil
+	return storeVatReturn(db, userID, at, ret, total, entry)
 }
 
 // vatTermFiledOn refuses a coded line dated inside a filed term (invariant 7).
@@ -297,14 +312,15 @@ func vatTermFiledOn(db DB, date string) error {
 	return fail(409, "vatTermFiled", "The VAT term "+label+" is filed, so nothing with a VAT code can be posted on "+date+".")
 }
 
-// suggestVat is score 75 of the match engine: an outgoing line that equals the payable of a filed
-// term nobody has paid yet becomes an entry to the settlement account.
+// suggestVat is score 75 of the match engine: an outgoing line that equals what is left to pay of a
+// filed term becomes an entry to the settlement account.
 func suggestVat(db DB, ln *lineCtx) ([]Suggestion, error) {
 	if ln.Amount >= 0 || ln.Currency != "NOK" {
 		return nil, nil
 	}
 	var term string
-	err := db.QueryRow(`SELECT term FROM vat_returns WHERE status='filed' AND paid_entry_id IS NULL AND payable=? ORDER BY from_date LIMIT 1`, -ln.Amount).Scan(&term)
+	err := db.QueryRow(`SELECT r.term FROM vat_returns r JOIN vat_return_versions v ON v.return_id=r.id WHERE r.status='filed' AND v.paid_entry_id IS NULL
+ GROUP BY r.id HAVING SUM(v.amount)=? ORDER BY r.from_date LIMIT 1`, -ln.Amount).Scan(&term)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -319,12 +335,23 @@ func suggestVat(db DB, ln *lineCtx) ([]Suggestion, error) {
 }
 
 // markVatPaid records the entry that paid a filed term: a payment out of the bank to the
-// settlement account of exactly the term's payable sets paid_entry_id.
+// settlement account of exactly what the term still owes sets paid_entry_id.
 func markVatPaid(db DB, account, amount, entryID int64) error {
 	if amount >= 0 {
 		return nil
 	}
-	_, err := db.Exec(`UPDATE vat_returns SET paid_entry_id=? WHERE id=(SELECT id FROM vat_returns WHERE status='filed' AND paid_entry_id IS NULL AND payable=+?
-  AND +?=(SELECT id FROM accounts WHERE system_key='vat_settlement') ORDER BY from_date LIMIT 1)`, entryID, -amount, account)
+	var id int64
+	err := db.QueryRow(`SELECT r.id FROM vat_returns r JOIN vat_return_versions v ON v.return_id=r.id WHERE r.status='filed' AND v.paid_entry_id IS NULL
+  AND +?=(SELECT id FROM accounts WHERE system_key='vat_settlement') GROUP BY r.id HAVING SUM(v.amount)=+? ORDER BY r.from_date LIMIT 1`, account, -amount).Scan(&id)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(`UPDATE vat_return_versions SET paid_entry_id=? WHERE return_id=? AND paid_entry_id IS NULL`, entryID, id); err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE vat_returns SET paid_entry_id=? WHERE id=?`, entryID, id)
 	return err
 }

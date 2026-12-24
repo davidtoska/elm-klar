@@ -1,4 +1,4 @@
-module Api.Vat exposing (Line, LineList, Return, Row, lineListDecoder, returnDecoder, termsDecoder)
+module Api.Vat exposing (Line, LineList, Return, Row, Version, lineListDecoder, returnDecoder, termsDecoder)
 
 {-| The VAT terms and the return of one term (S20). Amounts are NOK minor units.
 -}
@@ -6,6 +6,7 @@ module Api.Vat exposing (Line, LineList, Return, Row, lineListDecoder, returnDec
 import Api.Json exposing (andMap, nokMoney, req)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Money exposing (Money)
+import Time
 
 
 type alias Row =
@@ -18,6 +19,22 @@ type alias Row =
     , tax : Money
     , lines : Int
     , account : String
+    }
+
+
+{-| One filed revision of a return: what it said, and the change it settled.
+-}
+type alias Version =
+    { revision : Int
+    , filedAt : Time.Posix
+    , filedBy : String
+    , reason : String
+    , entryId : Int
+    , entryNumber : String
+    , payable : Money
+    , amount : Money
+    , paid : Bool
+    , rows : List Row
     }
 
 
@@ -37,6 +54,9 @@ type alias Return =
     , ended : Bool
     , canFile : Bool
     , blocked : String
+    , revision : Int
+    , reason : String
+    , versions : List Version
     }
 
 
@@ -88,6 +108,34 @@ returnDecoder =
         |> req "ended" Decode.bool
         |> req "canFile" Decode.bool
         |> andMap (Decode.oneOf [ Decode.field "blocked" Decode.string, Decode.succeed "" ])
+        |> req "revision" Decode.int
+        |> req "reason" Decode.string
+        |> andMap
+            (Decode.maybe (Decode.field "versions" Decode.value)
+                |> Decode.andThen
+                    (\found ->
+                        if found == Nothing then
+                            Decode.succeed []
+
+                        else
+                            Decode.field "versions" (Decode.list versionDecoder)
+                    )
+            )
+
+
+versionDecoder : Decoder Version
+versionDecoder =
+    Decode.succeed Version
+        |> req "revision" Decode.int
+        |> req "filedAt" (Decode.map Time.millisToPosix Decode.int)
+        |> req "filedBy" Decode.string
+        |> req "reason" Decode.string
+        |> req "entryId" Decode.int
+        |> req "entryNumber" Decode.string
+        |> andMap (nokMoney "payable")
+        |> andMap (nokMoney "amount")
+        |> req "paid" Decode.bool
+        |> req "rows" (Decode.list rowDecoder)
 
 
 termsDecoder : Decoder (List Return)

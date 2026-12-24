@@ -2,6 +2,8 @@
 // the reconciliation box reads 0, a code opens its lines, and filing (type the term to confirm) locks
 // the term: a coded posting into it is refused.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
@@ -83,4 +85,49 @@ test('S20 the print page of a term has the return and no navigation; the seed fi
   await page.navigate(app.url + '/print/vat/2026-T5');
   await page.wait(`document.querySelector('h1')?.textContent.includes('2026-T5') && !!document.querySelector('table.print-lines')`, 'the print document');
   assert.ok(await page.evaluate(`!document.querySelector('nav') && document.body.innerText.includes('does not submit anything')`), 'no navigation, and it says nothing is sent');
+});
+
+// T6: a filed term is reopened with a reason, a late cost is posted, and the second filing settles the difference.
+test('T6 a filed return is corrected: reopen with a reason, post, see the change, file revision 2', { timeout: 180000 }, async () => {
+  await open('/reports/vat/2026-T5', 'VAT return 2026-T5');
+  await click(page, 'button', 'Reopen for correction');
+  await page.wait(`!!document.getElementById('vat-reason')`, 'the reason');
+  const confirm = `[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Reopen for correction').pop()`;
+  await page.evaluate(`${confirm}.click()`);
+  await see(page, 'Say what the correction is for.');
+  await page.evaluate(`document.getElementById('vat-reason').focus()`);
+  await page.send('Input.insertText', { text: 'A cost was missing' });
+  await frames(page);
+  await page.evaluate(`${confirm}.click()`);
+  await see(page, 'Open for correction');
+  await see(page, 'Nothing has changed yet.');
+  const october = (await api(app.url, cookie, 'GET', '/api/periods')).body.items.find(p => p.label === '2026-10');
+  if (october.status !== 'open') {
+    const ingrid = await sessionCookie(app.url, { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' });
+    const reopened = await api(app.url, ingrid, 'POST', `/api/periods/${october.id}/reopen`, { reason: 'A cost was missing' });
+    assert.equal(reopened.status, 200, reopened.text);
+  }
+  const chart = (await api(app.url, cookie, 'GET', '/api/meta')).body.chart;
+  const id = code => chart.find(a => a.code === code).id;
+  const posted = await api(app.url, cookie, 'POST', '/api/journal', { date: '2026-10-15', memo: 'Late cost', currency: 'NOK',
+    lines: [{ accountId: id('6800'), debit: 12500, vatCode: '1' }, { accountId: id('1920'), credit: 12500 }] });
+  assert.equal(posted.status, 201, posted.text);
+  await open('/reports/vat/2026-T5', 'VAT return 2026-T5');
+  await page.wait(`document.getElementById('vat-changes')?.innerText.includes('Input VAT')`, 'the changed code');
+  assert.deepEqual(await checkPage(page), [], 'the reopened return is clean');
+  await click(page, 'button', 'File return');
+  await page.wait(`!!document.getElementById('vat-file-dialog-phrase')`, 'the dialog asks for the term');
+  await page.evaluate(`document.getElementById('vat-file-dialog-phrase').focus()`);
+  await page.send('Input.insertText', { text: '2026-T5' });
+  await frames(page);
+  await page.evaluate(`[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'File return').pop().click()`);
+  await page.wait(`document.body.innerText.includes('Revision 2') && document.body.innerText.includes('What the correction changed')`, 'the second revision');
+  const versions = (await api(app.url, cookie, 'GET', '/api/vat/terms/2026-T5')).body.versions;
+  assert.equal(versions.length, 2);
+  assert.equal(versions[1].amount, -2500, 'only the difference is settled');
+  if (process.env.LEDGER_SHOTS) for (const width of [1280, 390]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 1700, deviceScaleFactor: 1, mobile: false });
+    await frames(page);
+    fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `vat-corrected-${width}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  }
 });
