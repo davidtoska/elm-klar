@@ -1844,7 +1844,7 @@ Done:
   follow them.
   Check: `-run 'TestDraftVisible|TestArticleSearch'`.
 
-- [ ] S34 Knowledge base: editor, review, history, article picker. Tier 2. Model: sonnet. Needs: S33, S14.
+- [x] S34 (eb7ce067) Knowledge base: editor, review, history, article picker. Tier 2. Model: sonnet. Needs: S33, S14.
   Goal: screens 15 and 16, review by a named person, articles in replies.
   Server: category writes; article create, update with version; status with reviewer and
   comment, notification "review requested"; revisions, restore; `ticket_articles` on
