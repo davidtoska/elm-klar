@@ -37,6 +37,7 @@ module Route exposing
     #/harbor/counts/count-1        Item "counts" "count-1"  (a cycle count, H38)
     #/harbor/price-lists/harbor-pricelist-standard  Item "price-lists" ...  (a price list, H37)
     #/harbor/price-changes/pc-1    Item "price-changes" "pc-1"  (a price change, H37)
+    #/harbor/imports/prices        Item "imports" "prices"   (the price import in five steps, H42)
     #/harbor/suppliers/new         Item "suppliers" "new"     (the supplier form, H30; edit as above)
     #/harbor/rfqs/new?product=p-1  Item "rfqs" "new"          (the request for offers, H30)
     #/harbor/returns/new?order=o-1 Item "returns" "new"       (a return in three steps, H31)
@@ -546,6 +547,9 @@ permission route =
         Item "returns" "new" ->
             Just "returns.create"
 
+        Item "imports" "prices" ->
+            Just "imports.create"
+
         Edit "suppliers" _ ->
             Just "suppliers.edit"
 
@@ -585,13 +589,13 @@ areaPermission name =
     else if name == "memberships" then
         Just "admin.people"
 
-    else if List.member name [ "price-lists", "price-changes" ] then
+    else if List.member name [ "price-lists", "price-changes", "imports" ] then
         Just "margin.read"
 
     else if name == "policies" then
         Just "audit.read"
 
-    else if List.member name [ "connectors", "outbox", "imports", "bulk-jobs" ] then
+    else if List.member name [ "connectors", "outbox", "bulk-jobs" ] then
         Just "admin.integrations"
 
     else

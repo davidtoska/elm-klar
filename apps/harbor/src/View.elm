@@ -288,6 +288,9 @@ screenView model ctx =
         ShowReturn ->
             deskView model ctx
 
+        ShowImportPrices ->
+            deskView model ctx
+
         ShowReturnForm ->
             deskView model ctx
 

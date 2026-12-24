@@ -121,6 +121,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "imports" {
+		if out["view"], e = importView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "credits" {
 		if out["view"], e = creditView(s.store.db, a, record); e != nil {
 			return nil, e
@@ -402,12 +407,8 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 		{"sites", say("Delivery sites", "Leveringssteder"), []string{"id", "name", "contact", "access"}, []string{"ID", say("Location", "Sted"), say("Contact", "Kontakt"), say("Access window", "Tilgang")}},
 		{"nodes", say("Frozen process steps", "Låste prosesstrinn"), []string{"id", "kind", "label", "role", "action"}, []string{"ID", say("Kind", "Type"), say("Step", "Trinn"), say("Review role", "Rolle som kontrollerer"), say("Binding", "Handling")}},
 		{"steps", say("Completed attempts", "Fullførte forsøk"), []string{"node", "kind", "actor", "at", "evidence"}, []string{say("Node", "Trinn"), say("Kind", "Type"), say("Actor", "Person"), say("Time", "Tid"), say("Evidence", "Dokumentasjon")}},
-		{"rows", say("Captured import plan", "Importplan"), []string{"row", "sku", "before", "after", "currency", "revision"}, []string{say("Original row", "Opprinnelig rad"), "SKU", say("Before (minor)", "Før (øre/cent)"), say("After (minor)", "Etter (øre/cent)"), say("Currency", "Valuta"), say("Expected revision", "Ventet revisjon")}},
 		{"allocations", say("Batch traceability", "Sporing av partier"), []string{"batch", "quantity"}, []string{say("Batch", "Parti"), say("Dispatched", "Sendt")}},
 	} {
-		if r.Kind == "bulk-jobs" && group.key == "rows" {
-			continue
-		}
 		items := objects(r.Data, group.key)
 		if len(items) == 0 {
 			continue
@@ -425,6 +426,9 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 			section.Rows = append(section.Rows, row)
 		}
 		sections = append(sections, section)
+	}
+	if r.Kind == "imports" {
+		sections = append(sections, importSection(r))
 	}
 	return facts, sections
 }

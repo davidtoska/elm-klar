@@ -49,31 +49,30 @@ menu at the top right has **Switch demo user**, so no more passwords are typed.
 More to look at: Alex books an installation in *Schedule*, where the site's access hours are held;
 Jamie decides on a return line by line; an order with something missing has a *Recovery plan*.
 
-## Against the bar (COMMON 2.2), 24 Dec 2026, after H36
+## Against the bar (COMMON 2.2), 24 Dec 2026, after H42
 
 | | Measured | Bar |
 |---|---|---|
-| Screens with an address of their own | 54 of the 55 in the plan | 24+ |
-| Elm | 50 390 lines in 171 modules | 8 000+ |
-| Go | 23 176 lines and 9 614 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 217; 83 % of the statements with `-short`; every route is asked for | 60+, 70 % |
-| `go test -short` | 33 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 71 | 15+ |
-| Browser cases | 113 in 29 files | 22+ |
+| Screens with an address of their own | 55, all of the plan | 24+ |
+| Elm | 51 590 lines in 174 modules | 8 000+ |
+| Go | 23 478 lines and 9 754 lines of tests | 6 000+ / 2 000+ |
+| Go tests | 220; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
+| elm-test | 74 | 15+ |
+| Browser cases | 116 in 30 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 14 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
-| Forms on `Klar.Form` | 12, four of them with rows, a new return in three steps | 4, one with rows, one with steps |
-| Klar modules imported | 101 | no floor |
+| Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
+| Klar modules imported | 102 | no floor |
 | klar-lint | 0 errors, 0 warnings; no Elm module over 800 lines, no Go file over 600 | the same |
 | `main.js` | 8.0 MB optimized, not minified | 3.5 MB |
 
 What does not hold, and why:
 
-- `main.js` is over 3.5 MB. Most of it is Klar, of which the app imports 101 modules; no screen was
+- `main.js` is over 3.5 MB. Most of it is Klar, of which the app imports 102 modules; no screen was
   dropped for it.
 - `go test -short` was never timed on an idle machine; 20 s is not shown.
 - The seed has 198 000 rows against the plan's own guess of 240 000 (the bar is 120 000).
-- Price import with mapping (screen 55, H42) is not built.
 
 ## Deploy
 
@@ -547,7 +546,10 @@ deactivated. H8 adds the open pipeline in mid-states (quotations in review and s
   Human review roles, wait deadlines, pause/resume/cancel and five allowlisted
   bindings are server enforced. Progress is explicit, transactionally durable
   advancement; there is no autonomous background worker.
-- Price imports prepare an atomic reviewed plan. Bulk reassignment captures exact
+- Price imports (`#/harbor/imports/prices`, five steps) take a CSV file of at most 20 000
+  rows, ask for the columns and the number format, refuse a price that can be read in two
+  ways, let a person leave rows out, and change the rest in one transaction. The approval
+  policies of a price change hold here too: another person then commits. Bulk reassignment captures exact
   task IDs and revisions, retains per-target failures and never reapplies successful
   assignments. Exports capture an authorized query in one SQLite transaction.
 - Files up to 25 MiB are staged, then explicitly attached. Stopping at staging

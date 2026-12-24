@@ -305,7 +305,7 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 	} else if r.Kind == "credits" {
 		amount = num(r.Data, "amount")
 		target, facts = "credit", map[string]any{"total": majorNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), amount)}
-	} else if r.Kind == "price-changes" {
+	} else if r.Kind == "price-changes" || r.Kind == "imports" {
 		target, facts = "price change", priceFacts(db, r)
 	} else if facts, e = quotationFacts(db, r); e != nil {
 		return nil, e

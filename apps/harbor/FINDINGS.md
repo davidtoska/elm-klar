@@ -100,6 +100,17 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H42 notes (price import)
+
+- No approval policy asked about an import, so it could have gone round the approval of a price change. `commit` asks the same policies and is refused when they name other people; the plan stays prepared and another person commits it from its page.
+- The import changed only the product price; the standard price list kept the old one. Both follow now.
+- `imports` was readable by the administrator only, who may not create one. It is read with `margin.read` now and stands beside the price lists in the menu.
+- A first command id per step was reused after an answer, and klar-go refused it as "used for a different request". The page takes a new id after every answer and keeps it only when the answer is lost.
+- 20 000 rows: read and checked in 2 s, committed in 8 s on a loaded machine (`TestImportTwentyThousandRows`, not run with `-short`). The page itself was not tried with a file that long.
+- The approver's page shows the first 500 rows of a plan and says how many there are.
+- KLAR GAP: `Spec.step` takes its name as plain text, so the form is a function of the language (as in the return form).
+- A `Table.virtual` row is one line high, so a long refusal is cut on a phone; the table of wrong rows uses pages and `wrap` instead.
+
 ## H36 notes (the tour)
 
 Walking the whole chain in one browser found what each slice's own test had stepped around:

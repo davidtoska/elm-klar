@@ -5,6 +5,7 @@ module Screen exposing (Screen(..), isNoAccess, screenOf, title)
 
 import Api exposing (User)
 import Copy
+import Copy.Import
 import Copy.Recovery
 import Copy.Shell as Shell
 import Klar.Locale exposing (Locale)
@@ -71,6 +72,7 @@ type Screen
     | ShowCount
     | ShowPriceList
     | ShowPriceChange
+    | ShowImportPrices
     | ShowSchedule
     | ShowPolicies
     | ShowIntegrations
@@ -271,6 +273,9 @@ allowedScreen user route =
         Route.Item "price-changes" _ ->
             internal ShowPriceChange
 
+        Route.Item "imports" "prices" ->
+            ShowImportPrices
+
         Route.Item "returns" "new" ->
             ShowReturnForm
 
@@ -357,6 +362,9 @@ title locale screen route recordTitle =
 
         ( ShowNoAccess _, _ ) ->
             Shell.noAccessTitle locale
+
+        ( ShowImportPrices, _ ) ->
+            Copy.Import.title locale
 
         ( ShowRecovery, _ ) ->
             Copy.Recovery.title locale

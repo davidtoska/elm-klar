@@ -1831,7 +1831,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   `go build` output runs from another directory with only the database beside it (one manual run,
   in the report); the README has the table ready for the measured numbers.
   Run on a machine with other builds, not idle: the three full-seed tests and perf.mjs passed there; the numbers are in the README.
-- [ ] **H36 Measure against the bar and close gaps (opus).** Needs: H35. Work: fill section 11's
+- [x] **H36 c0bf6bea Measure against the bar and close gaps (opus).** Needs: H35. Work: fill section 11's
   table with measured numbers; every "partial" in SPEC "0 Build status" is finished or removed
   from the navigation; "Start the tour again" (section 7); README guided tour (the demo of section
   1, only the steps whose slice is built, with exact names and numbers from the seed), demo users,
@@ -1839,6 +1839,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   `ACCOUNTING.json` regenerated (`node scripts/accounting.mjs`); the distinct Klar module count;
   browser J0. Done when: J0 passes; section 11 holds or each miss is listed with its reason at the
   top of the README.
+  Done: J0 in `browser-tour`; misses at the top of the README (main.js, the short tests never timed idle, H42).
 
 ### Tail (optional, in this order, only before the closing rule applies; H42 only when H37-H41 are done)
 
@@ -1911,7 +1912,7 @@ Measured at three points: the end of the core (H1-H25 and the closing slices), w
 | Languages | both, server too | both; action catalogue in both (H33) | | |
 | Speed | COMMON 2.6 | plus the Harbor budgets of section 6 | | |
 | Lint and limits | klar-lint 0/0, 800/600 lines, `main.js` 3.5 MB | the same (if `main.js` passes 3.5 MB, report it; do not drop screens for it) | | |
-| Measured 24 Dec 2026, H1-H41 without H42 | | screens 54; Elm 50 390, Go 23 176, Go tests 9 614 lines; 217 Go tests at 83 %; seed 198 000 rows, `movements` 63 079, 6.6 s; elm-test 71; browser 113 cases in 29 files; 101 Klar modules | | misses: `main.js` 8.0 MB; `go test -short` 33-51 s under load, never timed idle; H42 |
+| Measured 24 Dec 2026, H1-H42 | | screens 55; Elm 51 590, Go 23 478, Go tests 9 754 lines; 220 Go tests, 83 % after H36; seed 198 000 rows, `movements` 63 079, 6.6 s; elm-test 74; browser 116 cases in 30 files; 102 Klar modules | | misses: `main.js` 8.0 MB; `go test -short` 26-51 s under load, never timed idle |
 | Documents | README, SPEC, FINDINGS | README with demo users, guided tour, "Against the bar", deploy, the two owner notes; SPEC "0 Build status"; FINDINGS; COVERAGE against this plan; ACCOUNTING regenerated | | |
 
 The multi-step form of the bar (COMMON 2.3 item 5) arrives with H31; if the extension stops before

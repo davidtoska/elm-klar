@@ -1,13 +1,5 @@
 package main
 
-import (
-	"encoding/csv"
-	"fmt"
-	"io"
-	"strconv"
-	"strings"
-)
-
 func (o Operation) createAIRun() (Record, error) {
 	f := o.command.Fields
 	r, e := o.get(f["target"])
@@ -122,87 +114,5 @@ func (o Operation) proposal(r Record) (Record, error) {
 	r.Data["appliedBy"] = o.actor.ID
 	r.Data["appliedRevision"] = target.Revision
 	r.Data["decision"] = o.command.Fields["reason"]
-	return r, o.save(&r)
-}
-
-func (o Operation) prepareImport() (Record, error) {
-	reader := csv.NewReader(strings.NewReader(o.command.Fields["csv"]))
-	reader.FieldsPerRecord = -1
-	header, e := reader.Read()
-	if e != nil || strings.Join(header, ",") != "sku,price,currency" {
-		return Record{}, invalid("csv", say("Use the exact header sku,price,currency. Prices are integer minor units.", "Bruk akkurat overskriften sku,price,currency. Priser er hele tall i øre eller cent."))
-	}
-	plan := []Object{}
-	problems := map[string]string{}
-	seen := map[string]bool{}
-	for row := 2; ; row++ {
-		cells, e := reader.Read()
-		if e == io.EOF {
-			break
-		}
-		key := fmt.Sprintf("row:%d", row)
-		if row > 100001 {
-			return Record{}, invalid("csv", say("The maximum is 100,000 data rows.", "Høyst 100 000 datarader."))
-		}
-		if e != nil {
-			return Record{}, invalid("csv", sayf("Malformed CSV at row %d: %s", "Ugyldig CSV på rad %d: %s", row, e))
-		}
-		if len(cells) != 3 {
-			problems[key] = say("Expected three columns.", "Ventet tre kolonner.")
-			continue
-		}
-		if seen[cells[0]] {
-			problems[key] = say("Duplicate SKU in this file.", "Samme SKU står flere ganger i filen.")
-			continue
-		}
-		seen[cells[0]] = true
-		price, e := strconv.ParseInt(cells[1], 10, 64)
-		if e != nil || price <= 0 || price > 100000000 {
-			problems[key] = say("Price must be whole minor units. Ambiguous decimal or grouping separators are not accepted.", "Prisen må være et helt tall i øre eller cent. Tvetydige desimal- eller tusenskilletegn godtas ikke.")
-			continue
-		}
-		products, e := recordsWhere(o.db, `org=? AND kind='products' AND number=?`, o.actor.Org, cells[0])
-		if e != nil {
-			return Record{}, e
-		}
-		if len(products) != 1 {
-			problems[key] = say("Unknown or ambiguous SKU.", "Ukjent eller tvetydig SKU.")
-			continue
-		}
-		p := products[0]
-		if cells[2] != str(p.Data, "currency") {
-			problems[key] = say("Currency differs from the current product price.", "Valutaen er en annen enn i produktets gjeldende pris.")
-			continue
-		}
-		plan = append(plan, Object{"row": row, "target": p.ID, "sku": cells[0], "revision": p.Revision, "before": num(p.Data, "price"), "after": price, "currency": cells[2]})
-	}
-	if len(problems) > 0 {
-		return Record{}, &Problem{Status: 422, Code: "validation", Message: say("No changes were applied. Correct every invalid CSV row before preparing the plan.", "Ingenting er endret. Rett alle ugyldige CSV-rader før planen lages."), Fields: problems}
-	}
-	if len(plan) == 0 {
-		return Record{}, invalid("csv", say("Add at least one price row.", "Legg til minst én prisrad."))
-	}
-	return o.add("imports", fmt.Sprintf("Price import · %d rows", len(plan)), "prepared", "", "", "", Object{"rows": plan, "count": len(plan), "format": "integer minor units", "snapshotAt": now(), "notes": say("All rows commit together. Current quotations keep their original prices.", "Alle rader utføres samlet. Tilbud som finnes, beholder prisene sine.")})
-}
-func (o Operation) importChange(r Record) (Record, error) {
-	if o.command.Action == "cancel" {
-		r.Status = "cancelled"
-		return r, o.save(&r)
-	}
-	for _, row := range objects(r.Data, "rows") {
-		p, e := o.sameKind(str(row, "target"), "products")
-		if e != nil {
-			return r, e
-		}
-		if int64(p.Revision) != num(row, "revision") {
-			return r, fail(409, "outdatedPlan", say("A product changed after import review. Prepare a new plan; no rows were committed.", "Et produkt er endret etter at importen ble sett over. Lag en ny plan; ingen rader er brukt."))
-		}
-		p.Data["price"] = num(row, "after")
-		if e = o.save(&p); e != nil {
-			return r, e
-		}
-	}
-	r.Status = "committed"
-	r.Data["committedAt"] = now()
 	return r, o.save(&r)
 }

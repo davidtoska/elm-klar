@@ -12,7 +12,7 @@ import (
 
 func TestImportPlanAtomicConflictAndNumericAmbiguity(t *testing.T) {
 	s, _ := testStore(t)
-	c := Command{ID: newID("test"), Action: "create", Fields: fields("csv", "sku,price,currency\nKIT-0000,210000,NOK\nKIT-0002,17000,NOK\n")}
+	c := Command{ID: newID("test"), Action: "create", Fields: fields("csv", "sku,price,currency\nKIT-0000,210000,NOK\nKIT-0002,600000,NOK\n")}
 	out, e := s.execute(actor("lin"), "imports", "", c)
 	if e != nil {
 		t.Fatal(e)

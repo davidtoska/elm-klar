@@ -278,6 +278,9 @@ pricingDid model ( pricing, cmd, out ) =
         Pricing.Stay ->
             Stay
 
+        Pricing.Open address ->
+            Open address
+
         Pricing.SignedOut failure ->
             SignedOut failure
     )
@@ -767,7 +770,7 @@ view ctx toMsg config scope screen model =
             if List.member screen [ ShowProducts, ShowProduct, ShowProductForm ] then
                 Catalogue.view ctx (CatalogueMsg >> toMsg) config scope screen model.catalogue
 
-            else if List.member screen [ ShowPriceList, ShowPriceChange ] then
+            else if List.member screen [ ShowPriceList, ShowPriceChange, ShowImportPrices ] then
                 Pricing.view ctx (PricingMsg >> toMsg) config screen model.pricing
 
             else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident, ShowCounts, ShowCount ] then

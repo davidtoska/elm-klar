@@ -69,7 +69,26 @@ view ctx config route page table =
             , Table.onRefresh config.refresh
             , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description (T.tryAnother locale) ]
             , Table.toolbarActions
-                ((Remote.toMaybe page |> Maybe.andThen .create |> Maybe.map (\action -> [ Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick (config.openAction action), Button.disabled config.blocked, Button.settings settings ] action.label ]) |> Maybe.withDefault [])
+                ((Remote.toMaybe page
+                    |> Maybe.andThen .create
+                    |> Maybe.map
+                        (\action ->
+                            [ Button.view
+                                [ Button.primary
+                                , Button.icon Icon.plus
+                                , if Route.kind route == "imports" then
+                                    Button.href (Link.internal (Route.href (Route.forRecord route.org "imports" "prices")))
+
+                                  else
+                                    Button.onClick (config.openAction action)
+                                , Button.disabled config.blocked
+                                , Button.settings settings
+                                ]
+                                action.label
+                            ]
+                        )
+                    |> Maybe.withDefault []
+                 )
                     ++ [ if not (List.isEmpty filters) then
                             Html.text ""
 

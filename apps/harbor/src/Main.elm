@@ -630,7 +630,10 @@ paletteDid out model =
                     else
                         name
             in
-            if List.member kind [ "customers", "products", "suppliers", "rfqs", "returns" ] then
+            if kind == "imports" then
+                ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "prices")) )
+
+            else if List.member kind [ "customers", "products", "suppliers", "rfqs", "returns" ] then
                 ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "new")) )
 
             else

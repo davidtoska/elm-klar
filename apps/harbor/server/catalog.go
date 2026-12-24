@@ -268,7 +268,7 @@ func actionCatalog(kind string) []Action {
 			entry("cancel", text("Cancel run", "Avbryt kjøringen"), text("Do not undo completed effects. Follow-up compensation needs a new business action.", "Det som er utført, angres ikke. Oppfølging krever en ny handling."), "planner manager", "running|awaiting input|waiting|paused", reasonField),
 		}
 	case "imports":
-		return []Action{entry("commit", text("Commit reviewed import", "Utfør den kontrollerte importen"), text("Apply the captured valid plan atomically. Any changed target rejects the entire plan.", "Utfør hele den gyldige planen samlet. Er én av prisene endret i mellomtiden, avvises hele planen."), "sales procurement manager", "prepared", reasonField), entry("cancel", text("Cancel import plan", "Avbryt importplanen"), text("No accepted rows will be applied.", "Ingen av de godkjente radene blir brukt."), "sales procurement manager", "prepared", reasonField)}
+		return []Action{entry("commit", text("Commit reviewed import", "Utfør den kontrollerte importen"), text("Apply the captured valid plan atomically. Any changed target rejects the entire plan.", "Utfør hele den gyldige planen samlet. Er én av prisene endret i mellomtiden, avvises hele planen."), "sales commercial procurement manager", "prepared", reasonField), entry("exclude-rows", text("Leave rows out", "Utelat rader"), text("The whole list of rows that are not to be imported.", "Hele listen over rader som ikke skal importeres."), "sales procurement manager", "prepared", field("rows", say("Row numbers", "Radnumre"), "").is("text")), entry("cancel", text("Cancel import plan", "Avbryt importplanen"), text("No accepted rows will be applied.", "Ingen av de godkjente radene blir brukt."), "sales procurement manager", "prepared", reasonField)}
 	case "notifications":
 		return []Action{entry("read", text("Mark as read", "Merk som lest"), text("This does not complete the underlying work.", "Dette fullfører ikke arbeidet bak varselet."), "sales commercial procurement warehouse planner quality finance manager admin auditor", "unread")}
 	case "connectors":
@@ -318,7 +318,7 @@ func createAction(kind string) (Action, bool) {
 	case "ai-runs":
 		return entry("create", text("Prepare with assistant", "Forbered med assistenten"), text("Deterministic local provider. No business mutation until a human applies a validated proposal.", "En lokal demotjeneste. Ingenting endres før et menneske bruker et kontrollert forslag."), "sales procurement planner commercial manager", "", field("target", say("Target record", "Post det gjelder"), say("Select a quotation or order.", "Velg et tilbud eller en ordre.")).is("text"), field("scenario", say("Provider scenario", "Scenario for tjenesten"), say("correct, discontinued, wrong-total, missing-citation, outdated, malformed, hostile", "correct, discontinued, wrong-total, missing-citation, outdated, malformed eller hostile")).is("choice"), multiline("prompt", say("Request", "Bestilling til assistenten"), say("Untrusted document text cannot grant authority.", "Tekst fra dokumenter kan ikke gi rettigheter.")).is("multiline")), true
 	case "imports":
-		return entry("create", text("Prepare price import", "Forbered prisimport"), text("Review row errors and the captured target revisions before committing. Prices use whole minor units.", "Se over feil per rad og prisene som gjelder nå, før importen utføres. Priser oppgis i hele øre eller cent."), "sales procurement manager", "", multiline("csv", say("CSV data", "CSV-data"), say("Header: sku,price,currency. Decimal separators are not guessed.", "Overskrift: sku,price,currency. Desimaltegn blir ikke gjettet.")).is("multiline")), true
+		return entry("create", text("Prepare price import", "Forbered prisimport"), text("Review row errors and the captured target revisions before committing. Without a number format prices are whole minor units.", "Se over feil per rad og prisene som gjelder nå, før importen utføres. Uten et tallformat er priser hele øre eller cent."), "sales procurement manager", "", multiline("csv", say("CSV data", "CSV-data"), say("Header: sku,price,currency. Decimal separators are not guessed.", "Overskrift: sku,price,currency. Desimaltegn blir ikke gjettet.")).is("multiline"), optional("sku-column", say("Column with the product number", "Kolonne med produktnummer"), "").is("text"), optional("price-column", say("Column with the price", "Kolonne med prisen"), "").is("text"), optional("currency-column", say("Column with the currency", "Kolonne med valutaen"), "").is("text"), optional("number-format", say("Number format", "Tallformat"), say("auto, comma or point; empty is whole minor units.", "auto, comma eller point; tomt er hele øre eller cent.")).is("choice")), true
 	case "invoices":
 		return entry("create", text("Register supplier invoice", "Registrer leverandørfaktura"), text("Without quantity and price the invoice covers everything received and not yet invoiced, at the purchase's prices. A reference used before is disputed.", "Uten antall og pris gjelder fakturaen alt som er mottatt og ikke fakturert, til prisene i innkjøpet. En referanse som er brukt før, blir bestridt."), "finance", "", field("purchase", say("Purchase", "Innkjøp"), "").lookup("purchases"), field("reference", say("Supplier invoice reference", "Leverandørens fakturareferanse"), "").is("text"),
 			optional("quantity", say("Quantity", "Antall"), say("Only for a purchase with one line.", "Bare for et innkjøp med én linje.")).is("quantity"), optional("price", say("Unit price", "Enhetspris"), say("Only for a purchase with one line.", "Bare for et innkjøp med én linje.")).money(""), optional("freight", say("Freight", "Frakt"), say("Charged beside the lines.", "Kommer i tillegg til linjene.")).money(""), field("currency", say("Currency", "Valuta"), say("NOK or EUR", "NOK eller EUR")).is("choice"), optional("due", say("Due date", "Forfallsdato"), say("Empty: 30 days from today.", "Tomt: 30 dager fra i dag.")).is("date"), optional("lines", say("Lines (JSON)", "Linjer (JSON)"), "[{purchaseLine,quantity,price}]").is("json")), true
@@ -334,6 +334,14 @@ func language(r *http.Request) string {
 	return "en"
 }
 
+// maxLength is how many bytes a field takes; a file of prices is larger than anything a person types.
+func maxLength(key string) int {
+	if key == "csv" {
+		return 1_000_000
+	}
+	return 100_000
+}
+
 // checkFields reports every problem of a command's fields at once: a required field left
 // empty, and a value that is not of its declared type. The action's own rules run after,
 // on fields that passed.
@@ -347,7 +355,7 @@ func checkFields(fields []Field, values map[string]string) error {
 			}
 			continue
 		}
-		if len(values[f.Key]) > 100000 {
+		if len(values[f.Key]) > maxLength(f.Key) {
 			problems[f.Key] = say("This value is too long.", "Verdien er for lang.")
 			continue
 		}

@@ -426,7 +426,7 @@ editHref model =
 -}
 visit : Model -> ( Model, Cmd Msg )
 visit model =
-    if List.member (Route.record model.route) [ "", "new" ] || currentUser model == Nothing then
+    if List.member (Route.record model.route) [ "", "new", "prices" ] || currentUser model == Nothing then
         ( model, Cmd.none )
 
     else

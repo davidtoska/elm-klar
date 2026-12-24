@@ -81,10 +81,10 @@ places ctx =
                        )
                 )
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
-            , section "supply" [ "products", "price-lists", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "counts", "warehouses" ]
+            , section "supply" [ "products", "price-lists", "imports", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "counts", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "schedule", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
-            , section "admin" [ "imports", "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
+            , section "admin" [ "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
             ]
 
 

@@ -1,6 +1,7 @@
 module Pricing exposing (Env, Model, Msg, Out(..), enter, init, isDirty, leave, overlays, target, update, view)
 
-{-| The screens of the price lists (H37) as one nested model of `Desk`: a list and a price change.
+{-| The screens of the price lists (H37) as one nested model of `Desk`: a list, a price
+change and the price import (H42).
 -}
 
 import Api exposing (Failure)
@@ -11,13 +12,15 @@ import Html exposing (Html)
 import Klar.Locale as Locale
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
+import Page.ImportPrices
 import Page.PriceChange
 import Page.PriceList
+import Route
 import Screen exposing (Screen(..))
 
 
 type alias Model =
-    { list : Remote PriceList, listPage : Page.PriceList.Model, change : Remote PriceChange, changePage : Page.PriceChange.Model }
+    { list : Remote PriceList, listPage : Page.PriceList.Model, change : Remote PriceChange, changePage : Page.PriceChange.Model, imports : Maybe Page.ImportPrices.Model, visits : Int }
 
 
 type Msg
@@ -25,10 +28,12 @@ type Msg
     | ListMsg Page.PriceList.Msg
     | ChangeReply String (Result Failure PriceChange)
     | ChangeMsg Page.PriceChange.Msg
+    | ImportMsg Page.ImportPrices.Msg
 
 
 type Out
     = Stay
+    | Open String
     | SignedOut Failure
 
 
@@ -38,25 +43,35 @@ type alias Env =
 
 init : Model
 init =
-    { list = Remote.NotAsked, listPage = Page.PriceList.init, change = Remote.NotAsked, changePage = Page.PriceChange.init }
+    { list = Remote.NotAsked, listPage = Page.PriceList.init, change = Remote.NotAsked, changePage = Page.PriceChange.init, imports = Nothing, visits = 0 }
 
 
 {-| Typed prices, whatever the language: a text the English rules refuse is typed too.
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Remote.toMaybe model.change |> Maybe.map (\change -> Page.PriceChange.isDirty change Locale.en model.changePage) |> Maybe.withDefault False
+    (Maybe.map Page.ImportPrices.isDirty model.imports |> Maybe.withDefault False)
+        || (Remote.toMaybe model.change |> Maybe.map (\change -> Page.PriceChange.isDirty change Locale.en model.changePage) |> Maybe.withDefault False)
 
 
 {-| Typed prices are dropped when the page is left (the guard has asked).
 -}
 leave : Screen -> Model -> Model
 leave screen model =
-    if screen == ShowPriceChange then
-        model
+    { model
+        | changePage =
+            if screen == ShowPriceChange then
+                model.changePage
 
-    else
-        { model | changePage = Page.PriceChange.init }
+            else
+                Page.PriceChange.init
+        , imports =
+            if screen == ShowImportPrices then
+                model.imports
+
+            else
+                Nothing
+    }
 
 
 enter : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
@@ -71,6 +86,16 @@ enter env screen model =
 
         ShowPriceChange ->
             Just ( { model | change = fresh env.record model.change }, askChange env, Stay )
+
+        ShowImportPrices ->
+            -- A form is made once per visit of its address; the timer leaves it alone.
+            Just
+                (if model.imports /= Nothing then
+                    ( model, Cmd.none, Stay )
+
+                 else
+                    ( { model | imports = Just (Page.ImportPrices.init (String.join "-" [ env.ctx.keySeed, "import", String.fromInt model.visits ])), visits = model.visits + 1 }, Cmd.none, Stay )
+                )
 
         _ ->
             Nothing
@@ -137,6 +162,29 @@ update env msg model =
                     Err failure ->
                         ( { model | change = Remote.settle model.change (Err (Api.failureProblem failure)) }, Cmd.none, signedOut failure )
 
+        ImportMsg inner ->
+            case model.imports of
+                Nothing ->
+                    ( model, Cmd.none, Stay )
+
+                Just page ->
+                    let
+                        ( next, cmd, exit ) =
+                            Page.ImportPrices.update env.ctx env.scope inner page
+                    in
+                    ( { model | imports = Just next }
+                    , Cmd.map ImportMsg cmd
+                    , case exit of
+                        Just (Page.ImportPrices.Done id) ->
+                            Open (Route.href (Route.forRecord env.ctx.user.actor.org "imports" id))
+
+                        Just (Page.ImportPrices.Unauthenticated failure) ->
+                            SignedOut failure
+
+                        Nothing ->
+                            Stay
+                    )
+
         ChangeMsg inner ->
             case Remote.toMaybe model.change of
                 Nothing ->
@@ -185,6 +233,9 @@ view : Context -> (Msg -> msg) -> { a | command : Command.Msg -> msg, refresh : 
 view ctx toMsg config screen model =
     if screen == ShowPriceList then
         Page.PriceList.view ctx { toMsg = ListMsg >> toMsg, command = config.command, refresh = config.refresh, editor = config.editor, blocked = config.blocked } model.listPage model.list
+
+    else if screen == ShowImportPrices then
+        model.imports |> Maybe.map (Page.ImportPrices.view ctx (ImportMsg >> toMsg)) |> Maybe.withDefault (Html.text "")
 
     else
         Page.PriceChange.view ctx { toMsg = ChangeMsg >> toMsg, command = config.command, refresh = config.refresh, editor = config.editor, blocked = config.blocked } model.changePage model.change

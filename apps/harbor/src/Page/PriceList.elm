@@ -9,6 +9,7 @@ import Api.Pricing as Pricing exposing (Change, Line, PriceList)
 import Api.Sourcing exposing (money)
 import Command
 import Context exposing (Context)
+import Copy.Import
 import Copy.Pricing as T
 import Date.Text
 import Html exposing (Html)
@@ -139,6 +140,13 @@ view ctx config model remote =
                     |> Maybe.map .actions
                     |> Maybe.withDefault []
                     |> List.map (\action -> Button.view [ Button.primary, Button.icon Icon.plus, Button.id ("action-" ++ action.id), Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] action.label)
+                    |> List.append
+                        (if ctx.can "imports.create" && (Maybe.map .standard list |> Maybe.withDefault False) then
+                            [ Button.view [ Button.secondary, Button.icon Icon.upload, Button.id "import-prices", Button.href (Link.internal (Route.href (Route.forRecord ctx.user.actor.org "imports" "prices"))), Button.settings ctx.settings ] (Copy.Import.title locale) ]
+
+                         else
+                            []
+                        )
                 )
             ]
         , config.editor

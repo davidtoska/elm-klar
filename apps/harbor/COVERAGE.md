@@ -21,7 +21,7 @@ the project has judged the screen.
 | H33-H35 | both languages, dark, density, keyboard, contrast, speed, every route | `TestSay`, `TestEveryMessage`, `TestListBudgets`, `TestCommandBudget`, `TestEveryRouteIsHitByATest` | `browser-norwegian` (C9), `browser-quality` (C3, C10, C11), `perf.mjs` |
 | H36 | the guided tour, start it again | `TestTour`, `TestShortagePurchase`, `TestPortalOrderTells` | `browser-tour` (J0) |
 | H37-H41 | price lists, cycle counts, transfers, supplier portal, recovery plan | `TestPrice`, `TestCount`, `Transfer`, `TestSupplierPortal`, `TestRecovery` | `browser-prices` (J23), `browser-counts` (J24), `browser-allocation` (J25), `browser-supplier` (J26), `browser-recovery` (J27) |
-| H42 | not built: price import in steps | - | - |
+| H42 | price import in five steps | `TestImport` (mapping, ambiguous numbers, approval; 20 000 rows without `-short`) | `browser-import` (J28) |
 
 ## Rules that are held
 

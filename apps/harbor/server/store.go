@@ -363,7 +363,7 @@ func required(fields map[string]string, k string) (string, error) {
 	if strings.TrimSpace(v) == "" {
 		return "", invalid(k, say("This field is required.", "Feltet må fylles ut."))
 	}
-	if len(v) > 100000 {
+	if len(v) > maxLength(k) {
 		return "", invalid(k, say("This value is too long.", "Verdien er for lang."))
 	}
 	return v, nil
