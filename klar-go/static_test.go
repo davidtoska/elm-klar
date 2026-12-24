@@ -100,3 +100,41 @@ func TestClientOverTheWire(t *testing.T) {
 		t.Fatalf("HEAD: %v %v", head, err)
 	}
 }
+
+// A browser's own Accept headers: of a navigation, a script or fetch, a stylesheet and an
+// image.
+const (
+	acceptPage  = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+	acceptAny   = "*/*"
+	acceptStyle = "text/css,*/*;q=0.1"
+	acceptImage = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+)
+
+func TestDeepLinkWithADot(t *testing.T) {
+	h := newHarness(t)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, p := range []string{"/users/ada@example.com", "/parts/A.1", "/files/report.v2", "/orders/12", "/nope.js"} {
+			a := h.call(method, p, "", "Accept", acceptPage)
+			if a.status != 200 || a.header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(a.header.Get("Content-Type"), "text/html") || !strings.Contains(a.body, "client") {
+				t.Errorf("%s %s as a page: %d %q %v", method, p, a.status, a.body, a.header)
+			}
+		}
+	}
+	for _, c := range [][2]string{
+		{"/nope.js", acceptAny}, {"/nope.css", acceptStyle}, {"/favicon.ico", acceptImage}, {"/parts/A.1", acceptAny}, {"/nope.js", ""},
+	} {
+		if a := h.call("GET", c[0], "", "Accept", c[1]); a.status != 404 || strings.Contains(a.body, "client") {
+			t.Errorf("%s with Accept %q: %d %q", c[0], c[1], a.status, a.body)
+		}
+	}
+	if a := h.call("POST", "/parts/A.1", "", "Accept", acceptPage); a.status != 404 {
+		t.Errorf("a POST: %d", a.status)
+	}
+	// A file that is there is itself, whatever is asked for; the API is never the page.
+	if a := h.call("GET", "/app.js", "", "Accept", acceptPage); a.body != "console.log(1)" {
+		t.Errorf("app.js as a page: %q", a.body)
+	}
+	if a := h.call("GET", "/api/parts/A.1", "", "Accept", acceptPage); a.status != 404 || a.json["code"] != "notFound" {
+		t.Errorf("the API: %d %s", a.status, a.body)
+	}
+}

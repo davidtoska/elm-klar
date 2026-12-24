@@ -56,8 +56,13 @@ type Config[U Account] struct {
 	Database string
 	// Migrations is the application's schema; see Migration.
 	Migrations []Migration
-	// Files is the built client. A path that is no file gets index.html, so the client
-	// can route by URL. Nil serves only the API. A page (.html) is sent with
+	// Files is the built client. A path that is no file gets index.html when a browser opens
+	// it as a page (its Accept names text/html), so the client can route by URL, also one
+	// whose last segment has a dot (/users/ada@example.com). To any other request a missing
+	// path with a dot in its last segment is a 404, so a wrong script or image name never
+	// gets HTML. The Content-Security-Policy lets index.html start the client only from files
+	// here, never from a script written in the page (see "The client" in the package
+	// documentation). Nil serves only the API. A page (.html) is sent with
 	// Cache-Control: no-store, so Back after sign-out shows nothing from a cache; every
 	// other file with no-cache and an ETag, so an unchanged file is a 304. Text files (js,
 	// css, html, svg, json) go gzipped to a browser that takes it: ship them as they are
@@ -383,7 +388,8 @@ func (a *App[U]) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // static serves a file of the client, or index.html for a path that is not a file. A
-// missing file with an extension is a 404, so a wrong script name does not get HTML.
+// missing path with a dot is index.html only for a page navigation (/users/ada@example.com
+// opened from a link) and a 404 for the rest, so a wrong script name does not get HTML.
 func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 	if a.cfg.Files == nil {
 		http.NotFound(w, r)
@@ -395,7 +401,7 @@ func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := a.files.read(a.cfg.Files, name)
 	if err != nil {
-		if path.Ext(name) != "" {
+		if path.Ext(name) != "" && !opensPage(r) {
 			http.NotFound(w, r)
 			return
 		}
@@ -413,6 +419,20 @@ func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	f.send(w, r)
+}
+
+// opensPage tells whether a browser opens the path as a page: only then does its Accept name
+// text/html. A script, a fetch and Elm's Http send */*, an image and a stylesheet their types.
+func opensPage(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	for _, item := range strings.Split(strings.Join(r.Header.Values("Accept"), ","), ",") {
+		if t, _, _ := strings.Cut(item, ";"); strings.EqualFold(strings.TrimSpace(t), "text/html") {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App[U]) health(c *Ctx[U]) (any, error) {

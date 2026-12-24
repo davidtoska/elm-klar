@@ -31,8 +31,9 @@ type Change struct {
 // database would change it on the way in; so is any other type, and an unsigned value
 // above the int64 range.
 //
-// The row carries the request's tenant (Ctx.Tenant) in tenant_id, NULL when it is 0. In a
-// Run the row names Job.Actor, with user_id NULL.
+// The row carries the request's tenant (Ctx.Tenant) in tenant_id, NULL when it is 0; a route
+// outside every tenant that acts on one of them uses AuditIn. In a Run the row names
+// Job.Actor, with user_id NULL.
 //
 // A change whose handler never calls Audit still gets one row, "request.write" (in a Run,
 // "system.write", and only when it changed rows); Ctx.NoAudit leaves that one out.
@@ -40,6 +41,33 @@ type Change struct {
 // action that starts with "auth." about the same user ("auth.login", "auth.switch" of a
 // demo menu, "auth.sso") tells of that sign-in too and takes its place, so there is one row.
 func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any) error {
+	return c.audit(c.tenant, action, entity, id, summary, detail)
+}
+
+// AuditIn is Audit with the row in the log of the tenant given, instead of the request's own
+// (Ctx.Tenant): for a route outside every tenant that acts on one it learns of on the way,
+// because it creates the tenant or changes its state. The row is otherwise that of Audit: the
+// same user, transaction and rules, and it counts as the handler's audit row. The request
+// itself stays in its own tenant. A tenant of 0 or less is an error; the package does not
+// check that the tenant exists, or that the user may act in it.
+//
+//	app.Route("POST /api/tenants", "tenant.create", func(c *klar.Ctx[*User]) (any, error) {
+//		id, name, err := createTenant(c)
+//		if err != nil {
+//			return nil, err
+//		}
+//		c.Status = http.StatusCreated
+//		return map[string]int64{"id": id}, c.AuditIn(id, "tenant.create", "tenant", id, name+" created", nil)
+//	})
+func (c *Ctx[U]) AuditIn(tenant int64, action, entity string, id any, summary string, detail any) error {
+	if tenant <= 0 {
+		return fmt.Errorf("klar: AuditIn takes a positive tenant, got %d; Audit writes a row in the request's own", tenant)
+	}
+	return c.audit(tenant, action, entity, id, summary, detail)
+}
+
+// audit is Audit with the row in the tenant given, 0 for none.
+func (c *Ctx[U]) audit(tenant int64, action, entity string, id any, summary string, detail any) error {
 	c.audited = true
 	if strings.HasPrefix(action, "auth.") {
 		// A wrong id is addAudit's error below.
@@ -53,7 +81,7 @@ func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any
 			c.loginRow = 0
 		}
 	}
-	_, err := c.addAudit(action, entity, id, summary, detail)
+	_, err := c.addAudit(tenant, action, entity, id, summary, detail)
 	return err
 }
 
@@ -61,23 +89,23 @@ func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any
 // this user.
 func (c *Ctx[U]) auditLogin() (err error) {
 	if c.authUser != c.userID {
-		c.loginRow, err = c.addAudit("auth.login", "user", c.userID, c.User.AuditName()+" signed in", nil)
+		c.loginRow, err = c.addAudit(c.tenant, "auth.login", "user", c.userID, c.User.AuditName()+" signed in", nil)
 	}
 	return err
 }
 
-// addAudit writes a row for the request's user and tenant and answers its id.
-func (c *Ctx[U]) addAudit(action, entity string, id any, summary string, detail any) (int64, error) {
+// addAudit writes a row for the request's user in a tenant (0 for none) and answers its id.
+func (c *Ctx[U]) addAudit(tenant int64, action, entity string, id any, summary string, detail any) (int64, error) {
 	var userID any
 	name := c.system // a Run: user_id NULL
 	if c.signedIn {
 		userID, name = c.userID, c.User.AuditName()
 	}
-	var tenant any
-	if c.tenant != 0 {
-		tenant = c.tenant
+	var tenantID any
+	if tenant != 0 {
+		tenantID = tenant
 	}
-	return insertAudit(c.DB, c.Now(), userID, name, tenant, action, entity, id, summary, detail, c.key)
+	return insertAudit(c.DB, c.Now(), userID, name, tenantID, action, entity, id, summary, detail, c.key)
 }
 
 func writeAudit(db DB, at time.Time, userID any, userName string, tenant any, action, entity string, id any, summary string, detail any, key string) error {

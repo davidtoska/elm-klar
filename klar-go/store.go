@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,17 +65,27 @@ func (t *changeTx) Exec(query string, args ...any) (sql.Result, error) {
 // count as run, the old table is renamed migrations_before_klar, and Open runs only what
 // is new. So keep the old numbering and append. A table migrations of any other shape is
 // left alone.
+//
+// An old table that is already called schema_migrations is taken over by the same rule: it
+// has a version column, no others than applied_at or at and name, and exactly the versions 1
+// to n that the build knows. It is then rebuilt in the package's shape, with the versions and
+// their times kept and the names of Config.Migrations. Since the package needs that name for
+// its own table, any other shape (a gap, more versions than the build has, a column the
+// package does not know) is an error from Open that says what was found, and the table is
+// left as it is.
 type Migration struct {
 	Version int
 	Name    string
 	SQL     string
 }
 
+const schemaMigrations = `
+CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+`
+
 // ownTables are the tables of the package. They are made before the application's
 // migrations, so a migration may read or fill them.
-const ownTables = `
-CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS klar_sessions(
+const ownTables = schemaMigrations + `CREATE TABLE IF NOT EXISTS klar_sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
   last_seen_at TEXT, address TEXT NOT NULL DEFAULT '', second_factor_at TEXT);
 CREATE INDEX IF NOT EXISTS klar_sessions_user ON klar_sessions(user_id);
@@ -167,6 +178,9 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 			return fmt.Errorf("klar: migration %q has version %d, expected %d: versions rise from 1 with no gaps", m.Name, m.Version, i+1)
 		}
 	}
+	if err := adoptOwn(db, migrations, at); err != nil {
+		return err
+	}
 	if err := adopt(db, migrations, at); err != nil {
 		return err
 	}
@@ -195,6 +209,105 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 		}
 	}
 	return nil
+}
+
+// adoptOwn rebuilds a table schema_migrations that an application's own runner made before
+// the package came (CREATE TABLE IF NOT EXISTS in ownTables leaves it as it is). A table with
+// the package's three columns is the package's and is not touched.
+func adoptOwn(db *sql.DB, migrations []Migration, now time.Time) error {
+	if _, ours, err := oldShape(db); err != nil || ours {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Looked at again under the write lock: another process may have rebuilt it meanwhile.
+	at, ours, err := oldShape(tx)
+	if err != nil || ours {
+		return err
+	}
+	rows, err := tx.Query(`SELECT version,` + at + ` FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var times []string
+	for rows.Next() {
+		var v, when any
+		if err = rows.Scan(&v, &when); err != nil {
+			return err
+		}
+		if n, ok := v.(int64); !ok || n != int64(len(times)+1) {
+			found := fmt.Sprint(v)
+			switch t := v.(type) {
+			case nil:
+				found = "NULL"
+			case string:
+				found = strconv.Quote(t)
+			}
+			return fmt.Errorf("klar: the database has a table schema_migrations of its own that cannot be taken over: it has version %s where %d was expected; its versions must be the whole numbers 1 to n with no gaps, as in Config.Migrations", found, len(times)+1)
+		}
+		times = append(times, oldTime(when, now))
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if len(times) > len(migrations) {
+		return fmt.Errorf("klar: the database has a table schema_migrations of its own with versions 1 to %d, but this build knows only %d: it was made by a newer build, or Config.Migrations does not hold the old migrations", len(times), len(migrations))
+	}
+	if _, err = tx.Exec(`DROP TABLE schema_migrations; ` + schemaMigrations); err != nil {
+		return err
+	}
+	for i, t := range times {
+		if _, err = tx.Exec(`INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)`, i+1, migrations[i].Name, t); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// oldShape reads the columns of schema_migrations. ours is true for the package's own shape;
+// otherwise at is the column that holds the time ("NULL" for none), or the error says which
+// columns stand in the way.
+func oldShape(db DB) (at string, ours bool, err error) {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info('schema_migrations')`)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	var columns []string
+	has := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return "", false, err
+		}
+		columns = append(columns, name)
+		has[strings.ToLower(name)] = true
+	}
+	if err = rows.Err(); err != nil {
+		return "", false, err
+	}
+	if has["version"] && has["name"] && has["applied_at"] {
+		return "", true, nil
+	}
+	known := has["version"]
+	for name := range has {
+		known = known && (name == "version" || name == "name" || name == "applied_at" || name == "at")
+	}
+	if !known {
+		return "", false, fmt.Errorf("klar: the database has a table schema_migrations of its own that cannot be taken over: it has the columns %s; the package takes over one with version, and applied_at or at, and keeps its own versions under that name, so rename the table before Open", strings.Join(columns, ", "))
+	}
+	at = "NULL"
+	if has["applied_at"] {
+		at = "applied_at"
+	} else if has["at"] {
+		at = "at"
+	}
+	return at, false, nil
 }
 
 // adopt takes over a database that an application migrated before it used this package.

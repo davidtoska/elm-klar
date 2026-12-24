@@ -256,6 +256,63 @@
 //		return err
 //	})
 //
+// # A list that scrolls
+//
+// A client list that scrolls without pages (ServerList.initScrolling) asks for blocks of 100
+// rows, and its request says each block as a page too: send the query's page and pageSize, with
+// sort and dir, and [Ctx.Page] answers it like any other. Send neither offset nor limit then.
+// (A Klar.Table with blocks of more than 200 rows needs List.MaxPageSize.)
+//
+// A sum over every row that matches is one more query with [Ctx.Filter], as the counts are:
+//
+//	page, err := c.Page(&l, scanInvoice)
+//	if err != nil {
+//		return nil, err
+//	}
+//	cond, args, err := c.Filter(&l)
+//	if err != nil {
+//		return nil, err
+//	}
+//	var sum int64
+//	err = c.DB.QueryRow("SELECT COALESCE(sum(i.amount),0) FROM "+l.From+cond, args...).Scan(&sum)
+//	return struct {
+//		*klar.Page
+//		Sum int64 `json:"sum"`
+//	}{page, sum}, err // {"items":[...],"total":812,"page":1,"pageSize":100,"sum":4711}
+//
+// In a GET the page (its total and items) and the sum are two reads, so a change saved between
+// them is in one and not in the other. That is no matter for a list that is asked again soon.
+// Where the two must agree to the last row (a statement, a balance), let the handler read
+// everything in one transaction before it calls Page; a change route has one already:
+//
+//	tx, err := app.DB().BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true})
+//	if err != nil {
+//		return nil, err
+//	}
+//	defer tx.Rollback()
+//	c.DB = tx
+//
+// A live tail is different. While rows the client was told of with ServerList.rowsAdded wait at
+// the top, its requests skip them: offset is moved by their number (300 becomes 303) and is then
+// no page, while the query's page still says the block without them, so Ctx.Page would answer
+// rows the user has already seen. A client that calls rowsAdded sends offset and limit instead,
+// and the handler reads down to the block with [Ctx.All], whose total is the list's:
+//
+//	// offset and limit are read and bounded by the handler: 0 to 90 000, and 1 to 200
+//	items, skip := []any{}, offset
+//	total, err := c.All(&l, offset+limit, func(rows *sql.Rows) error {
+//		if skip > 0 {
+//			skip--
+//			return nil
+//		}
+//		item, err := scanEvent(rows)
+//		items = append(items, item)
+//		return err
+//	})
+//
+// All reads at most 100 000 rows, the skipped ones too, so this is for the newest part of a
+// log. A list without rowsAdded, refreshed instead, needs none of it.
+//
 // # Tenants
 //
 // An application whose data is split into tenants (organisations, warehouses) sets
@@ -295,8 +352,66 @@
 // List.Tenant and klar_audit.tenant_id hold. It checks that the user may be there, and
 // answers sql.ErrNoRows otherwise, as for a number.
 //
+// A platform route, outside every tenant, that acts on one it learns of on the way (it creates
+// the tenant, or closes it) writes its audit row in that tenant's log with [Ctx.AuditIn]:
+//
+//	return tenant, c.AuditIn(tenant.ID, "tenant.close", "tenant", tenant.ID, tenant.Name+" closed", nil)
+//
 // A record read by id inside a tenant is looked up with "AND tenant_id = ?" and
 // c.Tenant(), and is c.NotFound() when it belongs to another: the package cannot do that.
+//
+// # Acting for someone else
+//
+// A support user who sees the application as a customer does (impersonation) is [Config].Tenant
+// answering another user; an application without tenants sets it too, and answers tenant 0. Keep
+// who acts for whom in a table of the application's, by the id of the real user. Never use
+// [Ctx.SignIn] for it: the session would be the customer's, and so every row in the log.
+//
+//	Tenant: func(c *klar.Ctx[*User], tenant int64) (int64, *User, error) {
+//		as, err := actingFor(c.DB, c.User.ID) // nil for nobody
+//		if err != nil || as == nil {
+//			return 0, c.User, err
+//		}
+//		as.Actor = c.User // the real user; Can answers what the customer may do
+//		return 0, as, nil
+//	},
+//
+//	func (u *User) AuditName() string {
+//		if u.Actor != nil {
+//			return u.Actor.Name
+//		}
+//		return u.Name
+//	}
+//
+// The rest of the request follows: the route's permission, [Ctx.Require] and c.User are the
+// customer's. The audit row keeps the real user: user_id is always the user of the session,
+// whatever Config.Tenant answers, and user_name is the AuditName of the user it answers, so
+// AuditName names the real one as above. Whom they act for has no column: put it in detail,
+// with the address (Ctx.Session().Address) or the device (c.R.UserAgent()) when the log must
+// show them, in one function of the application's that every handler calls instead of Audit:
+//
+//	func audit(c *klar.Ctx[*User], action, entity string, id int64, summary string) error {
+//		detail := map[string]any{"address": c.Session().Address}
+//		if c.User.Actor != nil {
+//			detail["onBehalfOf"] = c.User.ID
+//		}
+//		return c.Audit(action, entity, id, summary, detail)
+//	}
+//
+// The rows the package writes itself (see Tables) have no such detail.
+//
+// A rule for every request (no changes while acting for someone, a time limit on it) is a
+// Problem from Config.Tenant, which runs after the session is read and before the permission is
+// asked. It holds on every route with a session except GET and DELETE /api/session, which go on
+// as the real user in no tenant; on an [Anyone] route the request becomes anonymous instead of
+// refused. A rule about the session itself is [Config].SessionPolicy, asked before Config.Tenant
+// and with the user LoadUser gave.
+//
+// A sign-out that must do more (end the acting, write a row about it) is a route of the
+// application's own that does its work and ends with [Ctx.SignOut], and the client calls that
+// route instead of DELETE /api/session. The package's route still answers, and a session may
+// end with no request at all (after twelve hours, or by [EndSessions]), so nothing may depend
+// on that work having run: give the acting its own end time and check it in Config.Tenant.
 //
 // # The client
 //
@@ -305,6 +420,37 @@
 // sign-out shows no data; every other file with no-cache and an ETag, so the browser asks
 // and gets a 304 while the file is the same; the API with no-store. The client's text files
 // go gzipped, each compressed once: an Elm main.js of 6 MB is about 1.1 MB on the wire.
+//
+// A path that is no file is index.html when a browser opens it as a page (its Accept names
+// text/html), so /orders/12, /parts/A.1 and /users/ada@example.com all work from a link and on
+// reload. To a script, an image, a stylesheet or a fetch, a missing path with a dot in its last
+// segment is a 404, so a wrong /main.js never gets HTML. A path without a dot is index.html for
+// every request.
+//
+// Every answer carries this Content-Security-Policy, which cannot be changed:
+//
+//	default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+//	img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none';
+//	base-uri 'none'; form-action 'self'
+//
+// So a script written inside index.html does not run, nor does an on* attribute: a page with
+// an inline Elm.Main.init() stays blank, with only an error in the browser's console. Scripts,
+// fonts, images and API calls come from this server alone, never from another host (an image
+// may also be a data: or blob: URL). Inline styles are allowed, since Klar.stylesheet is one.
+// Start the client from a file of its own:
+//
+//	<!doctype html>
+//	<html lang="en">
+//	<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Orders</title></head>
+//	<body><script src="/main.js"></script><script src="/start.js"></script></body>
+//	</html>
+//
+// main.js is what elm make writes, and start.js holds the call, with its flags if it has any:
+//
+//	Elm.Main.init();
+//
+// Write the paths from the root ("/main.js", never "main.js"): the same page is served at
+// /orders/12, where "main.js" would mean /orders/main.js.
 //
 // A handler answers a file with [File]. File.Inline lets the browser show an image, a PDF or
 // a plain text in its tab; any other type is always saved.
@@ -373,7 +519,30 @@
 // text that is the plain decimal form of an int64 ("12") is stored as that number, ""
 // as 0, and a text that reads as a number in any other form ("007", "1e3", " 12") is
 // refused, so what is stored is what was given.
-// Write to it only with [Ctx.Audit], in a request or an [App.Run]. A seed, which runs
+// Write to it only with [Ctx.Audit] and [Ctx.AuditIn], in a request or an [App.Run].
+//
+// These are the actions the package writes itself, for an application that gives each action in
+// its log a label:
+//
+//   - auth.login: a sign-in, by POST /api/session or [Ctx.SignIn]. entity "user", entity_id and
+//     user_id the user who signed in. A row of the handler's own about that user whose action
+//     starts with "auth." takes its place.
+//   - auth.logout: a sign-out, by DELETE /api/session or [Ctx.SignOut], and each live session
+//     that a change on an [Anyone] route ends. entity "user", entity_id and user_id the user of
+//     the session. A session that ends by its age, by Config.SessionPolicy or by [EndSessions]
+//     writes none.
+//   - auth.failed: POST /api/session with a wrong password or an unknown address, or refused
+//     with sql.ErrNoRows (by LoadUser, Config.SessionPolicy or Config.Tenant) or with a Problem
+//     of Config.SessionPolicy, whose code is then in detail as {"code"}. entity "user", entity_id
+//     0, user_id NULL and user_name empty; the address is in summary. An attempt the throttle
+//     stops (429) writes none.
+//   - request.write: a change whose handler wrote no row and did not call [Ctx.NoAudit]. entity
+//     "request", entity_id 0, user_id the user (NULL on an Anyone route without a session);
+//     summary is the method and the path.
+//   - system.write: an [App.Run] that changed rows, with a handler that did the same. entity
+//     "system", entity_id 0, user_id NULL, user_name Job.Actor.
+//
+// A seed, which runs
 // before the server, may insert the rows itself, with the same shape:
 //
 //	INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary)
@@ -394,7 +563,7 @@
 //	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 //		return err
 //	}
-//	defer conn.ExecContext(ctx, "ROLLBACK") // does nothing after COMMIT
+//	defer conn.ExecContext(context.Background(), "ROLLBACK") // fails harmlessly after COMMIT
 //	insert, err := conn.PrepareContext(ctx, "INSERT INTO orders(number, customer_id) VALUES(?,?)")
 //	if err != nil {
 //		return err
@@ -408,9 +577,47 @@
 //	_, err = conn.ExecContext(ctx, "COMMIT")
 //	return err
 //
+// Every insert looks up the row each of its foreign keys points at. A seed that must insert in
+// any order (a row before the one it points at) turns that off on its connection, before BEGIN,
+// since the PRAGMA does nothing inside a transaction:
+//
+//	if _, err = conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+//		return err
+//	}
+//	// Above the defer of ROLLBACK, so it runs after it and before conn goes back to the pool.
+//	defer conn.ExecContext(context.Background(), "PRAGMA foreign_keys=ON")
+//
+// and checks the whole database before COMMIT, since nothing else will:
+//
+//	var broken int
+//	if err = conn.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil {
+//		return err
+//	}
+//	if broken > 0 {
+//		return fmt.Errorf("seed: %d foreign keys point at no row", broken)
+//	}
+//
+// Do not expect much speed of it: it saves about half a microsecond a key, and the check takes
+// most of that back (100 000 rows of three keys: 0.22 s with the keys on, 0.08 s with them off
+// and 0.09 s for the check).
+//
+// The package keeps no statistics of the application's tables, so SQLite chooses between two
+// indexes by their shape, not by the data: a status nearly every row has can win over a
+// customer with ten. When a query is slow for that reason, run this once, after the seed or a
+// large import and outside any transaction, before trying INDEXED BY:
+//
+//	_, err := app.DB().Exec("ANALYZE")
+//
+// (200 000 orders, nearly all open, those of one customer: 450 ms before, 0.7 ms after.) From
+// then on plans follow the data as it was that day, in klartest.Scans too, so a test that calls
+// Scans runs ANALYZE only when the application does, and on data of the same shape. The first
+// ANALYZE reaches every connection of the running server; a later one reaches the others only
+// when the server starts again.
+//
 // A database migrated before the package, with a table migrations of versions 1 to n, is
-// taken over on the first Open; the old table stays as migrations_before_klar (see
-// [Migration]).
+// taken over on the first Open; the old table stays as migrations_before_klar. So is one whose
+// own table is called schema_migrations and lacks the package's columns; it is rebuilt in
+// place (see [Migration]).
 //
 // # Tests
 //
