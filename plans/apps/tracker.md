@@ -2014,7 +2014,7 @@ only when all eight others are ticked.
   screen 28. Tests: `TestRoadmapProjectionAndRisk`, `TestRoadmapCaps`. Browser: JE1.
   Done when: both tests pass; JE1 passes; the seed's three fixture epics of WEB read "At
   risk", "Stalled" and done early; `g r` works.
-- [x] 24 Dec 2026, the commit "Add the triage queue to Tracker (E2)" E2 Triage queue (sonnet). Needs: S13. Order: eighth, after E9.
+- [x] 24 Dec 2026, de3f68bf E2 Triage queue (sonnet). Needs: S13. Order: eighth, after E9.
   Server: duplicates suggestion (5.6), queue scope. Client: `Page/Triage.elm` (screen
   29), `g t`, the navigation entry with its count. Tests:
   `TestTriageSuggestionFindsSeededDuplicates`, `TestTriageQueueScope`. Browser: JE2.

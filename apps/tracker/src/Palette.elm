@@ -5,7 +5,8 @@ module Palette exposing (Choice(..), Input, Model, Msg, init, isOpen, open, over
 first. The palette owns its state and its requests; what a pick means is Main's (`Choice`).
 -}
 
-import Api exposing (Failure, Hits)
+import Api exposing (Failure)
+import Api.Search exposing (Hits)
 import Context exposing (Context)
 import Copy.Flow as Flow
 import Copy.Frame as F
@@ -146,7 +147,7 @@ ask ctx text model =
 
     else
         ( { model | generation = model.generation + 1, hits = Remote.Loading }
-        , Api.get ("search?q=" ++ Url.percentEncode text) Api.searchDecoder (Got (model.generation + 1))
+        , Api.get ("search?q=" ++ Url.percentEncode text) Api.Search.hitsDecoder (Got (model.generation + 1))
         )
 
 

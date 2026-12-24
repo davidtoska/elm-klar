@@ -5,7 +5,8 @@ people and comments with the counts of the server, matches highlighted, paged. T
 the tab and the page (`/search?q=ada&kind=people&page=2`).
 -}
 
-import Api exposing (Failure, Hits)
+import Api exposing (Failure)
+import Api.Search exposing (Hits)
 import Browser.Dom as Dom
 import Context exposing (Context)
 import Copy.Frame as F
@@ -145,7 +146,7 @@ ask text model =
         ( { model | asked = text, generation = generation, hits = refreshed model.hits }
         , Api.get
             ("search?q=" ++ Url.percentEncode (String.trim text) ++ "&kind=" ++ kindName (Tabs.active model.tabs) ++ "&page=" ++ String.fromInt model.page)
-            Api.searchDecoder
+            Api.Search.hitsDecoder
             (Got generation)
         )
 
