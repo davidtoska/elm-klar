@@ -1981,7 +1981,7 @@ Order. Lanes take the first open slice whose needs are met, top to bottom.
   S2-S23, X1 and X10 `[x]` take optional slices. After it: an open required slice
   first, then Z1, then Z2.
 
-- [~] HASH (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, `go test -short` 69 s of 20 on a busy machine) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
+- [~] d5973774 (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, `go test -short` 69 s of 20 on a busy machine) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
   measurements need a machine without lanes.
   Run 1 (a lane, any run after G): `scripts/perf.mjs`; `TestListBudgets`,
   `TestDefaultListsUseIndexes`, `TestStepBudget` beside `TestFullSeedBudget`, all gated
