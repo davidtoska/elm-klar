@@ -299,13 +299,17 @@ cell of a `required` column says that it is required: leave `required` off a col
 raw text you quote (the server's problem holds the cell back just as well). To save, send
 every row, with the edited ones in place of their originals (`changes` has only those):
 
-    corrected : List Line
-    corrected =
+    ImportClicked ->
         let
             edited =
                 Dict.fromList (List.map (\change -> ( change.id, change.after )) (Grid.changes (gridAttributes model) model.grid))
+
+            corrected =
+                Remote.toMaybe model.lines
+                    |> Maybe.withDefault []
+                    |> List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line)
         in
-        List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line) lines
+        ( model, importLines corrected )
 
 
 ## Saving row by row
