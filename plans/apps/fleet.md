@@ -1983,7 +1983,7 @@ they are not a promise.
   `TestMessagesInNorwegian` covers one failing request per area (12+ areas).
   Must not touch: behaviour.
 
-- [x] HASH32 (one key list at the root, palette with server search, search page, drafts kept over a session end; browser-keys 7/7) **F32 Palette, search, keyboard, narrow, session** (opus if available; needs: F31)
+- [x] 2a8167ee (one key list at the root, palette with server search, search page, drafts kept over a session end; browser-keys 7/7) **F32 Palette, search, keyboard, narrow, session** (opus if available; needs: F31)
   Goal: the cross-cutting items of section 7 and the remaining common cases.
   Work: `/api/search` by scope; `CommandPalette` with the four sections and recents;
   `Page/Search.elm`; all shortcuts and `ShortcutHelp`; focus after route change; the wide-screen
