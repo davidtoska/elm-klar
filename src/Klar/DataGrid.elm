@@ -542,7 +542,7 @@ import Klar.DataGrid.Selection exposing (farCorner, selectedRange, targetAt)
 import Klar.DataGrid.Series as Series
 import Klar.DataGrid.Types exposing (Action(..), Amounts(..), ColumnData, Config, Editing, Env, Kind(..), Known, Outcome(..), RowSave(..), Scope(..), Search, StateData, Total(..), Write(..))
 import Klar.DataGrid.Update as Update
-import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, editedCells, isErr, isSearched, keyed, pinCount, removeColumnId, rowProblems, seenIn, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
+import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, editedCells, isErr, isSearched, keyed, pinCount, removeColumnId, rowProblems, seenIn, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt, written)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 import Klar.Date as Date exposing (Date)
@@ -1804,7 +1804,7 @@ changes attributes (State s) =
                     let
                         valid =
                             editedCells config s key row
-                                |> List.filterMap (\e -> Result.toMaybe e.verdict |> Maybe.map (\write -> ( e.column.id, write )))
+                                |> List.filter (\e -> not (isErr e.verdict))
                     in
                     if List.isEmpty valid then
                         Nothing
@@ -1813,8 +1813,8 @@ changes attributes (State s) =
                         Just
                             { id = toId row
                             , before = row
-                            , after = List.foldl (\( _, write ) acc -> write acc) row valid
-                            , columns = List.map (Tuple.first >> ColumnId) valid
+                            , after = written row valid
+                            , columns = List.map (\e -> ColumnId e.column.id) valid
                             }
                 )
                 (keyed config)

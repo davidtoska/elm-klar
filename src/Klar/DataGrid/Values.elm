@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, removeColumnId, rowProblems, rowSaveOf, seenIn, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
+module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, removeColumnId, rowProblems, rowSaveOf, seenIn, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt, written)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -96,8 +96,16 @@ draftOf config s key row =
     written row (editedCells config s key row)
 
 
+{-| The row with its valid edits written in, those of the `moneyIn` columns last, wherever
+the columns stand: the `set` of the currency column may empty the amount (`baseOf` has read
+the typed text in the new currency by then), and must not empty the one just typed.
+-}
 written : row -> List (Edited row) -> row
-written =
+written row edits =
+    let
+        ( amounts, others ) =
+            List.partition (\e -> readsCurrency e.column) edits
+    in
     List.foldl
         (\e r ->
             case e.verdict of
@@ -107,6 +115,8 @@ written =
                 Err _ ->
                     r
         )
+        row
+        (others ++ amounts)
 
 
 {-| The row as a cell of this column reads it: a `computed` column the row as it is being

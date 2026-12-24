@@ -97,26 +97,41 @@ attributesFor how rows =
     , Grid.settings (Settings.withLocale how.locale Settings.default)
     , Grid.columns
         [ Grid.number quantity { header = "Quantity", get = .quantity, set = \v l -> { l | quantity = v } } |> Grid.whole
-        , Grid.choice currencyIds
-            currency
-            { header = "Currency"
-            , options = List.map (\c -> Select.option c (Money.currencyCode c)) [ Money.nok, Money.eur, Money.jpy ]
-            , get = .currency >> Just
-            , set =
-                \v l ->
-                    let
-                        next =
-                            Maybe.withDefault l.currency v
-                    in
-                    { l | currency = next, price = how.moved next l.price }
-            }
-            |> Grid.required
-        , Grid.moneyIn .currency price { header = "Price", get = .price, set = \v l -> { l | price = v } } |> how.footer
-        , Grid.computedMoney total { header = "Total", get = lineTotal } |> how.footer
+        , currencyColumn how
+        , priceColumn how
+        , totalColumn how
         , Grid.money Money.nok saved { header = "Saved", get = .saved, set = \v l -> { l | saved = v } } |> Grid.readOnly
         ]
     ]
         ++ how.extra
+
+
+currencyColumn : How -> Grid.Column Line
+currencyColumn how =
+    Grid.choice currencyIds
+        currency
+        { header = "Currency"
+        , options = List.map (\c -> Select.option c (Money.currencyCode c)) [ Money.nok, Money.eur, Money.jpy ]
+        , get = .currency >> Just
+        , set =
+            \v l ->
+                let
+                    next =
+                        Maybe.withDefault l.currency v
+                in
+                { l | currency = next, price = how.moved next l.price }
+        }
+        |> Grid.required
+
+
+priceColumn : How -> Grid.Column Line
+priceColumn how =
+    Grid.moneyIn .currency price { header = "Price", get = .price, set = \v l -> { l | price = v } } |> how.footer
+
+
+totalColumn : How -> Grid.Column Line
+totalColumn how =
+    Grid.computedMoney total { header = "Total", get = lineTotal } |> how.footer
 
 
 attributes : List (Grid.Attribute String Line Grid.Msg)
@@ -264,6 +279,35 @@ suite =
                     in
                     cellIn (Grid.view identity emptied (Grid.setCells emptied [ { id = "a", column = currency, text = "EUR" } ] start)) "a" price
                         |> Query.hasNot [ S.text "NOK\u{00A0}10.00" ]
+            , test "a price typed with a new currency is kept, whichever column comes first" <|
+                \_ ->
+                    let
+                        columnsIn order =
+                            attributesFor { plain | moved = \_ _ -> Nothing } lines
+                                ++ [ Grid.columns (List.map (\column -> column { plain | moved = \_ _ -> Nothing }) order) ]
+
+                        read order cells =
+                            let
+                                attrs =
+                                    columnsIn order
+
+                                state =
+                                    Grid.setCells attrs (List.map (\( column, text ) -> { id = "a", column = column, text = text }) cells) start
+                            in
+                            ( Grid.changes attrs state |> List.map (\change -> ( change.columns, change.after.price ))
+                            , cellIn (Grid.view identity attrs state) "a" total |> Query.has [ S.text "EUR\u{00A0}25.00" ]
+                            )
+
+                        both =
+                            [ ( currency, "EUR" ), ( price, "12.50" ) ]
+                    in
+                    Expect.all
+                        [ \_ -> read [ currencyColumn, priceColumn, totalColumn ] both |> Tuple.first |> Expect.equal [ ( [ currency, price ], amount Money.eur 1250 ) ]
+                        , \_ -> read [ priceColumn, currencyColumn, totalColumn ] both |> Tuple.first |> Expect.equal [ ( [ price, currency ], amount Money.eur 1250 ) ]
+                        , \_ -> read [ priceColumn, totalColumn, currencyColumn ] both |> Tuple.second
+                        , \_ -> read [ priceColumn, currencyColumn, totalColumn ] [ ( currency, "EUR" ) ] |> Tuple.first |> Expect.equal [ ( [ currency ], Nothing ) ]
+                        ]
+                        ()
             , test "the code of another currency is a problem, never an amount of the row's currency" <|
                 \_ -> write [ ( "b", price, "NOK 7" ), ( "a", price, "NOK 7" ) ] start |> problems |> Expect.equal [ ( "b", "NOK 7" ) ]
             , test "a paste over the currency and the price reads both, and is one undo step" <|
