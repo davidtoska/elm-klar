@@ -9,7 +9,7 @@ import Api.Print
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Api.Stock
 import Api.Supply
-import App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, get, listDid, scoped, settleReply)
+import App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, get, listDid, scoped, settleReply, viewsEnv)
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -91,7 +91,7 @@ pagesMsg inner model =
             settleReply generation result model (set (\r p -> { p | batch = r })) (settled model.pages.batch)
 
         LevelsMsg msg ->
-            Page.StockLevels.update (scoped model) msg model.pages.levels |> levelsDid model
+            Page.StockLevels.update (viewsEnv model) msg model.pages.levels |> levelsDid model
 
         LedgerMsg msg ->
             Page.Ledger.update (scoped model) msg model.pages.ledger |> ledgerDid model
@@ -211,7 +211,7 @@ pagesMsg inner model =
                     ( model, Cmd.none )
 
         InvoicesMsg msg ->
-            Page.Invoices.update (scoped model) msg model.pages.invoices |> invoicesDid model
+            Page.Invoices.update (viewsEnv model) msg model.pages.invoices |> invoicesDid model
 
         ShipmentsMsg msg ->
             Page.Shipments.update (scoped model) msg model.pages.shipments |> shipmentsDid model
@@ -390,7 +390,7 @@ refreshPages screen base workspaceCmd =
             ( { base | pages = { pages | batch = fresh pages.batch .id } }, load ("stock/" ++ id) Api.Stock.batchDecoder BatchReply )
 
         Just ShowStockLevels ->
-            Page.StockLevels.enter (scoped base) base.query (again pages.levels) |> levelsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.StockLevels.enter (viewsEnv base) base.query (again pages.levels) |> levelsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowLedger ->
             Page.Ledger.enter (scoped base) base.query pages.ledger |> ledgerDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
@@ -402,7 +402,7 @@ refreshPages screen base workspaceCmd =
             Page.Purchases.enter (scoped base) base.query (again pages.purchases) |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowInvoices ->
-            Page.Invoices.enter (scoped base) base.query (again pages.invoices) |> invoicesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.Invoices.enter (viewsEnv base) base.query (again pages.invoices) |> invoicesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowShipment ->
             Page.Shipment.load (scoped base) id pages.shipment |> (\( m, cmd ) -> ( { base | pages = { pages | shipment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ShipmentMsg >> PagesMsg) cmd ] ))
@@ -457,7 +457,7 @@ sameRoutePages screen model =
             Page.Requests.enter (scoped model) model.query model.pages.requests |> requestsDid model
 
         Just ShowStockLevels ->
-            Page.StockLevels.enter (scoped model) model.query model.pages.levels |> levelsDid model
+            Page.StockLevels.enter (viewsEnv model) model.query model.pages.levels |> levelsDid model
 
         Just ShowLedger ->
             Page.Ledger.enter (scoped model) model.query model.pages.ledger |> ledgerDid model
@@ -466,7 +466,7 @@ sameRoutePages screen model =
             Page.Purchases.enter (scoped model) model.query model.pages.purchases |> purchasesDid model
 
         Just ShowInvoices ->
-            Page.Invoices.enter (scoped model) model.query model.pages.invoices |> invoicesDid model
+            Page.Invoices.enter (viewsEnv model) model.query model.pages.invoices |> invoicesDid model
 
         Just ShowShipments ->
             Page.Shipments.enter (scoped model) model.query model.pages.shipments |> shipmentsDid model

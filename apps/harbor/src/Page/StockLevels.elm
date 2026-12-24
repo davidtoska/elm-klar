@@ -30,16 +30,19 @@ import Klar.Tooltip as Tooltip
 import Narrowed
 import Route
 import Url.Builder
+import Views
 
 
 type alias Model =
     { list : ServerList.State String Level
+    , views : Views.Model
     , asked : Bool
     }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Level)
+    = ViewsMsg Views.Msg
+    | ListMsg (ServerList.Msg Level)
     | Answered ServerList.Request (Result Failure (ServerList.Answer Level))
     | SetBelow String
     | ClearFilters
@@ -50,8 +53,10 @@ init =
     { list =
         (ServerList.init "stock-levels" []).state
             |> ServerList.setParamNames (Narrowed.names "stock")
+            |> ServerList.setViewParamNames (Narrowed.names "stock")
             |> ServerList.setDefaultSort [ ( Table.columnId "title", Table.Ascending ) ]
             |> .state
+    , views = Views.init
     , asked = False
     }
 
@@ -60,13 +65,13 @@ type alias Out =
     Result () (Maybe String)
 
 
-enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
-enter scope query model =
+enter : Views.Env -> String -> Model -> ( Model, Cmd Msg, Out )
+enter env query model =
     let
         step =
             ServerList.fromQueryString query model.list
     in
-    follow scope
+    follow env
         model
         (if List.isEmpty step.requests && not model.asked then
             ServerList.refresh step.state
@@ -76,11 +81,25 @@ enter scope query model =
         )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update scope msg model =
+update : Views.Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update env msg model =
     case msg of
+        ViewsMsg inner ->
+            case Views.received inner model.views of
+                ( views, Views.Show all ) ->
+                    follow env { model | views = views } (ServerList.setViews all model.list)
+
+                ( views, Views.Again ) ->
+                    follow env { model | views = views } (ServerList.setViews (ServerList.savedViews model.list) model.list)
+
+                ( views, Views.Stay ) ->
+                    ( { model | views = views }, Cmd.none, Ok Nothing )
+
+                ( _, Views.SignedOut ) ->
+                    ( model, Cmd.none, Err () )
+
         ListMsg inner ->
-            follow scope model (ServerList.update inner model.list)
+            follow env model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -89,24 +108,29 @@ update scope msg model =
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
                 Ok answer ->
-                    follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                    follow env model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         SetBelow value ->
-            follow scope model (ServerList.setParams [ ( "below", value ) ] model.list)
+            follow env model (ServerList.setParams [ ( "below", value ) ] model.list)
 
         ClearFilters ->
-            follow scope model (ServerList.fromQueryString "" model.list)
+            follow env model (ServerList.fromQueryString "" model.list)
 
 
-follow : (String -> String) -> Model -> ServerList.Step String Level -> ( Model, Cmd Msg, Out )
-follow scope model step =
-    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+follow : Views.Env -> Model -> ServerList.Step String Level -> ( Model, Cmd Msg, Out )
+follow env model step =
+    let
+        ( views, viewsCmd ) =
+            Views.sync env "stock-levels" step.save (ServerList.savedViews step.state) model.views
+    in
+    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests), views = views }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -194,13 +218,16 @@ view ctx config model =
                     :: exportButton
                 )
             ]
-        , SegmentedControl.view
-            [ SegmentedControl.id "levels-below"
-            , SegmentedControl.label (S.quickFilter locale)
-            , SegmentedControl.options [ SegmentedControl.option "" (S.allLevels locale), SegmentedControl.option "true" (S.belowReorder locale) ]
-            , SegmentedControl.selected (belowOf (ServerList.params model.list))
-            , SegmentedControl.onChange (SetBelow >> config.toMsg)
-            , SegmentedControl.settings settings
+        , Layout.row [ Layout.gap 3, Layout.wrap ]
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) (Views.attributes settings (ViewsMsg >> config.toMsg) model.views) model.list
+            , SegmentedControl.view
+                [ SegmentedControl.id "levels-below"
+                , SegmentedControl.label (S.quickFilter locale)
+                , SegmentedControl.options [ SegmentedControl.option "" (S.allLevels locale), SegmentedControl.option "true" (S.belowReorder locale) ]
+                , SegmentedControl.selected (belowOf (ServerList.params model.list))
+                , SegmentedControl.onChange (SetBelow >> config.toMsg)
+                , SegmentedControl.settings settings
+                ]
             ]
         , Narrowed.note ctx "stock" (Route.listHref org "stock-levels" "") (List.filter (\( name, _ ) -> name /= "below") (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)

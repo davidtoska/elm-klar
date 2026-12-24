@@ -11,6 +11,10 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H24, search, palette, shortcuts, saved views)
+
+Server: `GET P/search?q=` (up to eight hits a kind with the number there are; `kind` and `id` name one record), `GET`/`PUT P/views/{quotations,orders,invoices,stock-levels}` (`server/search.go`, migration 7 `saved_views`): the organisation's shared views are seeded and nobody can change them, the person's own are replaced as a whole. Client: `Palette.elm` (palette, shortcut help and the list of shortcuts, all built from the person's permissions), `Page/Search.elm`, `Views.elm` (what a `ServerList` page needs to keep its views on the server). Keys: `Ctrl+K` palette, `?` help, `g` then `h o q c p s d i`, `/` search this list, `n` new, `e` edit, `Ctrl+S` save the lines of a quotation; `g w` comes with My work (H26). Sign out moved to the account menu, where the narrow top bar has room for it. When another person signs in on the page, every list, search and recent record of the last one is dropped. Tests: `TestSearchScope`, `TestSavedViewsPerUserAndShared`, `scripts/browser-keyboard.test.mjs` (C11).
+
 ## Status (H23, reports)
 
 Server: `GET P/reports/{sales,delivery,receivables}` with `from`, `to` and `group`, and `receivables.csv` (`server/reports.go`; `reports.read`, and `finance.read` for the receivables). Each report's chart and table are one set of rows, and each row carries the list it was counted from (`quick=placed`, `createdFrom`, `lostReason` and `quick=promised` are new list filters). Client: `Page/Reports.elm` (state, period and grouping in the address) with `Page/ReportSales.elm`, `ReportDelivery.elm` and `ReportReceivables.elm`. Tests: the four `TestReport...` and `scripts/browser-reports.test.mjs` (J9).

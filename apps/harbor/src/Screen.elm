@@ -18,6 +18,7 @@ type Screen
     | ShowSettings
     | ShowHome
     | ShowReport String
+    | ShowSearch
     | ShowRecords
     | ShowCustomers
     | ShowCustomer
@@ -92,6 +93,9 @@ allowedScreen user route =
 
         Route.Print _ _ ->
             ShowPrint
+
+        Route.Search ->
+            ShowSearch
 
         Route.Settings ->
             ShowSettings

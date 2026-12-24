@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startHarbor, harborSignIn, see, problems, apiLogin, getApi, users } from './lib-harbor.mjs';
+import { startHarbor, harborSignIn, signOut, see, problems, apiLogin, getApi, users } from './lib-harbor.mjs';
 
 // Finance (H20). J8 the three-way match: Priya matches an invoice inside the tolerance, a price
 // variance is disputed with its line toned and named, a duplicate is voided, and the queue goes on
@@ -122,6 +122,6 @@ test('Invoices list: overdue and variance narrow it, the count is the server\'s;
 }));
 
 async function harborSignOut(page) {
-  await page.evaluate('[...document.querySelectorAll("button")].find(b => b.innerText.trim() === "Sign out").click()');
+  await signOut(page);
   await page.wait('!!document.querySelector("#sign-in")', 'signed out');
 }

@@ -2,7 +2,7 @@ port module Main exposing (main)
 
 import Api exposing (User)
 import Api.Records
-import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentActor, currentUser, customersDid, get, orderDid, ordersDid, quotationsDid, scoped, settleReply)
+import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentActor, currentUser, customersDid, get, orderDid, ordersDid, quotationsDid, scoped, settleReply, viewsEnv)
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -32,6 +32,7 @@ import Page.Record
 import Page.SignIn as SignIn
 import Pages
 import PagesUpdate
+import Palette
 import Preferences
 import Route
 import Screen exposing (Screen(..), isNoAccess, screenOf)
@@ -52,7 +53,7 @@ main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
-        , update = update
+        , update = \msg model -> openWanted (update msg model)
         , view = View.view
         , subscriptions = \model -> Sub.batch [ Time.every 5000 Tick, Sub.map LiveMsg (Live.subscriptions model.live), Shortcut.subscription ShortcutMsg (App.shortcuts model) model.shortcuts ]
         , onUrlRequest = LinkClicked
@@ -95,6 +96,8 @@ init flags url key =
       , shortcuts = Shortcut.init
       , live = Live.init
       , pages = Pages.initPages
+      , palette = Palette.init
+      , wanted = Nothing
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -171,13 +174,13 @@ refresh model =
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
 
                     ( ShowOrders, _ ) ->
-                        Orders.enter (scoped model) model.query (PagesUpdate.again model.orders) |> ordersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+                        Orders.enter (viewsEnv model) model.query (PagesUpdate.again model.orders) |> ordersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
                     ( ShowOrder, Route.Item _ id ) ->
                         Page.Order.load (scoped model) id model.order |> Tuple.mapBoth (\order -> { base | order = order }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map OrderMsg cmd ])
 
                     ( ShowQuotations, _ ) ->
-                        Quotations.enter (scoped model) model.query (PagesUpdate.again model.quotations) |> quotationsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+                        Quotations.enter (viewsEnv model) model.query (PagesUpdate.again model.quotations) |> quotationsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
                     ( ShowQuotation, Route.Item _ id ) ->
                         Page.Quotation.load (scoped model) id model.quotation |> Tuple.mapBoth (\quotation -> { base | quotation = quotation }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map QuotationMsg cmd ])
@@ -226,15 +229,18 @@ update msg model =
                                             Customers.enter (scoped next) next.query next.customers |> customersDid next
 
                                         Just ShowOrders ->
-                                            Orders.enter (scoped next) next.query next.orders |> ordersDid next
+                                            Orders.enter (viewsEnv next) next.query next.orders |> ordersDid next
 
                                         Just ShowQuotations ->
-                                            Quotations.enter (scoped next) next.query next.quotations |> quotationsDid next
+                                            Quotations.enter (viewsEnv next) next.query next.quotations |> quotationsDid next
 
                                         Just ShowRecords ->
                                             refresh next
 
                                         Just (ShowReport _) ->
+                                            refresh next
+
+                                        Just ShowSearch ->
                                             refresh next
 
                                         screen ->
@@ -274,8 +280,11 @@ update msg model =
                                                         Table.init "records"
                                                 , shell = AppShell.setPage (View.navigation next) (Route.kind route) shell
                                             }
+
+                                    ( visited, visitCmd ) =
+                                        App.visit loaded
                                 in
-                                ( loaded, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd ] )
+                                ( { visited | wanted = Maybe.andThen (whenKind (Route.kind route)) visited.wanted }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd, visitCmd ] )
 
                             _ ->
                                 ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
@@ -517,13 +526,28 @@ update msg model =
             Page.Order.update inner model.order |> orderDid model
 
         QuotationsMsg inner ->
-            Quotations.update (scoped model) inner model.quotations |> quotationsDid model
+            Quotations.update (viewsEnv model) inner model.quotations |> quotationsDid model
 
         QuotationMsg inner ->
             App.quotationMsg inner model
 
         ShortcutMsg inner ->
-            App.shortcutMsg inner model
+            case Shortcut.update (App.shortcuts model) inner model.shortcuts of
+                ( shortcuts, Just fired ) ->
+                    update fired { model | shortcuts = shortcuts }
+
+                ( shortcuts, Nothing ) ->
+                    ( { model | shortcuts = shortcuts }, Cmd.none )
+
+        PaletteMsg inner ->
+            let
+                ( palette, cmd, out ) =
+                    Palette.update (scoped model) inner model.palette
+
+                ( next, more ) =
+                    paletteDid out { model | palette = palette }
+            in
+            ( next, Cmd.batch [ Cmd.map PaletteMsg cmd, more ] )
 
         PagesMsg inner ->
             PagesUpdate.pagesMsg inner model
@@ -556,6 +580,83 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+{-| What the palette or a shortcut asks of Main.
+-}
+paletteDid : Palette.Out -> Model -> ( Model, Cmd Msg )
+paletteDid out model =
+    case out of
+        Palette.Stay ->
+            ( model, Cmd.none )
+
+        Palette.Follow href ->
+            ( model, Nav.pushUrl model.key href )
+
+        Palette.SignedOut failure ->
+            ( authenticationFailure failure model, Cmd.none )
+
+        Palette.Perform Palette.SwitchLanguage ->
+            update ToggleLocale model
+
+        Palette.Perform (Palette.Mode mode) ->
+            update (SetMode mode) model
+
+        Palette.Perform (Palette.Density density) ->
+            update (SetDensity density) model
+
+        Palette.Perform Palette.SignOut ->
+            update Logout model
+
+        Palette.Perform Palette.FocusSearch ->
+            ( model, App.searchBox model |> Maybe.map (\id -> Klar.focus id NoOp) |> Maybe.withDefault Cmd.none )
+
+        Palette.Perform (Palette.Create name) ->
+            let
+                kind =
+                    if name == "" then
+                        Route.kind model.route
+
+                    else
+                        name
+            in
+            if kind == "customers" then
+                ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org "customers" "new")) )
+
+            else
+                -- The form is the one the list page has: go there, and `openWanted` opens it.
+                ( { model | wanted = Just kind }
+                , if model.route == Route.forKind model.route.org kind then
+                    Cmd.none
+
+                  else
+                    Nav.pushUrl model.key (Route.href (Route.forKind model.route.org kind))
+                )
+
+
+{-| "New quotation" from another page: the form opens when the list has told how it looks.
+-}
+openWanted : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+openWanted ( model, cmd ) =
+    if model.wanted /= Nothing && model.wanted == Just (Route.kind model.route) && not (Command.isOpen model.command) then
+        case App.createAction model of
+            Just action ->
+                update (CommandMsg (Command.OpenAction action)) { model | wanted = Nothing } |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+            Nothing ->
+                ( model, cmd )
+
+    else
+        ( model, cmd )
+
+
+whenKind : String -> String -> Maybe String
+whenKind kind wanted =
+    if kind == wanted then
+        Just wanted
+
+    else
+        Nothing
 
 
 {-| What a link asked the generic list to show only (`#/harbor/returns?quick=open`), for the server.
@@ -600,7 +701,15 @@ signedIn user model =
             }
 
         ( loaded, cmd ) =
-            refresh next
+            refresh
+                (if same then
+                    next
+
+                 else
+                    -- Another person: nothing the last one read, chose or searched for stays.
+                    { next | customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
+                )
+                |> (\( entered, enterCmd ) -> App.visit entered |> Tuple.mapSecond (\visitCmd -> Cmd.batch [ enterCmd, visitCmd ]))
 
         ( live, liveCmd ) =
             Live.signedIn (liveEnv loaded) loaded.live

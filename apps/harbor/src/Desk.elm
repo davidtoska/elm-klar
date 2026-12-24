@@ -1,4 +1,4 @@
-module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
@@ -14,6 +14,7 @@ import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
 import Page.Reports
+import Page.Search
 import Route
 import Screen exposing (Screen(..))
 
@@ -23,6 +24,7 @@ type alias Model =
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
     , reports : Page.Reports.Model
+    , search : Page.Search.Model
     }
 
 
@@ -31,6 +33,7 @@ type Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
     | ReportsMsg Page.Reports.Msg
+    | SearchMsg Page.Search.Msg
 
 
 type Out
@@ -53,7 +56,7 @@ type alias Env =
 
 init : Model
 init =
-    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init }
+    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -68,6 +71,10 @@ enter env screen model =
         ShowReport name ->
             Page.Reports.enter env.scope name env.query model.reports
                 |> (\( reports, cmd ) -> Just ( { model | reports = reports }, Cmd.map ReportsMsg cmd, Stay ))
+
+        ShowSearch ->
+            Page.Search.enter env.scope env.query model.search
+                |> (\( search, cmd ) -> Just ( { model | search = search }, Cmd.map SearchMsg cmd, Stay ))
 
         ShowInvoice ->
             Just
@@ -134,6 +141,24 @@ update env msg model =
                     Open (Route.listHref env.ctx.user.actor.org kind query)
 
                 Page.Reports.SignedOut failure ->
+                    SignedOut failure
+            )
+
+        SearchMsg inner ->
+            let
+                ( search, cmd, out ) =
+                    Page.Search.update env.scope inner model.search
+            in
+            ( { model | search = search }
+            , Cmd.map SearchMsg cmd
+            , case out of
+                Page.Search.Stay ->
+                    Stay
+
+                Page.Search.Query query ->
+                    Open (Route.listHref env.ctx.user.actor.org "search" query)
+
+                Page.Search.SignedOut failure ->
                     SignedOut failure
             )
 
@@ -207,6 +232,13 @@ decided env screen model =
             Nothing
 
 
+{-| The page of a record for this person: a customer has offers and orders in the portal.
+-}
+recordHref : Context -> String -> String -> String
+recordHref ctx kind id =
+    Route.href (Route.forPerson ctx.user.actor.role ctx.user.actor.org kind id)
+
+
 view : Context -> (Msg -> msg) -> Parts.Config msg -> (String -> String) -> Screen -> Model -> Html msg
 view ctx toMsg config scope screen model =
     case screen of
@@ -215,6 +247,9 @@ view ctx toMsg config scope screen model =
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)
+
+        ShowSearch ->
+            Page.Search.view ctx (recordHref ctx) model.search |> Html.map (SearchMsg >> toMsg)
 
         ShowInvoice ->
             Page.Invoice.view ctx config model.invoice

@@ -2,6 +2,7 @@ module Route exposing
     ( Page(..)
     , Route
     , forKind
+    , forPerson
     , forRecord
     , home
     , href
@@ -21,6 +22,7 @@ module Route exposing
 
     #/harbor/home                  Home         (the dashboard, H22; `#/harbor/work` reads the same until H26)
     #/harbor/reports/sales         Report "sales"  (delivery and receivables too; `#/harbor/reports` is the first)
+    #/harbor/search?q=beacon       Search       (every kind the person may read, H24)
     #/harbor/settings              Settings
     #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
     #/harbor/orders                Kind "orders"
@@ -45,6 +47,7 @@ import Url exposing (Url)
 type Page
     = Home
     | Report String
+    | Search
     | Settings
     | Audit
     | Portal
@@ -85,6 +88,9 @@ forKind org name =
         "portal" ->
             Route org Portal
 
+        "search" ->
+            Route org Search
+
         "report-sales" ->
             Route org (Report "sales")
 
@@ -105,6 +111,21 @@ forRecord org name id =
 
     else
         Route org (Item name id)
+
+
+{-| The page a person opens a record on: a customer has its offers and orders in the portal.
+-}
+forPerson : String -> String -> String -> String -> Route
+forPerson role org name id =
+    case ( role, name ) of
+        ( "customer", "orders" ) ->
+            Route org (PortalOrder id)
+
+        ( "customer", "quotations" ) ->
+            Route org (PortalOffer id)
+
+        _ ->
+            forRecord org name id
 
 
 parse : Url -> Route
@@ -161,6 +182,9 @@ pageOf segments =
 
             else
                 NotFound ("reports/" ++ name)
+
+        [ "search" ] ->
+            Search
 
         [ "settings" ] ->
             Settings
@@ -224,6 +248,9 @@ href route =
                 Report name ->
                     "/reports/" ++ name
 
+                Search ->
+                    "/search"
+
                 Settings ->
                     "/settings"
 
@@ -284,6 +311,9 @@ kind route =
 
         Report name ->
             "report-" ++ name
+
+        Search ->
+            "search"
 
         Settings ->
             "settings"
@@ -350,6 +380,9 @@ title locale route =
 
         Report name ->
             Copy.kind locale ("report-" ++ name)
+
+        Search ->
+            Copy.kind locale "search"
 
         Settings ->
             Copy.settings locale

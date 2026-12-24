@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, currentActor, currentUser, customersDid, get, listDid, onSameRoute, orderDid, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, settleReply, shortcutMsg, shortcuts)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, onSameRoute, orderDid, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
 
 {-| Main's model, its messages and the small helpers every part of Main uses. `Pages` holds the screens' state.
 -}
@@ -12,6 +12,8 @@ import Browser
 import Browser.Navigation as Nav
 import Command
 import Context exposing (Context)
+import Copy
+import Copy.Quotation as T
 import Desk
 import Dict
 import File exposing (File)
@@ -53,10 +55,12 @@ import Page.Shipments
 import Page.SignIn as SignIn
 import Page.StockLevels
 import Pages exposing (Pages, PagesMsg(..))
+import Palette
 import Route exposing (Route)
 import Screen exposing (Screen(..))
 import Task
 import Time
+import Views
 
 
 type alias Model =
@@ -89,6 +93,8 @@ type alias Model =
     , shortcuts : Shortcut.State
     , pages : Pages
     , live : Live.Model
+    , palette : Palette.Model
+    , wanted : Maybe String
     }
 
 
@@ -128,6 +134,7 @@ type Msg
     | QuotationMsg Page.Quotation.Msg
     | QuotationsMsg Quotations.Msg
     | ShortcutMsg Shortcut.Msg
+    | PaletteMsg Palette.Msg
     | PagesMsg PagesMsg
     | NoOp
 
@@ -145,6 +152,13 @@ currentActor model =
 context : Model -> User -> Context
 context model user =
     Context.init model.settings user model.nonce
+
+
+{-| What a list with saved views needs (`Views`).
+-}
+viewsEnv : Model -> Views.Env
+viewsEnv model =
+    { scope = scoped model, locale = Settings.locale model.settings, seed = model.nonce }
 
 
 scoped : Model -> String -> String
@@ -181,7 +195,7 @@ ordersMsg : Orders.Msg -> Model -> ( Model, Cmd Msg )
 ordersMsg inner model =
     case currentUser model of
         Just user ->
-            Orders.update (context model user) (scoped model) inner model.orders |> ordersDid model
+            Orders.update (context model user) (viewsEnv model) inner model.orders |> ordersDid model
 
         Nothing ->
             ( model, Cmd.none )
@@ -248,25 +262,133 @@ quotationDid model ( quotation, cmd, out ) =
 
 
 {-| The root list of keyboard shortcuts (Klar.Shortcut: one list at the root, built from the
-route): `Mod+S` saves the lines of the quotation workspace, also from inside a grid cell.
+route): the palette's own, and `Mod+S` for the lines of the quotation workspace, also from inside a
+grid cell.
 -}
 shortcuts : Model -> List (Shortcut.Shortcut Msg)
 shortcuts model =
-    if Route.kind model.route == "quotations" && Route.record model.route /= "" then
-        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) "Quotation" "Save" (QuotationMsg Page.Quotation.save) |> Shortcut.inInputs ]
+    case currentUser model of
+        Just user ->
+            Palette.shortcuts PaletteMsg
+                (context model user)
+                { search = searchBox model /= Nothing, create = createAction model /= Nothing, edit = editHref model }
+                ++ (if screen model == Just Screen.ShowQuotation then
+                        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.kind (Settings.locale model.settings) "quotations") (T.save (Settings.locale model.settings)) (QuotationMsg Page.Quotation.save) |> Shortcut.inInputs ]
+
+                    else
+                        []
+                   )
+
+        Nothing ->
+            []
+
+
+screen : Model -> Maybe Screen.Screen
+screen model =
+    currentUser model |> Maybe.map (\user -> Screen.screenOf user model.route)
+
+
+{-| The DOM id of the search box of the list on this page.
+-}
+searchBox : Model -> Maybe String
+searchBox model =
+    case screen model of
+        Just Screen.ShowRecords ->
+            if Route.record model.route == "" then
+                Just "records-search"
+
+            else
+                Nothing
+
+        Just Screen.ShowCustomers ->
+            Just "customers-search"
+
+        Just Screen.ShowOrders ->
+            Just "orders-search"
+
+        Just Screen.ShowQuotations ->
+            Just "quotations-search"
+
+        Just Screen.ShowRequests ->
+            Just "requests-search"
+
+        Just Screen.ShowStockLevels ->
+            Just "stock-levels-search"
+
+        Just Screen.ShowPurchases ->
+            Just "purchases-search"
+
+        Just Screen.ShowShipments ->
+            Just "shipments-search"
+
+        Just Screen.ShowInvoices ->
+            Just "invoices-search"
+
+        Just Screen.ShowSearch ->
+            Just "search-all"
+
+        _ ->
+            Nothing
+
+
+{-| The server's own form for a new record in the list on this page.
+-}
+createAction : Model -> Maybe Api.Records.Action
+createAction model =
+    case screen model of
+        Just Screen.ShowRecords ->
+            if Route.record model.route == "" then
+                Remote.toMaybe model.page |> Maybe.andThen .create
+
+            else
+                Nothing
+
+        Just Screen.ShowCustomers ->
+            model.customers.create
+
+        Just Screen.ShowQuotations ->
+            model.quotations.create
+
+        Just Screen.ShowRequests ->
+            model.pages.requests.create
+
+        Just Screen.ShowInvoices ->
+            model.pages.invoices.create
+
+        _ ->
+            Nothing
+
+
+{-| The edit form of the record on this page, when the server offers the change.
+-}
+editHref : Model -> Maybe String
+editHref model =
+    case ( screen model, model.route.page ) of
+        ( Just Screen.ShowCustomer, Route.Item kind id ) ->
+            Remote.toMaybe model.detail
+                |> Maybe.andThen
+                    (\detail ->
+                        if List.any (\action -> action.id == "edit") detail.actions then
+                            Just (Route.href { org = model.route.org, page = Route.Edit kind id })
+
+                        else
+                            Nothing
+                    )
+
+        _ ->
+            Nothing
+
+
+{-| The record of this address goes on top of the palette's recent ones.
+-}
+visit : Model -> ( Model, Cmd Msg )
+visit model =
+    if List.member (Route.record model.route) [ "", "new" ] || currentUser model == Nothing then
+        ( model, Cmd.none )
 
     else
-        []
-
-
-shortcutMsg : Shortcut.Msg -> Model -> ( Model, Cmd Msg )
-shortcutMsg inner model =
-    case Shortcut.update (shortcuts model) inner model.shortcuts of
-        ( state, Just (QuotationMsg fired) ) ->
-            quotationMsg fired { model | shortcuts = state }
-
-        ( state, _ ) ->
-            ( { model | shortcuts = state }, Cmd.none )
+        Palette.visited (scoped model) (Route.kind model.route) (Route.record model.route) model.palette
+            |> Tuple.mapBoth (\palette -> { model | palette = palette }) (Cmd.map PaletteMsg)
 
 
 commandEnv : Model -> Command.Env

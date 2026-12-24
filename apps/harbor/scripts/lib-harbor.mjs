@@ -34,6 +34,12 @@ export async function harborSignIn(page, url, user, path = '/') {
 export const see = (page, text) => page.wait(`document.body.innerText.includes(${JSON.stringify(text)})`, `the text ${text}`);
 export const gone = (page, text) => page.wait(`!document.body.innerText.includes(${JSON.stringify(text)})`, `the text ${text} gone`);
 
+// Sign out is the last entry of the account menu.
+export async function signOut(page) {
+  await page.click('button[aria-label="Account menu"]');
+  await page.click('[role="menuitem"]', 'Sign out');
+}
+
 // The browser's errors without the network failures a case caused on purpose (`allow`).
 export function problems(page, allow = /^$/) {
   return page.errors.filter(error => !(error.source === 'network' && allow.test(error.text)));
@@ -61,9 +67,10 @@ export async function getApi(url, session, path) {
 // a fresh id of 12+ characters.
 export async function command(url, session, kind, id, action, fields = {}) {
   const base = `${url}/api/v1/scope/${session.org}/${session.actor}`;
-  const read = await (await fetch(`${base}/${kind}/${id}`, { headers: { cookie: session.cookie } })).json();
+  // An empty id is a new record: there is nothing to read.
+  const read = id ? await (await fetch(`${base}/${kind}/${id}`, { headers: { cookie: session.cookie } })).json() : { record: { revision: 0 } };
   const key = `browser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const response = await fetch(`${base}/${kind}/${id}/commands`, {
+  const response = await fetch(id ? `${base}/${kind}/${id}/commands` : `${base}/${kind}`, {
     method: 'POST',
     // The command id is also the Idempotency-Key (klar-go).
     headers: { cookie: session.cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1', 'Idempotency-Key': key },

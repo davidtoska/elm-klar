@@ -163,6 +163,10 @@ END;`},
 	{6, "audit view", `
 DROP TRIGGER audit_insert;
 DROP VIEW audit;`},
+	// The saved views of the lists: one row per person and list; actor '' is the organisation's
+	// shared views (search.go).
+	{7, "saved views", `
+CREATE TABLE saved_views(org TEXT NOT NULL, actor TEXT NOT NULL, list TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(org,actor,list)) WITHOUT ROWID;`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

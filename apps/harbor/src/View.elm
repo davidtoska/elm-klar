@@ -58,6 +58,7 @@ import Page.Shipments
 import Page.SignIn as SignIn
 import Page.StockLevels
 import Pages exposing (PagesMsg(..))
+import Palette
 import Route
 import Screen exposing (Screen(..), screenOf)
 import Ui
@@ -122,13 +123,13 @@ shellView model user =
         , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.home actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
         , AppShell.userName (actor.name ++ " · " ++ actor.role)
         , AppShell.userRole organisation
-        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn })
+        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (pageTitle model user)
         , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
         , AppShell.contentMaxWidth 1600
-        , AppShell.actions (Live.view ctx LiveMsg model.live ++ Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
-        , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx)
+        , AppShell.actions (Html.map PaletteMsg (Palette.button ctx) :: Live.view ctx LiveMsg model.live ++ Ui.shellActions model.settings ToggleLocale)
+        , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx ++ paletteOverlays model ctx)
         , AppShell.onStrayDrop NoOp
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         ]
@@ -137,6 +138,21 @@ shellView model user =
             , screenView model ctx
             ]
         ]
+
+
+{-| The palette and the help list every shortcut that works on this page.
+-}
+paletteOverlays : Model -> Context -> List (Overlay.Overlay Msg)
+paletteOverlays model ctx =
+    Palette.overlays
+        { ctx = ctx
+        , scope = scoped model
+        , href = Desk.recordHref ctx
+        , canLeave = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command)
+        }
+        (shortcuts model)
+        model.palette
+        |> List.map (Overlay.map PaletteMsg)
 
 
 orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -200,6 +216,9 @@ screenView model ctx =
             deskView model ctx
 
         ShowReport _ ->
+            deskView model ctx
+
+        ShowSearch ->
             deskView model ctx
 
         ShowCustomers ->

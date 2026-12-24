@@ -27,8 +27,6 @@ import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
-import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -37,6 +35,7 @@ import Narrowed
 import Route
 import Ui
 import Url.Builder
+import Views
 
 
 type alias Row =
@@ -60,6 +59,7 @@ type alias Risk =
 
 type alias Model =
     { list : ServerList.State String Row
+    , views : Views.Model
     , asked : Bool
     , dialog : ConfirmDialog.State
     , pending : List String
@@ -70,7 +70,8 @@ type alias Model =
 
 
 type Msg
-    = ListMsg (ServerList.Msg Row)
+    = ViewsMsg Views.Msg
+    | ListMsg (ServerList.Msg Row)
     | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
     | SetQuick String
     | ClearFilters
@@ -90,11 +91,12 @@ quickFilters =
 init : Model
 init =
     { list =
-        (ServerList.init "orders" startingViews).state
+        (ServerList.init "orders" []).state
             |> ServerList.setParamNames (Narrowed.names "orders")
             |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
+    , views = Views.init
     , asked = False
     , dialog = ConfirmDialog.init "orders-release-dialog"
     , pending = []
@@ -111,13 +113,13 @@ type alias Out =
     Result () (Maybe String)
 
 
-enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
-enter scope query model =
+enter : Views.Env -> String -> Model -> ( Model, Cmd Msg, Out )
+enter env query model =
     let
         step =
             ServerList.fromQueryString query model.list
     in
-    follow scope
+    follow env
         model
         (if List.isEmpty step.requests && not model.asked then
             ServerList.refresh step.state
@@ -127,11 +129,25 @@ enter scope query model =
         )
 
 
-update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update ctx scope msg model =
+update : Context -> Views.Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx env msg model =
     case msg of
+        ViewsMsg inner ->
+            case Views.received inner model.views of
+                ( views, Views.Show all ) ->
+                    follow env { model | views = views } (ServerList.setViews all model.list)
+
+                ( views, Views.Again ) ->
+                    follow env { model | views = views } (ServerList.setViews (ServerList.savedViews model.list) model.list)
+
+                ( views, Views.Stay ) ->
+                    ( { model | views = views }, Cmd.none, Ok Nothing )
+
+                ( _, Views.SignedOut ) ->
+                    ( model, Cmd.none, Err () )
+
         ListMsg inner ->
-            follow scope model (ServerList.update inner model.list)
+            follow env model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -140,16 +156,16 @@ update ctx scope msg model =
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
                 Ok answer ->
-                    follow scope model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                    follow env model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         SetQuick value ->
-            follow scope model (ServerList.setParams [ ( "quick", value ) ] model.list)
+            follow env model (ServerList.setParams [ ( "quick", value ) ] model.list)
 
         ClearFilters ->
-            follow scope model (ServerList.fromQueryString "" model.list)
+            follow env model (ServerList.fromQueryString "" model.list)
 
         Ask action ->
             case ServerList.target Ids.string model.list of
@@ -165,7 +181,7 @@ update ctx scope msg model =
 
         ConfirmRelease ->
             ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
-            , Delivery.bulkOrders scope model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
+            , Delivery.bulkOrders env.scope model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
             , Ok Nothing
             )
 
@@ -192,7 +208,7 @@ update ctx scope msg model =
                     ServerList.mapTable Table.clearSelection closed.list
 
                 ( refreshed, listCmd, out ) =
-                    follow scope closed (ServerList.refresh cleared.state)
+                    follow env closed (ServerList.refresh cleared.state)
             in
             ( refreshed, Cmd.batch [ closeCmd, listCmd ], out )
 
@@ -235,12 +251,17 @@ overlays ctx toMsg model =
     ]
 
 
-follow : (String -> String) -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
-follow scope model step =
-    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+follow : Views.Env -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
+follow env model step =
+    let
+        ( views, viewsCmd ) =
+            Views.sync env "orders" step.save (ServerList.savedViews step.state) model.views
+    in
+    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests), views = views }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -250,19 +271,6 @@ follow scope model step =
             Just (ServerList.toQueryString step.state)
         )
     )
-
-
-{-| A saved view keeps the quick filter as a page parameter (`ServerList.setViewParamNames`) and
-sets it when applied.
--}
-quickView : String -> String -> SavedViews.SavedView
-quickView name quick =
-    SavedViews.savedView name Rule.emptyGroup |> SavedViews.withParams [ ( "quick", quick ) ]
-
-
-startingViews : List SavedViews.SavedView
-startingViews =
-    [ quickView "Late orders" "late", quickView "Shortages" "shortage" ]
 
 
 quickOf : List ( String, String ) -> String
@@ -420,7 +428,7 @@ view ctx config model =
             , PageHeader.actions exportButton
             ]
         , Layout.row [ Layout.gap 3, Layout.wrap ]
-            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.settings settings ] model.list
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) (Views.attributes settings (ViewsMsg >> config.toMsg) model.views) model.list
             , SegmentedControl.view
                 [ SegmentedControl.id "orders-quick"
                 , SegmentedControl.label (T.quickFilter locale)

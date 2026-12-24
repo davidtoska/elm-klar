@@ -31,6 +31,7 @@ import Narrowed
 import Route
 import Ui
 import Url.Builder
+import Views
 
 
 type alias Row =
@@ -49,13 +50,15 @@ type alias Row =
 
 type alias Model =
     { list : ServerList.State String Row
+    , views : Views.Model
     , asked : Bool
     , create : Maybe Action
     }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Row)
+    = ViewsMsg Views.Msg
+    | ListMsg (ServerList.Msg Row)
     | Answered ServerList.Request (Result Failure Answer)
     | SetParam String String
     | ClearFilters
@@ -78,8 +81,10 @@ init =
     { list =
         (ServerList.init "invoices" []).state
             |> ServerList.setParamNames filterNames
+            |> ServerList.setViewParamNames filterNames
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Descending ) ]
             |> .state
+    , views = Views.init
     , asked = False
     , create = Nothing
     }
@@ -89,13 +94,13 @@ type alias Out =
     Result () (Maybe String)
 
 
-enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
-enter scope query model =
+enter : Views.Env -> String -> Model -> ( Model, Cmd Msg, Out )
+enter env query model =
     let
         step =
             ServerList.fromQueryString query model.list
     in
-    follow scope
+    follow env
         model
         (if List.isEmpty step.requests && not model.asked then
             ServerList.refresh step.state
@@ -105,11 +110,25 @@ enter scope query model =
         )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update scope msg model =
+update : Views.Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update env msg model =
     case msg of
+        ViewsMsg inner ->
+            case Views.received inner model.views of
+                ( views, Views.Show all ) ->
+                    follow env { model | views = views } (ServerList.setViews all model.list)
+
+                ( views, Views.Again ) ->
+                    follow env { model | views = views } (ServerList.setViews (ServerList.savedViews model.list) model.list)
+
+                ( views, Views.Stay ) ->
+                    ( { model | views = views }, Cmd.none, Ok Nothing )
+
+                ( _, Views.SignedOut ) ->
+                    ( model, Cmd.none, Err () )
+
         ListMsg inner ->
-            follow scope model (ServerList.update inner model.list)
+            follow env model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -118,24 +137,29 @@ update scope msg model =
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
                 Ok answer ->
-                    follow scope { model | create = answer.create } (ServerList.update (ServerList.got request (Ok answer.page)) model.list)
+                    follow env { model | create = answer.create } (ServerList.update (ServerList.got request (Ok answer.page)) model.list)
 
         SetParam name value ->
-            follow scope model (ServerList.setParams (( name, value ) :: List.filter (\( n, _ ) -> n /= name) (ServerList.params model.list)) model.list)
+            follow env model (ServerList.setParams (( name, value ) :: List.filter (\( n, _ ) -> n /= name) (ServerList.params model.list)) model.list)
 
         ClearFilters ->
-            follow scope model (ServerList.fromQueryString "" model.list)
+            follow env model (ServerList.fromQueryString "" model.list)
 
 
-follow : (String -> String) -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
-follow scope model step =
-    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+follow : Views.Env -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
+follow env model step =
+    let
+        ( views, viewsCmd ) =
+            Views.sync env "invoices" step.save (ServerList.savedViews step.state) model.views
+    in
+    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests), views = views }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -273,7 +297,8 @@ view ctx config model =
             (T.stateLabel locale)
             (SegmentedControl.option "" (T.allInvoices locale) :: List.map (\s -> SegmentedControl.option s (T.stateName locale s)) statuses)
         , Layout.row [ Layout.gap 3, Layout.wrap ]
-            (toggle ctx config "overdue" (value "overdue") (T.overdueOnly locale)
+            (ServerList.viewSavedViews (ListMsg >> config.toMsg) (Views.attributes settings (ViewsMsg >> config.toMsg) model.views) model.list
+                :: toggle ctx config "overdue" (value "overdue") (T.overdueOnly locale)
                 :: (if customer then
                         []
 

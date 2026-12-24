@@ -1,4 +1,4 @@
-module Ui exposing (kindIcon, navigation, notice, organisationName, shellActions, statusTone, userMenu)
+module Ui exposing (kindIcon, navigation, notice, organisationName, places, shellActions, statusTone, userMenu)
 
 {-| View helpers several pages share: the navigation, the account menu, kind icons, status
 tones and the notice banner.
@@ -21,26 +21,31 @@ import Klar.Theme as Theme
 import Route exposing (Route)
 
 
-{-| The side navigation in six areas, built from what the session lets the person read: an
-entry whose route needs a permission the person lacks is not drawn, and an area with no entry
-is not drawn either.
+{-| The side navigation: the areas of `places` with an icon and an address for each page.
 -}
 navigation : Context -> List (SideNav.Entry String msg)
 navigation ctx =
     let
-        org =
-            ctx.user.actor.org
+        item kind =
+            SideNav.item Ids.string { key = kind, label = Copy.kind ctx.locale kind, href = Route.href (Route.forKind ctx.user.actor.org kind) } |> SideNav.withIcon (kindIcon kind)
+    in
+    List.map (\( name, kinds ) -> SideNav.section (Copy.area ctx.locale name) (List.map item kinds)) (places ctx)
 
+
+{-| The pages of the person in six areas, built from what the session lets the person read: a page
+whose route needs a permission the person lacks is not there, and neither is an area with no page.
+The navigation and the command palette both show these.
+-}
+places : Context -> List ( String, List String )
+places ctx =
+    let
         allowed kind =
-            case Route.permission (Route.forKind org kind) of
+            case Route.permission (Route.forKind ctx.user.actor.org kind) of
                 Nothing ->
                     True
 
                 Just permission ->
                     ctx.can permission
-
-        item kind =
-            SideNav.item Ids.string { key = kind, label = Copy.kind ctx.locale kind, href = Route.href (Route.forKind org kind) } |> SideNav.withIcon (kindIcon kind)
 
         section name kinds =
             case List.filter allowed kinds of
@@ -48,7 +53,7 @@ navigation ctx =
                     []
 
                 visible ->
-                    [ SideNav.section (Copy.area ctx.locale name) (List.map item visible) ]
+                    [ ( name, visible ) ]
     in
     if ctx.user.actor.role == "customer" then
         section "yours" [ "portal", "requests", "documents" ]
@@ -175,17 +180,15 @@ organisationName actor =
 {-| The other language and sign-out in the shell's top bar (density and mode are on the
 settings page).
 -}
-shellActions : Settings -> { toggleLocale : msg, logout : msg, canLogout : Bool } -> List (Html msg)
-shellActions settings config =
-    [ Button.view [ Button.ghost, Button.small, Button.onClick config.toggleLocale, Button.settings settings ] (Copy.languageToggle (Settings.locale settings))
-    , Button.view [ Button.ghost, Button.small, Button.onClick config.logout, Button.disabled (not config.canLogout), Button.settings settings ] (Copy.signOut (Settings.locale settings))
-    ]
+shellActions : Settings -> msg -> List (Html msg)
+shellActions settings toggleLocale =
+    [ Button.view [ Button.ghost, Button.small, Button.onClick toggleLocale, Button.settings settings ] (Copy.languageToggle (Settings.locale settings)) ]
 
 
 {-| The account menu: the settings page, and with `--demo` "Switch demo user" listing the
 demo users of the organisation (the person's own entry is checked).
 -}
-userMenu : Context -> (Menu.Msg -> msg) -> Menu.State -> { switchTo : DemoUser -> msg, users : List DemoUser } -> Html msg
+userMenu : Context -> (Menu.Msg -> msg) -> Menu.State -> { switchTo : DemoUser -> msg, users : List DemoUser, logout : msg, canLogout : Bool } -> Html msg
 userMenu ctx toMsg state config =
     let
         org =
@@ -207,7 +210,17 @@ userMenu ctx toMsg state config =
         [ Menu.kebab (Shell.accountMenu ctx.locale)
         , Menu.alignEnd
         , Menu.settings ctx.settings
-        , Menu.items (Menu.link (Copy.settings ctx.locale) (Link.internal (Route.href (Route org Route.Settings))) :: demoItems)
+        , Menu.items
+            (Menu.link (Copy.settings ctx.locale) (Link.internal (Route.href (Route org Route.Settings)))
+                :: demoItems
+                ++ [ Menu.separator
+                   , if config.canLogout then
+                        Menu.item (Copy.signOut ctx.locale) config.logout
+
+                     else
+                        Menu.item (Copy.signOut ctx.locale) config.logout |> Menu.disabledItem
+                   ]
+            )
         ]
         state
 

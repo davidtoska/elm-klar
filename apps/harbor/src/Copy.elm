@@ -57,6 +57,9 @@ kind locale name =
         "home" ->
             pick locale "Home" "Hjem"
 
+        "search" ->
+            pick locale "Search" "Søk"
+
         "customers" ->
             pick locale "Customers" "Kunder"
 

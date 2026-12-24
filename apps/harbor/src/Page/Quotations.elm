@@ -24,8 +24,6 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
-import Klar.Rule as Rule
-import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -33,6 +31,7 @@ import Narrowed
 import Route
 import Ui
 import Url.Builder
+import Views
 
 
 type alias Row =
@@ -50,13 +49,15 @@ type alias Row =
 
 type alias Model =
     { list : ServerList.State String Row
+    , views : Views.Model
     , asked : Bool
     , create : Maybe Action
     }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Row)
+    = ViewsMsg Views.Msg
+    | ListMsg (ServerList.Msg Row)
     | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
     | SetQuick String
     | ClearFilters
@@ -70,11 +71,12 @@ quickFilters =
 init : Model
 init =
     { list =
-        (ServerList.init "quotations" startingViews).state
+        (ServerList.init "quotations" []).state
             |> ServerList.setParamNames (Narrowed.names "quotations")
             |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
+    , views = Views.init
     , asked = False
     , create = Nothing
     }
@@ -84,13 +86,13 @@ type alias Out =
     Result () (Maybe String)
 
 
-enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
-enter scope query model =
+enter : Views.Env -> String -> Model -> ( Model, Cmd Msg, Out )
+enter env query model =
     let
         step =
             ServerList.fromQueryString query model.list
     in
-    follow scope
+    follow env
         model
         (if List.isEmpty step.requests && not model.asked then
             ServerList.refresh step.state
@@ -100,11 +102,25 @@ enter scope query model =
         )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update scope msg model =
+update : Views.Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update env msg model =
     case msg of
+        ViewsMsg inner ->
+            case Views.received inner model.views of
+                ( views, Views.Show all ) ->
+                    follow env { model | views = views } (ServerList.setViews all model.list)
+
+                ( views, Views.Again ) ->
+                    follow env { model | views = views } (ServerList.setViews (ServerList.savedViews model.list) model.list)
+
+                ( views, Views.Stay ) ->
+                    ( { model | views = views }, Cmd.none, Ok Nothing )
+
+                ( _, Views.SignedOut ) ->
+                    ( model, Cmd.none, Err () )
+
         ListMsg inner ->
-            follow scope model (ServerList.update inner model.list)
+            follow env model (ServerList.update inner model.list)
 
         Answered request result ->
             case result of
@@ -113,24 +129,29 @@ update scope msg model =
                         ( model, Cmd.none, Err () )
 
                     else
-                        follow scope model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
+                        follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
                 Ok ( answer, create ) ->
-                    follow scope { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                    follow env { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         SetQuick value ->
-            follow scope model (ServerList.setParams [ ( "quick", value ) ] model.list)
+            follow env model (ServerList.setParams [ ( "quick", value ) ] model.list)
 
         ClearFilters ->
-            follow scope model (ServerList.fromQueryString "" model.list)
+            follow env model (ServerList.fromQueryString "" model.list)
 
 
-follow : (String -> String) -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
-follow scope model step =
-    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+follow : Views.Env -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
+follow env model step =
+    let
+        ( views, viewsCmd ) =
+            Views.sync env "quotations" step.save (ServerList.savedViews step.state) model.views
+    in
+    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests), views = views }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
+            :: Cmd.map ViewsMsg viewsCmd
+            :: List.map (\request -> Api.get (env.scope (requestPath request)) answerDecoder (Answered request)) step.requests
         )
     , Ok
         (if List.isEmpty step.requests then
@@ -140,22 +161,6 @@ follow scope model step =
             Just (ServerList.toQueryString step.state)
         )
     )
-
-
-{-| A view keeps the quick filter as a page parameter (`ServerList.setViewParamNames`).
--}
-quickView : String -> String -> SavedViews.SavedView
-quickView name quick =
-    SavedViews.savedView name Rule.emptyGroup |> SavedViews.withParams [ ( "quick", quick ) ]
-
-
-startingViews : List SavedViews.SavedView
-startingViews =
-    [ quickView "Mine, in draft" "mine-draft"
-    , quickView "Waiting for approval" "review"
-    , quickView "Expiring this week" "expiring"
-    , quickView "Lost" "lost"
-    ]
 
 
 quickOf : List ( String, String ) -> String
@@ -247,7 +252,7 @@ view ctx config model =
             ]
         , config.editor
         , Layout.row [ Layout.gap 3, Layout.wrap ]
-            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.settings settings ] model.list
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) (Views.attributes settings (ViewsMsg >> config.toMsg) model.views) model.list
             , SegmentedControl.view
                 [ SegmentedControl.id "quotations-quick"
                 , SegmentedControl.label (T.quickFilter locale)

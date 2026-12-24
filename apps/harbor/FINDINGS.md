@@ -86,6 +86,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H24 notes (search, palette, saved views)
+
+- `CommandPalette.section` filters its items by the words typed, `CommandPalette.remote` does not: hits of a server search belong in `remote`, also when they are loaded.
+- KLAR GAP: `Shortcut` has no `map`, so a module that owns a set of shortcuts must take the parent's message as an argument.
+- `AppShell.actions` do not collapse: with five buttons the logo disappears under them at 390 px. Sign out went to the account menu.
+
 ## H23 notes (reports)
 
 - `DateRangePicker.setValue` keeps the picker in step with the period the server used, so the address stays the only state of a report.

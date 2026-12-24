@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { appDir, startHarbor, users, fillSignIn, harborSignIn, see, gone, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
+import { appDir, startHarbor, users, fillSignIn, harborSignIn, signOut, see, gone, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
 
 // The common cases C1, C2, C3, C10, C13 and the four journeys of today (J13-J16). The first
 // fifteen share one server; J16 changes a role and starts its own.
@@ -39,7 +39,7 @@ test('C2 Deep link and sign out: the address survives sign-in; Back after sign-o
   assert.equal(await page.evaluate('document.title'), 'Beacon Offices - Harbor');
   await page.click('a', 'Customers');
   await page.wait('location.hash.split("?")[0] === "#/harbor/customers"');
-  await page.click('button', 'Sign out');
+  await signOut(page);
   await page.wait('document.querySelector("#sign-in")');
   await page.evaluate('setTimeout(() => history.back(), 0)');
   await page.wait('location.hash === "#/harbor/customers/harbor-customer-beacon"');
@@ -430,7 +430,7 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.wait('document.body.innerText.includes("Draft saved.")');
   await page.click('button', 'Cancel editing');
   await page.wait('!document.querySelector("#action-heading")');
-  await page.click('button', 'Sign out');
+  await signOut(page);
   await page.wait('document.querySelector("#sign-in")');
   await fillSignIn(page, 'riley@beaconoffices.example', 'harbor-customer-1');
   await page.wait('document.body.innerText.includes("Riley") && !document.querySelector("#sign-in")');

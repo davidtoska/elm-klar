@@ -1718,7 +1718,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Done when: those pass; every tile is a link whose list shows the tile's number as its total; no
   role has fewer than four tiles and two charts. Run: `-run 'TestDashboard|TestAtRisk'`. Must not:
   add a tile that has no list.
-- [ ] **H23 Reports: sales, delivery, receivables.** Needs: H22. Server: the three report routes
+- [x] 27f0a4bd **H23 Reports: sales, delivery, receivables.** Needs: H22. Server: the three report routes
   (one query each for series and rows). Client: `Page/ReportSales.elm`, `Page/ReportDelivery.elm`,
   `Page/ReportReceivables.elm`. Tests: the three H23 tests; browser J9. Done when: those pass; each
   report's footer equals its headline to the minor unit; the receivables total equals the sum of
