@@ -1,5 +1,5 @@
 module Klar.Shortcut exposing
-    ( Shortcut, shortcut, inInputs, repeats, keysOf, groupOf, labelOf, firesInInputs, conflicts
+    ( Shortcut, shortcut, map, inInputs, repeats, keysOf, groupOf, labelOf, firesInInputs, conflicts
     , Keys, char, function, escape, enter, tab, space, backspace, delete, home, end, pageUp, pageDown, up, down, left, right
     , mod, alt, shift, sequence
     , State, init, Msg, update, listen, subscription
@@ -88,7 +88,9 @@ elements around it, so `listen` on a page's own element hears nothing while focu
 ancestor, and after a navigation the `AppShell` puts focus on its content area, which is an
 ancestor of the page. Do not put `listen` on the page: keep the page's shortcuts in the same root
 list, built from the route (`globalShortcuts ++ pageShortcuts`), and give that one list to
-`AppShell.shortcuts`, `subscription` and `update`. Recipe 27 in `website/RECIPES.md` shows it.
+`AppShell.shortcuts`, `subscription` and `update`. A page that is a module of its own keeps
+its list in its own messages, and the root lifts it with `map`, as it does with `Html.map`:
+`List.map (Shortcut.map PageMsg) Page.shortcuts`. Recipe 27 in `website/RECIPES.md` shows it.
 
 With [Klar.Overlay](Klar-Overlay), put it in the `attributes` of `Overlay.host`,
 which already has `tabindex -1`: add none of your own. Keep `subscription` in either setup as well:
@@ -184,7 +186,7 @@ sees "Ctrl K" for a shortcut that fires on ⌘ K.
 
 # Defining shortcuts
 
-@docs Shortcut, shortcut, inInputs, repeats, keysOf, groupOf, labelOf, firesInInputs, conflicts
+@docs Shortcut, shortcut, map, inInputs, repeats, keysOf, groupOf, labelOf, firesInInputs, conflicts
 
 
 # Keys
@@ -247,6 +249,39 @@ so write them for people.
 shortcut : Keys -> String -> String -> msg -> Shortcut msg
 shortcut (Notation.Keys keys) group label msg =
     Shortcut { keys = keys, group = group, label = label, msg = msg, inInputs = False, repeats = False }
+
+
+{-| The same shortcut with another message: the keys, the group, the label, `inInputs` and
+`repeats` stay. Use it to lift the shortcuts of a page into the messages of the application,
+beside `Html.map` and `Cmd.map`:
+
+    type Msg
+        = OpenHelp
+        | PageMsg PageMsg
+
+    type PageMsg
+        = EditOrder
+
+    pageShortcuts : List (Shortcut.Shortcut PageMsg)
+    pageShortcuts =
+        [ Shortcut.shortcut (Shortcut.char 'e') "Orders" "Edit the order" EditOrder ]
+
+    shortcuts : List (Shortcut.Shortcut Msg)
+    shortcuts =
+        Shortcut.shortcut (Shortcut.char '?') "Help" "Show the keyboard shortcuts" OpenHelp
+            :: List.map (Shortcut.map PageMsg) pageShortcuts
+
+-}
+map : (a -> b) -> Shortcut a -> Shortcut b
+map change (Shortcut entry) =
+    Shortcut
+        { keys = entry.keys
+        , group = entry.group
+        , label = entry.label
+        , msg = change entry.msg
+        , inInputs = entry.inInputs
+        , repeats = entry.repeats
+        }
 
 
 {-| Lets the shortcut fire while the user types in a field (a text field, a text

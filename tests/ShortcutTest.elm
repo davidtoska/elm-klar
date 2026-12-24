@@ -1058,6 +1058,14 @@ builderTests =
             \_ -> Expect.equal [ Shortcut.function 1, Shortcut.function 12 ] [ Shortcut.function 0, Shortcut.function 99 ]
         , test "the plus key with a modifier" <|
             \_ -> Expect.equal [ [ "Ctrl", "+" ] ] (KeyWords.words (Shortcut.mod (Shortcut.char '+')))
+        , test "map changes the message and nothing else" <|
+            \_ ->
+                let
+                    original =
+                        Shortcut.shortcut (Shortcut.char 'e') "Orders" "Edit" 1 |> Shortcut.inInputs |> Shortcut.repeats
+                in
+                Shortcut.map String.fromInt original
+                    |> Expect.equal (Shortcut.shortcut (Shortcut.char 'e') "Orders" "Edit" "1" |> Shortcut.inInputs |> Shortcut.repeats)
         , test "the accessors read back what the shortcut was made with" <|
             \_ ->
                 let
