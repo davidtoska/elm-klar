@@ -7,6 +7,7 @@ days is not a grid, so it is `Klar.ListItem` rows.
 
 import Context exposing (Context)
 import Copy.Calendar as Copy
+import Copy.Views
 import Gcal exposing (AccessRole(..))
 import Html exposing (Html)
 import Klar.Button as Button
@@ -76,7 +77,7 @@ view ctx config from days occurrences =
         heading day =
             Format.dateLong l day
                 ++ (if day == ctx.today then
-                        " · " ++ Copy.today l
+                        " · " ++ Copy.Views.today l
 
                     else
                         ""

@@ -358,7 +358,7 @@ Numbers of COMMON 2.2, counted 24 Dec 2026 after E7 (N23 measures the rest: cove
 | Go tests | 60+ | 214 `func Test` | `grep -h '^func Test' server/*_test.go` |
 | elm-test cases | 15+ | 152 | `npm run test:elm` |
 | Browser cases | 22+ | 121 in 22 files | `grep -h '^test(' scripts/browser*.test.mjs` |
-| Largest Elm module / Go file | 800 / 600 | `Copy/Calendar.elm` 860 / `events_repo.go` 665 and `seed_singles.go` 605: all three over, to be split in N23 | `wc -l` |
+| Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
 
 ## Existing data

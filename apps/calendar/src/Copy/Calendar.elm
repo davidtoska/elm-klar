@@ -1,7 +1,6 @@
 module Copy.Calendar exposing
     ( accountMenu
     , actions
-    , agenda
     , agendaEmpty
     , agendaEmptyHelp
     , agendaMore
@@ -15,7 +14,6 @@ module Copy.Calendar exposing
     , calendarColor
     , calendarDeleted
     , calendarRemoved
-    , calendarsAndDates
     , calendarsFailed
     , chooseDays
     , chooseTimes
@@ -23,7 +21,6 @@ module Copy.Calendar exposing
     , colorName
     , create
     , createEvent
-    , day
     , dayOf
     , delete
     , deleteCalendar
@@ -65,7 +62,6 @@ module Copy.Calendar exposing
     , loading
     , location
     , maybe
-    , month
     , monthName
     , moreFailed
     , moreOptions
@@ -75,11 +71,6 @@ module Copy.Calendar exposing
     , newCalendar
     , newEvent
     , newEventOn
-    , nextDay
-    , nextDays
-    , nextMonth
-    , nextThree
-    , nextWeek
     , no
     , noTitle
     , notCalendarFile
@@ -93,11 +84,6 @@ module Copy.Calendar exposing
     , otherCalendars
     , pages
     , peopleHere
-    , previousDay
-    , previousDays
-    , previousMonth
-    , previousThree
-    , previousWeek
     , remove
     , removeCalendar
     , removeCalendarHelp
@@ -112,19 +98,14 @@ module Copy.Calendar exposing
     , stays
     , sure
     , syncNow
-    , threeDays
     , title
     , titleHint
-    , today
     , tryAgain
     , undo
     , unknownRule
-    , view
     , wasSaved
-    , week
     , which
     , wholeSeries
-    , workWeek
     , yes
     , zone
     )
@@ -678,101 +659,6 @@ otherCalendars =
 syncNow : Locale -> String
 syncNow =
     t "Sync now" "Synkroniser nå"
-
-
-today : Locale -> String
-today =
-    t "Today" "I dag"
-
-
-day : Locale -> String
-day =
-    t "Day" "Dag"
-
-
-workWeek : Locale -> String
-workWeek =
-    t "Work week" "Arbeidsuke"
-
-
-week : Locale -> String
-week =
-    t "Week" "Uke"
-
-
-month : Locale -> String
-month =
-    t "Month" "Måned"
-
-
-agenda : Locale -> String
-agenda =
-    t "Agenda" "Agenda"
-
-
-view : Locale -> String
-view =
-    t "View" "Visning"
-
-
-previousDay : Locale -> String
-previousDay =
-    t "Previous day" "Forrige dag"
-
-
-previousWeek : Locale -> String
-previousWeek =
-    t "Previous week" "Forrige uke"
-
-
-previousMonth : Locale -> String
-previousMonth =
-    t "Previous month" "Forrige måned"
-
-
-previousThree : Locale -> String
-previousThree =
-    t "Previous 3 days" "Forrige 3 dager"
-
-
-nextThree : Locale -> String
-nextThree =
-    t "Next 3 days" "Neste 3 dager"
-
-
-threeDays : Locale -> String
-threeDays =
-    t "3 days" "3 dager"
-
-
-calendarsAndDates : Locale -> String
-calendarsAndDates =
-    t "Calendars and dates" "Kalendere og datoer"
-
-
-previousDays : Locale -> String
-previousDays =
-    t "Previous 30 days" "Forrige 30 dager"
-
-
-nextDay : Locale -> String
-nextDay =
-    t "Next day" "Neste dag"
-
-
-nextWeek : Locale -> String
-nextWeek =
-    t "Next week" "Neste uke"
-
-
-nextMonth : Locale -> String
-nextMonth =
-    t "Next month" "Neste måned"
-
-
-nextDays : Locale -> String
-nextDays =
-    t "Next 30 days" "Neste 30 dager"
 
 
 someFailed : Locale -> String

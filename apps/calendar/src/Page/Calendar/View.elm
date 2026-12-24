@@ -11,6 +11,7 @@ import Api.Occurrences as Served
 import Context exposing (Context)
 import Copy.Calendar as Copy
 import Copy.Search
+import Copy.Views
 import Dict
 import Gcal exposing (AccessRole(..), CalendarEntry)
 import Html exposing (Html)
@@ -129,7 +130,7 @@ listsDrawer ctx config model =
     Drawer.view (toMsg >> NarrowMsg >> config.toMsg)
         [ Drawer.left, Drawer.small, Drawer.settings ctx.settings ]
         drawer
-        (Copy.calendarsAndDates (Context.locale ctx))
+        (Copy.Views.calendarsAndDates (Context.locale ctx))
         [ Layout.stack [ Layout.gap 4 ] (viewSidebar ctx { config | mayCreate = False } model) ]
 
 
@@ -313,7 +314,7 @@ periodTitle l model =
 
 weekText : Locale -> Date -> String
 weekText l date =
-    " · " ++ Copy.week l ++ " " ++ String.fromInt (Date.isoWeek date)
+    " · " ++ Copy.Views.week l ++ " " ++ String.fromInt (Date.isoWeek date)
 
 
 {-| The whole name of the month a date is in, as `Klar.Format` writes it in a long date.
@@ -384,7 +385,7 @@ view ctx model =
         previousLabel =
             case model.mode of
                 DayMode ->
-                    Copy.previousDay l
+                    Copy.Views.previousDay l
 
                 WorkWeekMode ->
                     previousWeek
@@ -393,32 +394,32 @@ view ctx model =
                     previousWeek
 
                 MonthMode ->
-                    Copy.previousMonth l
+                    Copy.Views.previousMonth l
 
                 AgendaMode ->
-                    Copy.previousDays l
+                    Copy.Views.previousDays l
 
         nextLabel =
             case model.mode of
                 DayMode ->
-                    Copy.nextDay l
+                    Copy.Views.nextDay l
 
                 MonthMode ->
-                    Copy.nextMonth l
+                    Copy.Views.nextMonth l
 
                 AgendaMode ->
-                    Copy.nextDays l
+                    Copy.Views.nextDays l
 
                 _ ->
                     case columns of
                         1 ->
-                            Copy.nextDay l
+                            Copy.Views.nextDay l
 
                         3 ->
-                            Copy.nextThree l
+                            Copy.Views.nextThree l
 
                         _ ->
-                            Copy.nextWeek l
+                            Copy.Views.nextWeek l
 
         columns =
             Narrow.columns model.narrow
@@ -426,13 +427,13 @@ view ctx model =
         previousWeek =
             case columns of
                 1 ->
-                    Copy.previousDay l
+                    Copy.Views.previousDay l
 
                 3 ->
-                    Copy.previousThree l
+                    Copy.Views.previousThree l
 
                 _ ->
-                    Copy.previousWeek l
+                    Copy.Views.previousWeek l
 
         -- The spans this window has room for. A week that shows one day is that day.
         ( weeks, shown ) =
@@ -444,13 +445,13 @@ view ctx model =
                     ( [], modeKey model.mode )
 
                 ( 3, True ) ->
-                    ( [ SegmentedControl.option "week" (Copy.threeDays l) ], "week" )
+                    ( [ SegmentedControl.option "week" (Copy.Views.threeDays l) ], "week" )
 
                 ( 3, False ) ->
-                    ( [ SegmentedControl.option "week" (Copy.threeDays l) ], modeKey model.mode )
+                    ( [ SegmentedControl.option "week" (Copy.Views.threeDays l) ], modeKey model.mode )
 
                 _ ->
-                    ( [ SegmentedControl.option "workweek" (Copy.workWeek l), SegmentedControl.option "week" (Copy.week l) ], modeKey model.mode )
+                    ( [ SegmentedControl.option "workweek" (Copy.Views.workWeek l), SegmentedControl.option "week" (Copy.Views.week l) ], modeKey model.mode )
     in
     Layout.stack [ Layout.gap 3 ]
         [ PageHeader.view
@@ -460,17 +461,17 @@ view ctx model =
                     Html.text ""
 
                   else
-                    Button.iconOnly [ Button.settings ctx.settings, Button.onClick OpenLists, Button.id Narrow.opener ] Icon.calendar (Copy.calendarsAndDates l)
-                , Button.view [ Button.settings ctx.settings, Button.onClick GoToday ] (Copy.today l)
+                    Button.iconOnly [ Button.settings ctx.settings, Button.onClick OpenLists, Button.id Narrow.opener ] Icon.calendar (Copy.Views.calendarsAndDates l)
+                , Button.view [ Button.settings ctx.settings, Button.onClick GoToday ] (Copy.Views.today l)
                 , Button.iconOnly [ Button.ghost, Button.onClick GoPrevious ] Icon.chevronLeft previousLabel
                 , Button.iconOnly [ Button.ghost, Button.onClick GoNext ] Icon.chevronRight nextLabel
                 , SegmentedControl.view
                     [ SegmentedControl.settings ctx.settings
                     , SegmentedControl.options
-                        (SegmentedControl.option "day" (Copy.day l) :: weeks ++ [ SegmentedControl.option "month" (Copy.month l), SegmentedControl.option "agenda" (Copy.agenda l) ])
+                        (SegmentedControl.option "day" (Copy.Views.day l) :: weeks ++ [ SegmentedControl.option "month" (Copy.Views.month l), SegmentedControl.option "agenda" (Copy.Views.agenda l) ])
                     , SegmentedControl.selected shown
                     , SegmentedControl.onChange SetMode
-                    , SegmentedControl.label (Copy.view l)
+                    , SegmentedControl.label (Copy.Views.view l)
                     , SegmentedControl.labelHidden
                     ]
                 , Choices.view ctx model.choices |> Html.map ChoicesMsg

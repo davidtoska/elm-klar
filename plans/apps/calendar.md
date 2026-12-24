@@ -1444,7 +1444,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V; the orchestrator runs the full-seed tests and `perf.mjs`.
 
 - [ ] **N23 Measure against the bar and close gaps** (opus; needs N22)
-  Begun 24 Dec 2026: the table "Against the bar" in the README is counted again. Everything else of the slice is open; three files are over their line limit (`Copy/Calendar.elm`, `events_repo.go`, `seed_singles.go`).
+  Begun 24 Dec 2026: the table "Against the bar" in the README is counted again. No module is over its line limit (`Copy/Views.elm`, `events_index.go` and `seed_audit.go` were split out). Everything else of the slice is open.
   Goal: section 11 is true and written down.
   Work: count screens, lines, tests, cases, permissions against section 11; remove navigation entries, palette commands and controls of anything not built (a dropped N11b, N18b or N13b); browser case DEMO at the full seed (step 8 in the form that fits what is built); README with the guided tour of section 1, demo users, seed numbers, edge-case names, "Against the bar", deviations from COMMON, deploy paragraph; FINDINGS brought up to date (fixed entries marked with hashes, the gaps of section 8 with their workarounds); SPEC states per screen `built` or `not built`; a list for HANDOFF-B.md in the report.
   Done when: every row of section 11 has a number and a command in the README; no placeholder, dead button or `Debug` remains (`grep`); DEMO passes; all browser files pass alone in under 4 minutes each.
