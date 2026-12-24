@@ -316,10 +316,12 @@ func parseAccess(text string) (days []int, from, to int, ok bool) {
 // the customer is VAT exempt).
 func customerExposure(db DB, org string, customer Record) (int64, error) {
 	var invoices, orders int64
-	e := db.QueryRow(`SELECT COALESCE(SUM(COALESCE(json_extract(data,'$.gross'),amount_nok)-COALESCE(json_extract(data,'$.paid'),0)),0) FROM records
-		WHERE org=? AND kind='invoices' AND customer=? AND COALESCE(json_extract(data,'$.direction'),'customer')='customer' AND status NOT IN ('settled','cancelled','draft','rejected','paid')`, org, customer.ID).Scan(&invoices)
+	open, e := openReceivables(db, org, customer.ID)
 	if e != nil {
 		return 0, e
+	}
+	for _, r := range open {
+		invoices += r.Open
 	}
 	e = db.QueryRow(`SELECT COALESCE(SUM(amount_nok),0) FROM records WHERE org=? AND kind='orders' AND customer=? AND status IN ('confirmed','fulfilling','on hold') AND flags NOT LIKE '%fin:invoiced%'`, org, customer.ID).Scan(&orders)
 	if e != nil {

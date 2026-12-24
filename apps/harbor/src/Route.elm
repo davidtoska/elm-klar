@@ -3,23 +3,23 @@ module Route exposing
     , Route
     , forKind
     , forRecord
+    , home
     , href
     , kind
     , kinds
+    , listHref
     , parse
     , permission
     , query
     , record
     , title
     , withQuery
-    , work
     )
 
 {-| Fragment routes `#/{org}/...` (SPEC 9.3 keeps them): `parse`, `href` and `title`, with
 `parse (href route) == route` for every route of the table (RouteTest).
 
-    #/harbor/work                  Work
-    #/harbor/reports               Reports
+    #/harbor/home                  Home         (the dashboard, H22; `#/harbor/work` reads the same until H26)
     #/harbor/settings              Settings
     #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
     #/harbor/orders                Kind "orders"
@@ -42,8 +42,7 @@ import Url exposing (Url)
 
 
 type Page
-    = Work
-    | Reports
+    = Home
     | Settings
     | Audit
     | Portal
@@ -65,24 +64,21 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies" ]
 
 
-work : String -> Route
-work org =
-    Route org Work
+home : String -> Route
+home org =
+    Route org Home
 
 
-{-| The list of a kind; "work" and "reports" are the two home screens.
+{-| The list of a kind; "home" is the dashboard.
 -}
 forKind : String -> String -> Route
 forKind org name =
     case name of
-        "work" ->
-            Route org Work
-
-        "reports" ->
-            Route org Reports
+        "home" ->
+            Route org Home
 
         "portal" ->
             Route org Portal
@@ -104,10 +100,10 @@ parse : Url -> Route
 parse url =
     case url.fragment |> Maybe.withDefault "" |> String.split "?" |> List.head |> Maybe.withDefault "" |> String.split "/" |> List.filter ((/=) "") of
         [] ->
-            Route "harbor" Work
+            Route "harbor" Home
 
         [ org ] ->
-            Route org Work
+            Route org Home
 
         org :: rest ->
             Route org (pageOf rest)
@@ -139,11 +135,11 @@ withQuery q =
 pageOf : List String -> Page
 pageOf segments =
     case segments of
-        [ "work" ] ->
-            Work
+        [ "home" ] ->
+            Home
 
-        [ "reports" ] ->
-            Reports
+        [ "work" ] ->
+            Home
 
         [ "settings" ] ->
             Settings
@@ -201,11 +197,8 @@ href route =
     "#/"
         ++ route.org
         ++ (case route.page of
-                Work ->
-                    "/work"
-
-                Reports ->
-                    "/reports"
+                Home ->
+                    "/home"
 
                 Settings ->
                     "/settings"
@@ -239,17 +232,31 @@ href route =
            )
 
 
+{-| The address of a list by the server's kind and query: the levels of a product in a warehouse
+are the page "stock".
+-}
+listHref : String -> String -> String -> String
+listHref org name q =
+    href
+        (forKind org
+            (if name == "stock-levels" then
+                "stock"
+
+             else
+                name
+            )
+        )
+        ++ withQuery q
+
+
 {-| The key of the page in the navigation and in the server's paths: the kind, or the name of
 a screen.
 -}
 kind : Route -> String
 kind route =
     case route.page of
-        Work ->
-            "work"
-
-        Reports ->
-            "reports"
+        Home ->
+            "home"
 
         Settings ->
             "settings"
@@ -311,11 +318,8 @@ record route =
 title : Locale -> Route -> String
 title locale route =
     case route.page of
-        Work ->
-            Copy.kind locale "work"
-
-        Reports ->
-            Copy.kind locale "reports"
+        Home ->
+            Copy.kind locale "home"
 
         Settings ->
             Copy.settings locale
@@ -357,9 +361,6 @@ title locale route =
 permission : Route -> Maybe String
 permission route =
     case route.page of
-        Reports ->
-            Just "reports.read"
-
         Audit ->
             Just "audit.read"
 
@@ -407,6 +408,9 @@ areaPermission name =
 
     else if name == "memberships" then
         Just "admin.people"
+
+    else if name == "policies" then
+        Just "admin.policies"
 
     else if List.member name [ "connectors", "outbox", "imports", "bulk-jobs" ] then
         Just "admin.integrations"

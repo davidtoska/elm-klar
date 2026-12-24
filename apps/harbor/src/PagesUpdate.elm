@@ -501,6 +501,9 @@ deskDid model ( desk, cmd, out ) =
         Desk.Stay ->
             ( next, mapped )
 
+        Desk.Open address ->
+            ( next, Cmd.batch [ mapped, Nav.pushUrl model.key address ] )
+
         Desk.CloseForm ->
             ( { next | command = Command.closeEditor next.command }, mapped )
 

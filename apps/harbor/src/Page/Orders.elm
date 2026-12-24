@@ -11,6 +11,7 @@ import Api.Delivery as Delivery
 import Context exposing (Context)
 import Copy
 import Copy.Delivery as D
+import Copy.Reports as R
 import Copy.Sales as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -32,6 +33,7 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Narrowed
 import Route
 import Ui
 import Url.Builder
@@ -45,7 +47,15 @@ type alias Row =
     , flags : List String
     , date : String
     , amount : Money
+    , risk : Risk
     }
+
+
+{-| Why an open order can miss its promise: units nothing covers and the first day they are due,
+and whether the promised day has passed.
+-}
+type alias Risk =
+    { short : Int, by : String, late : Bool }
 
 
 type alias Model =
@@ -81,7 +91,7 @@ init : Model
 init =
     { list =
         (ServerList.init "orders" startingViews).state
-            |> ServerList.setParamNames [ "quick" ]
+            |> ServerList.setParamNames (Narrowed.names "orders")
             |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
@@ -266,14 +276,11 @@ quickOf params =
 serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
 serverParams params =
     case quickOf params of
-        "" ->
-            []
-
         "late" ->
-            [ Url.Builder.string "late" "true" ]
+            Url.Builder.string "late" "true" :: Narrowed.parameters (List.filter (\( name, _ ) -> name /= "quick") params)
 
-        quick ->
-            [ Url.Builder.string "quick" quick ]
+        _ ->
+            Narrowed.parameters params
 
 
 requestPath : ServerList.Request -> String
@@ -300,7 +307,7 @@ answerDecoder =
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map7 Row
+    D.map8 Row
         (D.field "id" D.string)
         (D.field "number" D.string)
         (D.field "title" D.string)
@@ -308,6 +315,31 @@ rowDecoder =
         (D.field "flags" (D.list D.string))
         (D.field "date" D.string)
         (D.field "amount" (Money.minorDecoder Money.nok))
+        (D.map3 Risk (D.field "short" D.int) (D.field "shortBy" D.string) (D.field "late" D.bool))
+
+
+{-| The reasons in words, for the list of the orders at risk.
+-}
+whyAtRisk : Locale -> Row -> String
+whyAtRisk locale row =
+    [ if row.risk.short > 0 then
+        Just (R.shortBy locale row.risk.short row.risk.by)
+
+      else
+        Nothing
+    , if row.risk.late then
+        Just (R.isLate locale)
+
+      else
+        Nothing
+    , if exceptionOf row == "none" || (exceptionOf row == "shortage" && row.risk.short > 0) then
+        Nothing
+
+      else
+        Just (String.toLower (R.code locale (exceptionCode (exceptionOf row))))
+    ]
+        |> List.filterMap identity
+        |> String.join ", "
 
 
 {-| The financial state from the flags: `fin:invoiced`, `fin:settled` or not invoiced.
@@ -320,6 +352,21 @@ financialOf row =
 exceptionOf : Row -> String
 exceptionOf row =
     row.flags |> List.filter (String.startsWith "exc:") |> List.head |> Maybe.map (String.dropLeft 4) |> Maybe.withDefault "none"
+
+
+{-| The order's exception under the name the reports use for it.
+-}
+exceptionCode : String -> String
+exceptionCode exception =
+    case exception of
+        "supplier delay" ->
+            "delay"
+
+        "delivery failed" ->
+            "failed"
+
+        other ->
+            other
 
 
 exceptionTone : String -> Theme.Tone
@@ -356,9 +403,15 @@ view ctx config model =
             , Table.text (Table.columnId "date") (T.promised locale) .date [ Table.width 120 ]
             , Table.money (Table.columnId "amount") (T.netTotal locale) .amount []
             , Table.status (Table.columnId "status") (T.fulfilment locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 120 ]
-            , Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, financialOf r )) [ Table.unsortable, Table.width 120 ]
-            , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), exceptionOf r )) [ Table.unsortable, Table.width 110 ]
             ]
+                ++ (if quickOf (ServerList.params model.list) == "at-risk" then
+                        [ Table.text (Table.columnId "why") (R.why locale) (whyAtRisk locale) [ Table.unsortable, Table.minWidth 160, Table.wrap ] ]
+
+                    else
+                        [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, financialOf r )) [ Table.unsortable, Table.width 120 ]
+                        , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), exceptionOf r )) [ Table.unsortable, Table.width 110 ]
+                        ]
+                   )
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
@@ -377,6 +430,7 @@ view ctx config model =
                 , SegmentedControl.settings settings
                 ]
             ]
+        , Narrowed.note ctx "orders" (Route.listHref org "orders" "") (List.filter (\( name, value ) -> name /= "quick" || not (List.member value quickFilters)) (ServerList.params model.list))
         , releasedView ctx config model
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.orderList locale)

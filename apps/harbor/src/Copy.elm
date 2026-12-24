@@ -54,8 +54,8 @@ pick locale en nb =
 kind : Locale -> String -> String
 kind locale name =
     case name of
-        "work" ->
-            pick locale "My work" "Mitt arbeid"
+        "home" ->
+            pick locale "Home" "Hjem"
 
         "customers" ->
             pick locale "Customers" "Kunder"
@@ -171,8 +171,8 @@ kind locale name =
         "outbox" ->
             pick locale "Simulated outbox" "Simulert utboks"
 
-        "reports" ->
-            pick locale "Reports" "Rapporter"
+        "policies" ->
+            pick locale "Approval policies" "Godkjenningsregler"
 
         "memberships" ->
             pick locale "People & access" "Personer og tilgang"

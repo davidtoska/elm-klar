@@ -98,6 +98,9 @@ func (s *Store) signIn(c *klar.Ctx[*Member]) (any, error) {
 	if e = c.SignIn(m.UID); e != nil {
 		return nil, e
 	}
+	if e = c.Audit("auth.login", "user", m.UID, m.Name+" signed in", nil); e != nil {
+		return nil, e
+	}
 	return s.sessionFor(c.R, c.User.Actor)
 }
 

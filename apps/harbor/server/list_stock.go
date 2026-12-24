@@ -37,6 +37,7 @@ func levelsList(a Actor) *List {
 		Sort: "title", Key: "s.product, s.warehouse",
 		Filters: map[string]func(*List, []string) error{
 			"warehouse": equalsFilter("s.warehouse"), "product": equalsFilter("s.product"), "category": equalsFilter("p.category"),
+			"held": switchFilter(func() (string, []any) { return "s.held>0", nil }),
 			"below": switchFilter(func() (string, []any) {
 				return `(o.point IS NOT NULL AND s.on_hand-s.held-s.reserved < o.point)`, nil
 			}),

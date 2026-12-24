@@ -1,8 +1,7 @@
 module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
-its own replies, and tells Main only what Main owns (`Out`: the address' query, the session, the
-open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
+its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
 -}
 
 import Api exposing (Failure)
@@ -10,26 +9,31 @@ import Api.Finance exposing (Invoice)
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Remote as Remote exposing (Remote)
+import Page.Home
 import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
+import Route
 import Screen exposing (Screen(..))
 
 
 type alias Model =
-    { invoice : Remote Invoice
+    { home : Page.Home.Model
+    , invoice : Remote Invoice
     , matching : Page.Matching.Model
     }
 
 
 type Msg
-    = InvoiceReply String (Result Failure Invoice)
+    = HomeMsg Page.Home.Msg
+    | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
 
 
 type Out
     = Stay
     | CloseForm
+    | Open String
     | SignedOut Failure
 
 
@@ -46,7 +50,7 @@ type alias Env =
 
 init : Model
 init =
-    { invoice = Remote.NotAsked, matching = Page.Matching.init }
+    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init }
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -54,6 +58,10 @@ init =
 enter : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
 enter env screen model =
     case screen of
+        ShowHome ->
+            Page.Home.enter env.scope model.home
+                |> (\( home, cmd ) -> Just ( { model | home = home }, Cmd.map HomeMsg cmd, Stay ))
+
         ShowInvoice ->
             Just
                 ( { model | invoice = fresh .id env.record model.invoice }
@@ -83,6 +91,24 @@ fresh idOf id current =
 update : Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update env msg model =
     case msg of
+        HomeMsg inner ->
+            let
+                ( home, cmd, out ) =
+                    Page.Home.update env.scope inner model.home
+            in
+            ( { model | home = home }
+            , Cmd.map HomeMsg cmd
+            , case out of
+                Page.Home.Stay ->
+                    Stay
+
+                Page.Home.Open kind query ->
+                    Open (Route.listHref env.ctx.user.actor.org kind query)
+
+                Page.Home.SignedOut failure ->
+                    SignedOut failure
+            )
+
         InvoiceReply id result ->
             if id /= env.record then
                 ( model, Cmd.none, Stay )
@@ -156,6 +182,9 @@ decided env screen model =
 view : Context -> (Msg -> msg) -> Parts.Config msg -> Screen -> Model -> Html msg
 view ctx toMsg config screen model =
     case screen of
+        ShowHome ->
+            Page.Home.view ctx model.home |> Html.map (HomeMsg >> toMsg)
+
         ShowInvoice ->
             Page.Invoice.view ctx config model.invoice
 

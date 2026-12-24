@@ -54,11 +54,11 @@ navigation ctx =
         section "yours" [ "portal", "requests", "documents" ]
 
     else if ctx.user.actor.role == "supplier" then
-        section "yours" [ "work", "rfqs", "offers", "purchases", "documents" ]
+        section "yours" [ "home", "rfqs", "offers", "purchases", "documents" ]
 
     else
         List.concat
-            [ section "work" [ "work", "notifications", "reports" ]
+            [ section "work" [ "home", "notifications" ]
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
             , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
@@ -70,7 +70,7 @@ navigation ctx =
 kindIcon : String -> Icon.Icon
 kindIcon kind =
     case kind of
-        "work" ->
+        "home" ->
             Icon.dashboard
 
         "portal" ->
@@ -108,9 +108,6 @@ kindIcon kind =
 
         "proposals" ->
             Icon.gitBranch
-
-        "reports" ->
-            Icon.barChart
 
         "notifications" ->
             Icon.bell

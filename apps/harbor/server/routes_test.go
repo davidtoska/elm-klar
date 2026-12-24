@@ -125,7 +125,8 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
 	count := func() (n int) {
-		for _, table := range []string{"klar_audit", "klar_idempotency", "records"} {
+		// The test's own sign-ins are recorded, so they do not count.
+		for _, table := range []string{"klar_audit WHERE action!='auth.login'", "klar_idempotency", "records"} {
 			var c int
 			if e := s.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&c); e != nil {
 				t.Fatal(e)

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"time"
 )
 
 var seedTemplates = []struct {
@@ -32,6 +33,9 @@ func (g *gen) event(day string, hour int, actor, action, record, kind, number, s
 	g.events = append(g.events, auditEvent{at: g.at(day, hour, 0), actor: actor, action: action, record: record, kind: kind, number: number, summary: summary, from: from, to: to, revision: 2})
 }
 
+// returnCauses are why goods come back; a return without one counts as `other`.
+var returnCauses = []string{"damaged", "wrong-item", "defect", "damaged", "not-needed"}
+
 // afterSales writes the returns and the credits that follow delivered orders, and the incidents.
 func (g *gen) afterSales(sold []soldOrder) {
 	g.sold = sold
@@ -57,7 +61,7 @@ func (g *gen) afterSales(sold []soldOrder) {
 		local := fmt.Sprintf("return-%03d", r+1)
 		number := g.number("RMA-", 1001)
 		day := g.date(-5 - r*6)
-		data := Object{"number": number, "order": o.id, "product": product.id, "quantity": quantity, "line": str(line, "id"), "evidence": "The customer reported damage in transit.", "authorization": "Authorized after photo evidence."}
+		data := Object{"number": number, "order": o.id, "product": product.id, "quantity": quantity, "line": str(line, "id"), "evidence": "The customer reported damage in transit.", "authorization": "Authorized after photo evidence.", "requestedAt": day, "cause": returnCauses[r%len(returnCauses)]}
 		if status == "resolved" {
 			data["disposition"], data["inspection"] = disposition, "Inspected: undamaged, back in stock."
 			data["batch"] = g.id(fmt.Sprintf("batch-ret%02d", r+1))
@@ -156,8 +160,27 @@ func (g *gen) work() {
 	g.put("notification-welcome", "notifications", "Start with the twelve-location request", "unread", g.id("request-beacon"), "", "", Object{"owner": "morgan", "notes": "Prepare the quotation, ask Noor to review it, then accept as Riley in the customer portal."})
 }
 
+// signIns writes who signed in on the working days of the last two weeks, as klar-go records it.
+func (g *gen) signIns() {
+	for back := 14; back > 0; back-- {
+		day := g.today.AddDate(0, 0, -back)
+		if weekday := day.Weekday(); weekday == time.Saturday || weekday == time.Sunday {
+			continue
+		}
+		for i, a := range personas {
+			if (i*7+back*3)%5 == 0 {
+				continue // away that day
+			}
+			g.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key,tenant_id)
+SELECT ?,m.rowid,m.name,'auth.login','user',m.rowid,m.name||' signed in','{}','',o.rowid FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.org=? AND m.actor=?`,
+				g.at(day.Format("2006-01-02"), 6, 10+i*3), g.org, a.ID)
+		}
+	}
+}
+
 // history writes the audit rows of the last 90 days, at most 600, oldest first.
 func (g *gen) history() {
+	g.signIns()
 	sort.SliceStable(g.events, func(a, b int) bool { return g.events[a].at < g.events[b].at })
 	since := g.date(-90)
 	var recent []auditEvent

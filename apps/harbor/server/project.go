@@ -125,7 +125,7 @@ func projectedDate(r Record, created string) string {
 			return day(s)
 		}
 	}
-	if s := firstString(d, "due", "validUntil", "validFrom", "expected", "dueDate", "start", "issued"); s != "" {
+	if s := firstString(d, "due", "validUntil", "validFrom", "expected", "dueDate", "start", "issued", "requestedAt"); s != "" {
 		return day(s)
 	}
 	return day(created)
@@ -205,6 +205,9 @@ func flagsFor(r Record) string {
 		}
 		if truthy(d, "rush") {
 			add("rush")
+		}
+		if s := str(d, "lateReason"); s != "" {
+			add("late:" + s)
 		}
 	case "purchases":
 		if truthy(d, "overlimit") {
@@ -560,7 +563,7 @@ func lateSQL() (string, []any) {
 
 // overdueSQL: an invoice past its due date that is not settled.
 func overdueSQL() (string, []any) {
-	return `(kind='invoices' AND date!='' AND date<? AND status NOT IN ('settled','cancelled','draft','rejected','voided'))`, []any{todayString()}
+	return `(kind='invoices' AND date!='' AND date<? AND status NOT IN (` + closedInvoiceStates + `))`, []any{todayString()}
 }
 
 // expiringSQL: an open quotation that ends within `days` days (today included).

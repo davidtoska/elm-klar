@@ -31,7 +31,6 @@ import Page.Batch
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
-import Page.Home
 import Page.Invoices
 import Page.Ledger
 import Page.NoAccess
@@ -120,7 +119,7 @@ shellView model user =
     AppShell.view
         [ AppShell.state ShellMsg model.shell
         , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.work actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
+        , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.home actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
         , AppShell.userName (actor.name ++ " · " ++ actor.role)
         , AppShell.userRole organisation
         , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn })
@@ -198,7 +197,7 @@ screenView model ctx =
             Page.Settings.view ctx { setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
 
         ShowHome ->
-            Page.Home.view ctx { refresh = Refresh } model.route model.workspace
+            deskView model ctx
 
         ShowCustomers ->
             Customers.view ctx
@@ -362,6 +361,7 @@ screenView model ctx =
                 , scope = scoped model
                 , canUpload = not (List.member ctx.user.actor.role [ "auditor", "admin" ])
                 , uploading = model.uploading
+                , query = model.query
                 }
                 model.route
                 model.command

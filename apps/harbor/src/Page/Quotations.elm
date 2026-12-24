@@ -29,6 +29,7 @@ import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Narrowed
 import Route
 import Ui
 import Url.Builder
@@ -70,7 +71,7 @@ init : Model
 init =
     { list =
         (ServerList.init "quotations" startingViews).state
-            |> ServerList.setParamNames [ "quick" ]
+            |> ServerList.setParamNames (Narrowed.names "quotations")
             |> ServerList.setViewParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
@@ -164,12 +165,12 @@ quickOf params =
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case quickOf request.params of
-        "" ->
+    case Narrowed.parameters request.params of
+        [] ->
             Api.listUrl "quotations" request.query
 
-        quick ->
-            Api.listUrl "quotations" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery [ Url.Builder.string "quick" quick ])
+        own ->
+            Api.listUrl "quotations" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )
@@ -256,6 +257,7 @@ view ctx config model =
                 , SegmentedControl.settings settings
                 ]
             ]
+        , Narrowed.note ctx "quotations" (Route.listHref org "quotations" "") (List.filter (\( name, value ) -> name /= "quick" || not (List.member value quickFilters)) (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (Q.quotationList locale)
             , Table.settings settings

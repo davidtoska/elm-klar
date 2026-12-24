@@ -12,9 +12,11 @@ import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
+import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table as Table
+import Narrowed
 import Route exposing (Route)
 import Ui
 import Url
@@ -26,6 +28,7 @@ type alias Config msg =
     , refresh : msg
     , exportPath : String
     , blocked : Bool
+    , query : String
     }
 
 
@@ -37,32 +40,43 @@ view ctx config route page table =
 
         settings =
             ctx.settings
+
+        filters =
+            Narrowed.hidden config.query
     in
-    Table.view config.table
-        [ Table.rowId Ids.string .id
-        , Table.rowLabel .title
-        , Table.ariaLabel (Route.title locale route)
-        , Table.remote (Remote.map .rows page)
-        , Table.server { total = Just (Remote.toMaybe page |> Maybe.map .total |> Maybe.withDefault 0) }
-        , Table.columns
-            [ Table.text (Table.columnId "title") (Copy.record locale) .title [ Table.cell (\r -> Link.view [ Link.settings settings ] (Link.internal (recordHref route r)) r.title), Table.minWidth 240, Table.wrap ]
-            , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) []
-            , Table.int (Table.columnId "revision") (Copy.revision locale) .revision [ Table.unsortable ]
-            , Table.text (Table.columnId "updated") (Copy.lastSaved locale) (.updated >> String.left 19 >> String.replace "T" " ") []
+    Layout.stack [ Layout.gap 4 ]
+        [ Narrowed.note ctx (Route.kind route) (Route.href route) filters
+        , Table.view config.table
+            [ Table.rowId Ids.string .id
+            , Table.rowLabel .title
+            , Table.ariaLabel (Route.title locale route)
+            , Table.remote (Remote.map .rows page)
+            , Table.server { total = Just (Remote.toMaybe page |> Maybe.map .total |> Maybe.withDefault 0) }
+            , Table.columns
+                [ Table.text (Table.columnId "title") (Copy.record locale) .title [ Table.cell (\r -> Link.view [ Link.settings settings ] (Link.internal (recordHref route r)) r.title), Table.minWidth 240, Table.wrap ]
+                , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) []
+                , Table.int (Table.columnId "revision") (Copy.revision locale) .revision [ Table.unsortable ]
+                , Table.text (Table.columnId "updated") (Copy.lastSaved locale) (.updated >> String.left 19 >> String.replace "T" " ") []
+                ]
+            , Table.searchable
+            , Table.searchPlaceholder (Copy.searchRecords locale)
+            , Table.pageSizes [ 25, 50, 100 ]
+            , Table.settings settings
+            , Table.onRetry config.refresh
+            , Table.onRefresh config.refresh
+            , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description "Try another search, or create the first record when your role permits it." ]
+            , Table.toolbarActions
+                ((Remote.toMaybe page |> Maybe.andThen .create |> Maybe.map (\action -> [ Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick (config.openAction action), Button.disabled config.blocked, Button.settings settings ] action.label ]) |> Maybe.withDefault [])
+                    ++ [ if not (List.isEmpty filters) then
+                            Html.text ""
+
+                         else
+                            Button.view [ Button.secondary, Button.icon Icon.download, Button.newTab, Button.settings settings, Button.href (Link.internal ("/api/v1/" ++ config.exportPath ++ "?kind=" ++ Route.kind route ++ "&search=" ++ Url.percentEncode (Table.search table))) ] (Copy.exportMatching locale)
+                       ]
+                )
             ]
-        , Table.searchable
-        , Table.searchPlaceholder (Copy.searchRecords locale)
-        , Table.pageSizes [ 25, 50, 100 ]
-        , Table.settings settings
-        , Table.onRetry config.refresh
-        , Table.onRefresh config.refresh
-        , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description "Try another search, or create the first record when your role permits it." ]
-        , Table.toolbarActions
-            ((Remote.toMaybe page |> Maybe.andThen .create |> Maybe.map (\action -> [ Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick (config.openAction action), Button.disabled config.blocked, Button.settings settings ] action.label ]) |> Maybe.withDefault [])
-                ++ [ Button.view [ Button.secondary, Button.icon Icon.download, Button.newTab, Button.settings settings, Button.href (Link.internal ("/api/v1/" ++ config.exportPath ++ "?kind=" ++ Route.kind route ++ "&search=" ++ Url.percentEncode (Table.search table))) ] (Copy.exportMatching locale) ]
-            )
+            table
         ]
-        table
 
 
 {-| A record's address in the organisation of the current route.

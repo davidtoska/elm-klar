@@ -20,6 +20,7 @@ import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Narrowed
 import Route
 import Ui
 import Url.Builder
@@ -57,7 +58,7 @@ init : Model
 init =
     { list =
         (ServerList.init "shipments" []).state
-            |> ServerList.setParamNames [ "status" ]
+            |> ServerList.setParamNames (Narrowed.names "shipments")
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
     , asked = False
@@ -133,12 +134,12 @@ statusOf params =
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case statusOf request.params of
-        "" ->
+    case Narrowed.parameters request.params of
+        [] ->
             Api.listUrl "shipments" request.query
 
-        status ->
-            Api.listUrl "shipments" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery [ Url.Builder.string "status" status ])
+        own ->
+            Api.listUrl "shipments" request.query ++ "&" ++ String.dropLeft 1 (Url.Builder.toQuery own)
 
 
 answerDecoder : Decoder (ServerList.Answer Row)
@@ -186,6 +187,7 @@ view ctx config model =
             , SegmentedControl.onChange (SetStatus >> config.toMsg)
             , SegmentedControl.settings settings
             ]
+        , Narrowed.note ctx "shipments" (Route.listHref org "shipments" "") (List.filter (\( name, _ ) -> name /= "status") (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.deliveriesList locale)
             , Table.settings settings

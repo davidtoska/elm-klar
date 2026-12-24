@@ -103,6 +103,13 @@ func (o Operation) shipment(r Record) (Record, error) {
 		order.Data["lines"] = lines
 		if deliveredQuantity(order) == orderedQuantity(order) {
 			order.Status = "fulfilled"
+			reason, e := o.lateReasonOf(order)
+			if e != nil {
+				return r, e
+			}
+			if reason != "" {
+				order.Data["lateReason"] = reason
+			}
 		}
 		if e = o.save(&order); e != nil {
 			return r, e
@@ -127,7 +134,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		return o.add("returns", "Return · "+r.Title, "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"]})
+		return o.add("returns", "Return · "+r.Title, "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"], "requestedAt": todayString()})
 	}
 	return r, o.save(&r)
 }

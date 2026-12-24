@@ -448,14 +448,18 @@ func recordList(a Actor, kind string) *List {
 	if kind == "notifications" {
 		l.Where("owner=?", a.ID)
 	}
+	if quickFilters[kind] != nil {
+		l.Filters["quick"] = quickFilter(a, kind)
+	}
 	if kind == "orders" {
-		l.Filters["quick"] = orderQuick
+		l.Filters["reason"] = lateReasonFilter
+	}
+	if kind == "returns" {
+		l.Filters["cause"] = equalsFilter("coalesce(json_extract(data,'$.cause'),'other')")
 	}
 	if kind == "invoices" {
+		l.Filters["direction"] = directionFilter
 		l.Filters["variance"] = switchFilter(func() (string, []any) { return "instr(flags,' var:')>0", nil })
-	}
-	if kind == "quotations" {
-		l.Filters["quick"] = quotationQuick(a)
 	}
 	for k, f := range timeFilters(kind) {
 		l.Filters[k] = f
@@ -475,6 +479,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "customers" {
 		if page.Items, e = customerRows(s.store.db, a.Org, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "orders" {
+		if page.Items, e = orderRows(s.store.db, page.Items); e != nil {
 			return nil, e
 		}
 	}

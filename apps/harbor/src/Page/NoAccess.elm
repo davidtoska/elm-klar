@@ -20,6 +20,6 @@ view ctx permission =
         , StatusPage.headingLevel 1
         , StatusPage.id "no-access"
         , StatusPage.settings ctx.settings
-        , StatusPage.actions [ Button.view [ Button.primary, Button.settings ctx.settings, Button.href (Link.internal (Route.href (Route.work ctx.user.actor.org))) ] (Shell.goHome ctx.locale) ]
+        , StatusPage.actions [ Button.view [ Button.primary, Button.settings ctx.settings, Button.href (Link.internal (Route.href (Route.home ctx.user.actor.org))) ] (Shell.goHome ctx.locale) ]
         ]
         StatusPage.forbidden

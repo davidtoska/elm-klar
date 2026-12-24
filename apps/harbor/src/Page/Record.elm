@@ -43,6 +43,7 @@ type alias Config msg =
     , scope : String -> String
     , canUpload : Bool
     , uploading : Bool
+    , query : String
     }
 
 
@@ -94,7 +95,7 @@ view ctx config route command page detail table =
             Nothing ->
                 Html.text ""
         , if Route.record route == "" then
-            Page.List.view ctx { table = config.table, openAction = Command.OpenAction >> config.command, refresh = config.refresh, exportPath = config.scope "exports", blocked = blocked } route page table
+            Page.List.view ctx { table = config.table, openAction = Command.OpenAction >> config.command, refresh = config.refresh, exportPath = config.scope "exports", blocked = blocked, query = config.query } route page table
 
           else
             Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry config.refresh, RemoteView.settings settings ] detail (detailView ctx config route blocked))

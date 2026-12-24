@@ -27,6 +27,7 @@ import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
+import Narrowed
 import Route
 import Url.Builder
 
@@ -48,7 +49,7 @@ init : Model
 init =
     { list =
         (ServerList.init "stock-levels" []).state
-            |> ServerList.setParamNames [ "below" ]
+            |> ServerList.setParamNames (Narrowed.names "stock")
             |> ServerList.setDefaultSort [ ( Table.columnId "title", Table.Ascending ) ]
             |> .state
     , asked = False
@@ -123,17 +124,13 @@ belowOf params =
 
 
 serverParams : List ( String, String ) -> List Url.Builder.QueryParameter
-serverParams params =
-    if belowOf params == "true" then
-        [ Url.Builder.string "below" "true" ]
-
-    else
-        []
+serverParams =
+    Narrowed.parameters
 
 
 requestPath : ServerList.Request -> String
 requestPath request =
-    case serverParams request.params of
+    case Narrowed.parameters request.params of
         [] ->
             Api.listUrl "stock-levels" request.query
 
@@ -205,6 +202,7 @@ view ctx config model =
             , SegmentedControl.onChange (SetBelow >> config.toMsg)
             , SegmentedControl.settings settings
             ]
+        , Narrowed.note ctx "stock" (Route.listHref org "stock-levels" "") (List.filter (\( name, _ ) -> name /= "below") (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (S.levelsList locale)
             , Table.settings settings

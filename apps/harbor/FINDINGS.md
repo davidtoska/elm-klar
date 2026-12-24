@@ -86,6 +86,15 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H22 notes (dashboards)
+
+- `Stat.remote` with `href` and `onRetry`, and the `Chart.*Remote` views, gave a tile and a chart every state without a branch in the page; `Chart.gaugeRemote` takes `0 / 0` for "nothing to measure", which its page says.
+- Library request: a count axis has no "whole numbers only". With one or two orders the ticks read 0.2, 0.4; the page writes the fractions as empty text through `Chart.valueFormat`, which leaves grid lines without a number.
+- Library request: `SegmentedControl` cuts its labels to "A.", "For..." when six options stand in 360 px. It has no scroll or wrap; a page has to change to `Select` itself.
+- A list opened from a number needs a word about the filter it came with. `ServerList.setParamNames` keeps the parameters in the address, but there is no view of the ones that have no control; `Narrowed.note` is that view here.
+- Harbor's own `POST /session` never wrote the audit row that klar-go's sign-in writes, so no real sign-in was in the trail; the "Signed in today" tile showed it. An application with its own sign-in route has to call `Ctx.Audit("auth.login", ...)` itself.
+- The credit exposure read EUR invoices as if they were NOK. It now shares the receivables query, which converts at the invoice's rate.
+
 ## H21 notes (live updates)
 
 - The nine list pages asked the server once per address: `ServerList.fromQueryString` gives no request when the address is the one it shows, so a revisited list or a timer refresh kept old rows without a word. The app now calls `ServerList.refresh` in that case. The recipe for a `ServerList` page should say so: `fromQueryString` for a changed address, `refresh` for a visit.

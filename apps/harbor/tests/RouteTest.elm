@@ -15,7 +15,7 @@ url fragment =
 routes : List Route
 routes =
     List.concat
-        [ [ Route "harbor" Work, Route "cove" Reports, Route "harbor" Settings, Route "harbor" Audit ]
+        [ [ Route "harbor" Home, Route "harbor" Settings, Route "harbor" Audit ]
         , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
         , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
         , [ Route "harbor" (Item "customers" "new"), Route "harbor" (Edit "customers" "harbor-customer-beacon") ]
@@ -35,7 +35,7 @@ suite =
         , test "an empty address is the work page of Harbor Supply" <|
             \_ ->
                 Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
-                    |> Expect.equal (Route "harbor" Work)
+                    |> Expect.equal (Route "harbor" Home)
         , test "a list query in the fragment is not part of the route and reads back whole (H10)" <|
             \_ ->
                 ( Route.parse (url "/harbor/customers?search=fjord&size=25"), Route.query (url "/harbor/customers?search=fjord&size=25"), Route.withQuery "" )
@@ -43,10 +43,10 @@ suite =
         , test "an unknown kind is not found, with the path kept" <|
             \_ ->
                 Route.parse (url "/harbor/gadgets/7") |> Expect.equal (Route "harbor" (NotFound "gadgets/7"))
-        , test "the audit log and reports name their permission, a record kind its area" <|
+        , test "the audit log names its permission, a record kind its area" <|
             \_ ->
-                List.map Route.permission [ Route "harbor" Audit, Route "harbor" Reports, Route "harbor" (Kind "orders"), Route "harbor" (Item "invoices" "x"), Route "harbor" Settings, Route "harbor" (Kind "products") ]
-                    |> Expect.equal [ Just "audit.read", Just "reports.read", Just "sales.read", Just "finance.read", Nothing, Nothing ]
+                List.map Route.permission [ Route "harbor" Audit, Route "harbor" (Kind "orders"), Route "harbor" (Item "invoices" "x"), Route "harbor" Settings, Route "harbor" (Kind "products") ]
+                    |> Expect.equal [ Just "audit.read", Just "sales.read", Just "finance.read", Nothing, Nothing ]
         , test "a portal offer and order name the quotation and the order for commands, and need no area permission" <|
             \_ ->
                 ( List.map Route.kind [ Route "harbor" Portal, Route "harbor" (PortalOffer "q"), Route "harbor" (PortalOrder "o") ]

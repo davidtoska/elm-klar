@@ -326,30 +326,33 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// orderQuickFilter is the Orders list's quick filters (screen 8): at-risk, shortage, credit,
-// to-invoice. `late` is the time filter every dated kind has.
-func orderQuickFilter(values []string) func() (string, []any) {
-	return func() (string, []any) {
-		switch values[0] {
-		case "shortage":
-			return `json_extract(data,'$.exception')='shortage'`, nil
-		case "credit":
-			return `json_extract(data,'$.exception')='credit'`, nil
-		case "to-invoice":
-			return `status='fulfilled' AND json_extract(data,'$.financial')='not invoiced'`, nil
-		}
-		late, args := lateSQL()
-		return `(json_extract(data,'$.exception') IN ('shortage','credit','hold') OR ` + late + `)`, args
-	}
+// orderRow is an Orders list row with what puts the order at risk (screen 2): the units no
+// reservation or delivery covers within riskHorizon days, the first day they are due, and whether
+// the promised day has passed. The exception is in the flags.
+type orderRow struct {
+	Row
+	Short   int64  `json:"short"`
+	ShortBy string `json:"shortBy"`
+	Late    bool   `json:"late"`
 }
 
-func orderQuick(l *List, values []string) error {
-	if len(values) != 1 || !contains([]string{"at-risk", "shortage", "credit", "to-invoice"}, values[0]) {
-		return invalid("quick", "Unsupported filter value.")
+func orderRows(db DB, page any) (any, error) {
+	items, ok := page.([]any)
+	if !ok {
+		return page, nil
 	}
-	where, args := orderQuickFilter(values)()
-	l.Where(where, args...)
-	return nil
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		row := orderRow{Row: item.(Row)}
+		if contains([]string{"confirmed", "fulfilling", "on hold"}, row.Status) {
+			row.Late = row.Date != "" && row.Date < todayString()
+			if e := db.QueryRow(`SELECT coalesce(sum(quantity-delivered-reserved),0), coalesce(min(due),'') FROM order_lines WHERE order_id=? AND reserved+delivered<quantity AND due<=?`, row.ID, dayFrom(riskHorizon)).Scan(&row.Short, &row.ShortBy); e != nil {
+				return nil, e
+			}
+		}
+		out = append(out, row)
+	}
+	return out, nil
 }
 
 // availabilityRoute answers `GET P/availability?product=&warehouse=&quantity=&date=&document=`:

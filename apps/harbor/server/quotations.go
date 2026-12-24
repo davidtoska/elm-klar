@@ -353,29 +353,6 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 	}, nil
 }
 
-// quotationQuick is the pipeline views of the Quotations list (screen 6) as one parameter.
-func quotationQuick(a Actor) func(*List, []string) error {
-	return func(l *List, values []string) error {
-		if len(values) != 1 {
-			return invalid("quick", "Unsupported filter value.")
-		}
-		switch values[0] {
-		case "mine-draft":
-			l.Where("owner=? AND status='draft'", a.ID)
-		case "review":
-			l.Where("status='in review'")
-		case "expiring":
-			where, args := expiringSQL(7)
-			l.Where(where, args...)
-		case "lost":
-			l.Where("status IN ('rejected','declined','expired')")
-		default:
-			return invalid("quick", "Unsupported filter value.")
-		}
-		return nil
-	}
-}
-
 // quotationRow is a Quotations list row with the margin in basis points of the net (screen 6);
 // MarginBp is null for a role without margin.read and for a quotation without lines; LostReason is
 // the reason code of a rejected, declined or expired quotation (H14).

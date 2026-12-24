@@ -63,7 +63,7 @@ screenOf user route =
 allowedScreen : User -> Route -> Screen
 allowedScreen user route =
     case route.page of
-        Route.Work ->
+        Route.Home ->
             if List.member user.actor.role [ "customer", "supplier" ] then
                 ShowPortal
 
@@ -78,9 +78,6 @@ allowedScreen user route =
 
         Route.PortalOrder _ ->
             ShowPortalOrder
-
-        Route.Reports ->
-            ShowHome
 
         Route.Print _ _ ->
             ShowPrint

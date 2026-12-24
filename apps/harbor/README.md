@@ -11,6 +11,10 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H22, dashboards by role)
+
+Server: `GET P/dashboard` (the row of the person's role), `GET P/dashboard/{tile}` and `GET P/dashboard-charts/{chart}` (`server/dashboard.go`, `dashboard_charts.go`; a tile outside the role's row answers 403, and external roles have no row), the named filters of every list in `quickfilters.go`, the late reason of an order in `delivery.go`, and one receivables query in `receivables.go` shared with the credit exposure. The seed gives completed orders a late reason, returns a cause and a date, and the last two weeks their sign-ins. Client: `Page/Home.elm` with `Api/Reports.elm` and `Copy/Reports.elm`, wired in `Desk.elm`; `Narrowed.elm` holds the parameters a link may set on a list and the note above its rows; the generic list passes the address' query to the server. Tests: `TestDashboardTilesMatchLists` (every tile and every bar of every role against its list), `TestDashboardTilesByRole`, `TestAtRiskDefinition`, `TestLateReasonIsKept`, and `scripts/browser-home.test.mjs` (J10).
+
 ## Status (H21, the live company and notifications)
 
 Start the server with `--simulate` (and `--simulate-interval 10s`; 45 s by default) and customers and suppliers act by themselves: requests arrive, purchases are confirmed or delayed, deliveries arrive, invoices are paid, quotations are accepted or expire. `server/ticker.go` runs each event as one ordinary command of the member `system`, which holds exactly six actions and cannot sign in; it never touches a pinned record (the flagship chains and what grows out of them) or one that changed in the last ten minutes. `server/notifications.go` tells the owner of the record. The client's half is `Live.elm`.
@@ -357,7 +361,7 @@ deactivated. H8 adds the open pipeline in mid-states (quotations in review and s
 
 ## First complete business path
 
-1. Sign in as Morgan. Open the twelve-location request from My work and prepare
+1. Sign in as Morgan. Open Requests, then the twelve-location request, and prepare
    the quotation with `500` basis points (5%). Its total is NOK 228,000.
 2. Attempt review: the missing contact at location 12 is reported. Open the related
    Beacon Offices customer, update site 12's contact and access instructions, then

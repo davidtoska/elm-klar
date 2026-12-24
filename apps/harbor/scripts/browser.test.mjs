@@ -18,7 +18,7 @@ async function withPage(run, options = {}) {
 
 const luminance = async page => page.evaluate(`(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (r * 299 + g * 587 + b * 114) / 1000; })()`);
 
-test('C1 Sign in: a wrong password shows the message and keeps the email; the right one opens My work', { timeout: 60000 }, () => withPage(async page => {
+test('C1 Sign in: a wrong password shows the message and keeps the email; the right one opens Home', { timeout: 60000 }, () => withPage(async page => {
   await page.navigate(server.url + '/');
   await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
   assert.match(await page.evaluate('document.title'), /^Sign in - Harbor$/);
@@ -29,7 +29,7 @@ test('C1 Sign in: a wrong password shows the message and keeps the email; the ri
   await page.text('#login-password', users.morgan.password);
   await page.click('#sign-in');
   await see(page, 'Good work starts here, Morgan');
-  assert.equal(await page.evaluate('document.title'), 'My work - Harbor');
+  assert.equal(await page.evaluate('document.title'), 'Home - Harbor');
   assert.deepEqual(problems(page, /status of (401|422)/), []);
 }));
 
@@ -362,7 +362,8 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.text('#login-password', 'harbor-sales-1');
   await page.click('#sign-in');
   await page.wait('document.body.innerText.includes("Good work starts here, Morgan")');
-  await page.click('a', 'Open customer request');
+  // The twelve-location request, by its link in the list of requests.
+  await page.evaluate('location.hash = "#/harbor/requests/harbor-request-beacon"');
   await page.wait('document.querySelector("#action-quote")');
   await page.click('#action-quote');
   await page.wait('document.querySelector("#field-discount")');

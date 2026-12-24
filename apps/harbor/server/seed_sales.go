@@ -94,7 +94,7 @@ func (g *gen) sales() {
 	}
 	acceptedQuotes := size.Quotations - size.Quotations*22/100
 	var quotes []string
-	orders, shipments, invoices, payments, waiting := 2, 0, 0, 0, 0
+	orders, shipments, invoices, payments, waiting, late := 2, 0, 0, 0, 0, 0
 	var sold []soldOrder
 	for _, spec := range specs {
 		if g.err != nil {
@@ -271,6 +271,10 @@ func (g *gen) sales() {
 			}
 		}
 		data := Object{"number": number, "lines": lineData, "currency": currency, "total": total, "due": due, "warehouse": g.whs[spec.wh], "financial": financial, "exception": "none", "owner": c.manager, "placedAt": g.at(orderDay, 10, 0)}
+		if kind == "delivered" && lastDelivery > due {
+			late++
+			data["lateReason"] = []string{"transport", "delay", "shortage", "transport", "failed", "delay"}[late%6]
+		}
 		if kind == "delivered" && !toInvoice && len(sold) < acceptedQuotes {
 			quote := fmt.Sprintf("quotation-%03d", len(sold)+1)
 			quotes = append(quotes, quote)

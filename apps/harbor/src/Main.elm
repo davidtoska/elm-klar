@@ -147,7 +147,7 @@ refresh model =
 
         Just user ->
             if model.route.org /= user.actor.org then
-                ( model, Nav.replaceUrl model.key (Route.href (Route.work user.actor.org)) )
+                ( model, Nav.replaceUrl model.key (Route.href (Route.home user.actor.org)) )
 
             else
                 let
@@ -162,7 +162,7 @@ refresh model =
                 in
                 case ( screenOf user model.route, model.route.page ) of
                     ( ShowRecords, Route.Kind kind ) ->
-                        ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table)) Api.Records.pageDecoder (PageReply generation) ] )
+                        ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table) ++ narrowed model.query) Api.Records.pageDecoder (PageReply generation) ] )
 
                     ( ShowCustomers, _ ) ->
                         Customers.enter (scoped model) model.query (PagesUpdate.again model.customers) |> customersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
@@ -230,6 +230,9 @@ update msg model =
 
                                         Just ShowQuotations ->
                                             Quotations.enter (scoped next) next.query next.quotations |> quotationsDid next
+
+                                        Just ShowRecords ->
+                                            refresh next
 
                                         screen ->
                                             PagesUpdate.sameRoutePages screen next
@@ -346,7 +349,7 @@ update msg model =
                                 model.route
 
                             else
-                                Route.work user.actor.org
+                                Route.home user.actor.org
                     in
                     signedIn user
                         { model
@@ -552,6 +555,17 @@ update msg model =
             ( model, Cmd.none )
 
 
+{-| What a link asked the generic list to show only (`#/harbor/returns?quick=open`), for the server.
+-}
+narrowed : String -> String
+narrowed query =
+    if query == "" then
+        ""
+
+    else
+        "&" ++ query
+
+
 {-| A session answer: the same person keeps the open editor and the pending command. The
 saved preferences and the organisation's zone from the answer become the settings, and are
 written to `localStorage` so the sign-in page speaks the person's language next time.
@@ -567,7 +581,7 @@ signedIn user model =
                 model.route
 
             else
-                Route.work user.actor.org
+                Route.home user.actor.org
 
         settings =
             Preferences.withUser user model.settings

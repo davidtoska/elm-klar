@@ -452,7 +452,7 @@ func (g *gen) openReturns() {
 		product := g.productByID(str(line, "product"))
 		number := g.number("RMA-", 1001)
 		status := statuses[i%3]
-		data := Object{"number": number, "order": o.id, "product": product.id, "quantity": min(2, num(line, "quantity")), "line": str(line, "id"), "evidence": "The customer reported damage in transit."}
+		data := Object{"number": number, "order": o.id, "product": product.id, "quantity": min(2, num(line, "quantity")), "line": str(line, "id"), "evidence": "The customer reported damage in transit.", "requestedAt": g.date(-1 - i), "cause": returnCauses[i%len(returnCauses)]}
 		if status != "requested" {
 			data["authorization"] = "Authorized after photo evidence."
 		}
