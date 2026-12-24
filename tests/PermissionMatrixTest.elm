@@ -7,19 +7,21 @@ matrix of 200 by 25.
 -}
 
 import Expect
+import Fuzz
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar
 import Klar.Locale as Locale
 import Klar.PermissionMatrix as PermissionMatrix exposing (Change, Matrix)
+import Klar.PermissionMatrix.View as View
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Set exposing (Set)
 import Support.Css as Css
 import Support.FlowHtml as H
-import Test exposing (Test, describe, test)
+import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector exposing (Selector)
@@ -1300,6 +1302,32 @@ readOnlyTests =
 -- LOCKED ROLES
 
 
+lockedMatrix : List ( String, Maybe String ) -> Query.Single PermissionMatrix.Msg
+lockedMatrix roles =
+    PermissionMatrix.view identity
+        []
+        (PermissionMatrix.init "same")
+        (PermissionMatrix.matrix
+            { roles =
+                List.map
+                    (\( key, reason ) ->
+                        case reason of
+                            Just text ->
+                                PermissionMatrix.role key (String.toUpper key) |> PermissionMatrix.locked text
+
+                            Nothing ->
+                                PermissionMatrix.role key (String.toUpper key)
+                    )
+                    roles
+            , roleKey = identity
+            , permissions = [ PermissionMatrix.permission "view" "View orders" ]
+            , permissionKey = identity
+            , cell = \_ _ -> PermissionMatrix.direct PermissionMatrix.granted
+            }
+        )
+        |> Query.fromHtml
+
+
 lockedTests : Test
 lockedTests =
     describe "locked roles"
@@ -1312,6 +1340,36 @@ lockedTests =
                         ]
         , test "a role column is wide enough for the word Administrator with its lock" <|
             \_ -> Expect.equal True (String.contains "--_col-w: 132px" Css.rules)
+        , test "a long word of a role's name may break at syllables, and nothing is lost" <|
+            \_ ->
+                [ "Administrator", "Regnskapsmedarbeider", "Customer representative", "Representative (north) administrator", "Økonomimedarbeider", "WWWWWWWWWWWWWWWWWW", "", "a  b" ]
+                    |> List.map (View.nameParts >> String.join "-")
+                    |> Expect.equal [ "Administrator", "Regnskaps-medar-bei-der", "Customer repre-sen-tative", "Repre-sen-tative (north) administrator", "Øko-nomi-medar-bei-der", "WWWWWWWWWWWWWWWWWW", "", "a  b" ]
+        , fuzz Fuzz.string "the parts of a name are the name" <|
+            \name -> String.concat (View.nameParts name) |> Expect.equal name
+        , test "a header is named by its role" <|
+            \_ ->
+                viewIt editable
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-permissions__th--locked" ]
+                    |> Query.has [ H.attr "aria-label" "Administrator" ]
+        , test "roles locked for the same reason share one line, and one id, with their names" <|
+            \_ ->
+                Expect.all
+                    [ Query.findAll [ Selector.tag "li" ] >> Query.count (Expect.equal 2)
+                    , Query.has [ Selector.id "same/reason/a", Selector.text "A, C: Set by the head office" ]
+                    , Query.has [ Selector.id "same/reason/b", Selector.text "B: Not in use" ]
+                    , Query.findAll [ Selector.tag "th", H.attr "aria-describedby" "same/reason/a" ] >> Query.count (Expect.equal 2)
+                    ]
+                    (lockedMatrix [ ( "a", Just "Set by the head office" ), ( "b", Just "Not in use" ), ( "c", Just "Set by the head office" ), ( "d", Nothing ) ])
+        , test "when every role is locked for the same reason the line is the reason alone" <|
+            \_ ->
+                Expect.all
+                    [ Query.findAll [ Selector.tag "li" ] >> Query.count (Expect.equal 1)
+                    , Query.find [ Selector.tag "li" ] >> Query.has [ Selector.id "same/reason/a", Selector.exactText "Set by the head office" ]
+                    , Query.findAll [ Selector.tag "th", H.attr "aria-describedby" "same/reason/a" ] >> Query.count (Expect.equal 3)
+                    ]
+                    (lockedMatrix (List.map (\key -> ( key, Just "Set by the head office" )) [ "a", "b", "c" ]))
         , test "the header and every cell of the column refer to the reason, and it is on the page" <|
             \_ ->
                 let

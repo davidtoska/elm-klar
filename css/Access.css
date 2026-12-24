@@ -13,7 +13,7 @@
   --_row-h: var(--klar-row);
   --_cell-px: var(--klar-space-3);
   --_font: var(--klar-text-md);
-  --_label-w: 240px;/* wide enough for "Administrator" with its lock: at 124px the longest role name of the showcase was cut down to "Administrato..." */
+  --_label-w: 240px;/* the narrowest a role's column is; when there is room the columns share it with the names of the permissions (table-layout: fixed). Wide enough for "Administrator" on one line with its lock or checkbox. */
   --_col-w: 132px;
   display: flex;
   flex-direction: column;
@@ -39,7 +39,7 @@
   --_cell-px: var(--klar-space-2);
   --_font: var(--klar-text-sm);
   --_label-w: 210px;
-  --_col-w: 108px;
+  --_col-w: 116px;
 }
 .klar-permissions--comfortable,
 :where([data-klar-density="comfortable"]) .klar-permissions:where(:not(.klar-permissions--compact, .klar-permissions--normal, .klar-permissions--comfortable)) {
@@ -140,10 +140,11 @@
   max-height: 70vh;
   overflow: auto;
   overscroll-behavior-x: contain;
-  scroll-padding-top: var(--_row-h);
+  scroll-padding-top: max(var(--_row-h), 5em);/* the header may be higher than a row: names on two or three lines */
   scroll-padding-left: var(--_label-w);
 }/* PermissionMatrix.virtual: the box has the height the application gave (set on the element, with the row height as --_row-h), and fills only the rows in view; a row that is not drawn is an empty row (.klar-permissions__spacer) of the same height. Every row is exactly one row high, so the room is right. */
 .klar-permissions__scroll--virtual {
+  scroll-padding-top: var(--_row-h);
   flex: none;
   max-height: none;
 }
@@ -191,9 +192,26 @@
   font-weight: var(--klar-weight-bold);
 }
 .klar-permissions__th--role {
+  padding: calc(var(--klar-space-1) / 2) var(--klar-space-1h);
   text-align: center;
+  line-height: 1.15;/* two lines are no higher than a row, also in a virtual matrix, whose header is one row high */
   border-left: 1px solid var(--klar-border-subtle);
+}/* A role's name is never cut short: it wraps between words and, in a long word, at a soft hyphen (PermissionMatrix.View.viewRoleName); a word with no place for one breaks anywhere. */
+.klar-permissions__th--role .klar-permissions__name {
+  max-width: calc(100% - 24px);
+  overflow: visible;
+  hyphens: manual;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}/* a virtual matrix has rows of one height, its header too: two lines, and only a longer name is cut (it is the header's title and name) */
+.klar-permissions__scroll--virtual .klar-permissions__th--role .klar-permissions__name {
+  display: -webkit-inline-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
+.klar-permissions__hyphen::before { content: "\00AD"; }
+.klar-permissions__th.klar-permissions__th--role .klar-check { margin-right: var(--klar-space-1h); }
 .klar-permissions__th--locked { color: var(--klar-text-muted); }
 .klar-permissions__th--permission,
 .klar-permissions__th--group,

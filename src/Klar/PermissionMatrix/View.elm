@@ -71,7 +71,7 @@ drawRefusals t code =
 
 
 {-| The id of the reason a role is locked, from the id of the matrix and the token of the role's
-column ("r" and the key percent-encoded): the id of the matrix, "/reason/" and the key
+column ("r" and the key percent-encoded; of the first role, when several share the reason): the id of the matrix, "/reason/" and the key
 percent-encoded.
 -}
 reasonIdOf : String -> String -> String
@@ -195,7 +195,7 @@ drawRoleHeader t prefix token label reasonId column flags shown =
          , Attr.scope "col"
 
          -- the name of the column is the role: the checkbox in it has a name of its own
-         , Internal.attrIf hasCheckbox (Attr.attribute "aria-label" label)
+         , Attr.attribute "aria-label" label
          , Internal.attrIf isLocked (Attr.attribute "aria-describedby" reasonId)
          ]
             ++ (if hasCheckbox then
@@ -206,9 +206,87 @@ drawRoleHeader t prefix token label reasonId column flags shown =
                )
         )
         [ Internal.viewMaybe identity checkbox
-        , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
+        , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] (viewRoleName label)
         , Internal.viewIf isLocked (Html.span [ Internal.cls [ "klar-permissions__lock" ] ] [ Icon.sized Icon.ExtraSmall Icon.lock ])
         ]
+
+
+{-| A role's name as the parts of its long words (14 letters or more: "Administrator" fits
+the narrowest column), each pair with a place for a hyphen between them (`hyphenPlace`).
+-}
+viewRoleName : String -> List (Html msg)
+viewRoleName name =
+    List.intersperse hyphenPlace (List.map Html.text (nameParts name))
+
+
+{-| A soft hyphen, seen only where the browser breaks the line. The stylesheet writes it, so
+it is no part of the text that is copied, searched or read; its `hyphens: auto` would need a
+dictionary the browser may not have.
+-}
+hyphenPlace : Html msg
+hyphenPlace =
+    Html.span [ Internal.cls [ "klar-permissions__hyphen" ] ] []
+
+
+{-| The name cut where a hyphen may stand: in a long word before each consonant that starts a
+syllable, by a rule that does well in English and Norwegian: a vowel follows it, it does not
+belong with the consonant before it ("tr", "st"), and there are three letters or more on each
+side ("Repre-sen-tative", "Regnskaps-medar-bei-der").
+-}
+nameParts : String -> List String
+nameParts name =
+    let
+        isVowel letter =
+            String.contains (String.fromChar (Char.toLower letter)) "aeiouyæøåäöüéèê"
+
+        startsSyllable before letter next =
+            Char.isAlpha letter
+                && not (isVowel letter)
+                && isVowel next
+                && (isVowel before || Char.isAlpha before && not (List.member (String.toLower (String.fromList [ before, letter ])) togetherPairs))
+
+        -- the parts of a word: `part` is the one being read, reversed
+        cut rest part parts =
+            case ( part, rest ) of
+                ( before :: _, letter :: next :: last :: more ) ->
+                    if List.length part >= 3 && startsSyllable before letter next then
+                        cut (next :: last :: more) [ letter ] (finish part :: parts)
+
+                    else
+                        cut (next :: last :: more) (letter :: part) parts
+
+                ( [], letter :: more ) ->
+                    cut more [ letter ] parts
+
+                _ ->
+                    List.reverse (finish (List.reverse rest ++ part) :: parts)
+
+        finish part =
+            String.fromList (List.reverse part)
+
+        -- the words again, with the first part of each after the last of the word before it
+        join word acc =
+            let
+                parts =
+                    if String.length word >= 14 then
+                        cut (String.toList word) [] []
+
+                    else
+                        [ word ]
+            in
+            case ( acc, parts ) of
+                ( last :: before, first :: after ) ->
+                    List.reverse after ++ ((last ++ " " ++ first) :: before)
+
+                _ ->
+                    List.reverse parts
+    in
+    List.reverse (List.foldl join [] (String.split " " name))
+
+
+togetherPairs : List String
+togetherPairs =
+    [ "bl", "br", "ch", "dr", "fl", "fr", "gl", "gr", "kj", "kl", "kr", "ph", "pl", "pr", "sh", "sj", "sk", "sp", "st", "th", "tr" ]
 
 
 {-| A group row, from plain values, so that `Html.Lazy` skips it when nothing in it changed:

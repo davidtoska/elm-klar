@@ -182,7 +182,8 @@ already shows the access is left alone). Headers and group rows are stops too: `
 every word, with their group, and opens the groups that have a match.
 
 **Locked roles.** `locked` takes the reason ("Administrator always has every permission")
-and turns the column to read-only, with a lock and the reason written under the grid.
+and turns the column to read-only, with a lock and the reason written under the grid, once
+for all the roles that share it.
 Header checkboxes skip a locked column.
 
 **Refused changes.** When you (or your server) refuse a change, do not apply it, or put the
@@ -383,12 +384,22 @@ role value text =
 
 {-| Says that nobody may change this role, and why: the column cannot be edited, its
 header checkbox is not there, and the reason is written under the grid. Say why, as
-the user would ask: "Administrator always has every permission". A blank reason
+the user would ask: "Administrator always has every permission". Roles with the same
+reason share one line, "Owner, Auditor: ..." with their names, and when every role is
+locked for the same reason the line is the reason alone; so a matrix that this user may
+read but not change can lock all its roles with one reason. A blank reason
 still locks the role and says "This role cannot be changed".
 -}
 locked : String -> Role role -> Role role
 locked reason (Role data) =
     Role { data | locked = Just (Maybe.withDefault "" (Internal.nonEmpty reason |> Maybe.map String.trim)) }
+
+
+{-| Why a role is locked, a blank reason in the matrix's own words.
+-}
+lockedReason : Texts -> Role role -> Maybe String
+lockedReason t (Role data) =
+    Maybe.map (\reason -> Maybe.withDefault t.lockedDefault (Internal.nonEmpty reason)) data.locked
 
 
 {-| A permission with the name shown at the start of its row.
@@ -950,7 +961,8 @@ used), with empty room above and below for the rows that are not drawn.
 Use it when the matrix holds more than about 10 000 cells (500 roles and 25
 permissions); for fewer, the matrix without it is simpler.
 
-What changes: every row, the header row included, is drawn `rowHeight` pixels high, so
+What changes: every row, the header row included, is drawn `rowHeight` pixels high (a role's
+name on at most two lines; without `virtual` the header is as high as its longest name), so
 give at least the row height of the density in use (a taller cell makes its row grow and
 the window drift); the grid keeps saying how many rows it has
 in all (`aria-rowcount`) and where each drawn row is in it (`aria-rowindex`); the row
@@ -1256,6 +1268,24 @@ prepare toMsg config state freshness (Matrix data) =
         ( keptPermissions, duplicatePermissions ) =
             firstOfEachKey (\(Permission p) -> data.permissionKey p.value) data.permissions
 
+        -- each reason a role is locked for, with the id made from the first role that has it
+        reasonIds =
+            List.foldl
+                (\(Role r) ids ->
+                    case lockedReason t (Role r) of
+                        Just reason ->
+                            if Dict.member reason ids then
+                                ids
+
+                            else
+                                Dict.insert reason (reasonIdOf state.id (Grid.columnToken (RoleKey (data.roleKey r.value)))) ids
+
+                        Nothing ->
+                            ids
+                )
+                Dict.empty
+                keptRoles
+
         roles =
             keptRoles
                 |> List.indexedMap
@@ -1268,11 +1298,14 @@ prepare toMsg config state freshness (Matrix data) =
                             -- of the column and for the id of the reason
                             token =
                                 Grid.columnToken (RoleKey key)
+
+                            lockedFor =
+                                lockedReason t (Role r)
                         in
                         { value = r.value
                         , key = key
                         , label = r.label
-                        , locked = Maybe.map (\reason -> Maybe.withDefault t.lockedDefault (Internal.nonEmpty reason)) r.locked
+                        , locked = lockedFor
                         , index = index
                         , token = token
                         , lockedBits =
@@ -1283,12 +1316,10 @@ prepare toMsg config state freshness (Matrix data) =
                                 Nothing ->
                                     0
                         , reasonId =
-                            case r.locked of
-                                Just _ ->
-                                    reasonIdOf state.id token
-
-                                Nothing ->
-                                    ""
+                            -- one line per reason: roles with the same one share its id
+                            lockedFor
+                                |> Maybe.andThen (\reason -> Dict.get reason reasonIds)
+                                |> Maybe.withDefault ""
                         }
                     )
 
@@ -2242,8 +2273,31 @@ viewNotes env =
         t =
             env.t
 
-        lockedRoles =
-            env.roles |> Array.toList |> List.filterMap (\r -> Maybe.map (\reason -> ( r, reason )) r.locked)
+        -- one line per reason, in the order of the roles that have it first
+        lockedLines =
+            List.foldl
+                (\r lines ->
+                    case r.locked of
+                        Nothing ->
+                            lines
+
+                        Just reason ->
+                            if List.any (\line -> line.id == r.reasonId) lines then
+                                List.map
+                                    (\line ->
+                                        if line.id == r.reasonId then
+                                            { line | names = r.label :: line.names }
+
+                                        else
+                                            line
+                                    )
+                                    lines
+
+                            else
+                                lines ++ [ { id = r.reasonId, reason = reason, names = [ r.label ] } ]
+                )
+                []
+                env.roleList
 
         shown =
             List.length (List.filter isPermissionRow env.layout.rows)
@@ -2261,7 +2315,7 @@ viewNotes env =
         hasDuplicates =
             env.duplicateRoles > 0 || env.duplicatePermissions > 0
     in
-    if countNote == Nothing && List.isEmpty lockedRoles && not hasDuplicates && List.isEmpty env.refusals then
+    if countNote == Nothing && List.isEmpty lockedLines && not hasDuplicates && List.isEmpty env.refusals then
         Html.text ""
 
     else
@@ -2278,16 +2332,22 @@ viewNotes env =
 
                 Nothing ->
                     Html.text ""
-            , Internal.viewIf (not (List.isEmpty lockedRoles))
+            , Internal.viewIf (not (List.isEmpty lockedLines))
                 (Html.ul [ Internal.cls [ "klar-permissions__locked-list" ], Attr.attribute "role" "list" ]
                     (List.map
-                        (\( r, reason ) ->
-                            Html.li [ Attr.id r.reasonId ]
+                        (\line ->
+                            Html.li [ Attr.id line.id ]
                                 [ Icon.sized Icon.ExtraSmall Icon.lock
-                                , Html.text (t.lockedNote r.label reason)
+                                , Html.text
+                                    (if List.length line.names > 1 && List.length line.names == Array.length env.roles then
+                                        line.reason
+
+                                     else
+                                        t.lockedNote (String.join ", " (List.reverse line.names)) line.reason
+                                    )
                                 ]
                         )
-                        lockedRoles
+                        lockedLines
                     )
                 )
 
