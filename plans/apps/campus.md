@@ -2086,7 +2086,7 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   added by S31 with its routes). Not: a billing run,
   reminders, credit notes, fee documents or the fee report, and no navigation entry or
   button for them (S31). (900 / 900 / 100)
-- [ ] **S31 Fees: billing run, reminders, credit notes, documents, report** (sonnet;
+- [x] e8a35ecb (8 Go tests, J19 second half 5/5) **S31 Fees: billing run, reminders, credit notes, documents, report** (sonnet;
   needs S30; the first extension to be cut, section 12: fees are whole at invoices and
   payments without it). Server: the permission `fees.run`; `billing.go` (preview, run, sibling order), reminders, credit
   notes, the fee report, the statement, the portal invoices route. Client: the billing
