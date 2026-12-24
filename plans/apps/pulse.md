@@ -2065,7 +2065,7 @@ the order in which the slice lists its work.
   `History`, preview, posts.
   Done when: J14 passes; undo after three changes restores the first order; the preview
   equals `/status` after Save.
-- [x] (24 Dec: `GET /logs/patterns`, `/logs/live`, Lines / Patterns; browser-tail 3/3) X9 Live tail and patterns. Needs X6. Server: `/logs/patterns`. Client: screen 8,
+- [x] 4b913907 (24 Dec: `GET /logs/patterns`, `/logs/live`, Lines / Patterns; browser-tail 3/3) X9 Live tail and patterns. Needs X6. Server: `/logs/patterns`. Client: screen 8,
   the Lines / Patterns control, the Live button.
   Done when: J15 and `TestPatterns` pass; leaving the tail page stops its requests
   (counted).
