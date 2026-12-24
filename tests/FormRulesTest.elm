@@ -68,11 +68,11 @@ type alias Values =
 form : Form.Form Step Fields Values
 form =
     Spec.define "s" Fields Values
-        |> Spec.step Info "Info"
+        |> Spec.step Info (\_ -> "Info")
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.step Pricing "Pricing"
-        |> Spec.with (Spec.rows { label = "Price rules", item = "Price rule" } priceRule)
-        |> Spec.step Review "Review"
+        |> Spec.step Pricing (\_ -> "Pricing")
+        |> Spec.with (Spec.rows { label = "Price rules", item = \_ -> "Price rule" } priceRule)
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

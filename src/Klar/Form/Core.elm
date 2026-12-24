@@ -27,7 +27,7 @@ import Klar.Form.Diagnose as Diagnose exposing (Diagnosis, Origin(..), entryFor,
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Slots exposing (..)
 import Klar.Form.Submission as Submission
-import Klar.Form.Text exposing (formatNumber, indexOf, nextAfter, rowLabel, rowPrefix, slug, uniqueLocal)
+import Klar.Form.Text as FormText exposing (formatNumber, indexOf, nextAfter, rowLabel, rowPrefix, slug, uniqueLocal)
 import Klar.Form.Types exposing (..)
 import Klar.Form.Update as Update exposing (askedKey, markdownFrom)
 import Klar.Icon as Icon
@@ -86,7 +86,7 @@ type Form step fields values
 
 type alias StepInfo step =
     { step : step
-    , label : String
+    , label : Locale -> String
     }
 
 
@@ -171,7 +171,7 @@ type alias SpecData control output =
     { label : String
     , shown : Maybe (Locale -> String)
     , serverKey : Maybe String
-    , hint : Maybe String
+    , hint : Maybe (Locale -> String)
     , required : Bool
     , empty : control
     , toRaw : control -> Raw
@@ -265,7 +265,8 @@ with (Spec spec) (Builder b) =
             , serverKey = Maybe.withDefault local spec.serverKey
             , label = spec.label
             , shown = Maybe.withDefault (\_ -> spec.label) spec.shown
-            , hint = spec.hint
+            , help = spec.hint
+            , hint = Nothing
             , required = spec.required
             , empty = spec.toRaw spec.empty
             , start = spec.toRaw (Maybe.withDefault spec.empty spec.start)
@@ -313,19 +314,19 @@ with (Spec spec) (Builder b) =
 
 
 {-| The fields that follow are on this step. The step is a value of the
-application's own type, and the text is its label in the stepper and in the
-review list. Declare the steps in order, before their fields. A step with no
+application's own type, and the text, in the view's language, is its label in
+the stepper and in the review list. Declare the steps in order, before their fields. A step with no
 fields of its own is the review step: its summary lists every problem of every
 step.
 
     Fm.define "supplier" Fields Values
-        |> Fm.step Company "Company"
+        |> Fm.step Company (\_ -> "Company")
         |> Fm.with (Fm.text "Name" |> Fm.required)
-        |> Fm.step Review "Review"
+        |> Fm.step Review (\_ -> "Review")
         |> Fm.build
 
 -}
-step : step -> String -> Builder step fields values -> Builder step fields values
+step : step -> (Locale -> String) -> Builder step fields values -> Builder step fields values
 step value label (Builder b) =
     Builder
         { b
@@ -343,7 +344,7 @@ the values, and returns the problems it finds, each tied to a field with
 `problem`. Put it last, after the `with` calls: it is a compile error before.
 
     Fm.define "supplier" Fields Values
-        |> Fm.with (Fm.rows { label = "Contacts", item = "Contact" } contact)
+        |> Fm.with (Fm.rows { label = "Contacts", item = \_ -> "Contact" } contact)
         |> Fm.check
             (\f state _ ->
                 Fm.rowFields f.contacts state
@@ -985,7 +986,7 @@ the rows with `rowFields`, the buttons with `addRow` and `removeRow`.
             |> Fm.with (Fm.text "Email" |> Fm.required |> Fm.rules [ Validate.email ])
             |> Fm.build
 
-    Fm.rows { label = "Contacts", item = "Contact" } contact |> Fm.atLeast 1
+    Fm.rows { label = "Contacts", item = \_ -> "Contact" } contact |> Fm.atLeast 1
 
 **Keys of the rows.** Every row gets a number when it is added, and the number
 stays with the row for as long as it lives: `supplier-contacts-3-email` is the
@@ -995,7 +996,7 @@ server. This keeps the state of a select or tag field with its row, makes a
 removed row's problems go with it, and lets an application keep a handle.
 
 -}
-rows : { label : String, item : String } -> Form () rowFields rowValues -> Spec (Rows rowFields) (List rowValues)
+rows : { label : String, item : Locale -> String } -> Form () rowFields rowValues -> Spec (Rows rowFields) (List rowValues)
 rows names (Form sub) =
     Spec
         { label = names.label
@@ -1016,7 +1017,7 @@ rows names (Form sub) =
                     |> List.indexedMap
                         (\position id ->
                             sub.readAt (rowPrefix key id) locale data
-                                |> Result.mapError (List.map (inRow names.item position))
+                                |> Result.mapError (List.map (inRow (names.item locale) position))
                         )
                     |> collect
         , reword = Nothing
@@ -1283,7 +1284,7 @@ message is a function of the locale, like `withMessage`.
         |> Spec.rule identity
             (\lang -> Locale.pick lang { nb = "Du må godta vilkårene", en = "Accept the terms to go on" })
 
-    Spec.rows { label = "Contacts", item = "Contact" } contact
+    Spec.rows { label = "Contacts", item = \_ -> "Contact" } contact
         |> Spec.rule
             (\contacts -> List.length (List.filter .primary contacts) <= 1)
             (\lang -> Locale.pick lang { nb = "Bare én kan være hovedkontakt", en = "Only one contact can be the primary" })
@@ -1479,7 +1480,7 @@ setHighest highest limits =
 
 {-| A short help text under the field.
 -}
-hint : String -> Spec c o -> Spec c o
+hint : (Locale -> String) -> Spec c o -> Spec c o
 hint help =
     keeping (\data -> { data | hint = Just help })
 
@@ -1586,8 +1587,31 @@ arrived; `get` returns the value at once. The rows of a group are loaded with
 
 -}
 set : Field c -> c -> State step -> State step
-set (Field field) value (State data) =
+set (Field field) value (State before) =
+    let
+        data =
+            merged before
+    in
     State { data | slots = Dict.update field.key (Maybe.map (putRaw (field.toRaw value))) data.slots }
+
+
+{-| The application changes the form's values, or says that they are the
+baseline, after a save the server refused because the record had changed (409):
+it has merged, so the conflict is over and its message goes. Any other failure
+stays, with its Try again: nothing was sent, and that is still so.
+-}
+merged : Data -> Data
+merged data =
+    case Submission.status data.submission of
+        FormLayout.Failed failure ->
+            if Remote.kind failure == Remote.conflict then
+                { data | submission = Submission.reset data.submission }
+
+            else
+                data
+
+        _ ->
+            data
 
 
 {-| The currency lives in the money field's `MoneyInput.State`, not in its raw
@@ -1689,8 +1713,11 @@ the latest hits. For a select with all its options, `set` is enough.
 
 -}
 setOption : Field (Maybe id) -> Select.Option id -> State step -> State step
-setOption (Field field) choice_ (State data) =
+setOption (Field field) choice_ (State before) =
     let
+        data =
+            merged before
+
         keyed =
             Select.mapOption (keyOf field.toRaw << Just) choice_
     in
@@ -1796,8 +1823,11 @@ also when the options it is drawn with do not have them (`serverSearch`). The
 labels stay with the form, so another control drawn for the field shows them too.
 -}
 setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
-setOptions (Field field) given (State data) =
+setOptions (Field field) given (State before) =
     let
+        data =
+            merged before
+
         -- deduplicated once, the first option of a value winning, so the controls
         -- and the label store agree on a value given twice
         keyed =
@@ -1884,13 +1914,16 @@ load.
 
 -}
 fillRows : Field (Rows rowFields) -> (a -> rowFields -> State step -> State step) -> List a -> State step -> State step
-fillRows ((Field field) as handle) fill items (State data) =
+fillRows ((Field field) as handle) fill items (State before) =
     case field.plan of
         Nothing ->
-            State data
+            State before
 
         Just (RowsPlan plan) ->
             let
+                data =
+                    merged before
+
                 next =
                     case Dict.get field.key data.slots of
                         Just (SRows group) ->
@@ -2025,7 +2058,11 @@ isDirty (State data) =
 {-| The values now become the baseline, after a load or a successful save.
 -}
 markClean : State step -> State step
-markClean (State data) =
+markClean (State before) =
+    let
+        data =
+            merged before
+    in
     State
         { data
             | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots
@@ -2962,7 +2999,7 @@ isGroup def =
 
 bind : Locale -> (Msg -> msg) -> Form step fields values -> State step -> View msg
 bind locale toMsg (Form form) (State data) =
-    View (Bind.bind locale toMsg (List.map .label form.steps) form data)
+    View (Bind.bind locale toMsg (List.map (\info -> info.label locale) form.steps) form data)
 
 
 stepOfListed : List Listed -> String -> Int
@@ -2993,29 +3030,41 @@ problemOf (View view) def =
 
 
 mismatch : View msg -> Field c -> String -> Html msg
-mismatch (View view) (Field field) wanted =
+mismatch ((View view) as bound) ((Field field) as handle) wanted =
     if Set.member field.key view.hidden then
         Html.text ""
 
+    else if fieldDef bound handle == Nothing then
+        unknownField bound handle
+
     else
         -- klar-live: one-shot a field declared as the wrong kind is a programming error: the alert is inserted once and stays
-        mismatchText (View view) (Field field) wanted
-
-
-mismatchText : View msg -> Field c -> String -> Html msg
-mismatchText (View view) (Field field) wanted =
-    Html.p
-        [ Attr.id field.key
-        , Attr.attribute "role" "alert"
-        , Internal.cls [ "klar-field__error" ]
-        ]
-        [ Html.text
+        declarationError handle
             (Locale.pick view.locale
                 { nb = "Feltet «" ++ field.label ++ "» er ikke deklarert som " ++ (kindWords wanted).nb ++ "."
                 , en = "The field \"" ++ field.label ++ "\" is not declared as " ++ wanted ++ "."
                 }
             )
+
+
+{-| In the place of a field, or of a group's add button, whose handle the form or
+the state does not know: they were made from two declarations (a
+`Locale -> Form` whose names follow the language), or the handle is that of a row
+that was removed.
+-}
+unknownField : View msg -> Field c -> Html msg
+unknownField (View view) ((Field field) as handle) =
+    declarationError handle (FormText.unknownFieldText view.locale field.label field.key)
+
+
+declarationError : Field c -> String -> Html msg
+declarationError (Field field) message =
+    Html.p
+        [ Attr.id field.key
+        , Attr.attribute "role" "alert"
+        , Internal.cls [ "klar-field__error" ]
         ]
+        [ Html.text message ]
 
 
 {-| The Norwegian words for the English name of a kind in `mismatch`.
@@ -3925,19 +3974,11 @@ attribute of a kind wins).
 
 -}
 addRow : View msg -> Field (Rows rowFields) -> List (Button.Attribute msg) -> String -> Html msg
-addRow ((View view) as bound) (Field field) attributes label =
-    case Dict.get field.key view.defs of
+addRow ((View view) as bound) ((Field field) as handle) attributes label =
+    case fieldAs bound handle rowOrder of
         -- klar-live: verified the field is declared when the form is drawn the first time; the region is not toggled
-        Just def ->
+        Just ( def, order ) ->
             let
-                order =
-                    case Dict.get field.key view.slots of
-                        Just (SRows group) ->
-                            group.order
-
-                        _ ->
-                            []
-
                 full =
                     Maybe.map (\plan -> atLimit plan order) def.rows |> Maybe.withDefault False
             in
@@ -3965,7 +4006,21 @@ addRow ((View view) as bound) (Field field) attributes label =
                 ]
 
         Nothing ->
-            Html.text ""
+            if Set.member field.key view.hidden then
+                Html.text ""
+
+            else
+                unknownField bound handle
+
+
+rowOrder : String -> Slot -> Maybe (List Int)
+rowOrder _ slot =
+    case slot of
+        SRows group ->
+            Just group.order
+
+        _ ->
+            Nothing
 
 
 rowNoteText : View msg -> Def -> Int -> Maybe RowNote -> String
@@ -3974,7 +4029,7 @@ rowNoteText (View view) def count note =
         ( Just (RowsPlan plan), Just change ) ->
             let
                 item =
-                    plan.item
+                    plan.item view.locale
 
                 total =
                     Locale.pick view.locale
@@ -4021,7 +4076,7 @@ moveRow (View view) (Field field) delta position attributes =
                 Just id ->
                     let
                         item =
-                            String.toLower plan.item ++ " " ++ String.fromInt (position + 1)
+                            String.toLower (plan.item view.locale) ++ " " ++ String.fromInt (position + 1)
                     in
                     Button.iconOnly
                         (Button.ghost
@@ -4069,8 +4124,8 @@ removeRow (View view) (Field field) position attributes =
                         )
                         Icon.trash
                         (Locale.pick view.locale
-                            { nb = "Fjern " ++ String.toLower plan.item ++ " " ++ String.fromInt (position + 1)
-                            , en = "Remove " ++ String.toLower plan.item ++ " " ++ String.fromInt (position + 1)
+                            { nb = "Fjern " ++ String.toLower (plan.item view.locale) ++ " " ++ String.fromInt (position + 1)
+                            , en = "Remove " ++ String.toLower (plan.item view.locale) ++ " " ++ String.fromInt (position + 1)
                             }
                         )
 
@@ -4117,7 +4172,7 @@ field nobody has touched).
 -}
 stepBody : View msg -> List (Html msg) -> Html msg
 stepBody view children =
-    Keyed.node "div" [] (stepKeys view children)
+    Keyed.node "div" [ Internal.cls [ "klar-form-step" ] ] (stepKeys view children)
 
 
 {-| The children with the keys that `stepBody` gives them: the prefix of the form,
@@ -4306,10 +4361,20 @@ finishSubmission ticket result declared ((State data) as current) =
         ( State
             (case result of
                 Ok _ ->
-                    -- a saved form starts over: no step is tried, the summary waits for the next try
+                    -- a saved form starts over: no step is tried, the summary waits for the next try,
+                    -- and the fields that hold what was saved count as not visited, so a field the
+                    -- application empties now (a password) shows no "Required"
+                    let
+                        sent =
+                            Maybe.withDefault data.baseline data.submitted
+
+                        holdsSaved key =
+                            Dict.get key sent == Maybe.map (rawOf >> stable) (Dict.get key data.slots)
+                    in
                     { next
-                        | baseline = Maybe.withDefault data.baseline data.submitted
+                        | baseline = sent
                         , baseCurrencies = currenciesOf data.slots
+                        , touched = Set.filter (not << holdsSaved) data.touched
                         , attempted = Set.empty
                         , listing = Set.empty
                     }

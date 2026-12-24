@@ -333,11 +333,11 @@ type Step = Company | Pricing | Review
 supplierForm : Form.Form Step Fields Values
 supplierForm =
     Spec.define "supplier" Fields Values
-        |> Spec.step Company "Company"
+        |> Spec.step Company (\_ -> "Company")
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.step Pricing "Pricing"
+        |> Spec.step Pricing (\_ -> "Pricing")
         |> Spec.with (Spec.number "Discount %" |> Spec.range 0 50)
-        |> Spec.step Review "Review"          -- no fields: the review step
+        |> Spec.step Review (\_ -> "Review")   -- no fields: the review step
         |> Spec.build
 
 type Msg = FormMsg Form.Msg | Next | Previous | Created (Result Failure Supplier)

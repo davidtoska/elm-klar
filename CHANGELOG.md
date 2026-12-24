@@ -26,6 +26,8 @@ gallery first used. If you built against a source checkout, change these before 
 - `DataGrid.serverChoice` takes `Select.Option` in `get` and `set`, `DataGrid.query`
   returns a `String` (`""` when nothing is searched), and `DataGrid.pinned` follows
   `Table.pinned`'s rule.
+- `Spec.hint`, the text of `Spec.step` and the `item` of `Spec.rows` are functions of the
+  locale, like `Spec.label`: write `(\\_ -> "Company")` in an application with one language.
 - The form's own regions have the ids `<form id>--summary`, `--status` and `--asked`.
 - `ConflictResolver` lists only the fields that differ; use `showUnchangedFields` for the
   old, complete list. Fields that are not text use `ConflictResolver.fieldWith` and

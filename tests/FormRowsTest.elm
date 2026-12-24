@@ -42,7 +42,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "supplier" Fields Values
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contactForm |> Spec.atMost 3)
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm |> Spec.atMost 3)
         |> Spec.build
 
 

@@ -181,9 +181,9 @@ type alias StepValues =
 wizard : Form.Form Step StepFields StepValues
 wizard =
     Spec.define "signup" StepFields StepValues
-        |> Spec.step Account "Account"
+        |> Spec.step Account (\_ -> "Account")
         |> Spec.with (Spec.password "Password" |> Spec.required)
-        |> Spec.step Profile "Profile"
+        |> Spec.step Profile (\_ -> "Profile")
         |> Spec.with (Spec.text "Name" |> Spec.required)
         |> Spec.build
 
@@ -234,7 +234,7 @@ teamForm =
     Spec.define "team" TeamFields TeamValues
         |> Spec.with (Spec.text "Team" |> Spec.required)
         |> Spec.with
-            (Spec.rows { label = "Members", item = "Member" }
+            (Spec.rows { label = "Members", item = \_ -> "Member" }
                 (Spec.define "member" MemberFields identity
                     |> Spec.with (Spec.text "Email" |> Spec.required)
                     |> Spec.build

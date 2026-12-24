@@ -51,7 +51,7 @@ form : Form.Form () Fields Values
 form =
     Spec.define "ticket" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm |> Spec.atLeast 1)
         |> Spec.build
 
 

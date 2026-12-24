@@ -49,7 +49,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "plan" Fields Values
-        |> Spec.with (Spec.rows { label = "Prices", item = "Price" } priceForm)
+        |> Spec.with (Spec.rows { label = "Prices", item = \_ -> "Price" } priceForm)
         |> Spec.build
 
 

@@ -881,8 +881,10 @@ hint words =
 border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`. The field's own messages, for
 text that is not a number and for a number outside `min` and `max`, replace this
-one until they are fixed, so it is the place for rules of your own, such as a
-business rule.
+one until they are fixed: with a limit declared here, your own wording of the same
+mistake never shows. So this is the place for other rules, such as a business rule.
+For your own words about a limit, leave `min` and `max` out, compare the `value`
+yourself and give the message here.
 -}
 error : String -> Attribute msg
 error words =
@@ -890,7 +892,18 @@ error words =
 
 
 {-| Like `error`, but takes a `Maybe`: `Just message` shows the message and
-`Nothing` shows no error. It fits the result of a validator.
+`Nothing` shows no error. It fits the result of a validator. The field's own message
+for `min` and `max` wins over it (see `error`), so a limit in your own words is
+checked by you, with no `max` on the field (the stepper then has no limit either):
+
+    NumberInput.errorMaybe
+        (if Maybe.withDefault 0 (NumberInput.value model.quantity) > product.inStock then
+            Just "There are not that many in stock."
+
+         else
+            Nothing
+        )
+
 -}
 errorMaybe : Maybe String -> Attribute msg
 errorMaybe maybe =
@@ -927,7 +940,8 @@ placeholder words =
 {-| The smallest allowed number. The stepper buttons and the arrow keys stop
 here, and the Home key puts it in. A smaller number that is typed is kept as it is: the field shows the
 built-in error ("Must be at least ..." or "Must be between ..."), and `isValid`
-is `False` until it is fixed. Default: no lower limit.
+is `False` until it is fixed. That error replaces one given with `error` or
+`errorMaybe`. Default: no lower limit.
 
     NumberInput.min 1
 
@@ -938,8 +952,8 @@ min number =
 
 
 {-| The largest allowed number, in the same way as `min`: stepping stops here,
-and a larger number that is typed is kept, shown with the built-in error and
-reported by `isValid`; the End key puts it in. Default: no upper limit.
+and a larger number that is typed is kept, shown with the built-in error (which
+replaces `error` and `errorMaybe`) and reported by `isValid`; the End key puts it in. Default: no upper limit.
 
     NumberInput.max 500
 

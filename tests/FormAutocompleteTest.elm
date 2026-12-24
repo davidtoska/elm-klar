@@ -43,7 +43,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "order" Fields Values
-        |> Spec.with (Spec.choice customerIds "Customer" |> Spec.required |> Spec.hint "Who pays.")
+        |> Spec.with (Spec.choice customerIds "Customer" |> Spec.required |> Spec.hint (\_ -> "Who pays."))
         |> Spec.build
 
 
@@ -68,7 +68,7 @@ lines : Form.Form () LinesFields { lines : List Line }
 lines =
     Spec.define "lines" LinesFields (\l -> { lines = l })
         |> Spec.with
-            (Spec.rows { label = "Lines", item = "Line" }
+            (Spec.rows { label = "Lines", item = \_ -> "Line" }
                 (Spec.define "line" LineFields Line
                     |> Spec.with (Spec.choice customerIds "Customer")
                     |> Spec.build

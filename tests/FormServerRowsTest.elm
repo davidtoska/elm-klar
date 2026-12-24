@@ -46,7 +46,7 @@ form : Form.Form () Fields Values
 form =
     Spec.define "automation" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.with (Spec.rows { label = "Rules", item = "Rule" } ruleForm)
+        |> Spec.with (Spec.rows { label = "Rules", item = \_ -> "Rule" } ruleForm)
         |> Spec.build
 
 
@@ -108,9 +108,9 @@ type alias StepValues =
 wizard : Form.Form Step StepFields StepValues
 wizard =
     Spec.define "wizard" StepFields StepValues
-        |> Spec.step Basics "Basics"
+        |> Spec.step Basics (\_ -> "Basics")
         |> Spec.with (Spec.text "Title" |> Spec.required)
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

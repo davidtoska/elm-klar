@@ -40,7 +40,7 @@ form =
             (Spec.text "User name"
                 |> Spec.required
                 |> Spec.rules [ Validate.minLength 3, Validate.maxLength 30 ]
-                |> Spec.hint "At least 3 characters. Try admin, orders or aurora."
+                |> Spec.hint (\_ -> "At least 3 characters. Try admin, orders or aurora.")
             )
         |> Spec.with (Spec.text "Email" |> Spec.required |> Spec.rules [ Validate.email ])
         |> Spec.build

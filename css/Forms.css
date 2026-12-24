@@ -787,6 +787,7 @@
 .klar-segmented {
   --_h: calc(var(--klar-control) - 6px);
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: stretch;
   align-self: flex-start;
   gap: 2px;
@@ -803,12 +804,16 @@
   align-self: stretch;
   width: 100%;
 }
-.klar-segmented--full .klar-segmented__item { flex: 1 1 0; }
+.klar-segmented--full .klar-segmented__item { flex: 1 1 0; }/* Straight in a toolbar the control has the width of its segments, not that of a search field. */
+.klar-toolbar > .klar-field:has(> .klar-segmented-field),
+.klar-toolbar__group > .klar-field:has(> .klar-segmented-field) { flex: 0 1 auto; min-width: 0; }
 .klar-segmented--invalid { border-color: var(--klar-danger); }
+/* A label is never cut: a segment is at least as wide as its text, so segments that do not fit go onto a next line and grow to fill it (with fullWidth the equal widths hold while every text fits). Only a text wider than the whole control breaks inside its segment. */
 .klar-segmented__item {
   position: relative;
   display: flex;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: fit-content;
   cursor: pointer;
 }
 .klar-segmented__input {
@@ -827,18 +832,17 @@
   justify-content: center;
   gap: var(--klar-space-1h);
   min-width: 0;
-  height: var(--_h);
+  min-height: var(--_h);
   padding: 0 var(--klar-space-3);
   border-radius: var(--klar-radius-sm);
   color: var(--klar-text-secondary);
   font-weight: var(--klar-weight-medium);
-  white-space: nowrap;
+  text-align: center;
   transition: background-color var(--klar-dur-fast) var(--klar-ease), color var(--klar-dur-fast) var(--klar-ease);
 }
 .klar-segmented__label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 .klar-segmented--sm .klar-segmented__content { padding: 0 var(--klar-space-2); font-size: var(--klar-text-sm); gap: var(--klar-space-1); }
 .klar-segmented--lg .klar-segmented__content { padding: 0 var(--klar-space-4); font-size: var(--klar-text-lg); }
@@ -1295,8 +1299,20 @@
   gap: var(--klar-space-2);
   padding-top: var(--klar-space-4);
   border-top: 1px solid var(--klar-border);
-}/* The status takes the free space and wraps inside itself, so a long message never pushes the buttons onto a second line. */
-.klar-form-actions > .klar-form-statusregion { flex: 1 1 0; min-width: 0; }
+}/* The status takes the free space and wraps inside itself, so on a wide row a long message never pushes the buttons onto a second line. In a row narrower than 36rem (a phone, a drawer) a failure has the whole width and the buttons go below it: the factor makes the basis either larger than the row, which max-width cuts to the row, or negative, which leaves 16rem. "Saving ..." and on a phone a short "Saved." stay beside the buttons while they fit. */
+.klar-form-actions > .klar-form-statusregion { --_message: max(16rem, calc((36rem - 100%) * 999)); flex: 1 1 0; min-width: 0; max-width: 100%; }
+.klar-form-actions > .klar-form-statusregion:has(> .klar-form-status:not(:empty)) { flex-basis: auto; }
+.klar-form-actions > .klar-form-statusregion:has(> .klar-alert) { flex-basis: var(--_message); }
+@media (min-width: 641px) {
+  .klar-form-actions > .klar-form-statusregion:has(> .klar-form-status.klar-form-status--success) { flex-basis: var(--_message); }
+}
+/* Form.stepBody: the space between the fields is that of the form around them. */
+.klar-form-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--klar-space-6);
+  min-width: 0;
+}
 .klar-form-actions--sticky {
   position: sticky;
   bottom: 0;
@@ -1327,7 +1343,9 @@
   padding-left: 18px;
   list-style: disc;
 }
-.klar-form-summary__link {/* WCAG 2.2 target size (2.5.8): at least 24 by 24 CSS pixels */
+.klar-form-summary__link {/* a flex box has its baseline on the first line of a text that wraps, so the bullet stands there */
+  display: inline-flex;
+  align-items: center;/* WCAG 2.2 target size (2.5.8): at least 24 by 24 CSS pixels */
   min-width: 24px;
   min-height: 24px;
   padding: 2px var(--klar-space-1);

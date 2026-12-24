@@ -13,7 +13,7 @@ import Klar.Form.Submission as Submission
 import Klar.Form.Text as FormText exposing (requiredText, rowLabel, rowPrefix)
 import Klar.Form.Types exposing (..)
 import Klar.Form.Update exposing (askedKey)
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.RuleBuilder as RuleBuilder
 import Set exposing (Set)
 
@@ -169,8 +169,8 @@ expandOne data def =
                                         (\sub ->
                                             { sub
                                                 | step = def.step
-                                                , label = rowLabel plan.item position sub.label
-                                                , shown = \locale -> rowLabel plan.item position (sub.shown locale)
+                                                , label = rowLabel (plan.item Locale.default) position sub.label
+                                                , shown = \locale -> rowLabel (plan.item locale) position (sub.shown locale)
                                             }
                                         )
                                     |> expand data

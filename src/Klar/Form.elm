@@ -308,6 +308,9 @@ helpers over `Select.Attribute String msg`.
 a field `Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })`, which
 `Form.bind` resolves with the locale it is given. It keeps the type of the spec, so it can
 sit anywhere in the pipeline (`Spec.text "Name" |> Spec.label ... |> Spec.required`).
+`Spec.hint`, the text of `Spec.step` and the `item` of `Spec.rows` are functions of the
+locale in the same way. The text of the kind (`Spec.text "Name"`) is the field's key and
+stays in one language.
 This is the one way to set a label: the control functions (`Form.textInput` and the others)
 show the label of the declaration, and a label attribute such as `TextInput.label` passed
 to them is ignored.
@@ -347,6 +350,12 @@ on the ones that have problems showing. A step that is reached by clicking
 forward must pass every step on the way. The last step, when it has no fields, is
 the review step: its `summary` lists every problem of every step, each with a
 button that goes there.
+
+**One declaration.** The handles, the form given to `bind` and the state belong to
+one declaration, a constant. A form made anew with other names (a `Locale -> Form`
+whose texts follow the language) does not know the old state: a field then draws an
+error with its name in its place, `addRow` draws one for its group, and `summary`
+lists the fields the state does not have.
 
 **Rows.** `Spec.rows` declares a repeating group once. Every row has a number
 that stays with it while it lives, so the DOM ids, the focus and the state of a
@@ -563,6 +572,51 @@ A field's problem goes when that field, or another field of its row, is edited
 untried: no step is `attempted`, and the summary waits for the next try (a
 field left with a problem afterwards shows it at the field only). Older or duplicate replies are
 ignored within this state; the application still correlates record/editor sessions.
+
+**A form that is empty after the save** (a new password). The fields that hold what
+was saved count as not visited after `Ok`, so they can be emptied in the same update
+with no "Required" on them, and the success text stays. Use `set` and `markClean`,
+not `revert`, which takes the success text away. A field the user leaves empty after
+that shows its problem again.
+
+    Replied ticket result ->
+        let
+            ( state, cmd ) =
+                Form.finish ticket result form model.form
+
+            next =
+                case result of
+                    Ok _ ->
+                        state
+                            |> Form.set fields.current ""
+                            |> Form.set fields.new ""
+                            |> Form.markClean
+
+                    Err _ ->
+                        state
+        in
+        ( { model | form = next }, Cmd.map FormMsg cmd )
+
+**A conflict** (409) is `Err (Submission.Failed (Remote.problem Remote.conflict))`: the
+message "This conflicts with the current data", with no Try again, and the draft is
+kept. Fetch the latest record, let the user merge
+([`Klar.ConflictResolver`](Klar-ConflictResolver)) and put the result in. The first
+`set`, `setOption`, `setOptions`, `fillRows` or `markClean` after it ends the conflict and
+takes the message away; what the user types does not. So do not put anything in the
+form before the user has merged. Any other failure stays until the next save.
+
+    -- the merged record: the server's values are the baseline, the merged ones the draft
+    Merged latest merged ->
+        ( { model
+            | form =
+                model.form
+                    |> Form.set fields.name latest.name
+                    |> Form.markClean
+                    |> Form.set fields.name merged.name
+          }
+        , Cmd.none
+        )
+
 -}
 finish : Submission.Ticket -> Result Submission.Error String -> Form step fields values -> State step -> ( State step, Cmd Msg )
 finish =
@@ -963,7 +1017,9 @@ markClean =
 
 
 {-| Every field goes back to the baseline, removed rows come back and added rows
-go. Problems and what was touched are forgotten.
+go. Problems and what was touched are forgotten, and so is the status of the last
+save: a "Saved." or a failure in `Submission.view` goes. To empty a form after a
+save and keep its success text, use `set` and `markClean` (see `finish`).
 -}
 revert : Form step fields values -> State step -> State step
 revert =
@@ -1574,6 +1630,40 @@ numberInput =
 
 {-| A select for a `choice` field. The options are an argument, not an
 attribute, so a select without options cannot be drawn.
+
+**A new record from the list** ("Create “Newco AS”", which opens a dialog). Draw the
+field with `Select.creatable (\_ -> "new")` and let its `Ids` read the key `"new"` as a
+value of your own. The typed text is there in the same update as the choice, as
+the label of `chosenOption`. Do not read it from `query`, which is `""` as soon as the
+list closes and with `Select.serverSearch` follows the typing 300 ms late. Empty the
+field in the same update, so a cancelled dialog leaves no half-made choice and the
+next Create is a change again; put the record in with `setOption` when it is saved.
+
+    FormMsg inner ->
+        let
+            ( state, cmd ) =
+                Form.update form inner model.form
+        in
+        case ( Form.get fields.customer state == Just newCustomer, Form.chosenOption fields.customer state ) of
+            ( True, Just typed ) ->
+                ( { model
+                    | form = Form.set fields.customer Nothing state
+                    , newCustomerName = Just (Select.optionLabel typed)
+                  }
+                , Cmd.map FormMsg cmd
+                )
+
+            _ ->
+                ( { model | form = state }, Cmd.map FormMsg cmd )
+
+    CustomerCreated customer ->
+        ( { model
+            | form = Form.setOption fields.customer (Select.option customer.id customer.name) model.form
+            , newCustomerName = Nothing
+          }
+        , Cmd.none
+        )
+
 -}
 select : View msg -> Field (Maybe id) -> Remote (List (Select.Option id)) -> List (Select.Attribute String msg) -> Html msg
 select =
@@ -2022,7 +2112,9 @@ stepper =
 for the part of the form that changes with `currentStep`: Elm then makes new inputs for
 the next step instead of reusing the focused input of the old one for the field at
 the same place, which `advance` would blur (and show "Required" on a field nobody has
-touched). Fields that stay on every step go outside it.
+touched). Fields that stay on every step go outside it. The children stand below each
+other with the same space between them as the children of `FormLayout.view`, so they
+need no `Layout.stack`.
 
     FormLayout.view attributes
         [ Form.summary v

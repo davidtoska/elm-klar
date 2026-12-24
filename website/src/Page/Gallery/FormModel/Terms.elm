@@ -86,7 +86,7 @@ form =
                 |> Spec.required
                 |> Spec.minMoney (Money.zero Money.nok)
                 |> Spec.maxMoney highestCreditLimit
-                |> Spec.hint "0 to 500 000 NOK."
+                |> Spec.hint (\_ -> "0 to 500 000 NOK.")
             )
         |> Spec.with (Spec.date "First delivery" |> Spec.required |> Spec.minDate firstDeliveryDay)
         |> Spec.with (Spec.dateRange "Contract period")

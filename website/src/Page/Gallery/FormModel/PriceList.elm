@@ -49,7 +49,7 @@ priceForm =
 form : Form.Form () Fields PriceList
 form =
     Spec.define "prices" Fields PriceList
-        |> Spec.with (Spec.rows { label = "Prices", item = "Price" } priceForm)
+        |> Spec.with (Spec.rows { label = "Prices", item = \_ -> "Price" } priceForm)
         |> Spec.build
 
 

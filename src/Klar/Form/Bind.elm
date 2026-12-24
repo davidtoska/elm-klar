@@ -79,7 +79,7 @@ bind locale toMsg stepLabels form data =
                                         Just (FormText.awaitingText locale)
 
                                     _ ->
-                                        def.hint
+                                        Maybe.map (\text -> text locale) def.help
                         }
                     )
 
@@ -158,12 +158,24 @@ bind locale toMsg stepLabels form data =
         -- who tries the form sees it before a server problem on that key gets lost; drawn
         -- beside the summary, not in it: it is no problem of the user's and is not counted
         misdeclared =
-            if List.isEmpty listed then
-                []
+            unknown
+                ++ (if List.isEmpty listed then
+                        []
 
-            else
-                Diagnose.sharedServerKeys locale form
-                    |> List.map (FormText.sharedServerKeyText locale)
+                    else
+                        Diagnose.sharedServerKeys locale form
+                            |> List.map (FormText.sharedServerKeyText locale)
+                   )
+
+        -- the state was made with another declaration: said at once, since a group of rows
+        -- would otherwise only be empty
+        unknown =
+            case List.filter (\def -> not (Dict.member def.key data.slots || Set.member def.key hidden)) defs of
+                [] ->
+                    []
+
+                missing ->
+                    [ FormText.unknownFieldsText locale (List.map .key missing) ]
     in
     { toMsg = toMsg
     , locale = locale

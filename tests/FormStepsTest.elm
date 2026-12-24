@@ -103,14 +103,14 @@ type alias Values =
 form : Form.Form Step Fields Values
 form =
     Spec.define "s" Fields Values
-        |> Spec.step Company "Company"
+        |> Spec.step Company (\_ -> "Company")
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.step Contacts "Contacts"
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contactForm |> Spec.atLeast 1)
-        |> Spec.step Delivery "Delivery"
+        |> Spec.step Contacts (\_ -> "Contacts")
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm |> Spec.atLeast 1)
+        |> Spec.step Delivery (\_ -> "Delivery")
         |> Spec.with (Spec.number "Lead time" |> Spec.required |> Spec.whole)
         |> Spec.with (Spec.text "Notes")
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.check
             (\h state _ ->
                 Form.rowFields h.contacts state
@@ -497,15 +497,15 @@ type alias RuledValues =
 ruled : Form.Form Step RuledFields RuledValues
 ruled =
     Spec.define "r" RuledFields RuledValues
-        |> Spec.step Company "Company"
+        |> Spec.step Company (\_ -> "Company")
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.step Contacts "Contacts"
+        |> Spec.step Contacts (\_ -> "Contacts")
         |> Spec.with
-            (Spec.rows { label = "Contacts", item = "Contact" } contactForm
+            (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm
                 |> Spec.atLeast 1
                 |> Spec.rule (\contacts -> List.length (List.filter .primary contacts) <= 1) (\_ -> "At most one contact is the primary.")
             )
-        |> Spec.step Delivery "Delivery"
+        |> Spec.step Delivery (\_ -> "Delivery")
         |> Spec.with (Spec.number "Lead time" |> Spec.required)
         |> Spec.build
 

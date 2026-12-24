@@ -74,7 +74,7 @@ type alias Promotion =
 form : Form.Form () Fields Promotion
 form =
     Spec.define "promotion-pickers" Fields Promotion
-        |> Spec.with (Spec.choice customerIds "Customer" |> Spec.required |> Spec.hint "Type a few letters and pick a suggestion.")
+        |> Spec.with (Spec.choice customerIds "Customer" |> Spec.required |> Spec.hint (\_ -> "Type a few letters and pick a suggestion."))
         |> Spec.with (Spec.choice siteIds "Ships from" |> Spec.required)
         |> Spec.with (Spec.choices siteIds "Regions" |> Spec.atLeast 1)
         |> Spec.with (Spec.choices productIds "Products" |> Spec.atLeast 1)

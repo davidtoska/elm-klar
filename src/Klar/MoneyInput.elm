@@ -708,9 +708,11 @@ hint textOfHint =
 {-| Shows an error message under the field and marks the field invalid (red
 border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`. The field's own messages, for text
-that is not an amount and for an amount outside the limits, replace this one until
-they are fixed, so it is the place for rules of your own, such as a business rule or a
-message from the server.
+that is not an amount and for an amount outside `min` and `max`, replace this one until
+they are fixed: with a limit declared here, your own wording of the same mistake never
+shows. So this is the place for other rules, such as a business rule or a message from
+the server. For your own words about a limit, leave `min` and `max` out, compare the
+`value` yourself and give the message here.
 -}
 error : String -> Attribute msg
 error textOfError =
@@ -718,7 +720,23 @@ error textOfError =
 
 
 {-| Like `error`, but takes a `Maybe`: `Just message` shows the message and
-`Nothing` shows no error. It fits the result of a validator.
+`Nothing` shows no error. It fits the result of a validator. The field's own message
+for `min` and `max` wins over it (see `error`), so a limit in your own words is
+checked by you, with no `max` on the field:
+
+    MoneyInput.errorMaybe
+        (case MoneyInput.value model.discount of
+            Just amount ->
+                if Money.compare amount order.total == GT then
+                    Just "The discount cannot be more than the order."
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
+        )
+
 -}
 errorMaybe : Maybe String -> Attribute msg
 errorMaybe maybe =
@@ -756,7 +774,8 @@ placeholder textOfPlaceholder =
 {-| The smallest allowed amount. An amount below it is kept as it is typed: the field
 shows the built-in error ("Must be at least 10.00 NOK" or "Must be between ...") and
 `isValid` is `False` until it is fixed. Default: no lower limit. The amount must be in
-the currency of the field.
+the currency of the field. The built-in error replaces one given with `error` or
+`errorMaybe`; for your own words, leave the limit out and check the value yourself.
 
     MoneyInput.min (Money.zero Money.nok)
 
@@ -767,8 +786,8 @@ min money =
 
 
 {-| The largest allowed amount, in the same way as `min`: a larger amount that is typed
-is kept, shown with the built-in error and reported by `isValid`. Default: no upper
-limit.
+is kept, shown with the built-in error (which replaces `error` and `errorMaybe`) and
+reported by `isValid`. Default: no upper limit.
 
     -- the credit limit of the customer, a Money that came with the record
     MoneyInput.max customer.creditLimit

@@ -12,6 +12,8 @@ module Klar.Form.Text exposing
     , slug
     , stillAwaitingText
     , uniqueLocal
+    , unknownFieldText
+    , unknownFieldsText
     , writtenAmount
     )
 
@@ -163,6 +165,37 @@ sharedServerKeyText locale shared =
     Locale.pick locale
         { nb = "Feltene " ++ names ++ " har samme servernøkkel «" ++ shared.serverKey ++ "», så en feil serveren gir på den, kan ikke vises ved et felt. Gi hvert felt sin egen Spec.serverKey."
         , en = "The fields " ++ names ++ " have the same server key \"" ++ shared.serverKey ++ "\", so a problem the server gives on it cannot be shown at a field. Give each field its own Spec.serverKey."
+        }
+
+
+{-| In the place of a field whose handle the form or its state does not know: a
+mistake in the program, said to the developer who tries the form.
+-}
+unknownFieldText : Locale -> String -> String -> String
+unknownFieldText locale label key =
+    Locale.pick locale
+        { nb = "Feltet «" ++ label ++ "» (" ++ key ++ ") finnes ikke i dette skjemaet eller tilstanden dets. " ++ oneDeclaration locale
+        , en = "The field \"" ++ label ++ "\" (" ++ key ++ ") is not in this form or its state. " ++ oneDeclaration locale
+        }
+
+
+{-| The line under the summary for the fields of the form that its state does not
+have. It also covers a group of rows drawn without `Form.addRow`, which otherwise
+is only empty.
+-}
+unknownFieldsText : Locale -> List String -> String
+unknownFieldsText locale keys =
+    Locale.pick locale
+        { nb = "Skjemaets tilstand mangler " ++ String.join ", " keys ++ ". " ++ oneDeclaration locale
+        , en = "The state of this form does not have " ++ String.join ", " keys ++ ". " ++ oneDeclaration locale
+        }
+
+
+oneDeclaration : Locale -> String
+oneDeclaration locale =
+    Locale.pick locale
+        { nb = "Feltene, skjemaet i Form.bind og tilstanden må komme fra samme deklarasjon: én konstant, med oversatte tekster i Spec.label."
+        , en = "The handles, the form given to Form.bind and the state must come from the same declaration: one constant, with translated texts in Spec.label."
         }
 
 

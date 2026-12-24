@@ -10,7 +10,7 @@ module Klar.SegmentedControl exposing
 views ("List" / "Grid"), periods ("Day" / "Week" / "Month") or modes.
 
 Use when: a few short options that switch what the page shows, such as List or Grid, or Day, Week and Month.
-Do not use when: the options need a sentence of explanation (`Klar.Radio`), there are many (`Klar.Select`), none or several may be on (`Klar.ToggleGroup`) or panels of content are switched (`Klar.Tabs`).
+Do not use when: the options need a sentence of explanation (`Klar.Radio`), there are more than about five (`Klar.Select`, or `Klar.Radio` with `Radio.horizontal`), none or several may be on (`Klar.ToggleGroup`) or panels of content are switched (`Klar.Tabs`).
 
     import Klar.Icon as Icon
     import Klar.SegmentedControl as SegmentedControl
@@ -45,9 +45,14 @@ ones and wrapping around at the ends). The `label` names the group for screen
 readers; `labelHidden` keeps it out of sight when the segments speak for
 themselves.
 
+**Narrow places.** A text is never cut: segments that do not fit beside each other
+(on a phone, in half a form row) go onto a next line and fill it. That is right for
+three or four options; more than about five, or long texts, become a block of lines
+that is slow to read, so use [Klar.Select](Klar-Select) or
+[Klar.Radio](Klar-Radio) with `Radio.horizontal`.
+
 Use it for a few short options that change what the page shows. For options that
-need a sentence of explanation use [Klar.Radio](Klar-Radio), for more than a
-handful [Klar.Select](Klar-Select), for options that are on or off
+need a sentence of explanation use [Klar.Radio](Klar-Radio), for options that are on or off
 [Klar.ToggleGroup](Klar-ToggleGroup), and for switching between panels of content
 [Klar.Tabs](Klar-Tabs). It takes the attributes that all form controls share
 (`label`, `hint`, `error`, `required` ...; see [Klar.Field](Klar-Field)), and its
@@ -356,7 +361,9 @@ size value =
     Attribute (\config -> { config | size = value })
 
 
-{-| Stretch over the whole width, every segment equally wide.
+{-| Stretch over the whole width, every segment equally wide while every text
+fits in its share. Where they do not fit, a segment gets the width of its text and
+the last ones go onto a next line.
 -}
 fullWidth : Attribute value msg
 fullWidth =
@@ -586,7 +593,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                 IconOnly i ->
                     Just i
 
-        -- the native tooltip: the label (it may be cut short), then the description
+        -- the native tooltip of an icon or of a segment with a description: the label, then the description
         tip =
             case o.description of
                 Just text ->
@@ -657,9 +664,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                       else
                         ""
                     ]
-
-                -- a label cut short with an ellipsis can still be read
-                , Internal.attrIf (not iconOnly) (Attr.title tip)
+                , Internal.attrIf (not iconOnly && o.description /= Nothing) (Attr.title tip)
                 ]
                 [ Html.text o.label ]
             ]

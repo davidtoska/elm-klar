@@ -187,10 +187,10 @@ type alias BookingValues =
 booking : Form.Form Step BookingFields BookingValues
 booking =
     Spec.define "booking" BookingFields BookingValues
-        |> Spec.step Dates "Dates"
+        |> Spec.step Dates (\_ -> "Dates")
         |> Spec.with (Spec.date "From" |> Spec.required)
         |> Spec.with (Spec.date "To" |> Spec.required)
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.checkFields
             (\locale bf state ->
                 case ( Form.get bf.from state, Form.get bf.to state ) of
@@ -277,7 +277,7 @@ contact =
 supplier : Form.Form () SupplierFields SupplierValues
 supplier =
     Spec.define "supplier" SupplierFields SupplierValues
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contact)
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contact)
         |> Spec.with (Spec.text "Contacts note")
         |> Spec.build
 

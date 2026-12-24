@@ -52,7 +52,7 @@ lineForm =
 form : Form.Form () Fields Order
 form =
     Spec.define "order" Fields Order
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm |> Spec.atLeast 1)
         |> Spec.build
 
 
@@ -142,7 +142,7 @@ code =
         , "        |> Spec.build"
         , ""
         , "-- every line Form.addRow adds starts with quantity 1 and Ship now on"
-        , "Spec.rows { label = \"Lines\", item = \"Line\" } lineForm |> Spec.atLeast 1"
+        , "Spec.rows { label = \"Lines\", item = \\_ -> \"Line\" } lineForm |> Spec.atLeast 1"
         , ""
         , "Form.addRow v f.lines [] \"Add line\""
         ]

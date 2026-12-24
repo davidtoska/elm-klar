@@ -388,7 +388,7 @@ rules =
     let
         ruled =
             Spec.define "line" RuleFields RuleValues
-                |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.hint "Full legal name" |> Spec.withMessage (\_ -> "Enter a name"))
+                |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.hint (\_ -> "Full legal name") |> Spec.withMessage (\_ -> "Enter a name"))
                 |> Spec.with
                     (Spec.number "Quantity"
                         |> Spec.range 1 99

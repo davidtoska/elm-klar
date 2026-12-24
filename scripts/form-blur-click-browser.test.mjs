@@ -13,6 +13,10 @@
 //   3. a problem that was already shown stays shown and in place during a later press;
 //   4. a masked field's "Required" goes on the keystroke that completes the number, not on the
 //      blur, so a press on Save right after typing lands (Harbor H10).
+//   5. at 390 px nothing of a form is squeezed: a segmented control with six options cuts no
+//      text (in every size and with fullWidth), a failed save has the whole row in
+//      FormLayout.actions with the buttons below it, and the bullet of a long line in the
+//      summary stands at its first line.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,8 +40,12 @@ import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
 import Klar.Locale as Locale
 import Klar.MaskedInput as MaskedInput
+import Klar.Remote as Remote
+import Klar.SegmentedControl as SegmentedControl
+import Klar.Theme as Theme
 
 
 type alias Fields =
@@ -121,7 +129,52 @@ view model =
             ]
         , Html.p [ Attr.id "fixture-nexts" ] [ Html.text (String.fromInt model.nexts) ]
         , Html.p [ Attr.id "fixture-saves" ] [ Html.text (String.fromInt model.saves) ]
+        , Html.div [ Attr.style "max-width" "calc(100vw - 32px)" ]
+            [ segmented "small" [ SegmentedControl.size Theme.Small ]
+            , segmented "medium" []
+            , segmented "large" [ SegmentedControl.size Theme.Large ]
+            , segmented "full" [ SegmentedControl.fullWidth ]
+            , FormLayout.errorSummary [ FormLayout.id "narrow", FormLayout.onFocusField (\_ -> Next) ]
+                [ { field = "x", message = "The number is not a valid organisation number: the last digit does not match the other eight digits." } ]
+            , Html.div [ Attr.id "fixture-actions" ]
+                [ FormLayout.actions
+                    [ Submission.view [ FormLayout.onRetry Next ] failedSave
+                    , Button.view [] "Cancel"
+                    , Button.view [ Button.primary ] "Save invoice"
+                    ]
+                ]
+            ]
         ]
+
+
+segmented : String -> List (SegmentedControl.Attribute String Msg) -> Html Msg
+segmented name extra =
+    SegmentedControl.view
+        ([ SegmentedControl.id ("fixture-" ++ name)
+         , SegmentedControl.label name
+         , SegmentedControl.options
+            (List.map (\text -> SegmentedControl.option text text)
+                [ "Not started", "In progress", "Waiting for supplier", "Delivered", "Invoiced", "Cancelled" ]
+            )
+         , SegmentedControl.selected "Delivered"
+         , SegmentedControl.onChange (\_ -> Next)
+         ]
+            ++ extra
+        )
+
+
+failedSave : Submission.State
+failedSave =
+    let
+        attempt =
+            Submission.begin (Ok ()) (Submission.init "narrow-save")
+    in
+    case attempt.request of
+        Just request ->
+            Submission.finish request.ticket (Err (Submission.Failed (Remote.problem Remote.network))) attempt.state |> Tuple.first
+
+        Nothing ->
+            attempt.state
 `;
 
 const page = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Form blur and click</title></head>'
@@ -270,6 +323,44 @@ test('Form: a press below a focused empty required field is not lost to its prob
     });
     assert.equal(await count(b, 'fixture-saves'), saves + 1, 'Save ran on the first press');
     assert.equal((await problem(b, id)).text, '', 'no message after leaving the field');
+    assert.deepEqual(b.errors, []);
+  });
+
+  await t.test('5. at 390 px no text of a segmented control is cut and a failed save has its own row', async () => {
+    await b.setViewport(390, 900);
+    await frames(b);
+    const found = await b.evaluate(`(() => {
+      const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
+      const groups = [...document.querySelectorAll('.klar-segmented')].map(group => {
+        const within = box(group);
+        const labels = [...group.querySelectorAll('.klar-segmented__label')];
+        const lines = l => { const range = document.createRange(); range.selectNodeContents(l); return range.getClientRects().length; };
+        return {
+          labels: labels.length,
+          cut: labels.filter(l => l.scrollWidth > l.clientWidth + 1 || lines(l) > 1 || box(l).right > within.right || box(l).left < within.left).map(l => l.textContent),
+          rows: new Set([...group.querySelectorAll('.klar-segmented__item')].map(i => Math.round(box(i).top))).size
+        };
+      });
+      const row = document.querySelector('#fixture-actions .klar-form-actions');
+      const [cancel, save] = [...row.children].filter(e => e.matches('button')).map(box);
+      const link = document.querySelector('.klar-form-summary__link');
+      const probe = document.createElement('span');
+      link.parentElement.prepend(probe);
+      const baseline = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      return { groups, row: box(row), region: box(row.querySelector('.klar-form-statusregion')), cancel, save, link: box(link), baseline };
+    })()`);
+    assert.equal(found.groups.length, 4);
+    for (const group of found.groups) {
+      assert.equal(group.labels, 6);
+      assert.deepEqual(group.cut, [], 'every text is whole, on one line');
+      assert.ok(group.rows > 1, 'the segments that do not fit are on a next line');
+    }
+    assert.ok(Math.abs(found.region.width - found.row.width) < 1, `the failure has the whole row: ${JSON.stringify(found)}`);
+    assert.ok(found.cancel.top >= found.region.bottom, 'the buttons are below it');
+    assert.equal(found.cancel.top, found.save.top, 'and beside each other');
+    assert.ok(found.link.bottom - found.link.top > 40, 'the line of the summary wraps');
+    assert.ok(found.baseline < found.link.top + 24, `the bullet's baseline is on the first line: ${JSON.stringify(found)}`);
     assert.deepEqual(b.errors, []);
   });
 });

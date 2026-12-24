@@ -214,7 +214,9 @@ type alias QuantitySlot =
 {-| What the form knows about one field without knowing its types. `label` is
 the text of the kind (`Spec.text "Name"`), from which the key comes; `shown` is
 the label in a language (`Spec.label`, else always `label`). The view and the
-problems put `shown locale` in `label` (`localized`) before they read it.
+problems put `shown locale` in `label` (`localized`) before they read it. In the
+same way `help` is the declared hint in a language, and `hint` the text a view
+draws: `Nothing` until `Bind.bind` fills it.
 `empty` is the kind's empty value (it decides the slot's kind, and a hidden
 field reads as it); `start` is the value a new field starts with
 (`Spec.initial`, else the empty value).
@@ -224,6 +226,7 @@ type alias Def =
     , serverKey : String
     , label : String
     , shown : Locale -> String
+    , help : Maybe (Locale -> String)
     , hint : Maybe String
     , required : Bool
     , empty : Raw
@@ -234,13 +237,13 @@ type alias Def =
     }
 
 
-{-| A repeating group: what one row is, as a function of the prefix of the
-row's DOM ids. `serverFrom` is the number a server path gives the first row
+{-| A repeating group: the name of one row in a language (`item`) and what one row
+is, as a function of the prefix of the row's DOM ids. `serverFrom` is the number a server path gives the first row
 (0, or 1 after `Spec.serverRowsFromOne`); it is read only by the server paths.
 -}
 type RowsPlan
     = RowsPlan
-        { item : String
+        { item : Locale -> String
         , minimum : Int
         , maximum : Maybe Int
         , serverFrom : Int

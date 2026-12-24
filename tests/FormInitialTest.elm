@@ -65,7 +65,7 @@ form =
         |> Spec.with (Spec.text "Reference" |> Spec.initial "PO-" |> Spec.rules [ Validate.maxLength 20 ])
         |> Spec.with (Spec.toggle "Company")
         |> Spec.with (Spec.text "VAT" |> Spec.initial "NO")
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm |> Spec.atLeast 1)
         |> Spec.shownWhen (\handles state -> Form.get handles.company state) .vat
         |> Spec.build
 
@@ -93,7 +93,7 @@ type alias EntryFields =
 entryForm : Form.Form () EntryFields { splits : List { share : Float } }
 entryForm =
     Spec.define "entry" EntryFields (\splits -> { splits = splits })
-        |> Spec.with (Spec.rows { label = "Splits", item = "Split" } splitForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Splits", item = \_ -> "Split" } splitForm |> Spec.atLeast 1)
         |> Spec.build
 
 
@@ -104,7 +104,7 @@ type alias JournalFields =
 journal : Form.Form () JournalFields { entries : List { splits : List { share : Float } } }
 journal =
     Spec.define "journal" JournalFields (\entries -> { entries = entries })
-        |> Spec.with (Spec.rows { label = "Entries", item = "Entry" } entryForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Entries", item = \_ -> "Entry" } entryForm |> Spec.atLeast 1)
         |> Spec.build
 
 

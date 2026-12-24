@@ -84,13 +84,13 @@ employeeForm =
     Spec.define "employee" EmployeeFields Employee
         |> Spec.with (Spec.text "Name" |> Spec.required)
         |> Spec.with
-            (Spec.rows { label = "Emergency contacts", item = "Contact" } contactForm
+            (Spec.rows { label = "Emergency contacts", item = \_ -> "Contact" } contactForm
                 |> Spec.serverKey "contacts"
                 |> Spec.serverRowsFromOne
                 |> Spec.atLeast 1
                 |> Spec.withMessage (\_ -> "Add a contact")
             )
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm)
         |> Spec.build
 
 
@@ -271,7 +271,7 @@ backupForm : Form.Form () BackupFields Backup
 backupForm =
     Spec.define "backup" BackupFields Backup
         |> Spec.with (Spec.text "Backup phone" |> Spec.serverKey "contacts.1.phone")
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contactForm |> Spec.serverRowsFromOne)
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm |> Spec.serverRowsFromOne)
         |> Spec.build
 
 
@@ -317,8 +317,8 @@ type alias Part =
 partForm : Form.Form () PartFields Part
 partForm =
     Spec.define "part" PartFields Part
-        |> Spec.with (Spec.rows { label = "Pieces", item = "Piece" } pieceForm |> Spec.serverRowsFromOne)
-        |> Spec.with (Spec.rows { label = "Notes", item = "Note" } pieceForm)
+        |> Spec.with (Spec.rows { label = "Pieces", item = \_ -> "Piece" } pieceForm |> Spec.serverRowsFromOne)
+        |> Spec.with (Spec.rows { label = "Notes", item = \_ -> "Note" } pieceForm)
         |> Spec.build
 
 
@@ -336,7 +336,7 @@ part from 0.
 outerForm : Form.Form () OuterFields Outer
 outerForm =
     Spec.define "outer" OuterFields Outer
-        |> Spec.with (Spec.rows { label = "Parts", item = "Part" } partForm |> Spec.serverRowsFromOne)
+        |> Spec.with (Spec.rows { label = "Parts", item = \_ -> "Part" } partForm |> Spec.serverRowsFromOne)
         |> Spec.build
 
 

@@ -41,7 +41,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "promotion" Fields Values
-        |> Spec.with (Spec.choices productIds "Products" |> Spec.atLeast 1 |> Spec.hint "What is on sale.")
+        |> Spec.with (Spec.choices productIds "Products" |> Spec.atLeast 1 |> Spec.hint (\_ -> "What is on sale."))
         |> Spec.build
 
 

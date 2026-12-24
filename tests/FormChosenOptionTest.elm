@@ -182,6 +182,36 @@ suite =
                     |> step "a click on the Create row" [ Selector.attribute (Attr.attribute "role" "option"), Selector.containing [ Selector.class "klar-select__create-icon" ] ] Event.click otherHits
                     |> Result.map (\s -> ( Form.get f.customer s, label s ))
                     |> Expect.equal (Ok ( Just (CustomerId "new"), Just "Newco AS" ))
+        , test "Create pressed before the pause of the search has the text at once, also with Enter, and the search is empty" <|
+            \_ ->
+                -- no `Settle` message is delivered here: 300 ms have not passed since the typing
+                let
+                    -- the hits of the text have not come, or there are none
+                    typed =
+                        Ok (Form.init form)
+                            |> openList []
+                            |> search "Newco AS" []
+                in
+                [ typed |> Result.map (\s -> ( label s, Form.query f.customer s ))
+                , typed
+                    |> step "Enter in the search box" [ Selector.id "order-customer-search" ] (keydown "Enter") []
+                    |> Result.map (\s -> ( label s, Form.query f.customer s ))
+                ]
+                    |> Expect.equal [ Ok ( Nothing, "" ), Ok ( Just "Newco AS", "" ) ]
+        , test "the field emptied in the same update takes the next Create as a new choice" <|
+            \_ ->
+                let
+                    create text =
+                        openList otherHits
+                            >> search text otherHits
+                            >> step "a click on the Create row" [ Selector.attribute (Attr.attribute "role" "option"), Selector.containing [ Selector.class "klar-select__create-icon" ] ] Event.click otherHits
+                in
+                Ok (Form.init form)
+                    |> create "Newco AS"
+                    |> Result.map (Form.set f.customer Nothing)
+                    |> create "Other AS"
+                    |> Result.map label
+                    |> Expect.equal (Ok (Just "Other AS"))
         , test "setOption is read back, description included" <|
             \_ ->
                 Form.init form

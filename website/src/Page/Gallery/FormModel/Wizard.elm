@@ -275,29 +275,29 @@ type alias Fields =
 form : Form.Form Step Fields Customer
 form =
     Spec.define "wizard" Fields Customer
-        |> Spec.step Account "Account"
+        |> Spec.step Account (\_ -> "Account")
         |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
         |> Spec.with (Spec.text "Legal name")
-        |> Spec.with (Spec.text "Registration number" |> Spec.required |> Spec.hint "8 digits." |> Spec.rules [ registrationFormat ])
+        |> Spec.with (Spec.text "Registration number" |> Spec.required |> Spec.hint (\_ -> "8 digits.") |> Spec.rules [ registrationFormat ])
         |> Spec.with (Spec.text "Website" |> Spec.rules [ httpUrl ])
         |> Spec.with (Spec.choice countryIds "Country" |> Spec.required)
         |> Spec.with (Spec.choices segmentIds "Segments" |> Spec.atLeast 1)
-        |> Spec.with (Spec.toggle "Preferred customer" |> Spec.hint "Preferred customers are served first.")
-        |> Spec.with (Spec.tags "Certifications" |> Spec.hint "Type a name and press Enter. Try XYZ: the server does not know it.")
+        |> Spec.with (Spec.toggle "Preferred customer" |> Spec.hint (\_ -> "Preferred customers are served first."))
+        |> Spec.with (Spec.tags "Certifications" |> Spec.hint (\_ -> "Type a name and press Enter. Try XYZ: the server does not know it."))
         |> Spec.with (Spec.files "Signed contract" |> Spec.one |> Spec.required |> Spec.withMessage (\lang -> Locale.pick lang { nb = "Legg ved den signerte kontrakten", en = "Attach the signed contract." }))
-        |> Spec.step Contacts "Contacts"
+        |> Spec.step Contacts (\_ -> "Contacts")
         |> Spec.with
-            (Spec.rows { label = "Contacts", item = "Contact" } contactForm
+            (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm
                 |> Spec.atLeast 1
                 |> Spec.rule onlyOnePrimary (\lang -> Locale.pick lang { nb = "Bare én kontakt kan være hovedkontakt", en = "Only one contact can be the primary." })
             )
-        |> Spec.step Delivery "Delivery"
+        |> Spec.step Delivery (\_ -> "Delivery")
         |> Spec.with (Spec.number "Lead time in days" |> Spec.required |> Spec.whole |> Spec.range 0 120)
         |> Spec.with (Spec.number "Minimum order")
         |> Spec.with (Spec.choices countryIds "Ships to" |> Spec.atLeast 1)
         |> Spec.with (Spec.text "Notes" |> Spec.rules [ Validate.maxLength 500 ])
-        |> Spec.with (Spec.text "Packing instructions" |> Spec.hint "Markdown. The warehouse reads this on every order." |> Spec.rules [ Validate.maxLength 2000 ])
-        |> Spec.step Review "Review"
+        |> Spec.with (Spec.text "Packing instructions" |> Spec.hint (\_ -> "Markdown. The warehouse reads this on every order.") |> Spec.rules [ Validate.maxLength 2000 ])
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

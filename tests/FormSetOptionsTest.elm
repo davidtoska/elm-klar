@@ -118,7 +118,7 @@ order : Form.Form () OrderFields Order
 order =
     Spec.define "order" OrderFields Order
         |> Spec.with
-            (Spec.rows { label = "Lines", item = "Line" }
+            (Spec.rows { label = "Lines", item = \_ -> "Line" }
                 (Spec.define "line" LineFields Line
                     |> Spec.with (Spec.choice Ids.string "Product")
                     |> Spec.build

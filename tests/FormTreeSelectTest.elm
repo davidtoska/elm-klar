@@ -47,7 +47,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "stock" Fields Values
-        |> Spec.with (Spec.choice siteIds "Warehouse" |> Spec.required |> Spec.hint "Where it is stored.")
+        |> Spec.with (Spec.choice siteIds "Warehouse" |> Spec.required |> Spec.hint (\_ -> "Where it is stored."))
         |> Spec.with (Spec.choices siteIds "Regions" |> Spec.atLeast 1)
         |> Spec.build
 

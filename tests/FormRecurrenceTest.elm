@@ -38,7 +38,7 @@ form : Form.Form () Fields Values
 form =
     Spec.define "order" Fields Values
         |> Spec.with (Spec.text "Reference")
-        |> Spec.with (Spec.recurrence "Repeat" |> Spec.hint "How often the order is delivered.")
+        |> Spec.with (Spec.recurrence "Repeat" |> Spec.hint (\_ -> "How often the order is delivered."))
         |> Spec.build
 
 

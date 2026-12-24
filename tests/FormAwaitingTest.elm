@@ -23,7 +23,7 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "account" Fields Values
-        |> Spec.with (Spec.text "User name" |> Spec.required |> Spec.hint "Letters and digits.")
+        |> Spec.with (Spec.text "User name" |> Spec.required |> Spec.hint (\_ -> "Letters and digits."))
         |> Spec.with (Spec.text "Email" |> Spec.required)
         |> Spec.build
 
@@ -101,7 +101,7 @@ type alias GroupValues =
 groupForm : Form.Form () Group GroupValues
 groupForm =
     Spec.define "group" Group GroupValues
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contactForm)
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contactForm)
         |> Spec.build
 
 
@@ -130,9 +130,9 @@ type alias StepValues =
 stepForm : Form.Form Step StepFields StepValues
 stepForm =
     Spec.define "steps" StepFields StepValues
-        |> Spec.step Account "Account"
+        |> Spec.step Account (\_ -> "Account")
         |> Spec.with (Spec.text "User name" |> Spec.required)
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

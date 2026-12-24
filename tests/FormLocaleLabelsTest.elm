@@ -52,7 +52,7 @@ lineForm =
         |> Spec.with (Spec.text "Account" |> Spec.label (\locale -> Locale.pick locale { en = "Account", nb = "Konto" }) |> Spec.required)
         |> Spec.with (Spec.number "Debit" |> Spec.label (\locale -> Locale.pick locale { en = "Debit", nb = "Debet" }) |> Spec.required)
         |> Spec.with (Spec.number "Amount")
-        |> Spec.with (Spec.rows { label = "Splits", item = "Split" } splitForm)
+        |> Spec.with (Spec.rows { label = "Splits", item = \_ -> "Split" } splitForm)
         |> Spec.build
 
 
@@ -82,7 +82,7 @@ form =
             )
         |> Spec.with (Spec.text "Email" |> Spec.label (\locale -> Locale.pick locale { en = "Email", nb = "E-post" }))
         |> Spec.with (Spec.number "Amount")
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm)
         |> Spec.build
 
 
@@ -188,9 +188,9 @@ type alias StepValues =
 steppedFormReal : Form.Form Step StepFields StepValues
 steppedFormReal =
     Spec.define "stepped" StepFields StepValues
-        |> Spec.step Customer "Customer"
+        |> Spec.step Customer (\_ -> "Customer")
         |> Spec.with (Spec.text "Name" |> Spec.label (\locale -> Locale.pick locale { en = "Customer name", nb = "Kundenavn" }) |> Spec.required)
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

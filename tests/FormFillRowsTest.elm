@@ -51,7 +51,7 @@ form : Form.Form () Fields Values
 form =
     Spec.define "invite" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm)
+        |> Spec.with (Spec.rows { label = "Lines", item = \_ -> "Line" } lineForm)
         |> Spec.build
 
 
@@ -102,7 +102,7 @@ type alias EntryFields =
 entryForm : Form.Form () EntryFields { splits : List { share : Float } }
 entryForm =
     Spec.define "entry" EntryFields (\splits -> { splits = splits })
-        |> Spec.with (Spec.rows { label = "Splits", item = "Split" } splitForm |> Spec.atLeast 1)
+        |> Spec.with (Spec.rows { label = "Splits", item = \_ -> "Split" } splitForm |> Spec.atLeast 1)
         |> Spec.build
 
 
@@ -113,7 +113,7 @@ type alias JournalFields =
 journal : Form.Form () JournalFields { entries : List { splits : List { share : Float } } }
 journal =
     Spec.define "journal" JournalFields (\entries -> { entries = entries })
-        |> Spec.with (Spec.rows { label = "Entries", item = "Entry" } entryForm)
+        |> Spec.with (Spec.rows { label = "Entries", item = \_ -> "Entry" } entryForm)
         |> Spec.build
 
 
