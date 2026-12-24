@@ -122,7 +122,7 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 	seedToday := today.Format("2006-01-02")
 	seedDate := func(offsetDays int) time.Time { return today.AddDate(0, 0, -offsetDays) }
-	tx, err := db.Begin()
+	tx, err := beginSeed(db)
 	if err != nil {
 		return err
 	}

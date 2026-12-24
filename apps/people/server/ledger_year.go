@@ -80,9 +80,15 @@ func postDay(db DB, pc *policyCache, day, now string) error {
 // who joins during the year.
 func postGrants(db DB, pc *policyCache, day string, year int, now string) error {
 	jan, first := day[5:] == "01-01", day[8:] == "01"
+	// The first of a month concerns everyone; any other day only the people hired on it, which
+	// the index on the hire date finds (the seed asks this for a thousand days).
+	hired := `hire_date=?`
+	if jan || first {
+		hired = `hire_date<=?`
+	}
 	rows, err := db.Query(`SELECT id,country,birth_date,hire_date,work_days FROM employees
-		WHERE hire_date<=? AND (hire_date=? OR ?=1) AND (termination_date='' OR termination_date>=?)
-		AND (status<>'terminated' OR termination_date>=?) ORDER BY id`, day, day, boolInt(jan || first), day, day)
+		WHERE `+hired+` AND (termination_date='' OR termination_date>=?)
+		AND (status<>'terminated' OR termination_date>=?) ORDER BY id`, day, day, day)
 	if err != nil {
 		return err
 	}

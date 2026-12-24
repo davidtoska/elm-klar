@@ -52,7 +52,7 @@ func (s *Server) employedOn(e *reportEmp, day string) bool {
 	if e.hire > day || (e.term != "" && e.term < day) {
 		return false
 	}
-	return !(day >= s.today() && e.status == "terminated")
+	return !(e.status == "terminated" && day >= s.today())
 }
 
 func isVoluntary(reason string) bool { return reason == "resignation" || reason == "retirement" }
@@ -138,9 +138,9 @@ type reasonCount struct {
 func (s *Server) turnoverOver(emps []*reportEmp, last string) float64 {
 	t, _ := time.Parse("2006-01-02", last)
 	start := time.Date(t.Year(), t.Month()-11, 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-	leavers := 0
+	leavers, today := 0, s.today()
 	for _, e := range emps {
-		if e.term != "" && e.term >= start && e.term <= last && e.term <= s.today() {
+		if e.term != "" && e.term >= start && e.term <= last && e.term <= today {
 			leavers++
 		}
 	}

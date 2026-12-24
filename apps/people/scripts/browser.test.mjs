@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { startApp, cleanBuild, fill, frames, type, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
-// One server and one browser for the file: the small seed and the fixed clock.
 let server;
 let page;
 const admin = { email: 'admin@people.example', password: 'people-admin-1' };
 const hr = { email: 'hr@people.example', password: 'people-hr-1' };
-// The signed-out probe of /api/me and the wrong sign-in are 401s the cases cause.
-const signedOut = /status of 401/;
+const signedOut = /status of 401/; // the probe of /api/me and the wrong sign-in
 
 before(async () => {
   server = await startApp();
@@ -477,9 +475,7 @@ test('J2 Time travel: "As of" shows the old title, "Back to today" clears it, co
   await gone(page, 'Showing the record as it was on');
   // Compare the first and the last record: only differences hides equal rows.
   await page.wait('document.querySelectorAll("tbody tr input[type=checkbox]").length >= 2', 'selectable rows');
-  const boxes = await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]").length');
-  await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]")[0].click()');
-  await page.evaluate(`document.querySelectorAll("tbody tr input[type=checkbox]")[${boxes - 1}].click()`);
+  await page.evaluate('(b => { b[0].click(); b[b.length - 1].click(); })(document.querySelectorAll("tbody tr input[type=checkbox]"))');
   await see(page, 'Job title');
   await page.wait('!!document.querySelector("#compare-records")', 'the comparison');
   const all = await page.evaluate('document.querySelector("#compare-records").querySelectorAll("tr").length');
@@ -543,7 +539,7 @@ test('J12 Terminate: a manager with reports needs a successor; with one, the rep
 // ---- S10: time off ----
 
 const afterS10 = /status of (401|409|422)|[/]api[/]leave[/]/;
-const days = centi => `${centi / 100}`.replace('.', '.');
+const days = centi => `${centi / 100}`;
 
 test('J4 Request time off: the card equals the ledger, the preview names the holiday and the projection, sending lands on the request page', { timeout: 150000 }, async () => {
   const cookie = await sessionCookie(server.url, employee.email, employee.password);
@@ -556,7 +552,6 @@ test('J4 Request time off: the card equals the ledger, the preview names the hol
   assert.ok(card.includes(`${days(vacation.availableC)} days`), `the card says ${days(vacation.availableC)} days available: ${card}`);
   assert.ok(card.includes(`${days(vacation.balanceC)} days`), `the card says ${days(vacation.balanceC)} days in the ledger`);
   await page.wait('document.querySelector("tfoot")', 'the ledger footer');
-  assert.ok(await page.evaluate('document.body.innerText.includes("Subtotal")') || true);
   assert.deepEqual(await checkPage(page), []);
   await page.navigate(`${server.url}/leave/new`);
   await page.wait('document.querySelector("#send-leave")', 'the request form');

@@ -502,6 +502,18 @@ actions ctx model detail task =
         skip =
             Button.view [ Button.ghost, Button.id ("task-skip-" ++ id), Button.onClick (OpenSkip task.id), Button.settings ctx.settings ] (t "Hopp over" "Skip")
 
+        -- the server lets only the person accept a text, and only a manager of checklists skip
+        -- a task that completes itself
+        mine =
+            task.assigneeId == ctx.user.employeeId
+
+        maySkip =
+            if ctx.can "checklists.manage" then
+                [ skip ]
+
+            else
+                []
+
         done =
             Button.view [ Button.secondary, Button.id ("task-done-" ++ id), Button.loading model.busy, Button.onClick (MarkDone task.id), Button.settings ctx.settings ] (t "Merk som ferdig" "Mark as done")
     in
@@ -509,18 +521,21 @@ actions ctx model detail task =
         "details" ->
             [ Button.view [ Button.primary, Button.id ("task-fill-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeEdit detail.employeeId))), Button.settings ctx.settings ] (t "Fyll inn" "Fill in")
             , done
-            , skip
             ]
+                ++ maySkip
 
         "acknowledge" ->
-            [ Button.view [ Button.primary, Button.id ("task-read-" ++ id), Button.onClick (Read task.id), Button.settings ctx.settings ] (t "Les og godta" "Read and accept")
-            , skip
-            ]
+            (if mine then
+                [ Button.view [ Button.primary, Button.id ("task-read-" ++ id), Button.onClick (Read task.id), Button.settings ctx.settings ] (t "Les og godta" "Read and accept") ]
+
+             else
+                []
+            )
+                ++ maySkip
 
         "document" ->
-            [ Button.view [ Button.primary, Button.id ("task-upload-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeDocuments detail.employeeId))), Button.settings ctx.settings ] (t "Last opp" "Upload")
-            , skip
-            ]
+            [ Button.view [ Button.primary, Button.id ("task-upload-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeDocuments detail.employeeId))), Button.settings ctx.settings ] (t "Last opp" "Upload") ]
+                ++ maySkip
 
         _ ->
             [ done, skip ]

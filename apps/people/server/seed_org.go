@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -11,7 +10,7 @@ import (
 // locations, holidays, settings, HR partners and, in the full seed, teams and
 // pods below the larger departments so the tree has four levels. Salary bands
 // and exchange rates come from migration 5.
-func seedOrg(tx *sql.Tx, today time.Time, n int) error {
+func seedOrg(tx *seedTx, today time.Time, n int) error {
 	if _, err := tx.Exec(backfillLocationsSQL); err != nil {
 		return err
 	}
@@ -117,7 +116,7 @@ func holidaysOf(year int) []holiday {
 
 // splitDepartments gives the larger departments teams (level 3) and the first
 // teams pods (level 4), 28 new departments in all, and moves their members.
-func splitDepartments(tx *sql.Tx, today time.Time) error {
+func splitDepartments(tx *seedTx, today time.Time) error {
 	type dept struct {
 		id      int64
 		name    string

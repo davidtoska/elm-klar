@@ -1,12 +1,10 @@
 package main
 
-import "database/sql"
-
 // seedChecklists starts the runs of the seed (plan 3.1): onboarding for everyone hired in
 // the last 60 days or starting soon, offboarding for those whose last day is near. Tasks
 // that fell due before today are done, a few of the recent ones are left open, so the
 // list has stages, overdue work and a run that waits for the probation decision.
-func seedChecklists(tx *sql.Tx, today string) error {
+func seedChecklists(tx *seedTx, today string) error {
 	now := today + "T07:00:00Z"
 	type row struct {
 		id   int64

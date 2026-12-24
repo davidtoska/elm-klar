@@ -1,12 +1,10 @@
 package main
 
-import "database/sql"
-
 // deferIndexes drops the indexes of the given tables, except those named in keep, and
 // answers a function that makes them again from their own SQL. Filling a table first and
 // indexing it afterwards is several times faster than keeping six indexes in step with
 // a hundred thousand inserts. Everything happens inside the seed's one transaction.
-func deferIndexes(tx *sql.Tx, keep map[string]bool, tables ...string) (func() error, error) {
+func deferIndexes(tx *seedTx, keep map[string]bool, tables ...string) (func() error, error) {
 	type index struct{ name, sql string }
 	var list []index
 	for _, table := range tables {

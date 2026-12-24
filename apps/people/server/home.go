@@ -204,10 +204,11 @@ func (s *Server) homeTeam(q *req, db DB) (any, error) {
 	for i := range people {
 		e := &people[i]
 		r := teamRow{ID: e.ID, Name: e.FirstName + " " + e.LastName, Title: e.Title, State: e.state(today), ProbationEnd: e.ProbationEnd, HireDate: e.HireDate, TerminationDate: e.TerminationDate}
-		// a person who is away today is away until the last day of the approved request that covers today
-		_ = db.QueryRow(`SELECT COALESCE(MAX(end_date),'') FROM leave_requests WHERE employee_id=? AND status='approved' AND start_date<=? AND end_date>=? AND EXISTS (SELECT 1 FROM leave_days d WHERE d.request_id=leave_requests.id AND d.day=?)`,
+		// a person who is away today is away until the last day of the approved request that covers today;
+		// without its name SQLite takes the index on the status and reads every approved request
+		_ = db.QueryRow(`SELECT COALESCE(MAX(end_date),'') FROM leave_requests INDEXED BY leave_employee WHERE employee_id=? AND status='approved' AND start_date<=? AND end_date>=? AND EXISTS (SELECT 1 FROM leave_days d WHERE d.request_id=leave_requests.id AND d.day=?)`,
 			e.ID, today, today, today).Scan(&r.AwayUntil)
-		_ = db.QueryRow(`SELECT status FROM review_forms WHERE employee_id=? AND kind='manager' ORDER BY cycle_id DESC LIMIT 1`, e.ID).Scan(&r.ReviewStatus)
+		_ = db.QueryRow(`SELECT f.status FROM review_cycles c CROSS JOIN review_forms f ON f.cycle_id=c.id AND f.employee_id=? AND f.kind='manager' ORDER BY c.id DESC LIMIT 1`, e.ID).Scan(&r.ReviewStatus)
 		le, err := loadLeaveEmployee(db, e.ID)
 		if err != nil {
 			return nil, err

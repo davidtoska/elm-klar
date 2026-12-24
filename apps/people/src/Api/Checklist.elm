@@ -50,6 +50,7 @@ type alias Task =
     , titleEn : String
     , titleNb : String
     , owner : String
+    , assigneeId : Int
     , assigneeName : String
     , dueDate : String
     , kind : String
@@ -139,6 +140,7 @@ taskDecoder =
         |> andMap (D.field "titleEn" D.string)
         |> andMap (D.field "titleNb" D.string)
         |> andMap (D.field "owner" D.string)
+        |> andMap (D.field "assigneeId" D.int)
         |> andMap (D.field "assigneeName" D.string)
         |> andMap (D.field "dueDate" D.string)
         |> andMap (D.field "kind" D.string)

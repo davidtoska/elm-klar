@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 )
 
@@ -16,7 +15,7 @@ type seedCycle struct {
 // calibration with every manager form submitted and the proposed rating filled, and
 // "2027 goals check-in" in its self phase (Maja has a draft self form). Everything is
 // SQL over the employees, so the full seed takes a moment, not a loop.
-func seedReviews(tx *sql.Tx, today string) error {
+func seedReviews(tx *seedTx, today string) error {
 	cycles := []seedCycle{
 		{"H1 2025", "2025-01-01", "2025-06-30", "2025-07-15", "2025-07-31", "2025-08-15", "closed"},
 		{"H2 2025", "2025-07-01", "2025-12-31", "2026-01-15", "2026-01-31", "2026-02-15", "closed"},

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -9,7 +8,7 @@ import (
 
 // seedProposals makes one proposal of Henrik's that waits for his manager, and one new
 // bank account that waits for Payroll, so both kinds stand in an Inbox of the demo.
-func seedProposals(tx *sql.Tx, today time.Time) error {
+func seedProposals(tx *seedTx, today time.Time) error {
 	const lead, person, mover = 21, 13, 10
 	at := today.AddDate(0, 0, -1).Add(9 * time.Hour).UTC().Format(time.RFC3339)
 	day := today.Format(dateLayout)
@@ -38,7 +37,7 @@ func seedProposals(tx *sql.Tx, today time.Time) error {
 	return seedRequest(tx, mover, mover, "bank", bank, []planStep{{label: "Payroll", approvers: []planApprover{{id: 24}}}}, at, day)
 }
 
-func seedRequest(tx *sql.Tx, employee, by int64, kind string, p proposalPayload, plan []planStep, at, day string) error {
+func seedRequest(tx *seedTx, employee, by int64, kind string, p proposalPayload, plan []planStep, at, day string) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err

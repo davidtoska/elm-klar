@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"time"
 )
 
@@ -15,7 +14,7 @@ var seedGoalTexts = []struct{ title, description, note string }{
 
 // seedGoals gives the ten named people of the demo teams and a sample of the others one to three
 // goals each, with updates of the progress. The due dates lie around the seed's day.
-func seedGoals(tx *sql.Tx, today string) error {
+func seedGoals(tx *seedTx, today string) error {
 	day, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return err
