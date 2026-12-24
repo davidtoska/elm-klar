@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"maps"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +52,10 @@ type Ctx[U Account] struct {
 	changing      bool   // the request is a change (Route other than GET, or Upload)
 	lang          string
 	audited       bool
+	noAudit       bool  // Ctx.NoAudit
+	noReplay      bool  // Ctx.NoReplay
+	loginRow      int64 // the auth.login row SignIn wrote in this request, 0 for none
+	authUser      int64 // the user the handler's last "auth." audit row is about
 	refused       []func() error
 	refusing      bool
 	params        *Fields // the problems the query readers found (badParam)
@@ -57,9 +64,21 @@ type Ctx[U Account] struct {
 // Now is the application's clock (Config.Now).
 func (c *Ctx[U]) Now() time.Time { return c.app.cfg.Now() }
 
-// Say picks the text in the language the request asked for (Accept-Language): Norwegian
-// Bokmål for nb, no and nn, English otherwise.
+// Say picks the text in the language of the request: what Config.Language answers for a
+// signed-in user, else the Accept-Language header (Norwegian Bokmål for nb, no and nn,
+// English otherwise). The answer names it in Content-Language.
 func (c *Ctx[U]) Say(en, nb string) string { return say(c.lang, en, nb) }
+
+// setLanguage settles the language of the request for the user it has now.
+func (c *Ctx[U]) setLanguage() {
+	c.lang = langOf(c.R)
+	if c.signedIn && c.app.cfg.Language != nil {
+		if l := c.app.cfg.Language(c); l == "en" || l == "nb" {
+			c.lang = l
+		}
+	}
+	c.W.Header().Set("Content-Language", c.lang)
+}
 
 // Decode reads the JSON body into v. A body that is not one JSON value of that shape, or
 // that has a field v does not know, is a 400.
@@ -121,9 +140,39 @@ type Problem struct {
 	Fields map[string]string `json:"fields"`
 	// Current is the record as it is now, for a 409: the client shows what changed.
 	Current any `json:"current,omitempty"`
+	// Extra are further members of the body, beside code, message, fields and current:
+	// the fields a conflict changed, the rows a bulk change could not take. The client reads
+	// one with Klar.Remote.extension, from a problem that kept its body (withBody). A name
+	// that is one of those four is a mistake of the program: it is logged and answered as a
+	// 500.
+	//
+	//	p := c.Fail(409, "roomBusy", "The room is taken.", "Rommet er opptatt.")
+	//	p.Extra = map[string]any{"alternatives": rooms}
+	//	return nil, p
+	Extra map[string]any `json:"-"`
 }
 
 func (p *Problem) Error() string { return p.Message }
+
+// MarshalJSON writes the members of Extra at the top level, after the Problem's own.
+func (p Problem) MarshalJSON() ([]byte, error) {
+	type plain Problem // the fields without this method
+	own, err := json.Marshal(plain(p))
+	if err != nil || len(p.Extra) == 0 {
+		return own, err
+	}
+	for name := range p.Extra {
+		switch name {
+		case "code", "message", "fields", "current":
+			return nil, fmt.Errorf("klar: Problem.Extra has the name %q, which is a member of every Problem", name)
+		}
+	}
+	extra, err := json.Marshal(p.Extra)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(own[:len(own)-1], ','), extra[1:]...), nil
+}
 
 func fail(status int, code, message string) *Problem {
 	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
@@ -166,6 +215,37 @@ func (c *Ctx[U]) Invalid(field, en, nb string) error {
 
 // Param is a query parameter with the space around it removed; "" when absent.
 func (c *Ctx[U]) Param(name string) string { return strings.TrimSpace(c.R.URL.Query().Get(name)) }
+
+// WithQuery is the request as if its URL had this query: the same user, tenant, database and
+// language, with the query readers (Param, Values, Ints, Date, Bool), Page, All and Filter
+// reading query instead, and with its own collected parameter errors. It is for a filter
+// that is stored or sent as a query string: a saved view, or a bulk change of every row
+// that matches, which then keep exactly the rows the list shows. Copy only what should
+// count: page, pageSize, sort and dir in query are read too.
+//
+// The copy is for reading. Write, Audit and answer with the request itself, and return an
+// error of the copy as it is.
+//
+//	// POST /api/orders/close with {"filter":"status=open&q=nord"}
+//	q, err := url.ParseQuery(in.Filter)
+//	if err != nil {
+//		return nil, c.Invalid("filter", "Not a filter.", "Ikke et filter.")
+//	}
+//	stored := c.WithQuery(q)
+//	l, err := orderList(stored) // the function GET /api/orders builds its List with
+//	if err != nil {
+//		return nil, err
+//	}
+//	total, err := stored.All(&l, 5000, collectID)
+func (c *Ctx[U]) WithQuery(query url.Values) *Ctx[U] {
+	d := *c
+	d.R = c.R.WithContext(c.R.Context()) // a shallow copy: path values and pattern stay
+	u := *c.R.URL
+	u.RawQuery = query.Encode()
+	d.R.URL = &u
+	d.params = nil
+	return &d
+}
 
 // Values reads a comma-separated query parameter. With allowed values given, any other
 // value is a 422.
@@ -293,26 +373,48 @@ func (c *Ctx[U]) withParams(err error) error {
 	return &q
 }
 
-// File is an answer the browser saves instead of JSON: an export.
+// File is an answer the browser saves instead of JSON: an export, an attachment.
 type File struct {
 	Name string // the file name the browser suggests
 	Type string // the media type, such as "text/csv; charset=utf-8"
 	Body []byte
+	// Inline lets the browser show the file (a link opened in a new tab) instead of saving
+	// it. It holds only for types that cannot run as a page of the site: PNG, JPEG, GIF,
+	// WebP, AVIF and BMP images, application/pdf and text/plain. Any other Type, HTML and
+	// SVG among them, is still saved. False, the default, always saves.
+	Inline bool
+}
+
+// inlineTypes are the media types File.Inline holds for. SVG and HTML are not here: an
+// uploaded one shown inline runs its scripts as the site.
+var inlineTypes = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "image/avif": true, "image/bmp": true,
+	"application/pdf": true, "text/plain": true,
+}
+
+func (f File) disposition() string {
+	how := "attachment"
+	if t, _, err := mime.ParseMediaType(f.Type); f.Inline && err == nil && inlineTypes[t] {
+		how = "inline"
+	}
+	return mime.FormatMediaType(how, map[string]string{"filename": f.Name})
 }
 
 // prepare does what every route does before its handler: session, permission, and for
 // anything but a GET the origin, the media type and the body. upload is the limit of an
-// upload's multipart body (App.Upload), 0 for a JSON route.
+// upload's multipart body (App.Upload), 0 for a JSON route. It returns the Ctx also with an
+// error, whose answer is in the Ctx's language.
 func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string, upload int64) (*Ctx[U], error) {
-	c := &Ctx[U]{W: &watched{ResponseWriter: w}, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
+	c := &Ctx[U]{W: &watched{ResponseWriter: w}, R: r, DB: a.db, Status: http.StatusOK, app: a}
+	c.setLanguage()
 	if permission == Anyone {
 		c.anyone = true
 		if err := a.authenticateIfAny(c); err != nil {
-			return nil, err
+			return c, err
 		}
 	} else if permission != Public {
 		if err := a.authenticate(c); err != nil {
-			return nil, err
+			return c, err
 		}
 		if err := c.resolveTenant(); err != nil {
 			// The package's own session routes go on outside any tenant, so a member of a
@@ -322,14 +424,14 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 			refused := errors.Is(err, sql.ErrNoRows) || errors.As(err, &p)
 			if !refused || (r.Pattern != "GET /api/session" && r.Pattern != "DELETE /api/session") {
 				if errors.Is(err, sql.ErrNoRows) {
-					return nil, c.NotFound()
+					return c, c.NotFound()
 				}
-				return nil, err
+				return c, err
 			}
 		}
 		if permission != SignedIn {
 			if err := c.Require(permission); err != nil {
-				return nil, err
+				return c, err
 			}
 		}
 	}
@@ -339,25 +441,28 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 	// The session cookie is SameSite=Strict; the origin check is the second lock on a
 	// change made from another site.
 	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
-		return nil, c.Fail(403, "forbidden", "The request origin does not match.", "Opprinnelsen til forespørselen stemmer ikke.")
+		return c, c.Fail(403, "forbidden", "The request origin does not match.", "Opprinnelsen til forespørselen stemmer ikke.")
 	}
 	if upload > 0 {
 		// A multipart form needs no CORS preflight: readParts checks the Idempotency-Key
 		// before the body; only a session by header (Config.SessionHeader), which no other site
 		// can send, may leave it out.
 		if err := c.readParts(w, upload); err != nil {
-			return nil, err
+			return c, err
 		}
 		return c, nil
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
-		return nil, c.Fail(413, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+		return c, c.Fail(413, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
 	}
 	c.body = body
-	if r.Method != http.MethodDelete || len(body) > 0 {
+	// An action without arguments sends no body, so there is no media type to ask for. What
+	// stops a forged one is the cookie, the origin above and the Idempotency-Key, which no
+	// form can set.
+	if len(body) > 0 {
 		if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
-			return nil, c.Fail(415, "unsupportedMedia", "Send application/json.", "Send application/json.")
+			return c, c.Fail(415, "unsupportedMedia", "Send application/json.", "Send application/json.")
 		}
 	}
 	return c, nil
@@ -370,7 +475,7 @@ func (c *Ctx[U]) send(out any) {
 	if f, ok := out.(File); ok {
 		h := c.W.Header()
 		h.Set("Content-Type", f.Type)
-		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+		h.Set("Content-Disposition", f.disposition())
 		c.W.WriteHeader(c.Status)
 		_, _ = c.W.Write(f.Body)
 		return
@@ -390,24 +495,46 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeProblem answers a Problem as it is and anything else as a 500 without its text,
 // which goes to the log. Config.ErrorBody, when set, shapes the body; the status stays.
-func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, err error) {
+func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, lang string, err error) {
 	var p *Problem
-	if !errors.As(err, &p) || p.Status < 400 {
-		log.Printf("%s: %s %s: %v", a.cfg.Name, r.Method, r.URL.Path, err)
-		p = fail(500, "internal", say(langOf(r), "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen."))
+	if errors.As(err, &p) && p.Status >= 400 {
+		status, body, bad := a.problemBody(p)
+		if bad == nil {
+			writeBody(w, status, body)
+			return
+		}
+		err = bad // a Problem that cannot be written (Problem.Extra) is a mistake of the program
 	}
+	log.Printf("%s: %s %s: %v", a.cfg.Name, r.Method, r.URL.Path, err)
+	status, body, err := a.problemBody(fail(500, "internal", say(lang, "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen.")))
+	if err != nil {
+		log.Printf("%s: Config.ErrorBody: %v", a.cfg.Name, err)
+		body = []byte("null")
+	}
+	writeBody(w, status, body)
+}
+
+func (a *App[U]) problemBody(p *Problem) (status int, body []byte, err error) {
 	// A copy: an application may keep a Problem in a variable, and ErrorBody may not change it.
 	q := *p
 	q.Fields = make(map[string]string, len(p.Fields))
 	for k, v := range p.Fields {
 		q.Fields[k] = v
 	}
-	status := q.Status // ErrorBody shapes the body, never the status
-	var body any = &q
+	q.Extra = maps.Clone(p.Extra)
+	status = q.Status // ErrorBody shapes the body, never the status
+	var shaped any = &q
 	if a.cfg.ErrorBody != nil {
-		body = a.cfg.ErrorBody(&q)
+		shaped = a.cfg.ErrorBody(&q)
 	}
-	writeJSON(w, status, body)
+	body, err = json.Marshal(shaped)
+	return status, body, err
+}
+
+func writeBody(w http.ResponseWriter, status int, body []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(body, '\n'))
 }
 
 func langOf(r *http.Request) string {

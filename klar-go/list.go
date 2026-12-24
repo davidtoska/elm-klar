@@ -2,9 +2,14 @@ package klar
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/davidtoska/elm-klar/klar-go/internal/probe"
 )
 
 // List is one sorted, filtered query, paged by Page or read whole by All: the server side
@@ -25,6 +30,22 @@ import (
 type List struct {
 	Columns string // what one row selects
 	From    string // the tables and joins, or a subquery: "(SELECT ...) t"
+	// Joins are the joins only Columns needs: the names a row shows. The list then counts,
+	// filters, sorts and skips rows in From alone, and joins only the rows it answers with,
+	// so a late page of a large table stays fast. Page and All give the same rows as with
+	// the join in From. "" for none.
+	//
+	//	From:    "orders o",
+	//	Joins:   "JOIN customers c ON c.id = o.customer_id LEFT JOIN users u ON u.id = o.owner_id",
+	//	Columns: "o.id, o.number, c.name, u.name",
+	//
+	// A join that Where, Search, In, Tenant or a key of Sorts names stays in From (add it
+	// there only when the request filters or sorts by it, if that matters). A scalar
+	// subquery in Columns does the same work as a join here. Each row of From has exactly
+	// one row in Joins: write LEFT JOIN where there may be none, and never a join that
+	// finds several; rows dropped or doubled by Joins are an error of the program, answered
+	// as a 500. Key is required with Joins and names its table ("o.id"), and Joins holds no ?.
+	Joins string
 	// FromArgs are the values of the ? in From, in order: a path id or a date range a
 	// subquery filters on, which Where cannot reach because it stands outside From.
 	FromArgs []any
@@ -35,7 +56,9 @@ type List struct {
 	// comment: a list with such an expression answers every request with a 500 that names
 	// the key.
 	Sorts map[string]string
-	// Sort is the key used when the request names none, and Desc its direction.
+	// Sort is the key of Sorts used when the request names none, and Desc its direction
+	// (never a "-" in the key). "" sorts by Key alone; a text that is no key of Sorts is an
+	// error of the program, answered as a 500.
 	Sort string
 	Desc bool
 	// Key is the primary key. Every order ends with it, so paging is stable when the
@@ -183,6 +206,7 @@ func (c *Ctx[U]) All(l *List, limit int, each func(*sql.Rows) error) (total int,
 //	}
 //	rows, err := c.DB.Query("SELECT i.status, count(*) FROM "+l.From+cond+" GROUP BY i.status", args...)
 //
+// List.Joins is not part of cond: a query that needs a column of it adds it after From.
 // args hold the values of From, then of the conditions, then the tenant: a ? the query
 // has before From (in its select list) takes its value before args, and one after cond
 // after them. cond holds only what List.Where, Search and In and List.Tenant put there.
@@ -221,6 +245,9 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 	if err != nil {
 		return 0, err
 	}
+	if l.Joins != "" && l.Key == "" {
+		return 0, errors.New("klar: List.Joins needs List.Key, the primary key of From (\"o.id\")")
+	}
 	cond, args, err := c.Filter(l)
 	if err != nil {
 		return 0, err
@@ -236,26 +263,50 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 		defer tx.Rollback()
 		db = tx
 	}
+	seen := func(string, []any) error { return nil }
+	if p := probe.Of(c.R); p != nil && p.List != nil {
+		seen = func(query string, args []any) error { return p.List(db.Query, query, args) }
+	}
 	var total int
-	if err := db.QueryRow("SELECT count(*) FROM "+l.From+cond, args...).Scan(&total); err != nil {
+	query := "SELECT count(*) FROM " + l.From + cond
+	if err := seen(query, args); err != nil {
+		return 0, err
+	}
+	if err := db.QueryRow(query, args...).Scan(&total); err != nil {
 		return 0, err
 	}
 	if limit == 0 || offset >= total {
 		return total, nil
 	}
 	args = append(args, limit, offset)
-	rows, err := db.Query("SELECT "+l.Columns+" FROM "+l.From+cond+order+" LIMIT ? OFFSET ?", args...)
+	query = "SELECT " + l.Columns + " FROM " + l.From + cond + order + " LIMIT ? OFFSET ?"
+	if l.Joins != "" {
+		// The keys of the page first, from From alone; then the row of each, sorted again.
+		// From stands twice, and so do its values.
+		query = "SELECT " + l.Columns + " FROM " + l.From + " " + l.Joins +
+			" WHERE " + l.Key + " IN (SELECT " + l.Key + " FROM " + l.From + cond + order + " LIMIT ? OFFSET ?)" + order
+		args = append(append([]any{}, l.FromArgs...), args...)
+	}
+	if err := seen(query, args); err != nil {
+		return 0, err
+	}
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
+	n := 0
 	for rows.Next() {
+		n++
 		if err := each(rows); err != nil {
 			return 0, err
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
+	}
+	if want := min(limit, total-offset); l.Joins != "" && n != want {
+		return 0, fmt.Errorf("klar: List.Joins turned %d rows of From into %d; every row needs exactly one (use LEFT JOIN where there may be none)", want, n)
 	}
 	return total, nil
 }
@@ -323,6 +374,10 @@ func (c *Ctx[U]) order(l *List) (string, error) {
 		if bad := badSort(expr); bad != "" {
 			return "", fmt.Errorf("klar: List.Sorts[%q] = %q %s; the request's dir gives the direction", key, expr, bad)
 		}
+	}
+	if _, ok := l.Sorts[l.Sort]; l.Sort != "" && !ok {
+		return "", fmt.Errorf("klar: List.Sort is %q, which is no key of List.Sorts (%s); a descending default is List.Desc",
+			l.Sort, strings.Join(slices.Sorted(maps.Keys(l.Sorts)), ", "))
 	}
 	key, dir := l.Sort, "ASC"
 	if l.Desc {

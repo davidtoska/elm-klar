@@ -49,10 +49,38 @@
 //
 // [App.Route] reads the method. A GET checks the session and the permission and runs the
 // handler on the database. Every other method is a change: it also needs the same origin,
-// application/json, a body of at most 1 MiB and an Idempotency-Key header; the handler runs
-// in one transaction together with its audit rows and the stored answer, so a repeated
-// request gets the first answer back and changes nothing. [App.Query] is for a POST that
-// only reads.
+// application/json (when it has a body: an action without arguments sends none), at most
+// 1 MiB of it and an Idempotency-Key header; the handler runs in one transaction together
+// with its audit rows and the stored answer, so a repeated request gets the first answer
+// back and changes nothing. [App.Query] is for a POST that only reads.
+//
+// The 1 MiB of JSON is fixed: a file goes through [App.Upload], never as text in JSON.
+//
+// A route has one permission. When the permission depends on the change itself (closing an
+// order needs more than renaming it), the route is SignedIn and the handler asks
+// [Ctx.Require] once it has read the body:
+//
+//	if in.Status == "closed" {
+//		if err := c.Require("order.close"); err != nil {
+//			return nil, err
+//		}
+//	}
+//
+// # The Idempotency-Key
+//
+// A key names one write the user meant to make, for a day. The client makes a new one when
+// the user presses Save and sends the same one again only when it repeats that very request
+// after a lost answer. Build it of what is written and something no other visit can make:
+// the document's id, its revision and a random part (or one per visit, from the server or
+// the page's start time in milliseconds): "order-42-r7-9f3c21". Never use a counter alone
+// ("save-3"): it starts again when the page is opened, and the next save then meets
+// yesterday's key. With another body that is a 422 "idempotencyKeyReused"; with the same
+// body it is worse, the old answer again and nothing written.
+//
+// The stored answer is the whole answer. A change that answers with a secret shown once
+// calls [Ctx.NoReplay], and a repeat is then a 409 "alreadyDone". A write nobody would look
+// for in the log (an automatic draft save, a preview that is rolled back) calls
+// [Ctx.NoAudit].
 //
 // A Public route never reads the session. An [Anyone] route reads it when one comes (and
 // is anonymous when none does, or it has ended), so one handler answers a stranger and a
@@ -76,7 +104,8 @@
 //
 // A refused change leaves nothing behind. A fact that must outlive the refusal (a wrong
 // code was entered) goes to [Ctx.OnRefusal], which runs after the rollback in a
-// transaction of its own, once per attempt.
+// transaction of its own, once per attempt. A write to c.DB before the refusal is always
+// rolled back with it, so a counter of wrong codes belongs in OnRefusal too.
 //
 // The package serves these routes itself: GET /api/health, POST /api/session (sign in with
 // {"email","password"}), GET /api/session and DELETE /api/session. An application whose
@@ -85,6 +114,18 @@
 // user. Only the package's own GET and DELETE /api/session go on for a user whom
 // Config.Tenant refuses (a closed or deleted tenant); an application's sign-out route
 // answers them like any other route.
+//
+// [Config].Wrap puts a handler of the application's own in front of all this, for a plain
+// handler under another prefix (/v1 with API keys) or a request log; both ServeHTTP and
+// Serve run it. What it answers itself has none of the package's checks.
+//
+// # Language
+//
+// The package's messages and [Ctx.Say] come in English or Norwegian Bokmål, by the
+// Accept-Language header. A browser always sends that header, so an application whose users
+// choose a language sets [Config].Language, and the user's choice then wins on every
+// request with a session, in errors and in files. Every answer names its language in
+// Content-Language.
 //
 // # Sessions
 //
@@ -117,6 +158,9 @@
 // page reads: the page would hand its scripts the secret of the HttpOnly cookie. An
 // application whose only client is its own page never calls it.
 //
+// [Ctx.SignIn] writes the audit row auth.login, as POST /api/session does, so a sign-in
+// route of the application's own is in the log without more.
+//
 // A session lasts twelve hours. An application whose rule is stricter (a tenant's own
 // lifetime, an idle limit, an address allow-list, a second factor after the password) sets
 // [Config].SessionPolicy: one function, asked on every request with a session and at every
@@ -138,7 +182,8 @@
 // Job.Key (it holds about a day). Never write klar_audit or open a transaction by hand for
 // one: a step that keeps the same rules as a route calls the route's own helpers with c.DB.
 // A run holds the write lock until it ends, so a step is short and a long import is many
-// Runs.
+// Runs. In a change and in a Run, c.DB.Exec keeps the statement of each query text until the
+// transaction ends, so a loop writes ? and arguments, never values in the text.
 //
 //	err := app.Run(klar.Job{Actor: "System"}, func(c *klar.Ctx[*User]) (any, error) {
 //		... // the step's writes, with c.DB
@@ -157,6 +202,48 @@
 // them with [Ctx.Values] and its allowed values, so an unknown value is a 422; [In] then
 // keeps those rows. [Ctx.Filter] gives the list's WHERE and its values for another query
 // over the same rows: the counts per status beside the page, a board, a report.
+// [Ctx.WithQuery] reads a stored query string (a saved view, the filter of a bulk change)
+// with the same function that reads the request's own.
+//
+// The names a row shows go in List.Joins, or in scalar subqueries in Columns: the list then
+// counts, sorts and skips rows without them, which is what keeps the last page of a hundred
+// thousand rows fast. A join that Where, Search or Sorts uses stays in From.
+//
+//	l := klar.List{
+//		Columns: "o.id, o.number, c.name",
+//		From:    "orders o",
+//		Joins:   "JOIN customers c ON c.id = o.customer_id",
+//		Sorts:   map[string]string{"number": "o.number"},
+//		Sort:    "number", Key: "o.id",
+//	}
+//
+// A range is two parameters read with [Ctx.Date], each a condition when it is there:
+//
+//	from, err1 := c.Date("from")
+//	to, err2 := c.Date("to")
+//	if err := errors.Join(err1, err2); err != nil {
+//		return nil, err
+//	}
+//	if from != "" {
+//		l.Where("o.placed_on >= ?", from)
+//	}
+//	if to != "" {
+//		l.Where("o.placed_on <= ?", to)
+//	}
+//
+// The request's dir turns every column of a sort key, and Key after it, the same way: there
+// is no key that sorts one column up and the next down. For that, keep a column whose rising
+// order is the order you want (a rank, a negated number: "-o.priority, o.due").
+//
+// Another query over the same rows, such as counts per status, reuses the list's WHERE:
+//
+//	cond, args, err := c.Filter(&l)
+//	if err != nil {
+//		return nil, err
+//	}
+//	rows, err := c.DB.Query("SELECT o.status, count(*) FROM "+l.From+cond+" GROUP BY o.status", args...)
+//
+// An export or a bulk change reads the same list whole:
 //
 //	var ids []int64
 //	total, err := c.All(&l, 5000, func(rows *sql.Rows) error {
@@ -199,6 +286,12 @@
 //		return c.Page(&l, scanMember)
 //	}
 //
+// A route that names its tenant by a text (/api/{org}/orders, a subdomain-like slug) has no
+// {tenant}: Config.Tenant then gets 0, reads the text itself with c.R.PathValue("org") ("" on
+// a route without it) and answers the row id of that tenant, which is what Ctx.Tenant,
+// List.Tenant and klar_audit.tenant_id hold. It checks that the user may be there, and
+// answers sql.ErrNoRows otherwise, as for a number.
+//
 // A record read by id inside a tenant is looked up with "AND tenant_id = ?" and
 // c.Tenant(), and is c.NotFound() when it belongs to another: the package cannot do that.
 //
@@ -206,13 +299,34 @@
 //
 // Everything outside /api/ is the built client (Config.Files). A page (.html, and
 // index.html for a deep link) is sent with Cache-Control: no-store, so Back after
-// sign-out shows no data; every other file with no-cache; the API with no-store.
+// sign-out shows no data; every other file with no-cache and an ETag, so the browser asks
+// and gets a 304 while the file is the same; the API with no-store. The client's text files
+// go gzipped, each compressed once: an Elm main.js of 6 MB is about 1.1 MB on the wire.
+//
+// A handler answers a file with [File]. File.Inline lets the browser show an image, a PDF or
+// a plain text in its tab; any other type is always saved.
 //
 // # Errors
 //
 // Every failure is a [Problem]: {"code","message","fields","current"} with the HTTP status.
 // A handler returns one with [Ctx.Fail], [Ctx.NotFound], [Ctx.Require], [Ctx.Invalid] or
 // [Fields.Err]. Any other error is logged and answered as 500 without its text.
+//
+// One wrong field is c.Invalid("due", en, nb); several are c.Fields() with an Add for each
+// and its Err, and problems found in different places are joined with errors.Join. A
+// message that is finished already (made with c.Say, or by a rule that knows the language)
+// goes in as both texts: f.Add("due", text, text). c.Fail is for a refusal of the whole
+// request.
+//
+// Whatever else the client must know goes in Problem.Extra, whose entries stand beside
+// "code" in the body. The Klar client keeps the body with Remote.withBody and reads a member
+// with Remote.extension:
+//
+//	p := c.Fail(409, "roomBusy", "The room is taken.", "Rommet er opptatt.")
+//	p.Extra = map[string]any{"alternatives": rooms}
+//	return nil, p
+//
+//	Remote.extension "alternatives" (Decode.list roomDecoder) problem -- Elm: Maybe (List Room)
 //
 // An API whose public spec has an error body of its own sets [Config].ErrorBody, which
 // turns each Problem into that body; the status stays the Problem's (return a non-nil value):
@@ -265,7 +379,39 @@
 // at is UTC RFC 3339 (time.RFC3339 of a UTC time), user_id is NULL for the system, and
 // detail ('{}' when left out) is a JSON object.
 //
+// A seed of many rows prepares each statement once, which halves its time. One that also
+// reads as it goes (a balance, the id of a parent) runs BEGIN on a *sql.Conn, as here,
+// rather than on a *sql.Tx: database/sql starts a goroutine for every query on a Tx.
+//
+//	conn, err := app.DB().Conn(ctx)
+//	if err != nil {
+//		return err
+//	}
+//	defer conn.Close()
+//	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+//		return err
+//	}
+//	defer conn.ExecContext(ctx, "ROLLBACK") // does nothing after COMMIT
+//	insert, err := conn.PrepareContext(ctx, "INSERT INTO orders(number, customer_id) VALUES(?,?)")
+//	if err != nil {
+//		return err
+//	}
+//	defer insert.Close()
+//	for _, o := range orders {
+//		if _, err = insert.ExecContext(ctx, o.Number, o.Customer); err != nil {
+//			return err
+//		}
+//	}
+//	_, err = conn.ExecContext(ctx, "COMMIT")
+//	return err
+//
 // A database migrated before the package, with a table migrations of versions 1 to n, is
 // taken over on the first Open; the old table stays as migrations_before_klar (see
 // [Migration]).
+//
+// # Tests
+//
+// An App is an http.Handler, so a test serves it with net/http/httptest on a database in
+// t.TempDir(). The package klartest has the two checks every application wants: Hits lists
+// the routes no test has called, and Scans names the tables a list reads from end to end.
 package klar

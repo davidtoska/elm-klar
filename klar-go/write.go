@@ -20,6 +20,9 @@ const keyLifetime = 24 * time.Hour
 // \u003c, so no encoded value can contain it by chance.
 const tokenMarker = "<klar-session-token>"
 
+// notStored is the status of a stored key whose answer was not kept (Ctx.NoReplay).
+const notStored = 0
+
 // stored is the answer of a change that was already made: it is sent as it was, with the
 // replaying session's token where SessionToken stood.
 type stored struct {
@@ -75,6 +78,9 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 				p.Fields["Idempotency-Key"] = c.Say("Use a new key.", "Bruk en ny nøkkel.")
 				return nil, p
 			}
+			if old.status == notStored && c.system == "" {
+				return nil, c.Fail(409, "alreadyDone", "This was already done. Its answer is shown only once.", "Dette er allerede gjort. Svaret vises bare én gang.")
+			}
 			c.W.Header().Set("Idempotent-Replay", "true")
 			c.Status = old.status
 			// The stored answer holds a marker where the first request's session token was
@@ -85,7 +91,7 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			return nil, err
 		}
 	}
-	c.DB = tx
+	c.DB = &changeTx{Tx: tx}
 	out, err := h(c)
 	if err != nil {
 		return nil, err
@@ -93,15 +99,17 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	if _, isFile := out.(File); isFile {
 		return nil, errors.New("klar: a change cannot answer with a File; export from a GET")
 	}
-	if !c.audited {
-		// No change goes unrecorded, even when its handler wrote no audit row.
+	if !c.audited && !c.noAudit {
+		// No change goes unrecorded unless its handler said so (NoAudit).
 		if err = c.Audit("request.write", "request", 0, c.R.Method+" "+c.R.URL.Path, nil); err != nil {
 			return nil, err
 		}
 	}
 	if c.key != "" {
-		raw := "null"
-		if c.Status != http.StatusNoContent {
+		raw, status := "null", c.Status
+		if c.noReplay {
+			raw, status = "", notStored
+		} else if c.Status != http.StatusNoContent {
 			b, err := json.Marshal(out)
 			if err != nil {
 				return nil, err
@@ -113,7 +121,7 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			}
 		}
 		if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
-			c.userID, c.storeKey(), c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {
+			c.userID, c.storeKey(), c.R.Method, c.R.URL.Path, hash, status, raw, stamp(c.Now())); err != nil {
 			return nil, err
 		}
 	}
@@ -155,13 +163,49 @@ func (c *Ctx[U]) idempotencyKey() (string, error) {
 //	})
 //	return nil, c.Invalid("code", "The code does not match.", "Koden stemmer ikke.")
 func (c *Ctx[U]) OnRefusal(f func() error) {
-	switch {
-	case c.refusing:
+	if c.refusing {
 		panic("klar: OnRefusal was called from inside an OnRefusal function")
-	case !c.changing:
-		panic("klar: OnRefusal is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
 	}
+	c.onlyChange("OnRefusal")
 	c.refused = append(c.refused, f)
+}
+
+// NoAudit leaves out the row "request.write" that the package writes for a change whose
+// handler wrote no audit row (in a Run, "system.write"). It is only for a write nobody
+// would look for in the log: the automatic save of a draft, a preview the handler rolls
+// back. A Ctx.Audit of the handler, before or after, still writes its row. NoAudit outside
+// a change (a GET, a Query) is a mistake of the program and panics.
+//
+//	app.Route("PUT /api/orders/{id}/draft", "order.write", func(c *klar.Ctx[*User]) (any, error) {
+//		c.NoAudit()
+//		return saveDraft(c)
+//	})
+func (c *Ctx[U]) NoAudit() {
+	c.onlyChange("NoAudit")
+	c.noAudit = true
+}
+
+// NoReplay keeps the answer of a change out of the database, for an answer that holds a
+// secret shown once (a new API key). The Idempotency-Key is still kept, so the change
+// never runs twice: the same request again is a 409 "alreadyDone" where it would have got
+// the first answer. A client that lost the answer has lost the secret; let the user revoke
+// it and make another. Keep the secret out of Ctx.Audit too. (SessionToken needs no
+// NoReplay: the package never stores it.) NoReplay outside a change (a GET, a Query) is a
+// mistake of the program and panics.
+//
+//	app.Route("POST /api/keys", "key.write", func(c *klar.Ctx[*User]) (any, error) {
+//		c.NoReplay()
+//		return createKey(c) // {"id":7,"secret":"..."}
+//	})
+func (c *Ctx[U]) NoReplay() {
+	c.onlyChange("NoReplay")
+	c.noReplay = true
+}
+
+func (c *Ctx[U]) onlyChange(name string) {
+	if !c.changing {
+		panic("klar: " + name + " is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
+	}
 }
 
 // keepRefusal runs the OnRefusal functions of a failed change. The change's own

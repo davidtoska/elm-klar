@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/davidtoska/elm-klar/klar-go/internal/probe"
 )
 
 // The permission of a route that is not one of the application's own.
@@ -57,7 +59,9 @@ type Config[U Account] struct {
 	// Files is the built client. A path that is no file gets index.html, so the client
 	// can route by URL. Nil serves only the API. A page (.html) is sent with
 	// Cache-Control: no-store, so Back after sign-out shows nothing from a cache; every
-	// other file with no-cache.
+	// other file with no-cache and an ETag, so an unchanged file is a 304. Text files (js,
+	// css, html, svg, json) go gzipped to a browser that takes it: ship them as they are
+	// built, and look at the transferred size, not the file's.
 	Files fs.FS
 	// Now is the clock of every handler and stored moment, and of the sign-in throttle (five
 	// wrong passwords for one address inside a minute): a clock that stands still keeps a
@@ -75,6 +79,33 @@ type Config[U Account] struct {
 	// GET /api/session and of a sign-in. Never put Ctx.SessionToken in it: the page reads
 	// this answer, and the token is the HttpOnly cookie's secret.
 	Session func(c *Ctx[U]) (any, error)
+
+	// Language answers the language a signed-in user has chosen in the application, "en" or
+	// "nb"; "" (or any other text) leaves the choice to the Accept-Language header, which a
+	// browser always sends. It holds for Ctx.Say, Fail, Fields and every error, and is named
+	// in the answer's Content-Language. It is asked on each request with a session, right
+	// after LoadUser (so c.User is the user LoadUser gave, and Config.Tenant has not run),
+	// and by Ctx.SignIn for the new user; let LoadUser read the choice with the user. A
+	// request without a user (a Public route, a failed sign-in) follows the header. Nil
+	// always follows the header.
+	//
+	//	Language: func(c *klar.Ctx[*User]) string { return c.User.Language },
+	Language func(c *Ctx[U]) string
+
+	// Wrap puts the application's own handler in front of the package's: it gets the App
+	// and returns what ServeHTTP and Serve then both run. It is called once, by Open. Use it
+	// for what is not a route under /api/: a plain handler for another prefix (/v1 with API
+	// keys), a request log. A request the wrapper answers itself gets none of the package's
+	// checks: no session, permission, origin check, Idempotency-Key, transaction, audit row
+	// or security header. Nil serves the App alone.
+	//
+	//	Wrap: func(app http.Handler) http.Handler {
+	//		mux := http.NewServeMux()
+	//		mux.Handle("/v1/", publicAPI)
+	//		mux.Handle("/", app)
+	//		return mux
+	//	},
+	Wrap func(app http.Handler) http.Handler
 
 	// SessionHeader is for an API whose clients are not browsers, such as RealWorld's: the
 	// session may then also come as "Authorization: Token <token>" or "Bearer <token>"
@@ -166,7 +197,7 @@ type Config[U Account] struct {
 }
 
 // Handler answers one request. The value it returns is sent as JSON with Ctx.Status
-// (200 unless the handler set it); a File is sent as a download. An error is sent as a
+// (200 unless the handler set it); a File is sent as a download (or shown, File.Inline). An error is sent as a
 // Problem.
 type Handler[U Account] func(c *Ctx[U]) (any, error)
 
@@ -187,6 +218,9 @@ type App[U Account] struct {
 	db     *sql.DB
 	mux    *http.ServeMux
 	routes []Route
+
+	handler http.Handler // serve, inside Config.Wrap
+	files   clientFiles
 
 	mu       sync.Mutex
 	failures map[string][]time.Time // failed sign-ins by email address
@@ -214,8 +248,15 @@ func Open[U Account](cfg Config[U]) (*App[U], error) {
 		return nil, err
 	}
 	a := &App[U]{cfg: cfg, db: db, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	a.handler = http.HandlerFunc(a.serve)
+	if cfg.Wrap != nil {
+		if a.handler = cfg.Wrap(a.handler); a.handler == nil {
+			db.Close()
+			return nil, fmt.Errorf("klar: Config.Wrap returned nil; return a handler that calls the one it got")
+		}
+	}
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		a.writeProblem(w, r, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
+		a.writeProblem(w, r, langOf(r), fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
 	})
 	a.Route("GET /api/health", Public, a.health)
 	a.add("signIn", "POST /api/session", Public, 0, a.signIn)
@@ -285,7 +326,7 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		c, err := a.prepare(w, r, permission, maxBytes)
 		if err != nil {
-			a.writeProblem(w, r, err)
+			a.writeProblem(w, r, c.lang, err)
 			return
 		}
 		change := kind == "write" || kind == "upload"
@@ -299,15 +340,21 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 			if change {
 				c.keepRefusal()
 			}
-			a.writeProblem(w, r, c.withParams(err))
+			a.writeProblem(w, r, c.lang, c.withParams(err))
 			return
+		}
+		if p := probe.Of(r); p != nil && p.Route != nil {
+			p.Route(r.Pattern)
 		}
 		c.send(out)
 	})
 }
 
-// ServeHTTP serves the API under /api/ and the built client everywhere else.
-func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// ServeHTTP serves the API under /api/ and the built client everywhere else, inside
+// Config.Wrap.
+func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.handler.ServeHTTP(w, r) }
+
+func (a *App[U]) serve(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
@@ -317,6 +364,7 @@ func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 		h.Set("Cache-Control", "no-store")
+		h.Set("Content-Language", langOf(r)) // until the route knows its user
 		a.mux.ServeHTTP(w, r)
 		return
 	}
@@ -335,14 +383,14 @@ func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "index.html"
 	}
-	data, err := fs.ReadFile(a.cfg.Files, name)
+	f, err := a.files.read(a.cfg.Files, name)
 	if err != nil {
 		if path.Ext(name) != "" {
 			http.NotFound(w, r)
 			return
 		}
 		name = "index.html"
-		if data, err = fs.ReadFile(a.cfg.Files, name); err != nil {
+		if f, err = a.files.read(a.cfg.Files, name); err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -354,7 +402,7 @@ func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 		// The page is never kept: Back after sign-out must not show it from a cache.
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	_, _ = w.Write(data)
+	f.send(w, r)
 }
 
 func (a *App[U]) health(c *Ctx[U]) (any, error) {
@@ -365,7 +413,7 @@ func (a *App[U]) health(c *Ctx[U]) (any, error) {
 	return map[string]any{"status": "ok", "app": a.cfg.Name, "schema": version}, nil
 }
 
-// Serve answers requests on the listener until the process gets an interrupt or a
+// Serve answers requests on the listener, as ServeHTTP does, until the process gets an interrupt or a
 // termination signal, then lets the requests under way finish (five seconds at most).
 func (a *App[U]) Serve(l net.Listener) error {
 	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -34,9 +35,39 @@ type Change struct {
 // Run the row names Job.Actor, with user_id NULL.
 //
 // A change whose handler never calls Audit still gets one row, "request.write" (in a Run,
-// "system.write", and only when it changed rows).
+// "system.write", and only when it changed rows); Ctx.NoAudit leaves that one out.
+// Ctx.SignIn writes the row "auth.login" itself. An Audit in the same request with an
+// action that starts with "auth." about the same user ("auth.login", "auth.switch" of a
+// demo menu, "auth.sso") tells of that sign-in too and takes its place, so there is one row.
 func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any) error {
 	c.audited = true
+	if strings.HasPrefix(action, "auth.") {
+		// A wrong id is addAudit's error below.
+		if user, err := auditID(id); err == nil {
+			c.authUser, _ = user.(int64)
+		}
+		if c.loginRow != 0 && c.authUser == c.userID {
+			if _, err := c.DB.Exec(`DELETE FROM klar_audit WHERE id=?`, c.loginRow); err != nil {
+				return err
+			}
+			c.loginRow = 0
+		}
+	}
+	_, err := c.addAudit(action, entity, id, summary, detail)
+	return err
+}
+
+// auditLogin is the row of a sign-in (SignIn), unless the handler has written its own about
+// this user.
+func (c *Ctx[U]) auditLogin() (err error) {
+	if c.authUser != c.userID {
+		c.loginRow, err = c.addAudit("auth.login", "user", c.userID, c.User.AuditName()+" signed in", nil)
+	}
+	return err
+}
+
+// addAudit writes a row for the request's user and tenant and answers its id.
+func (c *Ctx[U]) addAudit(action, entity string, id any, summary string, detail any) (int64, error) {
 	var userID any
 	name := c.system // a Run: user_id NULL
 	if c.signedIn {
@@ -46,13 +77,18 @@ func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any
 	if c.tenant != 0 {
 		tenant = c.tenant
 	}
-	return writeAudit(c.DB, c.Now(), userID, name, tenant, action, entity, id, summary, detail, c.key)
+	return insertAudit(c.DB, c.Now(), userID, name, tenant, action, entity, id, summary, detail, c.key)
 }
 
 func writeAudit(db DB, at time.Time, userID any, userName string, tenant any, action, entity string, id any, summary string, detail any, key string) error {
+	_, err := insertAudit(db, at, userID, userName, tenant, action, entity, id, summary, detail, key)
+	return err
+}
+
+func insertAudit(db DB, at time.Time, userID any, userName string, tenant any, action, entity string, id any, summary string, detail any, key string) (int64, error) {
 	id, err := auditID(id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	raw := "{}"
 	if changes, ok := detail.([]Change); ok {
@@ -65,13 +101,16 @@ func writeAudit(db DB, at time.Time, userID any, userName string, tenant any, ac
 	if detail != nil {
 		b, err := json.Marshal(detail)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		raw = string(b)
 	}
-	_, err = db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,tenant_id,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+	res, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,tenant_id,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		stamp(at), userID, userName, tenant, action, entity, id, summary, raw, key)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // numeric is what SQLite reads as a number when it stores text in an INTEGER column.

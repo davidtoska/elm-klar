@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -17,6 +18,40 @@ type DB interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
+}
+
+// changeTx is the transaction of a change or a Run. It prepares the text of an Exec once
+// and keeps the statement until the transaction ends (database/sql closes it then), which
+// halves the time of a bulk change that runs one statement thousands of times. Query and
+// QueryRow go straight to the transaction: their rows stay open while the caller reads
+// them, and a second call with the same text would reset a shared statement under them.
+type changeTx struct {
+	*sql.Tx
+	mu    sync.Mutex
+	stmts map[string]*sql.Stmt
+}
+
+// maxStmts bounds the statements a changeTx keeps: a text built per call (an IN list)
+// must not fill it.
+const maxStmts = 64
+
+func (t *changeTx) Exec(query string, args ...any) (sql.Result, error) {
+	t.mu.Lock()
+	st := t.stmts[query]
+	if st == nil && len(t.stmts) < maxStmts {
+		// A text that does not prepare gets its error from the plain Exec below.
+		if made, err := t.Tx.Prepare(query); err == nil {
+			if t.stmts == nil {
+				t.stmts = map[string]*sql.Stmt{}
+			}
+			st, t.stmts[query] = made, made
+		}
+	}
+	t.mu.Unlock()
+	if st == nil {
+		return t.Tx.Exec(query, args...)
+	}
+	return st.Exec(args...)
 }
 
 // Migration is one step of the application's schema. The list only grows at the end:
@@ -86,13 +121,17 @@ func openDB(path string) (*sql.DB, error) {
 		}
 	}
 	// WAL with a busy timeout lets readers go on while one request writes; a transaction
-	// takes the write lock when it begins, so two changes never deadlock half way.
-	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	// takes the write lock when it begins, so two changes never deadlock half way. The page
+	// cache is 32 MB a connection (SQLite's own 2 MB made a count over 30 000 wide rows read
+	// the file again each time), and all four connections stay open, or a burst would throw
+	// away the caches it had just filled.
+	dsn := "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32768)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if _, err = db.Exec(ownTables); err != nil {
 		db.Close()
 		return nil, err

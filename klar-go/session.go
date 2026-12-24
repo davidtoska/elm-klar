@@ -176,6 +176,7 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 		return err
 	}
 	c.User, c.userID, c.signedIn, c.token, c.byHeader = u, id, true, token, byHeader
+	c.setLanguage()
 	c.session = Session{Started: moment(created), LastSeen: moment(seen), Address: remoteHost(c.R), SecondFactor: moment(second.String)}
 	return a.checkSession(c)
 }
@@ -201,6 +202,7 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 	var nobody U
 	c.User, c.userID, c.signedIn, c.token, c.byHeader, c.tenant, c.tenanted = nobody, 0, false, "", false, 0, false
 	c.session = Session{}
+	c.setLanguage()
 	return nil
 }
 
@@ -212,6 +214,13 @@ func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
 // sql.ErrNoRows (from LoadUser, Config.SessionPolicy or Config.Tenant) means the user may
 // not sign in, and no session is made; a Problem from Config.SessionPolicy refuses it too.
 // On an Anyone change, each live session it ends gets the audit row auth.logout.
+//
+// SignIn writes the audit row "auth.login" for the new user itself, on any kind of route,
+// so an application's own sign-in route needs none; when the handler writes one about the
+// same user whose action starts with "auth." ("auth.switch"), that is the one kept (see
+// Ctx.Audit). In a change it does not count as
+// the handler's audit: a sign-up that also makes the user says so with a row of its own, or
+// gets request.write.
 func (c *Ctx[U]) SignIn(userID int64) error {
 	if c.system != "" {
 		return errors.New("klar: SignIn in a Run; a job has no session")
@@ -227,6 +236,7 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession := c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session
 	c.User, c.userID, c.signedIn, c.tenant, c.tenanted = u, userID, true, 0, false
 	c.session = Session{Started: moment(stamp(now)), LastSeen: moment(stamp(now)), Address: remoteHost(c.R)}
+	c.setLanguage()
 	if c.app.cfg.SessionPolicy != nil {
 		err = c.app.cfg.SessionPolicy(c)
 		c.policyRefused = err != nil
@@ -236,6 +246,7 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	}
 	if err != nil {
 		c.User, c.userID, c.signedIn, c.tenant, c.tenanted, c.session = oldUser, oldID, oldIn, oldTenant, oldTenanted, oldSession
+		c.setLanguage()
 		return err
 	}
 	ended, err := c.endSession()
@@ -255,7 +266,7 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 	}
 	c.setCookie(token, int(sessionLifetime.Seconds()))
 	c.token = token
-	return nil
+	return c.auditLogin()
 }
 
 // endSession ends every session the request carries: the header's and the cookie's, so
@@ -372,7 +383,6 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 		}
 		return nil, err
 	}
-	_ = c.Audit("auth.login", "user", id, c.User.AuditName()+" signed in", nil)
 	return a.cfg.Session(c)
 }
 

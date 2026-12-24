@@ -84,7 +84,7 @@ func (a *App[U]) Run(job Job, h Handler[U]) error {
 		if err = c.DB.QueryRow(`SELECT total_changes()`).Scan(&before); err != nil {
 			return nil, err
 		}
-		if _, err = h(c); err != nil || c.audited { // the answer is dropped, never stored
+		if _, err = h(c); err != nil || c.audited || c.noAudit { // the answer is dropped, never stored
 			return nil, err
 		}
 		var after int64
