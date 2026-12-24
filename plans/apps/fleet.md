@@ -2106,7 +2106,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   not run the full seed).
   Must not touch: features.
 
-- [x] HASHF34 (walk of all pages as six roles on a Sunday and a Wednesday, full seed measured and six slow answers fixed, README table; over the bar and stated there: main.js 7.3 MB, seeding time and size, time of all browser files together) **F34 Measure against the bar and close gaps** (opus; needs: F33 done or `[~]`; starts no
+- [x] 757a7f61 (walk of all pages as six roles on a Sunday and a Wednesday, full seed measured and six slow answers fixed, README table; over the bar and stated there: main.js 7.3 MB, seeding time and size, time of all browser files together) **F34 Measure against the bar and close gaps** (opus; needs: F33 done or `[~]`; starts no
   later than Sun 20 Dec 08:00)
   Goal: section 11 holds, line by line.
   Work: walk the demo script of section 1 in a browser as each role in both languages, light
