@@ -1758,7 +1758,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   passes (Beacon is under its limit); a repeat order from "Copy to new order" is confirmed with
   five presses or fewer after the page opens (the browser case counts them). Run:
   `-run 'TestConfirmOverCredit|TestReleaseCredit|TestAmend|TestCopyOrder'`.
-- [ ] **H28 Catalogue.** Needs: H12. Server: `P/categories`, product `create`, `edit`,
+- [x] **H28 aab349ec Catalogue.** Needs: H12. Server: `P/categories`, product `create`, `edit`,
   `discontinue`, `set-substitutes`, `set-reorder`, the product `view` (stock per warehouse, prices
   with history, open demand and supply, 12-month movements). Client: `Api/Catalog.elm`,
   `Page/Products.elm` (`Splitter` + `Tree`), `Page/Product.elm`, `Page/ProductForm.elm`. Tests: the
@@ -1766,7 +1766,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   category, the count equals the API, the deep link keeps it) and C5's pattern on the product
   form. Done when: those pass; a discontinued product cannot be added to a quotation and the error
   summary says why. Run: `-run 'TestCategory|TestProduct'`.
-- [ ] **H29 Schedule (opus).** Goal: signature D. Needs: H19. Server: `P/bookings`,
+- [x] **H29 Schedule (opus).** (Built with `P/schedule` and `P/schedule/backlog` in place of `P/bookings...`, which is the generic list of the kind; the backlog holds installations and work whose booking was cancelled, not all work items.) Goal: signature D. Needs: H19. Server: `P/bookings`,
   `P/bookings/backlog`, `book` with the new rules, `rebook`, `unbook`, the holiday rule,
   utilisation. Client: `Page/Schedule.elm` (screen 43: backlog, `TimeGrid` with resources, spans,
   pending drafts, create gesture, refusal handling, mini `Calendar`, resource `MultiSelect`,

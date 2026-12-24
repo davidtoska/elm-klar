@@ -105,6 +105,9 @@ kind locale name =
         "receiving" ->
             pick locale "Receiving" "Varemottak (skranke)"
 
+        "schedule" ->
+            pick locale "Schedule" "Tidsplan"
+
         "delivery-board" ->
             pick locale "Delivery board" "Leveringstavle"
 

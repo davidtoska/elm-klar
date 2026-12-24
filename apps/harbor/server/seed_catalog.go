@@ -145,7 +145,7 @@ func (g *gen) priceLists() {
 }
 
 func (g *gen) resources() {
-	local := []struct{ id, name, kind string }{{"installation-a", "Installation team A", "team"}, {"installation-b", "Installation team B", "team"}, {"van-1", "Van 1", "van"}, {"van-2", "Van 2", "van"}}
+	local := []struct{ id, name, kind string }{{"installation-a", "Team A", "team"}, {"installation-b", "Team B", "team"}, {"van-1", "Van 1", "van"}, {"van-2", "Van 2", "van"}}
 	hours := `[{"weekday":1,"from":420,"to":960},{"weekday":2,"from":420,"to":960},{"weekday":3,"from":420,"to":960},{"weekday":4,"from":420,"to":960},{"weekday":5,"from":420,"to":900}]`
 	for _, r := range local {
 		id := r.id

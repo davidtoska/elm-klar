@@ -73,7 +73,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "schedule", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies" ]
 
 
 home : String -> Route
@@ -488,7 +488,7 @@ areaPermission name =
     else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers" ] then
         Just "stock.read"
 
-    else if List.member name [ "shipments", "delivery-board", "work-items", "projects", "bookings" ] then
+    else if List.member name [ "shipments", "delivery-board", "work-items", "projects", "bookings", "schedule" ] then
         Just "delivery.read"
 
     else if List.member name [ "invoices", "credits", "payments" ] then

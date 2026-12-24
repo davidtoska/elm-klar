@@ -14,7 +14,7 @@ func TestCapacityDependencyAndExplicitOffsets(t *testing.T) {
 	booking := fields("resource", "installation-a", "start", "2026-11-06T09:00:00+01:00", "end", "2026-11-06T11:00:00+01:00", "zone", "Europe/Oslo")
 	command(t, s, "alex", first, "book", booking)
 	_, e = s.execute(actor("alex"), second.Kind, second.ID, Command{ID: newID("test"), Action: "book", Revision: second.Revision, Fields: booking})
-	mustError(t, e, "capacity")
+	mustError(t, e, "bookingConflict")
 	booking["start"] = "2026-11-07T09:00:00+02:00"
 	booking["end"] = "2026-11-07T11:00:00+02:00"
 	_, e = s.execute(actor("alex"), second.Kind, second.ID, Command{ID: newID("test"), Action: "book", Revision: second.Revision, Fields: booking})

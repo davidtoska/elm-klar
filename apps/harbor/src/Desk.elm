@@ -24,6 +24,7 @@ import Page.Product
 import Page.ProductForm
 import Page.Products
 import Page.Reports
+import Page.Schedule
 import Page.Search
 import Page.Work
 import Route
@@ -44,6 +45,7 @@ type alias Model =
     , productTabs : Page.Product.Model
     , products : Page.Products.Model
     , reports : Page.Reports.Model
+    , schedule : Page.Schedule.Model
     , search : Page.Search.Model
     , visits : Int
     , work : Page.Work.Model
@@ -62,6 +64,7 @@ type Msg
     | ProductReply String (Result Failure Product)
     | ProductsMsg Page.Products.Msg
     | ReportsMsg Page.Reports.Msg
+    | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
     | WorkMsg Page.Work.Msg
 
@@ -87,7 +90,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, search = Page.Search.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, schedule = Page.Schedule.init, search = Page.Search.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -137,7 +140,7 @@ createProduct model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Page.Schedule.isDirty model.schedule || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -198,6 +201,9 @@ enter env screen model =
             Page.Reports.enter env.scope name env.query model.reports
                 |> (\( reports, cmd ) -> Just ( { model | reports = reports }, Cmd.map ReportsMsg cmd, Stay ))
 
+        ShowSchedule ->
+            Page.Schedule.enter env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
+
         ShowSearch ->
             Page.Search.enter env.scope env.query model.search
                 |> (\( search, cmd ) -> Just ( { model | search = search }, Cmd.map SearchMsg cmd, Stay ))
@@ -231,6 +237,9 @@ queryChanged env screen model =
 
         ShowProducts ->
             Page.Products.enter env.scope env.query model.products |> productsDid model |> Just
+
+        ShowSchedule ->
+            Page.Schedule.queryChanged env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
 
         _ ->
             Nothing
@@ -271,6 +280,25 @@ peopleDid model ( people, cmd, out ) =
             Replace query
 
         Page.People.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+scheduleDid : Model -> ( Page.Schedule.Model, Cmd Page.Schedule.Msg, Page.Schedule.Out ) -> ( Model, Cmd Msg, Out )
+scheduleDid model ( schedule, cmd, out ) =
+    ( { model | schedule = schedule }
+    , Cmd.map ScheduleMsg cmd
+    , case out of
+        Page.Schedule.Stay ->
+            Stay
+
+        Page.Schedule.Replace query ->
+            Replace query
+
+        Page.Schedule.Open address ->
+            Open address
+
+        Page.Schedule.SignedOut failure ->
             SignedOut failure
     )
 
@@ -395,6 +423,9 @@ update env msg model =
                 Page.Search.SignedOut failure ->
                     SignedOut failure
             )
+
+        ScheduleMsg inner ->
+            Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
         ProductsMsg inner ->
             Page.Products.update env.scope inner model.products |> productsDid model
@@ -531,6 +562,9 @@ overlays ctx screen model =
         ShowPeople ->
             Page.People.overlays ctx model.people |> List.map (Overlay.map PeopleMsg)
 
+        ShowSchedule ->
+            Page.Schedule.overlays ctx model.schedule |> List.map (Overlay.map ScheduleMsg)
+
         ShowWork ->
             Page.Work.overlays ctx model.work |> List.map (Overlay.map WorkMsg)
 
@@ -568,6 +602,9 @@ view ctx toMsg config scope screen model =
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)
+
+        ShowSchedule ->
+            Page.Schedule.view ctx model.schedule |> Html.map (ScheduleMsg >> toMsg)
 
         ShowSearch ->
             Page.Search.view ctx (recordHref ctx) model.search |> Html.map (SearchMsg >> toMsg)

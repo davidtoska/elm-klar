@@ -116,14 +116,17 @@ func (g *gen) work() {
 		number := g.number("PRJ-", 1001)
 		g.put(fmt.Sprintf("project-%03d", i), "projects", number+" · Installation", status, o.id, o.customer, "", Object{"number": number, "owner": "alex", "order": o.id, "due": workday(mustDay(o.date), 12).Format("2006-01-02")})
 	}
+	oslo, e := time.LoadLocation("Europe/Oslo")
+	g.fail(e)
 	spacing := max(1, 70/max(1, g.size.Bookings/4))
 	for k := 0; k < g.size.Bookings && g.err == nil && g.size.WorkItems > 10; k++ {
 		// Counted from a working day, so distinct steps are distinct days (workday(today, 0) on a
 		// weekend is the Monday that workday(today, 1) also gives: two sets of slots overlapped).
 		day := workday(workday(g.today, -40), (k/4)*spacing)
-		start, end := 12*60, 14*60
+		// On the clock in Oslo, inside the teams' working hours (07 to 16, Friday to 15).
+		start, end := 8*60, 10*60
 		if (k/2)%2 == 1 {
-			start, end = 14*60+30, 16*60+30
+			start, end = 11*60+30, 13*60+30
 		}
 		status := "scheduled"
 		if day.Before(g.today) {
@@ -131,7 +134,7 @@ func (g *gen) work() {
 		}
 		resource := g.resourceID([]string{"installation-a", "installation-b"}[k%2])
 		stamp := func(minutes int) string {
-			return day.Add(0).Format("2006-01-02") + fmt.Sprintf("T%02d:%02d:00Z", minutes/60, minutes%60)
+			return time.Date(day.Year(), day.Month(), day.Day(), minutes/60, minutes%60, 0, 0, oslo).UTC().Format(time.RFC3339)
 		}
 		work := fmt.Sprintf("work-%03d", 10+k%(g.size.WorkItems-10))
 		g.put(fmt.Sprintf("booking-%03d", k), "bookings", fmt.Sprintf("Appointment · %s", work), status, g.id(work), "", "", Object{"number": g.number("BKG-", 1001), "resource": resource, "start": stamp(start), "end": stamp(end), "zone": "Europe/Oslo", "owner": "alex"})

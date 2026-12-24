@@ -248,6 +248,9 @@ screenView model ctx =
         ShowProductForm ->
             deskView model ctx
 
+        ShowSchedule ->
+            deskView model ctx
+
         ShowCustomers ->
             Customers.view ctx
                 { toMsg = CustomersMsg

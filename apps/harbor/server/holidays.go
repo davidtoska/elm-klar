@@ -55,6 +55,12 @@ func holidaysOf(year int) map[string]string {
 	return list
 }
 
+// holidayNamesNb are the names of `holidaysOf` in Norwegian.
+var holidayNamesNb = map[string]string{
+	"New Year's Day": "Første nyttårsdag", "Labour Day": "Arbeidernes dag", "Constitution Day": "Grunnlovsdagen", "Christmas Day": "Første juledag", "Boxing Day": "Andre juledag",
+	"Maundy Thursday": "Skjærtorsdag", "Good Friday": "Langfredag", "Easter Sunday": "Første påskedag", "Easter Monday": "Andre påskedag", "Ascension Day": "Kristi himmelfartsdag", "Whit Sunday": "Første pinsedag", "Whit Monday": "Andre pinsedag",
+}
+
 // isWorkday is true on a weekday that is not a public holiday.
 func isWorkday(t time.Time) bool {
 	if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday {

@@ -123,7 +123,7 @@ var quickFilters = map[string]map[string]condition{
 		"failed":     mine(`status='delivery failed'`),
 	},
 	"work-items": {
-		"unscheduled": fixed(`(json_extract(data,'$.installation')=1 AND status NOT IN ('done','cancelled') AND NOT EXISTS (SELECT 1 FROM booking_slots b WHERE b.org=records.org AND b.work_item=records.id AND b.active=1))`),
+		"unscheduled": fixed(backlogSQL),
 	},
 	"bookings": {"week": weekFilter},
 	"returns": {

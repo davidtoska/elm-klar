@@ -32,7 +32,7 @@ func TestJ01CommercialThroughSettlement(t *testing.T) {
 		t.Fatalf("project tasks: %d %v", len(tasks), e)
 	}
 	for i, task := range tasks {
-		day := 6 + i/2
+		day := []int{6, 9, 10, 11, 12, 13}[i/2] // working days: a team is not booked in a weekend
 		team := "installation-a"
 		if i%2 == 1 {
 			team = "installation-b"

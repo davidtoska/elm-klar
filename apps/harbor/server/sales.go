@@ -304,7 +304,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		for _, l := range objects(r.Data, "lines") {
-			if _, e = o.add("work-items", "Install · "+str(l, "site"), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "dependencies": []string{}}); e != nil {
+			if _, e = o.add("work-items", "Install · "+str(l, "site"), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "installation": 1, "order": r.ID, "dependencies": []string{}}); e != nil {
 				return r, e
 			}
 		}

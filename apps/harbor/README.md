@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H29, schedule)
+
+Server: `server/schedule.go` has the booking rules and the two reads; the "unscheduled" tile of the home page and the backlog share one condition (`backlogSQL`). Client: `Page/Schedule.elm` (updates), `Page/ScheduleModel.elm`, `Page/ScheduleView.elm`, `Page/ScheduleForm.elm` (the dialog), `LocalMoment.elm` (a wall-clock time that is skipped or comes twice). The seed books its appointments at 08:00 and 11:30 Oslo time; before, half of them were outside the teams' hours.
+Tests: `-run 'TestRebook|TestBooking|TestSuperseded|TestBacklog'`, elm-test `LocalMomentTest` (3), `scripts/browser-schedule.test.mjs` (3: J19 by keyboard, the clock change, holiday with cancel and a new booking by a gesture, the auditor in Norwegian at 390 px).
+
 ## Status (H28, catalogue)
 
 Server: `server/products.go` (create, edit, discontinue, substitutes, reorder points), `server/productview.go` (`GET P/categories`, the list's columns and its `branch`, `supplier` and `quick=below` filters, the product page's `view`). A product's own `ean` is now the code the receiving and picking scan reads; without one it is made from the SKU, as before. Client: `Page/Products.elm`, `Page/Product.elm`, `Page/ProductForm.elm`, `Api/Catalog.elm`, `Copy/Catalog.elm`, wired through `Desk`.

@@ -480,6 +480,6 @@ func (g *gen) unscheduledInstallations() {
 	n := g.scaled(25)
 	for i := 0; i < n && len(g.sold) > 0 && g.err == nil; i++ {
 		o := g.sold[(i*13+2)%len(g.sold)]
-		g.put(fmt.Sprintf("work-install-%03d", i), "work-items", fmt.Sprintf("TASK-I%03d · Installation to schedule", i+1), "ready", o.id, o.customer, "", Object{"owner": "alex", "due": g.wd(3 + i%15), "installation": true, "order": o.id, "dependencies": []string{}, "notes": "Book a team and a van with the site contact."})
+		g.put(fmt.Sprintf("work-install-%03d", i), "work-items", fmt.Sprintf("TASK-I%03d · Installation to schedule", i+1), "ready", o.id, o.customer, "", Object{"owner": "alex", "due": g.wd(3 + i%15), "installation": true, "hours": 2 + i%3, "order": o.id, "dependencies": []string{}, "notes": "Book a team and a van with the site contact."})
 	}
 }

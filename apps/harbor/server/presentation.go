@@ -162,7 +162,11 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 				f.Options = append(f.Options, Option{v, v})
 			}
 		case "resource":
-			f.Options = []Option{{"installation-a", "Installation team A"}, {"installation-b", "Installation team B"}}
+			if resources, e := resourcesOf(s.store.db, r.Org); e == nil {
+				for _, x := range resources {
+					f.Options = append(f.Options, Option{x.ID, x.Name})
+				}
+			}
 		case "owner":
 			for _, p := range personas {
 				if !contains([]string{"customer", "supplier", "auditor"}, p.Role) {

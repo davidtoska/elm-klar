@@ -29,6 +29,8 @@ func contract() Object {
 			{"path": "/files/{record}/stage", "methods": []string{"POST"}, "post": "multipart file,uploadID,revision; 25 MiB; returns staged attachment Outcome"},
 			{"path": "/files/{attachment}", "methods": []string{"GET"}, "get": "authorized attached bytes with attachment disposition"},
 			{"path": "/categories", "methods": []string{"GET"}, "get": "{items:[{id,parent,nameEn,nameNb,path,count}],total}; the products list takes branch=<category id>"},
+			{"path": "/schedule", "methods": []string{"GET"}, "get": "from,to (at most 42 days),resources: {items,resources:[{id,name,kind,hours,booked,available}],holidays}; delivery.read, not customers"},
+			{"path": "/schedule/backlog", "methods": []string{"GET"}, "get": "{items,total}: the work items that wait for a booking"},
 			{"path": "/stock-levels", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; stock.read"},
 			{"path": "/batches", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; stock.read"},
 			{"path": "/movements", "methods": []string{"GET"}, "get": "scrolling: {items,total,offset,limit,sum}; stock.read"},

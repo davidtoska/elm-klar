@@ -100,6 +100,15 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H29 notes (schedule)
+
+- `TimeGrid` carried the whole signature: `change` on the state before and after gives the move, `pending` draws it, and dropping the draft puts the event back with its focus. The keyboard path could be driven in the browser test as documented, Space included.
+- `TimeGrid.hours` takes whole hours and `resourceWorkingHours` minutes of the day. Both have the type `{ from : Int, to : Int }`, so hours given for minutes compile and shade the whole grid. Library request: name the fields apart, or warn when a window is shorter than an hour.
+- `DateTimePicker.toPosix` moves a time the spring change skips and takes the first of a repeated one. A form that must refuse or ask needs its own check (`LocalMoment.read`, twelve lines). Library request: a reading with the three cases.
+- `ListItem.secondary` is one line with an ellipsis. In a pane of 270 px the facts of a job do not fit, so the chosen job says them in full below the list.
+- The generic form for "book" could never succeed: it sent the start in UTC, and the server refused any offset but the zone's own. A time in UTC is now accepted.
+- The server's refusals are in English in both languages, as elsewhere in Harbor (H33).
+
 ## H28 notes (catalogue)
 
 - `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
