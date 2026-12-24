@@ -102,15 +102,10 @@ update ctx scope msg model =
                     Remote.toMaybe model.quote |> Maybe.map (\( d, _ ) -> d.record.id == detail.record.id && d.record.revision == detail.record.revision) |> Maybe.withDefault False
             in
             -- After "Save and request review" the reloaded revision opens the server's `submit` form.
-            -- The workspace timer asks again: an unchanged revision keeps what is typed in the grid.
+            -- The workspace timer asks again: what is typed in the grid stays (Lines.received).
             ( { model
                 | quote = Remote.settle model.quote (Ok answer)
-                , lines =
-                    if sameRevision then
-                        model.lines
-
-                    else
-                        Lines.setRows quote.lines model.lines
+                , lines = Lines.received ctx quote.sites (currencyOf quote) sameRevision quote.lines model.lines
                 , review = False
               }
             , Cmd.none
@@ -152,10 +147,13 @@ update ctx scope msg model =
                 Just ( detail, quote ) ->
                     let
                         ( lines, cmd, out ) =
-                            Lines.update ctx quote.sites (currencyOf quote) { scope = scope, keySeed = ctx.keySeed, path = "quotations/" ++ detail.record.id ++ "/commands", revision = detail.record.revision } inner model.lines
+                            Lines.update ctx quote.sites (currencyOf quote) { scope = scope, keySeed = ctx.keySeed, path = "quotations/" ++ detail.record.id ++ "/commands", action = "set-lines", revision = detail.record.revision } inner model.lines
                     in
                     case out of
                         Lines.Saved ->
+                            load scope detail.record.id { model | lines = lines } |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map LinesMsg cmd, c ], Stay ))
+
+                        Lines.Stale ->
                             load scope detail.record.id { model | lines = lines } |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map LinesMsg cmd, c ], Stay ))
 
                         Lines.SavedForReview ->

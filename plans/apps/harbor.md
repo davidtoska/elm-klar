@@ -1740,14 +1740,16 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Extension
 
-- [x] **H26 My work and discussion.** Needs: H25. Server: `P/work`, the bulk plan `approve`, the
+- [x] **H26 64096ae0 My work and discussion.** Needs: H25. Server: `P/work`, the bulk plan `approve`, the
   `comments` table and routes, the seeded comments, the notification for a shared comment. Client:
   `Page/Work.elm` (`WorkQueue`, keys, "Already decided"), the Discussion tab on the order and
   quotation workspaces and on the two portal pages (`CommentThread`). Tests: the four H26 tests;
   browser J17, C11 extended to My work. Done when: those pass; Riley's API never returns an
   internal comment; the first shared post asks for confirmation naming the customer. Run:
   `-run 'TestWork|TestAlreadyDecided|TestInternalComments|TestSharedComment'`.
-- [ ] **H27 Order entry, amendment, credit hold.** Goal: signature G. Needs: H26. Server:
+- [x] **H27 Order entry, amendment, credit hold.** (No `Page/OrderNew.elm`: the short form is on the
+  order list and the lines are entered on the draft; J3 uses two sessions of Morgan, since only
+  sales may write lines.) Goal: signature G. Needs: H26. Server:
   `create-direct`, `copy`, `amend-lines`, the credit rule at `confirm`, `release-credit`, the
   `exc:credit` flag and the finance work item. Client: `Page/OrderNew.elm` (reusing
   `Page/Lines.elm`), "Copy to new order" and "Amend lines" on the order, the credit-hold banner and

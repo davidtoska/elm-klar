@@ -183,10 +183,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		if e = o.allocate(&order); e != nil {
-			return r, e
-		}
-		if e = o.save(&order); e != nil {
+		if e = o.promise(&order, true); e != nil {
 			return r, e
 		}
 		return order, nil
@@ -197,6 +194,14 @@ func (o Operation) quotation(r Record) (Record, error) {
 func (o Operation) order(r Record) (Record, error) {
 	f := o.command.Fields
 	switch o.command.Action {
+	case "confirm":
+		return o.confirmOrder(r)
+	case "amend-lines":
+		return o.amendLines(r)
+	case "copy":
+		return o.copyOrder(r)
+	case "release-credit":
+		return o.releaseCredit(r)
 	case "rfq":
 		return o.requestOffers(r)
 	case "choose-offer":

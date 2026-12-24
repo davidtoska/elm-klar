@@ -259,7 +259,7 @@ pageHref ctx kind =
 -}
 creatable : List String
 creatable =
-    [ "quotations", "customers", "requests", "products", "invoices", "work-items", "incidents", "documents" ]
+    [ "quotations", "orders", "customers", "requests", "products", "invoices", "work-items", "incidents", "documents" ]
 
 
 overlays : Env -> List (Shortcut a) -> Model -> List (Overlay.Overlay Msg)

@@ -150,7 +150,7 @@ func actionCatalog(kind string) []Action {
 			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer system", "sent", reasonField),
 		}
 	case "orders":
-		return []Action{
+		return append(orderActions(),
 			action("rfq", "Request supplier offers", "Invite the selected synthetic suppliers to quote the shortage. Each supplier sees only its own request.", "procurement", "confirmed|fulfilling", quantityField, field("suppliers", "Invited supplier IDs", "Comma-separated IDs from the supplier catalogue.").is("text"), dateField),
 			action("choose-offer", "Choose supplier offer", "Validate product, quantity, minimum order, charges and delivery date before creating a purchase draft.", "procurement", "confirmed|fulfilling", field("offer", "Supplier offer", "Choose an offer from this order's comparison.").is("choice"), quantityField, reasonField),
 			action("change", "Propose a delivery change", "Prepare a site-specific change for independent commercial and planning review, then customer acceptance.", "sales planner", "confirmed|fulfilling", field("line", "Delivery line", "Choose the location whose promise changes.").is("choice"), quantityField, dateField, reasonField),
@@ -161,7 +161,7 @@ func actionCatalog(kind string) []Action {
 			action("project", "Plan installation", "Create an installation project and dependency-aware tasks for this order.", "planner", "confirmed|fulfilling|fulfilled"),
 			action("invoice", "Issue customer invoice", "Invoice the accepted net goods total once, after all goods have delivery evidence.", "finance", "fulfilled"),
 			action("cancel-remainder", "Cancel unfulfilled remainder", "Release remaining reservations. Delivered goods and historical movements remain intact.", "sales commercial", "confirmed|fulfilling", reasonField),
-		}
+		)
 	case "purchases":
 		return []Action{
 			action("cancel-remainder", "Cancel remaining purchase", "Keep receipts and the original placement. Queue an explicit simulated cancellation for the unreceived quantity.", "procurement manager", "placed|acknowledged|delayed|partially received", reasonField),
@@ -277,6 +277,8 @@ func createAction(kind string) (Action, bool) {
 		return action("create", "New customer", "Create a distinct customer identity; the organisation number is unique.", "sales commercial", "", customerFields()...), true
 	case "quotations":
 		return entry("create", text("New quotation", "Nytt tilbud"), text("An empty draft for the customer; add lines in the workspace.", "Et tomt utkast for kunden; legg til linjer i arbeidsflaten."), "sales", "", field("customer", "Customer", "").lookup("customers"), optional("title", "Title", "").is("text")), true
+	case "orders":
+		return createOrderAction(), true
 	case "requests":
 		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer system", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
 	case "products":

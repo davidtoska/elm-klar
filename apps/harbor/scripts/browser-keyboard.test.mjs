@@ -96,9 +96,16 @@ test('C11 Typing in a field never triggers a shortcut; ? lists the keys of the p
   const help = await page.evaluate('document.querySelector("[role=dialog]").innerText');
   assert.match(help, /Search this list/);
   assert.match(help, /Quotations/);
-  assert.doesNotMatch(help, /New record in this list/, 'an order is not made from this list');
+  assert.match(help, /New record in this list/, 'an order can be made from this list (H27)');
   await page.key('Escape');
   await page.wait('!document.querySelector("[role=dialog]")', 'the help is closed');
+  await page.evaluate('location.hash = "#/harbor/invoices"');
+  await page.wait('!!document.querySelector("#invoices-search")', 'the invoices');
+  await press(page, '?');
+  await see(page, 'Keyboard shortcuts');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("[role=dialog]").innerText'), /New record in this list/, 'a salesperson makes no invoice');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the help is closed again');
   assert.deepEqual(problems(page, /401/), []);
 }));
 

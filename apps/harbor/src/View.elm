@@ -248,7 +248,14 @@ screenView model ctx =
                 model.customers
 
         ShowOrders ->
-            Orders.view ctx { toMsg = OrdersMsg, scope = scoped model } model.orders
+            Orders.view ctx
+                { toMsg = OrdersMsg
+                , command = CommandMsg
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , scope = scoped model
+                }
+                model.orders
 
         ShowOrder ->
             Page.Order.view ctx

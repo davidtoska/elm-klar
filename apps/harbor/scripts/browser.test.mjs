@@ -195,7 +195,7 @@ test('Orders: a saved view sets the quick filter; the workspace has History, the
   await page.wait(`[...document.querySelectorAll('[role=dialog] button')].some(b => b.textContent.includes('Late orders'))`, 'the saved views');
   await pressIn(page, '[role=dialog]', 'Late orders');
   await page.wait(`location.hash.includes('quick=late')`, 'the view sets the quick filter');
-  const first = (await ordersApi(page, 'pageSize=25')).items[0].id;
+  const first = (await ordersApi(page, 'quick=late&pageSize=25')).items[0].id;
   await page.evaluate(`location.hash = '#/harbor/orders/${first}'`);
   await page.wait(`document.querySelector('#order-lifecycle') && document.querySelector('#order-machine')`, 'the lifecycle panel');
   await pressIn(page, '[role=tablist]', 'History');

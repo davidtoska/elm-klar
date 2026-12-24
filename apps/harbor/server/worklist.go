@@ -141,7 +141,7 @@ func (s *Server) workItem(db DB, a Actor, language, why, id string) (workItem, b
 	}
 	visible := projected(a, r)
 	for _, action := range actionCatalog(r.Kind) {
-		wanted := map[string][]string{"approve": {"approve", "reject"}, "task": {"start", "complete"}, "send": {"send"}}[why]
+		wanted := map[string][]string{"approve": {"approve", "reject"}, "task": {"start", "complete"}, "send": {"send"}, "credit": {"release-credit"}}[why]
 		if contains(wanted, action.ID) && contains(action.Roles, a.Role) && contains(action.States, r.Status) {
 			s.fillFields(a, visible, &action)
 			item.Actions = append(item.Actions, action.inLanguage(language))

@@ -8,9 +8,12 @@ Three states per row: fulfilment (the record's status), financial and exception 
 
 import Api exposing (Failure)
 import Api.Delivery as Delivery
+import Api.Records exposing (Action)
+import Command
 import Context exposing (Context)
 import Copy
 import Copy.Delivery as D
+import Copy.Order as O
 import Copy.Reports as R
 import Copy.Sales as T
 import Html exposing (Html)
@@ -66,13 +69,14 @@ type alias Model =
     , released : Maybe ( String, List Delivery.Released )
     , action : String
     , sequence : Int
+    , create : Maybe Action
     }
 
 
 type Msg
     = ViewsMsg Views.Msg
     | ListMsg (ServerList.Msg Row)
-    | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
+    | Answered ServerList.Request (Result Failure ( ServerList.Answer Row, Maybe Action ))
     | SetQuick String
     | ClearFilters
     | Ask String
@@ -103,6 +107,7 @@ init =
     , released = Nothing
     , action = "release"
     , sequence = 0
+    , create = Nothing
     }
 
 
@@ -158,8 +163,8 @@ update ctx env msg model =
                     else
                         follow env model (ServerList.update (ServerList.got request (Err (Api.failureProblem failure))) model.list)
 
-                Ok answer ->
-                    follow env model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                Ok ( answer, create ) ->
+                    follow env { model | create = create } (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         SetQuick value ->
             follow env model (ServerList.setParams [ ( "quick", value ) ] model.list)
@@ -306,11 +311,12 @@ exportPath model =
     Url.Builder.relative [ "orders", "export.csv" ] (Url.Builder.string "q" (ServerList.query model.list).search :: serverParams (ServerList.params model.list))
 
 
-answerDecoder : Decoder (ServerList.Answer Row)
+answerDecoder : Decoder ( ServerList.Answer Row, Maybe Action )
 answerDecoder =
-    D.map2 (\rows total -> { rows = rows, total = Just total })
+    D.map3 (\rows total create -> ( { rows = rows, total = Just total }, create ))
         (D.field "items" (D.list rowDecoder))
         (D.field "total" D.int)
+        (D.maybe (D.field "create" Api.Records.actionDecoder))
 
 
 rowDecoder : Decoder Row
@@ -386,7 +392,7 @@ exceptionTone exception =
         Theme.Warning
 
 
-view : Context -> { toMsg : Msg -> msg, scope : String -> String } -> Model -> Html msg
+view : Context -> { toMsg : Msg -> msg, command : Command.Msg -> msg, editor : Html msg, blocked : Bool, scope : String -> String } -> Model -> Html msg
 view ctx config model =
     let
         locale =
@@ -425,8 +431,15 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title (Copy.kind locale "orders")
             , PageHeader.subtitle (T.ordersIntro locale)
-            , PageHeader.actions exportButton
+            , PageHeader.actions
+                (exportButton
+                    ++ (model.create
+                            |> Maybe.map (\action -> [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "order-new", Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings settings ] (O.newOrder locale) ])
+                            |> Maybe.withDefault []
+                       )
+                )
             ]
+        , config.editor
         , Layout.row [ Layout.gap 3, Layout.wrap ]
             [ ServerList.viewSavedViews (ListMsg >> config.toMsg) (Views.attributes settings (ViewsMsg >> config.toMsg) model.views) model.list
             , SegmentedControl.view

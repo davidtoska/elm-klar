@@ -1,12 +1,19 @@
 module Copy.Quotation exposing
     ( addProduct
     , allQuotations
+    , changedTo
+    , conflictText
+    , conflictTitle
+    , discardMine
     , discount
+    , keptTheirs
+    , lineOf
     , lostReason
     , margin
     , marginPercent
     , newQuotation
     , noQuotations
+    , percent
     , preparer
     , priceSource
     , priceSourceOf
@@ -18,6 +25,7 @@ module Copy.Quotation exposing
     , quotationList
     , quotationsIntro
     , readOnly
+    , reapply
     , returnsToDraft
     , returnsToDraftTitle
     , save
@@ -26,6 +34,8 @@ module Copy.Quotation exposing
     , searchProducts
     , searchQuotations
     , source
+    , theyChangedIt
+    , theyRemoved
     , unitPrice
     , validUntil
     , validUntilColumn
@@ -222,3 +232,70 @@ lostReason locale =
 printQuotation : Locale -> String
 printQuotation locale =
     pick locale "Print quotation" "Skriv ut tilbud"
+
+
+lineOf : Locale -> Int -> String
+lineOf locale n =
+    pick locale "Line " "Linje " ++ String.fromInt n
+
+
+conflictTitle : Locale -> String
+conflictTitle locale =
+    pick locale "Somebody else saved these lines first" "Noen andre lagret disse linjene først"
+
+
+conflictText : Locale -> String
+conflictText locale =
+    pick locale "What you typed is still here. Their changes are listed below." "Det du skrev, er her fortsatt. Endringene deres står under."
+
+
+reapply : Locale -> String
+reapply locale =
+    pick locale "Reapply my changes" "Legg inn mine endringer på nytt"
+
+
+discardMine : Locale -> String
+discardMine locale =
+    pick locale "Discard mine" "Forkast mine"
+
+
+changedTo : Locale -> Maybe String -> Maybe String -> String
+changedTo locale before after =
+    case ( before, after ) of
+        ( Nothing, Just new ) ->
+            pick locale "Added: " "Lagt til: " ++ new
+
+        ( Just old, Nothing ) ->
+            pick locale "Removed: " "Fjernet: " ++ old
+
+        _ ->
+            blank before ++ " → " ++ blank after
+
+
+blank : Maybe String -> String
+blank value =
+    if Maybe.withDefault "" value == "" then
+        "-"
+
+    else
+        Maybe.withDefault "" value
+
+
+theyChangedIt : Locale -> String
+theyChangedIt locale =
+    pick locale "they changed this line, so it was not removed." "de endret denne linjen, så den ble ikke fjernet."
+
+
+keptTheirs : Locale -> String -> String
+keptTheirs locale mine =
+    pick locale ("their value is kept; you had " ++ mine ++ ".") ("verdien deres er beholdt; du hadde " ++ mine ++ ".")
+
+
+theyRemoved : Locale -> String -> String
+theyRemoved locale product =
+    pick locale ("They removed the line with " ++ product ++ ", which you had changed.") ("De fjernet linjen med " ++ product ++ ", som du hadde endret.")
+
+
+percent : Locale -> Float -> String
+percent locale value =
+    pick locale (String.fromFloat value) (String.replace "." "," (String.fromFloat value)) ++ " %"

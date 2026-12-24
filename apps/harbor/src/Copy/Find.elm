@@ -114,6 +114,9 @@ create locale kind =
         "quotations" ->
             pick locale "New quotation" "Nytt tilbud"
 
+        "orders" ->
+            pick locale "New order" "Ny ordre"
+
         "customers" ->
             pick locale "New customer" "Ny kunde"
 

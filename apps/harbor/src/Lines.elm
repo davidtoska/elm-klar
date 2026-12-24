@@ -1,11 +1,14 @@
 module Lines exposing
     ( Amounts
+    , Cell
+    , Replayed
     , Totals
     , VatGroup
     , basisPointsToPercent
     , marginBasisPoints
     , net
     , percentToBasisPoints
+    , replay
     , roundHalfAway
     , totals
     )
@@ -109,6 +112,81 @@ percentToBasisPoints percent =
 basisPointsToPercent : Int -> Float
 basisPointsToPercent bp =
     toFloat bp / 100
+
+
+{-| One editable value of a row: its name, its text (what "changed" compares) and how to copy it from
+another version of the row.
+-}
+type alias Cell row =
+    { name : String, text : row -> String, copy : row -> row -> row }
+
+
+{-| My changes on their version. `both` are the values we both changed: the row keeps theirs, and `mine`
+is what I had. `removed` are rows I changed and they removed.
+-}
+type alias Replayed row =
+    { rows : List row
+    , both : List { row : row, cell : String, mine : String }
+    , removed : List row
+    }
+
+
+{-| Put my changes (from `base` to `mine`) onto `theirs`, row by row on the id. A row I added comes
+last; a row I removed stays removed unless they changed it.
+-}
+replay : { id : row -> String, cells : List (Cell row) } -> { base : List row, mine : List row, theirs : List row } -> Replayed row
+replay config { base, mine, theirs } =
+    let
+        find rows row =
+            List.filter (\r -> config.id r == config.id row) rows |> List.head
+
+        changedCells before after =
+            List.filter (\cell -> cell.text before /= cell.text after) config.cells
+
+        onto their =
+            case ( find base their, find mine their ) of
+                ( Just before, Just my ) ->
+                    List.foldl
+                        (\cell ( row, both ) ->
+                            if cell.text their == cell.text my then
+                                ( row, both )
+
+                            else if cell.text their == cell.text before then
+                                ( cell.copy my row, both )
+
+                            else
+                                ( row, both ++ [ { row = their, cell = cell.name, mine = cell.text my } ] )
+                        )
+                        ( their, [] )
+                        (changedCells before my)
+                        |> (\( row, both ) -> ( Just row, both ))
+
+                ( Just before, Nothing ) ->
+                    case changedCells before their of
+                        [] ->
+                            ( Nothing, [] )
+
+                        cell :: _ ->
+                            ( Just their, [ { row = their, cell = cell.name, mine = "" } ] )
+
+                _ ->
+                    ( Just their, [] )
+
+        done =
+            List.map onto theirs
+
+        gone row =
+            case find base row of
+                Just before ->
+                    find theirs row == Nothing && not (List.isEmpty (changedCells before row))
+
+                Nothing ->
+                    False
+    in
+    { rows = List.filterMap Tuple.first done ++ List.filter (\row -> find base row == Nothing) mine
+    , both = List.concatMap Tuple.second done
+    , removed = List.filter gone mine
+    }
 
 
 unique : List Int -> List Int

@@ -86,6 +86,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H27 notes (order entry, amendment, credit hold)
+
+- `DataGrid` has everything a merge after a conflict needs (`changes`, `accept`, `cellId`, `focusCell`), but the merge itself is the application's: `Lines.replay` is forty lines that know nothing of Harbor. Library request: a function on the grid's own columns that puts `changes` onto fresh rows and names the cells both sides changed; Klar has `ConflictResolver` for one record only.
+- An Idempotency-Key made of a page counter repeats when the page's state starts again. The line grids had that error since H13; the key now carries the document and its revision. The klar-go recipe could say that a key must name what is written, not only count.
+- `Grid.onRemove` with `focusAfterRemoval` gave removal of a line in three lines of code.
+
 ## H26 notes (My work, discussions)
 
 - KLAR GAP: `WorkQueue.setSelected` moves the selection without the focus, so after "approve" the next key press went nowhere. The page focuses `<queue id>-item-<record id>` itself, an id the documentation does not promise. A `WorkQueue.focusSelected : Ids -> State -> Cmd Msg` would close it.

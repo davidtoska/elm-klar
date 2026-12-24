@@ -1,4 +1,4 @@
-module Page.Order exposing (Config, Model, Msg, OrderView, Out(..), init, load, overlays, update, view)
+module Page.Order exposing (Config, Model, Msg, OrderView, Out(..), init, load, overlays, save, update, view)
 
 {-| Screen 9, Order workspace (H12), copied from `Page.Customer`. The header carries three
 state badges (fulfilment, financial, exception; never one merged state) and the actions of
@@ -19,6 +19,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Order as O
+import Copy.Quotation as Q
 import Copy.Sales as T
 import Copy.Work as W
 import Html exposing (Html)
@@ -46,6 +47,7 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Customer
+import Page.Lines as Lines
 import Route
 import Ui
 
@@ -85,7 +87,14 @@ type alias OrderView =
     , gross : Int
     , quotedCost : Int
     , currentCost : Int
+    , edit : Maybe Edit
     }
+
+
+{-| What the line editor needs, while the state of the order allows a change.
+-}
+type alias Edit =
+    { lines : List Lines.Row, sites : List { id : String, name : String }, currency : String }
 
 
 type alias Model =
@@ -94,6 +103,8 @@ type alias Model =
     , order : Remote ( Detail, OrderView )
     , drawer : Drawer.State
     , why : Maybe String
+    , editor : Lines.Model
+    , amending : Bool
     }
 
 
@@ -105,6 +116,8 @@ type Msg
     | SelectStep Int
     | WhyLate Line
     | DrawerMsg Drawer.Msg
+    | EditorMsg Lines.Msg
+    | Amend Bool
 
 
 {-| What the page tells Main: nothing, or that the session ended.
@@ -116,7 +129,7 @@ type Out
 
 init : Model
 init =
-    { tabs = Tabs.init "order-tabs" "lines", lines = Table.init "order-lines", order = Remote.NotAsked, drawer = Drawer.init "order-why", why = Nothing }
+    { tabs = Tabs.init "order-tabs" "lines", lines = Table.init "order-lines", order = Remote.NotAsked, drawer = Drawer.init "order-why", why = Nothing, editor = Lines.init "order-line-editor", amending = False }
 
 
 {-| Ask for the order (on entering the address and after every command).
@@ -133,8 +146,8 @@ steps =
     [ "quotation", "lines", "purchases", "shipments", "invoices" ]
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Out )
-update msg model =
+update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update ctx scope msg model =
     case msg of
         TabsMsg inner ->
             Tabs.update inner model.tabs |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Stay ))
@@ -145,8 +158,62 @@ update msg model =
         DocumentsMsg _ ->
             ( model, Cmd.none, Stay )
 
-        Loaded (Ok answer) ->
-            ( { model | order = Remote.settle model.order (Ok answer) }, Cmd.none, Stay )
+        Loaded (Ok (( detail, order ) as answer)) ->
+            let
+                same =
+                    Remote.toMaybe model.order |> Maybe.map (\( d, _ ) -> d.record.id == detail.record.id && d.record.revision == detail.record.revision) |> Maybe.withDefault False
+            in
+            ( { model
+                | order = Remote.settle model.order (Ok answer)
+                , editor =
+                    order.edit
+                        |> Maybe.map (\edit -> Lines.received ctx edit.sites (currencyOf edit) same edit.lines model.editor)
+                        |> Maybe.withDefault model.editor
+              }
+            , Cmd.none
+            , Stay
+            )
+
+        Amend on ->
+            -- "Cancel" forgets what was typed: the editor starts from the saved lines again.
+            case Remote.toMaybe model.order |> Maybe.andThen (Tuple.second >> .edit) of
+                Just edit ->
+                    ( { model | amending = on, editor = Lines.received ctx edit.sites (currencyOf edit) False edit.lines (Lines.init "order-line-editor") }
+                    , Cmd.none
+                    , Stay
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, Stay )
+
+        EditorMsg inner ->
+            case Remote.toMaybe model.order |> Maybe.andThen (\( detail, order ) -> Maybe.map (Tuple.pair detail) order.edit) of
+                Just ( detail, edit ) ->
+                    let
+                        ( editor, cmd, out ) =
+                            Lines.update ctx edit.sites (currencyOf edit) { scope = scope, keySeed = ctx.keySeed, path = "orders/" ++ detail.record.id ++ "/commands", action = "amend-lines", revision = detail.record.revision } inner model.editor
+
+                        reload next =
+                            load scope detail.record.id next |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map EditorMsg cmd, c ], Stay ))
+                    in
+                    case out of
+                        Lines.Saved ->
+                            reload { model | editor = editor, amending = False }
+
+                        Lines.SavedForReview ->
+                            reload { model | editor = editor, amending = False }
+
+                        Lines.Stale ->
+                            reload { model | editor = editor }
+
+                        Lines.Unauthorized failure ->
+                            ( { model | editor = editor }, Cmd.map EditorMsg cmd, SignedOut failure )
+
+                        Lines.Idle ->
+                            ( { model | editor = editor }, Cmd.map EditorMsg cmd, Stay )
+
+                Nothing ->
+                    ( model, Cmd.none, Stay )
 
         Loaded (Err failure) ->
             if failure.status == 401 then
@@ -173,6 +240,18 @@ update msg model =
                     ( model, Cmd.none, Stay )
 
 
+{-| The `Mod+S` of the workspace: Save of the line editor.
+-}
+save : Msg
+save =
+    EditorMsg Lines.save
+
+
+currencyOf : Edit -> Money.Currency
+currencyOf edit =
+    Money.currency edit.currency |> Maybe.withDefault Money.nok
+
+
 viewDecoder : Decoder OrderView
 viewDecoder =
     D.succeed OrderView
@@ -189,6 +268,7 @@ viewDecoder =
         |> field "gross" D.int
         |> field "quotedCost" D.int
         |> field "currentCost" D.int
+        |> field "edit" (D.nullable (D.map3 Edit (D.field "lines" (D.list Lines.rowDecoder)) (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string)))) (D.field "currency" D.string)))
 
 
 lineDecoder : Decoder Line
@@ -237,7 +317,7 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "orders"), label = Copy.kind ctx.locale "orders" }
-            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (Tuple.first >> .actions >> List.map (actionButton ctx config)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (Tuple.first >> .actions >> List.filter (\a -> a.id /= "amend-lines") >> List.map (actionButton ctx config)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config model))
@@ -281,6 +361,7 @@ body ctx config model ( detail, order ) =
             )
             (T.exception locale ++ ": " ++ order.exception)
         ]
+    , creditHold ctx detail order
     , Alert.view
         [ Alert.tone
             (if order.short > 0 then
@@ -309,6 +390,64 @@ body ctx config model ( detail, order ) =
     ]
 
 
+{-| The order waits for finance: the person who can release it is told where, the others who does.
+-}
+creditHold : Context -> Detail -> OrderView -> Html msg
+creditHold ctx detail order =
+    if detail.record.status == "on hold" && order.exception == "credit" then
+        Alert.view [ Alert.tone Theme.Danger, Alert.id "order-credit-hold", Alert.title (O.creditHold ctx.locale), Alert.settings ctx.settings ]
+            (if List.any (\a -> a.id == "release-credit") detail.actions then
+                O.creditYouRelease ctx.locale
+
+             else
+                O.creditFinanceReleases ctx.locale
+            )
+
+    else
+        Html.text ""
+
+
+{-| The lines of the order: the table, or the editor for a draft and while a confirmed order is amended.
+-}
+linesPart : Context -> Config msg -> Model -> Detail -> OrderView -> Html msg
+linesPart ctx config model detail order =
+    let
+        locale =
+            ctx.locale
+
+        toggle on id label =
+            Button.view [ Button.secondary, Button.small, Button.id id, Button.disabled config.blocked, Button.onClick (config.toMsg (Amend on)), Button.settings ctx.settings ] label
+    in
+    case ( order.edit, List.any (\a -> a.id == "amend-lines") detail.actions ) of
+        ( Just edit, True ) ->
+            if detail.record.status == "draft" || model.amending then
+                Layout.stack [ Layout.gap 3 ]
+                    [ if model.amending then
+                        Layout.row [ Layout.gap 3, Layout.wrap ] [ toggle False "order-amend-cancel" (O.stopAmending locale), Text.caption (O.amendHint locale) ]
+
+                      else
+                        Text.caption (O.draftHint locale)
+                    , Lines.view ctx
+                        { toMsg = EditorMsg >> config.toMsg
+                        , sites = edit.sites
+                        , currency = currencyOf edit
+                        , editable = not config.blocked
+                        , canReview = False
+                        , saveLabel = Q.save locale
+                        }
+                        model.editor
+                    ]
+
+            else
+                Layout.stack [ Layout.gap 3 ]
+                    [ Layout.row [] [ toggle True "order-amend" (O.amend locale) ]
+                    , linesPanel ctx config model order
+                    ]
+
+        _ ->
+            linesPanel ctx config model order
+
+
 tabsView : Context -> Config msg -> Model -> Detail -> OrderView -> Html msg
 tabsView ctx config model detail order =
     let
@@ -319,7 +458,7 @@ tabsView ctx config model detail order =
         [ Tabs.ariaLabel (T.orderTabs locale)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ Tabs.tab "lines" (T.lines locale) |> Tabs.withCount (List.length order.lines) |> Tabs.withPanel (\_ -> linesPanel ctx config model order)
+            [ Tabs.tab "lines" (T.lines locale) |> Tabs.withCount (List.length order.lines) |> Tabs.withPanel (\_ -> linesPart ctx config model detail order)
             , Tabs.tab "purchases" (Copy.kind locale "purchases") |> Tabs.withCount order.chain.purchases |> Tabs.withPanel (\_ -> documentsPanel ctx config "purchases" order)
             , Tabs.tab "shipments" (Copy.kind locale "shipments") |> Tabs.withCount order.chain.shipments |> Tabs.withPanel (\_ -> documentsPanel ctx config "shipments" order)
             , Tabs.tab "invoices" (Copy.kind locale "invoices") |> Tabs.withCount order.chain.invoices |> Tabs.withPanel (\_ -> documentsPanel ctx config "invoices" order)
@@ -455,13 +594,12 @@ lifecyclePanel ctx config detail order =
         offered id =
             List.any (\a -> a.id == id) detail.actions
 
-        labelOf id =
-            List.filter (\a -> a.id == id) detail.actions |> List.head |> Maybe.map .label |> Maybe.withDefault id
-
         transitions =
-            [ event "confirmed" "fulfilling" "shipment" (labelOf "shipment")
-            , event "confirmed" "cancelled" "cancel-remainder" (labelOf "cancel-remainder")
-            , event "fulfilling" "cancelled" "cancel-remainder" (labelOf "cancel-remainder")
+            [ event "draft" "confirmed" "confirm" (O.event locale "confirm")
+            , event "on hold" "confirmed" "release-credit" (O.event locale "release-credit")
+            , event "confirmed" "fulfilling" "shipment" (O.event locale "shipment")
+            , event "confirmed" "cancelled" "cancel-remainder" (O.event locale "cancel-remainder")
+            , event "fulfilling" "cancelled" "cancel-remainder" (O.event locale "cancel-remainder")
             ]
 
         blocked =

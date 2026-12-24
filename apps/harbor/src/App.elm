@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, onSameRoute, orderDid, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, onSameRoute, orderMsg, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
 
 {-| Main's model, its messages and the small helpers every part of Main uses. `Pages` holds the screens' state.
 -}
@@ -275,6 +275,9 @@ shortcuts model =
                 ++ (if screen model == Just Screen.ShowQuotation then
                         [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.kind (Settings.locale model.settings) "quotations") (T.save (Settings.locale model.settings)) (QuotationMsg Page.Quotation.save) |> Shortcut.inInputs ]
 
+                    else if screen model == Just Screen.ShowOrder then
+                        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.kind (Settings.locale model.settings) "orders") (T.save (Settings.locale model.settings)) (OrderMsg Page.Order.save) |> Shortcut.inInputs ]
+
                     else
                         []
                    )
@@ -354,6 +357,9 @@ createAction model =
 
         Just Screen.ShowQuotations ->
             model.quotations.create
+
+        Just Screen.ShowOrders ->
+            model.orders.create
 
         Just Screen.ShowRequests ->
             model.pages.requests.create
@@ -446,6 +452,16 @@ onRecord model id revision page =
 
 {-| A message of the quotation workspace, which needs the context (its grid reads the locale).
 -}
+orderMsg : Page.Order.Msg -> Model -> ( Model, Cmd Msg )
+orderMsg inner model =
+    case currentUser model of
+        Just user ->
+            Page.Order.update (context model user) (scoped model) inner model.order |> orderDid model
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
 quotationMsg : Page.Quotation.Msg -> Model -> ( Model, Cmd Msg )
 quotationMsg inner model =
     case currentUser model of

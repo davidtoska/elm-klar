@@ -2,7 +2,7 @@ port module Main exposing (main)
 
 import Api exposing (User)
 import Api.Records
-import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentActor, currentUser, customersDid, get, orderDid, ordersDid, quotationsDid, scoped, settleReply, viewsEnv)
+import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentActor, currentUser, customersDid, get, ordersDid, quotationsDid, scoped, settleReply, viewsEnv)
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -528,7 +528,7 @@ update msg model =
             App.ordersMsg inner model
 
         OrderMsg inner ->
-            Page.Order.update inner model.order |> orderDid model
+            App.orderMsg inner model
 
         QuotationsMsg inner ->
             Quotations.update (viewsEnv model) inner model.quotations |> quotationsDid model
@@ -712,7 +712,7 @@ signedIn user model =
 
                  else
                     -- Another person: nothing the last one read, chose or searched for stays.
-                    { next | customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
+                    { next | nonce = next.nonce ++ "x", customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
                 )
                 |> (\( entered, enterCmd ) -> App.visit entered |> Tuple.mapSecond (\visitCmd -> Cmd.batch [ enterCmd, visitCmd ]))
 

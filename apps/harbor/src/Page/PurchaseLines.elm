@@ -250,7 +250,7 @@ update ctx currency env msg model =
                         current attrs model
 
                     id =
-                        env.keySeed ++ "-purchase-lines-" ++ String.fromInt model.sequence
+                        String.join "-" [ env.keySeed, String.replace "/" "-" env.path, String.fromInt env.revision, String.fromInt model.sequence ]
 
                     body =
                         E.object

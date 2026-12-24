@@ -32,6 +32,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		if kind == "memberships" {
 			break // the page People has typed forms for them (H25)
 		}
+		if action.ID == "release-credit" && str(record.Data, "exception") != "credit" {
+			continue
+		}
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
 			actions = append(actions, action.inLanguage(s.languageOf(r, a)))

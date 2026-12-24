@@ -1,14 +1,23 @@
 module Copy.Order exposing
-    ( close
+    ( amend
+    , amendHint
+    , close
     , covered
+    , creditFinanceReleases
+    , creditHold
+    , creditYouRelease
+    , draftHint
+    , event
     , historyLabel
     , inStock
     , incoming
     , lifecycle
     , lifecycleHint
+    , newOrder
     , noIncoming
     , promisedFor
     , shortBy
+    , stopAmending
     , transfer
     , unavailable
     , whyLate
@@ -105,3 +114,61 @@ lifecycleHint locale =
 unavailable : Locale -> String
 unavailable locale =
     pick locale "Not available to you or in this state" "Ikke tilgjengelig for deg eller i denne tilstanden"
+
+
+newOrder : Locale -> String
+newOrder locale =
+    pick locale "New order" "Ny ordre"
+
+
+amend : Locale -> String
+amend locale =
+    pick locale "Amend lines" "Endre linjer"
+
+
+stopAmending : Locale -> String
+stopAmending locale =
+    pick locale "Cancel the amendment" "Avbryt endringen"
+
+
+amendHint : Locale -> String
+amendHint locale =
+    pick locale "Saving moves the reservations at once. A line with a planned delivery cannot be changed." "Lagring flytter reservasjonene med en gang. En linje med planlagt leveranse kan ikke endres."
+
+
+draftHint : Locale -> String
+draftHint locale =
+    pick locale "A draft reserves nothing until you confirm it. An empty price is taken from the customer's list." "Et utkast reserverer ingenting før du bekrefter det. En tom pris hentes fra kundens liste."
+
+
+creditHold : Locale -> String
+creditHold locale =
+    pick locale "On credit hold" "Kredittstopp"
+
+
+creditYouRelease : Locale -> String
+creditYouRelease locale =
+    pick locale "With this order the customer is over the credit limit, or the customer is on hold. Nothing more is reserved. Press \"Release from credit hold\" to confirm it all the same, with a reason." "Med denne ordren er kunden over kredittgrensen, eller kunden er satt på vent. Ingenting mer er reservert. Trykk «Frigi fra kredittstopp» for å bekrefte den likevel, med en begrunnelse."
+
+
+creditFinanceReleases : Locale -> String
+creditFinanceReleases locale =
+    pick locale "With this order the customer is over the credit limit, or the customer is on hold. Nothing more is reserved. It waits in My work for finance." "Med denne ordren er kunden over kredittgrensen, eller kunden er satt på vent. Ingenting mer er reservert. Den venter i Mitt arbeid hos økonomi."
+
+
+{-| The events of the lifecycle panel, by the id of the action that does it.
+-}
+event : Locale -> String -> String
+event locale id =
+    case id of
+        "confirm" ->
+            pick locale "Confirm" "Bekreft"
+
+        "release-credit" ->
+            pick locale "Release credit" "Frigi kreditt"
+
+        "shipment" ->
+            pick locale "Plan delivery" "Planlegg levering"
+
+        _ ->
+            pick locale "Cancel remainder" "Avbryt resten"

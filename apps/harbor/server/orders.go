@@ -305,6 +305,10 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	if e != nil {
 		return nil, e
 	}
+	edit, e := orderEdit(db, org, r, avail, today)
+	if e != nil {
+		return nil, e
+	}
 	docs := []Object{}
 	for _, d := range documents {
 		docs = append(docs, Object{"id": d.ID, "kind": d.Kind, "title": d.Title, "status": d.Status})
@@ -313,7 +317,7 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 		"lines": lines, "chain": chain, "documents": docs, "reserved": reserved, "short": short,
 		"fulfilment": r.Status, "financial": str(r.Data, "financial"), "exception": firstNonEmpty(str(r.Data, "exception"), "none"),
 		"warehouse": warehouse, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
-		"net": net, "vat": vat, "gross": net + vat, "quotedCost": quotedCost, "currentCost": currentCost,
+		"net": net, "vat": vat, "gross": net + vat, "quotedCost": quotedCost, "currentCost": currentCost, "edit": edit,
 	}, nil
 }
 

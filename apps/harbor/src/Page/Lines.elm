@@ -1,9 +1,12 @@
-module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, rowDecoder, save, setRows, update, view)
+module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, received, rowDecoder, save, update, view)
 
-{-| The line part of a sales document (signature A), written to be reused by order entry (H27):
+{-| The line part of a sales document (signature A), used by the quotation and by the order (H27):
 "Add product" (a server search over `P/lookup/products`), the `DataGrid` of lines, the error summary of the server's problems (each entry
 focuses its cell), the totals computed by `Lines` from the rows with the typed changes applied,
-and Save as ONE `set-lines` command (two fast presses send one).
+and Save as ONE `set-lines` or `amend-lines` command (two fast presses send one).
+
+When somebody else saved the document first, nothing typed is lost: the grid stays, an alert says what
+they changed, and "Reapply my changes" puts mine on their version (`Lines.replay`).
 
 DataGrid marks its own checks (`required`, `whole`, `range`); a 422 from the server comes back
 as `lines.<n>.<field>` and is put on the cell with `Grid.rejected` and listed above the grid.
@@ -23,8 +26,10 @@ import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Card as Card
 import Klar.DataGrid as Grid
 import Klar.Date as Date
+import Klar.DescriptionList as DescriptionList
 import Klar.Form.Layout as FormLayout
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -60,8 +65,12 @@ type alias Row =
 
 
 type alias Model =
-    { grid : Grid.State String
+    { id : String
+    , grid : Grid.State String
     , rows : List Row
+    , base : List Row
+    , theirs : Maybe (List Row)
+    , answer : Answer
     , next : Int
     , saving : Bool
     , sequence : Int
@@ -75,8 +84,20 @@ type alias Model =
     }
 
 
+{-| What the next load of the document means: nothing special, my own save, or a save that was refused
+because the document had changed.
+-}
+type Answer
+    = NoAnswer
+    | MySave
+    | Refused
+
+
 type Msg
     = GridMsg Grid.Msg
+    | RemoveLine String
+    | Reapply
+    | DiscardMine
     | ProductMsg (Select.Msg String)
     | Found String (Result Failure (List (Select.Option String)))
     | SplitMsg SplitButton.Msg
@@ -91,16 +112,17 @@ type Out
     = Idle
     | Saved
     | SavedForReview
+    | Stale
     | Unauthorized Failure
 
 
 type alias Env =
-    { scope : String -> String, keySeed : String, path : String, revision : Int }
+    { scope : String -> String, keySeed : String, path : String, action : String, revision : Int }
 
 
 init : String -> Model
 init id =
-    { grid = Grid.init id, rows = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, split = SplitButton.init "lines-save", review = False }
+    { id = id, grid = Grid.init id, rows = [], base = [], theirs = Nothing, answer = NoAnswer, next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, split = SplitButton.init "lines-save", review = False }
 
 
 {-| What `Mod+S` sends (the workspace's shortcut list lives at the root, Klar.Shortcut).
@@ -114,7 +136,30 @@ save =
 -}
 setRows : List Row -> Model -> Model
 setRows rows model =
-    { model | rows = rows, grid = Grid.revertAll model.grid, problems = [], saving = False }
+    { model | rows = rows, base = rows, theirs = Nothing, answer = NoAnswer, grid = Grid.revertAll model.grid, problems = [], notice = Nothing, saving = False }
+
+
+{-| The document was loaded again; `same` says that its revision is the one on screen. Rows with
+unsaved changes stay when somebody else saved, and their version waits beside them.
+-}
+received : Context -> List { id : String, name : String } -> Money.Currency -> Bool -> List Row -> Model -> Model
+received ctx sites currency same rows model =
+    case model.answer of
+        MySave ->
+            setRows rows model
+
+        Refused ->
+            { model | theirs = Just rows, answer = NoAnswer }
+
+        NoAnswer ->
+            if model.saving || same then
+                model
+
+            else if isDirty (attributes ctx sites currency model) model then
+                { model | theirs = Just rows }
+
+            else
+                setRows rows model
 
 
 rowDecoder : Decoder Row
@@ -214,11 +259,76 @@ current attrs model =
     List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
 
 
-{-| Something to save: a typed change or an added row.
+{-| Something to save: a changed, added or removed row, or text that is not a value yet.
 -}
 isDirty : List (Grid.Attribute String Row msg) -> Model -> Bool
 isDirty attrs model =
-    List.any (\r -> String.startsWith "new-" r.id) model.rows || not (List.isEmpty (Grid.changes attrs model.grid)) || not (List.isEmpty (Grid.problems attrs model.grid))
+    current attrs model /= model.base || not (List.isEmpty (Grid.problems attrs model.grid))
+
+
+{-| The values of a row that a person can change, for `Lines.replay` and the list of their changes.
+-}
+cells : List (Lines.Cell Row)
+cells =
+    [ { name = "site", text = .site >> Maybe.withDefault "", copy = \from to -> { to | site = from.site } }
+    , { name = "quantity", text = .quantity >> Maybe.map String.fromFloat >> Maybe.withDefault "", copy = \from to -> { to | quantity = from.quantity } }
+    , { name = "price", text = .price >> Maybe.map String.fromInt >> Maybe.withDefault "", copy = \from to -> { to | price = from.price } }
+    , { name = "discount", text = .discount >> Maybe.map String.fromFloat >> Maybe.withDefault "", copy = \from to -> { to | discount = from.discount } }
+    , { name = "due", text = .due >> Maybe.map Date.toIso >> Maybe.withDefault "", copy = \from to -> { to | due = from.due } }
+    ]
+
+
+{-| The text of a cell as the grid shows it.
+-}
+shown : Context -> List { id : String, name : String } -> Money.Currency -> String -> String -> String
+shown ctx sites currency name text =
+    case name of
+        "site" ->
+            List.filter (\s -> s.id == text) sites |> List.head |> Maybe.map .name |> Maybe.withDefault text
+
+        "price" ->
+            String.toInt text |> Maybe.map (formatMoney ctx currency) |> Maybe.withDefault ""
+
+        "discount" ->
+            String.toFloat text |> Maybe.map (Q.percent ctx.locale) |> Maybe.withDefault ""
+
+        "due" ->
+            Date.fromIso text |> Maybe.map Date.toIso |> Maybe.withDefault ""
+
+        _ ->
+            text
+
+
+{-| What they changed since my version, one line each.
+-}
+theirChanges : Context -> List { id : String, name : String } -> Money.Currency -> List Row -> List Row -> List { label : String, before : Maybe String, after : Maybe String }
+theirChanges ctx sites currency base rows =
+    let
+        find list row =
+            List.filter (\r -> r.id == row.id) list |> List.head
+
+        changed row =
+            case find base row of
+                Nothing ->
+                    [ { label = Q.lineOf ctx.locale (position rows row), before = Nothing, after = Just row.productTitle } ]
+
+                Just before ->
+                    cells
+                        |> List.filter (\cell -> cell.text before /= cell.text row)
+                        |> List.map
+                            (\cell ->
+                                { label = Q.lineOf ctx.locale (position rows row) ++ ", " ++ columnLabel ctx (Grid.columnId cell.name)
+                                , before = Just (shown ctx sites currency cell.name (cell.text before))
+                                , after = Just (shown ctx sites currency cell.name (cell.text row))
+                                }
+                            )
+
+        gone =
+            base
+                |> List.filter (\row -> find rows row == Nothing)
+                |> List.map (\row -> { label = Q.lineOf ctx.locale (position base row), before = Just row.productTitle, after = Nothing })
+    in
+    List.concatMap changed rows ++ gone
 
 
 encodeRow : Row -> E.Value
@@ -239,10 +349,66 @@ update ctx sites currency env msg model =
     let
         attrs =
             attributes ctx sites currency model
+
+        locale =
+            ctx.locale
     in
     case msg of
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> ( { model | grid = grid }, Cmd.map GridMsg cmd, Idle ))
+
+        RemoveLine id ->
+            ( { model | rows = List.filter (\r -> r.id /= id) model.rows, grid = Grid.revertRow Ids.string id model.grid }
+            , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id model.rows) id)
+            , Idle
+            )
+
+        DiscardMine ->
+            ( setRows (Maybe.withDefault model.rows model.theirs) model, Klar.focus model.id NoOp, Idle )
+
+        Reapply ->
+            case model.theirs of
+                Just theirs ->
+                    let
+                        done =
+                            Lines.replay { id = .id, cells = cells } { base = model.base, mine = current attrs model, theirs = theirs }
+
+                        fresh =
+                            setRows theirs model
+
+                        next =
+                            { fresh | rows = done.rows }
+
+                        asCell { row, cell } =
+                            { field = Grid.cellId Ids.string next.grid row.id (Grid.columnId cell), row = row.id, column = Grid.columnId cell }
+                    in
+                    ( { next
+                        | cells = List.map asCell done.both
+                        , problems =
+                            List.map
+                                (\b ->
+                                    { field = (asCell b).field
+                                    , message =
+                                        if b.mine == "" then
+                                            Q.problemLine locale (position done.rows b.row) (columnLabel ctx (Grid.columnId b.cell)) (Q.theyChangedIt locale)
+
+                                        else
+                                            Q.problemLine locale (position done.rows b.row) (columnLabel ctx (Grid.columnId b.cell)) (Q.keptTheirs locale (shown ctx sites currency b.cell b.mine))
+                                    }
+                                )
+                                done.both
+                                ++ List.map (\r -> { field = model.id, message = Q.theyRemoved locale r.productTitle }) done.removed
+                      }
+                    , if List.isEmpty done.both && List.isEmpty done.removed then
+                        Klar.focus "lines-save" NoOp
+
+                      else
+                        Klar.focus "lines-problems" NoOp
+                    , Idle
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, Idle )
 
         ProductMsg inner ->
             let
@@ -307,7 +473,7 @@ update ctx sites currency env msg model =
             update ctx sites currency env Save { model | review = True } |> (\( m, c, o ) -> ( { m | review = m.saving }, c, o ))
 
         Save ->
-            if model.saving || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
+            if model.saving || model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
                 ( model, Cmd.none, Idle )
 
             else
@@ -316,12 +482,12 @@ update ctx sites currency env msg model =
                         current attrs model
 
                     id =
-                        env.keySeed ++ "-lines-" ++ String.fromInt model.sequence
+                        String.join "-" [ env.keySeed, String.replace "/" "-" env.path, String.fromInt env.revision, String.fromInt model.sequence ]
 
                     body =
                         E.object
                             [ ( "id", E.string id )
-                            , ( "action", E.string "set-lines" )
+                            , ( "action", E.string env.action )
                             , ( "revision", E.int env.revision )
                             , ( "fields", E.object [ ( "lines", E.string (E.encode 0 (E.list encodeRow sent)) ) ] )
                             ]
@@ -332,7 +498,7 @@ update ctx sites currency env msg model =
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, problems = [], review = False }
+            ( { model | saving = False, answer = MySave, problems = [], review = False }
             , Cmd.none
             , if model.review then
                 SavedForReview
@@ -344,6 +510,9 @@ update ctx sites currency env msg model =
         SaveReply (Err failure) ->
             if failure.status == 401 then
                 ( { model | saving = False, review = False }, Cmd.none, Unauthorized failure )
+
+            else if failure.code == "conflict" then
+                ( { model | saving = False, review = False, answer = Refused, problems = [] }, Cmd.none, Stale )
 
             else
                 let
@@ -472,6 +641,7 @@ view ctx config model =
 
             _ ->
                 Html.text ""
+        , Maybe.map (conflictView ctx config model.base) model.theirs |> Maybe.withDefault (Html.text "")
         , if config.editable then
             Layout.row [ Layout.gap 3, Layout.wrap ]
                 [ Select.view (ProductMsg >> config.toMsg)
@@ -486,7 +656,7 @@ view ctx config model =
                 , SplitButton.view (SplitMsg >> config.toMsg)
                     [ SplitButton.primary
                     , SplitButton.loading model.saving
-                    , SplitButton.disabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                    , SplitButton.disabled (model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
                     , SplitButton.htmlAttrs (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's')), Tooltip.settings ctx.settings ] config.saveLabel)
                     , SplitButton.settings ctx.settings
                     ]
@@ -506,7 +676,7 @@ view ctx config model =
             Html.text ""
         , Grid.view (GridMsg >> config.toMsg)
             (if config.editable then
-                attrs
+                Grid.onRemove (RemoveLine >> config.toMsg) :: attrs
 
              else
                 readOnlyGrid ctx config.currency model
@@ -519,6 +689,27 @@ view ctx config model =
                 ++ [ Stat.view [ Stat.id "lines-gross", Stat.label (T.gross locale), Stat.money (money totals.gross), Stat.settings ctx.settings ]
                    , Stat.view [ Stat.id "lines-margin", Stat.label (Q.margin locale), Stat.decimal 1 (Lines.basisPointsToPercent totals.marginBp), Stat.unit "%", Stat.settings ctx.settings ]
                    ]
+            )
+        ]
+
+
+{-| Somebody else saved first: what they changed, and the two ways on.
+-}
+conflictView : Context -> Config msg -> List Row -> List Row -> Html msg
+conflictView ctx config base theirs =
+    Card.view [ Card.id "lines-conflict", Card.title (Q.conflictTitle ctx.locale) ]
+        [ Alert.view
+            [ Alert.tone Theme.Warning
+            , Alert.settings ctx.settings
+            , Alert.actions
+                [ Button.view [ Button.primary, Button.small, Button.id "lines-reapply", Button.onClick (config.toMsg Reapply), Button.settings ctx.settings ] (Q.reapply ctx.locale)
+                , Button.view [ Button.secondary, Button.small, Button.id "lines-discard", Button.onClick (config.toMsg DiscardMine), Button.settings ctx.settings ] (Q.discardMine ctx.locale)
+                ]
+            ]
+            (Q.conflictText ctx.locale)
+        , DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
+            (theirChanges ctx config.sites config.currency base theirs
+                |> List.map (\c -> DescriptionList.text c.label (Q.changedTo ctx.locale c.before c.after))
             )
         ]
 

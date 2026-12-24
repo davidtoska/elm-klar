@@ -102,13 +102,35 @@ func (o Operation) setLines(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	sites := map[string]bool{}
-	for _, s := range objects(customer.Data, "sites") {
-		sites[str(s, "id")] = true
-	}
 	old := map[string]Object{}
 	for _, l := range objects(r.Data, "lines") {
 		old[str(l, "id")] = l
+	}
+	resolved, problems, e := o.resolveLines(customer, old, input, nil)
+	if e != nil {
+		return r, e
+	}
+	if len(problems) > 0 {
+		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was saved.", Fields: problems}
+	}
+	r.Data["lines"] = resolved.lines
+	r.Data["total"] = lineTotal(resolved.lines)
+	r.Data["quantity"] = orderedQuantity(r)
+	r.Data["underFloor"] = len(resolved.under) > 0
+	r.Data["underFloorLines"] = resolved.under
+	backToDraft(&r)
+	return r, o.save(&r)
+}
+
+// resolvedLines are the lines to store, and those under the margin floor.
+type resolvedLines struct{ lines, under []Object }
+
+// resolveLines checks the typed lines of a quotation or an order and fills in price, list, VAT and cost.
+// `old` are the stored lines by id. A line that `keep` accepts stays as it is stored, unchecked.
+func (o Operation) resolveLines(customer Record, old map[string]Object, input []lineInput, keep func(lineInput) bool) (resolvedLines, map[string]string, error) {
+	sites := map[string]bool{}
+	for _, s := range objects(customer.Data, "sites") {
+		sites[str(s, "id")] = true
 	}
 	exempt := str(customer.Data, "vat") == "exempt"
 	today := clock().Format("2006-01-02")
@@ -117,6 +139,12 @@ func (o Operation) setLines(r Record) (Record, error) {
 	under := []Object{}
 	for i, in := range input {
 		n := i + 1
+		if keep != nil && keep(in) {
+			line := clone(old[in.ID])
+			line["position"] = n
+			lines = append(lines, line)
+			continue
+		}
 		p, e := o.sameKind(in.Product, "products")
 		if e != nil {
 			problems[lineKey(n, "product")] = "Choose a product of this organisation."
@@ -151,7 +179,7 @@ func (o Operation) setLines(r Record) (Record, error) {
 		if !known || str(prev, "product") != in.Product || listName == "" {
 			resolved, ok, e := resolvePrice(o.db, o.actor.Org, str(customer.Data, "priceList"), in.Product, today)
 			if e != nil {
-				return r, e
+				return resolvedLines{}, nil, e
 			}
 			if ok {
 				listName, validFrom = resolved.List, resolved.ValidFrom
@@ -177,18 +205,9 @@ func (o Operation) setLines(r Record) (Record, error) {
 			vat = 0
 		}
 		lines = append(lines, Object{"id": id, "position": n, "product": in.Product, "site": in.Site, "quantity": in.Quantity, "price": price,
-			"discount": in.Discount, "due": in.Due, "net": net, "vatBp": vat, "cost": cost, "priceList": listName, "priceFrom": validFrom, "delivered": 0})
+			"discount": in.Discount, "due": in.Due, "net": net, "vatBp": vat, "cost": cost, "priceList": listName, "priceFrom": validFrom, "delivered": num(prev, "delivered")})
 	}
-	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was saved.", Fields: problems}
-	}
-	r.Data["lines"] = lines
-	r.Data["total"] = lineTotal(lines)
-	r.Data["quantity"] = orderedQuantity(r)
-	r.Data["underFloor"] = len(under) > 0
-	r.Data["underFloorLines"] = under
-	backToDraft(&r)
-	return r, o.save(&r)
+	return resolvedLines{lines, under}, problems, nil
 }
 
 // backToDraft: any change after review sets the quotation back to draft and drops the approval.

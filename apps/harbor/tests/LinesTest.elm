@@ -5,6 +5,22 @@ import Lines exposing (Amounts)
 import Test exposing (Test, describe, test)
 
 
+type alias Row =
+    { id : String, quantity : String, due : String }
+
+
+replay : List Row -> List Row -> List Row -> Lines.Replayed Row
+replay base mine theirs =
+    Lines.replay
+        { id = .id
+        , cells =
+            [ { name = "quantity", text = .quantity, copy = \from to -> { to | quantity = from.quantity } }
+            , { name = "due", text = .due, copy = \from to -> { to | due = from.due } }
+            ]
+        }
+        { base = base, mine = mine, theirs = theirs }
+
+
 dock : Amounts
 dock =
     { quantity = 10, price = 200000, discountBp = 500, vatBp = 2500, cost = 133000 }
@@ -12,8 +28,28 @@ dock =
 
 suite : Test
 suite =
+    let
+        base =
+            [ Row "a" "1" "", Row "b" "2" "" ]
+    in
     describe "Lines"
-        [ test "a flagship line: 10 x 2 000,00 less 5 %" <|
+        [ test "replay puts my cells onto their version, also in a row they changed elsewhere" <|
+            \_ ->
+                replay base [ Row "a" "5" "", Row "b" "2" "" ] [ Row "a" "1" "2026-12-01", Row "b" "7" "" ]
+                    |> Expect.equal { rows = [ Row "a" "5" "2026-12-01", Row "b" "7" "" ], both = [], removed = [] }
+        , test "replay keeps their value in a cell we both changed and names mine" <|
+            \_ ->
+                replay base [ Row "a" "5" "", Row "b" "7" "" ] [ Row "a" "6" "", Row "b" "7" "" ]
+                    |> Expect.equal { rows = [ Row "a" "6" "", Row "b" "7" "" ], both = [ { row = Row "a" "6" "", cell = "quantity", mine = "5" } ], removed = [] }
+        , test "replay names a row I changed and they removed, and leaves an unchanged one out" <|
+            \_ ->
+                replay (Row "c" "3" "" :: base) [ Row "c" "3" "", Row "a" "5" "", Row "b" "2" "" ] [ Row "b" "2" "" ]
+                    |> Expect.equal { rows = [ Row "b" "2" "" ], both = [], removed = [ Row "a" "5" "" ] }
+        , test "replay keeps my new row, and my removal unless they changed the row" <|
+            \_ ->
+                replay base [ Row "new-1" "9" "" ] [ Row "a" "1" "", Row "b" "3" "" ]
+                    |> Expect.equal { rows = [ Row "b" "3" "", Row "new-1" "9" "" ], both = [ { row = Row "b" "3" "", cell = "quantity", mine = "" } ], removed = [] }
+        , test "a flagship line: 10 x 2 000,00 less 5 %" <|
             \_ -> Lines.net dock |> Expect.equal 1900000
         , test "the flagship: twelve lines give the server's net, VAT and gross" <|
             \_ ->
