@@ -151,6 +151,10 @@ type State
         -- The DOM id of the button, as the last click on it reported (a Button.id of
         -- the application, or `<id>-trigger`): where focus returns when the panel closes.
         , trigger : String
+
+        -- It has been open: from then on it draws the lookout that tells where focus is
+        -- when it closes.
+        , used : Bool
         }
 
 
@@ -159,7 +163,7 @@ and of the panel start with it.
 -}
 init : String -> State
 init id =
-    State { id = id, open = False, focus = [], pressedInside = False, trigger = triggerId id }
+    State { id = id, open = False, focus = [], pressedInside = False, trigger = triggerId id, used = False }
 
 
 {-| The ids of elements inside the panel that get focus when it opens, the first
@@ -195,6 +199,8 @@ type Msg
     | Dismiss
     | CloseQuiet
     | Lost
+    | Nowhere
+    | FocusPanel
     | Noop
 
 
@@ -243,6 +249,30 @@ update msg ((State state) as current) =
         Lost ->
             -- The element that had focus in the panel was removed or disabled, and
             -- focus fell to the page, where `Escape` no longer reaches the panel.
+            -- Look again first: a panel or a dialog that closed inside this one is
+            -- giving focus back to its button in here.
+            ( current
+            , if state.open then
+                Focus.look state.id (Internal.focusFirstTask [ popupId state.id ]) Noop
+
+              else
+                Cmd.none
+            )
+
+        Nowhere ->
+            -- The answer to `Focus.look`: nothing has focus.
+            ( current
+            , Internal.focusFirst
+                [ if state.open then
+                    popupId state.id
+
+                  else
+                    state.trigger
+                ]
+                Noop
+            )
+
+        FocusPanel ->
             ( current
             , if state.open then
                 Internal.focusFirst [ popupId state.id ] Noop
@@ -260,19 +290,20 @@ element of `setInitialFocus` that exists, or else to the panel itself.
 -}
 open : State -> ( State, Cmd Msg )
 open (State state) =
-    ( State { state | open = True, pressedInside = False }
+    ( State { state | open = True, pressedInside = False, used = True }
     , Internal.focusFirst (state.focus ++ [ popupId state.id ]) Noop
     )
 
 
 {-| Closes the panel and gives focus back to its button. Call it from a button
-inside the panel when the work is done, such as "Apply".
+inside the panel when the work is done, such as "Apply". Focus that the same update moved
+to an element outside the panel stays there (see [`Modal.close`](Klar-Modal#close)).
 -}
 close : State -> ( State, Cmd Msg )
 close (State state) =
     ( State { state | open = False, pressedInside = False }
     , if state.open then
-        Internal.focusFirst [ state.trigger ] Noop
+        Focus.look state.id (Focus.giveBack [ state.trigger ]) Noop
 
       else
         Cmd.none
@@ -512,10 +543,11 @@ view toMsg attributes (State state) label content =
     Html.div [ Internal.cls [ "klar-anchor", "klar-popover" ] ]
         [ triggerView
         , if state.open then
-            viewPanel toMsg config state label content
+            viewPanel toMsg config state.id label content
 
           else
             Html.text ""
+        , Internal.viewIf state.used (Focus.lookout Focus.Idle state.id (toMsg Nowhere))
         ]
 
 
@@ -526,8 +558,8 @@ buttonId =
     Decode.oneOf [ Decode.at [ "currentTarget", "id" ] Decode.string, Decode.succeed "" ]
 
 
-viewPanel : (Msg -> msg) -> Config msg -> { id : String, open : Bool, focus : List String, pressedInside : Bool, trigger : String } -> String -> List (Html msg) -> Html msg
-viewPanel toMsg config state label content =
+viewPanel : (Msg -> msg) -> Config msg -> String -> String -> List (Html msg) -> Html msg
+viewPanel toMsg config id label content =
     let
         hasHeader =
             config.title /= Nothing || config.closeButton
@@ -539,10 +571,10 @@ viewPanel toMsg config state label content =
         -- focus): the click that follows closes the panel only if it began outside.
         -- A press outside the panel while a list in it (a Select, a MultiSelect)
         -- is open closes only that list: the press keeps focus in the list, and
-        -- the click moves it to the panel (Lost). The next press closes the panel.
+        -- the click moves it to the panel. The next press closes the panel.
         , Event.preventDefaultOn "mousedown"
             (Decode.map2 (\inside listOpen -> ( toMsg (Pressed inside), listOpen && not inside ))
-                (Decode.field "target" (Focus.isInside (popupId state.id)))
+                (Decode.field "target" (Focus.isInside (popupId id)))
                 ChoicePopup.listOpenInside
             )
         , Event.on "click"
@@ -550,13 +582,13 @@ viewPanel toMsg config state label content =
                 |> Decode.map
                     (\listOpen ->
                         if listOpen then
-                            toMsg Lost
+                            toMsg FocusPanel
 
                         else
                             toMsg Dismiss
                     )
             )
-        , Event.preventDefaultOn "keydown" (Focus.escape (popupId state.id) (toMsg Close))
+        , Event.preventDefaultOn "keydown" (Focus.escape (popupId id) (toMsg Close))
         ]
         [ Html.div
             ([ Internal.cls
@@ -568,16 +600,16 @@ viewPanel toMsg config state label content =
                   else
                     ""
                 ]
-             , Attr.id (popupId state.id)
+             , Attr.id (popupId id)
              , Attr.tabindex -1
              , Attr.attribute "role" "dialog"
              , Internal.styleVars [ ( "width", Internal.px config.width ) ]
              , Internal.onClickStop (toMsg Noop)
-             , focusLeft (popupId state.id) (toMsg CloseQuiet)
+             , focusLeft (popupId id) (toMsg CloseQuiet)
              ]
                 ++ (case config.title of
                         Just _ ->
-                            [ Attr.attribute "aria-labelledby" (titleId state.id) ]
+                            [ Attr.attribute "aria-labelledby" (titleId id) ]
 
                         Nothing ->
                             [ Attr.attribute "aria-label" label ]
@@ -585,7 +617,7 @@ viewPanel toMsg config state label content =
             )
             [ Internal.viewIf hasHeader
                 (Html.div [ Internal.cls [ "klar-popover__header" ] ]
-                    [ Html.div [ Internal.cls [ "klar-popover__title" ], Attr.id (titleId state.id) ]
+                    [ Html.div [ Internal.cls [ "klar-popover__title" ], Attr.id (titleId id) ]
                         [ Html.text (Maybe.withDefault "" config.title) ]
                     , Internal.viewIf config.closeButton
                         (Button.iconOnly

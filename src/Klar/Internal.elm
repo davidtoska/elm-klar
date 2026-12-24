@@ -12,6 +12,7 @@ module Klar.Internal exposing
     , focus
     , focusChain
     , focusFirst
+    , focusFirstTask
     , hasLatinLetters
     , heading
     , idAttr
@@ -59,7 +60,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Color as Color exposing (Color)
 import Klar.Internal.Event as Event
 import Klar.Theme as Theme exposing (Density(..), Size(..), Tone(..))
-import Task
+import Task exposing (Task)
 
 
 
@@ -742,16 +743,22 @@ disabled button) ends the search all the same, and focus stays on `body`.
 -}
 focusFirst : List String -> msg -> Cmd msg
 focusFirst ids done =
+    Task.attempt (\_ -> done) (focusFirstTask ids)
+
+
+{-| `focusFirst` as a task, for a command that does something else first.
+-}
+focusFirstTask : List String -> Task Dom.Error ()
+focusFirstTask ids =
     case focusChain ids of
         [] ->
-            Cmd.none
+            Task.succeed ()
 
         first :: rest ->
             List.foldl
                 (\id task -> Task.onError (\_ -> Dom.focus id) task)
                 (Dom.focus first)
                 rest
-                |> Task.attempt (\_ -> done)
 
 
 {-| The ids `focusFirst` tries, in order: the given ones that are not empty, then

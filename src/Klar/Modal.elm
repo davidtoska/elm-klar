@@ -209,7 +209,8 @@ typed goes with it. Ask first when the form has changed: `onRequestClose`,
     command from the palette therefore needs no opener. If there is no such element
     either, to the start of the page content (the content area of an `AppShell`,
     the page of an `Overlay.host`), so that the next `Tab` starts there and not
-    at the top of the window.
+    at the top of the window. Focus that is on an element outside the dialog already
+    stays there: see `close`.
   - If the element that has focus inside the dialog is removed or disabled (a
     button replaced after an action), or focus never arrived (the element named
     with `setInitialFocus` was disabled), focus moves to the dialog itself. No call
@@ -220,8 +221,9 @@ typed goes with it. Ask first when the form has changed: `onRequestClose`,
     prevents its default (a field of your own that clears its text with
     `Html.Events.preventDefaultOn`, say). The `Escape` that ends an IME
     composition never closes the dialog.
-  - The toasts are the last stop of the loop: see [Klar.Overlay](Klar-Overlay). While a
-    dialog is open they are at the top of the window, and never over the footer
+  - The toasts are the last stop of the loop: see [Klar.Overlay](Klar-Overlay). They
+    stand beside the dialog, above it or over the end of its body, never on its
+    title, its close button, its first field or its footer
     ([`Toast.view`](Klar-Toast#view)).
 
 @docs lastFocus, closeButtonId
@@ -230,8 +232,12 @@ typed goes with it. Ask first when the form has changed: `onRequestClose`,
 # Around the dialog
 
 The page behind an open dialog cannot be scrolled: the stylesheet (see
-[Klar](Klar)) hides the page scrollbar and keeps its place free, so that the
-layout does not jump. To also make the page unreachable for the keyboard and for
+[Klar](Klar)) hides the page scrollbar and keeps its place free, so that a page
+that scrolls does not jump. A page that is an `AppShell` filling the window has no
+scrollbar and does not move either. Any other page that is too short to scroll does
+get the 10px of a scrollbar narrower while a dialog is open, because CSS cannot tell
+it from a long one: if that shows, set `scrollbar-gutter: stable` on `html`
+yourself, which keeps the place free all the time. To also make the page unreachable for the keyboard and for
 screen readers, give the dialog to [`Overlay.host`](Klar-Overlay#host) (or to
 `AppShell.overlays`): `view` returns an [`Overlay`](Klar-Overlay#Overlay), and the
 page is `inert` as soon as one of them is open. There is no flag to keep in step.
@@ -300,17 +306,22 @@ type State
         -- closed, newest first: where focus goes when the opener is gone.
         , trail : List String
         , nudge : Int
+
+        -- It has been open: from then on it draws the lookout that tells where focus is
+        -- when it closes.
+        , used : Bool
         }
 
 
 {-| A closed dialog. The id must be unique on the page: it becomes the DOM id of
-the dialog element. Four parts inside it get an id made from it, which no other element
+the dialog element. Five parts of it get an id made from it, which no other element
 may have:
 
   - `<id>-title`: the title (the dialog is `aria-labelledby` it)
   - `<id>-body`: the scrolling body
   - `<id>-close`: the close button (`closeButtonId`)
   - `<id>-end`: the last stop for `Shift+Tab`
+  - `<id>-lookout`: an invisible element that sees where focus is when the dialog closes
 
 So end the id with `-dialog`. In a dialog called `goal-new`, a field "Title" of the form
 `goal-new` has the id `goal-new-title` too, and loses its label; in `goal-new-dialog` it
@@ -321,7 +332,7 @@ does not.
 -}
 init : String -> State
 init id =
-    State { id = id, open = False, opener = "", focus = [], trail = [], nudge = 0 }
+    State { id = id, open = False, opener = "", focus = [], trail = [], nudge = 0, used = False }
 
 
 {-| The ids of elements inside the dialog that get focus when it opens, the first
@@ -369,6 +380,7 @@ type Msg
     | Nudge
     | Seen String
     | Lost
+    | Nowhere
     | ScrollBody Step
     | FocusFirst (List String)
     | FocusLast (List String)
@@ -411,13 +423,27 @@ update msg ((State state) as current) =
         Lost ->
             -- The element that had focus went away or was disabled, or focus never
             -- came in: it is on the page, where `Escape` and `Tab` do not reach the
-            -- dialog.
+            -- dialog. Look again first: a dialog that closed over this one is giving
+            -- focus back to its opener in here.
             ( current
             , if state.open then
-                Internal.focusFirst [ state.id ] Noop
+                Focus.look state.id (Internal.focusFirstTask [ state.id ]) Noop
 
               else
                 Cmd.none
+            )
+
+        Nowhere ->
+            -- The answer to `Focus.look`: nothing has focus.
+            ( current
+            , Internal.focusFirst
+                (if state.open then
+                    [ state.id ]
+
+                 else
+                    wayBack current
+                )
+                Noop
             )
 
         ScrollBody step ->
@@ -458,6 +484,7 @@ open opener (State state) =
                 else
                     opener
             , nudge = 0
+            , used = True
         }
     , Internal.focusFirst (state.focus ++ [ state.id ]) Noop
     )
@@ -466,16 +493,38 @@ open opener (State state) =
 {-| Closes the dialog and gives focus back to its opener (see `open`). Call it
 from your own buttons and when the work is done; the close button, `Escape` and
 the backdrop close the dialog through `update`.
+
+Focus that is on an element outside the dialog by then stays there. So the same update
+can send focus somewhere else, with [`Klar.focus`](Klar#focus), the `focus` of a component
+or a dialog that opens, in any order in the batch. After a delete, when the opener is
+gone too:
+
+    OrderDeleted ->
+        let
+            ( dialog, cmd ) =
+                Modal.close model.editDialog
+        in
+        ( { model | editDialog = dialog }
+        , Cmd.batch [ Cmd.map EditDialogMsg cmd, Klar.focus "orders" NoOp ]
+        )
+
 -}
 close : State -> ( State, Cmd Msg )
 close (State state) =
     ( State { state | open = False }
     , if state.open then
-        Internal.focusFirst (List.filter ((/=) "") (state.opener :: state.trail) ++ [ Internal.pageStartId ]) Noop
+        Focus.look state.id (Focus.giveBack (wayBack (State state))) Noop
 
       else
         Cmd.none
     )
+
+
+{-| Where focus goes when the dialog closes: the first of these that exists.
+-}
+wayBack : State -> List String
+wayBack (State state) =
+    List.filter ((/=) "") (state.opener :: state.trail) ++ [ Internal.pageStartId ]
 
 
 {-| Scroll the body of the dialog.
@@ -745,7 +794,7 @@ viewDialog :
     -> Html msg
 viewDialog toMsg config (State state) title firstTargets around body =
     if not state.open then
-        Html.text ""
+        Internal.viewIf state.used (Focus.lookout Focus.Idle state.id (toMsg Nowhere))
 
     else
         let
@@ -908,6 +957,7 @@ viewDialog toMsg config (State state) title firstTargets around body =
 
               else
                 sentinel (toMsg (FocusFirst firstTargets))
+            , Focus.lookout Focus.Modal state.id (toMsg Nowhere)
             ]
 
 

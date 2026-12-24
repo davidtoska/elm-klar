@@ -406,6 +406,7 @@ import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -445,9 +446,23 @@ id value =
 
 
 {-| The product name or logo at the left of the top bar, after the sidebar toggle.
-Usually the result of `brandLink`; any Html will do. On a shell narrower than
-430px the name of a `brandLink` that has a logo is hidden and only the logo is
+For a name, pass the result of `brandLink`, with a logo for phones: a name that does
+not fit is cut with an ellipsis, and on a shell narrower than 430px only the logo is
 left.
+
+    AppShell.brand
+        (AppShell.brandLink
+            { name = "Acme Operations"
+            , href = "#/"
+            , logo = Just (Icon.sized Icon.Large Icon.layers)
+            }
+        )
+
+Other Html is drawn as it is. Nothing shortens it: what does not fit on a phone is cut
+off at the first button of the bar, so it must fit there itself. With `actions`, a
+search and a user there is room for little more than a logo at 390px. Never a `Text.title` or another heading: the
+page has the `h1`.
+
 -}
 brand : Html msg -> Attribute msg
 brand value =
@@ -616,6 +631,32 @@ userAvatar value =
 
 {-| A [Klar.Menu](Klar-Menu) placed after the name, with the actions on the account:
 profile, settings, sign out. Without `userName` the menu is shown on its own.
+
+Draw it from the first view, also while the user is being loaded, and let its items
+arrive later. A menu that appears moves the buttons in `actions` to the left, under
+the pointer of a user who is about to press one:
+
+    AppShell.userMenu
+        (Menu.view AccountMsg
+            [ Menu.label "Account"
+            , Menu.trigger [ Button.ghost ]
+            , Menu.alignEnd
+            , Menu.items
+                (case model.user of
+                    Remote.Loaded user ->
+                        [ Menu.item ("Profile of " ++ user.name) OpenProfile
+                        , Menu.item "Sign out" SignOut
+                        ]
+
+                    _ ->
+                        [ Menu.item "Sign out" SignOut ]
+                )
+            ]
+            model.accountMenu
+        )
+
+The same goes for `userName`: its text takes room at 640px and up.
+
 -}
 userMenu : Html msg -> Attribute msg
 userMenu value =
@@ -633,7 +674,7 @@ No banner by default. When there is nothing to say, leave the attribute out: the
 attributes are a list, so add the banner only when there is one.
 
     AppShell.view
-        ([ AppShell.brand (Html.text "Orders") ]
+        ([ AppShell.brand (AppShell.brandLink { name = "Orders", href = "#/", logo = Nothing }) ]
             ++ (case model.notice of
                     Just notice ->
                         [ AppShell.banner (Alert.view [ Alert.banner, Alert.tone Warning ] notice) ]
@@ -1551,7 +1592,9 @@ view attributes content =
                 , Attr.attribute "aria-atomic" "true"
                 ]
                 [ Html.text config.pageTitle ]
-            , Html.div [ Internal.cls [ "klar-app-shell__overlays" ] ] layer.overlays
+            , Html.div [ Internal.cls [ "klar-app-shell__overlays" ] ]
+                -- once on the page, as `klar-page-start` is
+                (Internal.viewIf (not (isJust config.height)) Focus.pageLookout :: layer.overlays)
             ]
         )
 

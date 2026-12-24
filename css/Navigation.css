@@ -279,6 +279,10 @@
   .klar-app-shell__bar-end { flex: 0 1 auto; min-width: 0; flex-wrap: wrap-reverse; }
   .klar-app-shell__actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
   .klar-app-shell__brand { min-width: 0; }
+  .klar-app-shell__brand:not(:has(> .klar-app-shell__brand-link)) {/* a brand of the application's own Html has nothing to shorten: it is cut off before the buttons instead of lying under them */
+    overflow: clip;
+    overflow-clip-margin: var(--klar-space-1);
+  }
   .klar-app-shell__toggle--wide { display: none; }
   .klar-app-shell__toggle--narrow { display: inline-flex; }
   .klar-app-shell__bar-middle { display: flex; justify-content: flex-end; }

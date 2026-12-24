@@ -2,6 +2,7 @@ module Klar.Overlay.Focus exposing
     ( unhandled, escape
     , insidePopup, isInside
     , guard, Guard(..), lostDecoder, settle
+    , look, lookout, lookedDecoder, giveBack, pageLookout
     )
 
 {-| What the overlays (`Modal`, `Drawer`, `ConfirmDialog`, `Popover`, `Toast`) share
@@ -28,14 +29,29 @@ never acted on.
 
 @docs guard, Guard, lostDecoder, settle
 
+
+# Focus after a surface closed
+
+Elm has no way to ask where focus is: only an event says it (`document.activeElement`,
+read by a decoder). So a surface that gives focus back looks first: its command
+scrolls an invisible element it drew (the lookout) by a pixel, and the decoder of the
+`scroll` event that follows sees where focus is by then. Focus that the application, or
+another overlay, moved in the same update is there already, whatever the order of the
+commands, and the surface leaves it alone. It takes two frames.
+
+@docs look, lookout, lookedDecoder, giveBack, pageLookout
+
 -}
 
+import Browser.Dom as Dom
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
+import Task exposing (Task)
 
 
 {-| Succeeds for a key event that nothing handled yet. It fails when an inner
@@ -291,3 +307,145 @@ onBody =
                     Just _ ->
                         False
             )
+
+
+
+-- LOOKING FIRST
+
+
+{-| Look where focus is. The `lookout` of the surface with this id answers with its
+message if focus is on nothing. When the surface drew no lookout (it left the page as it
+closed, or there is no stylesheet) `otherwise` runs instead, usually `giveBack`.
+-}
+look : String -> Task Dom.Error () -> msg -> Cmd msg
+look ownerId otherwise done =
+    Dom.getViewportOf (lookoutId ownerId)
+        |> Task.andThen
+            (\found ->
+                if found.scene.height > found.viewport.height then
+                    Dom.setViewportOf (lookoutId ownerId)
+                        0
+                        (if found.viewport.y > 0 then
+                            0
+
+                         else
+                            1
+                        )
+
+                else
+                    otherwise
+            )
+        |> Task.onError (\_ -> otherwise)
+        |> Task.attempt (\_ -> done)
+
+
+lookoutId : String -> String
+lookoutId ownerId =
+    ownerId ++ "-lookout"
+
+
+{-| The invisible element that `look` scrolls. The message is sent when focus is on
+nothing (`Idle`), or, for a dialog that is open (`Modal`), on nothing that belongs to an
+overlay. Draw it while the surface is open and after it closed.
+-}
+lookout : Guard -> String -> msg -> Html msg
+lookout kind ownerId lost =
+    Html.span
+        [ Internal.cls [ "klar-lookout" ]
+        , Attr.id (lookoutId ownerId)
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "scroll" (lookedDecoder kind lost)
+        ]
+        [ Html.span [ Internal.cls [ "klar-lookout__far" ] ] [] ]
+
+
+{-| The `scroll` of a lookout that finds focus on nothing (see `lookout`). The root of an
+`AppShell` or of an `Overlay.host` counts as nothing: it has focus only after a click on
+an empty place.
+-}
+lookedDecoder : Guard -> msg -> Decoder msg
+lookedDecoder kind lost =
+    Decode.map2 (||)
+        onBody
+        (Decode.oneOf
+            [ Decode.at [ "target", "ownerDocument", "activeElement" ]
+                (case kind of
+                    Idle ->
+                        Decode.map (hasClass [ "klar-app-shell", "klar-overlay-host" ]) className
+
+                    Modal ->
+                        Decode.map not
+                            (anyOf
+                                [ Escape.withinClass "klar-modal__dialog"
+                                , Escape.withinClass "klar-popup"
+                                , Escape.withinClass "klar-palette__panel"
+                                , Escape.withinClass "klar-toasts"
+                                ]
+                            )
+                )
+            , Decode.succeed False
+            ]
+        )
+        |> Decode.andThen
+            (\dropped ->
+                if dropped then
+                    Decode.succeed lost
+
+                else
+                    Decode.fail "focus is on an element already"
+            )
+
+
+anyOf : List (Decoder Bool) -> Decoder Bool
+anyOf =
+    List.foldl (Decode.map2 (||)) (Decode.succeed False)
+
+
+hasClass : List String -> String -> Bool
+hasClass names value =
+    List.any (\name -> List.member name names) (String.words value)
+
+
+className : Decoder String
+className =
+    Decode.oneOf [ Decode.field "className" Decode.string, Decode.succeed "" ]
+
+
+{-| Focus goes to the first of these that exists, or to the start of the page, unless
+something has focus. For a surface that can leave the page as it closes, and its lookout
+with it (a popover in a row that is deleted): what the page itself draws
+(`pageLookout`) tells whether anything has focus. The stylesheet gives that element a size
+while `:focus` matches, which it does not in a window that is not the active one: focus is
+then given back whatever has it, so this is only the second choice.
+-}
+giveBack : List String -> Task Dom.Error ()
+giveBack ids =
+    Dom.getViewportOf pageLookoutId
+        |> Task.map (\found -> found.viewport.width > 0)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\taken ->
+                if taken then
+                    Task.succeed ()
+
+                else
+                    Internal.focusFirstTask ids
+            )
+
+
+{-| Drawn once on the page, by `Overlay.host` and by a `Klar.AppShell` that fills the
+window (see `giveBack`).
+-}
+pageLookout : Html msg
+pageLookout =
+    Html.div
+        [ Internal.cls [ "klar-page-lookout" ]
+        , Attr.id pageLookoutId
+        , Attr.attribute "aria-hidden" "true"
+        ]
+        []
+
+
+pageLookoutId : String
+pageLookoutId =
+    "klar-page-lookout"
