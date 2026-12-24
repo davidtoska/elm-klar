@@ -91,7 +91,8 @@ suite =
 
 {-| `scrollTo` with an offset past the end, as the documentation of `reveal` shows it for
 a list that grows. The browser part (the offset is corrected when nothing scrolls) is
-not visible here: the command asks the page.
+not visible here, since the command asks the page: scripts/scroll-position-browser.test.mjs
+covers it.
 -}
 followingTheEnd : Test
 followingTheEnd =

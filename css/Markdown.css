@@ -22,7 +22,12 @@
   color: var(--klar-text);
   font-weight: var(--klar-weight-bold);
   line-height: var(--klar-leading-tight);
-  scroll-margin-top: calc(var(--klar-space-12) * 2);/* focused from a table of contents: clear of a sticky page header */
+  scroll-margin-top: calc(var(--klar-space-12) * 2);/* focused from a table of contents: clear of a sticky page header with a title */
+}
+/* A header with tabs or more lines is higher. CSS cannot read its height, so while a heading has focus the box that scrolls under the header (the shell's content, or the window) keeps more room at its top, more where the window is narrow and the header wraps. Not a larger margin on the heading: that would count in a low box of its own too, and push the heading out of it. */
+:is(html, .klar-app-shell__content):has(.klar-page-header--sticky):has(.klar-md :is(h1, h2, h3, h4, h5, h6):focus) { scroll-padding-top: min(calc(var(--klar-space-12) * 2), 40%); }
+@media (max-width: 640px) {
+  :is(html, .klar-app-shell__content):has(.klar-page-header--sticky):has(.klar-md :is(h1, h2, h3, h4, h5, h6):focus) { scroll-padding-top: min(calc(var(--klar-space-12) * 4), 40%); }
 }/* A heading looks like its level in the text: headingOffset moves only the element. */
 .klar-md .klar-md__h1 { font-size: var(--klar-text-2xl); }
 .klar-md .klar-md__h2 { font-size: var(--klar-text-xl); }

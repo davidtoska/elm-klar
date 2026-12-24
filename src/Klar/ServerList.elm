@@ -750,13 +750,21 @@ when the address is the one the list wrote itself (see "The list in the address"
     ordersAddressChanged queryText model =
         follow model (ServerList.fromQueryString queryText model.orders)
 
-    -- in update: which one depends on the page before
+    -- in update: which one depends on the page before (`routeFromUrl` reads the path)
     UrlChanged url ->
-        if model.route == Orders then
-            ordersAddressChanged (queryOf url) model
+        let
+            next =
+                { model | route = routeFromUrl url }
+        in
+        if next.route /= Orders then
+            -- another page: its address is not for the list
+            ( next, Cmd.none )
+
+        else if model.route == Orders then
+            ordersAddressChanged (queryOf url) next
 
         else
-            enterOrders (queryOf url) { model | route = Orders }
+            enterOrders (queryOf url) next
 
 -}
 init : String -> List SavedView -> Step id row

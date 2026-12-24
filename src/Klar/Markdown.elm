@@ -254,6 +254,12 @@ on reading there with the keyboard or a screen reader. Do not write it with
 `Browser.Dom.setViewport`: that scrolls the window, and inside `AppShell` the window never
 scrolls, so nothing would move.
 
+A heading keeps clear of a [Klar.PageHeader](Klar-PageHeader) that is `sticky`, also one with a
+subtitle, actions and tabs, in the content area of `AppShell` and in a page where the window
+scrolls. The room is a fixed 192 pixels, or 288 in a window of 640 pixels or less (less in a
+low window). Under a header higher than that, or one that is sticky in another box that
+scrolls, where the room is 96 pixels, a heading can end up behind the header.
+
 -}
 headings : List (Attribute msg) -> Document -> List Heading
 headings attributes (Document document) =

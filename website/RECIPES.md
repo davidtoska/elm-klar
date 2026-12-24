@@ -855,14 +855,40 @@ ordersAddressChanged queryText model =
 ```
 
 ```elm
--- in update
+-- in update: the only UrlChanged branch of the application
 UrlChanged url ->
-    if model.route == Orders then
-        ordersAddressChanged (Maybe.withDefault "" url.query) model
+    let
+        queryText =
+            Maybe.withDefault "" url.query
+
+        next =
+            { model | route = routeFromUrl url }
+    in
+    case ( model.route, next.route ) of
+        ( Orders, Orders ) ->
+            ordersAddressChanged queryText next
+                |> Tuple.mapFirst controlsShowing
+
+        ( _, Orders ) ->
+            enterOrders queryText next
+                |> Tuple.mapFirst controlsShowing
+
+        _ ->
+            -- another page: its query is not for the orders list
+            ( next, Cmd.none )
+
+-- the path says which page is open (recipe 10)
+routeFromUrl : Url -> Route
+routeFromUrl url =
+    if url.path == "/orders" then
+        Orders
 
     else
-        enterOrders (Maybe.withDefault "" url.query) { model | route = Orders }
+        Other
 ```
+
+`controlsShowing` puts the controls outside the table in step with the list
+([below](#the-list-in-the-address)); a page without such controls leaves it out.
 
 `follow` writes the address after a step that asked, and `Browser.application` reports that address back
 as `UrlChanged`. That is the second function, and it asks for nothing.
@@ -894,8 +920,13 @@ filter of their own: their value is a `Rule`, and the list owns the rule.
 type alias Order =
     { id : String, status : String, owner : String }
 
+type Route
+    = Orders
+    | Other
+
 type alias Model =
     { key : Nav.Key
+    , route : Route
     , orders : ServerList.State String Order
     , status : Select.State String
     , mineOnly : Bool
@@ -1142,20 +1173,17 @@ table shows the arrow and the plain address keeps meaning that sort.
 rule (as JSON), so a pasted link restores the controls too. Two things make it work:
 
 - `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows.
-- Give every address to `fromQueryString`, with no comparison of your own (and no `refresh` after it: that
+- Give every address of this page to `fromQueryString`, with no comparison of your own (and no `refresh` after it: that
   belongs to opening the page, `enterOrders` at the start of this recipe).
   `Browser.application` (and `AppShell`) report your own `replaceUrl` too, and the list
   asks for nothing for the address it wrote, also before its first answer, so the
   address does not loop.
 
-After an address change (Back, a link) the controls must show what the list now has:
-read it from `ServerList.rule`, not from your old model.
+After an address change (Back, a link), and when the page opens, the controls must show what the
+list now has: read it from `ServerList.rule`, not from your old model. The `UrlChanged` branch at the
+start of this recipe does it, with this function:
 
 ```elm
-UrlChanged url ->
-    follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.orders)
-        |> Tuple.mapFirst controlsShowing
-
 -- the Select and the checkbox show what the list's rule says
 controlsShowing : Model -> Model
 controlsShowing model =
@@ -1185,7 +1213,8 @@ ownedBy me current =
 ```
 
 In `init`, make the list, give its state to `fromQueryString` with the query of the first URL and
-follow that step: it carries the first request, so there is exactly one. The sort ids
+follow that step: it carries the first request, so there is exactly one. Set `route` with `routeFromUrl`
+there, and end with `controlsShowing` too. The sort ids
 in `sort=` are your `Table.columnId` strings, so `Table.columnId "createdAt"` must be what
 the backend sorts on; `request.limit` is the page size (the table's `pageSize`), and
 `request.offset` is `(page - 1) * pageSize`.
@@ -1258,7 +1287,8 @@ Traps:
 - Give the columns no filter of their own (`Table.filterText`...): the backend reads `request.rule`
   for filters and `request.query` for search, sort and page only.
 - Write the address only from steps that asked for rows (`List.isEmpty step.requests`), and
-  give every `UrlChanged` to `fromQueryString` (no guard: the list ignores its own address).
+  give every address of this page to `fromQueryString` (no guard: the list ignores its own address). The
+  address of another page never goes to the list: compare the path first (`routeFromUrl`).
 - A refresh after you changed a row on the server is `ServerList.refresh`; a change on the screen is `ServerList.mapRows`.
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
@@ -1917,6 +1947,7 @@ The model holds no copy of the scope. `follow` is the one of recipe 11 (with
 FiltersChanged filters ->
     follow model (ServerList.setParams (toParams filters) model.invoices)
 
+-- while the invoices page stays open; opening it, and the address of another page, are in recipe 11
 UrlChanged url ->
     follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.invoices)
 ```
@@ -2755,7 +2786,9 @@ Checklist, for every page. These are the things that Klar cannot choose for you:
 - [ ] A `SegmentedControl` has at most about five short options. More, or long texts, become a block of
       lines: use a `Select`.
 - [ ] `Tabs` whose tab comes from the route: `Tabs.reveal` when the page opens and after every `Tabs.setActive`, or
-      the sixth tab is open and out of sight. (`Tabs.links` has no state and needs nothing.)
+      the sixth tab is open and out of sight. `Tabs.links` has no `reveal`: the strip starts at the current
+      tab in Chrome and Edge 133 and later, and at the first tab in other browsers, Safari on an iPhone too.
+      Give it few tabs with short names, or use `Tabs.view` with `Tabs.reveal` when the strip is long.
 - [ ] A `WorkQueue` needs no `narrow` of yours and no `Splitter` around it. After a decision `WorkQueue.focusSelected`
       shows the list, `WorkQueue.focusDetail` the next record.
 - [ ] The browser test opens the page at 390px and calls `checkPage` ([scripts/lib/browser.mjs](../scripts/lib/browser.mjs)),
