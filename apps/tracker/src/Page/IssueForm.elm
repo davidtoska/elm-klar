@@ -16,9 +16,11 @@ another", and a draft that a lost session gives back.
 -}
 
 import Api exposing (Failure, IssueDetail)
+import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.Releases as CopyReleases
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
@@ -65,6 +67,7 @@ type alias Model =
     , users : Remote (List Api.User)
     , statuses : List Api.Status
     , sprints : Remote (List Api.Sprint)
+    , releases : Remote (List Release)
     , epics : Remote (List Api.Issue)
     , labels : Remote (List Api.Label)
     , scopeFor : Maybe Int
@@ -87,6 +90,7 @@ type Msg
     | GotUsers (Result Failure (List Api.User))
     | GotProject Int (Result Failure Api.ProjectDetail)
     | GotSprints Int (Result Failure (Api.Page Api.Sprint))
+    | GotReleases Int (Result Failure (List Release))
     | GotEpics Int (Result Failure (Api.Page Api.Issue))
     | Reload
     | ResolverMsg ConflictResolver.Msg
@@ -134,6 +138,7 @@ init ctx target draft =
                     Remote.NotAsked
             , statuses = []
             , sprints = Remote.NotAsked
+            , releases = Remote.NotAsked
             , epics = Remote.NotAsked
             , labels = Remote.NotAsked
             , scopeFor = Nothing
@@ -190,12 +195,14 @@ ensureProject ctx model =
                         ( { model
                             | scopeFor = Just projectId
                             , sprints = Remote.refresh model.sprints
+                            , releases = Remote.refresh model.releases
                             , epics = Remote.refresh model.epics
                             , labels = Remote.refresh model.labels
                           }
                         , Cmd.batch
                             [ Api.get ("projects/" ++ String.fromInt projectId) Api.projectDetailDecoder (GotProject projectId)
                             , Api.get ("sprints?project=" ++ project.key ++ "&state=planned,active&pageSize=50") Api.sprintPageDecoder (GotSprints projectId)
+                            , Api.get ("releases?project=" ++ project.key) Api.Releases.listDecoder (GotReleases projectId)
                             , Api.get ("issues?project=" ++ project.key ++ "&type=epic&pageSize=200&sort=key&dir=asc") Api.issuePageDecoder (GotEpics projectId)
                             ]
                         )
@@ -211,35 +218,10 @@ names : Model -> Conflict.Names
 names model =
     { users = Remote.toMaybe model.users |> Maybe.withDefault [] |> List.map (\u -> ( u.id, u.name )) |> Dict.fromList
     , sprints = Remote.toMaybe model.sprints |> Maybe.withDefault [] |> List.map (\s -> ( s.id, s.name )) |> Dict.fromList
+    , releases = Remote.toMaybe model.releases |> Maybe.withDefault [] |> List.map (\x -> ( x.id, x.name )) |> Dict.fromList
     , epics = Remote.toMaybe model.epics |> Maybe.withDefault [] |> List.map (\e -> ( e.id, e.key ++ " " ++ e.title )) |> Dict.fromList
     , statuses = model.statuses |> List.map (\s -> ( s.key, s.name )) |> Dict.fromList
     }
-
-
-{-| The record's own choices as options, so a select shows its label before the lists arrive.
--}
-withRecordOptions : IssueDetail -> Form.State () -> Form.State ()
-withRecordOptions detail state =
-    let
-        issue =
-            detail.issue
-
-        option field id name =
-            case id of
-                Just value ->
-                    if name == "" then
-                        identity
-
-                    else
-                        Form.setOption field (Select.option value name)
-
-                Nothing ->
-                    identity
-    in
-    state
-        |> option fields.assignee issue.assigneeId issue.assigneeName
-        |> option fields.sprint issue.sprintId issue.sprintName
-        |> option fields.parent issue.parentId issue.parentKey
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
@@ -261,7 +243,7 @@ update ctx msg model =
                     if Form.get fields.project state /= Form.get fields.project model.form then
                         ensureProject ctx
                             { model
-                                | form = Form.set fields.sprint Nothing (Form.set fields.parent Nothing (Form.set fields.labels [] state))
+                                | form = state |> Form.set fields.sprint Nothing |> Form.set fields.release Nothing |> Form.set fields.parent Nothing |> Form.set fields.labels []
                                 , scopeFor = Nothing
                                 , statuses = []
                             }
@@ -410,7 +392,7 @@ update ctx msg model =
             case model.conflict of
                 Just theirs ->
                     ( { model
-                        | form = Spec.fill theirs model.form |> withRecordOptions theirs
+                        | form = Spec.fill theirs model.form |> Spec.withRecordOptions theirs
                         , record = Remote.Loaded theirs
                         , conflict = Nothing
                         , resolver = ConflictResolver.reset model.resolver
@@ -431,7 +413,7 @@ update ctx msg model =
                     Ok detail ->
                         let
                             loaded =
-                                Spec.fill detail model.form |> withRecordOptions detail
+                                Spec.fill detail model.form |> Spec.withRecordOptions detail
 
                             restored =
                                 case model.draft of
@@ -532,6 +514,13 @@ update ctx msg model =
                 , Cmd.none
                 , Nothing
                 )
+
+        GotReleases projectId result ->
+            if Form.get fields.project model.form /= Just projectId then
+                ( model, Cmd.none, Nothing )
+
+            else
+                ( { model | releases = Remote.settle model.releases (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
 
         GotEpics projectId result ->
             if Form.get fields.project model.form /= Just projectId then
@@ -694,6 +683,10 @@ editorView ctx model =
         sprints =
             Remote.map (List.map (\s -> intOption s.id (s.name ++ " (" ++ s.state ++ ")"))) model.sprints
 
+        -- A release that is out takes no issues; the record's own stays as its option.
+        releases =
+            Remote.map (List.filter Api.Releases.planned >> List.map (\x -> intOption x.id x.name)) model.releases
+
         epics =
             Remote.map (List.map (\e -> intOption e.id (e.key ++ " " ++ e.title))) model.epics
 
@@ -738,6 +731,7 @@ editorView ctx model =
                         , Form.numberInput v fields.estimate [ NumberInput.settings settings ]
                         , Form.select v fields.assignee users [ Select.clearable, Select.placeholder (Copy.unassigned l), Select.settings settings ]
                         , Form.select v fields.sprint sprints [ Select.clearable, Select.placeholder (Copy.noSprint l), Select.settings settings ]
+                        , Form.select v fields.release releases [ Select.clearable, Select.placeholder (CopyReleases.noRelease l), Select.settings settings ]
                         , Form.select v fields.parent epics [ Select.clearable, Select.placeholder (Copy.noParent l), Select.settings settings ]
                         , Form.datePicker v fields.startDate (picker [])
                         , Form.datePicker v fields.dueDate (picker [])

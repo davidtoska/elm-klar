@@ -206,7 +206,8 @@ test('S20 backlog: WEB in one grouped table, the group footers equal the API, dr
   await page.send('Network.clearBrowserCookies');
   await signIn(page, server.url, people.ada);
   await goto(page, `${server.url}/backlog`);
-  await page.wait('document.querySelectorAll("tbody tr, [role=row]").length > 5', 'the rows of the backlog');
+  // The table draws skeleton rows while it loads: only a row with an issue key is a row of the answer.
+  await page.wait('Array.from(document.querySelectorAll("tbody tr, [role=row]")).filter(r => /WEB-\\d+/.test(r.innerText)).length > 5', 'the rows of the backlog');
   const drawn = await page.evaluate('(() => { const r = performance.getEntriesByType("resource").filter(e => e.name.includes("/backlog")).pop(); return r ? performance.now() - r.responseEnd : -1; })()');
   assert.ok(drawn >= 0 && drawn < 500, `the backlog draws in ${drawn} ms`);
   await see(page, `${answer.total} issues, ${answer.points} points`);

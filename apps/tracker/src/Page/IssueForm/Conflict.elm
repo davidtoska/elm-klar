@@ -15,6 +15,7 @@ Every field of the form takes part; the resolver shows the ones that differ.
 import Api exposing (IssueDetail)
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.Releases as CopyReleases
 import Dict exposing (Dict)
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date exposing (Date)
@@ -33,6 +34,7 @@ type FieldId
     | FEstimate
     | FAssignee
     | FSprint
+    | FRelease
     | FParent
     | FStart
     | FDue
@@ -44,6 +46,7 @@ type FieldId
 type alias Names =
     { users : Dict Int String
     , sprints : Dict Int String
+    , releases : Dict Int String
     , epics : Dict Int String
     , statuses : Dict String String
     }
@@ -51,12 +54,12 @@ type alias Names =
 
 emptyNames : Names
 emptyNames =
-    { users = Dict.empty, sprints = Dict.empty, epics = Dict.empty, statuses = Dict.empty }
+    { users = Dict.empty, sprints = Dict.empty, releases = Dict.empty, epics = Dict.empty, statuses = Dict.empty }
 
 
 ids : Ids FieldId
 ids =
-    Ids.list key [ FType, FTitle, FDescription, FStatus, FPriority, FEstimate, FAssignee, FSprint, FParent, FStart, FDue, FLabels ]
+    Ids.list key [ FType, FTitle, FDescription, FStatus, FPriority, FEstimate, FAssignee, FSprint, FRelease, FParent, FStart, FDue, FLabels ]
 
 
 key : FieldId -> String
@@ -85,6 +88,9 @@ key id =
 
         FSprint ->
             "sprint"
+
+        FRelease ->
+            "release"
 
         FParent ->
             "parent"
@@ -152,6 +158,11 @@ sprintVersions =
     versions (.issue >> .sprintId) (Form.get fields.sprint)
 
 
+releaseVersions : Sides -> Versions Int
+releaseVersions =
+    versions .releaseId (Form.get fields.release)
+
+
 parentVersions : Sides -> Versions Int
 parentVersions =
     versions (.issue >> .parentId) (Form.get fields.parent)
@@ -196,6 +207,7 @@ fieldList l names base yours theirs =
     , ConflictResolver.fieldWith String.fromInt FEstimate (Copy.estimate l) (estimateVersions sides)
     , ConflictResolver.fieldWith (named names.users) FAssignee (Copy.assignee l) (assigneeVersions sides)
     , ConflictResolver.fieldWith (named names.sprints) FSprint (Copy.sprint l) (sprintVersions sides)
+    , ConflictResolver.fieldWith (named names.releases) FRelease (CopyReleases.release l) (releaseVersions sides)
     , ConflictResolver.fieldWith (named names.epics) FParent (Copy.parent l) (parentVersions sides)
     , ConflictResolver.fieldWith Date.toIso FStart (Copy.startDate l) (startVersions sides)
     , ConflictResolver.fieldWith Date.toIso FDue (Copy.dueDate l) (dueVersions sides)
@@ -232,6 +244,7 @@ apply l names base theirs resolver state =
         |> take String.fromInt FEstimate estimateVersions (Maybe.map toFloat >> Form.set fields.estimate)
         |> take (named names.users) FAssignee assigneeVersions (Form.set fields.assignee)
         |> take (named names.sprints) FSprint sprintVersions (Form.set fields.sprint)
+        |> take (named names.releases) FRelease releaseVersions (Form.set fields.release)
         |> take (named names.epics) FParent parentVersions (Form.set fields.parent)
         |> take Date.toIso FStart startVersions (Form.set fields.startDate)
         |> take Date.toIso FDue dueVersions (Form.set fields.dueDate)

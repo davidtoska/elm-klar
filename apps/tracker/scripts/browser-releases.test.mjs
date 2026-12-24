@@ -36,6 +36,7 @@ async function choose(id, option) {
   await page.wait(`!!(${found})`, `the option ${option}`);
   await page.evaluate(`(${found}).setAttribute('data-option', 'now')`);
   await page.click('[data-option="now"]');
+  await page.wait('!document.querySelector("[role=option]")', 'the list to close');
 }
 
 const stat = (id, n) => page.wait(`(document.getElementById('${id}')?.innerText.match(/\\d+/) || [])[0] === '${n}'`, `${id} to be ${n}`);
@@ -130,5 +131,39 @@ test('E3 roles and print: a viewer and a lead of another project read, the notes
   await see(page, 'Finished issues');
   const guest = await apiSignIn(server.url, people.gus);
   assert.equal((await api(server.url, guest, 'GET', `/api/releases/${planned.id}`)).status, 403);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('E3 the form: a new issue gets its release, the edit form shows it, and an issue of a release that is out still saves', { timeout: 300000 }, async () => {
+  const cookie = await as(people.ada);
+  const releases = (await api(server.url, cookie, 'GET', '/api/releases?project=WEB')).body.items;
+  const planned = releases.find(r => r.state === 'planned');
+  const out = releases.find(r => r.state === 'released');
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-project")', 'the form');
+  await choose('issue-project', 'WEB');
+  await page.wait('!!document.querySelector("#issue-release")', 'the release field');
+  await page.text('#issue-title', 'Release: chosen in the form');
+  await page.click('#issue-type-group label', 'Story');
+  await choose('issue-priority', 'High');
+  await page.click('#issue-release');
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.textContent.includes(${JSON.stringify(planned.name)}))`, 'the planned release');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.textContent.includes(${JSON.stringify(out.name)}))`), false, 'a release that is out is no choice');
+  await page.key('Escape');
+  await choose('issue-release', planned.name);
+  await page.click('#issue-save');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the page of the new issue');
+  const key = (await page.evaluate('location.pathname')).split('/')[2];
+  assert.equal((await api(server.url, cookie, 'GET', '/api/issue-keys/' + key)).body.releaseName, planned.name);
+
+  // An issue that went out: the form shows its release and saves the title without a problem on it.
+  const gone = (await api(server.url, cookie, 'GET', `/api/issues?project=WEB&release=${out.id}&pageSize=1`)).body.items[0];
+  await goto(page, `${server.url}/issues/${gone.key}/edit`);
+  await page.wait(`(document.querySelector('#issue-release')?.innerText || document.querySelector('#issue-release')?.value || '').includes(${JSON.stringify(out.name)})`, 'the release of the record');
+  await page.text('#issue-title', 'Release: a new title afterwards');
+  await page.click('#issue-save');
+  await page.wait(`location.pathname === '/issues/${gone.key}'`, 'the saved issue');
+  const after = (await api(server.url, cookie, 'GET', '/api/issue-keys/' + gone.key)).body;
+  assert.deepEqual([after.title, after.releaseName], ['Release: a new title afterwards', out.name]);
   assert.deepEqual(problems(page, refusals), []);
 });

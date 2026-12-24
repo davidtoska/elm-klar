@@ -8,6 +8,7 @@ module Page.IssueForm.Spec exposing
     , fill
     , form
     , fromValues
+    , withRecordOptions
     )
 
 {-| The issue form, declared once. Labels are given per language with `Spec.label`, so one
@@ -19,12 +20,14 @@ values (the round-trip test uses it), the draft is what survives a lost session.
 import Api exposing (IssueDetail)
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.Releases as CopyReleases
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
+import Klar.Select as Select
 import Klar.Validate as Validate
 
 
@@ -38,6 +41,7 @@ type alias Fields =
     , estimate : Form.Field (Maybe Float)
     , assignee : Form.Field (Maybe Int)
     , sprint : Form.Field (Maybe Int)
+    , release : Form.Field (Maybe Int)
     , parent : Form.Field (Maybe Int)
     , startDate : Form.Field (Maybe Date)
     , dueDate : Form.Field (Maybe Date)
@@ -55,6 +59,7 @@ type alias Values =
     , estimate : Maybe Float
     , assignee : Maybe Int
     , sprint : Maybe Int
+    , release : Maybe Int
     , parent : Maybe Int
     , startDate : Maybe Date
     , dueDate : Maybe Date
@@ -74,6 +79,7 @@ form =
         |> Spec.with (Spec.number "Estimate" |> Spec.label Copy.estimate |> Spec.whole |> Spec.range 0 100)
         |> Spec.with (Spec.choice Ids.int "Assignee" |> Spec.label Copy.assignee |> Spec.serverKey "assigneeId")
         |> Spec.with (Spec.choice Ids.int "Sprint" |> Spec.label Copy.sprint |> Spec.serverKey "sprintId")
+        |> Spec.with (Spec.choice Ids.int "Release" |> Spec.label CopyReleases.release |> Spec.serverKey "releaseId")
         |> Spec.with (Spec.choice Ids.int "Parent epic" |> Spec.label Copy.parent |> Spec.serverKey "parentId")
         |> Spec.with (Spec.date "Start date" |> Spec.label Copy.startDate |> Spec.serverKey "startDate")
         |> Spec.with (Spec.date "Due date" |> Spec.label Copy.dueDate |> Spec.serverKey "dueDate")
@@ -117,11 +123,39 @@ fill detail state =
         |> Form.set fields.estimate (Just (toFloat issue.estimate))
         |> Form.set fields.assignee issue.assigneeId
         |> Form.set fields.sprint issue.sprintId
+        |> Form.set fields.release detail.releaseId
         |> Form.set fields.parent issue.parentId
         |> Form.set fields.startDate (Date.fromIso detail.startDate)
         |> Form.set fields.dueDate (Date.fromIso issue.dueDate)
         |> Form.set fields.labels issue.labels
         |> Form.markClean
+
+
+{-| The record's own choices as options, so a select shows its label before the lists arrive.
+-}
+withRecordOptions : IssueDetail -> Form.State () -> Form.State ()
+withRecordOptions detail state =
+    let
+        issue =
+            detail.issue
+
+        option field id name =
+            case id of
+                Just value ->
+                    if name == "" then
+                        identity
+
+                    else
+                        Form.setOption field (Select.option value name)
+
+                Nothing ->
+                    identity
+    in
+    state
+        |> option fields.assignee issue.assigneeId issue.assigneeName
+        |> option fields.sprint issue.sprintId issue.sprintName
+        |> option fields.release detail.releaseId detail.releaseName
+        |> option fields.parent issue.parentId issue.parentKey
 
 
 {-| Load form values into a form: what `Form.toValues` gives back is what went in.
@@ -138,6 +172,7 @@ fromValues v state =
         |> Form.set fields.estimate v.estimate
         |> Form.set fields.assignee v.assignee
         |> Form.set fields.sprint v.sprint
+        |> Form.set fields.release v.release
         |> Form.set fields.parent v.parent
         |> Form.set fields.startDate v.startDate
         |> Form.set fields.dueDate v.dueDate
@@ -163,6 +198,7 @@ encode { full, version } v =
             , ( "estimate", E.int (Maybe.map round v.estimate |> Maybe.withDefault 0) )
             , ( "assigneeId", nullable E.int v.assignee )
             , ( "sprintId", nullable E.int v.sprint )
+            , ( "releaseId", nullable E.int v.release )
             , ( "parentId", nullable E.int v.parent )
             , ( "startDate", E.string (day v.startDate) )
             , ( "dueDate", E.string (day v.dueDate) )
@@ -219,6 +255,7 @@ draftOf state =
         , ( "estimate", maybe E.float (Form.get fields.estimate state) )
         , ( "assignee", maybe E.int (Form.get fields.assignee state) )
         , ( "sprint", maybe E.int (Form.get fields.sprint state) )
+        , ( "release", maybe E.int (Form.get fields.release state) )
         , ( "parent", maybe E.int (Form.get fields.parent state) )
         , ( "start", maybe (Date.toIso >> E.string) (Form.get fields.startDate state) )
         , ( "due", maybe (Date.toIso >> E.string) (Form.get fields.dueDate state) )
@@ -236,6 +273,7 @@ type alias Draft =
     , estimate : Maybe Float
     , assignee : Maybe Int
     , sprint : Maybe Int
+    , release : Maybe Int
     , parent : Maybe Int
     , startDate : Maybe Date
     , dueDate : Maybe Date
@@ -265,6 +303,7 @@ decodeDraft draft state =
                 |> andMap (optional "estimate" D.float)
                 |> andMap (optional "assignee" D.int)
                 |> andMap (optional "sprint" D.int)
+                |> andMap (optional "release" D.int)
                 |> andMap (optional "parent" D.int)
                 |> andMap (day "start")
                 |> andMap (day "due")
@@ -282,6 +321,7 @@ decodeDraft draft state =
                 |> Form.set fields.estimate d.estimate
                 |> Form.set fields.assignee d.assignee
                 |> Form.set fields.sprint d.sprint
+                |> Form.set fields.release d.release
                 |> Form.set fields.parent d.parent
                 |> Form.set fields.startDate d.startDate
                 |> Form.set fields.dueDate d.dueDate

@@ -30,7 +30,7 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
-- **E3 (24 Dec 2026)**: releases (`server/releases.go`, `Page/Releases.elm`, `Page/Release.elm`, `scripts/browser-releases.test.mjs`). The release field is on the issue page, not yet on the create and edit form.
+- **E3 (24 Dec 2026)**: releases (`server/releases.go`, `Page/Releases.elm`, `Page/Release.elm`, `scripts/browser-releases.test.mjs`). The release field is on the issue page and on the create and edit form.
 - **E1 (24 Dec 2026)**: the roadmap of a project (`server/roadmap.go`, `Page/Roadmap.elm`, `Page/Schedule.elm`, `scripts/browser-roadmap.test.mjs`). Horizontal bars over quarters are a Klar gap: the roadmap is a grouped table, and the schedule draws the spans in a month (`TimeGrid.month`).
 - **S26 (24 Dec 2026)**: the quality pass is finished: failed loads and offline writes on every form (`scripts/browser-offline.test.mjs`), a suggested next sprint, the navigation in groups (Tracker, the current project, Administration, Views).
 - **S24 (17 Dec 2026)**: the live parts. `--simulate` (the demo of `npm start` gives it) and `--simulate-interval` make the company move; `GET /api/changes` is polled every 10 s with a Live mark that pauses it; the bell, `/inbox` (one item for each issue), Settings tabs Profile, Notifications and Shortcuts; `scripts/browser-live.test.mjs` (J13, C16).

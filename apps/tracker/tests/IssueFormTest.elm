@@ -22,6 +22,7 @@ sample =
     , estimate = Just 8
     , assignee = Just 5
     , sprint = Just 11
+    , release = Just 7
     , parent = Just 42
     , startDate = Date.fromParts 2026 12 1
     , dueDate = Date.fromParts 2026 12 18
