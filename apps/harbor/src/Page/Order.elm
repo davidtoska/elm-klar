@@ -21,6 +21,7 @@ import Copy
 import Copy.Order as O
 import Copy.Quotation as Q
 import Copy.Sales as T
+import Copy.Sourcing as S
 import Copy.Work as W
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -317,11 +318,30 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "orders"), label = Copy.kind ctx.locale "orders" }
-            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (Tuple.first >> .actions >> List.filter (\a -> a.id /= "amend-lines") >> List.map (actionButton ctx config)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq" ])) detail.actions)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config model))
         ]
+
+
+{-| The first line that is short leads to a request for offers with what is missing.
+-}
+requestOffers : Context -> Detail -> OrderView -> List (Html msg)
+requestOffers ctx detail order =
+    case ( List.any (\a -> a.id == "rfq") detail.actions, List.filter (\l -> l.availability.short > 0) order.lines ) of
+        ( True, line :: _ ) ->
+            [ Button.view
+                [ Button.secondary
+                , Button.id "order-request-offers"
+                , Button.href (Link.internal (Route.newRfq ctx.user.actor.org { product = line.product, quantity = line.availability.short, warehouse = "", needBy = line.due, order = detail.record.id }))
+                , Button.settings ctx.settings
+                ]
+                (S.requestOffers ctx.locale)
+            ]
+
+        _ ->
+            []
 
 
 actionButton : Context -> Config msg -> Action -> Html msg

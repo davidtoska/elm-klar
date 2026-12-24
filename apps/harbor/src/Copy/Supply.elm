@@ -34,7 +34,13 @@ module Copy.Supply exposing
     , nothingBelowHint
     , number
     , orderedQty
+    , place
+    , placeConsequence
+    , placeMessage
+    , placeSummary
+    , placeTitle
     , point
+    , previewOrder
     , product
     , projected
     , purchaseFacts
@@ -406,3 +412,33 @@ saveLines locale =
 lineProblem : Locale -> Int -> String -> String -> String
 lineProblem locale line column message =
     pick locale "Line " "Linje " ++ String.fromInt line ++ ", " ++ column ++ ": " ++ message
+
+
+previewOrder : Locale -> String
+previewOrder locale =
+    pick locale "Preview order" "Forhåndsvis ordre"
+
+
+place : Locale -> String
+place locale =
+    pick locale "Place" "Bestill"
+
+
+placeTitle : Locale -> String
+placeTitle locale =
+    pick locale "Place the picked purchases?" "Bestille de valgte innkjøpene?"
+
+
+placeMessage : Locale -> Int -> String
+placeMessage locale n =
+    pick locale (String.fromInt n ++ " picked.") (String.fromInt n ++ " valgt.")
+
+
+placeConsequence : Locale -> String
+placeConsequence locale =
+    pick locale "Each approved purchase is sent to its supplier. One that is not approved is refused, and the others still go." "Hvert godkjente innkjøp sendes til leverandøren. Et som ikke er godkjent, avvises, og de andre går likevel."
+
+
+placeSummary : Locale -> Int -> Int -> String
+placeSummary locale done refused =
+    pick locale (String.fromInt done ++ " placed, " ++ String.fromInt refused ++ " refused.") (String.fromInt done ++ " bestilt, " ++ String.fromInt refused ++ " avvist.")

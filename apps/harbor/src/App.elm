@@ -327,6 +327,12 @@ searchBox model =
         Just Screen.ShowInvoices ->
             Just "invoices-search"
 
+        Just Screen.ShowSuppliers ->
+            Just "suppliers-search"
+
+        Just Screen.ShowRfqs ->
+            Just "rfqs-search"
+
         Just Screen.ShowProducts ->
             Just "products-search"
 
@@ -373,10 +379,10 @@ createAction model =
         Just Screen.ShowInvoices ->
             model.pages.invoices.create
 
-        Just Screen.ShowProducts ->
-            Desk.createProduct model.pages.desk
+        Just other ->
+            Desk.created other model.pages.desk
 
-        _ ->
+        Nothing ->
             Nothing
 
 
@@ -398,6 +404,9 @@ editHref model =
 
         Just Screen.ShowProduct ->
             Remote.toMaybe model.pages.desk.product |> Maybe.andThen (.actions >> edit)
+
+        Just Screen.ShowSupplier ->
+            Remote.toMaybe model.pages.desk.sourcing.supplier |> Maybe.andThen (.actions >> edit)
 
         _ ->
             Nothing

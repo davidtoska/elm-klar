@@ -100,6 +100,14 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H30 notes (suppliers, requests for offers)
+
+- `Tooltip.wrap` around a `Button.ariaDisabled` is what "cannot be awarded, and why" needed: focusable, and the reason is in the page's text.
+- `Compare` marks every other offer against the first; for offers the interesting mark is the best value of a row (lowest cost, earliest day), which it cannot show. Library request.
+- `Form.setOptions` with ids and labels let "Invite these suppliers" fill a searching multi-select without a round trip.
+- `Table.selectable` has no form with a `Bool`, so a list whose rows only some people may pick writes a second attribute in its place.
+- A list page over `ServerList` was 150 equal lines per page. `Listing.elm` has them once; the older lists keep their copy.
+
 ## H32 notes (approval policies, outbox)
 
 - `RuleBuilder` with `Rule.bareField` and `withOperators` was enough for a rule that runs in Go: the stored JSON, the sentence in both languages, the count and the errors came without code of our own but the debounce of the count.

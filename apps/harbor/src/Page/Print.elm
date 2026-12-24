@@ -8,6 +8,7 @@ nav and with whole tables, RECIPES 15); there is no Print button, the browser's 
 
 import Api.Delivery exposing (Note, NoteLine, PickRow)
 import Api.Print exposing (Document(..), Quote, QuoteLine)
+import Api.Supply exposing (Purchase)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Money as Money
@@ -26,6 +27,9 @@ view document =
         QuoteDoc quote ->
             quoteView quote
 
+        PurchaseDoc number purchase ->
+            purchaseView number purchase
+
 
 page : List (Html msg) -> Html msg
 page =
@@ -34,7 +38,7 @@ page =
 
 facts : List ( String, String ) -> Html msg
 facts items =
-    Html.dl []
+    Html.dl [ Attr.style "display" "grid", Attr.style "grid-template-columns" "max-content 1fr", Attr.style "gap" "4px 24px", Attr.style "margin" "16px 0" ]
         (List.concatMap (\( label, value ) -> [ Html.dt [] [ Html.text label ], Html.dd [] [ Html.text value ] ]) items)
 
 
@@ -43,13 +47,13 @@ table heads rows =
     Html.table [ Attr.style "width" "100%", Attr.style "border-collapse" "collapse" ]
         [ Html.thead []
             [ Html.tr []
-                (List.map (\( text, right ) -> Html.th [ Attr.style "text-align" (align right) ] [ Html.text text ]) heads)
+                (List.map (\( text, right ) -> Html.th [ Attr.style "text-align" (align right), Attr.style "padding" "4px 8px" ] [ Html.text text ]) heads)
             ]
         , Html.tbody []
             (List.map
                 (\cells ->
                     Html.tr [ Attr.class "print-row" ]
-                        (List.map2 (\( _, right ) cell -> Html.td [ Attr.style "text-align" (align right) ] [ Html.text cell ]) heads cells)
+                        (List.map2 (\( _, right ) cell -> Html.td [ Attr.style "text-align" (align right), Attr.style "padding" "4px 8px" ] [ Html.text cell ]) heads cells)
                 )
                 rows
             )
@@ -124,4 +128,40 @@ quoteView quote =
         , facts [ ( w Customer, quote.customer ), ( w ValidUntil, quote.validUntil ) ]
         , table [ ( w Product, False ), ( w Quantity, True ), ( w Price, True ), ( w Net, True ) ] (List.map row quote.lines)
         , facts [ ( w Net, money quote.net ), ( w Vat, money quote.vat ), ( w Total, money quote.gross ) ]
+        ]
+
+
+{-| The order as the supplier gets it. The suppliers have no language of their own, so it is in English.
+A purchase that is not placed yet says so: the document is a preview until then.
+-}
+purchaseView : String -> Purchase -> Html msg
+purchaseView number purchase =
+    let
+        w =
+            P.word P.En
+
+        money minor =
+            Money.fromMinor (Money.currency purchase.currency |> Maybe.withDefault Money.nok) minor |> Maybe.map (Money.toString (P.locale P.En)) |> Maybe.withDefault (String.fromInt minor)
+
+        preview =
+            List.member purchase.status [ "draft", "awaiting approval", "approved", "rejected" ]
+    in
+    page
+        [ Html.h1 []
+            [ Html.text
+                (w
+                    (if preview then
+                        PurchasePreview
+
+                     else
+                        PurchaseOrder
+                    )
+                    ++ " "
+                    ++ number
+                )
+            ]
+        , facts [ ( w Supplier, purchase.supplierTitle ), ( w DeliverTo, purchase.warehouseTitle ), ( w DeliveryDate, purchase.due ) ]
+        , table [ ( w Product, False ), ( w Quantity, True ), ( w Price, True ), ( w DeliveryDate, False ), ( w Total, True ) ]
+            (List.map (\line -> [ line.sku ++ " · " ++ line.title, String.fromInt line.quantity, money line.cost, line.due, money line.amount ]) purchase.lines)
+        , facts [ ( w Shipping, money purchase.shipping ), ( w Total, money purchase.total ) ]
         ]

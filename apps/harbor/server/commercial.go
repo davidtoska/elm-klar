@@ -72,12 +72,44 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 	if !contains([]string{"NOK", "EUR"}, f["currency"]) {
 		return r, invalid("currency", "Choose NOK or EUR.")
 	}
-	offer, e := o.add("offers", "Offer · "+r.Title, "submitted", r.ID, "", r.Supplier, Object{"order": str(r.Data, "order"), "rfq": r.ID, "product": str(r.Data, "product"), "quantity": q, "minimum": minimum, "price": price, "shipping": shipping, "total": q*price + shipping, "currency": f["currency"], "due": due, "evidence": f["reason"]})
+	if until := f["validUntil"]; until != "" && until < todayString() {
+		return r, invalid("validUntil", "The date is in the past.")
+	}
+	supplier := r.Supplier
+	if supplier == "" {
+		if supplier = o.actor.Scope; o.actor.Role != "supplier" {
+			supplier = f["supplier"]
+		}
+		if !contains(invitedTo(r), supplier) {
+			return r, invalid("supplier", "Choose one of the invited suppliers.")
+		}
+	}
+	party, e := getRecord(o.db, r.Org, supplier)
 	if e != nil {
 		return r, e
 	}
-	r.Status = "answered"
-	r.Data["offer"] = offer.ID
+	if e = o.replaceOffer(r, supplier); e != nil {
+		return r, e
+	}
+	title := "Offer · " + r.Title
+	if r.Supplier == "" {
+		title = party.Title + " · " + r.Title
+	}
+	offer, e := o.add("offers", title, "submitted", r.ID, "", supplier, Object{"order": str(r.Data, "order"), "rfq": r.ID, "product": str(r.Data, "product"), "quantity": q, "minimum": minimum, "price": price, "shipping": shipping, "total": q*price + shipping, "currency": f["currency"], "due": due, "validUntil": f["validUntil"], "evidence": f["reason"]})
+	if e != nil {
+		return r, e
+	}
+	answered, e := o.allAnswered(r)
+	if e != nil {
+		return r, e
+	}
+	r.Status = "open"
+	if answered {
+		r.Status = "answered"
+	}
+	if r.Supplier != "" {
+		r.Data["offer"] = offer.ID
+	}
 	if e = o.save(&r); e != nil {
 		return r, e
 	}
@@ -114,13 +146,7 @@ func (o Operation) chooseOffer(order Record) (Record, error) {
 		return order, invalid("offer", "Discontinued products cannot fulfill new purchases.")
 	}
 	if str(offer.Data, "due") > str(order.Data, "due") {
-		var allowance int64
-		for _, line := range objects(order.Data, "lines") {
-			if str(line, "revisedDue") >= str(offer.Data, "due") {
-				allowance += num(line, "lateQuantity")
-			}
-		}
-		if allowance < q {
+		if laterAccepted(order, "", str(offer.Data, "due")) < q {
 			return order, invalid("offer", "This offer misses the original delivery date. Obtain a customer-accepted site-specific change first.")
 		}
 	}

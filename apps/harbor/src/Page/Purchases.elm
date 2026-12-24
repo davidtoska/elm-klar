@@ -1,27 +1,33 @@
-module Page.Purchases exposing (Model, Msg, Out, enter, init, update, view)
+module Page.Purchases exposing (Model, Msg, Out, enter, init, overlays, update, view)
 
 {-| Screen 14, Purchases (H17): a `ServerList` over `P/purchases` with search, sort, pages, a
 state filter as a parameter of the list and the whole query in the address. A row opens the
-purchase page; the late ones say so in a column.
+purchase page; the late ones say so in a column. The buyer places the approved ones of the picked
+rows in one step (H30); the answer names each that was refused, and why.
 -}
 
 import Api exposing (Failure)
+import Api.Delivery exposing (Released)
 import Api.Records
 import Context exposing (Context)
 import Copy
 import Copy.Supply as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Klar.Theme as Theme
 import Narrowed
 import Route
 import Ui
@@ -43,6 +49,10 @@ type alias Row =
 type alias Model =
     { list : ServerList.State String Row
     , asked : Bool
+    , dialog : ConfirmDialog.State
+    , pending : List String
+    , placed : Maybe (List Released)
+    , sequence : Int
     }
 
 
@@ -51,6 +61,12 @@ type Msg
     | Answered ServerList.Request (Result Failure (ServerList.Answer Row))
     | SetStatus String
     | ClearFilters
+    | Ask
+    | Confirm
+    | Cancel
+    | DialogMsg ConfirmDialog.Msg
+    | Placed (Result Failure (List Released))
+    | Dismiss
 
 
 statuses : List String
@@ -66,6 +82,10 @@ init =
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Descending ) ]
             |> .state
     , asked = False
+    , dialog = ConfirmDialog.init "purchases-place-dialog"
+    , pending = []
+    , placed = Nothing
+    , sequence = 0
     }
 
 
@@ -89,8 +109,8 @@ enter scope query model =
         )
 
 
-update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
-update scope msg model =
+update : String -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update seed scope msg model =
     case msg of
         ListMsg inner ->
             follow scope model (ServerList.update inner model.list)
@@ -112,6 +132,97 @@ update scope msg model =
 
         ClearFilters ->
             follow scope model (ServerList.fromQueryString "" model.list)
+
+        Ask ->
+            case ServerList.target Ids.string model.list of
+                Just (ServerList.Picked ids) ->
+                    ConfirmDialog.open "purchases-place" model.dialog
+                        |> (\( dialog, cmd ) -> ( { model | dialog = dialog, pending = ids, placed = Nothing }, Cmd.map DialogMsg cmd, Ok Nothing ))
+
+                _ ->
+                    ( model, Cmd.none, Ok Nothing )
+
+        Confirm ->
+            ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
+            , Api.Delivery.bulk scope "purchases" "place" (seed ++ "-place-" ++ String.fromInt model.sequence) model.pending Placed
+            , Ok Nothing
+            )
+
+        Cancel ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, Ok Nothing )
+
+            else
+                close model
+
+        DialogMsg inner ->
+            ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Ok Nothing ))
+
+        Placed (Ok results) ->
+            let
+                ( closed, closeCmd, _ ) =
+                    close { model | placed = Just results }
+
+                ( refreshed, listCmd, out ) =
+                    follow scope closed (ServerList.refresh (ServerList.mapTable Table.clearSelection closed.list).state)
+            in
+            ( refreshed, Cmd.batch [ closeCmd, listCmd ], out )
+
+        Placed (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, Err () )
+
+            else
+                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
+
+        Dismiss ->
+            ( { model | placed = Nothing }, Cmd.none, Ok Nothing )
+
+
+close : Model -> ( Model, Cmd Msg, Out )
+close model =
+    ConfirmDialog.close model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog, pending = [] }, Cmd.map DialogMsg cmd, Ok Nothing ))
+
+
+overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)
+overlays ctx toMsg model =
+    [ ConfirmDialog.view (DialogMsg >> toMsg)
+        [ ConfirmDialog.tone Theme.Info
+        , ConfirmDialog.message (T.placeMessage ctx.locale (List.length model.pending))
+        , ConfirmDialog.consequences [ T.placeConsequence ctx.locale ]
+        , ConfirmDialog.confirmLabel (T.place ctx.locale)
+        , ConfirmDialog.onConfirm (toMsg Confirm)
+        , ConfirmDialog.onCancel (toMsg Cancel)
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.dialog
+        (T.placeTitle ctx.locale)
+    ]
+
+
+{-| What the last placement did: how many, and the refused ones with their reasons.
+-}
+placedView : Context -> (Msg -> msg) -> List Released -> Html msg
+placedView ctx toMsg results =
+    let
+        refused =
+            List.filter (not << .done) results
+    in
+    Alert.viewWith
+        [ Alert.id "purchases-place-result"
+        , Alert.tone
+            (if List.isEmpty refused then
+                Theme.Success
+
+             else
+                Theme.Warning
+            )
+        , Alert.onDismiss (toMsg Dismiss)
+        , Alert.settings ctx.settings
+        ]
+        [ Html.text (T.placeSummary ctx.locale (List.length results - List.length refused) (List.length refused))
+        , Html.ul [] (List.map (\r -> Html.li [] [ Html.text (r.title ++ ": " ++ r.reason) ]) refused)
+        ]
 
 
 follow : (String -> String) -> Model -> ServerList.Step String Row -> ( Model, Cmd Msg, Out )
@@ -200,8 +311,21 @@ view ctx config model =
             , SegmentedControl.settings settings
             ]
         , Narrowed.note ctx "purchases" (Route.listHref org "purchases" "") (List.filter (\( name, _ ) -> name /= "status") (ServerList.params model.list))
+        , Maybe.map (placedView ctx config.toMsg) model.placed |> Maybe.withDefault (Html.text "")
         , ServerList.viewTable (ListMsg >> config.toMsg)
-            [ Table.ariaLabel (T.purchasesList locale)
+            [ Table.bulkActions
+                (if ctx.can "purchases.place" then
+                    [ Button.view [ Button.small, Button.id "purchases-place", Button.onClick (config.toMsg Ask), Button.settings settings ] (T.place locale) ]
+
+                 else
+                    []
+                )
+            , if ctx.can "purchases.place" then
+                Table.selectable
+
+              else
+                Table.rowLabel .title
+            , Table.ariaLabel (T.purchasesList locale)
             , Table.settings settings
             , Table.columns
                 [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]

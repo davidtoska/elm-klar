@@ -52,6 +52,12 @@ type Screen
     | ShowProducts
     | ShowProduct
     | ShowProductForm
+    | ShowSuppliers
+    | ShowSupplier
+    | ShowSupplierForm
+    | ShowRfqs
+    | ShowRfq
+    | ShowRfqForm
     | ShowSchedule
     | ShowPolicies
     | ShowIntegrations
@@ -81,6 +87,14 @@ allowedScreen user route =
 
             else
                 ShowRecords
+
+        -- A supplier keeps the plain records of its own scope.
+        sourcing page =
+            if user.actor.role == "supplier" then
+                ShowRecords
+
+            else
+                page
     in
     case route.page of
         Route.Home ->
@@ -178,8 +192,26 @@ allowedScreen user route =
         Route.Kind "products" ->
             catalogue ShowProducts
 
+        Route.Kind "suppliers" ->
+            sourcing ShowSuppliers
+
+        Route.Kind "rfqs" ->
+            sourcing ShowRfqs
+
         Route.Kind _ ->
             ShowRecords
+
+        Route.Item "suppliers" "new" ->
+            ShowSupplierForm
+
+        Route.Item "suppliers" _ ->
+            sourcing ShowSupplier
+
+        Route.Item "rfqs" "new" ->
+            ShowRfqForm
+
+        Route.Item "rfqs" _ ->
+            sourcing ShowRfq
 
         Route.Item "customers" "new" ->
             ShowCustomerForm
@@ -222,6 +254,9 @@ allowedScreen user route =
 
         Route.Edit "products" _ ->
             catalogue ShowProductForm
+
+        Route.Edit "suppliers" _ ->
+            ShowSupplierForm
 
         Route.Edit _ _ ->
             ShowCustomerForm

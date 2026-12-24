@@ -42,6 +42,12 @@ names kind =
         "outbox" ->
             [ "status" ]
 
+        "suppliers" ->
+            [ "currency" ]
+
+        "rfqs" ->
+            [ "status", "quick", "supplier" ]
+
         "products" ->
             [ "branch", "status", "quick", "supplier" ]
 

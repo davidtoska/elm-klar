@@ -177,8 +177,11 @@ kindIcon kind =
 
 statusTone : String -> Theme.Tone
 statusTone status =
-    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed" ] then
+    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded" ] then
         Theme.Success
+
+    else if List.member status [ "declined", "replaced", "closed" ] then
+        Theme.Neutral
 
     else if List.member status [ "quarantined", "rejected", "disputed", "failed", "delivery failed", "delayed", "cancelled" ] then
         Theme.Danger

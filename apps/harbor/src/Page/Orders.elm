@@ -186,7 +186,7 @@ update ctx env msg model =
 
         ConfirmRelease ->
             ( { model | dialog = ConfirmDialog.setBusy model.dialog, sequence = model.sequence + 1 }
-            , Delivery.bulkOrders env.scope model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
+            , Delivery.bulk env.scope "orders" model.action (ctx.keySeed ++ "-" ++ model.action ++ "-" ++ String.fromInt model.sequence) model.pending ReleaseReply
             , Ok Nothing
             )
 

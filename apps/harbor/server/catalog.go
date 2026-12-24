@@ -180,7 +180,9 @@ func actionCatalog(kind string) []Action {
 			entry("receive", text("Receive goods", "Motta varer"), text("Post a receipt and separate usable and quarantined batches in one transaction.", "Bokfør mottaket og skill brukbare og karantenerte partier i én transaksjon."), "warehouse", "placed|acknowledged|partially received|delayed", quantityField, optional("damaged", "Damaged quantity", "Included in received quantity. Requires evidence when nonzero.").is("quantity"), field("warehouse", "Warehouse", "Where the goods physically arrived.").lookup("warehouses"), reasonField),
 		}
 	case "rfqs":
-		return []Action{action("offer", "Submit supplier offer", "Retain original price, currency, shipping charge, minimum quantity and delivery promise.", "supplier procurement", "open", field("price", "Unit price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice"), optional("shipping", "Shipping charge", "A missing optional charge is explicitly zero.").money(""), field("minimum", "Minimum order quantity", "Whole units.").is("quantity"), quantityField, dateField, reasonField)}
+		return rfqActions()
+	case "suppliers":
+		return supplierActions()
 	case "order-changes":
 		return []Action{
 			action("commercial-review", "Approve commercial consequence", "Review this exact change independently of its proposer.", "commercial manager", "commercial review", reasonField),
@@ -291,6 +293,10 @@ func createAction(kind string) (Action, bool) {
 		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer system", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
 	case "products":
 		return entry("create", text("New product", "Nytt produkt"), text("Add a product to the catalogue. Its price is the standard price from today.", "Legg et produkt til katalogen. Prisen er standardprisen fra i dag."), "procurement manager", "", productFields()...), true
+	case "suppliers":
+		return createSupplierAction(), true
+	case "rfqs":
+		return createRfqAction(), true
 	case "incidents":
 		return action("create", "Report incident", "The incident alone does not release or quarantine stock.", "sales warehouse quality planner customer", "", field("title", "Incident title", "").is("text"), optional("target", "Related record", "").is("text"), multiline("notes", "Evidence and impact", "").is("multiline")), true
 	case "work-items":

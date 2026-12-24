@@ -173,6 +173,9 @@ orderOverlays model ctx =
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
 
+        ShowPurchases ->
+            Page.Purchases.overlays ctx (PurchasesMsg >> PagesMsg) model.pages.purchases
+
         other ->
             deskOverlays model ctx other
 
@@ -246,6 +249,24 @@ screenView model ctx =
             deskView model ctx
 
         ShowProductForm ->
+            deskView model ctx
+
+        ShowSuppliers ->
+            deskView model ctx
+
+        ShowSupplier ->
+            deskView model ctx
+
+        ShowSupplierForm ->
+            deskView model ctx
+
+        ShowRfqs ->
+            deskView model ctx
+
+        ShowRfq ->
+            deskView model ctx
+
+        ShowRfqForm ->
             deskView model ctx
 
         ShowSchedule ->

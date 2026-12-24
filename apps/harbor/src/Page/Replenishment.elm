@@ -11,6 +11,7 @@ import Api exposing (Failure)
 import Api.Supply as Supply exposing (Suggestion)
 import Context exposing (Context)
 import Copy
+import Copy.Sourcing as S
 import Copy.Supply as T
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -303,6 +304,18 @@ table config ctx model org rows =
             , Table.text (Table.columnId "currency") (T.currency locale) .currency [ Table.width 90 ]
             , Table.money (Table.columnId "amount") (T.amountNok locale) .amount [ Table.footerSum ]
             , Table.text (Table.columnId "due") (T.due locale) .due [ Table.width 120 ]
+            , Table.link (Table.columnId "offers")
+                (S.offers locale)
+                { text =
+                    \_ ->
+                        if ctx.can "rfqs.create" then
+                            S.requestOffers locale
+
+                        else
+                            ""
+                , target = \s -> Link.internal (Route.newRfq org { product = s.product, quantity = s.quantity, warehouse = s.warehouse, needBy = s.due, order = "" })
+                }
+                [ Table.unsortable, Table.width 150 ]
             ]
         , Table.groupBy (Table.columnId "supplier")
         , Table.selectable

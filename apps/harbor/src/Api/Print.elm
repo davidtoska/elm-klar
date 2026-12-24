@@ -1,11 +1,12 @@
 module Api.Print exposing (Document(..), Quote, QuoteLine, decoder, path)
 
-{-| The three documents of the print screen (screen 36): the delivery note of a delivery group
-(`P/deliveries/{number}`), the pick list of a day (`P/shipments/pick?date=`) and a quotation
-(`P/quotations/{id}`, its `view` block). The address says which: `#/print/{doc}/{id}`.
+{-| The documents of the print screen (screens 36 and 14): the delivery note of a delivery group
+(`P/deliveries/{number}`), the pick list of a day (`P/shipments/pick?date=`) a quotation
+(`P/quotations/{id}`, its `view` block) and a purchase order (`P/purchases/{id}`). The address says which: `#/print/{doc}/{id}`.
 -}
 
 import Api.Delivery as Delivery
+import Api.Supply as Supply
 import Json.Decode as D exposing (Decoder)
 
 
@@ -30,6 +31,7 @@ type Document
     = NoteDoc Delivery.Note
     | PickDoc String (List Delivery.PickRow)
     | QuoteDoc Quote
+    | PurchaseDoc String Supply.Purchase
 
 
 {-| Where a document is read from; `Nothing` for a document this screen does not know.
@@ -46,6 +48,9 @@ path doc id =
         "quotation" ->
             Just ("quotations/" ++ id)
 
+        "purchase-order" ->
+            Just ("purchases/" ++ id)
+
         _ ->
             Nothing
 
@@ -61,6 +66,9 @@ decoder doc id =
 
         "quotation" ->
             Just (D.map QuoteDoc quoteDecoder)
+
+        "purchase-order" ->
+            Just (D.map2 PurchaseDoc (D.at [ "view", "number" ] D.string) Supply.purchaseDecoder)
 
         _ ->
             Nothing

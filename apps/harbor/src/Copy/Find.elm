@@ -126,6 +126,12 @@ create locale kind =
         "products" ->
             pick locale "New product" "Nytt produkt"
 
+        "suppliers" ->
+            pick locale "New supplier" "Ny leverandør"
+
+        "rfqs" ->
+            pick locale "New request for offers" "Ny tilbudsforespørsel"
+
         "invoices" ->
             pick locale "Register supplier invoice" "Registrer leverandørfaktura"
 

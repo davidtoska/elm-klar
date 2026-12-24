@@ -231,6 +231,10 @@ func (o Operation) create(kind string) (Record, error) {
 		data = Object{"customer": c.ID, "product": p.ID, "price": num(p.Data, "price"), "quantity": q, "currency": str(p.Data, "currency"), "due": due, "notes": f["notes"]}
 	case "products":
 		return o.createProduct()
+	case "suppliers":
+		return o.createSupplier()
+	case "rfqs":
+		return o.createRfq()
 	case "incidents":
 		status = "open"
 		if f["target"] != "" {
@@ -356,7 +360,9 @@ func (o Operation) change(r Record) (Record, error) {
 	case "purchases":
 		return o.purchase(r)
 	case "rfqs":
-		return o.supplierOffer(r)
+		return o.changeRfq(r)
+	case "suppliers":
+		return o.changeSupplier(r)
 	case "order-changes":
 		return o.orderChange(r)
 	case "stock":

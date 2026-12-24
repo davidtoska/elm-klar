@@ -288,7 +288,7 @@ func canRead(a Actor, r Record) bool {
 	case "customer":
 		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "documents", "attachments"}, r.Kind) && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
 	case "supplier":
-		return r.Supplier == a.Scope && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
+		return (r.Supplier == a.Scope || (r.Kind == "rfqs" && contains(stringsIn(r.Data, "invited"), a.Scope))) && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
 	default:
 		return r.Kind != "notifications" || str(r.Data, "owner") == a.ID
 	}
@@ -306,6 +306,13 @@ func projected(a Actor, r Record) Record {
 		}
 		if _, ok := r.Data["lines"]; ok {
 			r.Data["lines"] = lines
+		}
+	}
+	if a.Role == "supplier" && r.Kind == "rfqs" && r.Supplier == "" {
+		// Who else was asked, for whom, and who won is the buyer's.
+		r.Parent, r.Customer = "", ""
+		for _, k := range []string{"invited", "order", "offer", "awardedTo", "purchase", "selectionReason", "closeReason"} {
+			delete(r.Data, k)
 		}
 	}
 	if a.Role == "customer" {

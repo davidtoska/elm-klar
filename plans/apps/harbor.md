@@ -1776,7 +1776,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   in place; the grid shows 09:00 for a 09:00 Oslo booking on both sides of the March clock change.
   Fallback if a gesture cannot be driven in the browser test: assert through the keyboard path
   only and record it in FINDINGS. Run: `-run 'TestRebook|TestBooking|TestSuperseded|TestBacklog'`.
-- [ ] **H30 Suppliers and requests for offers.** Goal: the rest of signature B. Needs: H17. Server:
+- [x] **H30 HASH30 Suppliers and requests for offers.** (One request record with an `invited` list, not one per supplier; the request the order command `rfq` makes is still read.) Goal: the rest of signature B. Needs: H17. Server:
   supplier `create`, `edit`, the supplier `view` (on-time by month, lead time), rfqs `create`,
   `invite`, `award`, landed cost, `P/products/{id}/offers`, the bulk plan `place-purchases`.
   Client: `Page/Suppliers.elm`, `Page/Supplier.elm`, `Page/SupplierForm.elm`, `Page/Rfqs.elm`,

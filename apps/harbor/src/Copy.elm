@@ -91,7 +91,7 @@ kind locale name =
             pick locale "Order changes" "Ordreendringer"
 
         "rfqs" ->
-            pick locale "Supplier requests" "Leverandørforespørsler"
+            pick locale "Requests for offers" "Tilbudsforespørsler"
 
         "offers" ->
             pick locale "Supplier offers" "Leverandørtilbud"

@@ -523,6 +523,16 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 			return nil, e
 		}
 	}
+	if kind == "suppliers" && a.Role != "supplier" {
+		if page.Items, e = supplierRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "rfqs" {
+		if page.Items, e = rfqRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "purchases" {
 		if page.Items, e = purchaseRows(s.store.db, a, page.Items); e != nil {
 			return nil, e

@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H30, suppliers and requests for offers)
+
+Server: `server/suppliers.go` (the form's rules, the list columns, the page's measures from the same query as the delivery report) and `server/sourcing.go` (one request asks two to five suppliers; `offerRefusal` is the one answer to "can this offer be awarded" for the page, the form and the command; an award goes into the newest draft purchase of the supplier for the same warehouse, currency and order, or a new one). `GET P/products/{id}/offers`, `POST P/purchases/bulk/place`. The older request on an order (one record per supplier) is still read. Client: `Sourcing.elm` (the nested model), `Listing.elm` (the shared model of a list page), `Page/Suppliers|Supplier|SupplierForm|Rfqs|Rfq|RfqForm.elm`; the replenishment list and an order that is short link to a filled request. "Preview order" on a purchase opens `print/purchase-order/{id}`.
+Tests: `-run 'TestOffer|TestAward|TestLateOffer|TestSupplier|TestBulkPlace'`, elm-test `SupplierFormTest` (2), `scripts/browser-sourcing.test.mjs` (5: J20, a new request, the supplier's answer, suppliers with a 409 and the placement of picked purchases, sales and the warehouse).
+
 ## Status (H32, approval policies, outbox)
 
 Server: `server/policyedit.go` has the policy commands `create`, `edit`, `enable`, `disable` and `reorder`, `GET P/policies/rules`, `GET P/policies/count?target=&rule=` (documents of the last twelve months the rule would have caught) and `GET`/`PUT P/settings/matching` (percent, amount and freight, with bounds and a revision). Quotations and purchases must each keep one enabled policy without conditions, so no document is without a step. Client: `Page/Policies.elm` (the list per kind of document), `Page/PolicyForm.elm` (the editor), `Page/Integrations.elm` (outbox and limits), `Api/Policies.elm` (its `fields` is the client's copy of the server's facts).

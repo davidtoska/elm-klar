@@ -217,7 +217,7 @@ func (g *gen) requestsForOffers() {
 		answerBy := workday(g.today, -10-i*14)
 		local := fmt.Sprintf("rfq-%03d", i)
 		number := g.number("RFQ-", 1001)
-		g.put(local, "rfqs", number+" · "+p.title, "awarded", "", "", "", Object{"number": number, "product": p.id, "quantity": 50 + i*10, "due": answerBy.Format("2006-01-02"), "buyer": "lin", "currency": "NOK"})
+		g.put(local, "rfqs", number+" · "+p.title, "awarded", "", "", "", Object{"number": number, "product": p.id, "quantity": 50 + i*10, "due": answerBy.Format("2006-01-02"), "needBy": workday(answerBy, 14).Format("2006-01-02"), "warehouse": g.whs[wh], "invited": g.supplierIDs(i, i+1, i+2), "buyer": "lin", "currency": "NOK"})
 		cheapestLate := g.chance(30)
 		for k := 0; k < 3; k++ {
 			s := g.suppliers[(i+k)%len(g.suppliers)]
@@ -230,7 +230,48 @@ func (g *gen) requestsForOffers() {
 			if k == 1 {
 				status = "awarded"
 			}
-			g.put(fmt.Sprintf("offer-%03d-%d", i, k), "offers", g.number("OFF-", 1001)+" · "+s.name, status, g.id(local), "", s.id, Object{"product": p.id, "quantity": 50 + i*10, "price": price, "currency": "NOK", "due": workday(answerBy, delay).Format("2006-01-02"), "buyer": "lin", "rfq": g.id(local)})
+			g.put(fmt.Sprintf("offer-%03d-%d", i, k), "offers", g.number("OFF-", 1001)+" · "+s.name, status, g.id(local), "", s.id, Object{"product": p.id, "quantity": 50 + i*10, "price": price, "minimum": 10, "total": price * int64(50+i*10), "currency": "NOK", "due": workday(answerBy, delay).Format("2006-01-02"), "buyer": "lin", "rfq": g.id(local)})
+		}
+	}
+	g.openRequestsForOffers()
+}
+
+func (g *gen) supplierIDs(places ...int) []string {
+	ids := []string{}
+	for _, i := range places {
+		ids = append(ids, g.suppliers[i%len(g.suppliers)].id)
+	}
+	return ids
+}
+
+// openRequestsForOffers writes three requests to work with: one with every answer in, whose cheapest
+// offer comes too late and whose second is in EUR; one that waits for two answers; one nobody has answered.
+// It draws nothing from the generator, so the records after it are what they were.
+func (g *gen) openRequestsForOffers() {
+	pool := g.pool(0)
+	if len(pool) < 3 || g.err != nil {
+		return
+	}
+	answerBy, needBy := g.wd(5), g.wd(15)
+	for i, open := range []struct {
+		status  string
+		invited []int
+		answers []int
+	}{{"answered", []int{1, 3, 0}, []int{1, 3, 0}}, {"open", []int{0, 1, 2}, []int{1}}, {"open", []int{2, 4, 5}, nil}} {
+		p := pool[i]
+		quantity := int64(40 + i*20)
+		local := fmt.Sprintf("rfq-open-%d", i)
+		number := g.number("RFQ-", 1001)
+		g.put(local, "rfqs", number+" · "+p.title, open.status, "", "", "", Object{"number": number, "product": p.id, "quantity": quantity, "due": answerBy, "needBy": needBy, "warehouse": g.whs[0], "invited": g.supplierIDs(open.invited...), "buyer": "lin", "currency": "NOK",
+			"notes": "Deliver on pallets, one product per pallet."})
+		for k, at := range open.answers {
+			s := g.suppliers[at%len(g.suppliers)]
+			// The first answer is the cheapest and nine working days late.
+			price, shipping, currency, due := p.cost*[]int64{90, 97, 102}[k]/100, []int64{150_000, 0, 95_000}[k], "NOK", g.wd([]int{24, 12, 14}[k])
+			if s.eur {
+				price, currency = price*1_000_000/seedEURRate, "EUR"
+			}
+			g.put(fmt.Sprintf("offer-open-%d-%d", i, k), "offers", g.number("OFF-", 1001)+" · "+s.name, "submitted", g.id(local), "", s.id, Object{"rfq": g.id(local), "product": p.id, "quantity": quantity, "minimum": 10, "price": price, "shipping": shipping, "total": price*quantity + shipping, "currency": currency, "due": due, "validUntil": g.wd(20), "evidence": "Written offer from " + s.name + ".", "buyer": "lin"})
 		}
 	}
 }

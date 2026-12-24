@@ -9,6 +9,7 @@ module Route exposing
     , kind
     , kinds
     , listHref
+    , newRfq
     , parse
     , permission
     , query
@@ -32,6 +33,8 @@ module Route exposing
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
     #/harbor/products/new          Item "products" "new"      (the product form, H28)
     #/harbor/products/p-1/edit     Edit "products" "p-1"      (the product form, H28)
+    #/harbor/suppliers/new         Item "suppliers" "new"     (the supplier form, H30; edit as above)
+    #/harbor/rfqs/new?product=p-1  Item "rfqs" "new"          (the request for offers, H30)
     #/harbor/stock                 Kind "stock"  (stock levels, H16)
     #/harbor/stock/harbor-b1       Item "stock" "harbor-b1"  (a batch; `#/harbor/stock/batches/harbor-b1` reads the same)
     #/harbor/movements             Kind "movements"  (the stock ledger; `#/harbor/stock/movements` too)
@@ -45,6 +48,7 @@ module Route exposing
 import Copy
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
+import Url.Builder
 
 
 type Page
@@ -258,6 +262,9 @@ pageOf segments =
         [ "products", id, "edit" ] ->
             Edit "products" id
 
+        [ "suppliers", id, "edit" ] ->
+            Edit "suppliers" id
+
         _ ->
             NotFound (String.join "/" segments)
 
@@ -377,6 +384,24 @@ kind route =
             ""
 
 
+{-| A new request for offers with what is known already in its address.
+-}
+newRfq : String -> { product : String, quantity : Int, warehouse : String, needBy : String, order : String } -> String
+newRfq org known =
+    href (Route org (Item "rfqs" "new"))
+        ++ Url.Builder.toQuery
+            (List.filterMap
+                (\( name, value ) ->
+                    if value == "" then
+                        Nothing
+
+                    else
+                        Just (Url.Builder.string name value)
+                )
+                [ ( "product", known.product ), ( "quantity", String.fromInt known.quantity ), ( "warehouse", known.warehouse ), ( "needBy", known.needBy ), ( "order", known.order ) ]
+            )
+
+
 {-| The record id, or "" on a page that is not one record.
 -}
 record : Route -> String
@@ -430,6 +455,9 @@ title locale route =
         Print "quotation" _ ->
             Copy.kind locale "quotations"
 
+        Print "purchase-order" _ ->
+            Copy.kind locale "purchases"
+
         Print _ _ ->
             Copy.kind locale "delivery-board"
 
@@ -467,11 +495,23 @@ permission route =
         Print "quotation" _ ->
             Just "sales.read"
 
+        Print "purchase-order" _ ->
+            Just "supply.read"
+
         Print _ _ ->
             Just "delivery.read"
 
         Kind name ->
             areaPermission name
+
+        Item "suppliers" "new" ->
+            Just "suppliers.create"
+
+        Item "rfqs" "new" ->
+            Just "rfqs.create"
+
+        Edit "suppliers" _ ->
+            Just "suppliers.edit"
 
         Item name _ ->
             areaPermission name

@@ -125,6 +125,7 @@ var quickFilters = map[string]map[string]condition{
 	"work-items": {
 		"unscheduled": fixed(backlogSQL),
 	},
+	"rfqs":     {"open": fixed(`status IN ('open','answered')`)},
 	"bookings": {"week": weekFilter},
 	"returns": {
 		"open": fixed(`status NOT IN ('resolved','rejected')`),

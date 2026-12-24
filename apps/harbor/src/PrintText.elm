@@ -33,6 +33,11 @@ type Word
     | Batch
     | ToPick
     | Day
+    | PurchaseOrder
+    | PurchasePreview
+    | Supplier
+    | DeliverTo
+    | Shipping
 
 
 {-| The number format of the document's language.
@@ -178,3 +183,33 @@ word language w =
 
         ( Nb, Day ) ->
             "Dag"
+
+        ( En, PurchaseOrder ) ->
+            "Purchase order"
+
+        ( Nb, PurchaseOrder ) ->
+            "Innkjøpsordre"
+
+        ( En, PurchasePreview ) ->
+            "Preview, not placed:"
+
+        ( Nb, PurchasePreview ) ->
+            "Forhåndsvisning, ikke bestilt:"
+
+        ( En, Supplier ) ->
+            "Supplier"
+
+        ( Nb, Supplier ) ->
+            "Leverandør"
+
+        ( En, DeliverTo ) ->
+            "Deliver to"
+
+        ( Nb, DeliverTo ) ->
+            "Leveres til"
+
+        ( En, Shipping ) ->
+            "Shipping"
+
+        ( Nb, Shipping ) ->
+            "Frakt"

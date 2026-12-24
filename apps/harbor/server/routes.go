@@ -61,6 +61,7 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"replenishment", "supply.read", s.h((*Ctx).replenishmentList))
 		app.Route("POST "+p+"replenishment/commands", klar.SignedIn, s.replenishmentCommand)
 		app.Route("GET "+p+"categories", "sales.read", s.h((*Ctx).categories))
+		app.Route("GET "+p+"products/{id}/offers", "supply.read", s.h((*Ctx).productOffers))
 		app.Route("GET "+p+"schedule", "delivery.read", s.h((*Ctx).schedule))
 		app.Route("GET "+p+"schedule/backlog", "delivery.read", s.h((*Ctx).backlog))
 		app.Route("GET "+p+"receiving", "stock.read", s.h((*Ctx).receivingList))
@@ -72,6 +73,7 @@ func (s *Store) registerRoutes() {
 		app.Route("POST "+p+"orders/bulk/invoice", klar.SignedIn, s.bulk("orders", "invoice"))
 		app.Route("POST "+p+"quotations/bulk/approve", klar.SignedIn, s.bulk("quotations", "approve"))
 		app.Route("POST "+p+"purchases/bulk/approve", klar.SignedIn, s.bulk("purchases", "approve"))
+		app.Route("POST "+p+"purchases/bulk/place", klar.SignedIn, s.bulk("purchases", "place"))
 		app.Route("GET "+p+"work", klar.SignedIn, s.h((*Ctx).work))
 		app.Route("GET "+p+"work-outcome/{id}", klar.SignedIn, s.h((*Ctx).workOutcome))
 		// Finance and the administrator read the limits, only the administrator writes them (the handler checks who reads).

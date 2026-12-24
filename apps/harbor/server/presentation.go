@@ -90,6 +90,16 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "suppliers" && a.Role != "supplier" {
+		if out["view"], e = supplierView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "rfqs" {
+		if out["view"], e = rfqView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "stock" && can(a, "stock.read") {
 		if out["view"], e = batchView(s.store.db, a, record); e != nil {
 			return nil, e
@@ -114,6 +124,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 }
 
 func (s *Server) fillFields(a Actor, r Record, action *Action) {
+	defer s.fillRfqFields(a, r, action)
 	for i := range action.Fields {
 		f := &action.Fields[i]
 		if v, ok := r.Data[f.Key]; ok {
@@ -182,7 +193,11 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 				f.Options = append(f.Options, Option{str(line, "id"), str(line, "site") + " · " + describeInt(num(line, "quantity")) + " units"})
 			}
 		case "offer":
-			options, err := recordsWhere(s.store.db, `org=? AND kind='offers' AND json_extract(data,'$.order')=? AND status='submitted' ORDER BY title,id`, a.Org, r.ID)
+			of := `json_extract(data,'$.order')`
+			if r.Kind == "rfqs" {
+				of = "parent"
+			}
+			options, err := recordsWhere(s.store.db, `org=? AND kind='offers' AND `+of+`=? AND status='submitted' ORDER BY title,id`, a.Org, r.ID)
 			if err == nil {
 				for _, option := range options {
 					f.Options = append(f.Options, Option{option.ID, offerSummary(option)})

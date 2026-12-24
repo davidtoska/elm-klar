@@ -1,4 +1,4 @@
-module Desk exposing (Env, Model, Msg, Out(..), createProduct, decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), created, decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
@@ -31,6 +31,7 @@ import Page.Search
 import Page.Work
 import Route
 import Screen exposing (Screen(..))
+import Sourcing
 
 
 {-| `visits` counts the product forms opened, for command ids that are never used twice.
@@ -51,6 +52,7 @@ type alias Model =
     , policies : Page.Policies.Model
     , schedule : Page.Schedule.Model
     , search : Page.Search.Model
+    , sourcing : Sourcing.Model
     , visits : Int
     , work : Page.Work.Model
     }
@@ -72,6 +74,7 @@ type Msg
     | PoliciesMsg Page.Policies.Msg
     | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
+    | SourcingMsg Sourcing.Msg
     | WorkMsg Page.Work.Msg
 
 
@@ -96,7 +99,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -121,6 +124,7 @@ discuss env screen model =
             (\d ->
                 { model
                     | discussion = d
+                    , sourcing = Sourcing.leave screen model.sourcing
                     , productForm =
                         if screen == ShowProductForm then
                             model.productForm
@@ -137,16 +141,20 @@ discussion ctx toMsg model =
     { view = Discussion.view ctx model.discussion |> Html.map (DiscussionMsg >> toMsg), count = Discussion.count model.discussion }
 
 
-{-| The server's form for a new product, when the person may add one.
+{-| The server's form for a new record of the list on the screen, when the person may add one.
 -}
-createProduct : Model -> Maybe Action
-createProduct model =
-    model.products.create
+created : Screen -> Model -> Maybe Action
+created screen model =
+    if screen == ShowProducts then
+        model.products.create
+
+    else
+        Sourcing.created screen model.sourcing
 
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -233,7 +241,7 @@ enter env screen model =
                 |> (\( matching, cmd ) -> Just ( { model | matching = matching }, Cmd.map MatchingMsg cmd, Stay ))
 
         _ ->
-            Nothing
+            Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
 
 
 {-| The query of the address changed on the page that shows: a list asks only when it is not the one
@@ -258,7 +266,26 @@ queryChanged env screen model =
             Page.Schedule.queryChanged env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
 
         _ ->
-            Nothing
+            Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+
+
+sourcingDid : Model -> ( Sourcing.Model, Cmd Sourcing.Msg, Sourcing.Out ) -> ( Model, Cmd Msg, Out )
+sourcingDid model ( sourcing, cmd, out ) =
+    ( { model | sourcing = sourcing }
+    , Cmd.map SourcingMsg cmd
+    , case out of
+        Sourcing.Stay ->
+            Stay
+
+        Sourcing.Open address ->
+            Open address
+
+        Sourcing.Replace query ->
+            Replace query
+
+        Sourcing.SignedOut failure ->
+            SignedOut failure
+    )
 
 
 {-| A visit asks again also when the address is the one the list already shows.
@@ -477,6 +504,9 @@ update env msg model =
         ScheduleMsg inner ->
             Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
+        SourcingMsg inner ->
+            Sourcing.update env inner model.sourcing |> sourcingDid model
+
         ProductsMsg inner ->
             Page.Products.update env.scope inner model.products |> productsDid model
 
@@ -571,7 +601,7 @@ target screen model =
             Page.Matching.target model.matching |> Maybe.map (\( id, revision ) -> { kind = "invoices", record = id, revision = revision })
 
         _ ->
-            Nothing
+            Sourcing.target screen model.sourcing
 
 
 {-| A saved action on a screen that stays open (a queue goes on to its next item); `Nothing` lets
@@ -678,4 +708,4 @@ view ctx toMsg config scope screen model =
             Page.Matching.view ctx (MatchingMsg >> toMsg) config model.matching
 
         _ ->
-            Html.text ""
+            Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing

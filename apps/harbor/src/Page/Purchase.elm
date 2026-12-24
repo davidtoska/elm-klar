@@ -61,7 +61,7 @@ view ctx config purchase =
         [ PageHeader.view
             [ PageHeader.title (Remote.toMaybe purchase |> Maybe.map .title |> Maybe.withDefault (T.purchaseFacts locale))
             , PageHeader.backLink { href = Route.href (Route.forKind org "purchases"), label = T.backToPurchases locale }
-            , PageHeader.actions (Remote.toMaybe purchase |> Maybe.map (\p -> List.filterMap (actionButton ctx config p) p.actions) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe purchase |> Maybe.map (\p -> List.filterMap (actionButton ctx config p) p.actions ++ [ previewButton ctx p ]) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "purchase-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] purchase (body config ctx))
@@ -91,6 +91,13 @@ actionButton ctx config purchase action =
 
             _ ->
                 Just (button [ Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)) ])
+
+
+{-| The order as the supplier gets it, in a tab of its own.
+-}
+previewButton : Context -> Purchase -> Html msg
+previewButton ctx purchase =
+    Button.view [ Button.secondary, Button.id "purchase-preview", Button.newTab, Button.href (Link.internal (Route.href (Route.Route ctx.user.actor.org (Route.Print "purchase-order" purchase.id)))), Button.settings ctx.settings ] (T.previewOrder ctx.locale)
 
 
 stateOrder : List String

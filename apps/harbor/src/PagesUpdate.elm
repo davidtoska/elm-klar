@@ -200,7 +200,7 @@ pagesMsg inner model =
                     ( model, Cmd.none )
 
         PurchasesMsg msg ->
-            Page.Purchases.update (scoped model) msg model.pages.purchases |> purchasesDid model
+            Page.Purchases.update model.nonce (scoped model) msg model.pages.purchases |> purchasesDid model
 
         ShipmentMsg msg ->
             case currentUser model of

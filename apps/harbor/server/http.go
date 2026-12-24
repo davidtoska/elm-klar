@@ -60,8 +60,8 @@ func scopeSQL(a Actor) (string, []any) {
 		args = append(args, a.Scope)
 	}
 	if a.Role == "supplier" {
-		where += ` AND supplier=? AND kind IN ('suppliers','rfqs','offers','purchases','documents','attachments') AND (kind!='purchases' OR status IN ('placed','acknowledged','delayed','partially received','received')) AND (kind!='documents' OR json_extract(data,'$.visibility')='supplier')`
-		args = append(args, a.Scope)
+		where += ` AND (supplier=? OR (kind='rfqs' AND EXISTS (SELECT 1 FROM json_each(records.data,'$.invited') i WHERE i.value=?))) AND kind IN ('suppliers','rfqs','offers','purchases','documents','attachments') AND (kind!='purchases' OR status IN ('placed','acknowledged','delayed','partially received','received')) AND (kind!='documents' OR json_extract(data,'$.visibility')='supplier')`
+		args = append(args, a.Scope, a.Scope)
 	}
 	return where, args
 }
