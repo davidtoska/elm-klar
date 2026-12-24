@@ -95,7 +95,7 @@ const unreadable = () => page.evaluate(`(() => {
   const out = [];
   for (const id of ['pl-revenue', 'pl-gross', 'pl-operating', 'pl-result', 'bs-assets', 'bs-liabilities', 'bs-equity']) {
     const tile = document.getElementById(id);
-    if (tile && !/kr\\s*[\\d,]+\\.\\d\\d/.test(tile.innerText)) out.push(id + ': ' + tile.innerText.replace(/\\s+/g, ' '));
+    if (tile && !/NOK\\s[\\d,]+\\.\\d\\d/.test(tile.innerText)) out.push(id + ': ' + tile.innerText.replace(/\\s+/g, ' '));
   }
   for (const e of document.querySelectorAll('table *')) {
     if (/\\d\\.\\d\\d/.test(e.textContent) && getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) out.push(e.textContent.trim().slice(0, 60));

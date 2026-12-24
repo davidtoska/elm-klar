@@ -273,14 +273,16 @@ test('S6 Contacts: add a third emergency contact, remove the first, two rows are
   });
   assert.equal(prepared.status, 200, 'two contacts prepared');
   await openEdit(32);
-  await see(page, 'Contact 2, Name');
+  // The row's name ("Contact 2, ") is hidden text in the label, so it is read from the label and not from the page's text.
+  const contactName = n => `Array.from(document.querySelectorAll('label')).some(l => l.getClientRects().length && l.textContent.trim().startsWith('Contact ${n}, Name'))`;
+  await page.wait(contactName(2), 'the name of contact 2');
   await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Add contact')).click()`);
-  await see(page, 'Contact 3, Name');
+  await page.wait(contactName(3), 'the name of contact 3');
   await fill(page, 'Contact 3, Name', 'S6 Third');
   await fill(page, 'Contact 3, Relation', 'Friend');
   await fill(page, 'Contact 3, Phone', '+47 433 33 333');
   await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => /^remove contact 1$/i.test((b.getAttribute('aria-label') || b.textContent).trim())).click()`);
-  await gone(page, 'Contact 3, Name');
+  await page.wait('!' + contactName(3), 'contact 3 to go');
   await page.click('#save-employee');
   await page.wait('location.pathname === "/people/32"', 'the record after saving');
   const saved = await api(server.url, cookie, 'GET', '/api/employees/32');

@@ -211,7 +211,7 @@ async function demo() {
   await pick(line(2, 'Product'), products[1].sku, products[1].sku);
   await fill(page, line(1, 'Discount %'), '10');
   await see(page, t('Export, zero-rated'));
-  assert.deepEqual(await page.evaluate(`${JSON.stringify([line(1, 'VAT code'), line(2, 'VAT code')])}.map(l => document.body.innerText.includes(l) ? '' : l)`), ['', '']);
+  assert.deepEqual(await page.evaluate(`${JSON.stringify([line(1, 'VAT code'), line(2, 'VAT code')])}.map(l => [...document.querySelectorAll('label')].some(e => e.getClientRects().length && e.textContent.trim().startsWith(l)) ? '' : l)`), ['', '']);
   await click(page, 'button', t('Save draft'));
   await page.wait(`/^\\/invoices\\/\\d+$/.test(location.pathname)`, 'the draft page');
   const draftId = Number(await page.evaluate('location.pathname.split("/").pop()'));

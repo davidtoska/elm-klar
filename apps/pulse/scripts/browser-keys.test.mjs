@@ -103,7 +103,8 @@ test('C11 keys only: sign in, Ctrl+K to an incident, n and Ctrl+Enter save a not
   }
   await page.key('Escape');
   await page.wait('!document.querySelector("[role=dialog]")', 'the sheet closed');
-  // the sheet gives the focus back to the note field; leave it so the next keys reach the shell
+  // the sheet gives the focus back to the note field a moment after it closed; leave it so the next keys reach the shell
+  await page.wait('document.activeElement && document.activeElement.id === "incident-note"', 'the focus back in the note field');
   await page.evaluate('document.activeElement && document.activeElement.blur && document.activeElement.blur()');
   // screen 7's keys
   await page.key('g');
@@ -118,6 +119,7 @@ test('C11 keys only: sign in, Ctrl+K to an incident, n and Ctrl+Enter save a not
   }
   await page.key('Escape');
   await page.wait('!document.querySelector("[role=dialog]")', 'the sheet closed');
+  await page.wait('document.activeElement && document.activeElement !== document.body', 'the focus back on the page');
   await page.key('/');
   await page.wait('document.activeElement && document.activeElement.id === "logs-search"', '/ focuses the query');
   assert.deepEqual(noise(), []);
