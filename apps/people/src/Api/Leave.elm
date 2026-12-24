@@ -35,6 +35,7 @@ module Api.Leave exposing
 -}
 
 import Api exposing (andMap)
+import Api.Document exposing (Certificate)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Klar.SavedViews as SavedViews
@@ -138,6 +139,7 @@ type alias Detail =
     , canDecide : Bool
     , canRevoke : Bool
     , questionAsked : Bool
+    , certificate : Maybe Certificate
     }
 
 
@@ -380,6 +382,7 @@ detailDecoder =
         |> andMap (D.field "canDecide" D.bool)
         |> andMap (D.field "canRevoke" D.bool)
         |> andMap (D.field "questionAsked" D.bool)
+        |> andMap (D.maybe (D.field "certificate" Api.Document.certificateDecoder))
 
 
 previewDecoder : Decoder Preview

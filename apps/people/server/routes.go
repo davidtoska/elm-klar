@@ -154,6 +154,12 @@ func (s *Server) routes() {
 	a.Route("POST /api/checklist-tasks/{id}/acknowledge", "checklists.work", h(s.taskAcknowledge))
 	a.Route("POST /api/checklists/{id}/decision", "checklists.work", h(s.checklistDecision))
 
+	a.Route("GET /api/documents", "documents.manage", h(s.listDocuments))
+	a.Route("GET /api/employees/{id}/documents", "directory.view", h(s.employeeDocuments))
+	a.Upload("POST /api/employees/{id}/documents", "directory.view", documentBodyCap, h(s.uploadDocument))
+	a.Route("GET /api/documents/{id}/content", "directory.view", h(s.documentContent))
+	a.Route("DELETE /api/documents/{id}", "documents.manage", h(s.deleteDocument))
+
 	a.Route("GET /api/pay/people", "compensation.viewAll", h(s.payPeople))
 	a.Route("GET /api/pay/people/export.csv", "compensation.viewAll", h(s.exportPay))
 	a.Route("GET /api/pay/bands", "compensation.viewAll", h(s.payBands))

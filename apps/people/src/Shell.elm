@@ -62,18 +62,11 @@ startSettings raw =
     )
 
 
-{-| The search and sign-out buttons beside the page title.
+{-| Sign out, beside the page title. An icon with a name: the bar has room for it on a phone.
 -}
-actions : Settings -> msg -> msg -> List (Html msg)
-actions settings search signOut =
-    let
-        lang =
-            Settings.locale settings
-    in
-    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings settings, Button.icon Icon.search, Button.onClick search ]
-        (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
-    , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings settings, Button.icon Icon.logOut, Button.onClick signOut ] (Copy.signOutLabel lang)
-    ]
+actions : Settings -> msg -> List (Html msg)
+actions settings signOut =
+    [ Button.iconOnly [ Button.ghost, Button.small, Button.id "sign-out", Button.settings settings, Button.onClick signOut ] Icon.logOut (Copy.signOutLabel (Settings.locale settings)) ]
 
 
 {-| The other language, as the request a page makes: the palette's "Switch language".
@@ -152,7 +145,7 @@ userMenu config state =
     else
         [ AppShell.userMenu
             (Menu.view config.toMsg
-                [ Menu.label title
+                [ Menu.kebab title
                 , Menu.alignEnd
                 , Menu.settings config.settings
                 , Menu.items

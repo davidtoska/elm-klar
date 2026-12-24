@@ -6,7 +6,8 @@ import "strings"
 // its own record rules. People and departments are the directory, open to everyone who may
 // view it. Leave requests are those of people whose name matches and whose leave the
 // signed-in person may see: their own, their reports' with leave.viewTeam, anyone's with
-// leave.viewAll. Checklist runs and documents join with their slices.
+// leave.viewAll. Documents match on the title or the person's name: one's own that are marked
+// for the employee, anyone's with documents.manage.
 
 const searchLimit = 10
 
@@ -22,7 +23,7 @@ type searchLeave struct {
 
 func (s *Server) search(q *req, db DB) (any, error) {
 	text := strings.TrimSpace(q.param("q"))
-	out := map[string]any{"q": text, "people": []listedEmployee{}, "departments": []department{}, "leave": []searchLeave{}}
+	out := map[string]any{"q": text, "people": []listedEmployee{}, "departments": []department{}, "leave": []searchLeave{}, "documents": []documentRow{}}
 	if text == "" {
 		return out, nil
 	}
@@ -75,5 +76,18 @@ func (s *Server) search(q *req, db DB) (any, error) {
 		leave = append(leave, l)
 	}
 	out["leave"] = leave
-	return out, lrows.Err()
+	if err := lrows.Err(); err != nil {
+		return nil, err
+	}
+	lrows.Close()
+	scope, args = `x.employee_id=? AND x.for_employee=1`, []any{q.user.EmployeeID}
+	if q.user.can("documents.manage") {
+		scope, args = `1=1`, nil
+	}
+	docs, err := queryDocuments(db, q.today(), `x.deleted_at IS NULL AND `+scope+` AND (lower(x.title) LIKE ? ESCAPE '\' OR lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\') ORDER BY x.uploaded_at DESC,x.id DESC LIMIT ?`, append(args, p, p, searchLimit)...)
+	if err != nil {
+		return nil, err
+	}
+	out["documents"] = docs
+	return out, nil
 }

@@ -1,4 +1,4 @@
-module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, update, view)
+module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, subscriptions, update, view)
 
 {-| The employee record: the pattern for a record page (README "Patterns").
 
@@ -31,9 +31,7 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
-import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
@@ -49,8 +47,9 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.EmployeeActions as Actions
 import Page.EmployeeActivity as ActivityView
+import Page.EmployeeDocuments as DocumentsTab
+import Page.EmployeeJob as JobTab
 import Page.EmployeeLeave as TimeOff
-import Page.EmployeePay as EmployeePay
 import Page.EmployeeReviews as ReviewsTab
 import Page.EmployeeTerminate as Terminate
 import Route
@@ -63,6 +62,7 @@ type Tab
     | Activity
     | TimeOff
     | Reviews
+    | Documents
 
 
 type alias Model =
@@ -76,6 +76,7 @@ type alias Model =
     , tasks : Remote (Page Api.Checklist.RunRow)
     , leave : TimeOff.Model
     , reviews : ReviewsTab.Model
+    , documents : DocumentsTab.Model
     , jobTable : Table.State Int
     , payTable : Table.State Int
     , writes : Api.Writes
@@ -94,6 +95,7 @@ type Msg
     | GotTasks (Result Failure (Page Api.Checklist.RunRow))
     | LeaveMsg TimeOff.Msg
     | ReviewsMsg ReviewsTab.Msg
+    | DocumentsMsg DocumentsTab.Msg
     | TabsMsg (Tabs.Msg Tab)
     | JobTableMsg Table.Msg
     | PayTableMsg Table.Msg
@@ -125,6 +127,7 @@ init ctx id tab =
             , tasks = Remote.NotAsked
             , leave = TimeOff.init
             , reviews = ReviewsTab.init
+            , documents = DocumentsTab.init
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
             , writes = Api.noWrites
@@ -214,6 +217,9 @@ loadTab ctx model =
                 Reviews ->
                     ReviewsTab.load ctx model.id m1.reviews |> Tuple.mapBoth (\r -> { m1 | reviews = r }) (\c -> Cmd.batch [ c1, Cmd.map ReviewsMsg c ])
 
+                Documents ->
+                    DocumentsTab.load ctx model.id m1.documents |> Tuple.mapBoth (\d -> { m1 | documents = d }) (\c -> Cmd.batch [ c1, Cmd.map DocumentsMsg c ])
+
                 Activity ->
                     if seesActivity ctx m1 && m1.trail == Remote.NotAsked then
                         ( { m1 | trail = Remote.Loading, seen = Remote.Loading }
@@ -262,6 +268,9 @@ update ctx msg model =
 
         ReviewsMsg inner ->
             ReviewsTab.update inner model.reviews |> (\( r, ended ) -> loadTab ctx { model | reviews = r } |> (\( m, c ) -> ( m, c, ended )))
+
+        DocumentsMsg inner ->
+            DocumentsTab.update ctx model.id inner model.documents |> (\( d, c, ended ) -> ( { model | documents = d }, Cmd.map DocumentsMsg c, ended ))
 
         TabsMsg inner ->
             let
@@ -394,6 +403,9 @@ routeOf id tab =
         Reviews ->
             Route.EmployeeReviews id
 
+        Documents ->
+            Route.EmployeeDocuments id
+
 
 
 -- View
@@ -421,7 +433,7 @@ header ctx model =
             PageHeader.tabs
                 (Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t Copy.navDirectory)
-                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ] ++ List.filter (\_ -> ReviewsTab.shows ctx model.id) [ Tabs.tab Reviews (Ui.pick ctx "Vurderinger" "Reviews") ])
+                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ] ++ List.filter (\_ -> ReviewsTab.shows ctx model.id) [ Tabs.tab Reviews (Ui.pick ctx "Vurderinger" "Reviews") ] ++ List.filter (\_ -> DocumentsTab.shows ctx model.id) [ Tabs.tab Documents (Ui.pick ctx "Dokumenter" "Documents") ])
                     , Tabs.settings ctx.settings
                     ]
                     model.tabs
@@ -464,7 +476,15 @@ header ctx model =
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    [ Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg ]
+    (Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg)
+        :: List.map (Klar.Overlay.map DocumentsMsg) (DocumentsTab.overlays ctx model.documents)
+
+
+{-| The progress of an upload on the Documents tab.
+-}
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.map DocumentsMsg (DocumentsTab.subscriptions model.documents)
 
 
 tabBody : Context -> Model -> Detail -> List (Html Msg)
@@ -491,6 +511,13 @@ tabBody ctx model detail =
 
                 Reviews ->
                     [ Html.map ReviewsMsg (ReviewsTab.view ctx model.reviews) ]
+
+                Documents ->
+                    if DocumentsTab.shows ctx model.id then
+                        [ Html.map DocumentsMsg (DocumentsTab.view ctx model.documents) ]
+
+                    else
+                        [ Card.view [ Card.title (Ui.pick ctx "Dokumenter" "Documents") ] [ list ctx [ Ui.restricted ctx (Ui.pick ctx "Dokumenter" "Documents") "documents.manage" ] ] ]
            )
 
 
@@ -715,62 +742,11 @@ jobPay ctx model detail =
     let
         t =
             Ui.t ctx
-
-        state r =
-            C.recordState r.state (Ui.lang ctx)
     in
     if not (seesRecords detail) then
         [ Card.view [ Card.title (t C.jobAndPay) ] [ list ctx [ Ui.restricted ctx (t C.jobHistory) "employment.viewAll" ] ] ]
 
     else
-        (Remote.toMaybe model.records |> Maybe.map (EmployeePay.view ctx) |> Maybe.withDefault [])
-            ++ [ Card.view [ Card.title (t C.jobHistory) ]
-                    [ case Remote.map .job model.records of
-                        Remote.Loaded Nothing ->
-                            list ctx [ Ui.restricted ctx (t C.jobHistory) "employment.viewAll" ]
-
-                        remote ->
-                            Table.view JobTableMsg
-                                [ Table.rowId Ids.int .id
-                                , Table.rowLabel .effectiveFrom
-                                , Table.remote (Remote.map (Maybe.withDefault []) remote)
-                                , Table.columns
-                                    [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
-                                    , Table.text (Table.columnId "title") (t Copy.jobTitle) .title []
-                                    , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName []
-                                    , Table.text (Table.columnId "manager") (t Copy.manager) .managerName []
-                                    , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
-                                    , Table.text (Table.columnId "state") (t Copy.status) state []
-                                    ]
-                                , Table.settings ctx.settings
-                                , Table.onRetry RetryRecords
-                                , Table.ariaLabel (t C.jobHistory)
-                                , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
-                                ]
-                                model.jobTable
-                    ]
-               , Card.view [ Card.title (t C.payHistory) ]
-                    [ case Remote.map .pay model.records of
-                        Remote.Loaded Nothing ->
-                            list ctx [ Ui.restricted ctx (t Copy.salary) "compensation.viewAll" ]
-
-                        remote ->
-                            Table.view PayTableMsg
-                                [ Table.rowId Ids.int .id
-                                , Table.rowLabel .effectiveFrom
-                                , Table.remote (Remote.map (Maybe.withDefault []) remote)
-                                , Table.columns
-                                    [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
-                                    , Table.text (Table.columnId "salary") (t Copy.salary) (\r -> money ctx (Just r.salaryMinor) (Just r.currency)) []
-                                    , Table.text (Table.columnId "bonus") (t Copy.bonus) (\r -> String.fromInt r.bonusPercent ++ " %") []
-                                    , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
-                                    , Table.text (Table.columnId "state") (t Copy.status) state []
-                                    ]
-                                , Table.settings ctx.settings
-                                , Table.onRetry RetryRecords
-                                , Table.ariaLabel (t C.payHistory)
-                                , Table.emptyState [ EmptyState.title (t Copy.noHistory) ]
-                                ]
-                                model.payTable
-                    ]
-               ]
+        JobTab.view ctx
+            { job = JobTableMsg, pay = PayTableMsg, onRetry = RetryRecords, money = money ctx }
+            { jobTable = model.jobTable, payTable = model.payTable, records = model.records }

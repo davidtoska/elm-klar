@@ -64,7 +64,7 @@ init =
 
 open : Model -> ( Model, Cmd Msg )
 open model =
-    CommandPalette.open "open-palette" model.palette
+    CommandPalette.open "" model.palette
         |> Tuple.mapBoth (\palette -> { model | palette = palette, hits = Remote.NotAsked }) (Cmd.map Inner)
 
 
@@ -202,6 +202,7 @@ view config model =
                    )
                 ++ permitted "calendar.view" [ go (pick "Fraværskalender" "Absence calendar") Icon.calendar Route.LeaveCalendar |> CommandPalette.withKeywords [ "calendar", "absence", "kalender" ] |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'c' ]) ]
                 ++ permitted "leave.viewAll" [ go (pick "Saldo" "Leave balances") Icon.list Route.LeaveBalances |> CommandPalette.withKeywords [ "balances", "saldo" ] ]
+                ++ permitted "documents.manage" [ go (pick "Dokumenter" "Documents") Icon.fileText Route.Documents ]
                 ++ permitted "leave.manage" [ go (pick "Permisjonsregler" "Leave policies") Icon.settings Route.LeavePolicies |> CommandPalette.withKeywords [ "policies", "regler" ] ]
                 ++ permitted "checklists.work" [ go (pick "Opplæring og avslutning" "Onboarding and offboarding") Icon.check Route.Checklists |> CommandPalette.withKeywords [ "checklists", "onboarding", "offboarding", "sjekklister" ] ]
                 ++ permitted "audit.view" [ go (pick "Revisjonslogg" "Audit log") Icon.list Route.Audit |> CommandPalette.withKeywords [ "audit", "log" ] ]
@@ -227,6 +228,11 @@ view config model =
             List.map
                 (\l -> visit l.employeeName (C.kindName lang l.kind ++ ", " ++ C.dateRange lang l.startDate l.endDate) Icon.calendar (Route.LeaveRequest l.id))
                 (List.take perKind hits.leave)
+
+        documents hits =
+            List.map
+                (\d -> visit d.title d.employeeName Icon.file (Route.EmployeeDocuments d.employeeId))
+                (List.take perKind hits.documents)
 
         text =
             String.trim (CommandPalette.query state)
@@ -258,6 +264,8 @@ view config model =
                 |> CommandPalette.withEmptyText (pick "Ingen avdelinger" "No departments")
              , CommandPalette.remote (pick "Fraværssøknader" "Leave requests") (Remote.map leave model.hits)
                 |> CommandPalette.withEmptyText (pick "Ingen fraværssøknader" "No leave requests")
+             , CommandPalette.remote (pick "Dokumenter" "Documents") (Remote.map documents model.hits)
+                |> CommandPalette.withEmptyText (pick "Ingen dokumenter" "No documents")
              ]
                 ++ everything
             )

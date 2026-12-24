@@ -139,6 +139,9 @@ func rollNotify(db DB, from, today, now string) error {
 		if err := probationNotices(db, d.AddDate(0, 0, 14).Format("2006-01-02"), now); err != nil {
 			return err
 		}
+		if err := documentNotices(db, d.AddDate(0, 0, 30).Format("2006-01-02"), now); err != nil {
+			return err
+		}
 		if err := anniversaryNotices(db, day, now); err != nil {
 			return err
 		}

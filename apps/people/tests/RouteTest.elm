@@ -32,6 +32,8 @@ suite =
             \_ -> Expect.equal ( Inbox, False ) ( parse "/inbox", List.member "/inbox" Route.declared )
         , test "/leave/requests is the list and /leave/requests/9 is one request" <|
             \_ -> Expect.equal [ LeaveRequests, LeaveRequest 9 ] [ parse "/leave/requests", parse "/leave/requests/9" ]
+        , test "documents: every person's and the tab of one record" <|
+            \_ -> Expect.equal [ Documents, EmployeeDocuments 20, Documents ] [ parse "/documents", parse "/people/20/documents", parse (Route.href Documents) ]
         , test "/pay and /pay/bands are built, and no tier 1 path is still declared" <|
             \_ -> Expect.equal ( [ Pay, PayBands ], [] ) ( [ parse "/pay", parse "/pay/bands" ], Route.declared )
         , test "the document title is <page> - People in both languages" <|

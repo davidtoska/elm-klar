@@ -180,7 +180,7 @@ func startRun(db DB, kind string, emp int64, anchor, today, now string, by int64
 }
 
 // openTasks makes the tasks of a stage. A "details" task whose fields are already filled
-// in is done at once.
+// in, and a "document" task whose document is there, is done at once.
 func openTasks(db DB, r *runRow, node, now string) error {
 	var manager sql.NullInt64
 	if err := db.QueryRow(`SELECT manager_id FROM employees WHERE id=?`, r.employee).Scan(&manager); err != nil {
@@ -197,7 +197,7 @@ func openTasks(db DB, r *runRow, node, now string) error {
 			}
 		}
 		status, doneAt := "open", ""
-		if it.Kind == "details" && detailsFilled(db, r.employee, it.Param) {
+		if (it.Kind == "details" && detailsFilled(db, r.employee, it.Param)) || (it.Kind == "document" && hasDocument(db, r.employee, it.Param)) {
 			status, doneAt = "done", now
 		}
 		if _, err := db.Exec(`INSERT INTO checklist_tasks(run_id,node_id,item_id,title_en,title_nb,owner,assignee_id,due_date,kind,param,status,done_at)

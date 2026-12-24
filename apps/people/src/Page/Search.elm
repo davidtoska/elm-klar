@@ -24,6 +24,7 @@ import Klar.SearchInput as SearchInput
 import Klar.Text as Text
 import Route
 import Ui
+import Ui.Document
 import Url
 
 
@@ -218,6 +219,15 @@ results ctx text found =
                 ]
                 l.employeeName
 
+        document d =
+            ListItem.view
+                [ ListItem.highlight text
+                , ListItem.icon Icon.file
+                , ListItem.href (Route.href (Route.EmployeeDocuments d.employeeId))
+                , ListItem.secondary (d.employeeName ++ ", " ++ Ui.Document.categoryLabel lang d.category)
+                ]
+                d.title
+
         group id title rows =
             if List.isEmpty rows then
                 []
@@ -227,7 +237,7 @@ results ctx text found =
                     [ ListItem.list [ ListItem.ariaLabel title, ListItem.undivided ] rows ]
                 ]
     in
-    if List.isEmpty found.people && List.isEmpty found.departments && List.isEmpty found.leave then
+    if List.isEmpty found.people && List.isEmpty found.departments && List.isEmpty found.leave && List.isEmpty found.documents then
         [ EmptyState.view
             [ EmptyState.icon Icon.search
             , EmptyState.title (t "Ingen treff" "No results")
@@ -241,3 +251,4 @@ results ctx text found =
         group "results-people" (t "Ansatte" "People") (List.map person found.people)
             ++ group "results-departments" (t "Avdelinger" "Departments") (List.map department found.departments)
             ++ group "results-leave" (t "Fraværssøknader" "Leave requests") (List.map leave found.leave)
+            ++ group "results-documents" (t "Dokumenter" "Documents") (List.map document found.documents)

@@ -203,5 +203,8 @@ permissionLabel ctx permission =
         "compensation.viewAll" ->
             pick ctx "Lønn: se alle" "Pay: view all"
 
+        "documents.manage" ->
+            pick ctx "Administrere alle dokumenter" "Manage all documents"
+
         other ->
             other

@@ -303,6 +303,9 @@ destination item =
         "leave" ->
             Just (Route.LeaveRequest item.entityId)
 
+        "document" ->
+            Just (Route.EmployeeDocuments item.entityId)
+
         "employee" ->
             Just (Route.Employee item.entityId)
 
@@ -327,30 +330,20 @@ parts ctx model =
         lang =
             Ui.lang ctx
     in
-    [ Button.view
+    [ Button.iconOnly
         [ Button.ghost
         , Button.small
         , Button.id "live-toggle"
         , Button.settings ctx.settings
         , Button.pressed (not model.paused)
-        , Button.icon
-            (if model.paused then
-                Icon.pause
-
-             else
-                Icon.circle
-            )
         , Button.onClick TogglePause
-        , Button.htmlAttrs
-            [ Html.Attributes.title
-                (if model.paused then
-                    Copy.liveOff lang
-
-                 else
-                    Copy.liveOn lang
-                )
-            ]
         ]
+        (if model.paused then
+            Icon.pause
+
+         else
+            Icon.circle
+        )
         (Copy.liveOn lang)
     , bell ctx model
     ]

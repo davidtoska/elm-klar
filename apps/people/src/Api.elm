@@ -24,6 +24,7 @@ module Api exposing
     , settleWrite
     , toProblem
     , toSubmission
+    , upload
     )
 
 {-| The HTTP boundary: paths, JSON, and the mapping of failures to Klar problems.
@@ -136,7 +137,7 @@ before any preference has reached it (the sign-in) and after it changed.
 -}
 get : Locale -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 get locale path decoder toMsg =
-    request locale "GET" path Nothing Nothing decoder toMsg
+    request locale "GET" path Nothing Http.emptyBody Nothing decoder toMsg
 
 
 {-| A write. The key makes a retry of the same request safe: the server answers the
@@ -144,16 +145,24 @@ first result again instead of writing twice.
 -}
 send : Locale -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 send locale method path key body decoder toMsg =
-    request locale method path (Just key) (Just body) decoder toMsg
+    request locale method path (Just key) (Http.jsonBody body) Nothing decoder toMsg
 
 
-request : Locale -> String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-request locale method path key body decoder toMsg =
+{-| A file with its fields as `multipart/form-data`. `tracker` names the transfer for its
+progress and for `Http.cancel`; the time limit is longer, for a slow line.
+-}
+upload : Locale -> String -> String -> String -> List Http.Part -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+upload locale path key tracker parts decoder toMsg =
+    request locale "POST" path (Just key) (Http.multipartBody parts) (Just tracker) decoder toMsg
+
+
+request : Locale -> String -> String -> Maybe String -> Http.Body -> Maybe String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+request locale method path key body tracker decoder toMsg =
     Http.request
         { method = method
         , headers = Http.header "Accept-Language" (Locale.toCode locale) :: (key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault [])
         , url = path
-        , body = body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
+        , body = body
         , expect =
             Http.expectStringResponse toMsg
                 (\response ->
@@ -185,8 +194,15 @@ request locale method path key body decoder toMsg =
                         Http.BadUrl_ _ ->
                             Err (Failure 0 "url" "The request address was invalid." Dict.empty)
                 )
-        , timeout = Just 30000
-        , tracker = Nothing
+        , timeout =
+            Just
+                (if tracker == Nothing then
+                    30000
+
+                 else
+                    120000
+                )
+        , tracker = tracker
         }
 
 

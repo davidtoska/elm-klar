@@ -1,0 +1,109 @@
+module Pages.Rules exposing (key, requires)
+
+{-| What holds for an address before its page runs: the permission it needs and the key that
+tells the shell whether two addresses are the same page.
+-}
+
+import Route exposing (Route)
+
+
+{-| The permission a route needs; a person without it sees No access.
+-}
+requires : Route -> Maybe String
+requires route =
+    case route of
+        Route.Audit ->
+            Just "audit.view"
+
+        Route.ReportWorkforce ->
+            Just "reports.view"
+
+        Route.ReportAbsence ->
+            Just "reports.view"
+
+        Route.Documents ->
+            Just "documents.manage"
+
+        Route.Pay ->
+            Just "compensation.viewAll"
+
+        Route.PayBands ->
+            Just "compensation.viewAll"
+
+        Route.AdminUsers ->
+            Just "users.manage"
+
+        Route.AdminRoles _ ->
+            Just "roles.manage"
+
+        Route.EmployeeChange _ ->
+            Just "employment.change"
+
+        Route.NewHire ->
+            Just "employee.create"
+
+        Route.Leave ->
+            Just "leave.request"
+
+        Route.LeaveNew ->
+            Just "leave.request"
+
+        Route.LeaveCalendar ->
+            Just "calendar.view"
+
+        Route.LeavePolicies ->
+            Just "leave.manage"
+
+        Route.LeaveBalances ->
+            Just "leave.viewAll"
+
+        Route.LeaveEdit _ ->
+            Just "leave.request"
+
+        Route.ReviewCycleNew ->
+            Just "reviews.manage"
+
+        Route.ReviewCycle _ ->
+            Just "reviews.manage"
+
+        Route.ReviewCycleEdit _ ->
+            Just "reviews.manage"
+
+        Route.Calibration _ ->
+            Just "reviews.manage"
+
+        _ ->
+            Nothing
+
+
+{-| The kind of page, for `AppShell.pageKey`: the tabs of one employee share a key.
+-}
+key : Route -> String
+key route =
+    case route of
+        Route.Employee id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeJob id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeActivity id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeLeave id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeReviews id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeDocuments id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeEdit id ->
+            "employee-edit/" ++ String.fromInt id
+
+        Route.EmployeeChange id ->
+            "employee-change/" ++ String.fromInt id
+
+        _ ->
+            Route.href route

@@ -33,6 +33,7 @@ import Live
 import Navigation
 import Page.SignIn
 import Pages
+import Pages.Rules
 import Palette
 import Route exposing (Route)
 import Shell
@@ -43,6 +44,7 @@ import Url exposing (Url)
 type alias Model =
     { key : Nav.Key
     , keySeed : String
+    , visits : Int
     , writes : Int
     , route : Route
     , query : String
@@ -97,7 +99,7 @@ subscriptions model =
             Sub.none
 
           else
-            Sub.map LiveMsg (Live.subscriptions model.live)
+            Sub.batch [ Sub.map LiveMsg (Live.subscriptions model.live), Sub.map PageMsg (Pages.subscriptions model.page) ]
         ]
 
 
@@ -127,6 +129,7 @@ init flags url key =
     in
     ( { key = key
       , keySeed = seed
+      , visits = 0
       , writes = 0
       , route = route
       , query = Route.queryOf url
@@ -168,7 +171,10 @@ context model =
                 , me = me
                 , user = me.user
                 , can = \permission -> List.member permission me.permissions
-                , keySeed = model.keySeed
+
+                -- A page counts its writes from 0 each time it opens, so the visit is part of
+                -- the key: the second request of a day is not the first one again.
+                , keySeed = model.keySeed ++ "." ++ String.fromInt model.visits
                 }
             )
 
@@ -181,7 +187,7 @@ enter : Route -> Model -> ( Model, Cmd Msg )
 enter route model =
     let
         base =
-            { model | route = route, shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf route) model.shell }
+            { model | route = route, visits = model.visits + 1, shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf route) model.shell }
     in
     case context base of
         Nothing ->
@@ -552,13 +558,15 @@ shellView model me =
             ++ Shell.userMenu { settings = model.settings, toMsg = UserMenuMsg, switch = SwitchDemo, users = model.demoUsers, me = me } model.userMenu
             ++ [ AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
                , AppShell.pageTitle "People"
+               , AppShell.onSearch (PaletteMsg Palette.Open)
+               , AppShell.searchPlaceholder (Locale.pick lang { nb = "Søk eller gå til", en = "Search or go to" })
                , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcut)
                , AppShell.overlays (overlays model me)
                , AppShell.contentMaxWidth 1500
-               , AppShell.pageKey (Pages.key model.route)
+               , AppShell.pageKey (Pages.Rules.key model.route)
                , AppShell.actions
                     (Live.view LiveMsg { key = model.key, settings = model.settings, me = me, user = me.user, can = \p -> List.member p me.permissions, keySeed = model.keySeed } model.live
-                        ++ Shell.actions model.settings (PaletteMsg Palette.Open) SignOut
+                        ++ Shell.actions model.settings SignOut
                     )
                ]
         )

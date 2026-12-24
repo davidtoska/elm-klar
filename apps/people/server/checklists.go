@@ -395,6 +395,8 @@ func (s *Server) taskDone(q *req, db DB) (any, error) {
 	switch t.kind {
 	case "details":
 		return nil, httpErr(409, "completesItself", q.say("This task completes itself when the details are saved on the record.", "Oppgaven fullføres av seg selv når opplysningene er lagret på personen."))
+	case "document":
+		return nil, httpErr(409, "completesItself", q.say("This task completes itself when the document is uploaded.", "Oppgaven fullføres av seg selv når dokumentet er lastet opp."))
 	case "acknowledge":
 		return nil, httpErr(409, "completesItself", q.say("This task completes itself when the person accepts the text.", "Oppgaven fullføres av seg selv når personen godtar teksten."))
 	}
@@ -414,7 +416,7 @@ func (s *Server) taskSkip(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if (t.kind == "details" || t.kind == "acknowledge") && !q.user.can("checklists.manage") {
+	if (t.kind == "details" || t.kind == "document" || t.kind == "acknowledge") && !q.user.can("checklists.manage") {
 		return nil, forbidden()
 	}
 	in.Note = strings.TrimSpace(in.Note)

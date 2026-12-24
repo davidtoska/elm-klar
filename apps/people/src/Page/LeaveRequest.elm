@@ -1,4 +1,4 @@
-module Page.LeaveRequest exposing (Model, Msg, init, overlays, update, view)
+module Page.LeaveRequest exposing (Model, Msg, init, overlays, subscriptions, update, view)
 
 {-| One leave request (screen 14): the facts, the approval flow with its steps and
 approvers (a deputy, an escalated or an overriding approver says so), the status as a
@@ -13,6 +13,7 @@ the trail.
 -}
 
 import Api exposing (Failure)
+import Api.Document
 import Api.Leave as Leave exposing (Approver, Detail, Step)
 import Context exposing (Context)
 import Copy.Leave as C
@@ -34,6 +35,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -42,9 +44,11 @@ import Klar.StateMachine as Machine
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Page.DocumentDialogs as Dialogs
 import Route
 import Time
 import Ui
+import Ui.Document
 import Ui.Leave
 
 
@@ -73,6 +77,7 @@ type alias Model =
     , busy : Bool
     , notice : Maybe String
     , writes : Api.Writes
+    , documents : Dialogs.Model
     }
 
 
@@ -93,6 +98,9 @@ type Msg
     | Wrote Done (Result Failure ())
     | Reload
     | DismissNotice
+    | AttachCertificate Int
+    | Download Int
+    | DocumentsMsg Dialogs.Msg
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -108,6 +116,7 @@ init ctx id =
       , busy = False
       , notice = Nothing
       , writes = Api.noWrites
+      , documents = Dialogs.init
       }
     , load ctx id
     )
@@ -266,6 +275,41 @@ update ctx msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
 
+        AttachCertificate employeeId ->
+            let
+                ( documents, cmd ) =
+                    Dialogs.openUpload ctx "attach-certificate" { employee = Just employeeId, leave = Just model.id } model.documents
+            in
+            ( { model | documents = documents }, Cmd.map DocumentsMsg cmd, False )
+
+        Download id ->
+            ( model, Api.download (Api.Document.contentPath id), False )
+
+        DocumentsMsg inner ->
+            let
+                ( documents, cmd, out ) =
+                    Dialogs.update ctx inner model.documents
+
+                next =
+                    { model | documents = documents }
+            in
+            case out of
+                Dialogs.Changed _ ->
+                    ( { next | detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map DocumentsMsg cmd, load ctx model.id ], False )
+
+                Dialogs.Expired ->
+                    ( next, Cmd.map DocumentsMsg cmd, True )
+
+                Dialogs.Stay ->
+                    ( next, Cmd.map DocumentsMsg cmd, False )
+
+
+{-| The progress of a certificate that is sent.
+-}
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.map DocumentsMsg (Dialogs.subscriptions model.documents)
+
 
 closeDialogs : Model -> ( Model, Cmd Msg )
 closeDialogs model =
@@ -398,6 +442,7 @@ content ctx model d =
                 ]
             ]
         ]
+    , d.certificate |> Maybe.map (certificateCard ctx r) |> Maybe.withDefault (Html.text "")
     , Card.view [ Card.title (Ui.pick ctx "Godkjenning" "Approval"), Card.id "leave-approval" ]
         [ Ui.Leave.approval ctx d ]
     , Card.view [ Card.title (Ui.pick ctx "Kommentarer" "Comments") ]
@@ -432,6 +477,47 @@ content ctx model d =
             }
         ]
     ]
+
+
+{-| The medical certificate of a sick leave, for the person and for HR.
+-}
+certificateCard : Context -> Leave.Request -> Api.Document.Certificate -> Html Msg
+certificateCard ctx r certificate =
+    let
+        t =
+            Ui.pick ctx
+    in
+    Card.view [ Card.title (t "Sykmelding" "Medical certificate"), Card.id "leave-certificate" ]
+        [ Layout.stack [ Layout.gap 3 ]
+            ((if r.needsCertificate then
+                [ Text.paragraph (t "Fraværet er lengre enn egenmeldingen dekker. Legg ved sykmeldingen." "The absence is longer than self-certification covers. Attach the certificate.") ]
+
+              else if List.isEmpty certificate.items then
+                [ Text.muted (t "Egenmelding: ingen sykmelding trengs." "Self-certified: no certificate is needed.") ]
+
+              else
+                [ ListItem.list [ ListItem.ariaLabel (t "Sykmelding" "Medical certificate"), ListItem.undivided ]
+                    (List.map
+                        (\document ->
+                            ListItem.view
+                                [ ListItem.icon Icon.file
+                                , ListItem.secondary (Ui.Document.details ctx document)
+                                , ListItem.trailing [ Button.iconOnly [ Button.secondary, Button.small, Button.id ("download-document-" ++ String.fromInt document.id), Button.onClick (Download document.id), Button.settings ctx.settings ] Icon.download (t "Last ned " "Download " ++ document.title) ]
+                                ]
+                                document.title
+                        )
+                        certificate.items
+                    )
+                ]
+             )
+                ++ (if certificate.canAttach then
+                        [ Layout.row [] [ Button.view [ Button.primary, Button.id "attach-certificate", Button.icon Icon.upload, Button.onClick (AttachCertificate r.employeeId), Button.settings ctx.settings ] (t "Legg ved sykmelding" "Attach certificate") ] ]
+
+                    else
+                        []
+                   )
+            )
+        ]
 
 
 {-| What the viewer may do: the machine offers cancel when the server says so, and a
@@ -513,3 +599,4 @@ overlays ctx model =
         model.rejectDialog
         (Ui.pick ctx "Avslå søknaden?" "Reject the request?")
     ]
+        ++ List.map (Klar.Overlay.map DocumentsMsg) (Dialogs.overlays ctx model.documents)

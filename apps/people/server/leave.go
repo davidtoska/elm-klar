@@ -240,7 +240,12 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 		}
 		trail = append(trail, t)
 	}
-	return map[string]any{"request": l, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
+	rows.Close()
+	certificate, err := s.certificateState(q, db, l)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"request": l, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
 		"canDecide": canDecide, "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
 }
 
@@ -306,7 +311,7 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	} else if err := s.startChain(q, db, id, e, c, in, now); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "create", "leave", id, fmt.Sprintf("%s %s of %s leave for %s from %s", verb, fmtDays(c.AmountC), in.Type, e.Name, in.StartDate)); err != nil {
+	if err := q.audit(db, "create", "leave", id, fmt.Sprintf("%s %s days of %s leave for %s from %s", verb, fmtDays(c.AmountC), in.Type, e.Name, in.StartDate)); err != nil {
 		return nil, err
 	}
 	l, err := s.loadLeave(db, id, q.user)
@@ -365,7 +370,7 @@ func (s *Server) updateLeave(q *req, db DB) (any, error) {
 		return nil, fieldErrors(c.Fields)
 	}
 	if _, err := db.Exec(`UPDATE leave_requests SET kind=?,start_date=?,end_date=?,days=?,reason=?,half_start=?,half_end=?,amount_c=?,needs_certificate=?,version=version+1,updated_at=? WHERE id=?`,
-		in.Type, in.StartDate, in.EndDate, c.Days, strings.TrimSpace(in.Reason), boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate), s.stamp(), id); err != nil {
+		in.Type, in.StartDate, in.EndDate, c.Days, strings.TrimSpace(in.Reason), boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate && !hasCertificate(db, id)), s.stamp(), id); err != nil {
 		return nil, err
 	}
 	// Editing resets the approvals: the chain is built again for the new dates.

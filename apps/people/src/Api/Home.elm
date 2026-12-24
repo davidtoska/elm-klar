@@ -28,6 +28,7 @@ the search (`GET /api/search`), which the palette and the Search page share.
 -}
 
 import Api exposing (Failure, andMap)
+import Api.Document exposing (Document)
 import Api.Employee exposing (Employee)
 import Json.Decode as D exposing (Decoder)
 import Klar.Locale exposing (Locale)
@@ -209,12 +210,12 @@ type alias SearchLeave =
 
 
 type alias SearchResult =
-    { people : List Employee, departments : List Api.Department, leave : List SearchLeave }
+    { people : List Employee, departments : List Api.Department, leave : List SearchLeave, documents : List Document }
 
 
 searchDecoder : Decoder SearchResult
 searchDecoder =
-    D.map3 SearchResult
+    D.map4 SearchResult
         (D.field "people" (D.list Api.Employee.employeeDecoder))
         (D.field "departments" (D.list Api.departmentDecoder))
         (D.field "leave"
@@ -230,6 +231,7 @@ searchDecoder =
                 )
             )
         )
+        (D.field "documents" (D.list Api.Document.decoder))
 
 
 {-| Ask the search; the text comes back with the answer so that an old answer can be told.

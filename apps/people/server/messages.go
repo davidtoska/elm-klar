@@ -131,7 +131,7 @@ var nbTable = map[string]string{
 
 var nbNouns = map[string]string{
 	"The department": "Avdelingen", "The employee": "Den ansatte", "The leave request": "Permisjonssøknaden", "The review": "Vurderingen",
-	"The task": "Oppgaven", "The record": "Posten", "The endpoint": "Endepunktet", "The demo user": "Demobrukeren",
+	"The task": "Oppgaven", "The document": "Dokumentet", "The record": "Posten", "The endpoint": "Endepunktet", "The demo user": "Demobrukeren",
 }
 
 func nbText(en string) string {

@@ -518,6 +518,11 @@ actions ctx model detail task =
             , skip
             ]
 
+        "document" ->
+            [ Button.view [ Button.primary, Button.id ("task-upload-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeDocuments detail.employeeId))), Button.settings ctx.settings ] (t "Last opp" "Upload")
+            , skip
+            ]
+
         _ ->
             [ done, skip ]
 

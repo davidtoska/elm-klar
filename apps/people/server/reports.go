@@ -444,7 +444,7 @@ func (s *Server) absenceReport(q *req, db DB) (any, error) {
 	}
 	trows.Close()
 	spells := count(db, `SELECT COUNT(DISTINCT request_id) FROM leave_days WHERE type_code='sick' AND day>=? AND day<=?`, from, to)
-	certified := count(db, `SELECT COUNT(DISTINCT d.request_id) FROM leave_days d JOIN leave_requests r ON r.id=d.request_id WHERE d.type_code='sick' AND r.needs_certificate=1 AND d.day>=? AND d.day<=?`, from, to)
+	certified := count(db, `SELECT COUNT(DISTINCT d.request_id) FROM leave_days d JOIN leave_requests r ON r.id=d.request_id WHERE d.type_code='sick' AND (r.needs_certificate=1 OR EXISTS (SELECT 1 FROM documents x WHERE x.leave_request_id=r.id AND x.deleted_at IS NULL)) AND d.day>=? AND d.day<=?`, from, to)
 	people := 0
 	for _, m := range months {
 		for k := range emps {

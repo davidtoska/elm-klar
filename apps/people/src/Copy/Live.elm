@@ -79,6 +79,12 @@ title locale kind params =
         "probation.ends" ->
             p ("Prøvetiden til " ++ param "name" params ++ " går ut") ("The probation of " ++ param "name" params ++ " ends") locale
 
+        "document.added" ->
+            p "Et nytt dokument til deg" "A new document for you" locale
+
+        "document.expires" ->
+            p (param "title" params ++ " utløper snart") (param "title" params ++ " expires soon") locale
+
         "work.anniversary" ->
             p (param "years" params ++ " år i selskapet") (param "years" params ++ " years with the company") locale
 
@@ -115,6 +121,12 @@ body locale kind params =
 
         "probation.ends" ->
             Leave.date locale (param "date" params)
+
+        "document.added" ->
+            param "title" params
+
+        "document.expires" ->
+            param "name" params ++ ", " ++ Leave.date locale (param "date" params)
 
         "work.anniversary" ->
             p "Gratulerer med dagen!" "Congratulations!" locale

@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, empty, init, isDirty, key, overlays, refresh, update, view)
+module Pages exposing (Msg, Page, empty, init, isDirty, overlays, refresh, subscriptions, update, view)
 
 {-| The open screen: which page module is running, its messages and the dispatch to it.
 `Main` holds one `Page` and one `Msg` wrapper and knows no page module.
@@ -12,6 +12,7 @@ import Page.Audit
 import Page.Checklist
 import Page.Checklists
 import Page.Directory
+import Page.Documents
 import Page.Employee
 import Page.EmployeeChange
 import Page.EmployeeEdit
@@ -39,6 +40,7 @@ import Page.Roles
 import Page.Search
 import Page.Settings
 import Page.Users
+import Pages.Rules exposing (requires)
 import Route exposing (Route)
 
 
@@ -73,6 +75,7 @@ type Page
     | Users Page.Users.Model
     | Roles Page.Roles.Model
     | Settings Page.Settings.Model
+    | Documents Page.Documents.Model
 
 
 type Msg
@@ -105,72 +108,7 @@ type Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
     | SettingsMsg Page.Settings.Msg
-
-
-{-| The permission a route needs; a person without it sees No access.
--}
-requires : Route -> Maybe String
-requires route =
-    case route of
-        Route.Audit ->
-            Just "audit.view"
-
-        Route.ReportWorkforce ->
-            Just "reports.view"
-
-        Route.ReportAbsence ->
-            Just "reports.view"
-
-        Route.Pay ->
-            Just "compensation.viewAll"
-
-        Route.PayBands ->
-            Just "compensation.viewAll"
-
-        Route.AdminUsers ->
-            Just "users.manage"
-
-        Route.AdminRoles _ ->
-            Just "roles.manage"
-
-        Route.EmployeeChange _ ->
-            Just "employment.change"
-
-        Route.NewHire ->
-            Just "employee.create"
-
-        Route.Leave ->
-            Just "leave.request"
-
-        Route.LeaveNew ->
-            Just "leave.request"
-
-        Route.LeaveCalendar ->
-            Just "calendar.view"
-
-        Route.LeavePolicies ->
-            Just "leave.manage"
-
-        Route.LeaveBalances ->
-            Just "leave.viewAll"
-
-        Route.LeaveEdit _ ->
-            Just "leave.request"
-
-        Route.ReviewCycleNew ->
-            Just "reviews.manage"
-
-        Route.ReviewCycle _ ->
-            Just "reviews.manage"
-
-        Route.ReviewCycleEdit _ ->
-            Just "reviews.manage"
-
-        Route.Calibration _ ->
-            Just "reviews.manage"
-
-        _ ->
-            Nothing
+    | DocumentsMsg Page.Documents.Msg
 
 
 empty : Page
@@ -223,6 +161,16 @@ init ctx route query current =
 
             Route.EmployeeReviews id ->
                 employee ctx id Page.Employee.Reviews current
+
+            Route.EmployeeDocuments id ->
+                employee ctx id Page.Employee.Documents current
+
+            Route.Documents ->
+                let
+                    ( pm, cmd, _ ) =
+                        Page.Documents.init ctx query
+                in
+                ( Documents pm, Cmd.map DocumentsMsg cmd )
 
             Route.Leave ->
                 wrap MyLeave MyLeaveMsg (Page.MyLeave.init ctx)
@@ -480,6 +428,13 @@ update ctx msg page =
             in
             ( PayBands next, Cmd.map PayBandsMsg cmd, outs )
 
+        ( DocumentsMsg inner, Documents pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Documents.update ctx inner pm
+            in
+            ( Documents next, Cmd.map DocumentsMsg cmd, outs )
+
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
 
@@ -611,6 +566,9 @@ draw ctx page =
         PayBands pm ->
             Html.map PayBandsMsg (Page.PayBands.view ctx pm)
 
+        Documents pm ->
+            Html.map DocumentsMsg (Page.Documents.view ctx pm)
+
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
 
@@ -659,6 +617,13 @@ refresh ctx entities page =
             else
                 ( page, Cmd.none )
 
+        Documents pm ->
+            if has [ "document" ] then
+                wrap Documents DocumentsMsg (Page.Documents.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
         Inbox pm ->
             if has [ "leave" ] then
                 wrap Inbox InboxMsg (Page.Inbox.refresh ctx pm)
@@ -682,6 +647,24 @@ refresh ctx entities page =
 
         _ ->
             ( page, Cmd.none )
+
+
+{-| The progress of the uploads of the open page.
+-}
+subscriptions : Page -> Sub Msg
+subscriptions page =
+    case page of
+        Documents pm ->
+            Sub.map DocumentsMsg (Page.Documents.subscriptions pm)
+
+        Detail pm ->
+            Sub.map DetailMsg (Page.Employee.subscriptions pm)
+
+        LeaveRequest pm ->
+            Sub.map LeaveRequestMsg (Page.LeaveRequest.subscriptions pm)
+
+        _ ->
+            Sub.none
 
 
 {-| Unsaved work on the open page, for the leave guard.
@@ -709,36 +692,6 @@ isDirty page =
 
         _ ->
             False
-
-
-{-| The kind of page, for `AppShell.pageKey`: the tabs of one employee share a key.
--}
-key : Route -> String
-key route =
-    case route of
-        Route.Employee id ->
-            "employee/" ++ String.fromInt id
-
-        Route.EmployeeJob id ->
-            "employee/" ++ String.fromInt id
-
-        Route.EmployeeActivity id ->
-            "employee/" ++ String.fromInt id
-
-        Route.EmployeeLeave id ->
-            "employee/" ++ String.fromInt id
-
-        Route.EmployeeReviews id ->
-            "employee/" ++ String.fromInt id
-
-        Route.EmployeeEdit id ->
-            "employee-edit/" ++ String.fromInt id
-
-        Route.EmployeeChange id ->
-            "employee-change/" ++ String.fromInt id
-
-        _ ->
-            Route.href route
 
 
 {-| The dialogs of the open page.
@@ -772,6 +725,9 @@ overlays ctx page =
 
         Users pm ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)
+
+        Documents pm ->
+            List.map (Overlay.map DocumentsMsg) (Page.Documents.overlays ctx pm)
 
         Audit pm ->
             List.map (Overlay.map AuditMsg) (Page.Audit.overlays ctx pm)

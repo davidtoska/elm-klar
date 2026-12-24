@@ -28,6 +28,7 @@ type Route
     | EmployeeHistory Int
     | EmployeeLeave Int
     | EmployeeReviews Int
+    | EmployeeDocuments Int
     | Leave
     | LeaveNew
     | LeaveEdit Int
@@ -52,6 +53,7 @@ type Route
     | ReportAbsence
     | Pay
     | PayBands
+    | Documents
     | AdminUsers
     | AdminRoles (Maybe Int)
     | Settings
@@ -71,6 +73,8 @@ parser =
         , Parser.map EmployeeHistory (s "people" </> Parser.int </> s "history")
         , Parser.map EmployeeLeave (s "people" </> Parser.int </> s "leave")
         , Parser.map EmployeeReviews (s "people" </> Parser.int </> s "reviews")
+        , Parser.map EmployeeDocuments (s "people" </> Parser.int </> s "documents")
+        , Parser.map Documents (s "documents")
         , Parser.map Leave (s "leave")
         , Parser.map LeaveNew (s "leave" </> s "new")
         , Parser.map LeaveEdit (s "leave" </> s "requests" </> Parser.int </> s "edit")
@@ -171,6 +175,12 @@ href route =
 
         EmployeeReviews id ->
             "/people/" ++ String.fromInt id ++ "/reviews"
+
+        EmployeeDocuments id ->
+            "/people/" ++ String.fromInt id ++ "/documents"
+
+        Documents ->
+            "/documents"
 
         Leave ->
             "/leave"
@@ -331,6 +341,12 @@ title locale route =
 
                 EmployeeReviews _ ->
                     pick "Vurderinger" "Reviews"
+
+                EmployeeDocuments _ ->
+                    pick "Dokumenter" "Documents"
+
+                Documents ->
+                    pick "Dokumenter" "Documents"
 
                 Leave ->
                     pick "Mitt fravær" "My time off"
