@@ -151,7 +151,7 @@ func actionCatalog(kind string) []Action {
 			action("reject", "Return for correction", "Retain this decision and request changes from the preparer.", "commercial manager", "in review", reasonCodeField, reasonField),
 			entry("decline", text("Record decline", "Registrer avslag"), text("The customer declined this offer. Keep the reason code for the lost-quotation view.", "Kunden takket nei til tilbudet. Behold årsakskoden for visningen av tapte tilbud."), "sales customer", "sent", reasonCodeField, optional("reason", "Reason and evidence", "Required with the code Other.").is("multiline")),
 			action("send", "Share offer with customer", "Expose the approved revision in the customer portal. No real email is sent.", "sales commercial", "approved"),
-			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer", "sent", reasonField),
+			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer system", "sent", reasonField),
 		}
 	case "orders":
 		return []Action{
@@ -173,8 +173,8 @@ func actionCatalog(kind string) []Action {
 			action("submit", "Request purchase approval", "The steps of the purchase policies decide, in order; the requester cannot decide any of them.", "procurement", "draft"),
 			action("approve", "Approve purchase", "The requester cannot approve their own purchase. Only a seat of the current step can decide it.", "manager finance", "awaiting approval", reasonField),
 			action("place", "Place purchase", "Atomically store the placement and one durable simulated outbound message.", "procurement", "approved"),
-			action("acknowledge", "Acknowledge purchase", "Confirm the supplier commitment using this exact purchase revision.", "supplier", "placed", dateField),
-			action("delay", "Report supplier delay", "Preserve the original promise and flag the affected order.", "supplier procurement", "placed|acknowledged|partially received|delayed", dateField, reasonField),
+			action("acknowledge", "Acknowledge purchase", "Confirm the supplier commitment using this exact purchase revision.", "supplier system", "placed", dateField),
+			action("delay", "Report supplier delay", "Preserve the original promise and flag the affected order.", "supplier procurement system", "placed|acknowledged|partially received|delayed", dateField, reasonField),
 			entry("receive-lines", text("Receive by line", "Motta per linje"), text("Post one receipt for several lines: a usable batch per line and a quarantined one for damaged units. Damaged units need evidence; a receipt far above the order needs a manager's reason.", "Bokfør ett mottak for flere linjer: ett brukbart parti per linje og ett karantenert for skadde enheter. Skader krever dokumentasjon; mottak langt over bestillingen krever en leders begrunnelse."), "warehouse manager", "placed|acknowledged|partially received|delayed", field("lines", "Lines (JSON)", "[{line,received,damaged,bin}]").is("json"), optional("evidence", "Evidence (JSON)", "Ids of files staged on this purchase.").is("json"), optional("bin", "Bin", "Bin for the whole receipt.").is("text"), optional("warehouse", "Warehouse", "Where the goods physically arrived; the purchase's own warehouse when it has one.").lookup("warehouses"), optional("reason", "Note and reason", "Required above the tolerance.").is("multiline")),
 			entry("receive", text("Receive goods", "Motta varer"), text("Post a receipt and separate usable and quarantined batches in one transaction.", "Bokfør mottaket og skill brukbare og karantenerte partier i én transaksjon."), "warehouse", "placed|acknowledged|partially received|delayed", quantityField, optional("damaged", "Damaged quantity", "Included in received quantity. Requires evidence when nonzero.").is("quantity"), field("warehouse", "Warehouse", "Where the goods physically arrived.").lookup("warehouses"), reasonField),
 		}
@@ -202,7 +202,7 @@ func actionCatalog(kind string) []Action {
 			entry("start-pick", text("Start picking", "Start plukking"), text("Move the delivery to picking and list the reserved batches, oldest first.", "Sett leveransen i plukking og list de reserverte partiene, eldste først."), "warehouse", "planned"),
 			action("pack", "Confirm picked quantity", "Pick the prepared quantity; blocked or insufficient reservations reject the entire action. Picks below the quantity need a short-pick choice.", "warehouse", "planned|picking", reasonField, optional("picks", "Picks (JSON)", "[{batch,quantity}]").is("json"), optional("short", "Short pick", "backorder: plan the rest as a new delivery.").is("text")),
 			action("dispatch", "Dispatch goods", "Consume eligible reservations and append stock movements atomically.", "warehouse", "packed", reasonField),
-			action("deliver", "Record delivery evidence", "Confirm delivery at this site. Late older events cannot regress this state.", "warehouse planner customer", "dispatched|delivery failed", reasonField),
+			action("deliver", "Record delivery evidence", "Confirm delivery at this site. Late older events cannot regress this state.", "warehouse planner customer system", "dispatched|delivery failed", reasonField),
 			action("fail-delivery", "Report failed delivery", "Preserve dispatched goods and leave the site quantity outstanding.", "warehouse planner customer", "dispatched", reasonField),
 			action("retry-delivery", "Reschedule delivery", "Retain failure evidence and record the new date.", "planner", "delivery failed", dateField, reasonField),
 			action("return", "Request return", "Request no more than the delivered quantity not already returned.", "customer quality", "delivered", quantityField, reasonField),
@@ -220,7 +220,7 @@ func actionCatalog(kind string) []Action {
 			entry("dispute", text("Dispute", "Bestrid"), text("Hold the invoice back and say why. Nothing is paid while it is disputed.", "Hold fakturaen tilbake og si hvorfor. Ingenting betales mens den er bestridt."), "finance", "issued", field("reasonCode", "Reason code", "What does not agree.").is("choice"), reasonField),
 			entry("accept-variance", text("Accept variance", "Godta avvik"), text("Accept a price or freight difference. Over five times the tolerance a manager decides after finance.", "Godta et pris- eller fraktavvik. Over fem ganger toleransen avgjør en leder etter økonomi."), "finance manager", "disputed", reasonField),
 			entry("void-duplicate", text("Void duplicate", "Annuller duplikat"), text("Close an invoice whose reference is already registered for this supplier. It is never paid.", "Lukk en faktura med en referanse som alt er registrert på denne leverandøren. Den blir aldri betalt."), "finance", "issued|disputed", reasonField),
-			entry("pay", text("Record settlement", "Registrer oppgjør"), text("Append a payment up to the open amount. No bank is contacted.", "Legg til en betaling, høyst det åpne beløpet. Ingen bank kontaktes."), "finance", "matched|partially settled", field("amount", "Payment", "Explicit invoice currency; positive whole minor units.").money(""), reasonField),
+			entry("pay", text("Record settlement", "Registrer oppgjør"), text("Append a payment up to the open amount. No bank is contacted.", "Legg til en betaling, høyst det åpne beløpet. Ingen bank kontaktes."), "finance system", "matched|partially settled", field("amount", "Payment", "Explicit invoice currency; positive whole minor units.").money(""), reasonField),
 		}
 	case "work-items":
 		return []Action{
@@ -279,7 +279,7 @@ func createAction(kind string) (Action, bool) {
 	case "quotations":
 		return entry("create", text("New quotation", "Nytt tilbud"), text("An empty draft for the customer; add lines in the workspace.", "Et tomt utkast for kunden; legg til linjer i arbeidsflaten."), "sales", "", field("customer", "Customer", "").lookup("customers"), optional("title", "Title", "").is("text")), true
 	case "requests":
-		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
+		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer system", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
 	case "products":
 		return action("create", "New product", "Store a price snapshot in integer minor units.", "procurement manager", "", field("title", "Product name", "").is("text"), field("sku", "SKU", "Unique within this organization.").is("text"), field("price", "Price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice")), true
 	case "incidents":

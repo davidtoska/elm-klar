@@ -20,6 +20,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Live
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
@@ -53,7 +54,7 @@ main =
         { init = init
         , update = update
         , view = View.view
-        , subscriptions = \model -> Sub.batch [ Time.every 5000 Tick, Shortcut.subscription ShortcutMsg (App.shortcuts model) model.shortcuts ]
+        , subscriptions = \model -> Sub.batch [ Time.every 5000 Tick, Sub.map LiveMsg (Live.subscriptions model.live), Shortcut.subscription ShortcutMsg (App.shortcuts model) model.shortcuts ]
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
@@ -92,10 +93,50 @@ init flags url key =
       , quotation = Page.Quotation.init
       , quotations = Quotations.init
       , shortcuts = Shortcut.init
+      , live = Live.init
       , pages = Pages.initPages
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
+
+
+liveEnv : Model -> { scope : String -> String, keySeed : String }
+liveEnv model =
+    { scope = scoped model, keySeed = model.nonce }
+
+
+{-| What the poll and the bell ask of Main. The page is read again behind what is on screen: no
+focus moves and an open dialog or form stays.
+-}
+liveDid : ( Live.Model, Cmd Live.Msg, Live.Out ) -> Model -> ( Model, Cmd Msg )
+liveDid ( live, cmd, out ) model =
+    let
+        next =
+            { model | live = live }
+
+        mapped =
+            Cmd.map LiveMsg cmd
+    in
+    if currentUser model == Nothing then
+        ( model, Cmd.none )
+
+    else
+        case out of
+            Live.Stay ->
+                ( next, mapped )
+
+            Live.Refresh ->
+                if Remote.isRefreshing model.workspace || Remote.isLoading model.workspace || model.uploading then
+                    ( next, mapped )
+
+                else
+                    refresh next |> Tuple.mapSecond (\more -> Cmd.batch [ mapped, more ])
+
+            Live.Go kind id ->
+                ( next, Cmd.batch [ mapped, Nav.pushUrl model.key (Route.href (App.recordRoute model kind id)) ] )
+
+            Live.SignedOut failure ->
+                ( authenticationFailure failure next, mapped )
 
 
 refresh : Model -> ( Model, Cmd Msg )
@@ -124,19 +165,19 @@ refresh model =
                         ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table)) Api.Records.pageDecoder (PageReply generation) ] )
 
                     ( ShowCustomers, _ ) ->
-                        Customers.enter (scoped model) model.query model.customers |> customersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+                        Customers.enter (scoped model) model.query (PagesUpdate.again model.customers) |> customersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
                     ( ShowRecords, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
 
                     ( ShowOrders, _ ) ->
-                        Orders.enter (scoped model) model.query model.orders |> ordersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+                        Orders.enter (scoped model) model.query (PagesUpdate.again model.orders) |> ordersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
                     ( ShowOrder, Route.Item _ id ) ->
                         Page.Order.load (scoped model) id model.order |> Tuple.mapBoth (\order -> { base | order = order }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map OrderMsg cmd ])
 
                     ( ShowQuotations, _ ) ->
-                        Quotations.enter (scoped model) model.query model.quotations |> quotationsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+                        Quotations.enter (scoped model) model.query (PagesUpdate.again model.quotations) |> quotationsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
                     ( ShowQuotation, Route.Item _ id ) ->
                         Page.Quotation.load (scoped model) id model.quotation |> Tuple.mapBoth (\quotation -> { base | quotation = quotation }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map QuotationMsg cmd ])
@@ -402,15 +443,10 @@ update msg model =
             refresh model
 
         Tick instant ->
-            let
-                next =
-                    { model | settings = Settings.withNow instant model.settings }
-            in
-            if Remote.isRefreshing model.workspace || Remote.isLoading model.workspace || model.uploading then
-                ( next, Cmd.none )
+            ( { model | settings = Settings.withNow instant model.settings }, Cmd.none )
 
-            else
-                refresh next
+        LiveMsg inner ->
+            liveDid (Live.update (liveEnv model) inner model.live) model
 
         ToggleLocale ->
             persistPreferences
@@ -548,10 +584,14 @@ signedIn user model =
 
         ( loaded, cmd ) =
             refresh next
+
+        ( live, liveCmd ) =
+            Live.signedIn (liveEnv loaded) loaded.live
     in
-    ( loaded
+    ( { loaded | live = live }
     , Cmd.batch
         [ cmd
+        , Cmd.map LiveMsg liveCmd
         , savePreferences (E.encode 0 (Settings.encodePreferences settings))
         , Nav.replaceUrl model.key
             (Route.href route

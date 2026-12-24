@@ -25,11 +25,12 @@ type config struct {
 	port                   int
 	demo                   bool
 	size                   seedSize
+	simulate               bool
+	every                  time.Duration
 	start                  time.Time // the --clock instant; zero when the real clock is used
 }
 
-// parseConfig reads the flags of COMMON 1.2 that Harbor has so far. --simulate and
-// --simulate-interval arrive with the ticker (H21).
+// parseConfig reads the flags of COMMON 1.2.
 func parseConfig(args []string, output io.Writer) (config, error) {
 	var c config
 	set := flag.NewFlagSet("harbor", flag.ContinueOnError)
@@ -39,6 +40,8 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 	set.StringVar(&c.database, "db", "data/harbor-v2.sqlite", "SQLite file (never reset by startup)")
 	set.StringVar(&c.public, "public", "", "Directory of compiled assets; empty serves the embedded files")
 	set.BoolVar(&c.demo, "demo", false, "Enable synthetic persona sign-in; local evaluation only")
+	set.BoolVar(&c.simulate, "simulate", false, "Let the simulated customers and suppliers act now and then")
+	set.DurationVar(&c.every, "simulate-interval", 45*time.Second, "Time between two simulated events")
 	at := set.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo)")
 	sizeName := set.String("seed-size", "small", "Size of a new database: small or full")
 	if e := set.Parse(args); e != nil {
@@ -50,6 +53,9 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 	}
 	if !c.demo {
 		return c, errors.New("this build requires --demo and synthetic data: production authentication is not configured")
+	}
+	if c.every < 100*time.Millisecond {
+		return c, errors.New("--simulate-interval must be at least 100ms")
 	}
 	if c.port < 0 || c.port > 65535 {
 		return c, errors.New("--port must be between 0 and 65535")
@@ -102,6 +108,16 @@ func main() {
 	fmt.Printf("Harbor ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	simulated := make(chan struct{})
+	if c.simulate {
+		t, e := newTicker(store, uint64(clock().UnixNano()))
+		if e != nil {
+			log.Fatal(e)
+		}
+		go func() { defer close(simulated); t.run(ctx, c.every) }()
+	} else {
+		close(simulated)
+	}
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -116,4 +132,5 @@ func main() {
 	// Serve returns when a shutdown starts; wait for the in-flight requests before the
 	// deferred database close.
 	<-drained
+	<-simulated
 }

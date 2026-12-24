@@ -85,3 +85,9 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: `Compare` marks a cell that is empty for a good reason ("no freight on a receipt") as different from the baseline. A field without a comparison (`Compare.plain`) would let such a row stay; the page leaves the row out and writes the freight as a sentence.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
+
+## H21 notes (live updates)
+
+- The nine list pages asked the server once per address: `ServerList.fromQueryString` gives no request when the address is the one it shows, so a revisited list or a timer refresh kept old rows without a word. The app now calls `ServerList.refresh` in that case. The recipe for a `ServerList` page should say so: `fromQueryString` for a changed address, `refresh` for a visit.
+- `Popover` with `NotificationCenter` inside, wrapped in `Indicator.count`, needed nothing else; the poll never moves the focus because only `Remote` values are replaced.
+- The simulated steps leave out what does not exist yet (price versions, H37) and the removal of old command rows, which klar-go owns (`klar_idempotency`).

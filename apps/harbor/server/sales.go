@@ -165,7 +165,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Status = "sent"
 		r.Data["sentAt"] = now()
 	case "accept":
-		if r.Customer != o.actor.Scope {
+		if o.actor.Role != systemActor && r.Customer != o.actor.Scope {
 			return r, fail(403, "scope", "Only the customer's authorized contact may accept.")
 		}
 		r.Status = "accepted"

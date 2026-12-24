@@ -28,6 +28,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
+import Live
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
@@ -87,11 +88,13 @@ type alias Model =
     , quotations : Quotations.Model
     , shortcuts : Shortcut.State
     , pages : Pages
+    , live : Live.Model
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LiveMsg Live.Msg
     | GuardMsg LeaveGuard.Msg
     | LinkClicked Browser.UrlRequest
     | SessionReply Int (Result Failure User)

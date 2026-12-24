@@ -1701,7 +1701,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Bar completion
 
-- [ ] **H21 Live company and notifications.** Needs: H20. Server: `ticker.go` and `simulateStep`,
+- [x] (the commit "Let Harbor's customers and suppliers act by themselves") **H21 Live company and notifications.** Needs: H20. Server: `ticker.go` and `simulateStep`,
   the `system` member and role, the `pinned` rule, `P/changes`, notification rows. Client: polling
   in `Main` (visible tab only), the "Live" mark with pause, the bell with `Indicator.count`,
   `Popover` + `NotificationCenter`, refresh of the open page by kind with `Remote.refresh` /

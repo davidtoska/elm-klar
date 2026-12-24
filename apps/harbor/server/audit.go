@@ -38,7 +38,15 @@ func appendAuditDetail(db DB, a Actor, command, action string, r Record, summary
 	if changes == nil {
 		changes = []Object{}
 	}
-	return writeAudit(db, auditRow{Org: a.Org, Actor: a.ID, ActorName: name, Command: command, Action: action, Record: r.ID, Revision: r.Revision, At: now(), Origin: "human", Summary: summary, Kind: r.Kind, Number: number}, Object{"changes": changes})
+	return writeAudit(db, auditRow{Org: a.Org, Actor: a.ID, ActorName: name, Command: command, Action: action, Record: r.ID, Revision: r.Revision, At: now(), Origin: originOf(a), Summary: summary, Kind: r.Kind, Number: number}, Object{"changes": changes})
+}
+
+// originOf tells the simulated company's acts from a person's.
+func originOf(a Actor) string {
+	if a.Role == systemActor {
+		return "system"
+	}
+	return "human"
 }
 
 // Harbor's audit trail is klar-go's klar_audit (K1): the organisation is tenant_id, the person

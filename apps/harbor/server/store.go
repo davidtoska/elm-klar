@@ -290,7 +290,7 @@ func canRead(a Actor, r Record) bool {
 	case "supplier":
 		return r.Supplier == a.Scope && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
 	default:
-		return true
+		return r.Kind != "notifications" || str(r.Data, "owner") == a.ID
 	}
 }
 func projected(a Actor, r Record) Record {

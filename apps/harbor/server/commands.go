@@ -28,6 +28,12 @@ type Operation struct {
 
 func (o Operation) add(kind, title, status, parent, customer, supplier string, data Object) (Record, error) {
 	r := Record{Org: o.actor.Org, Kind: kind, Title: title, Status: status, Parent: parent, Customer: customer, Supplier: supplier, CreatedBy: o.actor.ID, Data: data}
+	if parent != "" && !truthy(r.Data, "pinned") {
+		// What grows out of a flagship record is part of its chain.
+		if p, e := getRecord(o.db, r.Org, parent); e == nil && truthy(p.Data, "pinned") {
+			r.Data["pinned"] = true
+		}
+	}
 	e := insertRecord(o.db, &r)
 	if e == nil {
 		o.touchRecord(r)

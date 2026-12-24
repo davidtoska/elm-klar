@@ -1,4 +1,4 @@
-module PagesUpdate exposing (afterCommand, pagesMsg, refreshPages, sameRoutePages)
+module PagesUpdate exposing (afterCommand, again, pagesMsg, refreshPages, sameRoutePages)
 
 {-| Main's half of the screens in `Pages`: what a reply or a message of one of them changes, and
 what a visit loads.
@@ -384,13 +384,13 @@ refreshPages screen base workspaceCmd =
             ( { base | pages = { pages | request = fresh pages.request .id } }, load ("requests/" ++ id) Page.Request.decoder RequestReply )
 
         Just ShowRequests ->
-            Page.Requests.enter (scoped base) base.query pages.requests |> requestsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.Requests.enter (scoped base) base.query (again pages.requests) |> requestsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowBatch ->
             ( { base | pages = { pages | batch = fresh pages.batch .id } }, load ("stock/" ++ id) Api.Stock.batchDecoder BatchReply )
 
         Just ShowStockLevels ->
-            Page.StockLevels.enter (scoped base) base.query pages.levels |> levelsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.StockLevels.enter (scoped base) base.query (again pages.levels) |> levelsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowLedger ->
             Page.Ledger.enter (scoped base) base.query pages.ledger |> ledgerDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
@@ -399,16 +399,16 @@ refreshPages screen base workspaceCmd =
             ( { base | pages = { pages | purchase = fresh pages.purchase .id } }, load ("purchases/" ++ id) Api.Supply.purchaseDecoder PurchaseReply )
 
         Just ShowPurchases ->
-            Page.Purchases.enter (scoped base) base.query pages.purchases |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.Purchases.enter (scoped base) base.query (again pages.purchases) |> purchasesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowInvoices ->
-            Page.Invoices.enter (scoped base) base.query pages.invoices |> invoicesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.Invoices.enter (scoped base) base.query (again pages.invoices) |> invoicesDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowShipment ->
             Page.Shipment.load (scoped base) id pages.shipment |> (\( m, cmd ) -> ( { base | pages = { pages | shipment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ShipmentMsg >> PagesMsg) cmd ] ))
 
         Just ShowShipments ->
-            Page.Shipments.enter (scoped base) base.query pages.shipments |> shipmentsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+            Page.Shipments.enter (scoped base) base.query (again pages.shipments) |> shipmentsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowReceiving ->
             Page.Receiving.enter (scoped base) pages.receiving |> (\( m, cmd ) -> ( { base | pages = { pages | receiving = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReceivingMsg >> PagesMsg) cmd ] ))
@@ -518,3 +518,11 @@ afterCommand screen open model =
 
         Nothing ->
             ( model, open )
+
+
+{-| A list that is entered, or whose rows may have changed, asks the server again also when its
+address is the one it already shows. (The ledger only grows at its top and keeps its scroll place.)
+-}
+again : { list | asked : Bool } -> { list | asked : Bool }
+again list =
+    { list | asked = False }

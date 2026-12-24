@@ -26,6 +26,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Live
 import Page.Batch
 import Page.Customer
 import Page.CustomerForm
@@ -127,7 +128,7 @@ shellView model user =
         , AppShell.pageTitle (pageTitle model user)
         , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
         , AppShell.contentMaxWidth 1600
-        , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
+        , AppShell.actions (Live.view ctx LiveMsg model.live ++ Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
         , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx)
         , AppShell.onStrayDrop NoOp
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)

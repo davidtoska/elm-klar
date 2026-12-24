@@ -11,6 +11,16 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H21, the live company and notifications)
+
+Start the server with `--simulate` (and `--simulate-interval 10s`; 45 s by default) and customers and suppliers act by themselves: requests arrive, purchases are confirmed or delayed, deliveries arrive, invoices are paid, quotations are accepted or expire. `server/ticker.go` runs each event as one ordinary command of the member `system`, which holds exactly six actions and cannot sign in; it never touches a pinned record (the flagship chains and what grows out of them) or one that changed in the last ten minutes. `server/notifications.go` tells the owner of the record. The client's half is `Live.elm`.
+Lists were read once per address before this slice; they are now read again on every visit and after a change elsewhere.
+Tests: `-run 'TestSimulate|TestTicker|TestSystem|TestChanges|TestNotifications'` (5), `scripts/browser-live.test.mjs` (3: a dialog and its focus across two polls, the bell, a change from another session with pause and resume).
+
+### Against the bar (COMMON 2.2), after H21
+
+Go 19 500 lines (5 200 of them tests, 132 test functions), Elm 21 000 lines in 83 modules, 53 elm-test cases, 53 browser cases in 10 files, klar-lint 0 errors and 0 warnings.
+
 ## Status (H20, invoices and the three-way match)
 
 Server: `server/matching.go` (tolerances, the match per line and per charge, dispute, accept variance, void duplicate, the invoice view) and `server/finance.go` (invoice from an order, supplier invoice with lines and charges, settlement up to the open gross amount). Client: `Page/Invoices.elm`, `Page/Invoice.elm`, `Page/Matching.elm`, `Page/InvoiceParts.elm`; the new back-office screens are one nested model in `Desk.elm`, so `Main` has one message for them all.
