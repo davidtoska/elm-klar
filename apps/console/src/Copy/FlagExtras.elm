@@ -2,7 +2,6 @@ module Copy.FlagExtras exposing
     ( addOverride
     , addedToast
     , availableOn
-    , changePlan
     , colBucket
     , colBy
     , colFlag
@@ -23,7 +22,6 @@ module Copy.FlagExtras exposing
     , featuresIntro
     , featuresNotIncluded
     , featuresTitle
-    , historyEmpty
     , historyLabel
     , historyTab
     , noOverrides
@@ -183,11 +181,6 @@ historyLabel locale env =
     pick locale ("Versjoner i " ++ env) ("Versions in " ++ env)
 
 
-historyEmpty : Locale -> String
-historyEmpty locale =
-    pick locale "Ingen versjoner ennå." "No versions yet."
-
-
 currentVersion : Locale -> Int -> String
 currentVersion locale n =
     pick locale ("Versjon " ++ String.fromInt n ++ " (gjeldende)") ("Version " ++ String.fromInt n ++ " (current)")
@@ -265,11 +258,6 @@ featuresNotIncluded locale =
 availableOn : Locale -> String -> String
 availableOn locale plan =
     pick locale ("Tilgjengelig på " ++ plan) ("Available on " ++ plan)
-
-
-changePlan : Locale -> String
-changePlan locale =
-    pick locale "Bytt abonnement" "Change plan"
 
 
 staffIntro : Locale -> String

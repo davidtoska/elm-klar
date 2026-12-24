@@ -5,11 +5,9 @@ module Copy.Events exposing
     , drawerTitle
     , emptyText
     , emptyTitle
-    , eventLink
     , filterBarLabel
     , intro
     , noDeliveries
-    , openDelivery
     , payloadLabel
     , scopeNote
     , searchPlaceholder
@@ -93,19 +91,9 @@ noDeliveries locale =
         }
 
 
-openDelivery : Locale -> String
-openDelivery locale =
-    Locale.pick locale { nb = "Åpne", en = "Open" }
-
-
 close : Locale -> String
 close locale =
     Locale.pick locale { nb = "Lukk", en = "Close" }
-
-
-eventLink : Locale -> String
-eventLink locale =
-    Locale.pick locale { nb = "Vis i hendelsesloggen", en = "Show in the event log" }
 
 
 scopeNote : Locale -> String -> String

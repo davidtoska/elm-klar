@@ -27,7 +27,7 @@ type seedSize struct {
 
 var (
 	smallSeed = seedSize{name: "small", tenants: 80, members: 500, bigOrg: 210, invitations: 60, sessions: 40, audit: 250, support: 12, keys: 80, requests: 400, endpoints: 40, events: 300}
-	fullSeed  = seedSize{name: "full", tenants: 1200, members: 36000, bigOrg: 2400, invitations: 4000, sessions: 1500, audit: 20000, support: 300, keys: 6000, requests: 30000, endpoints: 1800, events: 40000}
+	fullSeed  = seedSize{name: "full", tenants: 1200, members: 36000, bigOrg: 2400, invitations: 4000, sessions: 1500, audit: 20000, support: 300, keys: 6000, requests: 20000, endpoints: 1800, events: 30100}
 )
 
 // areaRand is the random stream of one area: PCG(20260101, area).
@@ -125,15 +125,16 @@ func ensureIndexes(db DB) error {
 		`CREATE INDEX IF NOT EXISTS api_requests_key ON api_requests(key_id, at)`,
 		`CREATE INDEX IF NOT EXISTS api_requests_at ON api_requests(at)`,
 		`CREATE INDEX IF NOT EXISTS impersonations_staff ON impersonations(staff_id, started_at)`,
-		`CREATE INDEX IF NOT EXISTS events_tenant ON events(tenant_id, created_at)`,
-		`CREATE INDEX IF NOT EXISTS events_type ON events(type, created_at)`,
+		`CREATE INDEX IF NOT EXISTS events_created ON events(created_at, id)`,
+		`CREATE INDEX IF NOT EXISTS events_type_created ON events(type, created_at, id)`,
+		`CREATE INDEX IF NOT EXISTS events_tenant_created ON events(tenant_id, created_at, id)`,
+		`CREATE INDEX IF NOT EXISTS deliveries_event ON deliveries(event_id)`,
 		`CREATE INDEX IF NOT EXISTS endpoints_tenant ON webhook_endpoints(tenant_id, status)`,
 		`CREATE INDEX IF NOT EXISTS deliveries_created ON deliveries(created_at, id)`,
 		`CREATE INDEX IF NOT EXISTS deliveries_tenant ON deliveries(tenant_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS deliveries_endpoint ON deliveries(endpoint_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries(status, next_attempt_at)`,
 		`CREATE INDEX IF NOT EXISTS deliveries_type ON deliveries(event_type, created_at)`,
-		`CREATE INDEX IF NOT EXISTS deliveries_code ON deliveries(last_status_code, created_at)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return err

@@ -2,7 +2,6 @@ module Api.Audit exposing
     ( Row
     , decoder
     , listParams
-    , tenantListPath
     )
 
 {-| The audit log (`GET /api/audit`, `GET /api/tenants/{id}/audit`): the row of a list, and the
@@ -101,11 +100,6 @@ valueText =
             Decode.bool
         , Decode.map (Encode.encode 0) Decode.value
         ]
-
-
-tenantListPath : Int -> String
-tenantListPath id =
-    "tenants/" ++ String.fromInt id ++ "/audit"
 
 
 {-| The filter bar's `entity`, `actor` and `behalf` fields as the server's `entity`,

@@ -18,6 +18,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.CopyField as CopyField
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -38,6 +39,7 @@ import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ports
 import Route
 import Time
 import Ui
@@ -53,6 +55,7 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , secret : Maybe Keys.Made
     , secretDialog : Modal.State
+    , secretField : CopyField.State
     , checkDialog : Modal.State
     , checking : Bool
     , checkValue : String
@@ -78,6 +81,7 @@ type Msg
     | Revoked (Result Api.Failure ApiKey)
     | SecretMsg Modal.Msg
     | CloseSecret
+    | CopySecret CopyField.Msg
     | OpenCheck
     | CheckMsg Modal.Msg
     | CheckInput String
@@ -100,6 +104,7 @@ init =
     , dialog = ConfirmDialog.init "api-key-revoke-dialog"
     , secret = Nothing
     , secretDialog = Modal.init "api-key-secret-dialog"
+    , secretField = CopyField.init "api-key-secret"
     , checkDialog = Modal.init "api-key-check-dialog"
     , checking = False
     , checkValue = ""
@@ -315,6 +320,13 @@ update context msg model =
                     Modal.close model.secretDialog
             in
             ( { model | secretDialog = dialog, secret = Nothing }, Cmd.map SecretMsg cmd, [] )
+
+        CopySecret inner ->
+            let
+                ( field, cmd ) =
+                    CopyField.update Ports.copyToClipboard inner model.secretField
+            in
+            ( { model | secretField = field }, Cmd.map CopySecret cmd, [] )
 
         OpenCheck ->
             let
@@ -582,13 +594,7 @@ overlays context model =
                         (Texts.secretTitle locale)
                         [ Layout.stack [ Layout.gap 3 ]
                             [ Text.caption (Texts.secretIntro locale)
-                            , TextInput.view
-                                [ TextInput.id "api-key-secret"
-                                , TextInput.label (Texts.secretLabel locale)
-                                , TextInput.readOnly True
-                                , TextInput.value made.secret
-                                , TextInput.settings context.settings
-                                ]
+                            , CopyField.view CopySecret [ CopyField.label (Texts.secretLabel locale), CopyField.settings context.settings ] made.secret model.secretField
                             ]
                         ]
                     ]

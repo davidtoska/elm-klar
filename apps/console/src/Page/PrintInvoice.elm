@@ -117,6 +117,16 @@ documentLocale detail =
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
 view context model =
+    let
+        -- the document has its own heading once it is here
+        heading =
+            case model.detail of
+                Remote.Loaded _ ->
+                    []
+
+                _ ->
+                    [ Text.title (Texts.title1 (Settings.locale context.settings)) ]
+    in
     { header = Html.text ""
     , body =
         if model.missing then
@@ -124,9 +134,10 @@ view context model =
 
         else
             Html.div [ Html.Attributes.id "print-invoice" ]
-                (RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
-                    model.detail
-                    (\detail -> [ document context model detail ])
+                (heading
+                    ++ RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
+                        model.detail
+                        (\detail -> [ document context model detail ])
                 )
     }
 

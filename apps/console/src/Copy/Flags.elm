@@ -23,7 +23,6 @@ module Copy.Flags exposing
     , enabledOn
     , envName
     , envTabsLabel
-    , evaluating
     , exposureLabel
     , exposureLine
     , fallthroughTitle
@@ -33,7 +32,6 @@ module Copy.Flags exposing
     , filterProduction
     , filterStaging
     , filterStale
-    , flagsTitle
     , intro
     , keyAvailable
     , keyChecking
@@ -55,12 +53,10 @@ module Copy.Flags exposing
     , ruleServes
     , rulesTitle
     , searchPlaceholder
-    , serveVariation
     , staleBadge
     , stateOn
     , tableLabel
     , tenantLabel
-    , tenantSearching
     , title
     , tryItHint
     , tryItTitle
@@ -84,11 +80,6 @@ pick locale nb en =
 title : Locale -> String
 title locale =
     pick locale "Flagg" "Flags"
-
-
-flagsTitle : Locale -> String
-flagsTitle =
-    title
 
 
 intro : Locale -> String
@@ -387,11 +378,6 @@ ruleServes locale what =
     pick locale ("Gir: " ++ what) ("Serves: " ++ what)
 
 
-serveVariation : Locale -> String -> String
-serveVariation _ name =
-    name
-
-
 fallthroughTitle : Locale -> String
 fallthroughTitle locale =
     pick locale "Fallthrough: alle andre" "Fallthrough: everyone else"
@@ -426,16 +412,6 @@ tryItHint locale =
 tenantLabel : Locale -> String
 tenantLabel locale =
     pick locale "Kunde" "Tenant"
-
-
-tenantSearching : Locale -> String
-tenantSearching locale =
-    pick locale "Søk etter navn eller kortnavn" "Search by name or short name"
-
-
-evaluating : Locale -> String
-evaluating locale =
-    pick locale "Regner ut ..." "Evaluating ..."
 
 
 {-| Why a tenant got its variation, in one sentence.

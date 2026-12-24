@@ -23,7 +23,6 @@ module Copy.Rollouts exposing
     , managedBy
     , newRollout
     , nextAt
-    , noRollouts
     , pauseButton
     , pausedBadge
     , pausedByGuardBadge
@@ -95,11 +94,6 @@ columnName locale column =
 alertOneStage : Locale -> String
 alertOneStage locale =
     pick locale "En utrulling går ett trinn om gangen" "A rollout moves one stage at a time"
-
-
-noRollouts : Locale -> String
-noRollouts locale =
-    pick locale "Ingen utrullinger ennå." "No rollouts yet."
 
 
 pausedBadge : Locale -> String

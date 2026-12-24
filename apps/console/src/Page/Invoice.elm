@@ -274,15 +274,21 @@ view context model =
                         , Button.settings context.settings
                         ]
                         (Texts.backLabel locale)
-                    , Button.view
-                        [ Button.primary
-                        , Button.id "invoice-print"
-                        , Button.icon Icon.print
-                        , Button.href (Link.internal (Route.href (Route.PrintInvoice detail.invoice.tenantId detail.invoice.id)))
-                        , Button.settings context.settings
-                        ]
-                        (Texts.print locale)
                     ]
+                        ++ (if Context.canInTenant context "billing.invoices" then
+                                [ Button.view
+                                    [ Button.primary
+                                    , Button.id "invoice-print"
+                                    , Button.icon Icon.print
+                                    , Button.href (Link.internal (Route.href (Route.PrintInvoice detail.invoice.tenantId detail.invoice.id)))
+                                    , Button.settings context.settings
+                                    ]
+                                    (Texts.print locale)
+                                ]
+
+                            else
+                                []
+                           )
                         ++ manageButtons context model detail
 
                 _ ->

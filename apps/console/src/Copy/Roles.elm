@@ -1,14 +1,10 @@
 module Copy.Roles exposing
-    ( accessGranted
-    , addMembers
+    ( addMembers
     , addMembersPlaceholder
     , addMembersSave
     , addMembersTitle
     , affected
     , baseLabel
-    , colEmail
-    , colName
-    , colRole
     , confirmSave
     , created
     , deleteAsk
@@ -39,7 +35,6 @@ module Copy.Roles exposing
     , saved
     , systemLocked
     , systemRoleNote
-    , unsavedHint
     )
 
 {-| The texts of the roles pages, one function per text. The permission and group names are the
@@ -78,11 +73,6 @@ save locale =
 discard : Locale -> String
 discard locale =
     Locale.pick locale { nb = "Forkast", en = "Discard" }
-
-
-unsavedHint : Locale -> String
-unsavedHint locale =
-    Locale.pick locale { nb = "Du har ulagrede endringer.", en = "You have unsaved changes." }
 
 
 newRole : Locale -> String
@@ -171,11 +161,6 @@ affected locale role permission access n =
         }
 
 
-accessGranted : Locale -> String
-accessGranted locale =
-    Locale.pick locale { nb = "Tilgang gitt", en = "Access granted" }
-
-
 noPermission : Locale -> String
 noPermission locale =
     Locale.pick locale { nb = "Du kan se tilgangene, men ikke endre dem.", en = "You can see the permissions but not change them." }
@@ -197,21 +182,6 @@ membersTitle locale =
 noMembers : Locale -> String
 noMembers locale =
     Locale.pick locale { nb = "Ingen medlemmer har denne rollen ennå.", en = "No member has this role yet." }
-
-
-colName : Locale -> String
-colName locale =
-    Locale.pick locale { nb = "Navn", en = "Name" }
-
-
-colEmail : Locale -> String
-colEmail locale =
-    Locale.pick locale { nb = "E-post", en = "Email" }
-
-
-colRole : Locale -> String
-colRole locale =
-    Locale.pick locale { nb = "Rolle", en = "Role" }
 
 
 addMembers : Locale -> String

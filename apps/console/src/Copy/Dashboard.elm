@@ -10,19 +10,14 @@ module Copy.Dashboard exposing
     , checklistTitle
     , homeAttention
     , homeAttentionEmpty
-    , homeIntro
     , homeRow
     , homeTitle
-    , invoiceAmount
     , kindName
-    , meterTitle
     , nextInvoice
     , nextInvoiceNone
-    , noOverdue
     , outcomeName
     , seriesChurn
     , seriesSignups
-    , staleTitle
     , tileMrr
     , tileMrrCaption
     , tileOverdue
@@ -128,16 +123,6 @@ outcomeName locale outcome =
             pick locale "Venter" "Waiting"
 
 
-noOverdue : Locale -> String
-noOverdue locale =
-    pick locale "Ingen forfalte fakturaer." "No overdue invoices."
-
-
-staleTitle : Locale -> String
-staleTitle locale =
-    pick locale "Noen tall er gamle" "Some figures are old"
-
-
 attentionTitle : Locale -> String
 attentionTitle locale =
     pick locale "Trenger oppmerksomhet" "Needs attention"
@@ -207,16 +192,6 @@ homeTitle locale =
     pick locale "Hjem" "Home"
 
 
-homeIntro : Locale -> String -> String
-homeIntro locale name =
-    pick locale ("Slik ligger " ++ name ++ " an.") ("How " ++ name ++ " is doing.")
-
-
-meterTitle : Locale -> String
-meterTitle locale =
-    pick locale "Bruk denne måneden" "Usage this month"
-
-
 nextInvoice : Locale -> String
 nextInvoice locale =
     pick locale "Neste faktura" "Next invoice"
@@ -225,11 +200,6 @@ nextInvoice locale =
 nextInvoiceNone : Locale -> String
 nextInvoiceNone locale =
     pick locale "Ingen kommende faktura." "No upcoming invoice."
-
-
-invoiceAmount : Locale -> String -> String -> String
-invoiceAmount locale amount day =
-    pick locale (amount ++ " den " ++ day) (amount ++ " on " ++ day)
 
 
 homeAttention : Locale -> String

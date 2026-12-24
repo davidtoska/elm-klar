@@ -15,6 +15,7 @@ type alias Context =
     , origin : String
     , user : Api.Session.User
     , permissions : List String
+    , tenantPermissions : List String
     , keySeed : String
     , zoneKey : String
     , tenantId : Maybe Int
@@ -64,13 +65,13 @@ can context permission =
 
 
 {-| May the person do this inside a tenant? A member holds tenant permissions; a staff member's
-session lists platform permissions, and the staff roles that may change tenants (`tenant.update`:
-Admin and Support) may also change their members. The server decides in the end.
+session lists the platform permissions and, beside them, the tenant permissions of the staff role.
+The server decides in the end.
 -}
 canInTenant : Context -> String -> Bool
 canInTenant context permission =
     if context.user.kind == "staff" then
-        can context "tenant.update"
+        List.member permission context.tenantPermissions
 
     else
         can context permission
@@ -84,6 +85,7 @@ fromSession settings origin keySeed zoneKey session =
     , tenantId = session.tenantId
     , user = session.user
     , permissions = viewedPermissions session
+    , tenantPermissions = session.tenantPermissions
     , keySeed = keySeed
     , viewing = session.impersonation /= Nothing
     , closed = session.tenantClosed

@@ -27,9 +27,7 @@ module Copy.Support exposing
     , emptyText
     , emptyTitle
     , endNow
-    , endNowAsk
     , endNowDone
-    , endNowLabel
     , endReasonName
     , filterLabel
     , filterMode
@@ -42,7 +40,6 @@ module Copy.Support exposing
     , modeReadHint
     , modeWriteHint
     , noAudit
-    , openTenant
     , pastEmpty
     , pastLabel
     , pastTitle
@@ -445,24 +442,9 @@ noAudit locale =
     Locale.pick locale { nb = "Ingen revisjonsrader.", en = "No audit rows." }
 
 
-openTenant : Locale -> String
-openTenant locale =
-    Locale.pick locale { nb = "Åpne kunden", en = "Open the tenant" }
-
-
 endNow : Locale -> String
 endNow locale =
     Locale.pick locale { nb = "Avslutt nå", en = "End now" }
-
-
-endNowLabel : Locale -> String
-endNowLabel locale =
-    Locale.pick locale { nb = "Avslutt sesjonen nå", en = "End the session now" }
-
-
-endNowAsk : Locale -> String -> String
-endNowAsk locale member =
-    Locale.pick locale { nb = "Avslutte sesjonen som " ++ member ++ "?", en = "End the session as " ++ member ++ "?" }
 
 
 close : Locale -> String

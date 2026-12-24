@@ -15,7 +15,6 @@ module Copy.FlagEditor exposing
     , fallthroughTitle
     , keepMine
     , lastSaved
-    , maxRules
     , noRulesYet
     , offHint
     , offLabel
@@ -146,11 +145,6 @@ removeRule locale index =
 addRule : Locale -> String
 addRule locale =
     pick locale "Legg til regel" "Add rule"
-
-
-maxRules : Locale -> String
-maxRules locale =
-    pick locale "Høyst 20 regler." "At most 20 rules."
 
 
 serveLabel : Locale -> String

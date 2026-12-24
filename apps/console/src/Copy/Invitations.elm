@@ -27,7 +27,7 @@ module Copy.Invitations exposing
     , inviteIntro
     , inviteSend
     , invitedOk
-    , linksIntro
+    , linkLabel
     , listIntro
     , nameLabel
     , passwordHint
@@ -152,6 +152,11 @@ copyLink locale =
     Locale.pick locale { nb = "Kopier lenke", en = "Copy link" }
 
 
+linkLabel : Locale -> String
+linkLabel locale =
+    Locale.pick locale { nb = "Invitasjonslenke", en = "Invitation link" }
+
+
 copyLinkTitle : Locale -> String -> String
 copyLinkTitle locale email =
     Locale.pick locale { nb = "Invitasjonslenke til " ++ email, en = "Invitation link for " ++ email }
@@ -270,11 +275,6 @@ createdTitle locale =
 createdIntro : Locale -> String
 createdIntro locale =
     Locale.pick locale { nb = "Hver person har en lenke. Kopier dem før du forlater siden.", en = "Each person has a link. Copy them before you leave the page." }
-
-
-linksIntro : Locale -> String
-linksIntro locale =
-    Locale.pick locale { nb = "Lenkene", en = "The links" }
 
 
 acceptTitle : Locale -> String

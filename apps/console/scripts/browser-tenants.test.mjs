@@ -241,7 +241,7 @@ test('C5 New tenant wizard: empty form, a taken slug lands on step 1, success cr
   assert.equal(made.counts.pendingInvitations, 1, 'one pending owner invitation');
   assert.equal(made.currency, 'NOK');
   const link = await page.evaluate(`document.querySelector('#new-tenant-link').value`);
-  assert.match(link, /\/invite\//);
+  assert.ok(link.startsWith(`${app.url}/invite/`), `a whole address to send: ${link}`);
   assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
 });
 

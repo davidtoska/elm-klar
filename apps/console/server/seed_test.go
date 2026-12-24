@@ -404,3 +404,18 @@ func TestSeedTime(t *testing.T) {
 		t.Errorf("small seed took %s, the budget is 1 s on an idle machine", seedElapsed)
 	}
 }
+
+// Every state of a tenant, with and without an overdue invoice, gives a state the table accepts.
+func TestSubscriptionStatusOfSeededTenants(t *testing.T) {
+	for _, c := range []struct{ tenant, paid, overdue string }{
+		{"trial", "trialing", "trialing"}, {"active", "active", "pastDue"}, {"suspended", "suspended", "suspended"},
+		{"cancelled", "cancelled", "cancelled"}, {"pendingDeletion", "cancelled", "cancelled"},
+	} {
+		if got := subscriptionStatus(c.tenant, false); got != c.paid {
+			t.Errorf("%s: %q, want %q", c.tenant, got, c.paid)
+		}
+		if got := subscriptionStatus(c.tenant, true); got != c.overdue {
+			t.Errorf("%s with an overdue invoice: %q, want %q", c.tenant, got, c.overdue)
+		}
+	}
+}

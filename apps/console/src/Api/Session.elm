@@ -49,6 +49,7 @@ type alias Session =
     , impersonation : Maybe Impersonation
     , tenantClosed : Bool
     , secondFactor : String
+    , tenantPermissions : List String
     }
 
 
@@ -75,6 +76,7 @@ sessionDecoder =
         (Decode.maybe (Decode.field "impersonation" impersonationDecoder))
         |> Decode.andThen (\make -> Decode.map make (Decode.oneOf [ Decode.field "tenantClosed" Decode.bool, Decode.succeed False ]))
         |> Decode.andThen (\make -> Decode.map make (Decode.oneOf [ Decode.at [ "secondFactor", "state" ] Decode.string, Decode.succeed "none" ]))
+        |> Decode.andThen (\make -> Decode.map make (Decode.field "tenantPermissions" (Decode.list Decode.string)))
 
 
 actorDecoder : Decoder Actor

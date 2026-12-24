@@ -29,7 +29,6 @@ module Copy.Keys exposing
     , envName
     , expiryHint
     , expiryLabel
-    , expiryName
     , graceLabel
     , ipsHint
     , ipsLabel
@@ -300,16 +299,6 @@ expiryLabel locale =
 expiryHint : Locale -> String
 expiryHint locale =
     pick locale "Tom betyr at nøkkelen aldri utløper." "Empty means the key never expires."
-
-
-expiryName : Locale -> Int -> String
-expiryName locale days =
-    case days of
-        0 ->
-            noExpiry locale
-
-        _ ->
-            pick locale (String.fromInt days ++ " dager") (String.fromInt days ++ " days")
 
 
 ipsLabel : Locale -> String

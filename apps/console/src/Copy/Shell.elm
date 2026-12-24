@@ -1,7 +1,6 @@
 module Copy.Shell exposing
     ( actionsGroup
     , bellLabel
-    , closeLabel
     , groupHelp
     , groupNavigation
     , helpLabel
@@ -19,7 +18,6 @@ module Copy.Shell exposing
     , paletteNavigation
     , palettePlaceholder
     , paletteRecords
-    , paletteSearch
     , searchButton
     , searchEmptyText
     , searchEmptyTitle
@@ -66,11 +64,6 @@ inboxTitle locale =
 inboxLabel : Locale -> String
 inboxLabel locale =
     Locale.pick locale { nb = "Innboks med varsler", en = "Notification inbox" }
-
-
-closeLabel : Locale -> String
-closeLabel locale =
-    Locale.pick locale { nb = "Lukk", en = "Close" }
 
 
 notificationTitle : Locale -> String -> String -> String
@@ -198,11 +191,6 @@ paletteActions locale =
 paletteRecords : Locale -> String
 paletteRecords locale =
     Locale.pick locale { nb = "Poster", en = "Records" }
-
-
-paletteSearch : Locale -> String
-paletteSearch locale =
-    Locale.pick locale { nb = "Søk i alt", en = "Search everything" }
 
 
 newTenant : Locale -> String

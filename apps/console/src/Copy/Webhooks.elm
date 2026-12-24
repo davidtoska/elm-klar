@@ -29,7 +29,6 @@ module Copy.Webhooks exposing
     , limitLine
     , listIntro
     , neverDelivered
-    , noRate
     , saveLabel
     , saved
     , secretIntro
@@ -102,11 +101,6 @@ colLastDelivery locale =
 neverDelivered : Locale -> String
 neverDelivered locale =
     Locale.pick locale { nb = "Ingen leveringer", en = "No deliveries" }
-
-
-noRate : Locale -> String
-noRate locale =
-    Locale.pick locale { nb = "Ingen ferdige leveringer", en = "No finished deliveries" }
 
 
 allEvents : Locale -> String

@@ -113,18 +113,25 @@ fetch context tenant =
             "/api/tenants/" ++ String.fromInt tenant ++ tail
     in
     Cmd.batch
-        [ Api.request { locale = locale, method = "GET", path = path "/subscription", key = "", body = Nothing, decoder = Billing.subscriptionDecoder, toMsg = GotSubscription tenant }
-        , Api.request { locale = locale, method = "GET", path = path "/billing/upcoming", key = "", body = Nothing, decoder = Billing.upcomingDecoder, toMsg = GotUpcoming tenant }
-        , Api.request
-            { locale = locale
-            , method = "GET"
-            , path = path "/invoices?pageSize=12&sort=issued&dir=desc"
-            , key = ""
-            , body = Nothing
-            , decoder = Decode.field "items" (Decode.list Billing.invoiceDecoder)
-            , toMsg = GotInvoices tenant
-            }
-        ]
+        ([ Api.request { locale = locale, method = "GET", path = path "/subscription", key = "", body = Nothing, decoder = Billing.subscriptionDecoder, toMsg = GotSubscription tenant }
+         , Api.request { locale = locale, method = "GET", path = path "/billing/upcoming", key = "", body = Nothing, decoder = Billing.upcomingDecoder, toMsg = GotUpcoming tenant }
+         ]
+            ++ (if Context.canInTenant context "billing.invoices" then
+                    [ Api.request
+                        { locale = locale
+                        , method = "GET"
+                        , path = path "/invoices?pageSize=12&sort=issued&dir=desc"
+                        , key = ""
+                        , body = Nothing
+                        , decoder = Decode.field "items" (Decode.list Billing.invoiceDecoder)
+                        , toMsg = GotInvoices tenant
+                        }
+                    ]
+
+                else
+                    []
+               )
+        )
 
 
 settle : Remote a -> Result Api.Failure a -> ( Remote a, List Out )
@@ -335,7 +342,11 @@ view context model =
                 ++ RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
                     model.upcoming
                     (\upcoming -> [ upcomingCard context model upcoming ])
-                ++ [ invoicesCard context model
+                ++ [ if Context.canInTenant context "billing.invoices" then
+                        invoicesCard context model
+
+                     else
+                        Html.text ""
                    , case model.subscription of
                         Remote.Loaded subscription ->
                             changesCard context model subscription

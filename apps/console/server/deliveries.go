@@ -46,9 +46,12 @@ type deliveryItem struct {
 	AttemptList   []attemptBrief `json:"attemptList,omitempty"`
 }
 
-const deliveryColumns = `d.id,d.public_id,e.public_id,d.event_type,d.tenant_id,t.name,d.endpoint_id,w.url,d.status,d.attempts,d.next_attempt_at,
+// The names come from subqueries in the select list, not from joins: SQLite then skips the rows
+// before the page without looking them up, and the last page of 60 000 costs as little as the first.
+const deliveryColumns = `d.id,d.public_id,(SELECT e.public_id FROM events e WHERE e.id=d.event_id),d.event_type,d.tenant_id,
+(SELECT t.name FROM tenants t WHERE t.id=d.tenant_id),d.endpoint_id,(SELECT w.url FROM webhook_endpoints w WHERE w.id=d.endpoint_id),d.status,d.attempts,d.next_attempt_at,
 COALESCE(d.last_status_code,0),COALESCE(d.last_duration_ms,0),d.created_at,d.delivered_at`
-const deliveryFrom = `deliveries d LEFT JOIN events e ON e.id=d.event_id LEFT JOIN tenants t ON t.id=d.tenant_id LEFT JOIN webhook_endpoints w ON w.id=d.endpoint_id`
+const deliveryFrom = `deliveries d`
 
 func scanDelivery(rows interface{ Scan(...any) error }) (*deliveryItem, error) {
 	var it deliveryItem
@@ -93,7 +96,12 @@ func deliveryList(c *Ctx) *listSpec {
 		}
 	}
 	l.dateFilter("d.created_at")
-	l.Search(c.Param("q"), "d.public_id", "e.public_id", "d.event_type", "w.url")
+	if q := c.Param("q"); q != "" {
+		// Search the two other tables once each, not once per delivery.
+		like := "%" + likeEscape(q) + "%"
+		l.Where(`d.public_id LIKE ? ESCAPE '\' OR d.event_type LIKE ? ESCAPE '\'
+OR d.event_id IN (SELECT id FROM events WHERE public_id LIKE ? ESCAPE '\') OR d.endpoint_id IN (SELECT id FROM webhook_endpoints WHERE url LIKE ? ESCAPE '\')`, like, like, like, like)
+	}
 	return l
 }
 

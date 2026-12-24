@@ -28,10 +28,17 @@ type auditItem struct {
 	Detail         json.RawMessage `json:"detail,omitempty"`
 }
 
-const auditColumns = `a.id,a.at,COALESCE(a.user_id,0),a.user_name,a.actor_kind,a.action,a.entity,COALESCE(a.entity_id,0),a.summary,COALESCE(a.tenant_id,0),
-COALESCE((SELECT t.name FROM tenants t WHERE t.id=a.tenant_id),''),a.ip,a.user_agent,COALESCE(a.on_behalf_of_id,0),a.on_behalf_of_name,a.detail`
+// The facts of audit_context and the name of the organisation come from subqueries, not from the view
+// audit_full: the count of the whole log then reads one index instead of two more tables per row.
+const auditActorKind = `COALESCE((SELECT x.actor_kind FROM audit_context x WHERE x.audit_id=a.id),
+CASE WHEN a.user_id IS NULL THEN 'system' WHEN (SELECT u.kind FROM users u WHERE u.id=a.user_id)='staff' THEN 'staff' ELSE 'user' END)`
 
-const auditFrom = `audit_full a`
+const auditColumns = `a.id,a.at,COALESCE(a.user_id,0),a.user_name,` + auditActorKind + `,a.action,a.entity,COALESCE(a.entity_id,0),a.summary,COALESCE(a.tenant_id,0),
+COALESCE((SELECT t.name FROM tenants t WHERE t.id=a.tenant_id),''),
+COALESCE((SELECT x.ip FROM audit_context x WHERE x.audit_id=a.id),''),COALESCE((SELECT x.user_agent FROM audit_context x WHERE x.audit_id=a.id),''),
+COALESCE((SELECT x.on_behalf_of_id FROM audit_context x WHERE x.audit_id=a.id),0),COALESCE((SELECT x.on_behalf_of_name FROM audit_context x WHERE x.audit_id=a.id),''),a.detail`
+
+const auditFrom = `klar_audit a`
 
 var auditActorKinds = []string{"user", "staff", "apiKey", "system"}
 
@@ -59,21 +66,25 @@ func (c *Ctx) auditList() *listSpec {
 	if c.Tenant() == 0 {
 		l.intFilter("tenant", "a.tenant_id", "=")
 		if ip := c.Param("ip"); ip != "" {
-			l.Where(`a.ip = ?`, ip)
+			l.Where(`a.id IN (SELECT audit_id FROM audit_context WHERE ip = ?)`, ip)
 		}
 	}
 	l.intFilter("user", "a.user_id", "=")
 	l.in(`a.entity`, l.values("entity"))
 	l.in(`a.action`, l.values("action"))
-	l.enum("actorKind", "a.actor_kind", auditActorKinds)
+	l.enum("actorKind", auditActorKind, auditActorKinds)
 	switch c.Param("impersonated") {
 	case "":
 	case "true":
-		l.Where(`a.on_behalf_of_id IS NOT NULL`)
+		l.Where(`a.id IN (SELECT audit_id FROM audit_context WHERE on_behalf_of_id IS NOT NULL)`)
 	default:
 		l.bad("impersonated")
 	}
-	l.Search(c.Param("q"), "a.summary", "a.user_name", "a.action", "a.ip", "a.on_behalf_of_name")
+	if q := c.Param("q"); q != "" {
+		like := "%" + likeEscape(q) + "%"
+		l.Where(`a.summary LIKE ? ESCAPE '\' OR a.user_name LIKE ? ESCAPE '\' OR a.action LIKE ? ESCAPE '\'
+OR a.id IN (SELECT audit_id FROM audit_context WHERE ip LIKE ? ESCAPE '\' OR on_behalf_of_name LIKE ? ESCAPE '\')`, like, like, like, like, like)
+	}
 	l.dateFilter("a.at")
 	return l
 }

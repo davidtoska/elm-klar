@@ -24,12 +24,10 @@ module Copy.Audit exposing
     , filterLabel
     , ipLabel
     , listIntro
-    , loadMore
     , noChanges
     , onBehalfOf
     , searchPlaceholder
     , tableLabel
-    , tenantEmptyText
     , tenantIntro
     , trailLabel
     , yes
@@ -171,11 +169,6 @@ exportCsv locale =
     Locale.pick locale { nb = "Eksporter CSV", en = "Export CSV" }
 
 
-loadMore : Locale -> String
-loadMore locale =
-    Locale.pick locale { nb = "Vis flere", en = "Show more" }
-
-
 emptyTitle : Locale -> String
 emptyTitle locale =
     Locale.pick locale { nb = "Ingen hendelser", en = "No events" }
@@ -184,11 +177,6 @@ emptyTitle locale =
 emptyText : Locale -> String
 emptyText locale =
     Locale.pick locale { nb = "Ingen hendelser passer til filteret.", en = "No event matches the filter." }
-
-
-tenantEmptyText : Locale -> String
-tenantEmptyText locale =
-    Locale.pick locale { nb = "Det er ikke registrert noe i denne organisasjonen ennå.", en = "Nothing has been recorded in this organisation yet." }
 
 
 actorName : Locale -> String -> String

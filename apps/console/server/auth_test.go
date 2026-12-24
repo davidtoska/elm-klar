@@ -12,7 +12,7 @@ import (
 func TestHealth(t *testing.T) {
 	ts := newTestServer(t)
 	r := ts.anon().get("/api/health")
-	if r.code != 200 || string(r.body) != `{"app":"console","schema":16,"status":"ok"}`+"\n" {
+	if r.code != 200 || string(r.body) != `{"app":"console","schema":17,"status":"ok"}`+"\n" {
 		t.Fatalf("%d %s", r.code, r.body)
 	}
 }
@@ -48,6 +48,16 @@ func TestSessionAnswers(t *testing.T) {
 	check("sindre@fjordbase.example", "staff", nil, []string{"tenant.read", "staff.read", "plan.read", "flag.read", "invoice.read", "report.read", "audit.read", "delivery.read"})
 	check("kari@nordlys.example", "member", nordlys, allTenantPermissions())
 	check("ola@nordlys.example", "member", nordlys, without(systemRoles()[2].Permissions, "webhook.secret"))
+	// staff see the tenant permissions of their role too: the client's controls follow them.
+	for _, p := range []struct {
+		email string
+		want  []string
+	}{{"astrid@fjordbase.example", allTenantPermissions()}, {"ingrid@fjordbase.example", staffTenantPerms("support")}, {"jonas@fjordbase.example", staffTenantPerms("billing")},
+		{"marte@fjordbase.example", staffTenantPerms("engineer")}, {"sindre@fjordbase.example", readsOf(allTenantPermissions())}, {"kari@nordlys.example", allTenantPermissions()}} {
+		if got := strs(ts.as(p.email).get("/api/session").obj(t)["tenantPermissions"]); !reflect.DeepEqual(got, p.want) {
+			t.Errorf("%s: tenant permissions %v, want %v", p.email, got, p.want)
+		}
+	}
 	emma := ts.as("emma@nordlys.example").get("/api/session").obj(t)
 	if len(strs(emma["permissions"])) != 9 {
 		t.Errorf("Emma has %v", emma["permissions"])
@@ -312,8 +322,8 @@ func TestFaultFlagNeedsDemo(t *testing.T) {
 	if _, err := parseFlags([]string{"--fault", "/api/plans"}); err == nil || err.Error() != "--fault needs --demo" {
 		t.Fatalf("--fault without --demo: %v", err)
 	}
-	cfg, err := parseFlags([]string{"--demo", "--fault", "/api/plans", "--poll-ms", "1000"})
-	if err != nil || cfg.fault != "/api/plans" || cfg.pollMs != 1000 {
+	cfg, err := parseFlags([]string{"--demo", "--fault", "/api/plans,/api/flags", "--poll-ms", "1000"})
+	if err != nil || cfg.fault != "/api/plans,/api/flags" || cfg.pollMs != 1000 {
 		t.Fatalf("both flags: %+v %v", cfg, err)
 	}
 	ts := newTestServerCfg(t, cfg)
@@ -321,6 +331,9 @@ func TestFaultFlagNeedsDemo(t *testing.T) {
 	r := c.get("/api/plans")
 	if r.code != 500 || r.obj(t)["code"] != "internal" || r.obj(t)["fields"] == nil {
 		t.Errorf("the faulty path: %d %s", r.code, r.body)
+	}
+	if ts.as("astrid@fjordbase.example").get("/api/flags").code != 500 {
+		t.Error("the second path of the list answers")
 	}
 	if c.get("/api/permissions").code != 200 || c.get("/api/plans/1").code != 200 {
 		t.Error("another path is affected by --fault")

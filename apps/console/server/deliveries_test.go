@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -262,5 +263,28 @@ func TestDeliveryListsUseIndexes(t *testing.T) {
 			}
 		}
 		_ = rows.Close()
+	}
+}
+
+// The search looks in the delivery id, the event id, the type and the address of the endpoint, and
+// finds the same rows a join over the four would.
+func TestDeliverySearch(t *testing.T) {
+	ts := newTestServer(t)
+	in := ts.as(ingrid)
+	var event, public string
+	if err := ts.store.db.QueryRow(`SELECT e.public_id,d.public_id FROM deliveries d JOIN events e ON e.id=d.event_id ORDER BY d.id LIMIT 1`).Scan(&event, &public); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{event, public, "document.created", "old.nordlys", "o%", "_", "no-such-text"} {
+		want := ts.one(`SELECT COUNT(*) FROM deliveries d JOIN events e ON e.id=d.event_id JOIN webhook_endpoints w ON w.id=d.endpoint_id
+WHERE instr(d.public_id,?1)>0 OR instr(e.public_id,?1)>0 OR instr(d.event_type,?1)>0 OR instr(w.url,?1)>0`, q)
+		got := in.get("/api/deliveries?pageSize=5&q=" + url.QueryEscape(q)).obj(t)
+		if got["total"] != float64(want) {
+			t.Errorf("q=%q: %v rows, want %d", q, got["total"], want)
+		}
+	}
+	first := in.get("/api/deliveries?pageSize=1&q=" + public).obj(t)["items"].([]any)[0].(map[string]any)
+	if first["id"] != public || first["eventId"] != event || first["tenantName"] == "" || first["endpointHost"] == "" {
+		t.Errorf("the row lost a name: %v", first)
 	}
 }

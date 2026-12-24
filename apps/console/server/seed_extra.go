@@ -284,10 +284,3 @@ func insertCoreAudit(tx *sql.Tx, g *gen, size seedSize, all []*tenantSeed, ps *p
 	}
 	return nil
 }
-
-func nullID(id int64) any {
-	if id == 0 {
-		return nil
-	}
-	return id
-}

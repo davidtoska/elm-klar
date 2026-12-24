@@ -2,7 +2,6 @@ module Copy.Deliveries exposing
     ( attemptKind
     , attemptLine
     , bulkDone
-    , cancel
     , chartTitle
     , close
     , codeClass
@@ -325,11 +324,6 @@ resendMessage locale cap =
 resendConfirm : Locale -> String
 resendConfirm locale =
     Locale.pick locale { nb = "Send på nytt", en = "Resend" }
-
-
-cancel : Locale -> String
-cancel locale =
-    Locale.pick locale { nb = "Avbryt", en = "Cancel" }
 
 
 close : Locale -> String

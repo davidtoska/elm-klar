@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.CopyField as CopyField
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
 import Klar.Format as Format
@@ -33,8 +34,8 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ports
 import Route
 import Ui
 
@@ -46,6 +47,7 @@ type alias Model =
     , links : Dict Int String
     , dialog : Modal.State
     , linkFor : Maybe Invitation
+    , linkField : CopyField.State
     , keys : Api.Keys
     }
 
@@ -54,6 +56,7 @@ type Msg
     = ListMsg (ServerList.Msg Invitation)
     | Answered Int ServerList.Request (Result Api.Failure (ServerList.Answer Invitation))
     | ShowLink Invitation
+    | LinkMsg CopyField.Msg
     | DialogMsg Modal.Msg
     | CloseDialog
     | Resend Invitation
@@ -78,6 +81,7 @@ init =
     , links = Dict.empty
     , dialog = Modal.init "invitation-link-dialog"
     , linkFor = Nothing
+    , linkField = CopyField.init "invitation-link"
     , keys = Api.initKeys "invitations"
     }
 
@@ -155,6 +159,13 @@ update context msg model =
                     Modal.open "" model.dialog
             in
             ( { model | dialog = dialog, linkFor = Just invitation }, Cmd.map DialogMsg cmd, [] )
+
+        LinkMsg inner ->
+            let
+                ( linkField, cmd ) =
+                    CopyField.update Ports.copyToClipboard inner model.linkField
+            in
+            ( { model | linkField = linkField }, Cmd.map LinkMsg cmd, [] )
 
         DialogMsg inner ->
             let
@@ -438,14 +449,10 @@ overlays context model =
                 model.dialog
                 (Texts.copyLinkTitle locale invitation.email)
                 [ Layout.stack [ Layout.gap 3 ]
-                    -- KLAR GAP: no copy-to-clipboard button in the library; the link is a read-only field to copy by hand
-                    [ TextInput.view
-                        [ TextInput.id "invitation-link"
-                        , TextInput.label (Texts.copyLink locale)
-                        , TextInput.readOnly True
-                        , TextInput.value (context.origin ++ Maybe.withDefault "" (Dict.get invitation.id model.links))
-                        , TextInput.settings context.settings
-                        ]
+                    [ CopyField.view LinkMsg
+                        [ CopyField.label (Texts.linkLabel locale), CopyField.settings context.settings ]
+                        (context.origin ++ Maybe.withDefault "" (Dict.get invitation.id model.links))
+                        model.linkField
                     , Text.caption (Texts.copyLinkHint locale)
                     ]
                 ]

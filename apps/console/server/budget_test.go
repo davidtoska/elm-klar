@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// The three full-seed tests (section 9): skipped by -short, run by the orchestrator. Each slice
-// that adds a server list adds its row to the tables below.
+// The three full-seed tests (section 9), skipped by -short. A change that adds a server list adds
+// its row to the tables below.
 
 var budgetLists = []struct {
 	path   string
@@ -22,6 +22,14 @@ var budgetLists = []struct {
 	{"/api/reports/usage/tenants?pageSize=25&metric=storage_gb&overQuota=true", 300 * time.Millisecond},
 	{"/api/reports/usage?from=2025-01&to=2026-12", 300 * time.Millisecond},
 	{"/api/reports/revenue?from=2025-01&to=2026-12&currency=each", 300 * time.Millisecond},
+	{"/api/flags?pageSize=25", 300 * time.Millisecond},
+	{"/api/deliveries?pageSize=25", 300 * time.Millisecond},
+	{"/api/deliveries?pageSize=25&tenant=1", 300 * time.Millisecond},
+	{"/api/deliveries?pageSize=25&sort=code", 300 * time.Millisecond},
+	{"/api/events?pageSize=25", 300 * time.Millisecond},
+	{"/api/invoices?pageSize=25", 300 * time.Millisecond},
+	{"/api/outbox?pageSize=25", 300 * time.Millisecond},
+	{"/api/attention", 300 * time.Millisecond},
 }
 
 func TestListBudgets(t *testing.T) {
@@ -78,6 +86,15 @@ func TestFullSeedTimeAndSize(t *testing.T) {
 	took := time.Since(started)
 	if took > 60*time.Second {
 		t.Errorf("full seed took %s", took)
+	}
+	var pages, size int64
+	if err := ts.store.db.QueryRow(`SELECT p.page_count, s.page_size FROM pragma_page_count p, pragma_page_size s`).Scan(&pages, &size); err != nil {
+		t.Fatal(err)
+	}
+	if mb := float64(pages*size) / 1e6; mb > 80 {
+		t.Errorf("the full database is %.1f MB, the budget is 80", mb)
+	} else {
+		t.Logf("the full database is %.1f MB", mb)
 	}
 	if n := ts.count("klar_audit"); n < 20000 {
 		t.Errorf("%d audit rows", n)

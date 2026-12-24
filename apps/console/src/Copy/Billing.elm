@@ -11,7 +11,6 @@ module Copy.Billing exposing
     , calcQuantity
     , calcServer
     , calcTitle
-    , calcTotal
     , changePlan
     , colCalls
     , colEffective
@@ -37,11 +36,9 @@ module Copy.Billing exposing
     , heatTitle
     , history
     , included
-    , linesOf
     , meterTitle
     , metricName
     , monthlyPrice
-    , perMonth
     , perMonthBars
     , period
     , periodLabel
@@ -106,11 +103,6 @@ monthlyPrice locale =
 seatPrice : Locale -> String
 seatPrice locale =
     pick locale "Pris per plass" "Price per seat"
-
-
-perMonth : Locale -> String
-perMonth locale =
-    pick locale "per måned" "per month"
 
 
 included : Locale -> String
@@ -257,11 +249,6 @@ calcQuantity locale =
     pick locale "Mengde i måneden" "Quantity per month"
 
 
-calcTotal : Locale -> String -> String
-calcTotal locale amount =
-    pick locale ("Bruk over det inkluderte koster " ++ amount ++ " i måneden.") ("Usage above the included amount costs " ++ amount ++ " per month.")
-
-
 calcLocal : Locale -> String
 calcLocal locale =
     pick locale "Regnet i nettleseren" "Worked out in the browser"
@@ -285,11 +272,6 @@ calcHardCap locale =
 serverFailed : Locale -> String
 serverFailed locale =
     pick locale "Serveren kunne ikke regne ut prisen." "The server could not work out the price."
-
-
-linesOf : Locale -> Int -> String
-linesOf locale n =
-    pick locale (String.fromInt n ++ " trinn") (String.fromInt n ++ " tiers")
 
 
 changePlan : Locale -> String

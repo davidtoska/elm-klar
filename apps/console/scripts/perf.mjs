@@ -101,9 +101,9 @@ try {
   let nordlys = bySlug('nordlys');
   let bigOrg = bySlug('big-org');
   if (!nordlys || !bigOrg) {
-    const found = JSON.parse((await request(url, staff, '/api/tenants?q=nordlys')).body).items[0];
+    const found = JSON.parse((await request(url, staff, '/api/tenants?q=nordlys&pageSize=100')).body).items.find((t) => t.slug === 'nordlys');
     nordlys = found?.id;
-    bigOrg = JSON.parse((await request(url, staff, '/api/tenants?q=big-org')).body).items[0]?.id;
+    bigOrg = JSON.parse((await request(url, staff, '/api/tenants?q=big-org&pageSize=100')).body).items.find((t) => t.slug === 'big-org')?.id;
   }
 
   // Lists: page 1 in the default sort, the last page, and with q.
@@ -117,24 +117,38 @@ try {
     ['support sessions', staff, '/api/impersonations', 'ticket'],
     ['usage report tenants', staff, '/api/reports/usage/tenants', 'a'],
     ['API requests (Nordlys)', kari, `/api/tenants/${nordlys}/api-requests`, 'whoami'],
+    ['flags', staff, '/api/flags', 'export'],
+    ['delivery log', staff, '/api/deliveries', 'document'],
+    ['delivery log (Nordlys, tenant filter)', staff, `/api/deliveries?tenant=${nordlys}`, 'document'],
+    ['event log', staff, '/api/events', 'document'],
+    ['invoices', staff, '/api/invoices', 'INV-2026'],
+    ['invoices (Nordlys)', kari, `/api/tenants/${nordlys}/invoices`, 'INV'],
+    ['outbox', staff, '/api/outbox', 'invoice'],
   ];
-  for (const [label, cookie, base, q] of lists) {
-    const first = await request(url, cookie, `${base}?pageSize=25`);
+  for (const [label, cookie, address, q] of lists) {
+    const base = address.includes('?') ? `${address}&` : `${address}?`;
+    const first = await request(url, cookie, `${base}pageSize=25`);
     if (first.status !== 200) { rows.push({ label: `${label}, page 1`, budget: 100, ms: NaN, note: `HTTP ${first.status}` }); continue; }
     const total = JSON.parse(first.body).total ?? 0;
     const lastPage = Math.max(1, Math.ceil(total / 25));
-    await measure(`${label}, page 1 (${total} rows)`, 100, url, cookie, `${base}?pageSize=25`);
-    await measure(`${label}, last page (${lastPage})`, 250, url, cookie, `${base}?pageSize=25&page=${lastPage}`);
-    await measure(`${label}, with q=${q}`, 250, url, cookie, `${base}?pageSize=25&q=${encodeURIComponent(q)}`);
+    await measure(`${label}, page 1 (${total} rows)`, 100, url, cookie, `${base}pageSize=25`);
+    await measure(`${label}, last page (${lastPage})`, 250, url, cookie, `${base}pageSize=25&page=${lastPage}`);
+    await measure(`${label}, with q=${q}`, 250, url, cookie, `${base}pageSize=25&q=${encodeURIComponent(q)}`);
   }
   // Dashboard tiles and the rest of the endpoints that are not lists.
-  for (const tile of ['tenants', 'trials', 'members', 'invitations', 'requests']) {
+  for (const tile of ['tenants', 'trials', 'members', 'invitations', 'requests', 'mrr', 'overdue', 'webhooks', 'mrrByPlan', 'signups', 'deliveries14']) {
     await measure(`dashboard tile ${tile}`, 300, url, staff, `/api/dashboard/${tile}`);
   }
   await measure('tenant overview (Nordlys)', 300, url, kari, `/api/tenants/${nordlys}`);
   await measure('API keys (Nordlys)', 300, url, kari, `/api/tenants/${nordlys}/api-keys`);
   await measure('API keys (Hafslund Kraftnett)', 300, url, staff, `/api/tenants/${bigOrg}/api-keys`);
   await measure('search "nord"', 300, url, staff, '/api/search?q=nord');
+  await measure('attention list', 300, url, staff, '/api/attention');
+  await measure('organisation home (Nordlys)', 300, url, kari, `/api/tenants/${nordlys}/home`);
+  await measure('usage (Nordlys)', 300, url, kari, `/api/tenants/${nordlys}/usage/summary`);
+  await measure('revenue report, 24 months', 300, url, staff, '/api/reports/revenue?from=2025-01&to=2026-12&currency=nok');
+  await measure('usage report, 24 months', 300, url, staff, '/api/reports/usage?from=2025-01&to=2026-12');
+  await measure('all flags evaluated for Nordlys', 100, url, staff, `/api/flags/evaluate-all?tenant=${nordlys}&env=production`);
   await measure('changes poll', 100, url, staff, '/api/changes?since=1');
 } finally {
   await server?.close();

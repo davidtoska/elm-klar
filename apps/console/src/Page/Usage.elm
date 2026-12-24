@@ -363,7 +363,7 @@ view context model =
             { title = Texts.usageTitle locale
             , subtitle = Texts.usageIntro locale
             , actions =
-                if Context.canInTenant context "usage.export" || Context.can context "usage.export" then
+                if Context.canInTenant context "usage.export" then
                     [ Button.view
                         [ Button.secondary
                         , Button.id "usage-export"

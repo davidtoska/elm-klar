@@ -27,12 +27,8 @@ module Copy.Admin exposing
     , matrixLabel
     , matrixTitle
     , mfaName
-    , noNotes
     , noteAdd
-    , noteDraftLabel
-    , noteHint
     , noteLabel
-    , notePost
     , notesIntro
     , notesTitle
     , outboxDrawerLabel
@@ -42,7 +38,6 @@ module Copy.Admin exposing
     , passwordHint
     , passwordLabel
     , paymentTerms
-    , previewSample
     , previewTitle
     , reactivate
     , reactivated
@@ -74,7 +69,6 @@ module Copy.Admin exposing
     , templateName
     , templateVariables
     , templatesIntro
-    , templatesTitle
     )
 
 {-| The texts of the outbox, staff administration, platform settings and internal notes (E3).
@@ -470,11 +464,6 @@ dunningDay locale n =
     t locale ("Retry " ++ String.fromInt n) ("Forsøk " ++ String.fromInt n)
 
 
-templatesTitle : Locale -> String
-templatesTitle locale =
-    t locale "Message templates" "Meldingsmaler"
-
-
 templatesIntro : Locale -> String
 templatesIntro locale =
     t locale "Markdown. Variables are filled in when the message is written." "Markdown. Variabler fylles ut når meldingen skrives."
@@ -512,11 +501,6 @@ templateBody locale kind =
 previewTitle : Locale -> String
 previewTitle locale =
     t locale "Preview with a sample invoice" "Forhåndsvisning med en eksempelfaktura"
-
-
-previewSample : Locale -> String
-previewSample locale =
-    t locale "Filled in with a sample invoice." "Utfylt med en eksempelfaktura."
 
 
 sampleTenant : String
@@ -568,26 +552,6 @@ noteLabel locale =
     t locale "Notes about this organisation" "Notater om denne organisasjonen"
 
 
-noteDraftLabel : Locale -> String
-noteDraftLabel locale =
-    t locale "New note" "Nytt notat"
-
-
-noteHint : Locale -> String
-noteHint locale =
-    t locale "Markdown works." "Markdown fungerer."
-
-
-notePost : Locale -> String
-notePost locale =
-    t locale "Post" "Send"
-
-
 noteAdd : Locale -> String
 noteAdd locale =
     t locale "Note posted." "Notatet er lagt til."
-
-
-noNotes : Locale -> String
-noNotes locale =
-    t locale "No notes yet." "Ingen notater ennå."
