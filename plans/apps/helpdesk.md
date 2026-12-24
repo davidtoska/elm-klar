@@ -1963,7 +1963,7 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] X3 (4c5f6d59) Agent shift plan: `shift.write` for leads, migration 28, week, coverage, round robin puts those on shift first, TestShift*, TestRoundRobinReadsShifts, browser-shifts 3 cases.
 - [x] X4 (0b9d8a02) A desk without demo data (not in the plan; found in round 4): `--create-admin`, `POST /api/queues`, `POST /api/organisations`, "New queue", `/organisations/new`; TestRealDeskFromNothing, TestCreateAdminRefusals, TestCreateOrganisation, TestCreateQueue, browser-desk 3 cases.
 - [x] X5 (3f959342) Passwords (not in the plan): `PUT /api/me/password` and the Password tab in Settings, `PUT /api/users/{id}/password` and the card on the user page; TestChangeOwnPassword, TestResetPassword, browser-desk 1 case.
-- [x] X6 (HASH6) Contact reasons in the app (not in the plan): `/admin/reasons`, `POST|PUT /api/topics`, migration 29, the assistant reads the desk's own reasons; TestTopicWrites, TestAssistantReadsTheDesksOwnReasons, browser-topics 2 cases.
+- [x] X6 (76d8015e) Contact reasons in the app (not in the plan): `/admin/reasons`, `POST|PUT /api/topics`, migration 29, the assistant reads the desk's own reasons; TestTopicWrites, TestAssistantReadsTheDesksOwnReasons, browser-topics 2 cases.
 
 Discovered:
 
