@@ -515,6 +515,8 @@ func TestChange(t *testing.T) {
 
 	h.call("POST", "/api/orders", body).expect(t, 400, "idempotencyKeyRequired")
 	h.call("POST", "/api/orders", body, "Idempotency-Key", "k", "Origin", "https://evil.test").expect(t, 403, "forbidden")
+	// The port counts: a proxy that sends the Host without it (nginx's $host) gets every change refused.
+	h.call("POST", "/api/orders", body, "Idempotency-Key", "k", "Origin", "https://orders.test:8443").expect(t, 403, "forbidden")
 	h.call("POST", "/api/orders", body, "Idempotency-Key", "k", "Content-Type", "text/plain").expect(t, 415, "unsupportedMedia")
 	h.call("POST", "/api/orders", `{"number":"`+strings.Repeat("9", maxBody)+`"}`, "Idempotency-Key", "k").expect(t, 413, "payloadTooLarge")
 	h.call("POST", "/api/orders", `{"number":"O-9","colour":"red"}`, "Idempotency-Key", "k").expect(t, 400, "badRequest")

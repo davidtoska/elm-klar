@@ -68,12 +68,15 @@ func (t *changeTx) Exec(query string, args ...any) (sql.Result, error) {
 //	{Version: 7, Name: "search text", SQL: `ALTER TABLE orders ADD COLUMN search TEXT NOT NULL DEFAULT ''`,
 //		After: func(db klar.DB) error {
 //			orders, err := allOrders(db)
+//			if err != nil {
+//				return err
+//			}
 //			for _, o := range orders {
-//				if _, err = db.Exec(`UPDATE orders SET search=? WHERE id=?`, searchText(o), o.ID); err != nil {
-//					break
+//				if _, err := db.Exec(`UPDATE orders SET search=? WHERE id=?`, searchText(o), o.ID); err != nil {
+//					return err
 //				}
 //			}
-//			return err
+//			return nil
 //		}},
 //
 // A database the application migrated before it used this package, with its own table

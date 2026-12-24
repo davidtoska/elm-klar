@@ -435,8 +435,9 @@
 // # A proxy, a prefix, another path
 //
 // A change is refused (403 "forbidden") when the host of its Origin header is not the request's
-// Host, so a proxy in front must pass the browser's Host on (nginx: proxy_set_header Host
-// $host). Behind one that cannot, [Config].Wrap takes the header away for the one origin the
+// Host, port included, so a proxy in front must pass the browser's Host on as it came (nginx:
+// proxy_set_header Host $http_host; its $host leaves the port out, which refuses every change
+// on a site at another port than 80 or 443). Behind one that cannot, [Config].Wrap takes the header away for the one origin the
 // proxy serves, which is to trust it; never do so for any origin:
 //
 //	Wrap: func(next http.Handler) http.Handler {
