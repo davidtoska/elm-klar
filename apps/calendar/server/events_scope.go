@@ -126,7 +126,7 @@ func notifyGuests(c *Ctx, cal *calendar, ev object, code string, start int64) er
 		if p["organizer"] == true || p["resource"] == true || strings.EqualFold(str(p["email"]), col.organizer) {
 			continue
 		}
-		if err := notifyCode(c, str(p["email"]), code, str(ev["id"]), start, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name, "reason": c.note}); err != nil {
+		if err := notifyCode(c, str(p["email"]), code, str(ev["id"]), start, object{"title": col.summary, "calendarId": cal.ID, "by": c.by(), "reason": c.note}); err != nil {
 			return err
 		}
 	}

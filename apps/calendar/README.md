@@ -259,6 +259,10 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 `#/display/<room>` ("Door display" on a room's page) is for a screen beside the door. `src/Door.elm` says what it shows at a moment (`tests/DoorTest.elm`), `src/Page/Rooms/Display.elm` draws it; it reads again when others changed an event and every minute. The buttons need `room.decide`: sign the screen in as Ada or Gro. `server/doors.go` has the routes, the release after ten minutes (`watchDoors`, called by the ticker) and the seed (one in seventeen past single bookings was released). `scripts/browser-door.test.mjs` holds X4.
 
+### Delegates (E5)
+
+Settings has "Delegates": a person names a colleague who keeps their calendar. The delegate gets the ordinary writer role on it, sees private events too, and on the invitations page chooses whose invitations to answer. `server/delegates.go` holds the routes and the one question everything asks (`ownerActedFor`); `Ctx.person` is whom a request is about and `Ctx.by` how others hear who did it: "Cleo Berg for Bob Hansen" in notifications, in an event's history and in the audit log. Try it: Frida keeps Dana's calendar in the demo. `scripts/browser-delegates.test.mjs` has the cases.
+
 ### Settings, organisation and calendars (N19b)
 
 `src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.

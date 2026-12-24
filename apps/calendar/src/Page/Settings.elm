@@ -33,6 +33,7 @@ import Klar.Select as Select
 import Klar.Settings
 import Klar.Theme as Theme
 import Page.People.Hours as Hours
+import Page.Settings.Delegates as Delegates
 import WriteKey
 
 
@@ -97,6 +98,7 @@ type alias Model =
     , zones : Remote (List String)
     , detail : Remote Detail
     , hours : Hours.Model
+    , delegates : Delegates.Model
     }
 
 
@@ -110,6 +112,7 @@ type Msg
     | ShowSaved Settings
     | Look Klar.Settings.Settings
     | HoursMsg Hours.Msg
+    | DelegatesMsg Delegates.Msg
     | Retry
 
 
@@ -122,6 +125,7 @@ init =
     , zones = Remote.NotAsked
     , detail = Remote.NotAsked
     , hours = Hours.init ""
+    , delegates = Delegates.init
     }
 
 
@@ -132,12 +136,17 @@ isDirty model =
 
 enter : Context -> Model -> ( Model, Cmd Msg )
 enter ctx model =
+    let
+        ( delegates, delegatesCmd ) =
+            Delegates.enter model.delegates
+    in
     ( { model
         | personal = Remote.refresh model.personal
         , detail = Remote.refresh model.detail
         , zones = Remote.refresh model.zones
+        , delegates = delegates
       }
-    , Cmd.batch [ Settings.fetch GotPersonal, People.detail ctx.user.email GotDetail, Api.EventEdit.zones GotZones ]
+    , Cmd.batch [ Cmd.map DelegatesMsg delegatesCmd, Settings.fetch GotPersonal, People.detail ctx.user.email GotDetail, Api.EventEdit.zones GotZones ]
     )
 
 
@@ -264,6 +273,9 @@ update ctx msg model =
                 Hours.ReadAgain ->
                     ( next, Cmd.batch [ wrapped, People.detail ctx.user.email GotDetail ], [] )
 
+        DelegatesMsg inner ->
+            Delegates.update ctx inner model.delegates |> (\( delegates, cmd, outs ) -> ( { model | delegates = delegates }, Cmd.map DelegatesMsg cmd, outs ))
+
         Retry ->
             enter ctx model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
@@ -307,6 +319,7 @@ view ctx model =
             _ ->
                 -- An account that is not in the directory has no working hours to set.
                 Html.text ""
+        , Delegates.view ctx model.delegates |> Html.map DelegatesMsg
         ]
 
 

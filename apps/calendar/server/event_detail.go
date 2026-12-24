@@ -259,7 +259,7 @@ func trailOf(c *Ctx, calID, id string) ([]object, error) {
 		if err = rows.Scan(&rowID, &at, &actor, &action, &summary, &detail); err != nil {
 			return nil, err
 		}
-		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actor, "action": action, "summary": summary, "changes": changesOf(detail)})
+		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actorOf(actor, detail), "action": action, "summary": summary, "changes": changesOf(detail)})
 	}
 	return trail, rows.Err()
 }

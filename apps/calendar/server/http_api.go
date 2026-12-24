@@ -43,6 +43,7 @@ type Ctx struct {
 	r       *http.Request
 	tx      *sql.Tx
 	user    *principal // nil on a public route
+	behalf  *principal // whom a delegate acts for (delegates.go)
 	actor   *principal // who the audit row names when it is not the user (the ticker: System)
 	params  map[string]string
 	lang    string

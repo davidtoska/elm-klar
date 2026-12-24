@@ -78,7 +78,8 @@ update ctx msg model =
                         detail.occurrence
 
                     request =
-                        Replies.respond { calendarId = o.calendarId, eventId = o.eventId }
+                        Replies.respond ""
+                            { calendarId = o.calendarId, eventId = o.eventId }
                             { response = response
                             , comment = model.note
                             , at =

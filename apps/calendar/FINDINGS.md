@@ -370,3 +370,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - Releasing by the clock alone would empty every room of a company without displays. The release is part of the simulated company, not of the server.
 - A page outside the shell shows no toasts; its answers are an `Alert` on the page.
 - KLAR GAP: `Text.figure` has one size. A display that is read from three metres wants a larger one, and the app may not set a font size of its own.
+
+## E5, Delegates (24 Dec 2026)
+
+- The delegation is a row beside the sharing rule, not a new role: every older route already knew "writer". The row says only who may answer for whom, and it counts only while the rule is there.
+- `Ctx.behalf` is set in three places (a write in the owner's calendar, a reply, a read with `for`), and the audit and the notifications read it. No handler had to be told about delegates one by one.
+- `WorkQueue`, `Select` and `TimeGrid` needed nothing new to show another person's queue: the state is started again when the person changes, so no row or note of the first person stays on the screen.

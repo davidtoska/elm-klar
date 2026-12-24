@@ -212,7 +212,7 @@ func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,",
 // occurrencesFor answers both routes: the masked occurrences inside the range, sorted by
 // start, at most maxRows of them.
 func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool, stale []object, err error) {
-	me := &user{Email: c.user.Email}
+	me := &user{Email: c.person().Email}
 	cals, err := readCalendars(c.tx, me.Email, q.calendars...)
 	if err != nil {
 		return nil, false, nil, err
@@ -321,10 +321,18 @@ func staleStreams(tx *sql.Tx, lang, email string, wanted map[string]bool, cals m
 	return stale, rows.Err()
 }
 
+// With for= a delegate reads the owner's own calendar and what the owner is invited to; nothing else that
+// is shared with the owner.
 func occurrencesRoute(c *Ctx) (any, error) {
 	q, err := parseOccurrenceQuery(c)
 	if err != nil {
 		return nil, err
+	}
+	if err = c.actFor(c.r.URL.Query().Get("for")); err != nil {
+		return nil, err
+	}
+	if c.behalf != nil {
+		q.calendars, q.allCalendars = []string{c.behalf.Email}, false
 	}
 	items, truncated, stale, err := occurrencesFor(c, q)
 	if err != nil {

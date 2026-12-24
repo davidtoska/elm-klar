@@ -66,8 +66,8 @@ func loadInvitation(c *Ctx, calID, id string) (*calendar, object, error) {
 	if ev == nil {
 		return nil, nil, missing
 	}
-	if cal.External || myAttendee(ev, c.user.Email) == nil || organizes(ev, c.user.Email) {
-		if roleRank[role] < 1 && myAttendee(ev, c.user.Email) == nil {
+	if cal.External || myAttendee(ev, c.person().Email) == nil || organizes(ev, c.person().Email) {
+		if roleRank[role] < 1 && myAttendee(ev, c.person().Email) == nil {
 			return nil, nil, missing
 		}
 		return nil, nil, newProblem(403, "notInvited", c.say("notInvited"))
@@ -110,7 +110,7 @@ func setReply(tx *sql.Tx, cal *calendar, ev object, email, response, comment str
 // reply writes one answer, its audit row and the organiser's notification. start 0 answers the
 // whole event, and replaces what the person had answered for single dates of a series.
 func reply(c *Ctx, cal *calendar, ev object, response, comment string, start int64) error {
-	id, me := str(ev["id"]), c.user.Email
+	id, me := str(ev["id"]), c.person().Email
 	col := columnsOf(cal, ev)
 	before := first(str(myAttendee(ev, me)["responseStatus"]), "needsAction")
 	at := start
@@ -142,7 +142,7 @@ func reply(c *Ctx, cal *calendar, ev object, response, comment string, start int
 	if to == "" || strings.EqualFold(to, me) {
 		return nil
 	}
-	return notifyCode(c, to, "event.replied", id, at, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name, "response": response, "comment": comment})
+	return notifyCode(c, to, "event.replied", id, at, object{"title": col.summary, "calendarId": cal.ID, "by": c.by(), "response": response, "comment": comment})
 }
 
 // keepReply carries a guest's answer and note over to the changed record.
@@ -170,6 +170,7 @@ func respondRoute(c *Ctx) (any, error) {
 		Comment         string `json:"comment"`
 		Scope           string `json:"scope"`
 		OriginalStartMs int64  `json:"originalStartMs"`
+		For             string `json:"for"`
 	}
 	if err := c.decode(&in); err != nil {
 		return nil, err
@@ -182,6 +183,9 @@ func respondRoute(c *Ctx) (any, error) {
 	}
 	if len(fields) > 0 {
 		return nil, fieldProblem(c, fields)
+	}
+	if err := c.actFor(in.For); err != nil {
+		return nil, err
 	}
 	cal, ev, err := loadInvitation(c, c.params["cal"], c.params["id"])
 	if err != nil {
@@ -212,8 +216,12 @@ func respondManyRoute(c *Ctx) (any, error) {
 			Response   string `json:"response"`
 		} `json:"items"`
 		Comment string `json:"comment"`
+		For     string `json:"for"`
 	}
 	if err := c.decode(&in); err != nil {
+		return nil, err
+	}
+	if err := c.actFor(in.For); err != nil {
 		return nil, err
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
@@ -259,7 +267,7 @@ JOIN events e ON e.calendar_id=i.calendar_id AND e.id=i.event_id JOIN calendars 
 		searchColumns: []string{"e.summary", "e.location"},
 		filters:       map[string]filterSpec{"response": {column: "i.response", allowed: eventReplies}},
 	}
-	l.and("i.email=?", c.user.Email)
+	l.and("i.email=?", c.person().Email)
 	// the owner of a calendar has a row for every event in it: only a named guest is invited
 	l.and("i.next_start IS NOT NULL AND e.status<>'cancelled' AND k.kind<>'external' AND (i.calendar_id<>i.email OR EXISTS(SELECT 1 FROM json_each(e.record,'$.attendees') j WHERE json_extract(j.value,'$.email')=i.email))")
 	return l
@@ -273,8 +281,11 @@ func unansweredCount(c *Ctx) (int, error) {
 
 // invitationsRoute lists what the caller is invited to: one row per event with its next
 // occurrence, unanswered first and then by start. The rows carry what the inbox pane shows; the
-// person's own day is a separate GET api/occurrences.
+// person's own day is a separate GET api/occurrences. A delegate reads those of the owner with for=.
 func invitationsRoute(c *Ctx) (any, error) {
+	if err := c.actFor(c.r.URL.Query().Get("for")); err != nil {
+		return nil, err
+	}
 	var found []invitationRow
 	page, err := c.paged(invitationSpec(c), func(rows *sql.Rows) (any, error) {
 		var r invitationRow
@@ -296,7 +307,7 @@ func invitationsRoute(c *Ctx) (any, error) {
 	}
 	var blocks []busyBlock
 	if len(found) > 0 {
-		if blocks, err = busyOf(c.tx, []string{c.user.Email}, lo, hi); err != nil {
+		if blocks, err = busyOf(c.tx, []string{c.person().Email}, lo, hi); err != nil {
 			return nil, err
 		}
 	}
@@ -306,7 +317,7 @@ func invitationsRoute(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		role := roleOf(cal, &user{Email: c.user.Email})
+		role := roleOf(cal, &user{Email: c.person().Email})
 		if roleRank[role] < roleRank["writer"] {
 			role = "attendee"
 		}
@@ -332,5 +343,6 @@ func invitationsRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "waiting": n}, nil
+	acts, err := delegateRows(c.tx, c.user.Email, true)
+	return object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "waiting": n, "actsFor": acts}, err
 }

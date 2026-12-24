@@ -226,6 +226,11 @@ CREATE TABLE booking_replay(
 ALTER TABLE occurrences ADD COLUMN checked_in_utc INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE occurrences ADD COLUMN released INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX occurrences_released ON occurrences(start_utc,calendar_id,event_id) WHERE released=1;`},
+	{name: "delegates", sql: `
+CREATE TABLE delegates(
+ owner_email TEXT NOT NULL, delegate_email TEXT NOT NULL, prior_role TEXT NOT NULL DEFAULT '', created_utc INTEGER NOT NULL,
+ PRIMARY KEY(owner_email,delegate_email));
+CREATE INDEX delegates_acts ON delegates(delegate_email);`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

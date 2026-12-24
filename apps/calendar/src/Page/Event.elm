@@ -164,7 +164,7 @@ update ctx msg model =
                 Reply.Answered response ->
                     ( { next | detail = Remote.refresh model.detail }
                     , ask model
-                    , [ Notify Theme.Success (ReplyCopy.answered (Context.locale ctx) response (Remote.toMaybe model.detail |> Maybe.map (.occurrence >> .title) |> Maybe.withDefault "")), Reload ]
+                    , [ Notify Theme.Success (ReplyCopy.answered (Context.locale ctx) Nothing response (Remote.toMaybe model.detail |> Maybe.map (.occurrence >> .title) |> Maybe.withDefault "")), Reload ]
                     )
 
                 Reply.Refused failure ->
@@ -441,7 +441,7 @@ detailsPanel ctx model detail =
             ]
         , if detail.canReply then
             Layout.stack [ Layout.gap 2 ]
-                [ Text.heading (ReplyCopy.yourReply l)
+                [ Text.heading (ReplyCopy.yourReply l Nothing)
                 , Reply.view ctx detail model.reply |> Html.map ReplyMsg
                 ]
 

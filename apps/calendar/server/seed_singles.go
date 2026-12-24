@@ -24,6 +24,7 @@ var moreSteps = []moreStep{
 	{"demo-v1", (*meetingSeeder).demoFixtures},
 	{"booking-v1", (*meetingSeeder).bookings},
 	{"checkin-v1", (*meetingSeeder).arrivals},
+	{"delegates-v1", (*meetingSeeder).delegates},
 }
 
 func (s *store) seedMore() error {

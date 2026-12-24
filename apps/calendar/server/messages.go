@@ -147,6 +147,12 @@ var catalog = map[string][2]string{
 	"ownBooking":          {"This is the address of the person you are booking.", "Dette er adressen til den du booker."},
 	"visitorsWait":        {"Too many requests just now. Try again in %d seconds.", "For mange forespørsler akkurat nå. Prøv igjen om %d sekunder."},
 	"bookingClosed":       {"This booking can no longer be changed here. Contact %s.", "Denne bookingen kan ikke lenger endres her. Kontakt %s."},
+	"notDelegate":         {"This person has not named you as a delegate.", "Denne personen har ikke gjort deg til stedfortreder."},
+	"delegateSelf":        {"Choose somebody else than yourself.", "Velg en annen enn deg selv."},
+	"delegateNoAccount":   {"Choose somebody who is active and signs in to Northstar.", "Velg en som er aktiv og logger inn i Northstar."},
+	"delegateMayNotWrite": {"This person's role may not change calendars.", "Rollen til denne personen kan ikke endre kalendere."},
+	"delegateExists":      {"This person is already your delegate.", "Denne personen er allerede din stedfortreder."},
+	"delegateLimit":       {"Name at most %d delegates.", "Velg høyst %d stedfortredere."},
 	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 

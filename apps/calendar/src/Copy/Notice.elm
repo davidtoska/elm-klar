@@ -103,6 +103,9 @@ sentence l n =
         "event.transferred" ->
             noted (n.by ++ t l " organises this meeting now" " arrangerer dette møtet nå")
 
+        "delegate.added" ->
+            n.by ++ t l " made you their delegate: you keep their calendar and answer their invitations." " gjorde deg til sin stedfortreder: du passer på kalenderen og svarer på invitasjonene."
+
         "meetings.received" ->
             noted (n.by ++ t l " gave you the meetings of " " ga deg møtene til " ++ n.title)
 

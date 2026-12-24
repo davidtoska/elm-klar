@@ -6,9 +6,11 @@ drawn in it, so a clash is seen before the answer. Y, M and N answer and go on t
 -}
 
 import Api exposing (Failure)
+import Api.Delegates exposing (Person)
 import Api.Occurrences as Served exposing (Occurrence)
 import Api.Replies as Replies exposing (Inbox, Invitation)
 import Context exposing (Context, Out(..))
+import Copy.Delegates as DelegatesCopy
 import Copy.Event as EventCopy
 import Copy.Replies as Copy
 import Html exposing (Html)
@@ -29,6 +31,7 @@ import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -36,6 +39,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.Toolbar as Toolbar
 import Klar.WorkQueue as WorkQueue
+import Page.Inbox.Parts as Parts
 import Route
 import Set exposing (Set)
 import Time
@@ -57,12 +61,17 @@ type alias Model =
     , grid : TimeGrid.State
     , sending : Bool
     , keys : WriteKey.State
+    , whose : Select.State String
+    , actsFor : List Person
     }
 
 
+{-| `Got` and `GotMore` say whose invitations were asked for: a delegate looks at another person's too.
+-}
 type Msg
-    = Got (Result Failure Inbox)
-    | GotMore (Result Failure Inbox)
+    = Got String (Result Failure Inbox)
+    | GotMore String (Result Failure Inbox)
+    | WhoseMsg (Select.Msg String)
     | LoadMore
     | Retry
     | QueueMsg WorkQueue.Msg
@@ -93,7 +102,34 @@ init =
     , grid = TimeGrid.init "invitation-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
     , keys = WriteKey.init "invitations"
+    , whose = Select.init "invitations-whose" |> Select.setValue (Just "")
+    , actsFor = []
     }
+
+
+{-| The address of the person whose invitations are shown; empty for the person's own.
+-}
+person : Model -> String
+person model =
+    Select.value model.whose |> Maybe.withDefault ""
+
+
+{-| The name of that person when it is somebody else.
+-}
+other : Model -> Maybe String
+other model =
+    model.actsFor |> List.filter (\p -> p.email == person model) |> List.head |> Maybe.map .name
+
+
+{-| The first page of what is shown, and the person's own number when that is somebody else's.
+-}
+ask : Model -> Cmd Msg
+ask model =
+    if person model == "" then
+        Replies.list "" 1 (Got "")
+
+    else
+        Cmd.batch [ Replies.list (person model) 1 (Got (person model)), Replies.list "" 1 (Got "") ]
 
 
 {-| How many invitations wait for an answer (the number in the navigation).
@@ -107,7 +143,7 @@ waiting model =
 -}
 load : Model -> ( Model, Cmd Msg )
 load model =
-    ( { model | items = Remote.refresh model.items, page = 1 }, Replies.list 1 Got )
+    ( { model | items = Remote.refresh model.items, page = 1 }, ask model )
 
 
 {-| Others changed something: the first page is read again without dimming it. With more pages on
@@ -117,7 +153,10 @@ quietly : Model -> ( Model, Cmd Msg )
 quietly model =
     ( model
     , if model.page == 1 then
-        Replies.list 1 Got
+        ask model
+
+      else if person model /= "" then
+        Replies.list "" 1 (Got "")
 
       else
         Cmd.none
@@ -166,36 +205,41 @@ isWaiting invitation =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
-        Got result ->
-            let
-                items =
-                    Remote.settle model.items (result |> Result.map .items |> Result.mapError Api.toProblem)
-
-                counted =
-                    case result of
-                        Ok inbox ->
-                            { model | items = items, total = inbox.total, waiting = inbox.waiting, picked = keep inbox.items model.picked }
-
-                        Err _ ->
-                            { model | items = items }
-            in
-            if Maybe.map Replies.key (selected counted) == Nothing then
-                follow ctx model { counted | queue = WorkQueue.setSelected Ids.string (rows counted |> List.head |> Maybe.map Replies.key) counted.queue }
+        Got whose result ->
+            if whose /= person model then
+                ownOrLate whose result model
 
             else
-                -- The day may have changed with the list (another answer, a moved meeting).
-                openDay ctx counted
+                got ctx result model
 
-        GotMore result ->
-            case result of
-                Ok inbox ->
-                    ( { model | loadingMore = False, page = model.page + 1, total = inbox.total, items = Remote.map (\old -> old ++ List.filter (\i -> not (List.any (\o -> Replies.key o == Replies.key i) old)) inbox.items) model.items }, Cmd.none, [] )
+        GotMore whose result ->
+            if whose /= person model then
+                ( model, Cmd.none, [] )
 
-                Err failure ->
-                    ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
+            else
+                gotMore ctx result model
+
+        WhoseMsg inner ->
+            let
+                ( whose, cmd ) =
+                    Select.update inner model.whose
+
+                next =
+                    { model | whose = whose }
+            in
+            if person next == person model then
+                ( next, Cmd.map WhoseMsg cmd, [] )
+
+            else
+                -- Another person's list: nothing of the first one stays on the screen.
+                let
+                    fresh =
+                        { init | whose = whose, actsFor = model.actsFor, waiting = model.waiting, keys = model.keys, items = Remote.Loading }
+                in
+                ( fresh, Cmd.batch [ Cmd.map WhoseMsg cmd, ask fresh ], [] )
 
         LoadMore ->
-            ( { model | loadingMore = True }, Replies.list (model.page + 1) GotMore, [] )
+            ( { model | loadingMore = True }, Replies.list (person model) (model.page + 1) (GotMore (person model)), [] )
 
         Retry ->
             load model |> noOuts
@@ -253,7 +297,7 @@ update ctx msg model =
         Reply response ->
             case selected model of
                 Just invitation ->
-                    send ctx response [ Replies.key invitation ] (Replies.respond { calendarId = invitation.occurrence.calendarId, eventId = invitation.occurrence.eventId } { response = response, comment = model.note, at = Nothing }) model
+                    send ctx response [ Replies.key invitation ] (Replies.respond (person model) { calendarId = invitation.occurrence.calendarId, eventId = invitation.occurrence.eventId } { response = response, comment = model.note, at = Nothing }) model
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -267,13 +311,78 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                send ctx response (List.map Replies.key chosen) (Replies.respondMany response model.note chosen) model
+                send ctx response (List.map Replies.key chosen) (Replies.respondMany (person model) response model.note chosen) model
 
         Replied response ids (Ok ()) ->
             replied ctx response ids { model | sending = False, keys = WriteKey.confirm model.keys }
 
         Replied _ _ (Err failure) ->
             ( { model | sending = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
+
+
+{-| An answer about the person's own invitations while somebody else's are shown says how many wait; any
+other one comes too late.
+-}
+ownOrLate : String -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+ownOrLate whose result model =
+    case ( whose, result ) of
+        ( "", Ok inbox ) ->
+            if List.any (\p -> p.email == person model) inbox.actsFor then
+                ( { model | waiting = inbox.waiting, actsFor = inbox.actsFor }, Cmd.none, [] )
+
+            else
+                -- The delegation has ended: back to the own ones.
+                let
+                    fresh =
+                        { init | waiting = inbox.waiting, actsFor = inbox.actsFor, keys = model.keys }
+                in
+                load fresh |> noOuts
+
+        _ ->
+            ( model, Cmd.none, [] )
+
+
+got : Context -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+got ctx result model =
+    let
+        items =
+            Remote.settle model.items (result |> Result.map .items |> Result.mapError Api.toProblem)
+
+        counted =
+            case result of
+                Ok inbox ->
+                    { model | items = items, total = inbox.total, waiting = ownWaiting inbox model, actsFor = inbox.actsFor, picked = keep inbox.items model.picked }
+
+                Err _ ->
+                    { model | items = items }
+    in
+    if Maybe.map Replies.key (selected counted) == Nothing then
+        follow ctx model { counted | queue = WorkQueue.setSelected Ids.string (rows counted |> List.head |> Maybe.map Replies.key) counted.queue }
+
+    else
+        -- The day may have changed with the list (another answer, a moved meeting).
+        openDay ctx counted
+
+
+{-| The number in the navigation stays the person's own.
+-}
+ownWaiting : Inbox -> Model -> Int
+ownWaiting inbox model =
+    if person model == "" then
+        inbox.waiting
+
+    else
+        model.waiting
+
+
+gotMore : Context -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out )
+gotMore ctx result model =
+    case result of
+        Ok inbox ->
+            ( { model | loadingMore = False, page = model.page + 1, total = inbox.total, items = Remote.map (\old -> old ++ List.filter (\i -> not (List.any (\o -> Replies.key o == Replies.key i) old)) inbox.items) model.items }, Cmd.none, [] )
+
+        Err failure ->
+            ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
 
 
 noOuts : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
@@ -341,10 +450,10 @@ replied ctx response ids model =
         text =
             case List.filter (\i -> List.member (Replies.key i) ids) items of
                 [ one ] ->
-                    Copy.answered l response one.occurrence.title
+                    Copy.answered l (other model) response one.occurrence.title
 
                 _ ->
-                    Copy.many l response (List.length ids)
+                    Copy.many l (other model) response (List.length ids)
 
         answered =
             { model
@@ -414,7 +523,11 @@ openDay ctx model =
                         Remote.Loading
                 , grid = TimeGrid.showDate day model.grid
               }
-            , Served.range { from = day, to = day, zone = ctx.zoneName, calendars = [ "primary" ], holidays = False } (GotDay day)
+            , if person model == "" then
+                Served.range { from = day, to = day, zone = ctx.zoneName, calendars = [ "primary" ], holidays = False } (GotDay day)
+
+              else
+                Served.rangeFor (person model) { from = day, to = day, zone = ctx.zoneName } (GotDay day)
             , []
             )
 
@@ -444,35 +557,65 @@ view ctx model =
     Card.view
         (Card.title (Copy.inboxTitle l)
             :: (if mayReply ctx then
-                    [ Card.subtitle (Copy.inboxHelp l) ]
+                    [ Card.subtitle (other model |> Maybe.map (\name -> DelegatesCopy.inboxHelp name l) |> Maybe.withDefault (Copy.inboxHelp l)) ]
 
                 else
                     []
                )
         )
-        [ case model.items of
-            Remote.Loaded [] ->
-                EmptyState.view
-                    [ EmptyState.settings ctx.settings
-                    , EmptyState.icon Icon.mail
-                    , EmptyState.title (Copy.empty l)
-                    , EmptyState.description (Copy.emptyHelp l)
-                    ]
+        [ Layout.stack [ Layout.gap 4 ] [ whoseView ctx model, content ctx model ] ]
 
-            _ ->
-                Layout.stack [ Layout.gap 3 ]
-                    [ if mayReply ctx then
-                        bulk ctx model
 
-                      else if List.isEmpty ctx.permissions then
-                        -- the session has not said yet what this person may do
-                        Html.text ""
+{-| Only a delegate has a choice.
+-}
+whoseView : Context -> Model -> Html Msg
+whoseView ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    if List.isEmpty model.actsFor then
+        Html.text ""
 
-                      else
-                        Alert.view [ Alert.tone Theme.Info, Alert.compact, Alert.settings ctx.settings ] (Copy.mayNot l)
-                    , queueView ctx model
-                    ]
-        ]
+    else
+        Layout.row []
+            [ Select.view WhoseMsg
+                [ Select.label (DelegatesCopy.whose l)
+                , Select.options (Select.option "" (DelegatesCopy.myOwn l) :: List.map (\p -> Select.option p.email p.name) model.actsFor)
+                , Select.settings ctx.settings
+                ]
+                model.whose
+            ]
+
+
+content : Context -> Model -> Html Msg
+content ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    case model.items of
+        Remote.Loaded [] ->
+            EmptyState.view
+                [ EmptyState.settings ctx.settings
+                , EmptyState.icon Icon.mail
+                , EmptyState.title (Copy.empty l (other model))
+                , EmptyState.description (Copy.emptyHelp l (other model))
+                ]
+
+        _ ->
+            Layout.stack [ Layout.gap 3 ]
+                [ if mayReply ctx then
+                    bulk ctx model
+
+                  else if List.isEmpty ctx.permissions then
+                    -- the session has not said yet what this person may do
+                    Html.text ""
+
+                  else
+                    Alert.view [ Alert.tone Theme.Info, Alert.compact, Alert.settings ctx.settings ] (Copy.mayNot l)
+                , queueView ctx model
+                ]
 
 
 bulk : Context -> Model -> Html Msg
@@ -514,7 +657,7 @@ queueView ctx model =
         ([ WorkQueue.settings ctx.settings
          , WorkQueue.searchable
          , WorkQueue.onRetry Retry
-         , WorkQueue.meta (facts l model)
+         , WorkQueue.meta (Parts.facts l model.picked)
          ]
             ++ (if List.length (rows model) < model.total then
                     [ WorkQueue.onLoadMore LoadMore, WorkQueue.loadingMore model.loadingMore, WorkQueue.totalCount model.total ]
@@ -534,40 +677,6 @@ queueView ctx model =
         model.queue
 
 
-facts : Locale -> Model -> Invitation -> List { text : String, tone : Maybe Theme.Tone }
-facts l model invitation =
-    List.filterMap identity
-        [ if Set.member (Replies.key invitation) model.picked then
-            Just { text = Copy.picked l, tone = Just Theme.Info }
-
-          else
-            Nothing
-        , if invitation.clashes > 0 then
-            Just { text = Copy.clash l, tone = Just Theme.Danger }
-
-          else
-            Nothing
-        , Just
-            { text = Copy.answerNames l invitation.occurrence.response
-            , tone =
-                Just
-                    (case invitation.occurrence.response of
-                        "accepted" ->
-                            Theme.Success
-
-                        "declined" ->
-                            Theme.Neutral
-
-                        "tentative" ->
-                            Theme.Info
-
-                        _ ->
-                            Theme.Warning
-                    )
-            }
-        ]
-
-
 detail : Context -> Model -> Invitation -> Html Msg
 detail ctx model invitation =
     let
@@ -580,14 +689,19 @@ detail ctx model invitation =
     Layout.stack [ Layout.gap 4 ]
         [ Layout.row [ Layout.gap 3, Layout.wrap, Layout.justifyBetween, Layout.alignCenter ]
             [ Text.heading o.title
-            , Button.view
-                [ Button.small
-                , Button.ghost
-                , Button.icon Icon.externalLink
-                , Button.settings ctx.settings
-                , Button.href (Link.internal (Route.href (Route.EventDetail { calendarId = o.calendarId, eventId = o.eventId, at = Just o.startMs })))
-                ]
-                (Copy.openPage l)
+            , if other model /= Nothing then
+                -- The event page is the caller's own view; as a delegate there may be none.
+                Html.text ""
+
+              else
+                Button.view
+                    [ Button.small
+                    , Button.ghost
+                    , Button.icon Icon.externalLink
+                    , Button.settings ctx.settings
+                    , Button.href (Link.internal (Route.href (Route.EventDetail { calendarId = o.calendarId, eventId = o.eventId, at = Just o.startMs })))
+                    ]
+                    (Copy.openPage l)
             ]
         , DescriptionList.view [ DescriptionList.settings ctx.settings ]
             (List.filterMap identity
@@ -603,7 +717,7 @@ detail ctx model invitation =
 
                   else
                     Just (DescriptionList.text (EventCopy.place l) o.location)
-                , Just (DescriptionList.text (Copy.yourReply l) (Copy.answerNames l o.response))
+                , Just (DescriptionList.text (Copy.yourReply l (other model)) (Copy.answerNames l o.response))
                 , if invitation.comment == "" then
                     Nothing
 
@@ -617,7 +731,7 @@ detail ctx model invitation =
           else
             Markdown.view [ Markdown.settings ctx.settings ] invitation.description
         , if invitation.clashes > 0 then
-            Alert.view [ Alert.tone Theme.Warning, Alert.compact, Alert.settings ctx.settings ] (Copy.clashes l invitation.clashes)
+            Alert.view [ Alert.tone Theme.Warning, Alert.compact, Alert.settings ctx.settings ] (Copy.clashes l (other model) invitation.clashes)
 
           else
             Html.text ""
@@ -626,7 +740,7 @@ detail ctx model invitation =
 
           else
             Html.text ""
-        , dayView ctx model invitation
+        , Parts.dayView { grid = GridMsg, retry = RetryDay } ctx { other = other model, dayItems = model.dayItems, grid = model.grid } invitation
         ]
 
 
@@ -671,59 +785,3 @@ answerForm ctx model invitation =
                    ]
             )
         ]
-
-
-{-| The person's own day, read-only, with the invitation drawn as a proposal in it.
--}
-dayView : Context -> Model -> Invitation -> Html Msg
-dayView ctx model invitation =
-    let
-        l =
-            Context.locale ctx
-
-        day =
-            When.dayOf ctx invitation.occurrence
-
-        toEvent o =
-            let
-                own =
-                    o.calendarId == invitation.occurrence.calendarId && o.eventId == invitation.occurrence.eventId
-            in
-            TimeGrid.event (Served.key o)
-                { title = o.title
-                , when =
-                    case ( o.allDay, o.from, o.to ) of
-                        ( True, Just from, Just to ) ->
-                            TimeGrid.AllDay { from = from, to = to }
-
-                        _ ->
-                            TimeGrid.Timed { start = Time.millisToPosix o.startMs, end = Time.millisToPosix o.endMs }
-                }
-                (if own then
-                    [ TimeGrid.pending
-                    , TimeGrid.tone
-                        (if invitation.clashes > 0 then
-                            Theme.Danger
-
-                         else
-                            Theme.Success
-                        )
-                    ]
-
-                 else
-                    [ TimeGrid.locked, TimeGrid.tone Theme.Neutral ]
-                )
-
-        shown =
-            Remote.map (List.filter (\o -> o.response /= "declined" || o.eventId == invitation.occurrence.eventId) >> List.map toEvent) model.dayItems
-    in
-    TimeGrid.view GridMsg
-        [ TimeGrid.ariaLabel (Copy.dayLabel l (Format.dateLong l day))
-        , TimeGrid.settings ctx.settings
-        , TimeGrid.remote Ids.string { from = day, to = day } shown
-        , TimeGrid.readOnly True
-        , TimeGrid.maxHeight 360
-        , TimeGrid.onRetry RetryDay
-        , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
-        ]
-        model.grid

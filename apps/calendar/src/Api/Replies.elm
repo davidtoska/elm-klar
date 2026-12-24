@@ -6,6 +6,7 @@ occurrence, unanswered first), `POST api/events/<cal>/<id>/respond` and
 -}
 
 import Api exposing (Failure)
+import Api.Delegates as Delegates
 import Api.Occurrences as Served exposing (Occurrence)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
@@ -26,7 +27,15 @@ type alias Inbox =
     { items : List Invitation
     , total : Int
     , waiting : Int
+    , actsFor : List Delegates.Person
     }
+
+
+{-| `actsFor` are the people whose invitations the caller may answer too. The first argument of the
+requests is such a person's address, or empty for the caller.
+-}
+type alias For =
+    String
 
 
 {-| The three answers, as the server names them.
@@ -45,10 +54,11 @@ key invitation =
 
 decoder : Decoder Inbox
 decoder =
-    Decode.map3 Inbox
+    Decode.map4 Inbox
         (Decode.field "items" (Decode.list invitationDecoder))
         (Decode.field "total" Decode.int)
         (Decode.field "waiting" Decode.int)
+        (Decode.field "actsFor" (Decode.list Delegates.person))
 
 
 invitationDecoder : Decoder Invitation
@@ -62,11 +72,11 @@ invitationDecoder =
         (Decode.field "clashes" Decode.int)
 
 
-list : Int -> (Result Failure Inbox -> msg) -> Cmd msg
-list page =
+list : For -> Int -> (Result Failure Inbox -> msg) -> Cmd msg
+list person page =
     Api.call
         { method = "GET"
-        , path = Builder.relative [ "api", "invitations" ] [ Builder.int "page" page, Builder.int "pageSize" 50 ]
+        , path = Builder.relative [ "api", "invitations" ] [ Builder.int "page" page, Builder.int "pageSize" 50, Builder.string "for" person ]
         , key = Nothing
         , body = Nothing
         }
@@ -75,13 +85,14 @@ list page =
 
 {-| Answers one event; `at` names one occurrence of a series, `Nothing` answers all of it.
 -}
-respond : { calendarId : String, eventId : String } -> { response : String, comment : String, at : Maybe Int } -> { path : String, body : Encode.Value }
-respond event answer =
+respond : For -> { calendarId : String, eventId : String } -> { response : String, comment : String, at : Maybe Int } -> { path : String, body : Encode.Value }
+respond person event answer =
     { path = Builder.relative [ "api", "events", event.calendarId, event.eventId, "respond" ] []
     , body =
         Encode.object
             ([ ( "response", Encode.string answer.response )
              , ( "comment", Encode.string answer.comment )
+             , ( "for", Encode.string person )
              ]
                 ++ (case answer.at of
                         Just ms ->
@@ -94,12 +105,13 @@ respond event answer =
     }
 
 
-respondMany : String -> String -> List Invitation -> { path : String, body : Encode.Value }
-respondMany response comment invitations =
+respondMany : For -> String -> String -> List Invitation -> { path : String, body : Encode.Value }
+respondMany person response comment invitations =
     { path = "api/invitations/respond"
     , body =
         Encode.object
             [ ( "comment", Encode.string comment )
+            , ( "for", Encode.string person )
             , ( "items"
               , Encode.list
                     (\i ->
