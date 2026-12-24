@@ -173,7 +173,7 @@ Measured 24 Dec 2026. The machine was at 90 to 100 % load from other work the wh
 | Go test functions, coverage | 60+, 70 % | 172, 83.3 % |
 | `go test ./server -short` | 20 s idle, 60 s loaded | 27 to 60 s loaded (154 s once, with the machine out of CPU); idle not measured |
 | elm-test cases | 15+ | 129 |
-| Browser | 22+ cases, each file under 4 min | 123 cases in 28 files, all green one file at a time; the longest file 172 s |
+| Browser | 22+ cases, each file under 4 min | 131 cases in 28 files, all green one file at a time; the longest file 172 s |
 | klar-lint | 0 and 0 | 0 and 0 (2 findings verified by hand) |
 | Largest Elm module, Go file | 800, 600 | 795, 564 |
 | `main.js` | 3.5 MB | 6.8 MB, over: Klar itself is most of it (the app uses 93 of its modules) |
