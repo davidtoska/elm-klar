@@ -2117,7 +2117,7 @@ Optional (in this order):
   day; (3) "Back at work" closes it and the absence matrix ends on that day; (4) on day
   28 the manager's Inbox has the follow-up task.
 
-- [ ] S19b Goals (sonnet). needs: S19.
+- [x] 743dedb4 (goals table with InlineEdit, drawer with history, record tab, review form; browser-goals 2/2, go -short ok) S19b Goals (sonnet). needs: S19.
   Server: `goals.go`, seed goals and updates. Client: "My goals" on screen 18 (`Table`
   with `Table.progress`, `InlineEdit` on the title, the update drawer), the goals on the
   record's Reviews tab and beside the review form.
