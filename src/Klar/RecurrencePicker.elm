@@ -142,7 +142,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Klar.Button as Button
-import Klar.CheckboxGroup as CheckboxGroup
+import Klar.Checkbox as Checkbox
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.Field as Field
@@ -838,7 +838,7 @@ give that constructor to `view`, and pass what comes back to `update`.
 type Msg
     = FrequencyChosen Frequency
     | IntervalMsg NumberInput.Msg
-    | WeekdayPressed { shown : List Int, chosen : List Int }
+    | WeekdayPressed Int Bool
     | ByChosen By
     | MissingChosen Spec.Missing
     | EndChosen EndKind
@@ -874,10 +874,19 @@ update msg (PickerState.State s) =
             in
             ( PickerState.State { s | interval = interval }, Cmd.map IntervalMsg cmd )
 
-        WeekdayPressed pressed ->
+        WeekdayPressed day on ->
             let
+                -- only the pressed day changes: other days may have been pressed since the
+                -- view that sent this was drawn
+                others =
+                    List.filter (\other -> other /= day) s.weekdays
+
                 days =
-                    List.sort (afterPress pressed s.weekdays)
+                    if on then
+                        List.sort (day :: others)
+
+                    else
+                        others
             in
             if List.isEmpty days then
                 -- the last weekday cannot be turned off: say so, do not just ignore the click
@@ -940,28 +949,6 @@ update msg (PickerState.State s) =
 
         Ignored ->
             ( PickerState.State s, Cmd.none )
-
-
-{-| The weekdays after a press on one of the checkboxes. The group gives the whole new
-list (`chosen`), worked out from the days the view was made with (`shown`), and two days
-may be pressed before the field has redrawn: so only the day that is different is taken
-from it, and turned on or off in the days of now (`current`). No difference is a day
-pressed twice before a redraw: the days are as they were shown.
--}
-afterPress : { shown : List Int, chosen : List Int } -> List Int -> List Int
-afterPress { shown, chosen } current =
-    case List.filter (\day -> List.member day shown /= List.member day chosen) (List.range 1 7) of
-        day :: _ ->
-            List.filter (\other -> other /= day) current
-                ++ (if List.member day chosen then
-                        [ day ]
-
-                    else
-                        []
-                   )
-
-        [] ->
-            shown
 
 
 
@@ -1400,24 +1387,47 @@ viewInterval toMsg config text s =
         ]
 
 
+{-| The weekdays, drawn as a `Klar.CheckboxGroup` draws them. The group itself is not used:
+its `onChange` gives the whole list as it was drawn, and when two days are pressed before a
+redraw that list does not say which day was pressed. Each checkbox here sends its own day.
+-}
 viewWeekdays : (Msg -> msg) -> Config -> Strings -> Inner -> Html msg
 viewWeekdays toMsg config text s =
+    let
+        groupId =
+            s.id ++ "-weekdays"
+
+        viewDay index weekday =
+            Checkbox.view
+                [ Checkbox.label (Locale.weekdayLong config.locale weekday)
+                , Checkbox.id
+                    (if index == 0 then
+                        groupId
+
+                     else
+                        groupId ++ "-" ++ String.fromInt index
+                    )
+                , Checkbox.checked (List.member weekday s.weekdays)
+                , Checkbox.onCheck (toMsg << WeekdayPressed weekday)
+                , Checkbox.size config.size
+                , Checkbox.disabled config.disabled
+                ]
+    in
     Html.div [ Internal.cls [ "klar-recurrence__weekdays" ] ]
-        [ CheckboxGroup.view
-            [ CheckboxGroup.id (s.id ++ "-weekdays")
-            , CheckboxGroup.label text.repeatOn
-            , CheckboxGroup.options
-                (List.map
-                    (\weekday -> CheckboxGroup.option (String.fromInt weekday) (Locale.weekdayLong config.locale weekday))
-                    (List.range 1 7)
-                )
-            , CheckboxGroup.selected (List.map String.fromInt s.weekdays)
-            , CheckboxGroup.onChange (\keys -> toMsg (WeekdayPressed { shown = s.weekdays, chosen = List.filterMap String.toInt keys }))
-            , CheckboxGroup.horizontal
-            , CheckboxGroup.size config.size
-            , CheckboxGroup.disabled config.disabled
-            , CheckboxGroup.settings (Settings.withLocale config.locale config.settings)
-            ]
+        [ Field.viewGroup (Field.setId groupId Field.empty)
+            (Html.fieldset
+                [ Attr.id (groupId ++ "-group")
+                , Internal.cls [ "klar-checkgroup" ]
+                , Attr.attribute "role" "group"
+                , Attr.attribute "aria-labelledby" (groupId ++ "-legend")
+                ]
+                [ Html.legend
+                    [ Internal.cls [ "klar-field__label", "klar-checkgroup__legend" ], Attr.id (groupId ++ "-legend") ]
+                    [ Html.text text.repeatOn ]
+                , Html.div [ Internal.cls [ "klar-checkgroup__options", "klar-checkgroup__options--horizontal" ] ]
+                    (List.indexedMap viewDay (List.range 1 7))
+                ]
+            )
         , viewRefusal config s
         ]
 

@@ -323,6 +323,10 @@ weekdayTests =
             \_ ->
                 Expect.equal (built (Recurrence.weekly Tue []) [])
                     (valueAfter fresh [ frequency "weekly", togetherFromOneView [ ( 4, True ), ( 4, False ) ] ])
+        , test "a weekday pressed twice before a redraw takes no other weekday with it" <|
+            \_ ->
+                Expect.equal (built (Recurrence.weekly Mon [ Tue ]) [])
+                    (valueAfter fresh [ frequency "weekly", togetherFromOneView [ ( 1, True ), ( 4, True ), ( 4, False ) ] ])
         , test "two weekdays turned off before a redraw never leave none: the last one stays, with the reason" <|
             \_ ->
                 case run [ frequency "weekly", tick 4 True, togetherFromOneView [ ( 2, False ), ( 4, False ) ] ] fresh of
