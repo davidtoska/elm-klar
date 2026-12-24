@@ -67,7 +67,7 @@ type alias DepNode =
 
 
 type alias BlastItem =
-    { key : String, name : String, status : String, hops : Int }
+    { key : String, name : String, status : String, hops : Int, critical : Bool }
 
 
 feedDecoder : D.Decoder Feed
@@ -136,11 +136,12 @@ blastDecoder : D.Decoder (List BlastItem)
 blastDecoder =
     D.field "items"
         (D.list
-            (D.map4 BlastItem
+            (D.map5 BlastItem
                 (D.field "key" D.string)
                 (D.field "name" D.string)
                 (D.field "status" D.string)
                 (D.field "hops" D.int)
+                (D.field "critical" D.bool)
             )
         )
 

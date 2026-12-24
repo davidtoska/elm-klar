@@ -3,7 +3,10 @@ module Copy.Deploys exposing
     , authorColumn
     , before
     , blastEmpty
+    , blastFails
+    , blastFailsNone
     , blastHeading
+    , blastLoses
     , dependenciesAria
     , dependenciesLead
     , dependenciesTitle
@@ -209,6 +212,21 @@ blastHeading l =
 blastEmpty : Locale -> String
 blastEmpty l =
     pick l "Nothing depends on this service." "Ingenting avhenger av denne tjenesten."
+
+
+blastFails : Locale -> Int -> String
+blastFails l n =
+    pick l ("Fails with it (" ++ String.fromInt n ++ ")") ("Svikter sammen med den (" ++ String.fromInt n ++ ")")
+
+
+blastFailsNone : Locale -> String
+blastFailsNone l =
+    pick l "No service has a critical dependency on this one." "Ingen tjeneste har en kritisk avhengighet til denne."
+
+
+blastLoses : Locale -> Int -> String
+blastLoses l n =
+    pick l ("Loses something, keeps running (" ++ String.fromInt n ++ ")") ("Mister noe, men kjører videre (" ++ String.fromInt n ++ ")")
 
 
 hopsLabel : Locale -> Int -> String

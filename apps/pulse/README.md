@@ -8,6 +8,13 @@ See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the fri
 while using Klar. The build plan is [plans/apps/pulse.md](../../plans/apps/pulse.md).
 Start with [the tour](#guided-tour), or see what is met and what is not under [Against the bar](#against-the-bar).
 
+## Slice W2 (24 Dec 2026)
+
+W2 finishes screen 6 as the plan has it: the blast radius follows critical dependencies. `GET /services/:key/impact` answers `critical` for
+each dependent, and the page shows what fails with the service apart from what only loses a part. Tests: `TestServiceImpactHops` and
+the tree case of `browser-deploys.test.mjs` (both lists, a service nothing depends on, a failed answer and Try again). Ten minutes in the browser with the simulator running found the log
+explorer scrolling sideways at some times of day (a chart label, see FINDINGS); fixed and tested at 12:31.
+
 ## Slice W1 (24 Dec 2026)
 
 W1 repairs what Z1 and Z2 left red. Eight tables (services, errors, alert rules, silences, incidents, postmortems, SLOs, users) hid
@@ -341,7 +348,7 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Go test functions; coverage | 140; 70 % | 204; 80.4 % | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
 | elm-test | 40 | 174 | yes |
-| Browser cases | 35, each file under 4 min | 116 in 24 files; the longest 2 min 44 s (roles) | yes |
+| Browser cases | 35, each file under 4 min | 117 in 24 files; the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
 | `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |

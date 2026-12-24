@@ -212,3 +212,25 @@ test('S22 incident in Bokmål: the system events are Norwegian and INC-1001 open
   }
   assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
 });
+
+// Last in the file: cookies do not tell ports apart, so signing in to the second server ends the first one's session.
+test('W2 time axis: at a crooked time of day the newest label of a wide chart does not make the page scroll sideways', { timeout: 120000 }, async () => {
+  // at 12:00 sharp the last tick is far from the edge; at 12:31 it stands under the newest bar
+  const crooked = await startPulse({ fixedClock: '2026-12-13T12:31:00Z' });
+  try {
+    await page.setViewport(1600, 900);
+    await page.send('Page.navigate', { url: crooked.url + '/sign-in' });
+    await page.wait(`location.href.startsWith(${JSON.stringify(crooked.url)}) && document.readyState === "complete"`, 'the second server');
+    assert.equal(await page.evaluate(`fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'aisha.rahman@brygga.example', password: 'pulse-engineer-1' }) }).then(r => r.status)`), 200);
+    for (const [path, chart] of [['/logs?range=1h', '#log-histogram'], ['/explore?range=15m', 'main'], ['/explore?range=6h', 'main']]) {
+      await page.evaluate('window.__old = true');
+      await page.send('Page.navigate', { url: crooked.url + path });
+      await page.wait(`!window.__old && !!document.querySelector('${chart} .klar-chart__xlabel')`, `the time axis on ${path}`);
+      const over = await page.evaluate('(() => { const e = document.getElementById("pulse-shell-content"); return e.scrollWidth - e.clientWidth; })()');
+      assert.ok(over <= 1, `${path} scrolls sideways by ${over}px`);
+    }
+  } finally {
+    await page.resetViewport();
+    await crooked.close();
+  }
+});

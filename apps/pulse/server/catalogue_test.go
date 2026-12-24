@@ -105,6 +105,7 @@ func TestServiceSeed(t *testing.T) {
 }
 
 func TestServiceList(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/services?pageSize=5&page=2&sort=tier&dir=desc")
 	expect(t, w, 200)
@@ -163,6 +164,7 @@ func TestServiceList(t *testing.T) {
 }
 
 func TestUnknownSortIs422(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, k := range []string{"name", "key", "tier", "team", "status", "errorRate", "p95", "kind"} {
 		expect(t, x.get("viewer", "/api/services?sort="+k), 200)
@@ -178,6 +180,7 @@ func TestUnknownSortIs422(t *testing.T) {
 }
 
 func TestListInjection(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	before := x.count("services")
 	// %3B: a bare ";" makes Go drop the whole parameter, so the hostile key would never arrive.
@@ -204,6 +207,7 @@ func TestListInjection(t *testing.T) {
 }
 
 func TestOwnsTeam(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	get := func(key string) map[string]any { return asMap(t, x.get("admin", "/api/services/"+key)) }
 	body := func(d map[string]any, name string) map[string]any {
@@ -239,6 +243,7 @@ func TestOwnsTeam(t *testing.T) {
 }
 
 func TestWouldCycle(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	orders := asMap(t, x.get("admin", "/api/services/orders-db"))
 	b := serviceBodyFor("x", "checkout", depBody{"orders", "sync", true})
@@ -271,6 +276,7 @@ func TestWouldCycle(t *testing.T) {
 }
 
 func TestServiceConflict409(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	d := asMap(t, x.get("admin", "/api/services/search"))
 	edit := func(name string) map[string]any {
@@ -295,13 +301,28 @@ func TestServiceConflict409(t *testing.T) {
 }
 
 func TestServiceImpactHops(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/services/orders-db/impact")
 	expect(t, w, 200)
-	hops := map[string]float64{}
+	hops, critical, order := map[string]float64{}, map[string]bool{}, []bool{}
 	for _, it := range asMap(t, w)["items"].([]any) {
 		m := it.(map[string]any)
 		hops[m["key"].(string)] = m["hops"].(float64)
+		critical[m["key"].(string)] = m["critical"].(bool)
+		order = append(order, m["critical"].(bool))
+	}
+	// A chain of critical dependencies: orders, invoicing, then checkout, then the gateway. Shipping reaches it through a
+	// critical dependency, but its own on orders is not one; the batch job depends on the database directly, not critically.
+	for key, want := range map[string]bool{"orders": true, "invoicing": true, "checkout": true, "api-gateway": true, "shipping": false, "legacy-batch": false} {
+		if got, listed := critical[key]; !listed || got != want {
+			t.Errorf("%s: critical %v (listed %v), want %v", key, got, listed, want)
+		}
+	}
+	for i := 1; i < len(order); i++ {
+		if order[i] && !order[i-1] {
+			t.Error("a critical dependent stands after one that is not")
+		}
 	}
 	if hops["orders"] != 1 || hops["checkout"] != 2 || hops["api-gateway"] != 3 {
 		t.Fatalf("hops %v", hops)
@@ -330,6 +351,7 @@ func TestServiceImpactHops(t *testing.T) {
 }
 
 func TestServicesExportGuardsFormulas(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	b := serviceBodyFor("formula-svc", "platform")
 	b["name"] = "=SUM(A1:A9)"
@@ -386,6 +408,7 @@ func TestServicesExportGuardsFormulas(t *testing.T) {
 }
 
 func TestServiceWrites(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// Validation names its fields.
 	bad := map[string]any{"key": "A", "name": "", "kind": "robot", "tier": 7, "teamKey": "nope", "runbookUrl": "javascript:alert(1)", "tags": []string{"Bad Tag"}, "dependsOn": []any{}}

@@ -72,9 +72,26 @@ test('the dependency tree loads children lazily and the blast radius of orders-d
   await page.wait('Array.from(document.querySelectorAll("[role=treeitem]")).some(e => e.textContent.startsWith("Orders database"))', 'the children of orders');
   assert.equal(await requests(), 1, 'one level was fetched');
   await clickWhere('[role=treeitem]', 'e => e.textContent.startsWith("Orders database")');
-  await page.wait('(document.querySelector("#dependency-blast") || {innerText: ""}).innerText.includes("Checkout")', 'checkout in the blast radius');
-  const blast = await page.evaluate('document.querySelector("#dependency-blast").innerText');
-  assert.match(blast, /Checkout[\s\S]*2 hops/, blast);
+  await page.wait('(document.querySelector("#dependency-fails") || {innerText: ""}).innerText.includes("Checkout")', 'checkout in the blast radius');
+  const fails = await page.evaluate('document.querySelector("#dependency-fails").innerText');
+  assert.match(fails, /Checkout[\s\S]*2 hops/, fails);
+  // shipping depends on orders, but not critically: it stands in the other list
+  const loses = await page.evaluate('document.querySelector("#dependency-loses").innerText');
+  assert.ok(loses.includes('Shipping') && !fails.includes('Shipping'), `fails: ${fails}; loses: ${loses}`);
+  await see('Fails with it (');
+  await see('Loses something, keeps running (');
+  // a service nothing depends on says so
+  await clickWhere('[role=treeitem]', 'e => e.textContent.startsWith("API gateway")');
+  await see('Nothing depends on this service.');
+  // a failed answer can be asked for again
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*/impact'] });
+  await clickWhere('[role=treeitem]', 'e => e.textContent.startsWith("Payments")');
+  await see('Try again');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  await page.click('button', 'Try again');
+  await page.wait('(document.querySelector("#dependency-fails") || {innerText: ""}).innerText.includes("Checkout")', 'the answer after Try again');
+  page.errors.length = 0;
   // The other direction: the tree starts again from the roots.
   await page.click('label', 'Used by');
   await page.wait('!Array.from(document.querySelectorAll("[role=treeitem]")).some(e => e.textContent.startsWith("Orders database"))', 'the tree starts again');

@@ -1981,7 +1981,7 @@ Order. Lanes take the first open slice whose needs are met, top to bottom.
   S2-S23, X1 and X10 `[x]` take optional slices. After it: an open required slice
   first, then Z1, then Z2.
 
-- [~] d5973774 (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, which no app can meet without a minifier; `go test -short` 36 to 56 s of 20 on a busy machine after 51d0791f, to be measured on a quiet one) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
+- [~] d5973774 (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, which no app can meet without a minifier; `go test -short` took 18.9 s once after 9ca1bca0 (W1) and 27 to 32 s with other builds running) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
   measurements need a machine without lanes.
   Run 1 (a lane, any run after G): `scripts/perf.mjs`; `TestListBudgets`,
   `TestDefaultListsUseIndexes`, `TestStepBudget` beside `TestFullSeedBudget`, all gated
@@ -2092,6 +2092,12 @@ the order in which the slice lists its work.
   Done when: `Shifts.rotationOf` has 8 elm-test cases; a monthly pattern is refused at
   the picker's row before Save; the rotation preview marks the days the server's shifts
   start on; a saved schedule with a gap shows the warning list.
+
+- [x] 9ca1bca0 (24 Dec: eight lists fit 1280 px in both languages, Columns brings back what was left out; `loadRulePoints`; Go tests in
+  parallel; the flaky simulator case explained and its test repaired; browser-pass 4/4, observe 7/7) W1 Red checks after Z2. Needs Z2. The
+  evaluator reads what the rules name, the tests run in parallel, no list hides its state behind a sideways scroll.
+- [x] W2HASH (24 Dec: `critical` on `/services/:key/impact`, two lists on /dependencies; browser-deploys 3/3, browser-pass 5/5 with a clock at 12:31 for the time axis) W2 Blast radius through critical
+  edges, as screen 6 asks. Needs X11.
 
 Buffer runs go, in this order, to: a red browser file; a slice marked `[~]`; an open
 required slice; the next optional slice (before Saturday 16:00 only, or while Z1

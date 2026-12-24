@@ -610,6 +610,10 @@ histogramView ctx model =
             , Chart.ariaLabel (Copy.histogramAria l)
             , Chart.height 140
             , Chart.stacked
+
+            -- KLAR GAP: a time label is as wide as its share of the axis, so one of few under the newest bar runs out of
+            -- the page and makes it scroll sideways; with room for 16, each of the 13 bars of an hour has its own
+            , Chart.maxLabels 16
             , Chart.onRetry RetryHistogram
             , Chart.onSelect PickPoint
             , Chart.settings ctx.settings

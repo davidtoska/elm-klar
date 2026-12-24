@@ -52,6 +52,7 @@ type Msg
     | GotKids String String (Result Api.Failure (List DepNode))
     | RetryKids String
     | RetryRoots
+    | RetrySelected
     | Direction String
     | GotFacts String (Result Api.Failure ServiceDetail)
     | GotBlast String (Result Api.Failure (List BlastItem))
@@ -147,6 +148,9 @@ update ctx msg model =
 
         RetryRoots ->
             ( { model | roots = Remote.refresh model.roots }, loadRoots ctx, [] )
+
+        RetrySelected ->
+            select ctx model.selected model |> (\( m, cmd ) -> ( m, cmd, [] ))
 
         Direction direction ->
             if direction == model.direction then
@@ -313,9 +317,9 @@ detail ctx model =
             Text.text (Copy.noSelection l)
 
         Just id ->
-            Layout.stack [ Layout.gap 4 ]
+            Layout.stack [ Layout.gap 4, Layout.padding 3 ]
                 (Text.headingAt 2 (Copy.factsHeading l)
-                    :: RemoteView.view [ RemoteView.id "dependency-facts", RemoteView.settings ctx.settings ]
+                    :: RemoteView.view [ RemoteView.id "dependency-facts", RemoteView.onRetry RetrySelected, RemoteView.settings ctx.settings ]
                         model.facts
                         (\d ->
                             [ Layout.stack [ Layout.gap 2 ]
@@ -330,11 +334,50 @@ detail ctx model =
                                 ]
                             ]
                         )
-                    ++ [ Text.headingAt 2 (Copy.blastHeading l)
-                       , ListItem.viewRemote [ ListItem.ariaLabel (Copy.blastHeading l), ListItem.listId "dependency-blast", ListItem.settings ctx.settings ]
-                            (Remote.map (List.map (blastRow ctx)) model.blast)
-                       ]
+                    ++ Text.headingAt 2 (Copy.blastHeading l)
+                    :: blastView ctx model.blast
                 )
+
+
+{-| The services that go down with the selected one (a chain of critical dependencies leads to them) apart from those
+that only lose a part of what they do.
+-}
+blastView : Context -> Remote (List BlastItem) -> List (Html Msg)
+blastView ctx blast =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        list id label items =
+            [ Text.headingAt 3 label
+            , ListItem.viewRemote [ ListItem.ariaLabel label, ListItem.listId id, ListItem.settings ctx.settings ]
+                (Remote.Loaded (List.map (blastRow ctx) items))
+            ]
+    in
+    RemoteView.view [ RemoteView.id "dependency-blast", RemoteView.onRetry RetrySelected, RemoteView.settings ctx.settings ]
+        blast
+        (\items ->
+            let
+                ( fails, loses ) =
+                    List.partition .critical items
+            in
+            if List.isEmpty items then
+                [ Text.muted (Copy.blastEmpty l) ]
+
+            else
+                (if List.isEmpty fails then
+                    [ Text.muted (Copy.blastFailsNone l) ]
+
+                 else
+                    list "dependency-fails" (Copy.blastFails l (List.length fails)) fails
+                )
+                    ++ (if List.isEmpty loses then
+                            []
+
+                        else
+                            list "dependency-loses" (Copy.blastLoses l (List.length loses)) loses
+                       )
+        )
 
 
 blastRow : Context -> BlastItem -> ( String, Html Msg )

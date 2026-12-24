@@ -48,14 +48,14 @@ view settings config remote =
             ]
 
         overTime =
-            -- KLAR GAP: with fewer labels the last one's box is wider than the space beside a wide chart, and the page
-            -- scrolls sideways; so only the narrow charts ask for fewer
+            -- KLAR GAP: a label is as wide as its share of the axis, so the last of few runs out beside a wide chart and
+            -- the page scrolls sideways: only the narrow charts ask for few, the wide ones for more than usual
             Chart.onSelect config.onPick
                 :: (if config.narrow then
                         Chart.maxLabels 5 :: common
 
                     else
-                        common
+                        Chart.maxLabels 26 :: common
                    )
 
         cut =

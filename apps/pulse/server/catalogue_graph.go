@@ -142,22 +142,26 @@ type impactRow struct {
 	Tier   int    `json:"tier"`
 	Status string `json:"status"`
 	Hops   int    `json:"hops"`
+	// Critical says that an unbroken chain of critical dependencies leads here: this service fails when that one does.
+	Critical bool `json:"critical"`
 }
 
 // getImpact is GET /services/:key/impact: every service that depends on this one, directly or
-// through others, with the fewest hops to it.
+// through others, with the fewest hops to it. Those a chain of critical dependencies reaches come first, with the
+// hops of that chain; the others lose something but keep running.
 func (s *Server) getImpact(c *Ctx) (any, error) {
 	id, name, err := c.serviceID(c.R.PathValue("key"))
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.DB.Query(`WITH RECURSIVE up(id, hops) AS (
-  SELECT service_id,1 FROM service_dependencies WHERE depends_on_id=?
+	rows, err := c.DB.Query(`WITH RECURSIVE up(id, hops, critical) AS (
+  SELECT service_id, 1, critical FROM service_dependencies WHERE depends_on_id=?
   UNION
-  SELECT d.service_id, up.hops+1 FROM service_dependencies d JOIN up ON d.depends_on_id=up.id WHERE up.hops<12)
-SELECT s.key,s.name,s.kind,s.tier,COALESCE(st.status,'operational'),MIN(up.hops) AS hops
+  SELECT d.service_id, up.hops+1, up.critical AND d.critical FROM service_dependencies d JOIN up ON d.depends_on_id=up.id WHERE up.hops<12)
+SELECT s.key,s.name,s.kind,s.tier,COALESCE(st.status,'operational'),
+  COALESCE(MIN(CASE WHEN up.critical THEN up.hops END),MIN(up.hops)) AS hops, MAX(up.critical) AS critical
 FROM up JOIN services s ON s.id=up.id LEFT JOIN service_status st ON st.service_id=s.id
-WHERE s.archived_at IS NULL GROUP BY s.id ORDER BY hops, s.tier, s.name`, id)
+WHERE s.archived_at IS NULL GROUP BY s.id ORDER BY critical DESC, hops, s.tier, s.name`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +169,7 @@ WHERE s.archived_at IS NULL GROUP BY s.id ORDER BY hops, s.tier, s.name`, id)
 	items := []impactRow{}
 	for rows.Next() {
 		var r impactRow
-		if err = rows.Scan(&r.Key, &r.Name, &r.Kind, &r.Tier, &r.Status, &r.Hops); err != nil {
+		if err = rows.Scan(&r.Key, &r.Name, &r.Kind, &r.Tier, &r.Status, &r.Hops, &r.Critical); err != nil {
 			return nil, err
 		}
 		items = append(items, r)
