@@ -4,8 +4,8 @@ Customer support tickets with SLA timers, built with Klar (Elm), a Go HTTP serve
 SQLite. See [SPEC.md](SPEC.md) for the screens, roles and data model, and
 [FINDINGS.md](FINDINGS.md) for what the application found missing or awkward in Klar.
 
-All planned slices are built (S1 to S44; the plan is `plans/apps/helpdesk.md`). The optional extras X1 to X3 (import of
-customers from CSV, a public survey page, a shift plan for agents) are not.
+All planned slices are built (S1 to S44; the plan is `plans/apps/helpdesk.md`). Of the optional extras, X1 (import of
+customers from CSV) and X2 (a public survey page) are built; X3 (a shift plan for agents) is not.
 
 ## The guided tour
 
@@ -91,7 +91,7 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | File sizes | Elm 800, Go 600 lines | the largest are 796 and 580 |
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **28 to 32 s on the busy machine**, 15.9 s when last measured alone |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
-| Roles | 5 roles, 33 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
+| Roles | 5 roles, 34 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
 | Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 204 functions, 80 %; `-short` took 117 to 168 s on the busy machine and **was not measured alone** |
 | elm-test | 35 | 120 |
 | Browser | 43 cases | 118 cases in 24 files; the time of all files together was not measured |
@@ -121,6 +121,8 @@ menu has "Switch demo user". The demo list also carries each demo password, so t
 per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
+
+X1 (import of customers): as a team lead press "Import (CSV)" on the customer list. The file is checked row by row before anything is made. `POST /api/customer-imports` and `POST /api/customer-imports/{id}/confirm` (`customer.import`). Code: `server/customer_import.go`, `src/Page/CustomerImport.elm`; browser file `scripts/browser-import.test.mjs`.
 
 X2 (customer survey): on a solved ticket press "Make a survey link" on the rating card and open the link in a private window: the customer rates the help from 1 to 5, once, within 30 days, without signing in. `POST /api/tickets/{id}/survey` (`ticket.reply`), `GET` and `POST /api/surveys/{token}` (anyone with the link).
 

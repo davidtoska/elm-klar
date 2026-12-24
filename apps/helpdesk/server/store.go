@@ -346,6 +346,11 @@ var migrations = []klar.Migration{
 	-- The link with which a customer rates one solved ticket without signing in (X2).
 	CREATE TABLE surveys(ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id), token TEXT NOT NULL UNIQUE,
 	  created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL);`},
+	{Version: 27, Name: "customer imports", SQL: `
+	-- A checked CSV file that waits for a yes (X1). rows is JSON; it is emptied when the
+	-- customers are made, and a draft nobody confirms is deleted after a day.
+	CREATE TABLE customer_imports(id INTEGER PRIMARY KEY, file_name TEXT NOT NULL, rows TEXT NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id),
+	  created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '');`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

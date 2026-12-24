@@ -6,7 +6,7 @@ modules only), a Go `net/http` server and SQLite. All data is synthetic.
 
 ## Users and roles
 
-Five roles, 33 named permissions (S10, 15 Dec 2026; `server/permissions.go`, `GET /api/roles`
+Five roles, 34 named permissions (S10, 15 Dec 2026; `server/permissions.go`, `GET /api/roles`
 answers the table). A route names the permission it needs; a route with none needs only a
 session. `users.role_name` holds the role; the old `users.role` column is written as `agent`
 and never read.
@@ -16,8 +16,8 @@ and never read.
 | observer (Oda Viken) | Read tickets, customers, macros and reports (5 permissions). Cannot export, write or sign anything off. |
 | agent (Ada Lindqvist, Jonas Moen) | Everything an observer may, plus create tickets, reply, add internal notes, apply macros, change a ticket of a queue they belong to, take an unassigned ticket or release their own (`ticket.assignSelf`), keep personal saved views, export, edit customers (19). |
 | editor (Eirin Åsheim) | Everything an agent may, plus publish articles, write macros, manage tags (22). |
-| lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, read the audit log (31). Changes any open queue's ticket without membership. |
-| admin (Alma Strand) | Everything a lead may, plus manage staff and queues (33). Sees every queue. Cannot demote or deactivate themselves. |
+| lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, import customers, read the audit log (32). Changes any open queue's ticket without membership. |
+| admin (Alma Strand) | Everything a lead may, plus manage staff and queues (34). Sees every queue. Cannot demote or deactivate themselves. |
 
 Per-record rules (`server/queues.go`): a queue marked `restricted` ("Security and privacy") is
 invisible to everyone who is not a member of it, except an administrator: every query that
@@ -183,6 +183,14 @@ and a hidden column in the ticket list.
 Table `surveys` (migration 26): `ticket_id` (primary key: one link per ticket), `token` (128 random bits), `created_by`, `created_at`. `POST /api/tickets/{id}/survey` (`ticket.reply` and membership of the queue) answers `{url}`, the same one every time; 409 `notSolved`, `alreadyRated` or `surveyExpired`. `GET /api/surveys/{token}` is public; `POST /api/surveys/{token}` (`{score, comment}`) is the only change anyone may make without a session. A rating goes the same way as one from the demo menu: it tells the assignee when it is 1 or 2, starts the automations on `csat.received` and is audited as `ticket.rated`, with no user when nobody was signed in ("Customer" on the screen). The token is not written to the audit trail.
 
 The rating card of a solved ticket has "Make a survey link", then the link with Copy. The desk sends no mail: the agent pastes the link into the reply.
+
+### Import of customers (X1, 24 Dec 2026: built)
+
+`/customers/import` (`Page/CustomerImport.elm`, `customer.import`: team lead and admin), from "Import (CSV)" on the customer list or the command palette. Three steps: choose a file; see every row, those with problems first, each problem in words; press "Import n customers", which makes the customers of the rows without problems.
+
+The file is CSV in UTF-8 with commas, semicolons or tabs, English or Norwegian headings, at most 1 MB and 2 000 rows. Name, email and organisation are required columns; phone, language (blank is English) and notes are optional; other columns are ignored, so an edited export can be read back. The organisation is found by its name and must exist. A row is refused for what the customer form refuses, for an address that a customer has, and for an address earlier in the same file.
+
+`POST /api/customer-imports` (multipart, `file`) answers 201 `{id, fileName, ready, rows: [{line, name, email, phone, org, language, notes, problems: [{field, message}]}]}`, or 422 on `file` when nothing can be read. `POST /api/customer-imports/{id}/confirm` is for the person who uploaded the file (404 for others), checks the rows again and answers `{created, skipped}`; 409 `alreadyImported` or `nothingToImport`. Table `customer_imports` (migration 27) holds the draft; its rows are emptied when the customers are made, and a draft nobody confirms is deleted after a day. Each customer has its own `customer.create` in the audit trail beside one `customer.import`.
 
 ## API conventions
 

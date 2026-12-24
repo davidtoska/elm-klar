@@ -35,6 +35,7 @@ import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
+import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
@@ -552,7 +553,7 @@ allowedPage model user =
             Page.CustomerForm.view model.settings { canBlock = canDo model "customer.block", dialog = False } model.customerForm |> Html.map CustomerFormMsg
 
         Customers _ ->
-            Page.Customers.viewList model.settings { canWrite = canDo model "customer.write", canExport = canDo model "customer.export" } model.customers |> Html.map CustomersMsg
+            Page.Customers.viewList model.settings { canWrite = canDo model "customer.write", canExport = canDo model "customer.export", canImport = canDo model "customer.import" } model.customers |> Html.map CustomersMsg
 
         Customer _ ->
             Page.Customer.view model.settings (canDo model "customer.write") model.customer |> Html.map CustomerMsg
@@ -594,7 +595,7 @@ allowedPage model user =
             Page.Survey.view model.settings model.survey |> Html.map SurveyMsg
 
         CustomerImport ->
-            Page.NotFound.view model.settings
+            Page.CustomerImport.view model.settings model.customerImport |> Html.map CustomerImportMsg
 
         Shifts _ ->
             Page.NotFound.view model.settings

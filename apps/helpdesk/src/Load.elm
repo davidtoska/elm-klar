@@ -19,6 +19,7 @@ import Page.Automation
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
+import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
@@ -273,6 +274,9 @@ loadAllowed user model =
 
         CustomerEdit id ->
             openCustomerForm (Page.CustomerForm.Edit id) model
+
+        CustomerImport ->
+            ( { model | customerImport = Page.CustomerImport.open model.customerImport }, Cmd.none )
 
         Customers query ->
             fromCustomers (Page.Customers.openList l query model.customers) model

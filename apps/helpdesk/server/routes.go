@@ -63,6 +63,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/customers/{id}", "customer.read", handle(showCustomer))
 	a.Route("POST /api/customers", "customer.write", handle(createCustomer))
 	a.Route("PUT /api/customers/{id}", "customer.write", handle(updateCustomer))
+	a.Upload("POST /api/customer-imports", "customer.import", maxImportFile+64<<10, handle(uploadImport))
+	a.Route("POST /api/customer-imports/{id}/confirm", "customer.import", handle(confirmImport))
 	a.Route("GET /api/organisations", "customer.read", handle(listOrganisations))
 	a.Route("GET /api/organisations/{id}", "customer.read", handle(showOrganisation))
 	a.Route("GET /api/organisations/{id}/plan-changes", "organisation.write", handle(previewPlanChange))

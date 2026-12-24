@@ -25,6 +25,15 @@ type customerInput struct {
 // the free text. id is 0 on create.
 func (c *Ctx) validateCustomer(in *customerInput, id int64) error {
 	f := c.Fields()
+	checkCustomer(f, in, exists(c.DB, `SELECT COUNT(*) FROM customers WHERE LOWER(email)=LOWER(?) AND id<>?`, strings.TrimSpace(in.Email), id),
+		exists(c.DB, `SELECT COUNT(*) FROM organisations WHERE id=?`, in.OrgID))
+	return f.Err()
+}
+
+// checkCustomer trims the input and adds what is wrong with it. The caller has looked up
+// whether another customer has the address and whether the organisation exists: the form asks
+// for one customer, the import once for a whole file.
+func checkCustomer(f *klar.Fields, in *customerInput, emailTaken, orgExists bool) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Email = strings.TrimSpace(in.Email)
 	in.Phone = strings.TrimSpace(in.Phone)
@@ -35,13 +44,13 @@ func (c *Ctx) validateCustomer(in *customerInput, id int64) error {
 	switch {
 	case in.Email == "" || err != nil || addr.Address != in.Email || !strings.Contains(in.Email[strings.Index(in.Email, "@"):], ".") || length(in.Email) > 200:
 		f.Add("email", "Enter an email address such as name@example.com.", "Skriv en e-postadresse som navn@eksempel.no.")
-	case exists(c.DB, `SELECT COUNT(*) FROM customers WHERE LOWER(email)=LOWER(?) AND id<>?`, in.Email, id):
+	case emailTaken:
 		f.Add("email", "Another customer has this email address.", "En annen kunde har denne e-postadressen.")
 	}
 	if length(in.Phone) > 40 {
 		f.Add("phone", "The phone number can be at most 40 characters.", "Telefonnummeret kan være høyst 40 tegn.")
 	}
-	if !exists(c.DB, `SELECT COUNT(*) FROM organisations WHERE id=?`, in.OrgID) {
+	if !orgExists {
 		f.Add("orgId", "Choose an organisation.", "Velg en organisasjon.")
 	}
 	if in.Language != "en" && in.Language != "nb" {
@@ -50,7 +59,6 @@ func (c *Ctx) validateCustomer(in *customerInput, id int64) error {
 	if length(in.Notes) > 2000 {
 		f.Add("notes", "The notes can be at most 2 000 characters.", "Notatene kan være høyst 2 000 tegn.")
 	}
-	return f.Err()
 }
 
 func (c *Ctx) cannotBlock() error {
@@ -68,13 +76,8 @@ func createCustomer(c *Ctx) (any, error) {
 	if in.Blocked && !c.User.Can("customer.block") {
 		return nil, c.cannotBlock()
 	}
-	res, err := c.DB.Exec(`INSERT INTO customers(org_id,name,email,phone,language,notes,blocked,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		in.OrgID, in.Name, in.Email, in.Phone, in.Language, strings.TrimSpace(in.Notes), boolInt(in.Blocked), stamp(c.Now()))
+	id, err := c.insertCustomer(&in)
 	if err != nil {
-		return nil, err
-	}
-	id, _ := res.LastInsertId()
-	if err = c.Audit("customer.create", "customer", id, in.Name, nil); err != nil {
 		return nil, err
 	}
 	cu, err := c.customer(id, c.visibleTickets())
@@ -83,6 +86,17 @@ func createCustomer(c *Ctx) (any, error) {
 	}
 	c.Status = http.StatusCreated
 	return cu, nil
+}
+
+// insertCustomer stores a checked customer with its audit row.
+func (c *Ctx) insertCustomer(in *customerInput) (int64, error) {
+	res, err := c.DB.Exec(`INSERT INTO customers(org_id,name,email,phone,language,notes,blocked,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		in.OrgID, in.Name, in.Email, in.Phone, in.Language, strings.TrimSpace(in.Notes), boolInt(in.Blocked), stamp(c.Now()))
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	return id, c.Audit("customer.create", "customer", id, in.Name, nil)
 }
 
 func updateCustomer(c *Ctx) (any, error) {

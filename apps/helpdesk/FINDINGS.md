@@ -443,3 +443,9 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - `Klar.Radio`, `Klar.StatusPage` (with `id` and `Klar.focus` for the thanks) and `Klar.CopyField` covered the page and the link. `CopyField` needs one port of the application, the third one here (`src/Ports.elm`, one line in `public/boot.js`).
 - klar-go: `klar.Anyone` fits a change by a stranger exactly. The audit row of a stranger has an empty name; the client shows "Customer".
 - A page outside the shell needs its own language: `Settings.withLocale` on a copy of the settings was one line.
+
+## Slice X1 (import of customers)
+
+- `Klar.FileDrop` with `rawFiles`, `Http.filePart` and a client `Table` with `rowTone` made the page without a workaround. The plan named `UploadQueue`; one file that is checked and thrown away needs no queue, so `FileDrop` was the simpler choice.
+- docs: in the address of a `ServerList` the direction is a minus sign (`sort=-created`); a link written with `dir=desc`, as klar-go's own API reads it, is ignored in silence. The two spellings are easy to mix up.
+- klar-go: `Upload` and `Parts` were enough for the file. There is no CSV reader beside the CSV writer; delimiter, byte order mark, heading aliases and the export's apostrophe are 60 lines of the application, and the next application with an import will write them again.

@@ -28,6 +28,7 @@ import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
+import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
@@ -128,6 +129,7 @@ init flags url key =
       , shortcuts = Shortcut.init
       , newTicket = Page.TicketNew.init Locale.en
       , customerForm = Page.CustomerForm.init Locale.en
+      , customerImport = Page.CustomerImport.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , survey = survey
       , notice = Nothing
@@ -541,6 +543,16 @@ update msg model =
 
         CustomerFormMsg inner ->
             fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
+
+        CustomerImportMsg inner ->
+            withContext model
+                (\ctx ->
+                    let
+                        ( customerImport, cmd, out ) =
+                            Page.CustomerImport.update ctx inner model.customerImport
+                    in
+                    following out (Cmd.map CustomerImportMsg cmd) { model | customerImport = customerImport }
+                )
 
         DashboardMsg inner ->
             case model.session of

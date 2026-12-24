@@ -5,7 +5,7 @@ import { browser } from '../../../scripts/lib/browser.mjs';
 import { startApp, cleanBuild, fill, api, sessionCookie } from './server.mjs';
 
 // S26: users and roles administration. A person made in the dialog, given two tickets, and
-// deactivated with the consequence the server counts; the roles matrix with its 33 rows.
+// deactivated with the consequence the server counts; the roles matrix with its 34 rows.
 let server;
 let page;
 
@@ -67,15 +67,15 @@ test('Users: a person made in the dialog with two tickets is deactivated, the pa
   for (const t of open) assert.equal((await api(server.url, cookie, 'GET', `/api/tickets/${t.id}`)).body.ticket.assigneeId, null, 'the ticket is unassigned');
 });
 
-test('Roles: the matrix shows the 33 permissions of the five roles and cannot be changed', { timeout: 90000 }, async () => {
+test('Roles: the matrix shows the 34 permissions of the five roles and cannot be changed', { timeout: 90000 }, async () => {
   const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
   const roles = (await api(server.url, cookie, 'GET', '/api/roles')).body;
-  assert.equal(roles.permissions.length, 33);
+  assert.equal(roles.permissions.length, 34);
   await asAdmin('/admin/roles');
   await page.wait('document.body.innerText.includes("Roles are fixed in this version")', 'the roles page');
   // The permissions are shown in words (src/Copy/Names.elm); every code of the server has one.
   const source = readFileSync(new URL('../src/Copy/Names.elm', import.meta.url), 'utf8').split('permissionNames =')[1];
   const words = roles.permissions.map(p => new RegExp('\\( "' + p.name.replace('.', '\\.') + '", \\{ nb = "[^"]+", en = "([^"]+)"').exec(source)?.[1] || p.name);
-  await page.wait(`${JSON.stringify(words)}.every(n => document.body.innerText.includes(n))`, 'all 33 permission rows');
+  await page.wait(`${JSON.stringify(words)}.every(n => document.body.innerText.includes(n))`, 'all 34 permission rows');
   assert.equal(await page.evaluate('document.querySelectorAll("input[type=checkbox]:not([disabled])").length'), 0, 'every cell is read-only');
 });

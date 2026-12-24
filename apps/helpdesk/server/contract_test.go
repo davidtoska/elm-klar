@@ -73,8 +73,8 @@ func concretePath(pattern string) string {
 
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	e := newEnv(t)
-	if len(permissions) != 33 {
-		t.Fatalf("%d permissions, the plan names 33", len(permissions))
+	if len(permissions) != 34 {
+		t.Fatalf("%d permissions, the plan names 34", len(permissions))
 	}
 	clients := map[string]*client{"observer": e.observer(), "agent": e.agent(), "editor": e.editor(), "lead": e.lead(), "admin": e.admin()}
 	for _, rt := range e.s.app.Routes() {
@@ -179,6 +179,8 @@ var routeTests = map[string]string{
 	"GET /api/customers/{id}":                      "TestCustomerAndOrganisationScreens",
 	"POST /api/customers":                          "TestCustomerDuplicateEmail",
 	"PUT /api/customers/{id}":                      "TestCustomerVersionConflict",
+	"POST /api/customer-imports":                   "TestImportCheck",
+	"POST /api/customer-imports/{id}/confirm":      "TestImportConfirm",
 	"GET /api/reports/csat":                        "TestCsatDefinition",
 	"GET /api/reports/agents":                      "TestAgentReport",
 	"GET /api/organisations":                       "TestCustomerAndOrganisationScreens",

@@ -9,6 +9,7 @@ import Api
 import Api.Tickets as Api
 import Copy
 import Copy.CustomerForm as Text
+import Copy.CustomerImport as ImportCopy
 import Copy.Customers as Copy
 import Copy.Session as Copy
 import Fmt
@@ -166,7 +167,7 @@ update l current msg state =
 -- VIEW
 
 
-viewList : Settings -> { canWrite : Bool, canExport : Bool } -> State -> Html Msg
+viewList : Settings -> { canWrite : Bool, canExport : Bool, canImport : Bool } -> State -> Html Msg
 viewList settings can state =
     let
         l =
@@ -181,11 +182,18 @@ viewList settings can state =
                     |> Maybe.withDefault []
                 )
             , PageHeader.actions
-                (if can.canWrite then
-                    [ Html.a [ Attr.id "customer-new", Attr.href (Route.href Route.CustomerNew) ] [ Html.text (Text.newCustomerTitle l) ] ]
+                ((if can.canImport then
+                    [ Button.view [ Button.secondary, Button.id "customer-import", Button.icon Icon.upload, Button.href (Link.internal (Route.href Route.CustomerImport)), Button.settings settings ] (ImportCopy.open l) ]
 
-                 else
+                  else
                     []
+                 )
+                    ++ (if can.canWrite then
+                            [ Html.a [ Attr.id "customer-new", Attr.href (Route.href Route.CustomerNew) ] [ Html.text (Text.newCustomerTitle l) ] ]
+
+                        else
+                            []
+                       )
                 )
             ]
         , ServerList.viewFilterBar ListMsg

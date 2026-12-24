@@ -60,6 +60,9 @@ func runScheduled(db DB, now time.Time) error {
 	if err := dropOldUploads(db, now); err != nil {
 		return err
 	}
+	if err := dropOldImports(db, now); err != nil {
+		return err
+	}
 	due, err := timeRulesDue(db, now)
 	if err != nil || !due {
 		return err

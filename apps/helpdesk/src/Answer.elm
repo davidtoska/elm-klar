@@ -58,6 +58,7 @@ import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
+import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
@@ -427,6 +428,7 @@ resetSession notice model =
         , writes = model.writes + 1
         , newTicket = Page.TicketNew.init (locale model)
         , customerForm = Page.CustomerForm.init (locale model)
+        , customerImport = Page.CustomerImport.init
     }
 
 

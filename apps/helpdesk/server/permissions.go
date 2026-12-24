@@ -3,7 +3,7 @@ package main
 import "sort"
 
 // A role is a set of named permissions and a route names the one it needs (COMMON 1.6).
-// Five roles, 33 permissions (plan section 2); TestEveryWriteNeedsItsPermission asserts the
+// Five roles, 34 permissions (plan section 2); TestEveryWriteNeedsItsPermission asserts the
 // count. A route with no permission needs only a session.
 var allRoles = []string{"observer", "agent", "editor", "lead", "admin"}
 
@@ -47,6 +47,7 @@ var permissions = map[string][]string{
 	"ticket.merge":       leads,
 	"view.share":         leads,
 	"customer.block":     leads,
+	"customer.import":    leads,
 	"organisation.write": leads,
 	"automation.write":   leads,
 	"sla.write":          leads,

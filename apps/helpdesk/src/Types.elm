@@ -22,6 +22,7 @@ import Page.Audit
 import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
+import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
@@ -111,6 +112,7 @@ type alias Model =
     , shortcuts : Shortcut.State
     , newTicket : Page.TicketNew.State
     , customerForm : Page.CustomerForm.State
+    , customerImport : Page.CustomerImport.State
     , guard : LeaveGuard.Guard Source Route
     , survey : Page.Survey.State
     , notice : Maybe ( Theme.Tone, String )
@@ -144,6 +146,7 @@ type Msg
     | OrganisationFormMsg Page.OrganisationForm.Msg
     | NewTicketMsg Page.TicketNew.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
+    | CustomerImportMsg Page.CustomerImport.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | InboxMsg Page.Inbox.Msg
