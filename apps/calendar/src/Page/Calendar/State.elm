@@ -16,6 +16,7 @@ import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar.Choices as Choices exposing (Choices)
+import Page.Calendar.Colleague as Colleague
 import Page.Calendar.Move as Move
 import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range exposing (spanOf)
@@ -58,6 +59,7 @@ type alias Model =
     , opened : Bool
     , narrow : Narrow.Model
     , held : Maybe ( Date, Date )
+    , colleague : Colleague.Model
     }
 
 
@@ -102,6 +104,7 @@ init route =
     , opened = False
     , narrow = Narrow.init
     , held = Nothing
+    , colleague = Colleague.init
     }
 
 
@@ -109,7 +112,7 @@ init route =
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init, opened = False, held = Nothing }
+    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init, opened = False, held = Nothing, colleague = Colleague.init }
 
 
 entries : Model -> List CalendarEntry

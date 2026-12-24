@@ -1,4 +1,4 @@
-module Api.Schedule exposing (Answer, Block, Person, Question, Room, Search, Status(..), Suggestion, Suggestions, freeBusy, suggestions)
+module Api.Schedule exposing (Answer, Block, Person, Question, Room, Search, Status(..), Suggestion, Suggestions, freeBusy, overlay, statusFrom, suggestions)
 
 {-| Who is taken at a time (N14a): `GET api/freebusy` gives each person one status for the time
 asked, and their own clock where the working day ends elsewhere. `GET api/suggestions` (N14b)
@@ -7,6 +7,7 @@ ranks the times when everybody required can meet.
 
 import Api exposing (Failure)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Date as Date exposing (Date)
 import Url
 
 
@@ -75,6 +76,19 @@ type alias Answer =
     }
 
 
+{-| The hours of one person for the calendar to lay over its own: at most six weeks, `to` not included.
+-}
+overlay : { person : String, from : Date, to : Date, zone : String } -> (Result Failure Answer -> msg) -> Cmd msg
+overlay q =
+    Api.call
+        { method = "GET"
+        , path = "api/freebusy?" ++ String.join "&" [ "overlay=1", param "people" q.person, param "from" (Date.toIso q.from ++ "T00:00"), param "to" (Date.toIso q.to ++ "T00:00"), param "zone" q.zone ]
+        , key = Nothing
+        , body = Nothing
+        }
+        answerDecoder
+
+
 freeBusy : Question -> (Result Failure Answer -> msg) -> Cmd msg
 freeBusy q =
     let
@@ -103,12 +117,16 @@ freeBusy q =
         , key = Nothing
         , body = Nothing
         }
-        (Decode.map4 Answer
-            (Decode.field "items" (Decode.list personDecoder))
-            (Decode.field "total" Decode.int)
-            (Decode.field "free" Decode.int)
-            (Decode.field "withCalendar" Decode.int)
-        )
+        answerDecoder
+
+
+answerDecoder : Decoder Answer
+answerDecoder =
+    Decode.map4 Answer
+        (Decode.field "items" (Decode.list personDecoder))
+        (Decode.field "total" Decode.int)
+        (Decode.field "free" Decode.int)
+        (Decode.field "withCalendar" Decode.int)
 
 
 personDecoder : Decoder Person
@@ -121,7 +139,7 @@ personDecoder =
         (Decode.field "id" Decode.string)
         (Decode.field "name" Decode.string)
         (Decode.field "me" Decode.bool)
-        (Decode.field "status" (Decode.map status Decode.string))
+        (Decode.field "status" (Decode.map statusFrom Decode.string))
         (text "zone")
         (text "localStart")
         (text "localEnd")
@@ -152,14 +170,14 @@ blockDecoder =
         (Decode.field "startMs" Decode.int)
         (Decode.field "endMs" Decode.int)
         (Decode.field "allDay" Decode.bool)
-        (Decode.field "kind" (Decode.map status Decode.string))
+        (Decode.field "kind" (Decode.map statusFrom Decode.string))
         (Decode.maybe (Decode.field "title" Decode.string))
 
 
 {-| A status this client does not know reads as unknown time, never as free.
 -}
-status : String -> Status
-status text =
+statusFrom : String -> Status
+statusFrom text =
     case text of
         "free" ->
             Free

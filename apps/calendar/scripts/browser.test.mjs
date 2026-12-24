@@ -160,6 +160,16 @@ async function showGridWith(title) {
   await open(`${app.url}/`);
   await page.wait(signedInSelector, 'the calendar');
   await page.wait(`!!(${gridEvent(title)})`, `the event ${title} on the grid`);
+  // The grid scrolls itself to the morning when the answer comes, and later answers may still move the
+  // events: a drag that is measured before that starts beside the event or ends at another time.
+  let last = '';
+  for (let same = 0, i = 0; same < 6; i++) {
+    assert.ok(i < 200, `${title} never stood still`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const now = await page.evaluate(`(e => { if (!e) return ''; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].join(); })(${gridEvent(title)})`);
+    same = now && now === last ? same + 1 : 0;
+    last = now;
+  }
 }
 
 test('J2 drag an event an hour later: it is saved through PATCH and drawn there', { timeout: 180000 }, async () => {

@@ -24,6 +24,7 @@ type Page
     | ImportPage
     | EventsPage
     | RoomsPage
+    | TeamPage
     | RoomRequestsPage
     | RoomListPage
     | RoomPage
@@ -63,6 +64,7 @@ type Route
     | Import
     | Events
     | RoomsBoard (Maybe { site : String, date : Date })
+    | TeamDay (Maybe Date)
     | RoomRequests
     | RoomList
     | RoomDetail String
@@ -181,6 +183,12 @@ parse url =
                 _ ->
                     NotFound
 
+        [ "", "team" ] ->
+            TeamDay Nothing
+
+        [ "", "team", iso ] ->
+            Date.fromIso iso |> Maybe.map (Just >> TeamDay) |> Maybe.withDefault NotFound
+
         [ "", "room-requests" ] ->
             RoomRequests
 
@@ -282,6 +290,12 @@ href route =
 
         RoomsBoard (Just t) ->
             "#/rooms/board/" ++ Url.percentEncode t.site ++ "/" ++ Date.toIso t.date
+
+        TeamDay Nothing ->
+            "#/team"
+
+        TeamDay (Just date) ->
+            "#/team/" ++ Date.toIso date
 
         RoomRequests ->
             "#/room-requests"
@@ -386,6 +400,9 @@ page route =
 
         RoomsBoard _ ->
             RoomsPage
+
+        TeamDay _ ->
+            TeamPage
 
         RoomRequests ->
             RoomRequestsPage
@@ -507,6 +524,9 @@ title locale route =
 
         RoomsBoard _ ->
             Pages.titleRoomsBoard locale
+
+        TeamDay _ ->
+            Pages.titleTeam locale
 
         RoomRequests ->
             Pages.titleRoomRequests locale

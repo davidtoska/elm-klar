@@ -29,6 +29,7 @@ import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
+import Page.Team as TeamPage
 import Route exposing (Page(..))
 
 
@@ -49,6 +50,9 @@ changed entities model =
 
                     RoomsPage ->
                         RoomsBoard.quietly ctx model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg)
+
+                    TeamPage ->
+                        TeamPage.quietly ctx model.team |> Tuple.mapBoth (\s -> { model | team = s }) (Cmd.map TeamMsg)
 
                     DashboardPage ->
                         Dashboard.quietly ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg)
@@ -163,6 +167,9 @@ route alreadyThere model =
 
         ( RoomsPage, Route.RoomsBoard target ) ->
             withContext model (\ctx -> RoomsBoard.enter ctx (CalendarState.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
+
+        ( TeamPage, Route.TeamDay date ) ->
+            withContext model (\ctx -> TeamPage.enter ctx date model.eventsQuery model.team |> Tuple.mapBoth (\s -> { model | team = s }) (Cmd.map TeamMsg))
 
         ( RoomRequestsPage, _ ) ->
             if List.member "room.decide" model.permissions then

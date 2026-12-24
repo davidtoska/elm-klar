@@ -4,6 +4,7 @@ module Api.EventEdit exposing
     , Saved
     , cancel
     , cancelScoped
+    , colleagues
     , editPath
     , encode
     , encodeWith
@@ -255,6 +256,14 @@ people text =
             (Decode.field "groups" (Decode.list groupDecoder))
             (Decode.field "items" (Decode.list personDecoder))
         )
+
+
+{-| People only, for a field that takes one person.
+-}
+colleagues : String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+colleagues text =
+    Api.call { method = "GET", path = "api/people?groups=1&q=" ++ Url.percentEncode text, key = Nothing, body = Nothing }
+        (Decode.field "items" (Decode.list personDecoder))
 
 
 personDecoder : Decoder (Select.Option String)

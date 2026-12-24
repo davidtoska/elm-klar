@@ -122,6 +122,7 @@ try {
   await measure(`calendar, a week of ${forty.length} calendars (${calendars.length} of them listed)`, 100, url, ada, `/api/occurrences?${range(0, 6)}`);
   await measure('calendar, a month of them', 200, url, ada, `/api/occurrences?${range(0, 41)}`);
   const eight = ['ada', 'bob', 'cleo', 'dana', 'evan', 'frida'].map((name) => `${name}@example.com`).concat(colleagues.slice(0, 2)).join(',');
+  await measure('team day', 150, url, ada, `/api/team-day?zone=Europe/Oslo&date=${day(0)}`);
   await measure('free/busy, 8 people for 14 days', 150, url, ada, `/api/freebusy?zone=Europe/Oslo&from=${day(0)}T00:00&to=${day(14)}T00:00&people=${eight}`);
   await measure('suggested times for 8 people', 300, url, ada, `/api/suggestions?zone=Europe/Oslo&minutes=60&from=${day(0)}T00:00&to=${day(7)}T00:00&people=${eight}`);
   await measure('rooms board, one day', 100, url, ada, `/api/rooms/board?date=${day(1)}&zone=Europe/Oslo`);

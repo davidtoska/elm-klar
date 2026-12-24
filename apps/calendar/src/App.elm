@@ -58,6 +58,7 @@ import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
+import Page.Team as TeamPage
 import Palette
 import Preferences
 import Route exposing (Page(..), Route)
@@ -105,6 +106,7 @@ type alias Model =
     , eventEdit : EventEditPage.Model
     , rooms : RoomsBoard.Model
     , roomRequests : RoomRequests.Model
+    , team : TeamPage.Model
     , palette : Palette.Model
     , search : SearchPage.Model
     , dashboard : DashboardPage.Model
@@ -173,6 +175,7 @@ type Msg
     | EventMsg EventDetailPage.Msg
     | RoomsMsg RoomsBoard.Msg
     | RoomRequestsMsg RoomRequests.Msg
+    | TeamMsg TeamPage.Msg
     | EventEditMsg EventEditPage.Msg
     | ShortcutMsg Shortcut.Msg
       -- from anywhere
@@ -257,6 +260,9 @@ missingPermission : Model -> Maybe String
 missingPermission model =
     case model.page of
         EventsPage ->
+            lacking "calendar.read" model
+
+        TeamPage ->
             lacking "calendar.read" model
 
         DashboardPage ->

@@ -247,6 +247,10 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 "Find a time" under the guest field opens `#/event/new/find` or `#/event/<cal>/<id>/edit/find`. The form keeps the time; `Page/EventEdit/FindTime.elm` reads it as a `Need` and answers with a `Choice`, and `Event/Proposal.elm` has the arithmetic (`tests/ProposalTest.elm`). Try it as Ada: invite Maya Okafor to a meeting at 10:00 (red in her column), drag it to 15:00 (green), turn on "Needs a room" and press a suggestion. `scripts/browser-find.test.mjs` holds J12.
 
+### Team day and "Show a colleague" (E4)
+
+`#/team` (`g` then `t`) is one day with a column for each person, eight at a time. Without people in the address it is the reader's own team; a person without a team gets the people nearest to them (who reports to them, their manager, who has the same manager; those who use the calendar themselves first). `server/team_api.go` answers `GET api/team-day` and masks as `api/freebusy` does: an hour carries its meeting only when the reader may read it. `src/Page/Team.elm` moves a meeting through the same `Move` as the calendar (the questions about a series and its guests, the undo); a meeting is not dragged to another person's column, because who is in a meeting is changed in its editor. A press on a free hour opens the editor with that person invited. "Show a colleague" in the calendar's sidebar is `src/Page/Calendar/Colleague.elm`: the hours of one person from `api/freebusy?overlay=1`, drawn locked, read again whenever the period or the events are. Try it as Ada: `#/team/2026-12-16`, drag "Dock schedule". `scripts/browser-team.test.mjs` holds X5.
+
 ### Settings, organisation and calendars (N19b)
 
 `src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.
@@ -421,4 +425,4 @@ Every text of the client is a function of the locale in `src/Copy/`, and every m
 
 ### Small windows, dark pages and keys (N21)
 
-`Page/Calendar/Narrow.elm` measures the window and holds the drawer; `Page/Calendar/State.elm` is what the calendar page holds. `scripts/browser-fit.test.mjs` opens 32 addresses dark and compact, checks the contrast of their texts, and runs `checkPage` at 1280, 640 (200 % zoom) and 390 pixels; then the calendar on a phone (C14), and J1, J9 and J13 in Norwegian on a dark page (K2). C11 and K1 are in `browser-keys.test.mjs`.
+`Page/Calendar/Narrow.elm` measures the window and holds the drawer; `Page/Calendar/State.elm` is what the calendar page holds. `scripts/browser-fit.test.mjs` opens 33 addresses dark and compact, checks the contrast of their texts, and runs `checkPage` at 1280, 640 (200 % zoom) and 390 pixels; then the calendar on a phone (C14), and J1, J9 and J13 in Norwegian on a dark page (K2). C11 and K1 are in `browser-keys.test.mjs`.

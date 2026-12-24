@@ -342,3 +342,12 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - An index on `fold(name)` works because the function is registered as deterministic; the SQLite command line cannot write to that table any more, because it does not have the function.
 - `SameSite=Strict` and a sign-in at another site do not go together without a page in between.
 - Tests that move the server's clock by months must move the sessions too (`setClock`), now that a session has an end.
+
+## E4, Team day (24 Dec 2026)
+
+- One `TimeGrid` with `resources` was enough for a third screen (rooms, find a time, team). The keys must be unique per column, so a meeting two people share has two keys and one move.
+- "My team" is empty for the people a demo starts with: a page about the reader's own team needs an answer for somebody without one. "Everybody with the same manager" was 207 people, most without a calendar; the order matters more than the rule.
+- A failed `TimeGrid.remote` says the title of the problem but not its detail, so an unknown name in the address read as "The request was rejected"; the page shows an `Alert` instead.
+- In a month where every day has 20 events the colleague's hours are behind "+14 more"; the overlay is at its best in a week.
+- An answer that takes a range from the client needs its own limit: `overlay=1` allows six weeks for one person, while many people stay at two weeks.
+- `AppShell.overlays` remembers the focus for at most 12 closed dialogs. The page of this slice brought the 13th, and `?` on an unrelated page stopped giving the focus back; nothing says so when the list grows too long. The dialogs of a page are now listed only while the page is shown (`AppView.dialogsOf`). C11 caught it.

@@ -42,6 +42,7 @@ module Copy.Pages exposing
     , titleRoomsReport
     , titleSearch
     , titleSettings
+    , titleTeam
     , titleUsers
     , titleWorkplace
     , users
@@ -97,6 +98,11 @@ titleEvents =
 titleRoomsBoard : Locale -> String
 titleRoomsBoard =
     t "Rooms · Calendar" "Rom · Kalender"
+
+
+titleTeam : Locale -> String
+titleTeam =
+    t "Team day · Calendar" "Teamets dag · Kalender"
 
 
 titleRoomRequests : Locale -> String

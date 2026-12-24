@@ -79,7 +79,7 @@ test('C3, C10 and C14 every page: dark and compact, at 200 % zoom and on a phone
   const meeting = (await get('api/events?period=upcoming&pageSize=1')).items[0];
   const at = `${encodeURIComponent(meeting.calendarId)}/${encodeURIComponent(meeting.id ?? meeting.eventId)}`;
   const routes = ['day/2026-12-14', 'workweek/2026-12-14', 'week/2026-12-14', 'month/2026-12-14', 'agenda/2026-12-14', 'dashboard', 'events', `event/${at}`, `event/${at}/edit`, 'event/new', 'event/new/find',
-    'search?q=oslo', 'people', 'people/bob%40example.com', 'rooms', 'rooms/list', 'rooms/new', `rooms/${encodeURIComponent(room)}`, `rooms/${encodeURIComponent(room)}/edit`, 'room-requests', 'invitations', 'calendars', 'calendars/ada%40example.com',
+    'search?q=oslo', 'people', 'people/bob%40example.com', 'rooms', 'rooms/list', 'rooms/new', `rooms/${encodeURIComponent(room)}`, `rooms/${encodeURIComponent(room)}/edit`, 'team', 'room-requests', 'invitations', 'calendars', 'calendars/ada%40example.com',
     'settings', 'admin/organization', 'admin/users', 'audit', 'reports/meetings', 'reports/rooms', 'workplace', 'import', 'no-such-page'];
   const wrong = [];
   for (const route of routes) {

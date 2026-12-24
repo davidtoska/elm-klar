@@ -66,6 +66,7 @@ import Page.Search as SearchPage
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Page.Status as Status
+import Page.Team as TeamPage
 import Palette
 import Preferences
 import Route exposing (Page(..))
@@ -123,6 +124,15 @@ viewShell user model =
     let
         ctx =
             contextFor user model
+
+        -- The dialogs of a page are listed only while it is shown: twelve closed dialogs at the most
+        -- remember where the focus was, and the calendar, the rooms and the team day have the same one.
+        dialogsOf page overlays =
+            if model.page == page then
+                overlays
+
+            else
+                []
     in
     AppShell.view
         [ AppShell.state ShellMsg model.shell
@@ -144,7 +154,7 @@ viewShell user model =
         , AppShell.onSearch (OpenPalette "")
         , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
-        , AppShell.overlays (CalendarView.listsDrawer ctx (listsConfig model) model.calendar :: List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization) ++ List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users) ++ List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit) ++ List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList) ++ List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = CalendarState.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
+        , AppShell.overlays (CalendarView.listsDrawer ctx (listsConfig model) model.calendar :: List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ dialogsOf CalendarPage (List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar)) ++ dialogsOf RoomsPage (List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms)) ++ dialogsOf TeamPage (List.map (Overlay.map TeamMsg) (TeamPage.overlays ctx model.team)) ++ dialogsOf OrganizationPage (List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization)) ++ dialogsOf UsersPage (List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users)) ++ dialogsOf AuditPage (List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit)) ++ dialogsOf RoomListPage (List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList)) ++ dialogsOf EventsPage (List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events)) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = CalendarState.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -179,6 +189,9 @@ viewShell user model =
 
             ( Nothing, RoomsPage ) ->
                 RoomsBoard.view ctx model.rooms |> Html.map RoomsMsg
+
+            ( Nothing, TeamPage ) ->
+                TeamPage.view ctx model.team |> Html.map TeamMsg
 
             ( Nothing, SearchPage ) ->
                 SearchPage.view ctx model.search |> Html.map SearchMsg

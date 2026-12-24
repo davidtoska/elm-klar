@@ -5,6 +5,7 @@ the invitations page. The room requests are only listed for those who decide the
 -}
 
 import Copy.Pages as Pages
+import Copy.Team
 import Klar.Icon as Icon
 import Klar.Icon.Calendar as CalendarIcon
 import Klar.Ids as Ids exposing (Ids)
@@ -35,6 +36,9 @@ keys =
 
                 RoomsPage ->
                     "rooms"
+
+                TeamPage ->
+                    "team"
 
                 RoomRequestsPage ->
                     "room-requests"
@@ -94,7 +98,7 @@ keys =
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
+        [ CalendarPage, DashboardPage, EventsPage, TeamPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -121,6 +125,7 @@ places config =
         [ [ place CalendarPage Pages.calendar "#/" Icon.calendar (Just 'c')
           , place DashboardPage Pages.dashboard "#/dashboard" Icon.dashboard (Just 'd')
           , place EventsPage Pages.events "#/events" Icon.list (Just 'e')
+          , place TeamPage Copy.Team.team "#/team" CalendarIcon.calendarRange (Just 't')
           , place RoomsPage Pages.rooms "#/rooms" Icon.building (Just 'r')
           ]
         , may "room.read" (place RoomListPage Pages.roomList "#/rooms/list" Icon.building (Just 'l'))

@@ -38,6 +38,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar.Choices as Choices exposing (Choices)
+import Page.Calendar.Colleague as Colleague
 import Page.Calendar.Draft as Draft
 import Page.Calendar.Load as Load
 import Page.Calendar.Move as Move
@@ -89,6 +90,7 @@ type Msg
     | ChoicesMsg Choices.Msg
     | NarrowMsg Narrow.Msg
     | OpenLists
+    | ColleagueMsg Colleague.Msg
 
 
 {-| The width of the window decides how many days a week shows.
@@ -235,8 +237,26 @@ tick clock first model =
         |> withTicket first
 
 
+{-| After every message the hours of the colleague on screen follow the period, and are read again
+with the events.
+-}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
+    let
+        ( next, cmd, outs ) =
+            handle ctx msg model
+
+        ( from, to ) =
+            fetchRange next
+
+        ( colleague, more ) =
+            Colleague.follow ctx { from = from, to = to, reading = next.ticket } next.colleague
+    in
+    ( { next | colleague = colleague }, Cmd.batch [ cmd, Cmd.map ColleagueMsg more ], outs )
+
+
+handle : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+handle ctx msg model =
     case msg of
         GotCalendars result ->
             let
@@ -371,7 +391,7 @@ update ctx msg model =
         OpenGridEvent key ->
             case findOccurrence ctx key model of
                 Just occ ->
-                    update ctx (OpenOccurrence occ) model
+                    handle ctx (OpenOccurrence occ) model
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -492,6 +512,9 @@ update ctx msg model =
                         , outs
                         )
                    )
+
+        ColleagueMsg inner ->
+            Colleague.update inner model.colleague |> Tuple.mapBoth (\s -> { model | colleague = s }) (Cmd.map ColleagueMsg) |> plain
 
         OpenLists ->
             Narrow.open model.narrow |> (\( narrow, cmd ) -> ( { model | narrow = narrow }, Cmd.map NarrowMsg cmd, [] ))

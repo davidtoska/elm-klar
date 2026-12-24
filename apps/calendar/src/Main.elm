@@ -10,9 +10,8 @@ shell for what it cannot do through `Out`.
 
 -}
 
-import Api exposing (User)
-import Api.Settings
-import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, contextOf, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
+import Api
+import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
 import AppView
 import Away
 import Browser
@@ -63,9 +62,11 @@ import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
+import Page.Team as TeamPage
 import Palette
 import Preferences
 import Route exposing (Page(..), Route(..))
+import Session
 import Url exposing (Url)
 import Work
 
@@ -143,6 +144,7 @@ init flags url key =
       , inbox = Inbox.init
       , rooms = RoomsBoard.init
       , roomRequests = RoomRequests.init
+      , team = TeamPage.init
       , palette = Palette.init
       , search = SearchPage.init
       , dashboard = DashboardPage.init
@@ -288,7 +290,7 @@ update msg model =
                 |> Tuple.mapBoth (\s -> { model | work = s }) (Cmd.map WorkMsg)
 
         GotMe (Ok user) ->
-            signedIn user model
+            Session.signedIn user model
 
         GotMe (Err _) ->
             ( { model | auth = SignedOut }, Cmd.none )
@@ -306,7 +308,7 @@ update msg model =
             ( { model | signingOut = True }, Api.logout SignedOutDone )
 
         SignedOutDone _ ->
-            ( forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+            ( Session.forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
 
         SwitchUser user ->
             if EventEditPage.isDirty model.eventEdit then
@@ -317,7 +319,7 @@ update msg model =
                 ( { model | signingOut = True }, Api.demoLogin user.email Switched )
 
         Switched (Ok user) ->
-            signedIn user (forget { model | signingOut = False })
+            Session.signedIn user (Session.forget { model | signingOut = False })
 
         Switched (Err problem) ->
             toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem)) { model | signingOut = False }
@@ -410,7 +412,7 @@ update msg model =
             ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
             )
-                |> andThen (adoptPersonal session.personal)
+                |> andThen (Session.adoptPersonal session.personal)
                 |> andThen
                     (\next ->
                         if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
@@ -445,6 +447,9 @@ update msg model =
 
         RoomRequestsMsg inner ->
             withContext model (\ctx -> RoomRequests.update ctx inner model.roomRequests |> lift (\s -> { model | roomRequests = s }) RoomRequestsMsg)
+
+        TeamMsg inner ->
+            withContext model (\ctx -> TeamPage.update ctx model.key inner model.team |> lift (\s -> { model | team = s }) TeamMsg)
 
         InboxMsg inner ->
             Inbox.update (anyContext model) inner model.inbox
@@ -507,76 +512,6 @@ update msg model =
 
 
 -- UPDATE HELPERS
-
-
-{-| The person's own settings: the length of a new event, the calendar's view and week, and the
-clock of the zone they chose.
--}
-adoptPersonal : Decode.Value -> Model -> ( Model, Cmd Msg )
-adoptPersonal value model =
-    case Decode.decodeValue Api.Settings.personal value of
-        Ok personal ->
-            let
-                ( calendar, calendarCmd ) =
-                    Calendar.adopt model.clock.zoneName personal model.calendar
-
-                ( clock, clockCmd ) =
-                    Clock.choose personal.settings.zone model.clock
-            in
-            ( { model | eventMinutes = Api.Settings.eventMinutes personal personal.settings.minutes, calendar = calendar, clock = clock }
-            , Cmd.batch [ Cmd.map CalendarMsg calendarCmd, Cmd.map ClockMsg clockCmd ]
-            )
-                |> andThen
-                    (\next ->
-                        if next.eventMinutes == model.eventMinutes then
-                            ( next, Cmd.none )
-
-                        else
-                            Enter.newEvent next
-                    )
-
-        Err _ ->
-            ( model, Cmd.none )
-
-
-{-| Nothing of the person who left stays on the page.
--}
-forget : Model -> Model
-forget model =
-    let
-        session =
-            Work.session model.work + 1
-    in
-    { model
-        | calendar = CalendarState.signedOut model.calendar
-        , inbox = Inbox.init
-        , permissions = []
-        , rooms = RoomsBoard.init
-        , roomRequests = RoomRequests.init
-        , away = Away.init session
-        , notices = Notices.init session
-        , toasts = Toast.dismissAll model.toasts
-        , people = []
-        , work = Work.init session
-        , events = Events.init
-        , eventPage = EventDetailPage.init
-        , palette = Palette.init
-        , search = SearchPage.init
-        , dashboard = DashboardPage.init
-        , peopleList = PeopleList.init
-        , person = PersonPage.init
-        , settingsPage = SettingsPage.init
-        , organization = OrganizationPage.init
-        , users = UsersPage.init
-        , audit = AuditPage.init
-        , roomList = RoomList.init
-        , room = RoomPage.init
-        , roomEdit = RoomEditPage.init
-        , roomSign = RoomSign.init
-        , meetingsReport = MeetingsReport.init
-        , roomsReport = RoomsReport.init
-        , calendarsPage = CalendarsPage.init
-    }
 
 
 {-| What was picked in the command palette.
@@ -691,7 +626,7 @@ applyOut out model =
             Enter.everything model
 
         SignedInAs user ->
-            signedIn user model
+            Session.signedIn user model
 
         PrintPage ->
             ( model, printPage () )
@@ -725,36 +660,6 @@ applyOut out model =
 
         _ ->
             ( model, Cmd.none )
-
-
-signedIn : User -> Model -> ( Model, Cmd Msg )
-signedIn user model =
-    let
-        ( work, workCmd ) =
-            Work.load (Work.session model.work + 1)
-
-        ( calendar, calendarCmd ) =
-            Calendar.loadCalendars model.calendar
-    in
-    ( { model | auth = SignedIn user, preferences = Preferences.untouch model.preferences, calendar = calendar, work = work }
-    , Cmd.batch
-        [ Api.session GotSession
-        , Cmd.map CalendarMsg calendarCmd
-        , Api.people GotPeople
-        , Cmd.map CalendarMsg Calendar.scrollToMorning
-        , Cmd.map WorkMsg workCmd
-        , Cmd.map NoticesMsg Notices.start
-        ]
-    )
-        |> andThen Enter.inbox
-        |> andThen
-            (\next ->
-                if next.page == InvitationsPage then
-                    ( next, Cmd.none )
-
-                else
-                    Enter.route False next
-            )
 
 
 {-| The reminders are asked for with every reading of the clock (30 seconds), while signed in.

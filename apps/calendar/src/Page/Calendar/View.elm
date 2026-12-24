@@ -38,6 +38,7 @@ import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar as Page exposing (Model, Msg(..))
 import Page.Calendar.Choices as Choices
+import Page.Calendar.Colleague as Colleague
 import Page.Calendar.Menu as RowMenu
 import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range as Range
@@ -102,6 +103,7 @@ viewSidebar ctx config model =
 
       else
         calendarSection ctx config (Copy.otherCalendars l) Nothing others
+    , Html.map (ColleagueMsg >> config.toMsg) (Colleague.view ctx model.colleague)
     ]
 
 
@@ -359,7 +361,7 @@ view ctx model =
         -- alert above the grid (with Try again); the others are drawn.
         loaded =
             if answered then
-                Loaded (gridEvents l ctx.zone model occurrences)
+                Loaded (gridEvents l ctx.zone model occurrences ++ Colleague.events l model.colleague)
 
             else
                 Loading
