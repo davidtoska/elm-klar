@@ -1846,7 +1846,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Built as a record kind `price-changes` with `price_change_lines` in place of `price_versions`, so
   number, history, approval and My work come as for every other record; published at start and every
   minute. Pages: `#/price-lists/{id}` and `#/price-changes/{id}`.
-- [x] **H38 HASH Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
+- [x] **H38 6ae1ae1d Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
   Client: `Page/Counts.elm`, `Page/Count.elm`. Tests: the five H38 tests; browser J24. Done when:
   those pass; Sam never sees an expected quantity on an open count (asserted on the page text and
   on the API answer).
