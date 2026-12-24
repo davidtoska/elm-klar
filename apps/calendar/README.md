@@ -346,20 +346,20 @@ The report on 366 days joins every meeting of a year. Its query alone took 290 m
 
 ### Against the bar
 
-Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
+Numbers of COMMON 2.2, counted 24 Dec 2026 after E7 (N23 measures the rest: coverage, the DEMO case):
 
-| | Bar | Now |
-| --- | --- | --- |
-| Routed screens | 24+ | the people directory and a person's page (N13a), the dashboard (N18a), the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
-| Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
-| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
-| Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
-| Demo users | 6+ | 6 |
-| Go tests | 60+ | 100 `func Test` (N10 rest added `TestOccurrenceSaysMovedFromAndUnsupported`) |
-| elm-test cases | 15+ | 119 (`JumpTest`, `ProposalTest`, `CalendarTest`, `RecurrenceParityTest`, `ZoneTest`, `RouteTest`, `EventsApiTest`, `OccurrenceKeyTest`, `ServedOccurrenceTest`) |
-| Browser cases | 22+ | 34 (own file: N10 rest: Undo after quick create, Undo after delete, a refused drag springs back with the server's message, the editor's scope question; N10: J5 series this, J6 series following, J7 delete one, J10 guests asked again with Undo; C1, C3 sweep with the dated routes, J1 with the `c` key, J2 drag, J3 keyboard resize, J4 month and day chooser, J8 clock change, holiday and "Week 53", J16 private, J17 free/busy, J19 stale mirror, endpoints, C9/C10 first parts, N8: day header, agenda menu and Load 30 more days, Undo, N8b: C4, C12, C15, N8c: the event page with C2 and the Norwegian rule, 240 guests through the virtual list, Private for Cleo and Not found) plus 3 frozen files |
-| Largest Elm module / Go file | 800 / 600 | `Main.elm` 599 (split in N2, N3; largest module `Ics.elm` 781) / under 600 since N4b |
-| klar-lint | 0 and 0 | not run in N0 |
+| | Bar | Now | Counted with |
+| --- | --- | --- | --- |
+| Routed screens | 24+ | 28 core screens and 5 of the extensions (booking pages, public booking, manage a booking, room display, team day); SPEC still calls rows 2 to 5 partial, which N23 has to go through | `type Route` in `src/Route.elm`, SPEC section on screens |
+| Application code, Elm + Go | 18 000+ | 45 500 Elm and 21 450 Go, and 7 500 lines of Go tests | `wc -l` over `src` and `server` |
+| Seed | 50 000+ largest table | 214 165 dates of events at the full size (16 Dec); see "Speed at the full size (N22)" | `scripts/perf.mjs` |
+| Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions | `server/permissions.go` |
+| Demo users | 6+ | 6, and Gro in the "Switch demo user" menu | `config.json` |
+| Go tests | 60+ | 214 `func Test` | `grep -h '^func Test' server/*_test.go` |
+| elm-test cases | 15+ | 152 | `npm run test:elm` |
+| Browser cases | 22+ | 121 in 22 files | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Largest Elm module / Go file | 800 / 600 | `Copy/Calendar.elm` 860 / `events_repo.go` 665 and `seed_singles.go` 605: all three over, to be split in N23 | `wc -l` |
+| klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
 
 ## Existing data
 
