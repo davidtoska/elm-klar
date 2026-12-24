@@ -568,21 +568,6 @@ openRoute permissions seed settings query route model =
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg
 
-        Route.Products ->
-            setup
-
-        Route.Company ->
-            setup
-
-        Route.Rates ->
-            setup
-
-        Route.Users ->
-            setup
-
-        Route.Roles ->
-            setup
-
         Route.Profile ->
             Page.Profile.init seed |> open ProfilePage ProfileMsg
 
@@ -626,6 +611,9 @@ openRoute permissions seed settings query route model =
 
         Route.NotFound ->
             ( fresh, Cmd.none, NoEffect )
+
+        _ ->
+            setup
 
 
 

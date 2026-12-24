@@ -9,6 +9,7 @@ import Api.Bank
 import Context exposing (Context)
 import Copy
 import Copy.Bank as T
+import Copy.BankRules as Rules
 import Copy.Reconcile as Reconcile
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -105,6 +106,11 @@ view context model =
         locale =
             Settings.locale settings
 
+        rulesButton =
+            Button.view
+                [ Button.secondary, Button.id "bank-rules", Button.href (Link.internal (Route.href Route.BankRules)), Button.settings settings ]
+                (Rules.rulesLink locale)
+
         importButton =
             if Context.can context "bank.import" then
                 [ Button.view
@@ -122,7 +128,7 @@ view context model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = T.bank locale, subtitle = T.introText locale, back = Nothing, actions = importButton, badges = [] }
+            { title = T.bank locale, subtitle = T.introText locale, back = Nothing, actions = rulesButton :: importButton, badges = [] }
         , Layout.stack [ Layout.gap 4 ]
             (RemoteView.view
                 [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]

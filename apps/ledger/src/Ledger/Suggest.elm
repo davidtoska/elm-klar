@@ -93,7 +93,10 @@ parts lineMinor suggestion =
             [ PayBill suggestion.billId lineMinor ]
 
         "vat" ->
-            [ ToAccount { code = suggestion.otherAccount, vat = "", memo = suggestion.entryMemo } lineMinor ]
+            [ ToAccount { code = suggestion.otherAccount, vat = "", memo = suggestion.entryMemo, rule = 0 } lineMinor ]
+
+        "rule" ->
+            [ ToAccount { code = suggestion.accountCode, vat = suggestion.vatCode, memo = suggestion.entryMemo, rule = suggestion.ruleId } lineMinor ]
 
         _ ->
             if suggestion.impliedRatePpm > 0 then

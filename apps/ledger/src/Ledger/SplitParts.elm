@@ -95,7 +95,7 @@ toParts lineMinor rows =
 
                 ( Just amount, target ) ->
                     if String.length target == 4 && allDigits target then
-                        Ok (ToAccount { code = target, vat = String.trim row.vat, memo = "" } (sign * amount))
+                        Ok (ToAccount { code = target, vat = String.trim row.vat, memo = "", rule = 0 } (sign * amount))
 
                     else
                         Ok (ToInvoice target (sign * amount))

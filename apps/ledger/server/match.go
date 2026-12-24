@@ -11,7 +11,7 @@ import (
 // specification: 100 KID and amount, 95 KID and another amount, 90 invoice number in the text
 // and amount, 85 already in the ledger, 80 two to four of the customer's oldest open invoices
 // add up, 70 amount and a customer name in the text; for money out, 90 and 60 for an approved bill
-// (bill_payments.go). Nothing is fuzzier than "contains".
+// (bill_payments.go); 50 for a bank rule (bank_rules.go). Nothing is fuzzier than "contains".
 
 // SugInvoice is one invoice a suggestion would settle, and by how much.
 type SugInvoice struct {
@@ -48,6 +48,12 @@ type Suggestion struct {
 	SupplierName string `json:"supplierName"`
 	SupplierRef  string `json:"supplierRef"`
 	BillDue      string `json:"billDue"`
+	// kind rule: the bank rule and the account it posts to; the memo is EntryMemo
+	RuleID      int64  `json:"ruleId"`
+	RuleName    string `json:"ruleName"`
+	AccountID   int64  `json:"accountId"`
+	AccountCode string `json:"accountCode"`
+	VatCode     string `json:"vatCode"`
 }
 
 // lineCtx is the bank line a suggestion is made for.
@@ -202,6 +208,11 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 		return nil, err
 	}
 	out = append(out, vat...)
+	rule, err := suggestRule(db, ln)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, rule...)
 	if out == nil {
 		out = []Suggestion{}
 	}

@@ -281,6 +281,7 @@ DROP INDEX invoices_number;
 	{Version: 21, Name: "bills", SQL: billsSQL},
 	{Version: 22, Name: "bills: two approval steps, payments, bank match kind", SQL: billPaymentsSQL},
 	{Version: 23, Name: "vat return revisions", SQL: vatVersionsSQL},
+	{Version: 24, Name: "bank rules", SQL: bankRulesSQL},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to
@@ -302,11 +303,8 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 // nextNumber returns the next value of a named sequence, formatted with a prefix.
 func nextNumber(db DB, name, prefix string, width int) (string, error) {
-	if _, err := db.Exec(`INSERT INTO counters(name,value) VALUES(?,1) ON CONFLICT(name) DO UPDATE SET value=value+1`, name); err != nil {
-		return "", err
-	}
 	var v int
-	if err := db.QueryRow(`SELECT value FROM counters WHERE name=?`, name).Scan(&v); err != nil {
+	if err := db.QueryRow(`INSERT INTO counters(name,value) VALUES(?,1) ON CONFLICT(name) DO UPDATE SET value=value+1 RETURNING value`, name).Scan(&v); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s-%0*d", prefix, width, v), nil

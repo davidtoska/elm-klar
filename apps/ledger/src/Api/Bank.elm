@@ -104,6 +104,7 @@ type alias Import =
     , problems : List ImportRow
     , exactCount : Int
     , acceptedCount : Maybe Int
+    , rulesCount : Int
     }
 
 
@@ -209,6 +210,7 @@ importDecoder =
         |> req "problems" (Decode.list rowDecoder)
         |> req "exactCount" Decode.int
         |> req "accepted" (Decode.nullable (Decode.field "count" Decode.int))
+        |> req "rules" (Decode.nullable (Decode.field "count" Decode.int) |> Decode.map (Maybe.withDefault 0))
 
 
 {-| The body of `PUT /api/bank/imports/:id/mapping`. With `guess` the server reads the

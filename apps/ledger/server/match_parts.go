@@ -124,6 +124,11 @@ func matchOtherPart(db DB, userID int64, at string, ln *lineCtx, i int, p matchP
 	if err != nil {
 		return err
 	}
+	if p.RuleID != 0 {
+		if err := ruleHit(db, p.RuleID, at); err != nil {
+			return err
+		}
+	}
 	return markVatPaid(db, other, p.Amount, id)
 }
 

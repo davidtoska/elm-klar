@@ -143,12 +143,9 @@ func payBillCore(db DB, userID int64, at string, b *Bill, date string, amount in
 	}
 	payment, _ = res.LastInsertId()
 	entry, _, err = postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: "Payment of bill " + b.Number + " " + b.SupplierName,
-		Currency: "NOK", RatePpm: ppm, Source: "bill_payment", SourceID: &payment, UserID: userID},
+		Currency: "NOK", RatePpm: ppm, Source: "bill_payment", SourceID: &payment, UserID: userID, SupplierID: b.SupplierID},
 		[]postLine{{Account: ap, Debit: amount, BaseDebit: amount}, {Account: bank, Credit: amount, BaseCredit: amount}})
 	if err != nil {
-		return 0, 0, err
-	}
-	if err := supplierOnLine(db, entry, ap, b.SupplierID); err != nil {
 		return 0, 0, err
 	}
 	if _, err := db.Exec(`UPDATE bill_payments SET entry_id=? WHERE id=?`, entry, payment); err != nil {
@@ -262,15 +259,8 @@ func mirrorEntry(db DB, userID int64, at string, entryID int64, date, memo, sour
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	rid, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: memo, Currency: currency, RatePpm: rate, Source: source, ReversesID: &entryID, UserID: userID}, lines)
+	rid, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: memo, Currency: currency, RatePpm: rate, Source: source, ReversesID: &entryID, UserID: userID, SupplierID: supplier}, lines)
 	if err != nil {
-		return 0, err
-	}
-	ap, err := accountIDByKey(db, "ap")
-	if err != nil {
-		return 0, err
-	}
-	if err := supplierOnLine(db, rid, ap, supplier); err != nil {
 		return 0, err
 	}
 	_, err = db.Exec(`UPDATE journal_entries SET status='reversed',reversed_by_id=? WHERE id=?`, rid, entryID)

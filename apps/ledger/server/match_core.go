@@ -22,6 +22,7 @@ type matchPart struct {
 	AccountCode   string `json:"accountCode"`
 	BillID        int64  `json:"billId"` // kind bill_payment
 	BillNumber    string `json:"billNumber"`
+	RuleID        int64  `json:"ruleId"` // kind entry: the bank rule that proposed it, whose hits it counts
 }
 
 // partFail collects the validation of one part under the key `parts.N`.

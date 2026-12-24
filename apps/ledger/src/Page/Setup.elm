@@ -1,13 +1,14 @@
 module Page.Setup exposing (Model, Msg, enter, isDirty, overlays, update, view)
 
 {-| The screens that set the application up, as one page of `Pages`: the products, the company and
-the exchange rates (S31), and the users and the roles (S22).
+the exchange rates (S31), the users and the roles (S22), and the bank rules (S28).
 -}
 
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings exposing (Settings)
+import Page.BankRules
 import Page.Company
 import Page.Products
 import Page.Rates
@@ -23,6 +24,7 @@ type Model
     | Rates Page.Rates.Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
+    | BankRules Page.BankRules.Model
 
 
 type Msg
@@ -31,6 +33,7 @@ type Msg
     | RatesMsg Page.Rates.Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
+    | BankRulesMsg Page.BankRules.Msg
 
 
 {-| Open the screen of a route. `before` is the page that was open: the products list writes its
@@ -50,6 +53,9 @@ enter seed query route before =
 
         Route.Roles ->
             Page.Roles.init seed |> (\( page, cmd ) -> ( Roles page, Cmd.map RolesMsg cmd, NoEffect ))
+
+        Route.BankRules ->
+            Page.BankRules.enter seed query |> (\( page, cmd ) -> ( BankRules page, Cmd.map BankRulesMsg cmd, NoEffect ))
 
         _ ->
             (case before of
@@ -86,6 +92,9 @@ update settings msg model =
         ( RolesMsg inner, Roles page ) ->
             Page.Roles.update settings inner page |> with Roles RolesMsg
 
+        ( BankRulesMsg inner, BankRules page ) ->
+            Page.BankRules.update settings inner page |> with BankRules BankRulesMsg
+
         _ ->
             ( model, Cmd.none, NoEffect )
 
@@ -99,6 +108,9 @@ isDirty model =
         Company page ->
             Page.Company.isDirty page
 
+        BankRules page ->
+            Page.BankRules.isDirty page
+
         _ ->
             False
 
@@ -111,6 +123,9 @@ overlays settings model =
 
         Users page ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays settings page)
+
+        BankRules page ->
+            List.map (Overlay.map BankRulesMsg) (Page.BankRules.overlays settings page)
 
         _ ->
             []
@@ -133,3 +148,6 @@ view context model =
 
         Roles page ->
             Html.map RolesMsg (Page.Roles.view context.settings page)
+
+        BankRules page ->
+            Html.map BankRulesMsg (Page.BankRules.view context page)

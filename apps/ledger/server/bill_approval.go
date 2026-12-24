@@ -324,20 +324,11 @@ func approveBillCore(db DB, userID int64, at string, b *Bill) error {
 	lines = append(lines, lineInput{AccountID: ap, Credit: b.Gross})
 	id := b.ID
 	entry, _, err := postEntry(db, entryHeader{At: at, Date: b.BillDate, PeriodID: period, Memo: "Bill " + b.Number + " " + b.SupplierName,
-		Currency: "NOK", RatePpm: ppm, Source: "bill", SourceID: &id, UserID: userID}, baseLines(lines, ppm))
+		Currency: "NOK", RatePpm: ppm, Source: "bill", SourceID: &id, UserID: userID, SupplierID: b.SupplierID}, baseLines(lines, ppm))
 	if err != nil {
 		return err
 	}
-	if err := supplierOnLine(db, entry, ap, b.SupplierID); err != nil {
-		return err
-	}
 	_, err = db.Exec(`UPDATE bills SET status='approved',entry_id=?,version=version+1,updated_at=? WHERE id=?`, entry, at, b.ID)
-	return err
-}
-
-// supplierOnLine names the supplier on the payable line of an entry.
-func supplierOnLine(db DB, entry, ap, supplier int64) error {
-	_, err := db.Exec(`UPDATE journal_lines SET supplier_id=? WHERE entry_id=? AND account_id=?`, supplier, entry, ap)
 	return err
 }
 

@@ -12,6 +12,7 @@ import Api.Reconcile as R exposing (Line, Suggestion)
 import Context exposing (Context)
 import Copy
 import Copy.Bank as Bank
+import Copy.BankRules as Rules
 import Copy.Reconcile as T
 import Copy.ReconcileParts as P
 import Html exposing (Html)
@@ -310,7 +311,16 @@ update settings msg model =
                 Dialog.Matched id detail ->
                     let
                         ( done, doneCmd, effect ) =
-                            acted locale Matching id (Ok detail) next
+                            acted locale
+                                (if model.dialog.mode == Dialog.Creating then
+                                    Coding
+
+                                 else
+                                    Matching
+                                )
+                                id
+                                (Ok detail)
+                                next
                     in
                     ( done, Cmd.batch [ Cmd.map DialogMsg cmd, doneCmd ], effect )
 
@@ -352,6 +362,9 @@ update settings msg model =
 
         UndoLine id ->
             undoLine locale id model
+
+        CreateRule id ->
+            ( model, Cmd.none, GoTo (Route.href Route.BankRules ++ "?line=" ++ String.fromInt id) )
 
         Acted kind id result ->
             acted locale kind id result model
@@ -599,17 +612,37 @@ acted locale kind id result model0 =
                 ( chosen, selectCmd ) =
                     select (Suggest.retarget remaining following) moved
 
+                matched =
+                    kind == Matching || kind == Coding
+
+                pushed =
+                    Toast.push
+                        [ Toast.tone Theme.Success
+                        , Toast.title (T.toastMatched locale)
+                        , Toast.message detail.line.description
+                        , Toast.duration 10000
+                        , Toast.action (T.undo locale) (UndoLine id)
+                        ]
+                        chosen.toasts
+
                 ( toasts, toastCmd ) =
                     case kind of
                         Matching ->
-                            Toast.push
-                                [ Toast.tone Theme.Success
-                                , Toast.title (T.toastMatched locale)
-                                , Toast.message detail.line.description
-                                , Toast.duration 10000
-                                , Toast.action (T.undo locale) (UndoLine id)
-                                ]
-                                chosen.toasts
+                            pushed
+
+                        Coding ->
+                            -- KLAR GAP: a toast has one action, so the offer of a rule is a toast of its own
+                            let
+                                ( both, second ) =
+                                    Toast.push
+                                        [ Toast.tone Theme.Info
+                                        , Toast.message (Rules.sameAgain locale)
+                                        , Toast.duration 10000
+                                        , Toast.action (Rules.createFromLine locale) (CreateRule id)
+                                        ]
+                                        (Tuple.first pushed)
+                            in
+                            ( both, Cmd.batch [ Tuple.second pushed, second ] )
 
                         Undoing ->
                             Toast.push [ Toast.tone Theme.Info, Toast.message (T.toastUndone locale) ] chosen.toasts
@@ -620,7 +653,7 @@ acted locale kind id result model0 =
             ( { chosen
                 | toasts = toasts
                 , lastMatched =
-                    if kind == Matching then
+                    if matched then
                         Just id
 
                     else

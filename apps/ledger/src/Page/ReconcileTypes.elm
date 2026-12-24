@@ -66,6 +66,7 @@ type alias Model =
 
 type Kind
     = Matching
+    | Coding
     | Ignoring
     | Restoring
     | Unmatching
@@ -92,6 +93,7 @@ type Msg
     | UnmatchSelected
     | UndoLast
     | UndoLine Int
+    | CreateRule Int
     | Acted Kind Int (Result Api.Failure R.Detail)
     | AskExact
     | ConfirmExact

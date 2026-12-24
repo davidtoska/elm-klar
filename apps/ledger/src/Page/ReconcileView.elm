@@ -9,6 +9,7 @@ import Api.Reconcile as R exposing (Line, Suggestion)
 import Context exposing (Context)
 import Copy
 import Copy.Bank as Bank
+import Copy.BankRules as Rules
 import Copy.Reconcile as T
 import Copy.ReconcileParts as P
 import Html exposing (Html)
@@ -403,6 +404,11 @@ suggestionCard settings canWrite busy line index s =
 
             else if s.kind == "vat" then
                 [ Text.paragraph (s.entryMemo ++ " - " ++ s.otherAccount) ]
+
+            else if s.kind == "rule" then
+                [ Text.paragraph (Rules.account locale ++ " " ++ Rules.target locale s.accountCode s.vatCode ++ " - " ++ s.entryMemo)
+                , Text.caption (Rules.postsRule locale s.ruleName)
+                ]
 
             else if s.kind == "transfer" then
                 [ Text.paragraph (P.transferNote locale s.otherAccount (Ui.date settings s.otherDate) s.otherText)

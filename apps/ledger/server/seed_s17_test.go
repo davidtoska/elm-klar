@@ -304,6 +304,32 @@ func TestSeedDemoStateAroundToday(t *testing.T) {
 	h.checkInvariants()
 }
 
+// The seed writes with the foreign key lookups off (seedDemo), so a finished seed is checked here,
+// and the connection has them on again afterwards.
+func TestSeedForeignKeys(t *testing.T) {
+	store, err := openStore(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.db.Close()
+	store.db.SetMaxOpenConns(1)
+	if err := seedDemo(store, testToday, smallSeed); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		t.Error("a seeded row refers to a row that does not exist")
+	}
+	rows.Close()
+	var on int
+	if err := store.db.QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil || on != 1 {
+		t.Fatalf("foreign keys are %d after the seed (%v)", on, err)
+	}
+}
+
 func TestSeedFullVolumes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full seed")

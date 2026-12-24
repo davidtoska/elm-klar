@@ -53,6 +53,7 @@ type importOut struct {
 	Problems        []importRowOut `json:"problems"`
 	ExactCount      int            `json:"exactCount"`
 	Accepted        *acceptedOut   `json:"accepted"`
+	Rules           *ruleRun       `json:"rules"` // what the automatic bank rules posted
 }
 
 // acceptedOut is what accepting the exact matches of an import did (S15).
@@ -442,9 +443,29 @@ func commitImport(c *Ctx) (any, error) {
 		}
 	}
 	out, err := c.importBody(id)
-	if err != nil || !in.AcceptExact {
-		return out, err
+	if err != nil {
+		return nil, err
 	}
+	if in.AcceptExact {
+		if out.Accepted, err = c.acceptImported(accountID, id); err != nil {
+			return nil, err
+		}
+	}
+	if c.user.Can("bank.reconcile") {
+		if out.Rules, err = applyRules(c.db, c.user.ID, c.stamp(), id, true); err != nil {
+			return nil, err
+		}
+		if out.Rules.Count > 0 {
+			if err := c.audit("bankrule.apply", "bank_batch", out.Rules.BatchID, fmt.Sprintf("%d lines, %s", out.Rules.Count, minor(out.Rules.Sum))); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// acceptImported matches the lines of an import that have an exact match, as one batch.
+func (c *Ctx) acceptImported(accountID, id int64) (*acceptedOut, error) {
 	batch, count, sum, err := acceptExact(c.db, c.user.ID, c.stamp(), accountID, id)
 	if err != nil {
 		return nil, err
@@ -454,8 +475,7 @@ func commitImport(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	out.Accepted = &acceptedOut{BatchID: batch, Count: count, Sum: sum}
-	return out, nil
+	return &acceptedOut{BatchID: batch, Count: count, Sum: sum}, nil
 }
 
 func discardImport(c *Ctx) (any, error) {

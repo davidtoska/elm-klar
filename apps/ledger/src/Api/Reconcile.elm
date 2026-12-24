@@ -98,6 +98,10 @@ type alias Suggestion =
     , supplierName : String
     , supplierRef : String
     , billDue : String
+    , ruleId : Int
+    , ruleName : String
+    , accountCode : String
+    , vatCode : String
     }
 
 
@@ -116,7 +120,7 @@ type Part
     | PayBill Int Int
     | Link Int Int
     | Transfer Int Int
-    | ToAccount { code : String, vat : String, memo : String } Int
+    | ToAccount { code : String, vat : String, memo : String, rule : Int } Int
     | ToInvoice String Int
     | Advance Int Int
 
@@ -203,6 +207,10 @@ suggestionDecoder =
                     |> optional "supplierName" Decode.string ""
                     |> optional "supplierRef" Decode.string ""
                     |> optional "billDue" Decode.string ""
+                    |> optional "ruleId" Decode.int 0
+                    |> optional "ruleName" Decode.string ""
+                    |> optional "accountCode" Decode.string ""
+                    |> optional "vatCode" Decode.string ""
             )
 
 
@@ -285,6 +293,7 @@ encodePart part =
                 , ( "accountCode", Encode.string target.code )
                 , ( "vatCode", Encode.string target.vat )
                 , ( "memo", Encode.string target.memo )
+                , ( "ruleId", Encode.int target.rule )
                 , ( "amount", Encode.int amount )
                 ]
 

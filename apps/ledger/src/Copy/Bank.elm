@@ -62,6 +62,7 @@ module Copy.Bank exposing
     , notReconciles
     , onStatementNotInLedger
     , outColumn
+    , postedText
     , previewHeading
     , problemsAlert
     , progressLabel
@@ -614,6 +615,25 @@ importAccept locale exact =
         { nb = "Importer og godta " ++ String.fromInt exact ++ " eksakte treff"
         , en = "Import and accept " ++ String.fromInt exact ++ " exact matches"
         }
+
+
+{-| What the commit of an import posted: the exact matches, and the bank rules that post by themselves.
+-}
+postedText : Locale -> Maybe Int -> Int -> String
+postedText locale exact rules =
+    (exact |> Maybe.map (\n -> " " ++ acceptedText locale n) |> Maybe.withDefault "")
+        ++ (if rules == 0 then
+                ""
+
+            else if rules == 1 then
+                Locale.pick locale { nb = " 1 linje ble ført av en bankregel.", en = " 1 line was posted by a bank rule." }
+
+            else
+                Locale.pick locale
+                    { nb = " " ++ String.fromInt rules ++ " linjer ble ført av bankregler."
+                    , en = " " ++ String.fromInt rules ++ " lines were posted by bank rules."
+                    }
+           )
 
 
 acceptedText : Locale -> Int -> String

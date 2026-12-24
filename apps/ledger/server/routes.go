@@ -75,6 +75,15 @@ func (s *Server) routes() {
 	a.Route("POST /api/bank/imports/{id}/discard", "bank.import", h(discardImport))
 	a.Route("GET /api/bank/sample.csv", "bank.import", h(bankSample))
 
+	a.Route("GET /api/bank/rules", "bank.read", h(listRules))
+	a.Route("GET /api/bank/rules/draft", "bankrule.manage", h(ruleDraft))
+	a.Route("POST /api/bank/rules", "bankrule.manage", h(createRule))
+	a.Route("PUT /api/bank/rules/order", "bankrule.manage", h(orderRules))
+	a.Query("POST /api/bank/rules/test", "bankrule.manage", h(testRule))
+	a.Route("POST /api/bank/rules/apply", "bankrule.manage", h(applyRulesNow))
+	a.Route("PUT /api/bank/rules/{id}", "bankrule.manage", h(updateRule))
+	a.Route("DELETE /api/bank/rules/{id}", "bankrule.manage", h(deleteRule))
+
 	a.Route("GET /api/periods", "ledger.read", h(listPeriods))
 	a.Route("POST /api/periods/{id}/request-close", "period.requestClose", h(requestClose))
 	a.Route("POST /api/periods/{id}/approve-close", "period.approve", h(approveClose))

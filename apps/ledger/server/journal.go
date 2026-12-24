@@ -59,6 +59,7 @@ type entryHeader struct {
 	ReversesID *int64
 	UserID     int64
 	CustomerID int64  // the customer behind a document entry; stored on lines of the receivables account
+	SupplierID int64  // the supplier behind a bill or its payment; stored on lines of the payables account
 	At         string // creation time as stored text; handlers pass c.stamp(), the seed leaves it empty
 }
 
@@ -343,24 +344,41 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Curr
 		return 0, "", err
 	}
 	id, _ := res.LastInsertId()
-	for i, l := range lines {
-		var customer any
-		if h.CustomerID != 0 {
-			customer = h.CustomerID
+	return id, number, insertLines(db, id, h, lines)
+}
+
+// insertLines writes the lines of an entry and adds them to the balances of the period, up to 40
+// lines in a statement: the full seed writes 136 000 lines, and a statement a line was a sixth of
+// its time. The receivables and advance lines name the customer, the payables lines the supplier.
+func insertLines(db DB, id int64, h entryHeader, lines []postLine) error {
+	const most = 40
+	for from := 0; from < len(lines); from += most {
+		part := lines[from:min(from+most, len(lines))]
+		row := "(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?),"
+		party := h.CustomerID != 0 || h.SupplierID != 0
+		if party {
+			row = "(?,?,?,?,?,?,?,?,?,(SELECT NULLIF(?,0) FROM accounts WHERE id=? AND system_key IN ('ar','customer_advance')),(SELECT NULLIF(?,0) FROM accounts WHERE id=? AND system_key='ap'),?,?,?),"
 		}
-		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id,vat_code,vat_base,generated)
-VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key IN ('ar','customer_advance')),?,?,?)`,
-			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date, customer, l.Account,
-			l.VatCode, l.VatBase, boolInt(l.Generated)); err != nil {
-			return 0, "", err
+		args := make([]any, 0, len(part)*16)
+		sums := make([]any, 0, len(part)*4)
+		for i, l := range part {
+			args = append(args, id, from+i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date)
+			if party {
+				args = append(args, h.CustomerID, l.Account, h.SupplierID, l.Account)
+			}
+			args = append(args, l.VatCode, l.VatBase, boolInt(l.Generated))
+			sums = append(sums, l.Account, h.PeriodID, l.BaseDebit, l.BaseCredit)
 		}
-		if _, err := db.Exec(`INSERT INTO period_balances(account_id,period_id,debit,credit) VALUES(?,?,?,?)
-ON CONFLICT(account_id,period_id) DO UPDATE SET debit=debit+excluded.debit, credit=credit+excluded.credit`,
-			l.Account, h.PeriodID, l.BaseDebit, l.BaseCredit); err != nil {
-			return 0, "", err
+		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id,supplier_id,vat_code,vat_base,generated)
+VALUES`+strings.TrimSuffix(strings.Repeat(row, len(part)), ","), args...); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`INSERT INTO period_balances(account_id,period_id,debit,credit) VALUES`+strings.TrimSuffix(strings.Repeat("(?,?,?,?),", len(part)), ",")+`
+ON CONFLICT(account_id,period_id) DO UPDATE SET debit=debit+excluded.debit, credit=credit+excluded.credit`, sums...); err != nil {
+			return err
 		}
 	}
-	return id, number, nil
+	return nil
 }
 
 func createJournal(c *Ctx) (any, error) {

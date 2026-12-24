@@ -89,20 +89,24 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if n > 0 {
 		return nil
 	}
-	// The seed runs on a connection of its own with two settings for bulk work, put back
+	// The seed runs on a connection of its own with three settings for bulk work, put back
 	// before the connection returns to the pool: a 64 MB page cache (the full seed's working
 	// set is larger than the default 2 MB) and statement journals in memory (every UPDATE of
-	// a table with a UNIQUE column wrote one to a temporary file). S17 speed.
+	// a table with a UNIQUE column wrote one to a temporary file). S17 speed. Foreign keys are not
+	// looked up row by row: the ids come from the rows just written, and TestSeedForeignKeys runs
+	// SQLite's own check over a finished seed.
 	ctx := context.Background()
 	conn, err := store.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY`); err != nil {
+	if _, err := conn.ExecContext(ctx, `PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=OFF`); err != nil {
 		return err
 	}
-	defer func() { _, _ = conn.ExecContext(ctx, `PRAGMA cache_size=-2000; PRAGMA temp_store=DEFAULT`) }()
+	defer func() {
+		_, _ = conn.ExecContext(ctx, `PRAGMA cache_size=-2000; PRAGMA temp_store=DEFAULT; PRAGMA foreign_keys=ON`)
+	}()
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -296,6 +300,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	}
 	if err := env.seedBills(); err != nil {
 		return seedErr("bills", err)
+	}
+	if err := env.seedRules(); err != nil {
+		return seedErr("bank rules", err)
 	}
 	if err := env.seedBudget(); err != nil {
 		return seedErr("budget", err)

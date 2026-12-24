@@ -93,14 +93,14 @@ func scanBill(r interface{ Scan(...any) error }, today string) (*Bill, error) {
 }
 
 func loadBill(db DB, id int64, today string) (*Bill, error) {
-	b, err := scanBill(db.QueryRow(`SELECT `+billColumns+` FROM `+billFrom+` WHERE b.id=?`, id), today)
+	b, err := scanBill(db.QueryRow(`SELECT `+billColumns+` FROM `+billFrom+` WHERE b.id=+?`, id), today)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That bill does not exist.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT l.description,l.account_id,a.code,l.vat_code,l.net,l.vat FROM bill_lines l JOIN accounts a ON a.id=l.account_id WHERE l.bill_id=? ORDER BY l.line_no`, id)
+	rows, err := db.Query(`SELECT l.description,l.account_id,a.code,l.vat_code,l.net,l.vat FROM bill_lines l JOIN accounts a ON a.id=l.account_id WHERE l.bill_id=+? ORDER BY l.line_no`, id)
 	if err != nil {
 		return nil, err
 	}

@@ -777,13 +777,7 @@ doneStep settings staged =
             [ Alert.view
                 [ Alert.tone Theme.Success, Alert.id "bank-import-result", Alert.settings settings ]
                 (T.doneText locale staged.newCount staged.duplicateCount staged.bankAccountName
-                    ++ (case staged.acceptedCount of
-                            Just n ->
-                                " " ++ T.acceptedText locale n
-
-                            Nothing ->
-                                ""
-                       )
+                    ++ T.postedText locale staged.acceptedCount staged.rulesCount
                 )
             , Layout.row [ Layout.gap 3, Layout.wrap ]
                 [ Button.view

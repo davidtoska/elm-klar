@@ -9,6 +9,7 @@ arrive with their slices.
 import Copy
 import Copy.Admin as A
 import Copy.Bank as Bank
+import Copy.BankRules as BankRules
 import Copy.Bills as Bills
 import Copy.Budget as Budgets
 import Copy.Reconcile as Reconcile
@@ -59,6 +60,7 @@ type Route
     | PrintVat String
     | Bank
     | BankImport
+    | BankRules
     | Reconcile Int
     | Periods
     | PeriodDetail Int
@@ -148,6 +150,9 @@ section route =
             Settings
 
         BankImport ->
+            Bank
+
+        BankRules ->
             Bank
 
         PrintTrialBalance ->
@@ -282,6 +287,9 @@ toString route =
         BankImport ->
             "bank/import"
 
+        BankRules ->
+            "bank/rules"
+
         Reconcile id ->
             "bank/reconcile/" ++ String.fromInt id
 
@@ -383,6 +391,7 @@ parser =
         , Parser.map PrintVat (Parser.s "print" </> Parser.s "vat" </> Parser.string)
         , Parser.map Bank (Parser.s "bank")
         , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
+        , Parser.map BankRules (Parser.s "bank" </> Parser.s "rules")
         , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
         , Parser.map Periods (Parser.s "periods")
         , Parser.map PeriodDetail (Parser.s "periods" </> Parser.int)
@@ -513,6 +522,9 @@ title locale route =
 
         BankImport ->
             Bank.bankImport locale
+
+        BankRules ->
+            BankRules.title locale
 
         Reconcile _ ->
             Reconcile.reconcile locale

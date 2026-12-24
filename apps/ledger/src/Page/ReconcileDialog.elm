@@ -283,7 +283,7 @@ update settings msg model =
                             case Select.value model.account of
                                 Just code ->
                                     send locale
-                                        [ ToAccount { code = code, vat = Select.value model.vat |> Maybe.withDefault "", memo = model.memo } (sign * abs minor) ]
+                                        [ ToAccount { code = code, vat = Select.value model.vat |> Maybe.withDefault "", memo = model.memo, rule = 0 } (sign * abs minor) ]
                                         model
 
                                 Nothing ->

@@ -24,7 +24,7 @@ suite =
         , test "four digits is an account and the sign follows the line" <|
             \_ ->
                 Split.toParts -10000 [ { amount = "100", target = "6900", vat = "1" } ]
-                    |> Expect.equal (Ok [ ToAccount { code = "6900", vat = "1", memo = "" } -10000 ])
+                    |> Expect.equal (Ok [ ToAccount { code = "6900", vat = "1", memo = "", rule = 0 } -10000 ])
         , test "anything else is an invoice number" <|
             \_ ->
                 Split.toParts 5000 [ { amount = "50", target = "INV-000123", vat = "" } ]

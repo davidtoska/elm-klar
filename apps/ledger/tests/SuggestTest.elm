@@ -37,6 +37,10 @@ suggestion kind acceptable invoiceIds =
     , supplierName = "S"
     , supplierRef = "F-1"
     , billDue = "2026-12-20"
+    , ruleId = 0
+    , ruleName = ""
+    , accountCode = ""
+    , vatCode = ""
     }
 
 
@@ -85,5 +89,13 @@ suite =
                 \_ -> Suggest.parts -800 (suggestion "bill" True []) |> Expect.equal [ PayBill 12 -800 ]
             , test "a link to the entry that is already in the ledger, for the whole line" <|
                 \_ -> Suggest.parts 800 (suggestion "existing" True []) |> Expect.equal [ Link 77 800 ]
+            , test "a bank rule posts the whole line to its account and names the rule" <|
+                \_ ->
+                    let
+                        s =
+                            suggestion "rule" True []
+                    in
+                    Suggest.parts -800 { s | ruleId = 3, accountCode = "6900", vatCode = "1", entryMemo = "Telenor" }
+                        |> Expect.equal [ ToAccount { code = "6900", vat = "1", memo = "Telenor", rule = 3 } -800 ]
             ]
         ]

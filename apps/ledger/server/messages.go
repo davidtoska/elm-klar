@@ -10,6 +10,15 @@ import "regexp"
 // forms, keyed by the English text; Server.handle applies it. New messages are written
 // with c.say where they are made.
 var nbMessages = map[string]string{
+	"Add at least one condition.":                                                                 "Legg til minst én betingelse.",
+	"A rule may have groups in two levels.":                                                       "En regel kan ha grupper i to nivåer.",
+	"A group cannot be negated.":                                                                  "En gruppe kan ikke negeres.",
+	"This condition cannot be used here.":                                                         "Denne betingelsen kan ikke brukes her.",
+	"Fill in the condition.":                                                                      "Fyll ut betingelsen.",
+	"That bank rule does not exist.":                                                              "Bankregelen finnes ikke.",
+	"Choose an active account that can be posted to.":                                             "Velg en aktiv konto som kan bokføres på.",
+	"Someone else changed this rule. Review their version before saving.":                         "Noen andre har endret regelen. Se over deres versjon før du lagrer.",
+	"The rules changed in the meantime. Load them again.":                                         "Reglene ble endret i mellomtiden. Last dem inn på nytt.",
 	"Enter the product number.":                                                                   "Skriv inn produktnummeret.",
 	"Use at most 30 characters.":                                                                  "Bruk høyst 30 tegn.",
 	"Enter the product name.":                                                                     "Skriv inn produktnavnet.",
