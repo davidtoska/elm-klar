@@ -241,4 +241,4 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `checkPage` in `scripts/lib/browser.mjs` reports the `aria-hidden` openers of `Tree` as unnamed buttons; the roles test gives them a title first.
 - The app's own faults, found by going through every address with every role and by checking a database after 30 minutes of simulation: a viewer's service page asked for alert rules (403); the overview's lists stood still beside a tile that moved; 144 seeded alerts fired again without having ended.
 - The gaps the plan foresaw (G1 to G14) all have their fallback in the app; none stopped a slice. G13 is half closed (see X15), G2 and G3 are covered by the times and the dashed series of a line chart.
-- The Simulator case of `browser-observe` failed once in seven runs on 24 Dec: the choice in the second `Select` was not taken. Not explained.
+- The Simulator case of `browser-observe` failed once in five runs on 24 Dec: the choice in the second `Select` was not taken. Not explained.
