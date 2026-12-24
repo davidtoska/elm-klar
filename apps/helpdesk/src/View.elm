@@ -42,6 +42,8 @@ import Page.Kb
 import Page.Macros
 import Page.NoAccess
 import Page.NotFound
+import Page.Organisation
+import Page.OrganisationForm
 import Page.Organisations
 import Page.Print
 import Page.Reports
@@ -525,7 +527,10 @@ allowedPage model user =
             Page.Organisations.viewList model.settings model.organisations |> Html.map OrganisationsMsg
 
         Organisation _ ->
-            Page.Organisations.viewDetail model.settings model.organisations |> Html.map OrganisationsMsg
+            Page.Organisation.view model.settings model.organisation |> Html.map OrganisationMsg
+
+        OrganisationEdit _ ->
+            Page.OrganisationForm.view model.settings model.organisationForm |> Html.map OrganisationFormMsg
 
         Notifications ->
             Layout.stack [ Layout.gap 4 ]

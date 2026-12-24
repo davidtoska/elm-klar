@@ -1,4 +1,4 @@
-module Route exposing (Route(..), fromUrl, href, inboxViews, key, listQuery, permission, title)
+module Route exposing (Route(..), back, fromUrl, href, inboxViews, key, listQuery, permission, title)
 
 {-| The pages of the application. A route is a path (`/tickets/12`); the server answers
 `index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
@@ -40,6 +40,7 @@ type Route
     | CustomerEdit Int
     | Organisations String
     | Organisation Int
+    | OrganisationEdit Int
     | Settings
     | Notifications
     | Search String
@@ -180,6 +181,9 @@ fromUrl url =
         [ "organisations", id ] ->
             String.toInt id |> Maybe.map Organisation |> Maybe.withDefault NotFound
 
+        [ "organisations", id, "edit" ] ->
+            String.toInt id |> Maybe.map OrganisationEdit |> Maybe.withDefault NotFound
+
         [ "settings" ] ->
             Settings
 
@@ -285,6 +289,9 @@ permission route =
 
         CustomerEdit _ ->
             Just "customer.write"
+
+        OrganisationEdit _ ->
+            Just "organisation.write"
 
         KbNew ->
             Just "kb.write"
@@ -409,6 +416,9 @@ href route =
 
         Organisation id ->
             "/organisations/" ++ String.fromInt id
+
+        OrganisationEdit id ->
+            "/organisations/" ++ String.fromInt id ++ "/edit"
 
         Settings ->
             "/settings"
@@ -554,6 +564,9 @@ key route =
         Organisation _ ->
             Organisations ""
 
+        OrganisationEdit _ ->
+            Organisations ""
+
         UserEdit _ ->
             Users
 
@@ -604,6 +617,19 @@ key route =
 
         other ->
             other
+
+
+{-| A page's back link: the address with "Back to macros", "Back to customer #7".
+-}
+back : Locale -> Route -> { href : String, label : String }
+back locale route =
+    let
+        name =
+            title locale route
+    in
+    { href = href route
+    , label = Locale.pick locale { nb = "Tilbake til ", en = "Back to " } ++ String.toLower (String.left 1 name) ++ String.dropLeft 1 name
+    }
 
 
 report : String -> String -> String
@@ -710,6 +736,9 @@ title locale route =
 
         Organisation id ->
             Locale.pick locale { nb = "Organisasjon #", en = "Organisation #" } ++ String.fromInt id
+
+        OrganisationEdit _ ->
+            Locale.pick locale { nb = "Rediger organisasjon", en = "Edit organisation" }
 
         Settings ->
             Locale.pick locale { nb = "Innstillinger", en = "Settings" }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -89,16 +88,4 @@ func listOrganisations(c *Ctx) (any, error) {
 		l.Where("o.account_manager_id IN ("+placeholders(len(ids))+")", ids...)
 	}
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanOrg(rows) })
-}
-
-func showOrganisation(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
-	if err != nil {
-		return nil, err
-	}
-	o, err := scanOrg(c.DB.QueryRow("SELECT "+c.orgColumnList(c.visibleTickets())+" FROM "+orgFrom+` WHERE o.id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.Fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
-	}
-	return o, err
 }

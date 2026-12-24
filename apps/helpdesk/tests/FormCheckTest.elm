@@ -8,9 +8,11 @@ into a fresh form and comes back as it was, so no two fields of the same type ar
 import Expect
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
+import Klar.Money as Money
 import Page.ArticleEdit as ArticleEdit
 import Page.CustomerForm as CustomerForm
 import Page.KbCategory as KbCategory
+import Page.OrganisationForm as OrganisationForm
 import Page.TicketNew as TicketNew
 import Test exposing (Test, describe, test)
 
@@ -66,6 +68,15 @@ suite =
                         }
                 in
                 Check.roundTrip (ArticleEdit.form Locale.en) (ArticleEdit.fillValues Locale.en) sample
+                    |> Expect.equal (Ok sample)
+        , test "the organisation form keeps every value in its own field" <|
+            \_ ->
+                let
+                    sample : OrganisationForm.Values
+                    sample =
+                        { plan = "business", mrr = Money.zero Money.sek, manager = Just 4, notes = Just "Renews in June" }
+                in
+                Check.roundTrip OrganisationForm.form OrganisationForm.fillValues sample
                     |> Expect.equal (Ok sample)
         , test "the category form keeps every value in its own field" <|
             \_ ->

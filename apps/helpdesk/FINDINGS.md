@@ -371,3 +371,10 @@ where, and the application workaround.
 - `Format.percent` takes a ratio, the server sends percent: every page divides by 100 at the one place it formats.
 - The columns `csat_requested_at` and `csat_at` existed since migration 4 but nothing wrote them, so a response rate was always 100 %. Solving now asks, a rating stores its time, and `backfillDerived` fills older rows from `resolved_at`.
 - The dashboard tile links to the report only in scope All: the report has no "mine" filter, so for Me and My queues the numbers would differ.
+
+## Slice S37 (organisation page and form)
+
+- No library gap. A form whose fields are declared with a fixed name and `Spec.label` is a constant without a language: `form`, `fields` and `init` need no `Locale`, and the DOM ids are the same in both languages (a field declared with its translated label gets `organisation-mrr-månedlig-inntekt` in Norwegian). The older forms of this app still take the language.
+- `Table` has only `remote`; rows that are already in hand are `Table.remote (Remote.Loaded rows)`.
+- Every back link outside the ticket pages said "Back to tickets"; `Route.back` now names the page it goes to.
+- The count of tickets that get another SLA plan covers every queue, also one the lead is not a member of: the save moves them all. It is a number only.

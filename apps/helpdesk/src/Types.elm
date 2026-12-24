@@ -27,6 +27,8 @@ import Page.Dashboard
 import Page.Inbox
 import Page.Kb
 import Page.Macros
+import Page.Organisation
+import Page.OrganisationForm
 import Page.Organisations
 import Page.Print
 import Page.Reports
@@ -68,6 +70,7 @@ type Session
 type Source
     = TicketFormSource
     | CustomerFormSource
+    | OrganisationFormSource
     | ArticleFormSource
 
 
@@ -88,6 +91,8 @@ type alias Model =
     , customers : Page.Customers.State
     , customer : Page.Customer.State
     , organisations : Page.Organisations.State
+    , organisation : Page.Organisation.State
+    , organisationForm : Page.OrganisationForm.State
     , inbox : Page.Inbox.State
     , macroPage : Page.Macros.State
     , sla : Page.Sla.State
@@ -130,6 +135,8 @@ type Msg
     | CustomersMsg Page.Customers.Msg
     | CustomerMsg Page.Customer.Msg
     | OrganisationsMsg Page.Organisations.Msg
+    | OrganisationMsg Page.Organisation.Msg
+    | OrganisationFormMsg Page.OrganisationForm.Msg
     | NewTicketMsg Page.TicketNew.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
     | LinkClicked Browser.UrlRequest

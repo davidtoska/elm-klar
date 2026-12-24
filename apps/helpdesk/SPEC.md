@@ -232,3 +232,8 @@ One definition (`csatOf`, `server/reports_csat.go`): customer satisfaction is th
 18. **Agents report** (`/reports/agents`, `Page/Reports/Agents.elm`, `report.read`): per assignee the tickets, solved, median first response in business minutes, share solved with one reply, share reopened, good ratings, and the assistant proposals accepted. A row opens that agent's tickets of the period.
 
 The dashboard's CSAT tile links to the report of the same 30 days in scope All.
+
+### Organisation page and form (S37, screen 12: built)
+
+19. **Organisation** (`/organisations/:id`, `Page/Organisation.elm`, `customer.read`): plan, the SLA plans its tickets get (over the queues the reader sees), account manager, domain, notes; tiles for tickets in 12 months (with a sparkline), breached in 30 days, good ratings in 90 days and MRR; the ten open tickets that are due first; its customers.
+20. **Organisation form** (`/organisations/:id/edit`, `Page/OrganisationForm.elm`, `organisation.write`): plan, MRR in the organisation's currency (0 or more), account manager (an active user) and notes (at most 2 000). Choosing another plan shows how many active tickets will get another SLA plan. The save chooses their SLA plan again and derives their clocks; solved and closed tickets keep theirs. A save on an old version is 409 and is resolved field by field.

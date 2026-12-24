@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; ports `savePreferences`, `printPage`.
 -}
 
-import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisation, fromOrganisationForm, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -33,6 +33,8 @@ import Page.Dashboard
 import Page.Inbox
 import Page.Kb
 import Page.Macros
+import Page.Organisation
+import Page.OrganisationForm
 import Page.Organisations
 import Page.Print
 import Page.Reports
@@ -104,6 +106,8 @@ init flags url key =
       , customers = Page.Customers.init
       , customer = Page.Customer.init
       , organisations = Page.Organisations.init
+      , organisation = Page.Organisation.init
+      , organisationForm = Page.OrganisationForm.init
       , inbox = Page.Inbox.init
       , macroPage = Page.Macros.init
       , sla = Page.Sla.init
@@ -385,6 +389,12 @@ update msg model =
 
         OrganisationsMsg inner ->
             fromOrganisations (Page.Organisations.update l (Route.listQuery model.route) inner model.organisations) model
+
+        OrganisationMsg inner ->
+            withContext model (\ctx -> fromOrganisation (Page.Organisation.update ctx inner model.organisation) model)
+
+        OrganisationFormMsg inner ->
+            withContext model (\ctx -> fromOrganisationForm (Page.OrganisationForm.update ctx inner model.organisationForm) model)
 
         InboxMsg inner ->
             withContext model (\ctx -> fromInbox (Page.Inbox.update ctx inner model.inbox) model)

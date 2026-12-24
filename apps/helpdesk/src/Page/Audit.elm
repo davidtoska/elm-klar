@@ -142,7 +142,7 @@ fields l people =
 
 actions : List String
 actions =
-    [ "auth.switch", "automation.create", "automation.update", "customer.create", "customer.update", "macro.delete", "sla.update", "tag.create", "ticket.bulk", "ticket.create", "ticket.followers", "ticket.macro", "ticket.snooze", "ticket.takeNext", "ticket.update", "user.create", "user.preferences", "user.profile", "user.update", "view.create", "view.delete", "view.update" ]
+    [ "auth.switch", "automation.create", "automation.update", "customer.create", "customer.update", "macro.delete", "organisation.update", "sla.update", "tag.create", "ticket.bulk", "ticket.create", "ticket.followers", "ticket.macro", "ticket.snooze", "ticket.takeNext", "ticket.update", "user.create", "user.preferences", "user.profile", "user.update", "view.create", "view.delete", "view.update" ]
 
 
 url : Locale -> List Api.User -> ServerList.Request -> String

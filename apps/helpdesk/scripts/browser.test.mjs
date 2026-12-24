@@ -649,6 +649,7 @@ test('J8b Saved view: a view saved with a hidden column draws without it when it
   const headers = () => page.evaluate('Array.from(document.querySelectorAll("thead th")).map(h => h.textContent.trim())');
   assert.ok((await headers()).some(h => h.startsWith('Priority')), 'Priority is a default column');
   await page.click('#tickets-trigger-columns');
+  await page.wait('Array.from(document.querySelectorAll("label")).some(x => x.textContent.trim() === "Priority")', 'the column choices');
   await page.evaluate('(() => { const l = Array.from(document.querySelectorAll("label")).find(x => x.textContent.trim() === "Priority"); (l.control || document.getElementById(l.htmlFor)).click(); })()');
   await page.click('button', 'Done');
   await page.wait('!Array.from(document.querySelectorAll("thead th")).some(h => h.textContent.trim().startsWith("Priority"))', 'Priority hidden');

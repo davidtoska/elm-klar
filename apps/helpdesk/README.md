@@ -81,6 +81,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S37 (organisation): `GET /api/organisations/{id}` (`customer.read`) also carries `notes`, `version`, `slaPlans`, twelve `months`, the ten `openTickets` due first and `allowed.edit`. `GET /api/organisations/{id}/plan-changes?plan=` and `PUT /api/organisations/{id}` (`organisation.write`): the first counts, the second moves, the active tickets that get another SLA plan (`slaPlanChanges`).
+
 S38 (reports): `GET /api/reports/csat` and `/api/reports/agents` (`report.read`; the same `from`, `to`, `queue` as the other reports). The dashboard's `csat` tile carries `query`, the period of the report with the same number.
 
 S34 (articles): `POST /api/kb/articles`, `PUT /api/kb/articles/{id}`, `POST /api/kb/articles/{id}/status` (`kb.write`; deciding needs `kb.publish`), `GET /api/kb/articles/{id}/revisions` (`kb.read`), `POST /api/kb/articles/{id}/restore`, `POST /api/kb/categories`, `PUT /api/kb/categories/{id}` (`kb.publish`); `POST /api/tickets/{id}/messages` takes `articleIds`; `GET /api/reports/volume` has `gaps`.

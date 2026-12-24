@@ -25,6 +25,8 @@ import Page.Inbox
 import Page.Kb
 import Page.Macro
 import Page.Macros
+import Page.Organisation
+import Page.OrganisationForm
 import Page.Organisations
 import Page.Print
 import Page.Reports
@@ -250,7 +252,18 @@ loadAllowed user model =
             fromOrganisations (Page.Organisations.openList l query model.organisations) model
 
         Organisation id ->
-            fromOrganisations (Page.Organisations.openDetail l id model.organisations) model
+            let
+                ( organisation, cmd ) =
+                    Page.Organisation.open ctx id model.organisation
+            in
+            ( { model | organisation = organisation }, Cmd.map OrganisationMsg cmd )
+
+        OrganisationEdit id ->
+            let
+                ( organisationForm, cmd ) =
+                    Page.OrganisationForm.open ctx id model.organisationForm
+            in
+            ( { model | organisationForm = organisationForm }, Cmd.map OrganisationFormMsg cmd )
 
         _ ->
             ( model, Cmd.none )

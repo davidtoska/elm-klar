@@ -572,7 +572,7 @@ view settings state =
                     Remote.map (\_ -> ()) state.options
     in
     Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title title, PageHeader.backLink { href = Route.href Route.Automations, label = Copy.back l } ]
+        [ PageHeader.view [ PageHeader.title title, PageHeader.backLink (Route.back l Route.Automations) ]
         , Layout.stack [ Layout.gap 4, Layout.id "automation-form-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "automation-form-region", RemoteView.loadingLabel (Copy.p l "Laster" "Loading"), RemoteView.settings settings ]

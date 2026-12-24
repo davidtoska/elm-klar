@@ -494,7 +494,7 @@ view settings state =
                     Copy.p l "Ny makro" "New macro"
     in
     Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title title, PageHeader.backLink { href = Route.href Route.Macros, label = Copy.back l } ]
+        [ PageHeader.view [ PageHeader.title title, PageHeader.backLink (Route.back l Route.Macros) ]
         , Layout.stack [ Layout.gap 4, Layout.id "macro-form-body" ]
             (case state.target of
                 Just (Edit _) ->

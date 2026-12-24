@@ -579,10 +579,10 @@ view settings options state =
         back =
             case state.target of
                 Just (Edit id) ->
-                    { href = Route.href (Route.Customer id), label = Copy.back l }
+                    Route.back l (Route.Customer id)
 
                 _ ->
-                    { href = Route.href (Route.Customers ""), label = Copy.back l }
+                    Route.back l (Route.Customers "")
 
         body =
             formBody settings options state

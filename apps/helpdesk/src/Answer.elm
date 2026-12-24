@@ -13,6 +13,8 @@ module Answer exposing
     , fromKb
     , fromMacros
     , fromNewTicket
+    , fromOrganisation
+    , fromOrganisationForm
     , fromOrganisations
     , fromPrint
     , fromReports
@@ -61,6 +63,8 @@ import Page.Dashboard
 import Page.Inbox
 import Page.Kb
 import Page.Macros
+import Page.Organisation
+import Page.OrganisationForm
 import Page.Organisations
 import Page.Print
 import Page.Reports
@@ -88,6 +92,7 @@ syncGuard model =
             model.guard
                 |> LeaveGuard.setDirty TicketFormSource (Page.TicketNew.isDirty model.newTicket)
                 |> LeaveGuard.setDirty CustomerFormSource (Page.CustomerForm.isDirty model.customerForm)
+                |> LeaveGuard.setDirty OrganisationFormSource (Page.OrganisationForm.isDirty model.organisationForm)
                 |> LeaveGuard.setDirty ArticleFormSource (Page.Kb.isDirty model.kb)
     }
 
@@ -101,7 +106,7 @@ withExpiry cmd model =
             resetSession (Just (Copy.signedOutNotice (locale model))) model
     in
     -- A form someone was filling in is kept: after signing in again the draft is still there.
-    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
+    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, organisationForm = model.organisationForm, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
 
 
 {-| A page of the older kind answers `Stay` or `Expired`.
@@ -340,6 +345,16 @@ fromOrganisations ( state, cmd, out ) model =
             staying (out == Page.Organisations.Expired) (Cmd.map OrganisationsMsg cmd) { model | organisations = state }
 
 
+fromOrganisation : ( Page.Organisation.State, Cmd Page.Organisation.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
+fromOrganisation ( state, cmd, out ) model =
+    following out (Cmd.map OrganisationMsg cmd) { model | organisation = state }
+
+
+fromOrganisationForm : ( Page.OrganisationForm.State, Cmd Page.OrganisationForm.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
+fromOrganisationForm ( state, cmd, out ) model =
+    following out (Cmd.map OrganisationFormMsg cmd) (syncGuard { model | organisationForm = state })
+
+
 fromNewTicket : ( Page.TicketNew.State, Cmd Page.TicketNew.Msg, Page.TicketNew.Out ) -> Model -> ( Model, Cmd Msg )
 fromNewTicket ( state, cmd, out ) model0 =
     let
@@ -395,6 +410,8 @@ resetSession notice model =
         , kb = Page.Kb.init (locale model)
         , palette = Palette.init
         , organisations = Page.Organisations.init
+        , organisation = Page.Organisation.init
+        , organisationForm = Page.OrganisationForm.init
         , writes = model.writes + 1
         , newTicket = Page.TicketNew.init (locale model)
         , customerForm = Page.CustomerForm.init (locale model)
@@ -455,6 +472,12 @@ fromGuard inner model =
 
                     else
                         next.customerForm
+                , organisationForm =
+                    if List.member OrganisationFormSource givenUp then
+                        Page.OrganisationForm.init
+
+                    else
+                        next.organisationForm
                 , kb =
                     if List.member ArticleFormSource givenUp then
                         Page.Kb.init l
