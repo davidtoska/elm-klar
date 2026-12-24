@@ -1322,7 +1322,7 @@ migrations at the end; uses no insert without a column list.
   Done when: J13 and J13b pass; `TestNoRoomDoubleBooked` (four writers), `TestRoomBusyListsClashesAndAlternatives`, `TestRecurringBookingSkipsListedDates`, `TestRoomBeyondHorizonRefused`, `TestHorizonExtensionKeepsNoDoubleBooking`, `TestRoomPolicyApprovalAndRestricted`, `TestRoomCapacityIsAWarning`, `TestPendingRequestDoesNotBlock` pass; `TestSeedRoomsNeverOverlap` now uses `busyOf`; the frozen workplace path "Schedule deadline & invite assignee" still passes its Go test.
   Verify: V.
 
-- [x] HASH_N15A (24 Dec 2026: replies.go, Page/Inbox.elm, Page/Event/Reply.elm, browser-inbox.test.mjs 4/4, frozen files green; the details dialog keeps its frozen "Going?" control instead of a SplitButton, the note is in the inbox and on the event page) **N15a Replies, inbox, tally** (sonnet; needs N10) **F**
+- [x] ef79eaeb (24 Dec 2026: replies.go, Page/Inbox.elm, Page/Event/Reply.elm, browser-inbox.test.mjs 4/4, frozen files green; the details dialog keeps its frozen "Going?" control instead of a SplitButton, the note is in the inbox and on the event page) **N15a Replies, inbox, tally** (sonnet; needs N10) **F**
   Goal: the reply half of section 5 E, with the invitation shown inside its day.
   Server: `replies.go`: `respond` with comment and scope (`occurrence_responses`), `GET api/invitations`, `POST api/invitations/respond`.
   Client: the "Meeting invitations" `WorkQueue` section on `#/invitations` above the frozen sections (context `TimeGrid.day`, keys `y` / `m` / `n`, `BulkBar`); reply `SplitButton` with note on detail and in the details dialog; tally and notes on detail.
@@ -1330,7 +1330,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: reply to one occurrence (keep series replies).
 
-- [ ] **N12 Rooms board and request queue** (sonnet; needs N11a)
+- [x] HASH_N12 (24 Dec 2026: rooms_board.go, room_requests.go, Page/Rooms/Board.elm and Requests.elm, browser-board.test.mjs 4/4; a clash the board can see is refused before the dialog, others by R2) **N12 Rooms board and request queue** (sonnet; needs N11a)
   Goal: the facilities workflow of the demo script.
   Server: `rooms_board.go`: `GET api/rooms/board`; `room_requests.go`: `GET api/room-requests`, `decide` (accept, decline, move; overlapping pending declined; notifications `room.accepted`, `room.declined`).
   Client: `Page/Rooms/Board.elm` (`TimeGrid.resources`, 12 per page, drag to book with the quick dialog, drag own booking to another room or time, spring-back with the reason), `Page/Rooms/Requests.elm` (`WorkQueue`, context day grid, keys `a` / `x` / `m`, age badge).

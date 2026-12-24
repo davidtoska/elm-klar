@@ -22,6 +22,8 @@ type Page
     | InvitationsPage
     | ImportPage
     | EventsPage
+    | RoomsPage
+    | RoomRequestsPage
     | EventPage
     | EventEditPage
     | NotFoundPage
@@ -44,6 +46,8 @@ type Route
     | Invitations
     | Import
     | Events
+    | RoomsBoard (Maybe { site : String, date : Date })
+    | RoomRequests
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | NotFound
@@ -60,6 +64,24 @@ parse url =
 
         [ "", "events" ] ->
             Events
+
+        [ "", "rooms" ] ->
+            RoomsBoard Nothing
+
+        [ "", "rooms", "board", site, iso ] ->
+            case ( Url.percentDecode site, Date.fromIso iso ) of
+                ( Just id, Just date ) ->
+                    if String.isEmpty id then
+                        NotFound
+
+                    else
+                        RoomsBoard (Just { site = id, date = date })
+
+                _ ->
+                    NotFound
+
+        [ "", "room-requests" ] ->
+            RoomRequests
 
         [ "", "event", "new" ] ->
             EventEdit Nothing
@@ -130,6 +152,15 @@ href route =
         Events ->
             "#/events"
 
+        RoomsBoard Nothing ->
+            "#/rooms"
+
+        RoomsBoard (Just t) ->
+            "#/rooms/board/" ++ Url.percentEncode t.site ++ "/" ++ Date.toIso t.date
+
+        RoomRequests ->
+            "#/room-requests"
+
         EventDetail target ->
             "#/event/"
                 ++ Url.percentEncode target.calendarId
@@ -173,6 +204,12 @@ page route =
 
         Events ->
             EventsPage
+
+        RoomsBoard _ ->
+            RoomsPage
+
+        RoomRequests ->
+            RoomRequestsPage
 
         EventDetail _ ->
             EventPage
@@ -233,6 +270,12 @@ title locale route =
 
         Events ->
             pick "Events · Calendar" "Hendelser · Kalender"
+
+        RoomsBoard _ ->
+            pick "Rooms · Calendar" "Rom · Kalender"
+
+        RoomRequests ->
+            pick "Room requests · Calendar" "Romforespørsler · Kalender"
 
         EventDetail _ ->
             pick "Event · Calendar" "Hendelse · Kalender"

@@ -5,6 +5,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -316,6 +317,28 @@ func roomsOfView(ev object) []object {
 	return out
 }
 
+// keepDecisions: an edit that leaves the time and the rule alone does not ask again for a room
+// that was approved or declined.
+func keepDecisions(rooms []object, ev, existing object) {
+	if existing == nil {
+		return
+	}
+	for _, field := range []string{"start", "end", "recurrence"} {
+		a, _ := json.Marshal(ev[field])
+		b, _ := json.Marshal(existing[field])
+		if string(a) != string(b) {
+			return
+		}
+	}
+	for _, room := range rooms {
+		for _, old := range existingRooms(existing) {
+			if room["email"] == old["email"] && room["responseStatus"] == "needsAction" {
+				keepReply(room, old)
+			}
+		}
+	}
+}
+
 // attachRooms writes the rooms of a POST or PATCH into the record, after R1 (too far ahead),
 // R3 and R4, and registers the plan R2 reads (skipRoomOn). The returned function removes
 // the plan and must be called after putEvent. A PATCH that names no rooms keeps the old ones.
@@ -354,6 +377,7 @@ func attachRooms(c *Ctx, in *eventInput, ev, existing object, startUTC, endUTC i
 	if len(fields) > 0 {
 		return nil, release, fieldProblem(c, fields)
 	}
+	keepDecisions(rooms, ev, existing)
 	attendees := objects(ev["attendees"])
 	if len(attendees) == 0 {
 		organizer := obj(ev["organizer"])

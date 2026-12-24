@@ -1,7 +1,7 @@
 module App exposing
     ( Auth(..), Model, Msg(..), Source(..)
     , contextOf, contextFor, anyContext, isSignedIn, working
-    , pageShortcuts, missingPermission, inviteCount
+    , pageShortcuts, missingPermission, inviteCount, navEntries
     )
 
 {-| The shell's model and messages, and the questions the update and the view both ask of
@@ -9,7 +9,7 @@ them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
 @docs Auth, Model, Msg, Source
 @docs contextOf, contextFor, anyContext, isSignedIn, working
-@docs pageShortcuts, missingPermission, inviteCount
+@docs pageShortcuts, missingPermission, inviteCount, navEntries
 
 -}
 
@@ -25,13 +25,17 @@ import Klar.Menu as Menu
 import Klar.Remote exposing (Problem)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.SideNav as SideNav
 import Klar.Toast as Toast
+import Navigation
 import Page.Calendar as Calendar
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
+import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Requests as RoomRequests
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Page(..), Route)
@@ -75,6 +79,8 @@ type alias Model =
     , eventsQuery : String
     , eventPage : EventDetailPage.Model
     , eventEdit : EventEditPage.Model
+    , rooms : RoomsBoard.Model
+    , roomRequests : RoomRequests.Model
     , guard : LeaveGuard.Guard Source Route
     }
 
@@ -115,6 +121,8 @@ type Msg
     | ImportMsg Import.Msg
     | EventsMsg Events.Msg
     | EventMsg EventDetailPage.Msg
+    | RoomsMsg RoomsBoard.Msg
+    | RoomRequestsMsg RoomRequests.Msg
     | EventEditMsg EventEditPage.Msg
     | ShortcutMsg Shortcut.Msg
 
@@ -177,6 +185,9 @@ pageShortcuts model =
         ( InvitationsPage, Just ctx ) ->
             Inbox.shortcuts InboxMsg ctx model.inbox
 
+        ( RoomRequestsPage, Just ctx ) ->
+            RoomRequests.shortcuts RoomRequestsMsg ctx model.roomRequests
+
         _ ->
             calendarShortcuts model
 
@@ -220,6 +231,12 @@ missingPermission model =
         EventPage ->
             lacking "calendar.read" model
 
+        RoomsPage ->
+            lacking "room.read" model
+
+        RoomRequestsPage ->
+            lacking "room.decide" model
+
         EventEditPage ->
             lacking "calendar.write" model
 
@@ -234,6 +251,13 @@ lacking permission model =
 
     else
         Just permission
+
+
+{-| The side navigation for the person, their role and language.
+-}
+navEntries : Model -> List (SideNav.Entry Page Msg)
+navEntries model =
+    Navigation.entries { invitations = inviteCount model, permissions = model.permissions, locale = Settings.locale model.settings }
 
 
 inviteCount : Model -> Int

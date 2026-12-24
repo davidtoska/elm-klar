@@ -1,11 +1,12 @@
 module Navigation exposing (entries, keys)
 
-{-| The side navigation: the four pages, with the number of invitations waiting on the
-invitations page.
+{-| The side navigation: the pages a person may open, with the number of invitations waiting on
+the invitations page. The room requests are only listed for those who decide them.
 -}
 
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.SideNav as SideNav
 import Route exposing (Page(..))
 
@@ -30,6 +31,12 @@ keys =
                 EventsPage ->
                     "events"
 
+                RoomsPage ->
+                    "rooms"
+
+                RoomRequestsPage ->
+                    "room-requests"
+
                 -- Not entries of the navigation: `Route.navPage` stands another page in for them.
                 EventPage ->
                     "event"
@@ -40,21 +47,34 @@ keys =
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, EventsPage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, EventsPage, RoomsPage, RoomRequestsPage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
-entries : Int -> List (SideNav.Entry Page msg)
-entries invitations =
-    [ SideNav.item keys { key = CalendarPage, label = "Calendar", href = "#/" } |> SideNav.withIcon Icon.calendar
-    , SideNav.item keys { key = EventsPage, label = "Events", href = "#/events" } |> SideNav.withIcon Icon.list
-    , SideNav.item keys { key = WorkplacePage, label = "Company workspace", href = "#/workplace" }
-    , SideNav.item keys { key = InvitationsPage, label = "Invitations", href = "#/invitations" }
-        |> SideNav.withIcon Icon.mail
-        |> (if invitations > 0 then
-                SideNav.withCount invitations
+entries : { invitations : Int, permissions : List String, locale : Locale } -> List (SideNav.Entry Page msg)
+entries config =
+    let
+        item page en nb href =
+            SideNav.item keys { key = page, label = Locale.pick config.locale { en = en, nb = nb }, href = href }
+    in
+    List.concat
+        [ [ item CalendarPage "Calendar" "Kalender" "#/" |> SideNav.withIcon Icon.calendar
+          , item EventsPage "Events" "Hendelser" "#/events" |> SideNav.withIcon Icon.list
+          , item RoomsPage "Rooms" "Rom" "#/rooms" |> SideNav.withIcon Icon.building
+          ]
+        , if List.member "room.decide" config.permissions then
+            [ item RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" |> SideNav.withIcon Icon.inbox ]
 
-            else
-                identity
-           )
-    , SideNav.item keys { key = ImportPage, label = "Connections and import", href = "#/import" } |> SideNav.withIcon Icon.upload
-    ]
+          else
+            []
+        , [ item WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" |> SideNav.withIcon Icon.briefcase
+          , item InvitationsPage "Invitations" "Invitasjoner" "#/invitations"
+                |> SideNav.withIcon Icon.mail
+                |> (if config.invitations > 0 then
+                        SideNav.withCount config.invitations
+
+                    else
+                        identity
+                   )
+          , item ImportPage "Connections and import" "Tilkoblinger og import" "#/import" |> SideNav.withIcon Icon.upload
+          ]
+        ]

@@ -450,6 +450,10 @@ view ctx model =
                     [ if mayReply ctx then
                         bulk ctx model
 
+                      else if List.isEmpty ctx.permissions then
+                        -- the session has not said yet what this person may do
+                        Html.text ""
+
                       else
                         Alert.view [ Alert.tone Theme.Info, Alert.compact, Alert.settings ctx.settings ] (Copy.mayNot l)
                     , queueView ctx model

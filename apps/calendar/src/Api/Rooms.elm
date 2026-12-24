@@ -1,4 +1,4 @@
-module Api.Rooms exposing (Alternative, Clash, Floor, Room, Site, clashOf, tree)
+module Api.Rooms exposing (Alternative, Clash, Floor, Room, Site, clashOf, roomDecoder, tree)
 
 {-| The rooms of a meeting (N11a): `GET api/rooms/tree` gives every active room as
 Site > Floor > Room with the time the room is busy until, for the time the form shows, and a

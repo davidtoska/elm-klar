@@ -15,6 +15,7 @@ module Page.Calendar exposing
     , returnFocus
     , scrollToMorning
     , setSecondZone
+    , shownDate
     , signedOut
     , tick
     , update
@@ -199,6 +200,13 @@ enter =
 openRoute : Mode -> Date -> Model -> Model
 openRoute mode date model =
     showFocus { model | mode = mode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+
+
+{-| The day the calendar stands on.
+-}
+shownDate : Model -> Date
+shownDate model =
+    model.focus
 
 
 {-| The first load of a demo opens the week the demo data lives in, unless the
@@ -421,7 +429,7 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
         MoveMsg inner ->
-            case Move.update inner model.move of
+            case Move.update (Context.locale ctx) inner model.move of
                 ( move, cmd, Move.Working ) ->
                     ( { model | move = move }, Cmd.map MoveMsg cmd, [] )
 
@@ -737,9 +745,9 @@ findOccurrence ctx key model =
 
 {-| The dialog a move of a series or a meeting with guests opens, for `AppShell.overlays`.
 -}
-overlays : Model -> List (Overlay Msg)
-overlays model =
-    [ Klar.Overlay.map MoveMsg (Move.view model.move) ]
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ Klar.Overlay.map MoveMsg (Move.view ctx.settings model.move) ]
 
 
 {-| A finished gesture on the grid. A new event opens the editor with that time; a

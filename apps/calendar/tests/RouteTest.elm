@@ -30,7 +30,7 @@ allModes =
 
 routes : List Route
 routes =
-    [ Home, Workplace, Invitations, Import, Events, NotFound ]
+    [ Home, Workplace, Invitations, Import, Events, RoomsBoard Nothing, RoomsBoard (Just { site = "new york/1", date = day }), RoomRequests, NotFound ]
         ++ List.map (\mode -> Dated mode day) allModes
         ++ [ EventDetail { calendarId = "olga@example.org", eventId = "ev 1/odd", at = Nothing }
            , EventDetail { calendarId = "team/ops", eventId = "abc123", at = Just 1767000000000 }
@@ -78,6 +78,6 @@ suite =
         , test "every route belongs to a page" <|
             \_ ->
                 List.map Route.page routes
-                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.EventPage, Route.NotFoundPage ])
+                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.RoomsPage, Route.RoomRequestsPage, Route.EventPage, Route.NotFoundPage ])
                     |> Expect.equal True
         ]

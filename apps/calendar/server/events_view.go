@@ -68,7 +68,6 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 	item["title"] = col.summary
 	item["location"] = col.location
 	item["organizer"] = col.organizer
-	item["attendeeCount"] = col.attendees
 	item["status"] = col.status
 	item["tentative"] = col.status == "tentative"
 	item["eventType"] = col.eventType
@@ -86,10 +85,14 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 			item["rule"] = col.rrule
 		}
 	}
+	people := 0 // a room is no guest: a move must not ask "1 guest will be asked to reply again"
 	for _, p := range objects(ev["attendees"]) {
 		if p["resource"] == true {
 			item["hasRoom"] = true
+		} else {
+			people++
 		}
 	}
+	item["attendeeCount"] = people
 	return item
 }

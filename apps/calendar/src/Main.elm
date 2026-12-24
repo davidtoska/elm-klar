@@ -11,7 +11,7 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, inviteCount, isSignedIn, pageShortcuts, working)
+import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, isSignedIn, navEntries, pageShortcuts, working)
 import AppView
 import Browser
 import Browser.Navigation as Nav
@@ -34,6 +34,8 @@ import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
+import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Requests as RoomRequests
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Page(..), Route(..))
@@ -90,7 +92,7 @@ init flags url key =
         ( clock, clockCmd ) =
             Clock.init
     in
-    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries 0) (Route.navPage page)
+    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Route.navPage page)
       , page = page
       , route = route
       , key = key
@@ -106,6 +108,8 @@ init flags url key =
       , permissions = []
       , people = []
       , inbox = Inbox.init
+      , rooms = RoomsBoard.init
+      , roomRequests = RoomRequests.init
       , toasts = Toast.init "toasts"
       , work = Work.init 0
       , calendar = Calendar.init route
@@ -241,6 +245,9 @@ update msg model =
                 , signIn = SignIn.idle model.signIn
                 , calendar = Calendar.signedOut model.calendar
                 , inbox = Inbox.init
+                , permissions = []
+                , rooms = RoomsBoard.init
+                , roomRequests = RoomRequests.init
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
                 , events = Events.init
@@ -266,9 +273,17 @@ update msg model =
                 ( withZone, zoneCmd ) =
                     Calendar.setSecondZone session.secondZone withDemo
             in
-            ( { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withZone }
+            ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withZone }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
             )
+                |> andThen
+                    (\next ->
+                        if next.page == RoomRequestsPage || next.route == Route.RoomsBoard Nothing then
+                            enterRoute False next
+
+                        else
+                            ( next, Cmd.none )
+                    )
 
         GotSession (Err _) ->
             ( model, Cmd.none )
@@ -286,6 +301,12 @@ update msg model =
 
         GotPeople result ->
             ( { model | people = Result.withDefault model.people result }, Cmd.none )
+
+        RoomsMsg inner ->
+            withContext model (\ctx -> RoomsBoard.update ctx inner model.rooms |> lift (\s -> { model | rooms = s }) RoomsMsg)
+
+        RoomRequestsMsg inner ->
+            withContext model (\ctx -> RoomRequests.update ctx inner model.roomRequests |> lift (\s -> { model | roomRequests = s }) RoomRequestsMsg)
 
         InboxMsg inner ->
             Inbox.update (anyContext model) inner model.inbox
@@ -351,7 +372,7 @@ addressChanged url shell shellCmd model =
                 _ ->
                     model.calendar
     in
-    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) (Route.navPage page) shell }
+    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Route.navPage page) shell }
     , Cmd.batch
         [ shellCmd
         , if not (isSignedIn model) then
@@ -526,6 +547,17 @@ enterRoute alreadyThere model =
             else
                 withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> withEditor s model) (Cmd.map EventEditMsg))
 
+        ( RoomsPage, Route.RoomsBoard target ) ->
+            withContext model (\ctx -> RoomsBoard.enter ctx (Calendar.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
+
+        ( RoomRequestsPage, _ ) ->
+            if List.member "room.decide" model.permissions then
+                RoomRequests.load model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
+
+            else
+                -- Not known yet, or not allowed: `GotSession` asks again.
+                ( model, Cmd.none )
+
         ( InvitationsPage, _ ) ->
             loadInbox model
 
@@ -575,8 +607,11 @@ loadInbox model =
 -}
 withInbox : Inbox.Model -> Model -> Model
 withInbox inbox model =
-    let
-        next =
-            { model | inbox = inbox }
-    in
-    { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) (Route.navPage model.page) model.shell }
+    withNavigation { model | inbox = inbox }
+
+
+{-| The navigation follows the count, the permissions and the language.
+-}
+withNavigation : Model -> Model
+withNavigation model =
+    { model | shell = AppShell.setPage (navEntries model) (Route.navPage model.page) model.shell }

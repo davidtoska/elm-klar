@@ -8,7 +8,7 @@ the page of the route. Moved out of `Main` (N9, B25).
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), contextFor, inviteCount, missingPermission, pageShortcuts)
+import App exposing (Auth(..), Model, Msg(..), contextFor, missingPermission, navEntries, pageShortcuts)
 import Browser
 import Dialogs
 import Html exposing (Html)
@@ -26,7 +26,6 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Toast as Toast
-import Navigation
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
 import Page.Event as EventDetailPage
@@ -35,6 +34,8 @@ import Page.Events as Events
 import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.Invitations as Invitations
+import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Requests as RoomRequests
 import Page.SignIn as SignIn
 import Page.Status as Status
 import Preferences
@@ -97,7 +98,7 @@ viewShell user model =
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (pageShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays model.calendar) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -130,6 +131,12 @@ viewShell user model =
             ( Nothing, EventsPage ) ->
                 Events.view ctx model.events |> Html.map EventsMsg
 
+            ( Nothing, RoomsPage ) ->
+                RoomsBoard.view ctx model.rooms |> Html.map RoomsMsg
+
+            ( Nothing, RoomRequestsPage ) ->
+                RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg
+
             ( Nothing, ImportPage ) ->
                 Import.viewPage ctx
                     { google = Work.viewGoogle model.work |> Html.map WorkMsg
@@ -142,7 +149,7 @@ viewShell user model =
 viewSidebar : Model -> Html Msg
 viewSidebar model =
     Layout.stack [ Layout.gap 4, Layout.padding 3 ]
-        (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries (inviteCount model)), SideNav.ariaLabel "Pages" ] model.shell
+        (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel "Pages" ] model.shell
             :: CalendarView.viewSidebar
                 { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf }
                 model.clock.today

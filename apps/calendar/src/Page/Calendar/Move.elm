@@ -12,11 +12,14 @@ Idempotency-Key. A single event or scope "this" then offers Undo, which is a PAT
 import Api exposing (Failure)
 import Api.EventEdit as EventEdit
 import Context exposing (Context, Out(..), Undoable)
+import Copy.Move as Copy
 import Json.Encode as Encode
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
@@ -53,10 +56,12 @@ askFor ctx occ when =
     , originalStartMs = Maybe.map .startMs occ.served |> Maybe.withDefault 0
     , guests = Maybe.map (\s -> max 0 (s.attendeeCount - 1)) occ.served |> Maybe.withDefault 0
     , recurring = Maybe.map .recurring occ.served |> Maybe.withDefault False
+    , swap = Nothing
     }
 
 
-{-| What a gesture asks for: the new time as wall clock in `zone`, the occurrence's start.
+{-| What a gesture asks for: the new time as wall clock in `zone`, the occurrence's start, and
+on the rooms board the room it leaves and the one it goes to.
 -}
 type alias Ask =
     { calendarId : String
@@ -69,6 +74,7 @@ type alias Ask =
     , originalStartMs : Int
     , guests : Int
     , recurring : Bool
+    , swap : Maybe { from : String, to : String }
     }
 
 
@@ -143,8 +149,8 @@ undo millis u model =
     )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Step )
-update msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg, Step )
+update l msg model =
     case msg of
         DialogMsg m ->
             ConfirmDialog.update m model.dialog
@@ -193,7 +199,21 @@ update msg model =
                         , zone = ask.zone
                         , rrule = editor.rrule
                         , guests = editor.guests
-                        , rooms = editor.rooms
+                        , rooms =
+                            case ask.swap of
+                                Just swap ->
+                                    List.map
+                                        (\room ->
+                                            if room == swap.from then
+                                                swap.to
+
+                                            else
+                                                room
+                                        )
+                                        editor.rooms
+
+                                Nothing ->
+                                    editor.rooms
                         , skipRoomOn = []
                         , location = editor.location
                         , visibility = editor.visibility
@@ -210,7 +230,7 @@ update msg model =
             )
 
         GotEditor _ _ (Err failure) ->
-            refused failure model
+            refused l failure model
 
         Saved ask scope key (Ok _) ->
             let
@@ -220,36 +240,36 @@ update msg model =
                 done =
                     { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
             in
-            if scope == "" || scope == "this" then
+            if (scope == "" || scope == "this") && ask.swap == Nothing then
                 ( done
                 , Cmd.map DialogMsg cmd
-                , Finished True [ OfferUndo ("\"" ++ ask.title ++ "\" was moved.") { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
+                , Finished True [ OfferUndo (Copy.moved l ask.title) { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
                 )
 
             else
-                ( done, Cmd.map DialogMsg cmd, Finished True [ Notify Theme.Success ("\"" ++ ask.title ++ "\" was changed.") ] )
+                ( done, Cmd.map DialogMsg cmd, Finished True [ Notify Theme.Success (Copy.changed l ask.title) ] )
 
         Saved _ _ _ (Err failure) ->
-            refused failure model
+            refused l failure model
 
         Undone title (Ok _) ->
-            ( model, Cmd.none, Finished False [ Notify Theme.Success ("The change of \"" ++ title ++ "\" was undone.") ] )
+            ( model, Cmd.none, Finished False [ Notify Theme.Success (Copy.undone l title) ] )
 
         Undone _ (Err failure) ->
-            ( model, Cmd.none, Finished False [ Notify Theme.Danger ("The change could not be undone: " ++ failure.message) ] )
+            ( model, Cmd.none, Finished False [ Notify Theme.Danger (Copy.notUndone l failure.message) ] )
 
 
 {-| The server said no: the draft goes, the event springs back and the toast says why.
 -}
-refused : Failure -> Model -> ( Model, Cmd Msg, Step )
-refused failure model =
+refused : Locale -> Failure -> Model -> ( Model, Cmd Msg, Step )
+refused l failure model =
     let
         ( dialog, cmd ) =
             ConfirmDialog.close model.dialog
     in
     ( { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
     , Cmd.map DialogMsg cmd
-    , Finished False [ Notify Theme.Danger ("The event could not be moved: " ++ failure.message) ]
+    , Finished False [ Notify Theme.Danger (Copy.notMoved l failure.message) ]
     )
 
 
@@ -262,18 +282,12 @@ scopeOf ask model =
         ""
 
 
-guestLine : Int -> String
-guestLine n =
-    if n == 1 then
-        "1 guest will be asked to reply again."
-
-    else
-        String.fromInt n ++ " guests will be asked to reply again."
-
-
-view : Model -> Overlay Msg
-view model =
+view : Settings -> Model -> Overlay Msg
+view settings model =
     let
+        l =
+            Settings.locale settings
+
         ask =
             model.asking
 
@@ -286,8 +300,8 @@ view model =
         scopes =
             if recurring then
                 [ Radio.view
-                    [ Radio.label "Which events?"
-                    , Radio.options [ Radio.option "this" "This event", Radio.option "following" "This and following events", Radio.option "all" "All events" ]
+                    [ Radio.label (Copy.which l)
+                    , Radio.options [ Radio.option "this" (Copy.this l), Radio.option "following" (Copy.following l), Radio.option "all" (Copy.all l) ]
                     , Radio.selected (Just model.scope)
                     , Radio.onChange SetScope
                     , Radio.id "move-scope"
@@ -299,7 +313,7 @@ view model =
 
         text =
             if guests > 0 then
-                [ ConfirmDialog.message (guestLine guests) ]
+                [ ConfirmDialog.message (Copy.guests l guests) ]
 
             else
                 []
@@ -307,15 +321,16 @@ view model =
     ConfirmDialog.view DialogMsg
         ([ ConfirmDialog.onConfirm Confirm
          , ConfirmDialog.onCancel Cancel
-         , ConfirmDialog.confirmLabel "Move"
+         , ConfirmDialog.confirmLabel (Copy.move l)
+         , ConfirmDialog.settings settings
          , ConfirmDialog.body scopes
          ]
             ++ text
         )
         model.dialog
         (if recurring then
-            "Change a repeating event"
+            Copy.repeating l
 
          else
-            "Move the event?"
+            Copy.question l
         )

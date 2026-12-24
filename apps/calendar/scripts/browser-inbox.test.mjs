@@ -50,7 +50,7 @@ const invite = async (title, start, end, extra = {}) => {
 };
 // A real press on the row, so the focus follows it.
 const openRow = async title => {
-  const row = `[...document.querySelectorAll('#invitation-queue *')].filter(e => e.textContent.trim() === ${JSON.stringify(title)} && !/^H/.test(e.tagName)).at(-1)`;
+  const row = `[...document.querySelectorAll('[id^="invitation-queue-item-"]')].find(e => e.innerText.split('\\n')[0].trim() === ${JSON.stringify(title)})`;
   await page.wait(`!!(${row})`, `the row ${title}`);
   await page.evaluate(`(${row}).setAttribute('data-press', '')`);
   await page.click('[data-press]');

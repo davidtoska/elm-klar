@@ -290,9 +290,10 @@ config : (Result Problem { googleClientId : String, demo : List User } -> msg) -
 config toMsg =
     get "/config.json"
         toMsg
-        (Decode.map2 (\id demo -> { googleClientId = id, demo = demo })
+        (Decode.map3 (\id demo more -> { googleClientId = id, demo = demo ++ more })
             (Decode.field "googleClientId" Decode.string)
             (Decode.oneOf [ Decode.field "demo" (Decode.list userDecoder), Decode.succeed [] ])
+            (Decode.oneOf [ Decode.field "demoMore" (Decode.list userDecoder), Decode.succeed [] ])
         )
 
 
