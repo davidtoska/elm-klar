@@ -1920,7 +1920,7 @@ Done:
 
 ### Closing (first open one is taken after Sat 19 Dec 14:00, whatever tier 2 holds)
 
-- [ ] S42 Language, dark, density, narrow: fix pass. Model: sonnet. Needs: S24.
+- [x] S42 (a09195a5) Language, dark, density, narrow: fix pass. Model: sonnet. Needs: S24.
   Goal: every built screen is right in both languages, both modes, three densities and
   390 px. A fix-only slice: C3's double sweep, C9, C10 and C14 have run since S6 and S18.
   Work: `tests/CopyTest.elm`; `TestNorwegianMessages` extended to one request per area;
