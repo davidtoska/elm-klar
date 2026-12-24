@@ -23,6 +23,9 @@ type Calendar struct {
 	loc      *time.Location
 	Hours    map[int][]span  // weekday 1 (Monday) to 7 (Sunday)
 	Holidays map[string]bool // local dates, YYYY-MM-DD
+	// The spans already worked out, by date. A calendar belongs to one request, never to two
+	// goroutines, and does not change after it is built.
+	days map[[3]int][][2]time.Time
 }
 
 // newCalendar builds a calendar in memory; it is how the tests and the loader make one.
@@ -49,8 +52,16 @@ func isoWeekday(t time.Time) int {
 // daySegments returns the opening periods of one local date as instants, in order; a
 // holiday has none.
 func (c *Calendar) daySegments(y int, m time.Month, d int) [][2]time.Time {
+	key := [3]int{y, int(m), d}
+	if known, ok := c.days[key]; ok {
+		return known
+	}
+	if c.days == nil {
+		c.days = map[[3]int][][2]time.Time{}
+	}
 	day := time.Date(y, m, d, 0, 0, 0, 0, c.loc)
 	if c.Holidays[day.Format("2006-01-02")] {
+		c.days[key] = nil
 		return nil
 	}
 	spans := c.Hours[isoWeekday(day)]
@@ -63,6 +74,7 @@ func (c *Calendar) daySegments(y int, m time.Month, d int) [][2]time.Time {
 			out = append(out, [2]time.Time{start, end})
 		}
 	}
+	c.days[key] = out
 	return out
 }
 
@@ -105,9 +117,11 @@ func (c *Calendar) minutesBetween(a, b time.Time) int {
 	var total time.Duration
 	local := a.In(c.loc)
 	y, m, d := local.Date()
-	last := b.In(c.loc)
+	// The days are counted as dates in UTC: a date there costs no look at the time zone.
+	ly, lm, ld := b.In(c.loc).Date()
+	last := time.Date(ly, lm, ld, 0, 0, 0, 0, time.UTC)
 	for i := 0; i < maxDays; i++ {
-		day := time.Date(y, m, d+i, 0, 0, 0, 0, c.loc)
+		day := time.Date(y, m, d+i, 0, 0, 0, 0, time.UTC)
 		if day.After(last) {
 			break
 		}

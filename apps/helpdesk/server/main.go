@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+
+	clientpublic "klar-helpdesk/public"
 )
 
 // config is what the flags say.
@@ -35,7 +38,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.host, "host", "127.0.0.1", "Loopback listen address")
 	fs.IntVar(&cfg.port, "port", 8802, "Listen port; 0 picks a free port and prints it")
 	fs.StringVar(&cfg.db, "db", "data/helpdesk.sqlite", "SQLite file (never reset by startup)")
-	fs.StringVar(&cfg.public, "public", "public", "Directory with the compiled Elm assets")
+	fs.StringVar(&cfg.public, "public", "", "Serve the client from this directory instead of the files in the binary")
 	fs.BoolVar(&cfg.demo, "demo", false, "Seed the synthetic company when the database is empty")
 	fs.StringVar(&cfg.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
 	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity: a colleague or customer acts every interval (needs --demo)")
@@ -83,7 +86,11 @@ func main() {
 	if !cfg.clock.IsZero() {
 		now = clockFrom(cfg.clock)
 	}
-	srv, err := newServer(cfg.db, now, cfg.demo, cfg.public)
+	var files fs.FS = clientpublic.Files
+	if cfg.public != "" {
+		files = os.DirFS(cfg.public)
+	}
+	srv, err := newServer(cfg.db, now, cfg.demo, files)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -248,7 +248,7 @@ update msg model =
                         _ ->
                             let
                                 ( entered, more ) =
-                                    enter (Route.fromUrl url) held
+                                    Load.addressChanged (Route.fromUrl url) held
                             in
                             ( entered, shellCmds more )
 

@@ -143,7 +143,7 @@ var runSorts = map[string]string{"id": "r.id", "at": "r.at", "automation": "a.na
 func listAutomationRuns(c *Ctx) (any, error) {
 	l := &klar.List{Columns: `r.id,r.automation_id,a.name,r.ticket_id,t.subject,r.at,r.outcome,r.detail,r.changes`,
 		From: `automation_runs r JOIN automations a ON a.id=r.automation_id JOIN tickets t ON t.id=r.ticket_id`, Sorts: runSorts, Sort: "at", Desc: true, Key: "r.id"}
-	l.Where(`r.ticket_id IN (SELECT t.id FROM tickets t WHERE ` + c.visibleTickets() + `)`)
+	l.Where(c.visibleTickets())
 	l.Search(c.Param("q"), "a.name", "t.subject")
 	if v := c.Param("outcome"); v != "" {
 		klar.In(l, "r.outcome", csv(v))

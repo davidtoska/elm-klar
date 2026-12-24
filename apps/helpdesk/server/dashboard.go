@@ -42,7 +42,9 @@ func (c *Ctx) dashScope() (dashScope, error) {
 			return dashScope{name: "queues", cond: `0=1`, query: "queue=0"}, rows.Err()
 		}
 		list := strings.Join(ids, ",")
-		return dashScope{name: "queues", cond: `t.queue_id IN (` + list + `)`, query: "queue=" + list}, rows.Err()
+		// The plus keeps SQLite from the index on the queue: nearly every ticket is in it, and
+		// each one would be looked up in the table when the tile's own index has it all.
+		return dashScope{name: "queues", cond: `+t.queue_id IN (` + list + `)`, query: "queue=" + list}, rows.Err()
 	case "all":
 		return dashScope{name: "all", cond: `1=1`}, nil
 	default:
@@ -291,7 +293,7 @@ func tileFlow(c *Ctx, sc dashScope, days int) (any, error) {
 	}
 	where := c.scoped(sc)
 	fill := func(column string, set func(*FlowDay, int)) error {
-		rows, err := c.DB.Query(`SELECT substr(`+column+`,1,10),COUNT(*) FROM tickets t WHERE `+column+` IS NOT NULL AND substr(`+column+`,1,10)>=? AND `+where+` GROUP BY 1`, append([]any{start}, sc.args...)...)
+		rows, err := c.DB.Query(`SELECT substr(`+column+`,1,10),COUNT(*) FROM tickets t WHERE `+column+`>=? AND `+where+` GROUP BY 1`, append([]any{start}, sc.args...)...)
 		if err != nil {
 			return err
 		}
@@ -316,7 +318,7 @@ func tileFlow(c *Ctx, sc dashScope, days int) (any, error) {
 	}
 	// The backlog line: tickets created and not yet solved at the end of each day.
 	var base int
-	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE substr(created_at,1,10)<? AND (resolved_at IS NULL OR substr(resolved_at,1,10)>=?) AND `+where,
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE t.created_at<? AND (t.resolved_at IS NULL OR t.resolved_at>=?) AND `+where,
 		append([]any{start, start}, sc.args...)...).Scan(&base); err != nil {
 		return nil, err
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"io/fs"
 	"net/http"
-	"os"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -44,12 +43,8 @@ type Server struct {
 func realClock() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
 // newServer opens the database (never reset), brings its schema up to date and registers
-// the routes. public is the directory of the built client; empty serves only the API.
-func newServer(database string, now func() time.Time, demo bool, public string) (*Server, error) {
-	var files fs.FS
-	if public != "" {
-		files = os.DirFS(public)
-	}
+// the routes. files is the built client; nil serves only the API.
+func newServer(database string, now func() time.Time, demo bool, files fs.FS) (*Server, error) {
 	s := &Server{now: now, demo: demo}
 	app, err := klar.Open(klar.Config[*User]{
 		Name:        "helpdesk",

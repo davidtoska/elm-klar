@@ -178,26 +178,3 @@ type GapRow struct {
 	Articles int    `json:"articles"`
 	Query    string `json:"query"`
 }
-
-// articleGaps answers the volume report's table "Reasons with many tickets and no linked
-// article": the ten with the most tickets.
-func articleGaps(c *Ctx, r reportRange) ([]GapRow, error) {
-	rows, err := c.DB.Query(`SELECT tp.id,tp.name,tp.name_nb,COUNT(*),
-	   (SELECT COUNT(*) FROM kb_articles a WHERE a.topic_id=tp.id AND a.status='published')
-	  FROM tickets t JOIN topics tp ON tp.id=t.topic_id LEFT JOIN (SELECT DISTINCT ticket_id FROM ticket_articles) ta ON ta.ticket_id=t.id
-	  WHERE `+r.cond+` GROUP BY tp.id HAVING COUNT(ta.ticket_id)=0 ORDER BY 4 DESC,tp.id LIMIT 10`, r.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []GapRow{}
-	for rows.Next() {
-		var g GapRow
-		if err = rows.Scan(&g.ID, &g.Name, &g.NameNb, &g.Count, &g.Articles); err != nil {
-			return nil, err
-		}
-		g.Query = r.link("topic=" + strconv.FormatInt(g.ID, 10))
-		out = append(out, g)
-	}
-	return out, rows.Err()
-}

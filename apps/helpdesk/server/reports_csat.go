@@ -108,7 +108,7 @@ func csatReport(c *Ctx) (any, error) {
 	for _, key := range r.bucketKeys() {
 		out.Buckets = append(out.Buckets, CsatBucket{Key: key, Ratings: total[key], Percent: percentOf(good[key], total[key])})
 	}
-	list, err := c.DB.Query(`SELECT t.id,t.subject,cu.name,t.csat,t.csat_comment,t.csat_at FROM tickets t JOIN customers cu ON cu.id=t.customer_id
+	list, err := c.DB.Query(`SELECT t.id,t.subject,cu.name,t.csat,t.csat_comment,t.csat_at FROM tickets t INDEXED BY tickets_commented JOIN customers cu ON cu.id=t.customer_id
 	  WHERE t.csat IS NOT NULL AND t.csat_comment<>'' AND `+r.cond+` ORDER BY t.csat_at DESC,t.id DESC LIMIT 100`, r.args...)
 	if err != nil {
 		return nil, err
@@ -155,57 +155,53 @@ func agentsReport(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.DB.Query(`SELECT u.id,u.name,t.status IN ('solved','closed'),t.reopen_count,t.created_at,COALESCE(t.first_responded_at,''),t.sla_plan_id,t.csat,
-	  t.csat IS NOT NULL OR t.csat_requested_at<>'',
-	  CASE WHEN t.status IN ('solved','closed') AND t.reopen_count=0 THEN (SELECT COUNT(*) FROM messages m WHERE m.ticket_id=t.id AND m.author_kind='agent' AND m.internal=0) ELSE 0 END
-	  FROM tickets t JOIN users u ON u.id=t.assignee_id WHERE `+r.cond, r.args...)
+	agents := map[int64]*AgentResult{}
+	rows, err := c.DB.Query(`SELECT n.*,u.name FROM (SELECT t.assignee_id,COUNT(*),
+	  COUNT(CASE WHEN t.status IN ('solved','closed') THEN 1 END),
+	  COUNT(CASE WHEN t.status IN ('solved','closed') AND t.reopen_count>0 THEN 1 END),
+	  COUNT(CASE WHEN t.status IN ('solved','closed') AND t.reopen_count=0 AND t.id IN (
+	    SELECT m.ticket_id FROM messages m WHERE m.author_kind='agent' AND m.internal=0 GROUP BY m.ticket_id HAVING COUNT(*)=1) THEN 1 END),
+	  COUNT(t.csat),COUNT(CASE WHEN t.csat>=? THEN 1 END),COUNT(CASE WHEN t.csat IS NOT NULL OR t.csat_requested_at<>'' THEN 1 END)
+	  FROM tickets t WHERE t.assignee_id IS NOT NULL AND `+r.cond+` GROUP BY t.assignee_id) n JOIN users u ON u.id=n.assignee_id`, append([]any{csatGood}, r.args...)...)
 	if err != nil {
 		return nil, err
 	}
-	agents := map[int64]*AgentResult{}
-	type sums struct{ ratings, good, requests int }
-	csat := map[int64]*sums{}
 	for rows.Next() {
-		var id int64
-		var name, created, first string
-		var solved, asked bool
-		var reopens, plan, replies int
-		var score *int
-		if err = rows.Scan(&id, &name, &solved, &reopens, &created, &first, &plan, &score, &asked, &replies); err != nil {
+		a := &AgentResult{}
+		var ratings, good, requests int
+		if err = rows.Scan(&a.ID, &a.Tickets, &a.Solved, &a.reopened, &a.oneTouch, &ratings, &good, &requests, &a.Name); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		a := agents[id]
-		if a == nil {
-			who := "assignee=" + strconv.FormatInt(id, 10)
-			a = &AgentResult{ID: id, Name: name, Query: r.link(who), SolvedQuery: r.link(who + "&status=solved,closed")}
-			agents[id], csat[id] = a, &sums{}
-		}
-		a.Tickets++
-		if solved {
-			a.Solved++
-			if replies == 1 {
-				a.oneTouch++
-			}
-			if reopens > 0 {
-				a.reopened++
-			}
-		}
-		if p := env.planByID(plan); p != nil && first != "" {
-			a.responses = append(a.responses, env.cals[p.CalendarID].minutesBetween(parseStamp(created), parseStamp(first)))
-		}
-		if score != nil {
-			csat[id].ratings++
-			if *score >= csatGood {
-				csat[id].good++
-			}
-		}
-		if asked {
-			csat[id].requests++
-		}
+		who := "assignee=" + strconv.FormatInt(a.ID, 10)
+		a.Query, a.SolvedQuery = r.link(who), r.link(who+"&status=solved,closed")
+		a.Csat = csatScore(ratings, good, requests)
+		agents[a.ID] = a
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// First responses are counted in the open minutes of each plan's calendar, so row by row.
+	answered, err := c.DB.Query(`SELECT t.assignee_id,t.sla_plan_id,t.created_at,t.first_responded_at FROM tickets t
+	  WHERE t.assignee_id IS NOT NULL AND t.first_responded_at<>'' AND `+r.cond, r.args...)
+	if err != nil {
+		return nil, err
+	}
+	for answered.Next() {
+		var id int64
+		var plan int
+		var created, first string
+		if err = answered.Scan(&id, &plan, &created, &first); err != nil {
+			answered.Close()
+			return nil, err
+		}
+		if a, p := agents[id], env.planByID(plan); a != nil && p != nil {
+			a.responses = append(a.responses, env.cals[p.CalendarID].minutesBetween(parseStamp(created), parseStamp(first)))
+		}
+	}
+	answered.Close()
+	if err = answered.Err(); err != nil {
 		return nil, err
 	}
 	// Proposals of the assistant are counted by who decided them and when, on tickets I may see.
@@ -233,10 +229,9 @@ func agentsReport(c *Ctx) (any, error) {
 		return nil, err
 	}
 	items := []AgentResult{}
-	for id, a := range agents {
+	for _, a := range agents {
 		a.OneTouchPercent, a.ReopenPercent = percentOf(a.oneTouch, a.Solved), percentOf(a.reopened, a.Solved)
 		a.MedianFirstResponse = median(a.responses)
-		a.Csat = csatScore(csat[id].ratings, csat[id].good, csat[id].requests)
 		items = append(items, *a)
 	}
 	sort.Slice(items, func(i, j int) bool {

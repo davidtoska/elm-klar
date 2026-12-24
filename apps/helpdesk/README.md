@@ -37,7 +37,7 @@ From the repository root, install the root tools once (`npm install`), then:
     npm start
 
 This builds the Elm client and starts the server with `--demo` on `http://127.0.0.1:8802`,
-seeding `data/helpdesk.sqlite` on the first start (about 4 seconds for 10 500 tickets).
+seeding `data/helpdesk.sqlite` on the first start (30 000 tickets, 15 to 30 seconds).
 An existing database is never reset.
 
 Server flags (`go run ./server`):
@@ -47,16 +47,32 @@ Server flags (`go run ./server`):
 | `--port` | `8802` | Port; `0` picks a free one and prints the address |
 | `--host` | `127.0.0.1` | Must be a loopback address |
 | `--db` | `data/helpdesk.sqlite` | SQLite file |
-| `--public` | `public` | Compiled Elm client |
+| `--public` | the files inside the program | A folder to read the compiled client from instead, for work on the client |
 | `--demo` | off | Seed the synthetic company when the database is empty |
-| `--seed-size` | `full` | `small` (150 tickets, under a second) or `full` (10 500 tickets); with `--demo` |
-| `--simulate`, `--simulate-interval` | off, `8s` | Accepted; simulated activity arrives in a later slice |
+| `--seed-size` | `full` | `small` (150 tickets, under a second) or `full` (30 000 tickets); with `--demo` |
+| `--simulate`, `--simulate-interval` | off, `8s` | A desk that moves by itself: new tickets, customer replies and ratings; only with `--demo` |
 | `--clock` | real clock | An RFC 3339 instant the server clock starts at, for demos and tests, for example `2026-12-09T10:30:00+01:00`. Only with `--demo`; without it the server refuses to start. Use a fresh `--db`: a database seeded under one clock is not adjusted when opened under an earlier one |
 
 `GET /api/health` answers `{"status":"ok","app":"helpdesk","schema":3}` without a session. Every
 answer carries the six security headers (nosniff, same-origin referrer policy, frame deny,
 same-origin opener policy, permissions policy, and a content security policy that allows scripts
 from this origin only, so `public/boot.js` mounts the client).
+
+## Deploy
+
+One program holds everything, the client and its files included (`public/embed.go`):
+
+    npm run build                               # public/main.js, which the next line embeds
+    go build -o <folder>/helpdesk ./server      # from apps/helpdesk
+    <folder>/helpdesk --db <folder>/helpdesk.sqlite
+
+Without `--demo` the database starts empty and nobody can sign in: this example has no screen or command that makes the first administrator. The server listens on a loopback address only, so
+put a proxy that ends TLS in front of it on the same machine. Copy the database (with its `-wal` file) to back it
+up. Migrations run at start, each once; an older program refuses a newer database.
+
+What the server refuses before a handler runs: a write from another origin (403), a body above
+its limit (413; 1 MiB for JSON, 2 MiB for an attachment), a write without an `Idempotency-Key`. Stored answers to those keys
+are swept after a day.
 
 ## Demo users
 
@@ -155,6 +171,31 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
 Sizes (`seedSize`): full 30 000 tickets, 9 000 customers, 600 organisations, 16 staff; `midSeed` (tests only) 3 000 / 900 / 60; small 150 / 60 / 20. The full seed (`TestFullSeedNumbers`, without `-short`, GOMAXPROCS=3, 15 Dec 2026): 118 828 messages, **15.9 s and 50.8 MB** (it was 47.9 s before the speed work; the plan's target is 15 s, the accepted bound 25 s). What made it fast (`server/seed_batch.go`): one transaction with every statement prepared once (`stmtCache`, which also cut the SQL compile time inside `applySLA`), tickets, messages and tags inserted in multi-row batches of 200, and the plain secondary indexes of the big tables dropped before the rows go in and built once at the end (`deferIndexes`). The profile before showed 47 % of the time in `backfillDerived`/`applySLA` and the rest in inserts that kept twelve ticket indexes current. What remains is `backfillDerived` (about half of the 15.9 s, one ticket at a time through the same `applySLA` the handlers use). The mid seed runs in about 5 s or less (`TestMidSeedShape`).
 
 Edge-case records (`TestSeedEdgeCases`): customer 1 has a 120-character name; the ticket "Kassesystem: recurring sync failure" has 210 messages; the ticket "No details" has every optional field empty; organisation 2 has MRR 0; one ticket subject starts with `=SUM(`; Vidar Wold is deactivated and keeps 30 closed tickets; about 7 % of the tickets sit in the restricted Security queue (reasons "Two-factor lockout" and "API key rotation", worked by Alma and one agent, never by Ada or Jonas). Ada has 18 active tickets, Jonas 14. Seed text is English, plus Norwegian text for customers whose language is `nb` (their agents answer in Norwegian too).
+
+## Speed (S43)
+
+`node scripts/perf.mjs` builds the program, seeds the full size, and measures every list, tile and report over HTTP (the median of
+seven) and sign-in and route changes in a browser. It fails when one is over its budget. Measured 24 December 2026 at 30 000
+tickets and 118 520 messages, on a machine that was running other builds at the same time:
+
+| What | Budget | Measured |
+| --- | --- | --- |
+| Page 1 of tickets, inbox, customers, organisations, audit log, automation runs, articles, users | 100 ms | 1 to 26 ms |
+| Their last page, and page 1 with a search | 250 ms | 1 to 46 ms |
+| Each dashboard tile, for all tickets and for my queues | 200 ms | 2 to 68 ms |
+| Report over 731 days: SLA, volume, CSAT, agents | 300 ms | 146, 178, 70, 231 ms |
+| Search over everything | 250 ms | 84 ms |
+| The ticket with 210 messages | 80 ms | 15 ms |
+| A reply that runs three automations | 150 ms | 29 ms |
+| Sign in until the dashboard is drawn | 1.5 s | 0.5 to 0.9 s |
+| Route change until the rows are drawn: tickets, customers, organisations | 500 ms | 232, 48, 131 ms |
+| Six letters typed in a list search | 1 request | 1 request |
+| Start on an existing database | 2 s | 0.1 s |
+| First start with the full seed | 15 s, 25 s accepted | 28 to 32 s on the busy machine, over the budget; 15.9 s when it was last measured alone (15 December) |
+| `main.js`, optimised, not minified | 3.5 MB | 6.7 MB, over the budget (1.1 MB with gzip); every application of the repository is between 5.9 and 7.4 MB |
+
+`TestListBudgets` and `TestDefaultListsUseIndexes` (not with `-short`) hold the same requests under a wide limit at the
+middle and the full size, and read the query plans: no list may walk or sort a large table.
 
 ## Seed content and demo fixtures (S12)
 

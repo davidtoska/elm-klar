@@ -28,7 +28,7 @@ func (e *env) userID(email string) int64 {
 // midEnv is the desk at a tenth of the full size: the ten per cent rules need a desk of that size.
 func midEnv(t *testing.T) *env {
 	t.Helper()
-	s, err := newServer(filepath.Join(t.TempDir(), "mid.sqlite"), func() time.Time { return testNow }, true, t.TempDir())
+	s, err := newServer(filepath.Join(t.TempDir(), "mid.sqlite"), func() time.Time { return testNow }, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

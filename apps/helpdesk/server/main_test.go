@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	clientpublic "klar-helpdesk/public"
 )
 
 // TestClockNeedsDemo runs the flag parser: --clock is refused without --demo and with a
@@ -32,6 +34,15 @@ func TestClockNeedsDemo(t *testing.T) {
 	}
 	if _, err = parseFlags([]string{"--seed-size", "huge"}, io.Discard); err == nil {
 		t.Fatal("an unknown seed size was accepted")
+	}
+}
+
+// One binary holds the client: the page, its script and the print sheet are embedded.
+func TestClientIsEmbedded(t *testing.T) {
+	for _, name := range []string{"index.html", "boot.js", "print.css"} {
+		if _, err := clientpublic.Files.Open(name); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

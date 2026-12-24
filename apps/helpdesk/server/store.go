@@ -326,6 +326,22 @@ var migrations = []klar.Migration{
 	CREATE INDEX attachments_ticket ON attachments(ticket_id);
 	CREATE INDEX attachments_message ON attachments(message_id) WHERE message_id IS NOT NULL;
 	CREATE INDEX attachments_unsent ON attachments(uploaded_by, ticket_id) WHERE message_id IS NULL;`},
+	{Version: 25, Name: "indexes measured at the full seed", SQL: `
+	-- S43. The two name lists sorted all their rows, counts of tickets included, for one page.
+	CREATE INDEX customers_name ON customers(name COLLATE NOCASE);
+	CREATE INDEX organisations_name ON organisations(name COLLATE NOCASE);
+	-- Everything a report counts, so that a report over two years never reads the tickets.
+	CREATE INDEX tickets_report ON tickets(created_at, queue_id, status, priority, channel, topic_id, created_weekday, created_hour, resolved_at,
+	  first_responded_at, first_response_breached_at, resolution_breached_at, next_due_at, csat, csat_requested_at, assignee_id, reopen_count, sla_plan_id);
+	CREATE INDEX tickets_commented ON tickets(csat_at, id) WHERE csat IS NOT NULL AND csat_comment<>'';
+	CREATE INDEX messages_replies ON messages(ticket_id) WHERE author_kind='agent' AND internal=0;
+	-- The ticket list in its two time orders, with the queue the visibility rule asks for, in
+	-- the place of the indexes that had to look up every skipped row for it.
+	CREATE INDEX tickets_created_page ON tickets(created_at, id, queue_id);
+	CREATE INDEX tickets_updated_page ON tickets(updated_at, id, queue_id);
+	-- An article's row counts its linked tickets: in this order only for the rows of the page.
+	CREATE INDEX kb_articles_updated ON kb_articles(updated_at, id);
+	DROP INDEX tickets_created; DROP INDEX tickets_created_id; DROP INDEX tickets_updated; DROP INDEX tickets_updated_id;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

@@ -95,8 +95,8 @@ func tileMrr(c *Ctx, sc dashScope) (any, error) {
 	}
 	cond, args, _ := slaWhere("breached", c.Now())
 	out := MrrTile{Currency: "NOK", Query: "breached=true"}
-	err := c.DB.QueryRow(`SELECT COALESCE(SUM(o.mrr_minor),0),COUNT(*),COALESCE(MIN(o.currency),'NOK') FROM organisations o WHERE EXISTS(
-	  SELECT 1 FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND `+cond+` AND `+c.scoped(sc)+`)`,
+	err := c.DB.QueryRow(`SELECT COALESCE(SUM(o.mrr_minor),0),COUNT(*),COALESCE(MIN(o.currency),'NOK') FROM organisations o WHERE o.id IN (
+	  SELECT cu.org_id FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE `+cond+` AND `+c.scoped(sc)+`)`,
 		append(args, sc.args...)...).Scan(&out.MrrMinor, &out.Organisations, &out.Currency)
 	return out, err
 }

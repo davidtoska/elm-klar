@@ -211,10 +211,11 @@ func slaReport(c *Ctx) (any, error) {
 	}
 	out.FirstResponse.Percent = percentOf(out.FirstResponse.Hit, out.FirstResponse.Hit+out.FirstResponse.Miss)
 	out.Resolution.Percent = percentOf(out.Resolution.Hit, out.Resolution.Hit+out.Resolution.Miss)
-	// The breaches: the newest tickets that missed or are breached now.
+	// The breaches: the newest tickets that missed or are breached now. NOT INDEXED walks the
+	// tickets from the newest and stops at 15; the planner would read all of them and sort.
 	out.BreachQuery = r.link("sla=missed,breached")
 	list, err := c.DB.Query(`SELECT t.id,t.subject,qu.name,t.priority,CASE WHEN `+breached+` THEN 'breached' ELSE 'missed' END
-	  FROM tickets t JOIN queues qu ON qu.id=t.queue_id WHERE `+r.cond+` AND (`+missed+` OR `+breached+`) ORDER BY t.id DESC LIMIT 15`,
+	  FROM tickets t NOT INDEXED JOIN queues qu ON qu.id=t.queue_id WHERE `+r.cond+` AND (`+missed+` OR `+breached+`) ORDER BY t.id DESC LIMIT 15`,
 		append(append([]any{}, bArgs...), append(append([]any{}, r.args...), bArgs...)...)...)
 	if err != nil {
 		return nil, err

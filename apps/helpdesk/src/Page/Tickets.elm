@@ -1,4 +1,4 @@
-module Page.Tickets exposing (Msg, Options, State, fields, init, open, overlays, query, refresh, update, view)
+module Page.Tickets exposing (Msg, Options, State, addressChanged, fields, init, open, overlays, query, refresh, update, view)
 
 {-| The ticket list: filter bar, saved views, table, bulk actions and export over one
 `ServerList`, its query in the address. The list waits for the options of its filters
@@ -42,6 +42,7 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import ListAddress
 import Page.Tickets.Bulk as Bulk exposing (Action, Done, Preview)
 import Page.Tickets.Controls as Controls
 import Page.Tickets.Fields as Fields
@@ -178,24 +179,24 @@ open context address state =
     else
         let
             plan =
-                if query state == address && not (Remote.isFailed (ServerList.rows state.list)) && Remote.toMaybe (ServerList.rows state.list) /= Nothing then
-                    ServerList.refresh state.list
-
-                else
-                    let
-                        fromAddress =
-                            ServerList.fromQueryString (Saved.localAddress l address) state.list
-                    in
-                    if List.isEmpty fromAddress.requests then
-                        ServerList.refresh fromAddress.state
-
-                    else
-                        fromAddress
+                ListAddress.opened (Saved.localAddress l address) state.list
 
             ( next, cmd, out ) =
                 follow context address (ServerList.savedViews state.list) plan loading
         in
         ( next, Cmd.batch [ cmd, loads ], out )
+
+
+{-| The address changed while the list is open: Back, a link, or the list's own query, which
+asks for nothing.
+-}
+addressChanged : Context -> String -> State -> ( State, Cmd Msg, Maybe Out )
+addressChanged context address state =
+    if state.ready then
+        follow context address (ServerList.savedViews state.list) (ServerList.fromQueryString (Saved.localAddress (Context.locale context) address) state.list) state
+
+    else
+        ( { state | waiting = Just address }, Cmd.none, Nothing )
 
 
 {-| A live update: the rows of the list are asked for again at the same query. The filters,

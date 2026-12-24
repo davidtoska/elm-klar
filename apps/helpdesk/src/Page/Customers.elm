@@ -1,4 +1,4 @@
-module Page.Customers exposing (Msg, Out(..), State, init, openList, update, viewList)
+module Page.Customers exposing (Msg, Out(..), State, addressChanged, init, openList, update, viewList)
 
 {-| The customer list (screen 8): server paging, search and sorting through `ServerList`,
 a filter bar (plan, language, blocked, has open tickets) and the server CSV export. The
@@ -32,6 +32,7 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import ListAddress
 import Route
 
 
@@ -95,23 +96,14 @@ boolText b =
 
 openList : Locale -> String -> State -> ( State, Cmd Msg, Out )
 openList l query state =
-    let
-        plan =
-            if ServerList.toQueryString state.list == query && Remote.toMaybe (ServerList.rows state.list) /= Nothing && not (Remote.isFailed (ServerList.rows state.list)) then
-                ServerList.refresh state.list
+    follow l query (ListAddress.opened query state.list) state
 
-            else
-                let
-                    fromAddress =
-                        ServerList.fromQueryString query state.list
-                in
-                if List.isEmpty fromAddress.requests then
-                    ServerList.refresh fromAddress.state
 
-                else
-                    fromAddress
-    in
-    follow l query plan state
+{-| The address changed while the list is open: Back, a link, or the list's own query.
+-}
+addressChanged : Locale -> String -> State -> ( State, Cmd Msg, Out )
+addressChanged l query state =
+    follow l query (ServerList.fromQueryString query state.list) state
 
 
 follow : Locale -> String -> ServerList.Step Int Api.Customer -> State -> ( State, Cmd Msg, Out )

@@ -1,4 +1,4 @@
-module Load exposing (enter, loadPage, refreshed)
+module Load exposing (addressChanged, enter, loadPage, refreshed)
 
 {-| Opening a page: what each route asks the server for, and the live refresh of the pages
 that show tickets. A page the role may not open asks for nothing.
@@ -58,6 +58,29 @@ enter route model0 =
 
         _ ->
             ( model, Cmd.none )
+
+
+{-| An address: the page of the route is opened, unless a list only got another query while it
+stays on the screen. Opening it again would ask for its rows once more after every search.
+-}
+addressChanged : Route -> Model -> ( Model, Cmd Msg )
+addressChanged route model =
+    let
+        arrived =
+            { model | route = route }
+    in
+    case ( model.session, model.route, route ) of
+        ( SignedIn user, Tickets _, Tickets query ) ->
+            fromTickets (Page.Tickets.addressChanged (context arrived user) query model.tickets) arrived
+
+        ( SignedIn _, Customers _, Customers query ) ->
+            fromCustomers (Page.Customers.addressChanged (locale model) query model.customers) arrived
+
+        ( SignedIn _, Organisations _, Organisations query ) ->
+            fromOrganisations (Page.Organisations.addressChanged (locale model) query model.organisations) arrived
+
+        _ ->
+            enter route model
 
 
 {-| A page the role may not open is not loaded: it shows No access and asks for nothing.

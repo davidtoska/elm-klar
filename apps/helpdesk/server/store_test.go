@@ -41,14 +41,14 @@ func TestMigrations(t *testing.T) {
 	})
 	t.Run("reopen", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "m.sqlite")
-		s, err := newServer(path, realClock, false, "")
+		s, err := newServer(path, realClock, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var before int
 		s.store.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&before)
 		s.app.Close()
-		if s, err = newServer(path, realClock, false, ""); err != nil {
+		if s, err = newServer(path, realClock, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		defer s.app.Close()

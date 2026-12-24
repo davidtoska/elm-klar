@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ const idempotencyKey = "Idempotency-Key"
 // openStore opens a database file the way the server does, and closes it with the test.
 func openStore(t *testing.T, path string) *Store {
 	t.Helper()
-	s, err := newServer(path, realClock, false, "")
+	s, err := newServer(path, realClock, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	public := t.TempDir()
-	s, err := newServer(filepath.Join(t.TempDir(), "test.sqlite"), func() time.Time { return testNow }, true, public)
+	s, err := newServer(filepath.Join(t.TempDir(), "test.sqlite"), func() time.Time { return testNow }, true, os.DirFS(public))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-module Page.Organisations exposing (Msg, Out(..), State, init, openList, update, viewList)
+module Page.Organisations exposing (Msg, Out(..), State, addressChanged, init, openList, update, viewList)
 
 {-| The organisation list (screen 11): plan, breached and manager filters, search, sorting.
 -}
@@ -25,6 +25,7 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import ListAddress
 import Route
 
 
@@ -110,23 +111,18 @@ openList l query state =
 
 openNow : Locale -> String -> State -> ( State, Cmd Msg, Out )
 openNow l query state =
-    let
-        plan =
-            if ServerList.toQueryString state.list == query && Remote.toMaybe (ServerList.rows state.list) /= Nothing && not (Remote.isFailed (ServerList.rows state.list)) then
-                ServerList.refresh state.list
+    follow l query (ListAddress.opened query state.list) state
 
-            else
-                let
-                    fromAddress =
-                        ServerList.fromQueryString query state.list
-                in
-                if List.isEmpty fromAddress.requests then
-                    ServerList.refresh fromAddress.state
 
-                else
-                    fromAddress
-    in
-    follow l query plan state
+{-| The address changed while the list is open: Back, a link, or the list's own query.
+-}
+addressChanged : Locale -> String -> State -> ( State, Cmd Msg, Out )
+addressChanged l query state =
+    if state.waiting == Nothing then
+        follow l query (ServerList.fromQueryString query state.list) state
+
+    else
+        ( { state | waiting = Just query }, Cmd.none, Stay )
 
 
 follow : Locale -> String -> ServerList.Step Int Api.Organisation -> State -> ( State, Cmd Msg, Out )

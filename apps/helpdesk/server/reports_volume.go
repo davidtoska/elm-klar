@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sort"
 	"strconv"
 	"time"
 )
@@ -147,42 +148,27 @@ func volumeReport(c *Ctx) (any, error) {
 	}
 	out.Backlog = base
 
-	rows, err := c.DB.Query(`SELECT t.channel,COUNT(*) FROM tickets t WHERE `+r.cond+` GROUP BY t.channel ORDER BY 2 DESC,1`, r.args...)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var ch ChannelRow
-		if err = rows.Scan(&ch.Channel, &ch.Count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ch.Query = r.link("channel=" + ch.Channel)
-		out.Channels = append(out.Channels, ch)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
+	// The channels and the heat map come from one count: the same tickets, read once.
 	// created_weekday is the ISO weekday (Monday = 1), so the heat map starts on Monday.
 	out.Heat = make([][]int, 7)
 	for i := range out.Heat {
 		out.Heat[i] = make([]int, 24)
 	}
-	heat, err := c.DB.Query(`SELECT t.created_weekday,t.created_hour,COUNT(*) FROM tickets t WHERE `+r.cond+` GROUP BY 1,2`, r.args...)
+	channels := map[string]int{}
+	heat, err := c.DB.Query(`SELECT t.channel,t.created_weekday,t.created_hour,COUNT(*) FROM tickets t WHERE `+r.cond+` GROUP BY 1,2,3`, r.args...)
 	if err != nil {
 		return nil, err
 	}
 	for heat.Next() {
+		var channel string
 		var wd, hour, n int
-		if err = heat.Scan(&wd, &hour, &n); err != nil {
+		if err = heat.Scan(&channel, &wd, &hour, &n); err != nil {
 			heat.Close()
 			return nil, err
 		}
+		channels[channel] += n
 		if wd >= 1 && wd <= 7 && hour >= 0 && hour < 24 {
-			out.Heat[wd-1][hour] = n
+			out.Heat[wd-1][hour] += n
 		}
 	}
 	if err = heat.Err(); err != nil {
@@ -190,20 +176,25 @@ func volumeReport(c *Ctx) (any, error) {
 		return nil, err
 	}
 	heat.Close()
-
-	out.Reasons, out.PreviousTo, err = topReasons(c, r)
-	if err != nil {
-		return nil, err
+	for channel, n := range channels {
+		out.Channels = append(out.Channels, ChannelRow{Channel: channel, Count: n, Query: r.link("channel=" + channel)})
 	}
-	if out.Gaps, err = articleGaps(c, r); err != nil {
+	sort.Slice(out.Channels, func(i, j int) bool {
+		a, b := out.Channels[i], out.Channels[j]
+		return a.Count > b.Count || (a.Count == b.Count && a.Channel < b.Channel)
+	})
+
+	out.Reasons, out.Gaps, out.PreviousTo, err = topReasons(c, r)
+	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 // topReasons are the ten contact reasons with the most tickets in the period, each with the
-// count of the period of the same length just before.
-func topReasons(c *Ctx, r reportRange) ([]ReasonRow, string, error) {
+// count of the period of the same length just before, and the ten largest of the reasons
+// with no ticket linked to an article ("Reasons with many tickets and no linked article").
+func topReasons(c *Ctx, r reportRange) ([]ReasonRow, []GapRow, string, error) {
 	prev := r
 	prev.toStamp = r.fromStamp
 	prev.fromStamp = r.fromStamp.AddDate(0, 0, -r.Days)
@@ -212,38 +203,48 @@ func topReasons(c *Ctx, r reportRange) ([]ReasonRow, string, error) {
 	previous := map[int64]int{}
 	rows, err := c.DB.Query(`SELECT t.topic_id,COUNT(*) FROM tickets t WHERE t.topic_id IS NOT NULL AND `+cond+` GROUP BY 1`, args...)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	for rows.Next() {
 		var id int64
 		var n int
 		if err = rows.Scan(&id, &n); err != nil {
 			rows.Close()
-			return nil, "", err
+			return nil, nil, "", err
 		}
 		previous[id] = n
 	}
 	if err = rows.Err(); err != nil {
 		rows.Close()
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	rows.Close()
-	top, err := c.DB.Query(`SELECT tp.id,tp.name,tp.name_nb,COUNT(*) FROM tickets t JOIN topics tp ON tp.id=t.topic_id WHERE `+r.cond+`
-	  GROUP BY tp.id ORDER BY 4 DESC,tp.id LIMIT 10`, r.args...)
+	// One count of the period's tickets per reason answers both lists: the largest reasons, and
+	// the largest of those where no ticket was linked to an article.
+	top, err := c.DB.Query(`SELECT tp.id,tp.name,tp.name_nb,n.tickets,n.linked,(SELECT COUNT(*) FROM kb_articles a WHERE a.topic_id=tp.id AND a.status='published')
+	  FROM (SELECT t.topic_id,COUNT(*) AS tickets,COUNT(CASE WHEN t.id IN (SELECT ticket_id FROM ticket_articles) THEN 1 END) AS linked
+	    FROM tickets t WHERE t.topic_id IS NOT NULL AND `+r.cond+` GROUP BY 1) n
+	  JOIN topics tp ON tp.id=n.topic_id ORDER BY 4 DESC,tp.id`, r.args...)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	defer top.Close()
-	out := []ReasonRow{}
+	reasons, gaps := []ReasonRow{}, []GapRow{}
 	for top.Next() {
 		var row ReasonRow
-		if err = top.Scan(&row.ID, &row.Name, &row.NameNb, &row.Count); err != nil {
-			return nil, "", err
+		var linked, articles int
+		if err = top.Scan(&row.ID, &row.Name, &row.NameNb, &row.Count, &linked, &articles); err != nil {
+			return nil, nil, "", err
 		}
 		row.Previous = previous[row.ID]
 		row.Change = row.Count - row.Previous
 		row.Query = r.link("topic=" + strconv.FormatInt(row.ID, 10))
-		out = append(out, row)
+		if len(reasons) < 10 {
+			reasons = append(reasons, row)
+		}
+		if linked == 0 && len(gaps) < 10 {
+			gaps = append(gaps, GapRow{ID: row.ID, Name: row.Name, NameNb: row.NameNb, Count: row.Count, Articles: articles, Query: row.Query})
+		}
 	}
-	return out, prev.To, top.Err()
+	return reasons, gaps, prev.To, top.Err()
 }

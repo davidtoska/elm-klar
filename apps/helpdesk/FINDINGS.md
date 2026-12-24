@@ -421,3 +421,12 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - KLAR GAP (bug): a transition button of `StateMachine` does not wrap. With "Sett på vent → Venter på kunde" it was 28 px wider than a 390 px page. Workaround: the shortest verbs ("Vent").
 - KLAR GAP (minor): `Form.stepBody` puts no space between the fields of a step, while `FormLayout.view` does. Workaround: `Layout.stack` inside it.
 - `Rule.describe`, `Dict`-driven names and one test per list made the sweep cheap. Dark mode and the three densities gave no findings.
+
+## Slice S43 (speed and hardening)
+
+- What the full seed showed that 3 000 tickets did not: the last page of the tickets took 868 ms, the last page of the organisations 1 126 ms, the volume report over two years 2 850 ms, and the dashboard of "my queues" 2 s. Now 5, 19 and 178 ms, and 0.5 to 0.9 s with sign-in. The causes were four: joins and counted columns worked out for rows the page skips; `GROUP BY` over the table instead of a covering index; a function around the column (`substr(created_at,1,10)>=?`), which no index answers; and `queue_id IN (...)` with nearly every queue in it, which SQLite takes for a narrow filter.
+- klar-go gap: `klar.List` runs one query with all columns and joins, also for the rows before the page. A late page pays for all of them. Workaround: ask `c.Page` for the ids over a light `From`, then read those rows (`listTickets`, `ticketsByID`). A `List.Row` query by key would give this to every list.
+- The dashboard was measured with "all tickets" first and looked fast, while the default scope was three to ten times slower. Measure what the page asks for: `perf.mjs --requests` prints it.
+- A list search asked twice for every word. The app called `ServerList.refresh` on every address change, its own `replaceUrl` included. The documentation of `ServerList` names this mistake exactly ("Opening the page is not every address change"); it was missed because everything still looked right. `Load.addressChanged` and `ListAddress.opened` are the two entries now, and `perf.mjs` counts the requests.
+- The size of `main.js` (6.7 MB) is over COMMON's budget of 3.5 MB in every application. Nothing in this one brings it near: the client's own code is a small part.
+- klar-go covers the origin check, the body limits and the sweep of stored idempotency answers, so nothing was written here. Serving embedded files took one line (`fs.FS`).

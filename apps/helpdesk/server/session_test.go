@@ -128,7 +128,7 @@ func TestSessionDemoSwitch(t *testing.T) {
 		t.Fatalf("as the new user: %d", status)
 	}
 	// Without --demo the routes do not exist.
-	plainApp, err := newServer(filepath.Join(t.TempDir(), "plain.sqlite"), realClock, false, "")
+	plainApp, err := newServer(filepath.Join(t.TempDir(), "plain.sqlite"), realClock, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

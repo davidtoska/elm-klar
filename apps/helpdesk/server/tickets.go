@@ -171,21 +171,83 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	return list[0], nil
 }
 
+// ticketListFrom is the tables the list's filters and sort of this request need. The page is
+// found as ids first and only its rows are read whole: at 30 000 tickets the joins of the
+// skipped rows were most of the time of a late page. The joined rows always exist (foreign
+// keys), so leaving a join out never changes the count.
+func (c *Ctx) ticketListFrom() string {
+	from := "tickets t"
+	has := func(names ...string) bool {
+		for _, name := range names {
+			if c.Param(name) != "" {
+				return true
+			}
+		}
+		return false
+	}
+	sort := c.Param("sort")
+	if sort == "customer" || sort == "org" || has("org", "organisation", "plan", "q") {
+		from += " JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id"
+	}
+	switch sort {
+	case "queue":
+		from += " JOIN queues qu ON qu.id=t.queue_id"
+	case "assignee":
+		from += " LEFT JOIN users u ON u.id=t.assignee_id"
+	case "topic":
+		from += " LEFT JOIN topics tp ON tp.id=t.topic_id"
+	}
+	return from
+}
+
+// ticketsByID reads the tickets with these ids, in their order.
+func ticketsByID(db DB, ids []any) ([]Ticket, error) {
+	if len(ids) == 0 {
+		return []Ticket{}, nil
+	}
+	rows, err := db.Query(ticketColumns+ticketFrom+"WHERE t.id IN ("+placeholders(len(ids))+")", ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := map[int64]Ticket{}
+	for rows.Next() {
+		t, err := scanTicket(rows)
+		if err != nil {
+			return nil, err
+		}
+		found[t.ID] = t
+	}
+	out := make([]Ticket, 0, len(ids))
+	for _, id := range ids {
+		if t, ok := found[id.(int64)]; ok {
+			out = append(out, t)
+		}
+	}
+	return out, rows.Err()
+}
+
 func listTickets(c *Ctx) (any, error) {
-	l := &klar.List{Columns: strings.TrimPrefix(ticketColumns, "SELECT "), From: strings.TrimPrefix(ticketFrom, " FROM "), Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
+	l := &klar.List{Columns: "t.id", From: c.ticketListFrom(), Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
 	if err := c.ticketFilter(l); err != nil {
 		return nil, err
 	}
 	l.Where(c.visibleTickets())
-	page, err := c.Page(l, func(rows *sql.Rows) (any, error) { return scanTicket(rows) })
+	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
+		var id int64
+		err := rows.Scan(&id)
+		return id, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	raw := page.Items.([]any)
-	items := make([]Ticket, len(raw))
-	for i, it := range raw {
-		items[i] = it.(Ticket)
+	ids := page.Items.([]any)
+	items, err := ticketsByID(c.DB, ids)
+	if err != nil {
+		return nil, err
 	}
+	raw := make([]any, len(items))
+	page.Items = raw
 	if err = loadTags(c.DB, items); err != nil {
 		return nil, err
 	}
@@ -198,115 +260,6 @@ func listTickets(c *Ctx) (any, error) {
 		raw[i] = items[i]
 	}
 	return page, nil
-}
-
-// ---- detail ----
-
-type Brief struct {
-	ID        int64  `json:"id"`
-	Subject   string `json:"subject"`
-	Status    string `json:"status"`
-	CreatedAt moment `json:"createdAt"`
-}
-
-type HistoryEntry struct {
-	At      moment `json:"at"`
-	User    string `json:"user"`
-	Action  string `json:"action"`
-	Summary string `json:"summary"`
-	Detail  string `json:"detail"`
-}
-
-type Detail struct {
-	Ticket   Ticket    `json:"ticket"`
-	Messages []Message `json:"messages"`
-	Customer Customer  `json:"customer"`
-	Related  []Brief   `json:"related"`
-	// OrgRelated is the organisation's tickets from other customers (newest five).
-	OrgRelated []Brief        `json:"orgRelated"`
-	Followers  []Follower     `json:"followers"`
-	History    []HistoryEntry `json:"history"`
-	// Earlier is how many messages come before the first one in Messages (the last 50).
-	Earlier int              `json:"earlier"`
-	Allowed map[string]Allow `json:"allowed"`
-	Draft   *Draft           `json:"draft"`
-	// PossibleDuplicate is the duplicate hint of S31, or null.
-	PossibleDuplicate *Duplicate `json:"possibleDuplicate"`
-	// Problem is the problem an incident is linked to; Incidents the active incidents linked
-	// to a problem (at most 50, IncidentCount is all of them); FollowUpOf the ticket this
-	// one continues and FollowUps the tickets that continue this one (S32).
-	Problem       *Brief  `json:"problem"`
-	Incidents     []Brief `json:"incidents"`
-	IncidentCount int     `json:"incidentCount"`
-	FollowUpOf    *Brief  `json:"followUpOf"`
-	FollowUps     []Brief `json:"followUps"`
-	// Articles are the knowledge-base articles linked in replies (S34).
-	Articles []ArticleBrief `json:"articles"`
-	// Unsent are my own files that wait on the ticket's reply box (S41).
-	Unsent []Attachment `json:"unsent"`
-}
-
-func getDetail(c *Ctx, id int64) (Detail, error) {
-	var d Detail
-	t, err := c.ticket(id)
-	if err != nil {
-		return d, err
-	}
-	d.Ticket = t
-	if d.Messages, d.Earlier, err = loadMessages(c.DB, id, 0); err != nil {
-		return d, err
-	}
-	if d.Allowed, err = c.allowed(t); err != nil {
-		return d, err
-	}
-	if d.Draft, err = c.draftOf(id); err != nil {
-		return d, err
-	}
-	if d.PossibleDuplicate, err = c.possibleDuplicate(t); err != nil {
-		return d, err
-	}
-	if d.Articles, err = c.articlesOf(id); err != nil {
-		return d, err
-	}
-	if d.Unsent, err = c.myUnsent(id); err != nil {
-		return d, err
-	}
-	if err = c.problemDetail(&d); err != nil {
-		return d, err
-	}
-	if d.Customer, err = c.customer(t.CustomerID, c.visibleTickets()); err != nil {
-		return d, err
-	}
-	d.Related = []Brief{}
-	rel, err := c.DB.Query(`SELECT id,subject,status,created_at FROM tickets t WHERE t.customer_id=? AND t.id<>? AND `+c.visibleTickets()+` ORDER BY id DESC LIMIT 5`, t.CustomerID, id)
-	if err != nil {
-		return d, err
-	}
-	for rel.Next() {
-		var b Brief
-		if err = rel.Scan(&b.ID, &b.Subject, &b.Status, &b.CreatedAt); err != nil {
-			rel.Close()
-			return d, err
-		}
-		d.Related = append(d.Related, b)
-	}
-	rel.Close()
-	if d.OrgRelated, err = orgRelated(c, t); err != nil {
-		return d, err
-	}
-	if d.Followers, err = followersOf(c.DB, id); err != nil {
-		return d, err
-	}
-	d.History, err = trailOf(c.DB, "ticket", id)
-	return d, err
-}
-
-func showTicket(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
-	if err != nil {
-		return nil, err
-	}
-	return getDetail(c, id)
 }
 
 // ---- writes ----
