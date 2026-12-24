@@ -33,6 +33,7 @@ import Page.Course
 import Page.CourseForm
 import Page.Courses
 import Page.Cover
+import Page.Fees
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -311,6 +312,9 @@ update msg model =
                         GradebookPage _ ->
                             update (GradebookMsg Page.Gradebook.save) next
 
+                        FeesPage _ ->
+                            update (FeesMsg Page.Fees.save) next
+
                         GradebookSetupPage _ ->
                             update (GradebookSetupMsg Page.GradebookSetup.save) next
 
@@ -417,6 +421,16 @@ update msg model =
                         ApplicationFormMsg
                         ( next, cmd, effect )
                         { model | guard = LeaveGuard.setDirty "application-form" (Page.ApplicationForm.isDirty next) model.guard }
+                )
+
+        ( FeesMsg inner, FeesPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Fees.update context inner page
+                    in
+                    embed FeesPage FeesMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "invoice-form" (Page.Fees.isDirty next) model.guard }
                 )
 
         ( FollowupsMsg inner, FollowupsPage page ) ->

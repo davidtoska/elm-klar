@@ -48,6 +48,12 @@ type Route
     | PrintReportCard Int
     | PrintReportCards
     | PrintTranscript Int
+    | Invoices
+    | InvoiceNew
+    | InvoiceEdit Int
+    | InvoiceDetail Int
+    | Payments
+    | FeeItems
     | GradesReport
     | Search
     | TermCalendar
@@ -204,6 +210,24 @@ permission route =
         PrintTranscript _ ->
             Just "reportcard.read"
 
+        Invoices ->
+            Just "fees.read"
+
+        InvoiceNew ->
+            Just "fees.write"
+
+        InvoiceEdit _ ->
+            Just "fees.write"
+
+        InvoiceDetail _ ->
+            Just "fees.read"
+
+        Payments ->
+            Just "fees.read"
+
+        FeeItems ->
+            Just "fees.read"
+
         GradesReport ->
             Just "report.read"
 
@@ -354,6 +378,15 @@ section route =
         PrintTranscript _ ->
             Students
 
+        InvoiceNew ->
+            Invoices
+
+        InvoiceEdit _ ->
+            Invoices
+
+        InvoiceDetail _ ->
+            Invoices
+
         PortalChild _ ->
             Portal
 
@@ -498,6 +531,24 @@ toString route =
         PrintTranscript id ->
             "print/transcript/" ++ String.fromInt id
 
+        Invoices ->
+            "fees/invoices"
+
+        InvoiceNew ->
+            "fees/invoices/new"
+
+        InvoiceEdit id ->
+            "fees/invoices/" ++ String.fromInt id ++ "/edit"
+
+        InvoiceDetail id ->
+            "fees/invoices/" ++ String.fromInt id
+
+        Payments ->
+            "fees/payments"
+
+        FeeItems ->
+            "fees/items"
+
         GradesReport ->
             "reports/grades"
 
@@ -607,6 +658,12 @@ parser =
         , Parser.map ReportCard (Parser.s "report-cards" </> Parser.int)
         , Parser.map PrintReportCard (Parser.s "print" </> Parser.s "report-card" </> Parser.int)
         , Parser.map PrintReportCards (Parser.s "print" </> Parser.s "report-cards")
+        , Parser.map Invoices (Parser.s "fees" </> Parser.s "invoices")
+        , Parser.map InvoiceNew (Parser.s "fees" </> Parser.s "invoices" </> Parser.s "new")
+        , Parser.map InvoiceEdit (Parser.s "fees" </> Parser.s "invoices" </> Parser.int </> Parser.s "edit")
+        , Parser.map InvoiceDetail (Parser.s "fees" </> Parser.s "invoices" </> Parser.int)
+        , Parser.map Payments (Parser.s "fees" </> Parser.s "payments")
+        , Parser.map FeeItems (Parser.s "fees" </> Parser.s "items")
         , Parser.map PrintTranscript (Parser.s "print" </> Parser.s "transcript" </> Parser.int)
         , Parser.map GradesReport (Parser.s "reports" </> Parser.s "grades")
         , Parser.map Search (Parser.s "search")

@@ -37,6 +37,7 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.FeesTab as FeesTab
 import Page.GuardianSpec as Spec
 import Page.ListKit as ListKit
 import Page.MessagesTab as MessagesTab
@@ -50,6 +51,7 @@ type alias Model =
     , tabs : Tabs.State Tab
     , children : Table.State Int
     , messages : MessagesTab.Model
+    , fees : FeesTab.Model
     , drawer : Drawer.State
     , form : Form.State ()
     , base : Maybe Guardian
@@ -62,6 +64,7 @@ type alias Model =
 type Tab
     = OverviewTab
     | MessagesPanel
+    | FeesPanel
     | HistoryTab
 
 
@@ -71,6 +74,7 @@ type Msg
     | TabsMsg (Tabs.Msg Tab)
     | ChildrenMsg Table.Msg
     | MessagesMsg MessagesTab.Msg
+    | FeesMsg FeesTab.Msg
     | OpenEdit
     | CloseEdit
     | DrawerMsg Drawer.Msg
@@ -91,6 +95,7 @@ init context nonce id =
       , tabs = Tabs.init "guardian-tabs" OverviewTab
       , children = Table.init "guardian-children"
       , messages = MessagesTab.init ("/api/guardians/" ++ String.fromInt id ++ "/messages") "guardian-messages"
+      , fees = FeesTab.init True ("/api/guardians/" ++ String.fromInt id ++ "/statement") "guardian-fees"
       , drawer = Drawer.init "guardian-drawer"
       , form = Form.init Spec.form |> Form.markClean
       , base = Nothing
@@ -129,6 +134,9 @@ update context msg model =
         Reload ->
             ( { model | guardian = Remote.refresh model.guardian }, load context model.id Got, NoEffect )
 
+        FeesMsg inner ->
+            FeesTab.update context inner model.fees |> (\( fees, cmd, effect ) -> ( { model | fees = fees }, Cmd.map FeesMsg cmd, effect ))
+
         MessagesMsg inner ->
             MessagesTab.update context inner model.messages |> (\( messages, cmd, effect ) -> ( { model | messages = messages }, Cmd.map MessagesMsg cmd, effect ))
 
@@ -143,8 +151,15 @@ update context msg model =
 
                     else
                         ( model.messages, Cmd.none )
+
+                ( fees, feesAsked ) =
+                    if Tabs.active tabs == FeesPanel then
+                        FeesTab.activate context model.fees
+
+                    else
+                        ( model.fees, Cmd.none )
             in
-            ( { model | tabs = tabs, messages = messages }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map MessagesMsg asked ], NoEffect )
+            ( { model | tabs = tabs, messages = messages, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map MessagesMsg asked ], NoEffect )
 
         ChildrenMsg inner ->
             let
@@ -436,6 +451,12 @@ view context model =
                 ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model) ]
                     ++ (if Context.can context "message.read" then
                             [ Tabs.tab MessagesPanel (text locale "Meldinger" "Messages") |> Tabs.withPanel (\() -> Html.map MessagesMsg (MessagesTab.view context model.messages)) ]
+
+                        else
+                            []
+                       )
+                    ++ (if Context.can context "fees.read" then
+                            [ Tabs.tab FeesPanel (text locale "Økonomi" "Fees") |> Tabs.withPanel (\() -> Html.map FeesMsg (FeesTab.view context model.fees)) ]
 
                         else
                             []

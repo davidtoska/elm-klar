@@ -29,7 +29,17 @@ type studentRow struct {
 	// AttendanceBp is the share of present marks over the last 30 days (S13); absent without marks.
 	AttendanceBp *int `json:"attendanceBp,omitempty"`
 	notes        string
+	// Balance is what is open in the student's billing currency, only for `fees.read` (S30).
+	Balance *studentMoney `json:"balance,omitempty"`
 }
+
+type studentMoney struct {
+	Minor    int64  `json:"minor"`
+	Currency string `json:"currency"`
+}
+
+// studentBalance is what is open on the invoices of a student in the billing currency.
+const studentBalance = `COALESCE((SELECT sum(` + openSQL + `) FROM invoices i WHERE i.student_id=s.id AND i.currency=s.billing_currency),0)`
 
 const primaryGuardianSQL = `COALESCE((SELECT gu.first_name||' '||gu.last_name FROM student_guardians sg JOIN guardians gu ON gu.id=sg.guardian_id
 	WHERE sg.student_id=s.id AND sg.is_primary=1 LIMIT 1),'')`
@@ -41,11 +51,14 @@ func (c *Ctx) studentsSpec() (*klar.List, error) {
 	t, _ := time.Parse("2006-01-02", today)
 	since := t.AddDate(0, 0, -30).Format("2006-01-02")
 	l := &klar.List{
-		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes,` + attendanceRate(since, today),
+		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes,` + attendanceRate(since, today) + `,s.billing_currency,` + studentBalance,
 		From:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
 		Sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
 			"group": "COALESCE(g.name,'')", "status": "s.status", "attendance": attendanceRate(since, today)},
 		Sort: "name", Key: "s.id",
+	}
+	if c.User.Can("fees.read") {
+		l.Sorts["balance"] = studentBalance
 	}
 	years, err := c.Ints("yearLevel")
 	if err != nil {
@@ -100,11 +113,15 @@ func (c *Ctx) scanStudentRow(groupsFull map[int64]bool) func(*sql.Rows) (student
 		var group sql.NullInt64
 		var email, phone, guardian, notes string
 		var rate sql.NullInt64
-		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone, &guardian, &notes, &rate); err != nil {
+		var money studentMoney
+		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone, &guardian, &notes, &rate, &money.Currency, &money.Minor); err != nil {
 			return r, err
 		}
 		if group.Valid {
 			r.GroupID = &group.Int64
+		}
+		if c.User.Can("fees.read") {
+			r.Balance = &money
 		}
 		r.View = "limited"
 		if c.studentFull(group, groupsFull) {
@@ -295,6 +312,11 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		n, err = uncoveredLessons(c.DB, today)
+	case "invoicesOverdue", "invoicesToIssue":
+		if err = c.Require("fees.write"); err != nil {
+			return nil, err
+		}
+		n, err = feeTiles(c.DB, tile, today)
 	case "applicationsToReview", "offersLapsed":
 		if err = c.Require("admissions.read"); err != nil {
 			return nil, err

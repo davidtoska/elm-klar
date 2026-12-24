@@ -28,6 +28,7 @@ import Page.Course
 import Page.CourseForm
 import Page.Courses
 import Page.Cover
+import Page.Fees
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -240,6 +241,23 @@ enter model =
                 printed =
                     Page.Print.init context model.route model.query |> openWith PrintPage PrintMsg open
 
+                fees =
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Fees.enter context
+                                nonce
+                                model.route
+                                model.query
+                                (case model.page of
+                                    FeesPage page ->
+                                        Just page
+
+                                    _ ->
+                                        Nothing
+                                )
+                    in
+                    apply effect ( { shelled | page = FeesPage next }, Cmd.map FeesMsg cmd )
+
                 adminPage =
                     let
                         kept =
@@ -410,6 +428,24 @@ enter model =
 
                     Route.ApplicationEdit id ->
                         Page.ApplicationForm.init context nonce (Just id) |> openWith ApplicationFormPage ApplicationFormMsg open
+
+                    Route.Invoices ->
+                        fees
+
+                    Route.InvoiceNew ->
+                        fees
+
+                    Route.InvoiceEdit _ ->
+                        fees
+
+                    Route.InvoiceDetail _ ->
+                        fees
+
+                    Route.Payments ->
+                        fees
+
+                    Route.FeeItems ->
+                        fees
 
                     Route.Followups ->
                         Page.Followups.init context nonce |> openWith FollowupsPage FollowupsMsg open

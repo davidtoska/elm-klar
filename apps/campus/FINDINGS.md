@@ -277,3 +277,14 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - A guardian gets no notice that a card was corrected; the card in the portal carries "Corrected on".
 - The audit log was oldest first although the page says "newest first": `klar.List{Sort: "-at"}` is not a key of `Sorts`, and klar-go falls back to `Key` without a word. The direction is `Desc: true`. `TestAuditIsNewestFirst` holds it.
 - J13 of `browser-teaching` was red after the timetable seed gave Jonas Berg classes in the periods of Ingrid's open lessons; the case now cancels his class first when nothing is free.
+
+## S30 notes (invoices and payments)
+
+- The sums of a list come from the server with each page (`totals` beside the rows), so `Page.Invoices` has its own `follow`: `Api.Json.answer` is paired with a second decoder. `Klar.ServerList` has no place for data that belongs to the whole match.
+- "Overdue" is a quick filter in the address, not a stored saved view (the plan says saved view): one click for everybody, and the start tile links to it.
+- The bursar gets no notice of a payment: the only people who record one are the bursar and the administrator. A notice goes to the bursars when somebody else recorded it.
+- The toast "Draft saved" lies over the Save button of a form opened right after it (1024 x 768). The browser case saves with Ctrl+S.
+- KLAR GAP: `Klar.Stat.money` writes "kr 56,800.00" where `Klar.Table.money` and `Money.toString` write "NOK 56,800.00", and in a `Stat.row` a krone amount is set in a smaller type than a euro amount beside it.
+- KLAR GAP: in `Klar.StateMachine` a transition "Part payment → Partly paid" runs out of its card at 390 px. The transitions have one-word labels here.
+- The start page asked for the registers tile without the permission check; the bursar is the first staff role without `attendance.read` and got a 403.
+- A fee's price is changed on a small page of its own (`/fees/items`), which the plan has as a route only.

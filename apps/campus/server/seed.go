@@ -103,6 +103,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	sd.cover()
 	sd.auditHistory()
 	sd.admissions()
+	sd.fees()
 	if sd.err != nil {
 		return sd.err
 	}

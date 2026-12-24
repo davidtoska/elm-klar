@@ -114,6 +114,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "fees.read" permissions then
+                    [ item Route.Invoices Icon.creditCard, item Route.Payments Icon.fileText, item Route.FeeItems Icon.list ]
+
+                else
+                    []
+               )
             ++ (if List.member "staff.read" permissions then
                     [ item Route.StaffList PeopleIcons.userCog ]
 

@@ -8,6 +8,7 @@ module Api.People exposing
     , StudentRow
     , Trail
     , TrailChange
+    , balanceDecoder
     , childrenDecoder
     , groupsDecoder
     , sectionRowDecoder
@@ -22,6 +23,7 @@ module Api.People exposing
 
 import Api.Json exposing (maybeInt, maybeString, req)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Money as Money exposing (Money)
 
 
 {-| One row of the students list. `full` is false for a limited row (a teacher who does not
@@ -39,6 +41,7 @@ type alias StudentRow =
     , email : Maybe String
     , primaryGuardian : Maybe String
     , attendanceBp : Maybe Int
+    , balance : Maybe Money
     }
 
 
@@ -142,6 +145,16 @@ studentRowDecoder =
         |> Decode.andThen (\build -> Decode.map build (maybeString "email"))
         |> Decode.andThen (\build -> Decode.map build (maybeString "primaryGuardian"))
         |> Decode.andThen (\build -> Decode.map build (maybeInt "attendanceBp"))
+        |> Decode.map2 (|>) (Decode.maybe (Decode.field "balance" balanceDecoder))
+
+
+{-| What a student or guardian has open: `{ minor, currency }`.
+-}
+balanceDecoder : Decoder Money
+balanceDecoder =
+    Decode.field "currency" Decode.string
+        |> Decode.andThen (Money.currency >> Maybe.map Decode.succeed >> Maybe.withDefault (Decode.fail "unknown currency"))
+        |> Decode.andThen (\unit -> Decode.field "minor" (Money.minorDecoder unit))
 
 
 {-| The trail of a record: `[{ id, at, user, action, summary, detail }]` where `detail` is the

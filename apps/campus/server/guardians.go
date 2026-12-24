@@ -25,10 +25,16 @@ func (c *Ctx) visibleGuardianCond() (string, []any) {
 		WHERE sg.guardian_id=g.id AND st.group_id IN (` + placeholders(len(args)) + `))`, args
 }
 
+// guardianOpen is what a guardian has open in one currency (S30).
+func guardianOpen(currency string) string {
+	return `COALESCE((SELECT sum(` + openSQL + `) FROM invoices i WHERE i.guardian_id=g.id AND i.currency='` + currency + `'),0)`
+}
+
 func (s *Server) guardiansList(c *Ctx) (any, error) {
 	l := &klar.List{
 		Columns: `g.id,g.first_name,g.last_name,g.email,g.phone,g.language,g.version,
-			(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id)`,
+			(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id),
+			` + guardianOpen("NOK") + `,` + guardianOpen("EUR"),
 		From:  `guardians g`,
 		Sorts: map[string]string{"name": "g.sort_name", "children": "(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id)"},
 		Sort:  "name", Key: "g.id",
@@ -38,13 +44,23 @@ func (s *Server) guardiansList(c *Ctx) (any, error) {
 	}
 	l.Search(c.Param("q"), "g.sort_name", "g.email")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
-		var id, version, children int64
+		var id, version, children, nok, eur int64
 		var first, last, email, phone, lang string
-		if err := rows.Scan(&id, &first, &last, &email, &phone, &lang, &version, &children); err != nil {
+		if err := rows.Scan(&id, &first, &last, &email, &phone, &lang, &version, &children, &nok, &eur); err != nil {
 			return nil, err
 		}
-		return map[string]any{"id": id, "firstName": first, "lastName": last, "email": email, "phone": phone,
-			"language": lang, "version": version, "children": children}, nil
+		row := map[string]any{"id": id, "firstName": first, "lastName": last, "email": email, "phone": phone,
+			"language": lang, "version": version, "children": children}
+		if c.User.Can("fees.read") {
+			open := []studentMoney{}
+			for _, m := range []studentMoney{{nok, "NOK"}, {eur, "EUR"}} {
+				if m.Minor != 0 {
+					open = append(open, m)
+				}
+			}
+			row["openBalance"] = open
+		}
+		return row, nil
 	})
 }
 

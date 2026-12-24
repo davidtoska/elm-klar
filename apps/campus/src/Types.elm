@@ -26,6 +26,7 @@ import Page.Course
 import Page.CourseForm
 import Page.Courses
 import Page.Cover
+import Page.Fees
 import Page.Followups
 import Page.GradebookModel
 import Page.GradebookSetup
@@ -100,6 +101,7 @@ type Page
     | CloseTermPage Page.CloseTerm.Model
     | ReportCardsPage Page.ReportCards.Model
     | ReportCardPage Page.ReportCard.Model
+    | FeesPage Page.Fees.Model
     | PrintPage Page.Print.Model
     | GradesReportPage Page.GradesReport.Model
     | RegisterPage Page.Register.Model
@@ -179,6 +181,7 @@ type Msg
     | CloseTermMsg Page.CloseTerm.Msg
     | ReportCardsMsg Page.ReportCards.Msg
     | ReportCardMsg Page.ReportCard.Msg
+    | FeesMsg Page.Fees.Msg
     | PrintMsg Page.Print.Msg
     | GradesReportMsg Page.GradesReport.Msg
     | RegisterMsg Page.Register.Msg

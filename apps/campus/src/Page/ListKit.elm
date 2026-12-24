@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, frame, link)
+module Page.ListKit exposing (answered, follow, frame, link, queryOf)
 
 {-| What the list screens share: asking the server for a page and writing the list's query
 into the address (`/students?sort=number&page=2`), and the page frame.

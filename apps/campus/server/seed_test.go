@@ -185,8 +185,8 @@ func TestTeachersHaveOneSectionPerBlock(t *testing.T) {
 
 func TestOnlyDemoUsersHavePasswords(t *testing.T) {
 	a := newApp(t, true)
-	if n := a.one(`SELECT count(*) FROM users WHERE password_hash<>''`); n != 5+2 {
-		t.Fatalf("%d users with a password, want 7", n)
+	if n := a.one(`SELECT count(*) FROM users WHERE password_hash<>''`); n != 6+2 {
+		t.Fatalf("%d users with a password, want 8", n)
 	}
 	if a.one(`SELECT count(*) FROM users WHERE password_hash<>'' AND password_hash NOT LIKE 'pbkdf2$%$%$%'`) != 0 {
 		t.Fatal("hash format")

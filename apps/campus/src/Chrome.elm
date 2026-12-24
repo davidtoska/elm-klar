@@ -216,6 +216,12 @@ formShortcuts env =
         Route.ApplicationNew ->
             [ saveShortcut locale ]
 
+        Route.InvoiceNew ->
+            [ saveShortcut locale ]
+
+        Route.InvoiceEdit _ ->
+            [ saveShortcut locale ]
+
         Route.ApplicationEdit _ ->
             [ saveShortcut locale ]
 
@@ -303,7 +309,7 @@ subscription e state =
 
 hasBell : Env -> Bool
 hasBell e =
-    List.member "attendance.read" e.permissions
+    List.member "student.read" e.permissions
 
 
 {-| The first read of the bell, when a member of staff has signed in.

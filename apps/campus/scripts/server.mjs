@@ -67,6 +67,7 @@ export const people = {
   marte: { email: 'marte.nygard@solbakken.example', password: 'campus-registrar-1', name: 'Marte Nygård' },
   ingrid: { email: 'ingrid.solberg@solbakken.example', password: 'campus-teacher-1', name: 'Ingrid Solberg' },
   jonas: { email: 'jonas.berg@solbakken.example', password: 'campus-teacher-2', name: 'Jonas Berg' },
+  henrik: { email: 'henrik.dahl@solbakken.example', password: 'campus-bursar-1', name: 'Henrik Dahl' },
   kari: { email: 'kari.haugen@solbakken.example', password: 'campus-guardian-1', name: 'Kari Haugen' },
   omar: { email: 'omar.farah@solbakken.example', password: 'campus-guardian-2', name: 'Omar Farah' },
 };

@@ -23,6 +23,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote
 import Klar.Rule as Rule
@@ -531,8 +532,8 @@ follow context model step =
     )
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column StudentRow Msg)
-columns settings locale =
+columns : Settings.Settings -> Locale -> Bool -> List (Table.Column StudentRow Msg)
+columns settings locale fees =
     [ Table.text (Table.columnId "number") (People.number locale) .number [ Table.width 130, Table.cell (\s -> ListKit.link settings (Route.StudentDetail s.id) s.number) ]
     , Table.text (Table.columnId "name") (People.name locale) (\s -> s.lastName ++ ", " ++ s.firstName) [ Table.minWidth 220 ]
     , Table.int (Table.columnId "yearLevel") (People.yearLabel locale) .yearLevel [ Table.alignRight, Table.width 100 ]
@@ -544,6 +545,12 @@ columns settings locale =
         (\s -> s.attendanceBp |> Maybe.map (\bp -> Format.percent locale 1 (toFloat bp / 10000)) |> Maybe.withDefault "")
         [ Table.alignRight, Table.width 150 ]
     ]
+        ++ (if fees then
+                [ Table.text (Table.columnId "balance") (Locale.pick locale { nb = "Rest", en = "Balance" }) (.balance >> Maybe.map (Money.toString locale) >> Maybe.withDefault "") [ Table.alignRight, Table.width 150 ] ]
+
+            else
+                []
+           )
 
 
 bulkButtons : Context -> Model -> List (Html Msg)
@@ -708,12 +715,12 @@ view context model =
             , ServerList.viewTable ListMsg
                 [ Table.ariaLabel (People.studentsLabel locale)
                 , Table.settings settings
-                , Table.columns (columns settings locale)
+                , Table.columns (columns settings locale (Context.can context "fees.read"))
                 , Table.rowId Ids.int .id
                 , Table.searchable
                 , Table.searchPlaceholder (People.search locale)
                 , Table.pageSizes [ 25, 50, 100 ]
-                , Table.sortableColumns (List.map Table.columnId [ "number", "name", "yearLevel", "group", "status", "attendance" ])
+                , Table.sortableColumns (List.map Table.columnId [ "number", "name", "yearLevel", "group", "status", "attendance", "balance" ])
                 , Table.selectable
                 , Table.bulkActions (bulkButtons context model)
                 , Table.exportCsv "students.csv"

@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Invoices, InvoiceNew, InvoiceEdit 3, InvoiceDetail 3, Payments, FeeItems, Settings, NotFound ]
 
 
 suite : Test
@@ -53,6 +53,10 @@ suite =
             \_ ->
                 Expect.equal ( [ Just "section.read", Just "section.read" ], Sections, Sections )
                     ( List.map Route.permission [ Sections, SectionDetail 4 ], Route.section (SectionDetail 4), parse "/sections?term=4&full=true" )
+        , test "the fee pages are read with fees.read and written with fees.write; one invoice belongs to the Invoices entry" <|
+            \_ ->
+                Expect.equal ( [ Just "fees.read", Just "fees.read", Just "fees.read", Just "fees.read", Just "fees.write", Just "fees.write" ], [ Invoices, Invoices ] )
+                    ( List.map Route.permission [ Invoices, InvoiceDetail 1, Payments, FeeItems, InvoiceNew, InvoiceEdit 1 ], List.map Route.section [ InvoiceDetail 1, InvoiceNew ] )
         , test "the notice routes: the list needs attendance.read, recording needs attendance.amend, both are the Notices entry" <|
             \_ ->
                 Expect.equal ( [ Just "attendance.read", Just "attendance.amend" ], [ Notices, Notices ], NoticeNew )

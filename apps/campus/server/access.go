@@ -9,23 +9,24 @@ const (
 	roleAdministrator = "administrator"
 	roleRegistrar     = "registrar"
 	roleTeacher       = "teacher"
+	roleBursar        = "bursar"
 	roleGuardian      = "guardian"
 )
 
 // permissions maps a permission to the roles that hold it (section 2). For a teacher a
 // permission marked "per record" is held here and narrowed by the helpers below.
 var permissions = map[string][]string{
-	"student.read":         {roleAdministrator, roleRegistrar, roleTeacher},
+	"student.read":         {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
 	"student.write":        {roleAdministrator, roleRegistrar},
 	"student.medical":      {roleAdministrator, roleRegistrar, roleTeacher},
-	"guardian.read":        {roleAdministrator, roleRegistrar, roleTeacher},
+	"guardian.read":        {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
 	"guardian.write":       {roleAdministrator, roleRegistrar},
-	"staff.read":           {roleAdministrator, roleRegistrar, roleTeacher},
+	"staff.read":           {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
 	"staff.write":          {roleAdministrator},
-	"course.read":          {roleAdministrator, roleRegistrar, roleTeacher},
-	"section.read":         {roleAdministrator, roleRegistrar, roleTeacher},
-	"timetable.read":       {roleAdministrator, roleRegistrar, roleTeacher},
-	"calendar.read":        {roleAdministrator, roleRegistrar, roleTeacher},
+	"course.read":          {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
+	"section.read":         {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
+	"timetable.read":       {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
+	"calendar.read":        {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
 	"course.write":         {roleAdministrator, roleRegistrar},
 	"section.write":        {roleAdministrator, roleRegistrar},
 	"enrolment.write":      {roleAdministrator, roleRegistrar},
@@ -45,11 +46,13 @@ var permissions = map[string][]string{
 	"audit.read":           {roleAdministrator},
 	"user.admin":           {roleAdministrator},
 	"school.settings":      {roleAdministrator},
-	"message.read":         {roleAdministrator, roleRegistrar, roleTeacher},
-	"message.send":         {roleAdministrator, roleRegistrar, roleTeacher},
+	"message.read":         {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
+	"message.send":         {roleAdministrator, roleRegistrar, roleTeacher, roleBursar},
 	"admissions.read":      {roleAdministrator, roleRegistrar},
 	"admissions.write":     {roleAdministrator, roleRegistrar},
 	"admissions.decide":    {roleAdministrator},
+	"fees.read":            {roleAdministrator, roleRegistrar, roleBursar},
+	"fees.write":           {roleAdministrator, roleBursar},
 	"portal.read":          {roleGuardian},
 	"portal.reportAbsence": {roleGuardian},
 }

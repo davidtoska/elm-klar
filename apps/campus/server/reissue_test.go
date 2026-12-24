@@ -272,7 +272,14 @@ func TestReissueMigrationKeepsCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = seedDemo(srv.store, schoolToday(testNow), smallSeed); err != nil {
+	// rows by hand: the seed writes the newest schema only
+	if _, err = srv.store.db.Exec(`
+		INSERT INTO users(email,name,role) VALUES('old@campus.test','Old User','registrar');
+		INSERT INTO academic_years(id,name,starts_on,ends_on) VALUES(1,'2025/26','2025-08-18','2026-06-19');
+		INSERT INTO terms(id,academic_year_id,name,starts_on,ends_on,status) VALUES(1,1,'Term 1','2025-08-18','2025-12-19','closed'),(2,1,'Term 2','2026-01-05','2026-06-19','closed');
+		INSERT INTO students(id,number,first_name,last_name,sort_name,date_of_birth,year_level,status,enrolled_on) VALUES(1,'S-1','Ada','Lie','lie ada','2011-01-01',10,'active','2025-08-18');
+		INSERT INTO report_cards(id,student_id,term_id,status,issued_on,signatory,absent_days) VALUES(5,1,1,'published','2025-12-19','Astrid Lund',3),(9,1,2,'draft','2026-06-19','Astrid Lund',0);
+		INSERT INTO report_card_lines(report_card_id,course_code,course_title,mark) VALUES(5,'MAT10','Mathematics','4'),(5,'ENG10','English','5'),(9,'MAT10','Mathematics','4');`); err != nil {
 		t.Fatal(err)
 	}
 	count := func(s *Server) (cards, lines int) {
@@ -289,6 +296,18 @@ func TestReissueMigrationKeepsCards(t *testing.T) {
 	defer srv.app.Close()
 	if c, l := count(srv); c != cards || l != lines || cards == 0 || lines == 0 {
 		t.Errorf("%d cards and %d lines, were %d and %d", c, l, cards, lines)
+	}
+	var days int
+	srv.store.db.QueryRow(`SELECT absent_days FROM report_cards WHERE id=5 AND status='published' AND superseded_by IS NULL`).Scan(&days)
+	if days != 3 {
+		t.Errorf("card 5 has %d days absent, had 3", days)
+	}
+	// migration 16 lets the same users table hold a bursar, and still no other role
+	if _, err = srv.store.db.Exec(`INSERT INTO users(email,name,role) VALUES('b@campus.test','B','bursar')`); err != nil {
+		t.Error(err)
+	}
+	if _, err = srv.store.db.Exec(`INSERT INTO users(email,name,role) VALUES('x@campus.test','X','owner')`); err == nil {
+		t.Error("an unknown role was accepted")
 	}
 	var bad int
 	srv.store.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&bad)

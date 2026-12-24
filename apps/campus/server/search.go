@@ -53,6 +53,12 @@ func (s *Server) search(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	if c.User.Can("fees.read") {
+		if err := add("invoices", 2, `SELECT i.id, i.number, s.first_name||' '||s.last_name, '/fees/invoices/'||i.id FROM invoices i JOIN students s ON s.id=i.student_id
+			WHERE (lower(i.number) LIKE ? ESCAPE '\' OR i.kid LIKE ? ESCAPE '\') ORDER BY i.number DESC, i.id LIMIT ?`); err != nil {
+			return nil, err
+		}
+	}
 	if c.User.Can("staff.read") {
 		if err := add("staff", 2, `SELECT st.id, st.first_name||' '||st.last_name, st.number||COALESCE(' - '||d.name,''), '/staff/'||st.id
 			FROM staff st LEFT JOIN departments d ON d.id=st.department_id

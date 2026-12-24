@@ -139,6 +139,24 @@ title locale route =
         Route.PrintTranscript _ ->
             Locale.pick locale { nb = "Karakterutskrift", en = "Transcript" }
 
+        Route.Invoices ->
+            Locale.pick locale { nb = "Fakturaer", en = "Invoices" }
+
+        Route.InvoiceNew ->
+            Locale.pick locale { nb = "Ny faktura", en = "New invoice" }
+
+        Route.InvoiceEdit _ ->
+            Locale.pick locale { nb = "Endre faktura", en = "Edit invoice" }
+
+        Route.InvoiceDetail _ ->
+            Locale.pick locale { nb = "Faktura", en = "Invoice" }
+
+        Route.Payments ->
+            Locale.pick locale { nb = "Betalinger", en = "Payments" }
+
+        Route.FeeItems ->
+            Locale.pick locale { nb = "Prisliste", en = "Price list" }
+
         Route.GradesReport ->
             Locale.pick locale { nb = "Karakterrapport", en = "Grades report" }
 

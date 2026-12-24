@@ -11,8 +11,9 @@ guardian with the children and the audit trail.
 -}
 
 import Api.Json exposing (req)
-import Api.People exposing (Trail)
+import Api.People exposing (Trail, balanceDecoder)
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Money exposing (Money)
 
 
 type alias GuardianRow =
@@ -24,6 +25,7 @@ type alias GuardianRow =
     , language : String
     , version : Int
     , children : Int
+    , openBalance : List Money
     }
 
 
@@ -68,6 +70,7 @@ guardianRowDecoder =
         |> req "language" Decode.string
         |> req "version" Decode.int
         |> req "children" Decode.int
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "openBalance" (Decode.list balanceDecoder), Decode.succeed [] ])
 
 
 guardianDecoder : Decoder Guardian

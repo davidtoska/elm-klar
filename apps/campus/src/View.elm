@@ -31,6 +31,7 @@ import Page.Course
 import Page.CourseForm
 import Page.Courses
 import Page.Cover
+import Page.Fees
 import Page.Followups
 import Page.Gradebook
 import Page.GradebookSetup
@@ -207,6 +208,9 @@ viewShell model session =
                         ReportCardsPage page ->
                             List.map (Overlay.map ReportCardsMsg) (Page.ReportCards.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        FeesPage page ->
+                            List.map (Overlay.map FeesMsg) (Page.Fees.overlays (Context.fromSession model.settings model.seed session) page)
+
                         ReportCardPage page ->
                             List.map (Overlay.map ReportCardMsg) (Page.ReportCard.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -322,6 +326,9 @@ viewOpen model context =
 
         ( _, GradesReportPage page ) ->
             Html.map GradesReportMsg (Page.GradesReport.view context page)
+
+        ( _, FeesPage page ) ->
+            Html.map FeesMsg (Page.Fees.view context page)
 
         ( _, PrintPage page ) ->
             Html.map PrintMsg (Page.Print.view context page)

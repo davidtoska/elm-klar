@@ -37,6 +37,7 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.FeesTab as FeesTab
 import Page.GuardianColumns as GuardianColumns
 import Page.MessagesTab as MessagesTab
 import Page.StudentAttendance as Attendance
@@ -66,6 +67,7 @@ type alias Model =
     , attendance : Attendance.Model
     , grades : Grades.Model
     , messages : MessagesTab.Model
+    , fees : FeesTab.Model
     , notes : Notes.Model
     }
 
@@ -76,6 +78,7 @@ type Tab
     | AttendanceTab
     | GradesTab
     | MessagesPanel
+    | FeesPanel
     | NotesTab
     | HistoryTab
 
@@ -108,6 +111,7 @@ type Msg
     | AttendanceMsg Attendance.Msg
     | GradesMsg Grades.Msg
     | MessagesMsg MessagesTab.Msg
+    | FeesMsg FeesTab.Msg
     | NotesMsg Notes.Msg
 
 
@@ -134,6 +138,7 @@ init context nonce id =
       , attendance = Attendance.init context id
       , grades = Grades.init id
       , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
+      , fees = FeesTab.init False ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
       , notes = Notes.init nonce id
       }
     , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
@@ -226,6 +231,9 @@ update context msg model =
         GradesMsg inner ->
             Grades.update context inner model.grades |> (\( grades, cmd, effect ) -> ( { model | grades = grades }, Cmd.map GradesMsg cmd, effect ))
 
+        FeesMsg inner ->
+            FeesTab.update context inner model.fees |> (\( fees, cmd, effect ) -> ( { model | fees = fees }, Cmd.map FeesMsg cmd, effect ))
+
         MessagesMsg inner ->
             MessagesTab.update context inner model.messages |> (\( messages, cmd, effect ) -> ( { model | messages = messages }, Cmd.map MessagesMsg cmd, effect ))
 
@@ -237,28 +245,27 @@ update context msg model =
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
 
-                ( messages, messagesAsked ) =
-                    if Tabs.active tabs == MessagesPanel then
-                        MessagesTab.activate context model.messages
+                -- a tab asks for its rows when it is opened
+                open tab activate inside =
+                    if Tabs.active tabs == tab then
+                        activate context inside
 
                     else
-                        ( model.messages, Cmd.none )
+                        ( inside, Cmd.none )
+
+                ( messages, messagesAsked ) =
+                    open MessagesPanel MessagesTab.activate model.messages
 
                 ( attendance, asked ) =
-                    if Tabs.active tabs == AttendanceTab then
-                        Attendance.activate context model.attendance
-
-                    else
-                        ( model.attendance, Cmd.none )
+                    open AttendanceTab Attendance.activate model.attendance
 
                 ( grades, gradesAsked ) =
-                    if Tabs.active tabs == GradesTab then
-                        Grades.activate context model.grades
+                    open GradesTab Grades.activate model.grades
 
-                    else
-                        ( model.grades, Cmd.none )
+                ( fees, feesAsked ) =
+                    open FeesPanel FeesTab.activate model.fees
             in
-            ( { model | tabs = tabs, attendance = attendance, grades = grades, messages = messages }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked, Cmd.map GradesMsg gradesAsked, Cmd.map MessagesMsg messagesAsked ], NoEffect )
+            ( { model | tabs = tabs, attendance = attendance, grades = grades, messages = messages, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked, Cmd.map GradesMsg gradesAsked, Cmd.map MessagesMsg messagesAsked ], NoEffect )
 
         GotEnrolments result ->
             let
@@ -479,6 +486,12 @@ view context model =
                 ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
                  , Tabs.tab EnrolmentTab (say "Påmelding" "Enrolment" locale) |> Tabs.withPanel (\() -> enrolmentPanel context model)
                  ]
+                    ++ (if Context.can context "fees.read" then
+                            [ Tabs.tab FeesPanel (say "Økonomi" "Fees" locale) |> Tabs.withPanel (\() -> Html.map FeesMsg (FeesTab.view context model.fees)) ]
+
+                        else
+                            []
+                       )
                     ++ (if hasDetail loaded then
                             (if Context.can context "attendance.read" then
                                 [ Tabs.tab AttendanceTab (say "Fravær" "Attendance" locale) |> Tabs.withPanel (\() -> Html.map AttendanceMsg (Attendance.view context model.attendance)) ]
@@ -770,7 +783,7 @@ overview context model student =
                     [ Table.ariaLabel (Copy.guardians locale)
                     , Table.settings settings
                     , Table.columns (GuardianColumns.columns locale)
-                    , Table.rowId guardianIds .id
+                    , Table.rowId Ids.int .id
                     , Table.remote (Remote.Loaded detail.guardians)
                     ]
                     model.guardians
@@ -785,8 +798,3 @@ overview context model student =
                     )
                 ]
             ]
-
-
-guardianIds : Ids.Ids Int
-guardianIds =
-    Ids.int

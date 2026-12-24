@@ -174,6 +174,12 @@ areaName locale area =
         "grades" ->
             say locale "Karakterer" "Grades"
 
+        "payment" ->
+            say locale "Betaling" "Payment"
+
+        "feeItem" ->
+            entityName locale "fee_item"
+
         "reportcard" ->
             say locale "Vitnemål" "Report cards"
 
@@ -310,6 +316,12 @@ entityName locale entity =
 
         "absence_notice" ->
             say locale "Fraværsmelding" "Absence notice"
+
+        "invoice" ->
+            say locale "Faktura" "Invoice"
+
+        "fee_item" ->
+            say locale "Pris i prislisten" "Price list item"
 
         "report_card" ->
             say locale "Vitnemål" "Report card"
@@ -476,6 +488,15 @@ verbName locale verb =
 
         "reissue" ->
             say locale "utstedt på nytt" "reissued"
+
+        "issue" ->
+            say locale "utstedt" "issued"
+
+        "void" ->
+            say locale "annullert" "voided"
+
+        "reverse" ->
+            say locale "tilbakeført" "reversed"
 
         "revert" ->
             say locale "angret" "undone"

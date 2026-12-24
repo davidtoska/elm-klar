@@ -43,6 +43,8 @@ type alias Model =
     , noCover : Remote Int
     , toReview : Remote Int
     , lapsed : Remote Int
+    , overdue : Remote Int
+    , toIssue : Remote Int
     , myDay : Remote MyDay
     , charts : Charts.Model
     }
@@ -59,6 +61,8 @@ type Tile
     | NoCover
     | ToReview
     | Lapsed
+    | Overdue
+    | ToIssue
 
 
 type Msg
@@ -83,13 +87,15 @@ init context =
       , sections = Remote.Loading
       , full = Remote.Loading
       , mine = mineStart context
-      , missing = Remote.Loading
+      , missing = tileStart context "attendance.read"
       , rate = tileStart context "report.read"
       , unexplained = tileStart context "attendance.amend"
       , toApprove = tileStart context "grades.approve"
       , noCover = tileStart context "timetable.write"
       , toReview = tileStart context "admissions.read"
       , lapsed = tileStart context "admissions.read"
+      , overdue = tileStart context "fees.write"
+      , toIssue = tileStart context "fees.write"
       , myDay = teacherStart context
       , charts = charts
       }
@@ -105,13 +111,15 @@ loadAll context =
         , tileCmd context Full
         , mineCmd context
         , myDayCmd context
-        , tileCmd context Missing
+        , permittedTile context Missing
         , permittedTile context Rate
         , permittedTile context Unexplained
         , permittedTile context ToApprove
         , permittedTile context NoCover
         , permittedTile context ToReview
         , permittedTile context Lapsed
+        , permittedTile context Overdue
+        , permittedTile context ToIssue
         ]
 
 
@@ -152,6 +160,15 @@ tilePermission tile =
 
         NoCover ->
             "timetable.write"
+
+        Missing ->
+            "attendance.read"
+
+        Overdue ->
+            "fees.write"
+
+        ToIssue ->
+            "fees.write"
 
         _ ->
             "attendance.amend"
@@ -230,6 +247,12 @@ tileName tile =
 
         Lapsed ->
             "offersLapsed"
+
+        Overdue ->
+            "invoicesOverdue"
+
+        ToIssue ->
+            "invoicesToIssue"
 
 
 tileCmd : Context -> Tile -> Cmd Msg
@@ -325,6 +348,12 @@ update context msg model =
                     in
                     ( { model | lapsed = remote }, Cmd.none, effect )
 
+                Overdue ->
+                    Ui.settle model.overdue result |> (\( remote, effect ) -> ( { model | overdue = remote }, Cmd.none, effect ))
+
+                ToIssue ->
+                    Ui.settle model.toIssue result |> (\( remote, effect ) -> ( { model | toIssue = remote }, Cmd.none, effect ))
+
         GotMyDay result ->
             let
                 ( remote, effect ) =
@@ -374,6 +403,12 @@ update context msg model =
                 Lapsed ->
                     ( { model | lapsed = Remote.refresh model.lapsed }, tileCmd context tile, NoEffect )
 
+                Overdue ->
+                    ( { model | overdue = Remote.refresh model.overdue }, tileCmd context tile, NoEffect )
+
+                ToIssue ->
+                    ( { model | toIssue = Remote.refresh model.toIssue }, tileCmd context tile, NoEffect )
+
         ChartsMsg inner ->
             let
                 ( charts, cmd, effect ) =
@@ -399,6 +434,8 @@ update context msg model =
                 , noCover = again model.noCover
                 , toReview = again model.toReview
                 , lapsed = again model.lapsed
+                , overdue = again model.overdue
+                , toIssue = again model.toIssue
                 , myDay = again model.myDay
               }
             , Cmd.batch [ loadAll context, Cmd.map ChartsMsg chartsCmd ]
@@ -476,6 +513,14 @@ view context model =
                        )
                     ++ (if Context.can context "timetable.write" then
                             [ tile (text locale "Timer uten vikar" "Lessons without cover") NoCover model.noCover "tile-lessons-without-cover" (Just (Route.href Route.Cover)) ]
+
+                        else
+                            []
+                       )
+                    ++ (if Context.can context "fees.write" then
+                            [ tile (text locale "Forfalte fakturaer" "Invoices overdue") Overdue model.overdue "tile-invoices-overdue" (Just (Route.href Route.Invoices ++ "?overdue=true"))
+                            , tile (text locale "Fakturakladder" "Drafts to issue") ToIssue model.toIssue "tile-invoices-to-issue" (Just (Route.href Route.Invoices ++ "?status=draft"))
+                            ]
 
                         else
                             []

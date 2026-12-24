@@ -15,7 +15,7 @@ import (
 // Administration (S22): users, the roles map, the audit list and the school settings. Roles are
 // code (the `permissions` map): nothing here edits them.
 
-var staffRoles = []string{roleAdministrator, roleRegistrar, roleTeacher}
+var staffRoles = []string{roleAdministrator, roleRegistrar, roleTeacher, roleBursar}
 
 const minPasswordLength = 12
 
@@ -27,7 +27,7 @@ func (s *Server) usersList(c *Ctx) (any, error) {
 		Sort:    "name", Key: "u.id",
 	}
 	l.Where("u.name<>'System'")
-	roles, err := c.Values("role", roleAdministrator, roleRegistrar, roleTeacher, roleGuardian)
+	roles, err := c.Values("role", roleAdministrator, roleRegistrar, roleTeacher, roleBursar, roleGuardian)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (s *Server) rolesGet(c *Ctx) (any, error) {
 		sort.Strings(roles)
 		list = append(list, map[string]any{"name": p, "area": strings.SplitN(p, ".", 2)[0], "roles": roles})
 	}
-	return map[string]any{"roles": []string{roleAdministrator, roleRegistrar, roleTeacher, roleGuardian}, "permissions": list}, nil
+	return map[string]any{"roles": []string{roleAdministrator, roleRegistrar, roleTeacher, roleBursar, roleGuardian}, "permissions": list}, nil
 }
 
 func (s *Server) auditList(c *Ctx) (any, error) {

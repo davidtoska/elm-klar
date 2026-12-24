@@ -168,6 +168,9 @@ groupName locale kind =
         "guardians" ->
             Locale.pick locale { nb = "Foresatte", en = "Guardians" }
 
+        "invoices" ->
+            Locale.pick locale { nb = "Fakturaer", en = "Invoices" }
+
         "staff" ->
             Locale.pick locale { nb = "Ansatte", en = "Staff" }
 

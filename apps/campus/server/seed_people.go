@@ -79,6 +79,7 @@ func (sd *seeder) staffAndUsers() {
 	sd.addUser("Ingrid Solberg", roleTeacher, ingrid, 0, true, demoSecret(roleTeacher, 1))
 	sd.addUser("Jonas Berg", roleTeacher, jonas, 0, true, demoSecret(roleTeacher, 2))
 	sd.addUser("Signe Vik", roleTeacher, signe, 0, false, demoSecret(roleTeacher, 3))
+	sd.addUser("Henrik Dahl", roleBursar, 0, 0, true, demoSecret(roleBursar, 1))
 	sd.exec(`INSERT INTO users(email,name,role,password_hash,active) VALUES('system@solbakken.example','System','administrator','',1)`)
 }
 

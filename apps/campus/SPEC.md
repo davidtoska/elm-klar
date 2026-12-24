@@ -18,8 +18,8 @@ The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, i
 
 ## Roles and permissions
 
-Four roles: `administrator`, `registrar`, `teacher`, `guardian` (the bursar comes with S30).
-32 named permissions in `server/access.go` (`permissions`); the table in plan section 2 is
+Five roles: `administrator`, `registrar`, `teacher`, `guardian` and `bursar` (S30).
+34 named permissions in `server/access.go` (`permissions`); the table in plan section 2 is
 the source. Record rules (`server/access.go`):
 
 - `studentView`: administrators and registrars see every student in full; a teacher sees in
@@ -29,10 +29,13 @@ the source. Record rules (`server/access.go`):
 - `teachesSection`, `homeroomOf`, `guardianOf` (a `student_guardians` row with portal access).
 - A teacher reads only the guardians of full-view students (403 otherwise).
 - A guardian holds no staff permission: every staff route answers 403.
+- The bursar (S30) reads students in the limited view (no contact data, marks, absence or notes), guardians,
+  staff, courses, sections, timetable and messages, and does the fees: `fees.read` (administrator, registrar,
+  bursar) and `fees.write` (administrator, bursar). A teacher sees no balance anywhere.
 
 Demo users (with `--demo`; password `campus-<role>-<n>`): Astrid Lund (administrator), Marte
 Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and Omar Farah
-(guardians), Signe Vik (teacher, deactivated: cannot sign in).
+(guardians), Henrik Dahl (bursar), Signe Vik (teacher, deactivated: cannot sign in).
 
 ## Screens
 
@@ -65,7 +68,8 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 35 | Applicant ranking (S29; `/admissions/ranking`, same query): open applications by score with stage, documents, sibling and source; an administrator selects and offers places together (all or nothing) | built; the interviewers' separate scores of a panel are one number |
 | 38 | Term calendar (S32; `/calendar`, `calendar.read`): `TimeGrid.month` with holidays, exams and events, and a `Calendar` of three months with the days without school (left out on a phone). `calendar.write` adds, changes and deletes an event in a `Modal`; an event moved by the keyboard opens there with its new days. When a save or a deletion touches lessons the server is asked first and a `ConfirmDialog` names the count. 409 with `ConflictResolver`. Others open an event to read it | built; no repeating events |
 | 40 | Correct and reissue (S34; a drawer on `/report-cards/:id`, `reportcard.publish`): pick a line of a published card, give the right mark, percent and comment, and a reason; the page goes to the new card. `/print/report-cards?term&group` prints every card of a group, one per page; `/print/transcript/:id` prints all closed terms of a student with credits (the office and the homeroom teacher). "Undo" in the toast after a bulk excuse, and "Undo the bulk change" on its audit entry | built |
-| 36, 37, 39 | Extensions: invoices, billing run, import applicants | planned |
+| 36 | Invoices and payments (S30; `fees.read`, changes with `fees.write`): `/fees/invoices` (sums per currency over every match, "Show" and "Currency" filters in the address, search on number, KID, student and payer, CSV, issue the selected drafts), `/fees/invoices/new` and `/:id/edit` (lines from the price list or written by hand, the total as it is typed), `/fees/invoices/:id` (sums, `StateMachine`, lines, payments, history; Issue, Record payment at most what is open, Reverse and Void with a reason), `/fees/payments`, `/fees/items` (the price list). Fees tab on a student and on a guardian; a balance column in both lists; two tiles on the start page | built |
+| 37, 39 | Extensions: billing run, import applicants | planned |
 
 ## Data model (migrations 1 to 3)
 
@@ -117,6 +121,16 @@ the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school z
   once. It touches only marks that are still as the batch left them: a register saved since takes its marks out of
   the batch, and the answer says how many (`changedSince`).
 
+- Fees (migration 16, S30): `fee_items` (one row per code and currency), `invoices`, `invoice_lines`, `payments`;
+  `users.role` takes `bursar`. All amounts are whole minor units with the currency beside them, and nothing adds two
+  currencies. The invoice's currency is the student's billing currency.
+- Status is derived: `draft` until issued, then `issued`, `partly_paid` or `paid` from what is paid; `void` is final.
+  An invoice of nothing is `paid` when issued. "Overdue" is not a status: it is open with a due date before today.
+  Drafts and void invoices have no balance, and void invoices are in no sum.
+- Issuing gives the number, the KID (the digits of the number and a MOD10 check digit) and the due date 30 days on.
+- A payment is more than 0, at most the balance, and never dated after today. A reversal keeps the row, marks it and
+  opens the amount again. An invoice with a payment that stands cannot be voided.
+
 ## HTTP API (`/api`)
 
 Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`
@@ -136,6 +150,9 @@ one transaction with an audit row and replay the stored answer for the same key.
 | POST | `/api/report-cards/{id}/reissue` (`{version, reason, lines: [{id, mark, percentBp, comment}]}`; answers the new card; 409 `cardSuperseded`, `cardNotPublished`, `conflict`; 422 `reason`, `lines.N.*`) | reportcard.publish |
 | GET | `/api/report-cards/print?term&group` (every current card of a group), `/api/students/{id}/transcript` | reportcard.read (a homeroom teacher: own group) |
 | POST | `/api/attendance/batches/{id}/revert` (answers `{count, changedSince}`; 409 `batchReverted`, `batchTooOld`) | attendance.amend |
+| GET | `/api/invoices` (+ `/export.csv`; filters status, overdue, currency, term, yearLevel, student, guardian; answers `totals: [{currency, totalMinor, balanceMinor}]`), `/api/invoices/{id}`, `/api/payments`, `/api/fee-items`, `/api/students/{id}/invoices`, `/api/guardians/{id}/statement` | fees.read |
+| POST, PUT | `/api/invoices`, `/api/invoices/{id}` (draft only, 409 `notDraft`), `/issue`, `/void` (409 `hasPayments`), `POST /api/invoices/issue` (`{ids}` answers `{issued, skipped}`), `PUT /api/fee-items/{id}` | fees.write |
+| POST | `/api/invoices/{id}/payments` (409 `notPayable`; 422 `amountMinor` over the balance), `/api/payments/{id}/reverse` (409 `alreadyReversed`) | fees.write |
 | GET | `/api/intakes`, `/api/applications?intake&yearLevel` (the board, at most 200 cards), `/api/applications/{id}` | admissions.read |
 | PUT | `/api/intakes` (places, never under those taken) | school.settings |
 | POST, PUT | `/api/applications`, `/api/applications/{id}`, `/{id}/move`, `/{id}/documents` (409 `invalidTransition`, `columnFull`, `noPlaces`; offers and refusals also need admissions.decide) | admissions.write |

@@ -381,7 +381,7 @@ viewForm context model =
             , Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
             , Form.select bound
                 f.role
-                (Remote.Loaded (List.map (\r -> Select.option r (Copy.roleName locale r)) [ "administrator", "registrar", "teacher" ]))
+                (Remote.Loaded (List.map (\r -> Select.option r (Copy.roleName locale r)) [ "administrator", "registrar", "teacher", "bursar" ]))
                 [ Select.settings settings ]
             , Form.passwordInput bound f.password [ PasswordInput.newPassword, PasswordInput.settings settings ]
             ]

@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -93,8 +94,8 @@ text locale nb en =
     Locale.pick locale { nb = nb, en = en }
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column GuardianRow Msg)
-columns settings locale =
+columns : Settings.Settings -> Locale -> Bool -> List (Table.Column GuardianRow Msg)
+columns settings locale fees =
     [ Table.text (Table.columnId "name")
         (text locale "Navn" "Name")
         (\g -> g.lastName ++ ", " ++ g.firstName)
@@ -102,6 +103,13 @@ columns settings locale =
     , Table.text (Table.columnId "email") (text locale "E-post" "Email") .email [ Table.minWidth 240, Table.unsortable ]
     , Table.int (Table.columnId "children") (text locale "Barn" "Children") .children [ Table.alignRight, Table.width 110 ]
     ]
+        ++ (if fees then
+                -- a guardian can owe in two currencies: they stand beside each other, never added
+                [ Table.text (Table.columnId "openBalance") (text locale "Åpent" "Open") (.openBalance >> List.map (Money.toString locale) >> String.join ", ") [ Table.alignRight, Table.width 210, Table.unsortable ] ]
+
+            else
+                []
+           )
 
 
 view : Context -> Model -> Html Msg
@@ -121,7 +129,7 @@ view context model =
         (ServerList.viewTable ListMsg
             [ Table.ariaLabel (text locale "Foresattliste" "Guardian list")
             , Table.settings settings
-            , Table.columns (columns settings locale)
+            , Table.columns (columns settings locale (Context.can context "fees.read"))
             , Table.rowId Ids.int .id
             , Table.searchable
             , Table.searchPlaceholder (text locale "Søk etter navn eller e-post" "Search by name or email")

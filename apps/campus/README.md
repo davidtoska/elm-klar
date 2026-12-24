@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Slice S30 (an optional extension, server and client): invoices and payments, and the role bursar. Server: migration 16 (`server/fees_schema.go`), `server/fees.go` (reads), `server/fees_write.go`, `server/seed_fees.go`, 12 Go tests in `fees_test.go`. Client: `Page.Fees` is the one page Main knows; behind it `Invoices`, `Invoice` (with `InvoiceActionSpec`), `InvoiceForm` (with `InvoiceSpec`, a function of the currency), `Payments` and `FeeItems`; `FeesTab` on a student and a guardian; `Api.Fees`, `Copy.Fees`. Tests: `tests/FeesTest.elm`, browser J19 first half (7 cases) in `scripts/browser-fees.test.mjs`. Left for S31: the billing run, reminders, credit notes, the printed invoice and statement, the fee report and the portal tab.
+
 Slice S34 (an optional extension, server and client): reissue of a report card, batch print, transcript and undo of a bulk excuse. Server: migration 15 (`server/reissue_schema.go`), `server/reissue.go`, 6 Go tests in `reissue_test.go`. Client: `Page.Reissue` and `ReissueSpec` (the drawer on a card), `Page.Print` (one host for the three printed documents) with `PrintKit`, `PrintReportCard` and `PrintTranscript`, the Undo action of the toast in `Chrome` (F8 moves to it), the button on the audit entry in `Page.Audit`; the page titles moved from `Route` to `RouteTitle`. Tests: browser J22 (4 cases) in `scripts/browser-reissue.test.mjs`.
 
 Slice S32 (an optional extension, server and client): the term calendar. Server: migration 14 (`lessons.status_before`), `server/calendar.go` (preview, add, change, delete, the no-school rule); `GET /api/calendar` now answers up to 130 days. Client: `Page.TermCalendar` (screen 38, `/calendar`), `TermCalendarView`, `TermCalendarSpec`, `TermCalendarMerge`, `Api.SchoolCalendar`. Tests: 3 Go in `calendar_test.go`, browser J20 (3 cases) in `scripts/browser-calendar.test.mjs`. Left: lessons of a meeting that was added while the day was marked are not made afterwards.
@@ -95,6 +97,7 @@ Password `campus-<role>-<n>`, email `first.last@solbakken.example`:
 | Jonas Berg | teacher | co-teacher of Science 9-2 |
 | Kari Haugen | guardian | Emma (10A) and Magnus (12A) |
 | Omar Farah | guardian | Yusuf (11B, `S-20006`) |
+| Henrik Dahl | bursar | invoices, payments, the price list |
 | Signe Vik | teacher, deactivated | cannot sign in |
 
 ## Seed
