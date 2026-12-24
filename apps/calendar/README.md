@@ -27,7 +27,7 @@ npm run calendar -- --demo
 ```
 
 Open `http://localhost:8080`. Without `--demo`, register the first account.
-Demo mode offers six one-click sign-ins. The demo password is read from `CALENDAR_DEMO_PASSWORD`; when it is unset the local-demo-only fallback `calendar123` is used (never logged). Set the variable before the first `--demo` start, because the accounts are seeded once:
+Demo mode offers seven one-click sign-ins. The demo password is read from `CALENDAR_DEMO_PASSWORD`; when it is unset the local-demo-only fallback `calendar123` is used (never logged). Set the variable before the first `--demo` start, because the accounts are seeded once:
 
 | Persona | Organization permission | Useful scenario |
 | --- | --- | --- |
@@ -36,10 +36,11 @@ Demo mode offers six one-click sign-ins. The demo password is read from `CALENDA
 | Cleo Berg | Employee | Complete assigned checklists, comment, submit, RSVP |
 | Dana Solberg | Second manager | Independent approval of another manager's work |
 | Evan Lund | Auditor | Read the company register and audit trail; no writes |
-| Frida Nilsen | Second employee | Assignment, reassignment and invitation isolation |
+| Frida Nilsen | Second employee | Assignment, reassignment and invitation isolation; keeps Dana's calendar as her delegate |
+| Gro Aasen | Facilities | Approve and decline room requests, change rooms, sign in a display at a door |
 
 Organization permissions are independent of calendar owner/writer/reader roles.
-The other 5,000 employees are searchable directory records, not sign-in accounts.
+The other 4,999 employees are searchable directory records, not sign-in accounts.
 On the first workplace migration, demo mode adds its three extra personas and
 seeds the work tables once. Existing calendar data is preserved. Restarting never
 replaces or duplicates work data. Without `--demo`, the work tables start empty;
@@ -86,50 +87,53 @@ and `Northstar ready at http://<addr>`. `GET api/health` answers `{"status":"ok"
 `GET api/zones` and `GET api/zones/<name>` serve the time-zone list and the offset eras
 (2015-2040) the client builds `Time.customZone` from.
 
-## Status (run B5, slice N0)
+## Guided tour
 
-Northstar is being rebuilt against the plan in `.autobuild/apps/calendar.md` (specification in
-[SPEC.md](SPEC.md)). Slice N0 added the baseline and the harness only; behaviour is unchanged:
-`package.json` with `build`, `start`, `test`, `test:elm`, `test:browser` and `verify` (build
-output `main.js` in the app root), `scripts/run.mjs`, `scripts/server.mjs` (start helper, `drag`,
-`zone`), `scripts/browser.test.mjs` (C1, a sweep of the four pages, J1), the contract tests in
-`server/contract_test.go`, `GET api/health`, `GET api/zones[/<name>]` and `--clock`.
-From `apps/calendar`: `npm run build`, `npm test` (Go, short mode), `npm run test:elm`,
-`npm run test:browser`, `npm start` (demo on port 8080).
+Five minutes, at the full size and with the simulated colleagues:
 
-N4b (15 Dec): `index.html` loads `main.js` then `boot.js` (no inline script) under a
-Content-Security-Policy; `GET api/session`, `PUT api/preferences`, `PUT api/settings`,
-`GET api/permissions`, `GET`/`PUT api/saved-views/<list>` exist; the user menu (kebab beside the
-name) chooses language, mode and density and keeps them on the server and in `localStorage`
-(`northstar.preferences`). The sign-in is throttled (429 after five wrong passwords a minute).
-The browser file has C9/C10 first parts (Norwegian and dark survive a reload and a new sign-in).
+```sh
+npm run build
+go run ./server --demo --seed-size full --simulate --db tour.sqlite
+```
 
-N6a (15 Dec): events left the in-memory aggregate. Every legacy route reads and writes events row
-by row through `server/events_repo.go`; a calendar-list request reads no row of `events`
-(`TestLegacyRequestDoesNotLoadEvents`, 20 000 events, a counting driver). Migrations 4-6 add the
-event columns, `event_attendees`, `occurrences` and `occurrence_responses` and backfill them from
-the stored records; occurrences are kept from 24 months back to 18 ahead. The legacy JSON is
-unchanged. Migrations now run before the seed (the seed writes through `putEvent`).
+The first start seeds the company, which takes from 20 seconds to over a minute; the next one takes under a second. On a Saturday, a
+Sunday or in a holiday week the named meetings stand in the next normal week. "Switch demo user" is in the
+account menu. `scripts/browser-demo.test.mjs` walks steps 1 to 8 with a real browser at this size.
 
-N6c (16 Dec): the aggregate stops rewriting its tables. A legacy write upserts only the users,
-calendars and preference rows it changed and deletes only those it removed (`server/state.go`),
-so columns added to those tables survive; calendars carry `kind`, `owner_email`, `summary`,
-`zone`, `country` and a `calendar_acl` table (migration 7). Sessions are SQL rows looked up by
-token. `metadata.state_version` changes with every row change (triggers) and lets a process reuse
-its copy of the aggregate until another write, in any process, changes it. The legacy JSON and
-the cookie are unchanged.
+1. Sign in as Bob Hansen. The week has his meetings, the red line of the clock and the stand-up at 09:00; the
+   header says "Live", and within a minute the bell counts a new invitation. Untick two or three of the
+   other teams' calendars in the list: where five meetings overlap, the shortest go behind "+2".
+2. Press `c`, type "Supplier review", Enter. Drag it to Thursday 13:00; the message offers Undo. Undo, and drag it again.
+3. Drag Tuesday's stand-up to 09:30. The dialog says that 9 guests will be asked to reply again and asks which
+   events: choose "This event". Next week's stand-up has not moved.
+4. Click "Supplier review", "Open the event page", Edit. Add Cleo, Frida and Maya Okafor as guests: Maya reads
+   "Outside working hours", with her time in New York. "Find a time" shows everybody side by side; turn on
+   "Needs a room", choose a suggestion (a room at Bob's own site comes first), Done, Save.
+5. Open Rooms on the day of the meeting. Drag it onto a time and room that is taken: it goes back, and the
+   message says which room is booked and when.
+6. Switch to Cleo, open Invitations and "Supplier review": her own day is beside it. Write a note and press `m`
+   (outside the field). Switch to Bob: the page of the meeting has the note and one "maybe".
+7. Switch to Gro Aasen, open Room requests and choose one of the two for Tjøme on Monday afternoon. Press `a`: the other one,
+   which overlaps, is declined and its organiser is told.
+8. Switch to Bob. Ctrl+K, "room utilisation", Enter; Ctrl+K, "norsk"; Ctrl+K, "mørk".
+9. As Bob, open Booking pages and "30 min intro", and open its link in another window: pick a time as a guest. It is in Bob's week.
 
-### Demo personas
+## How the server keeps data
 
-| Persona | Address | Role |
-| --- | --- | --- |
-| Ada Lovelace | ada@example.com | administrator |
-| Bob Hansen | bob@example.com | manager |
-| Dana Solberg | dana@example.com | manager |
-| Cleo Berg | cleo@example.com | employee |
-| Frida Nilsen | frida@example.com | employee |
-| Evan Lund | evan@example.com | auditor |
-| Gro Aasen | employee5000@example.test | facilities (planned, slice N7a; not yet a sign-in) |
+From `apps/calendar`: `npm run build`, `npm test` (Go, short mode), `npm run test:elm`, `npm run test:browser`, `npm start` (demo on port 8080).
+What the app is to do is in [SPEC.md](SPEC.md).
+
+`index.html` loads `main.js` and then `boot.js` (no inline script) under a Content-Security-Policy. The language, the mode and the
+density are kept on the server and in `localStorage` (`northstar.preferences`). The sign-in is throttled: 429 after five wrong
+passwords a minute.
+
+Events are rows: every route reads and writes them through `server/events_repo.go`, and a request for the list of calendars reads no
+row of `events` (`TestLegacyRequestDoesNotLoadEvents`). `event_attendees`, `occurrences` and `occurrence_responses` stand beside
+them; the dates of a series are kept from 24 months back to 18 ahead. Migrations run before the seed, which writes through `putEvent`.
+
+The older routes still read users, calendars and preferences as one aggregate (`server/state.go`). A write changes only the rows it
+touched. `metadata.state_version` changes with every row change (triggers), so a process reuses its copy until some process writes.
+Sessions are rows looked up by the hash of their token.
 
 ### The frozen contract
 
@@ -217,7 +221,7 @@ three 22.2 MB. Reaching the plan's 130 MB takes fewer rows, not tighter packing.
 
 ### Rooms and the facilities role (N12)
 
-Gro Aasen (`employee5000@example.test`, facilities) is the seventh demo sign-in (`demoMore` in `config.json`). She sees "Room requests" in the navigation; the seed gives her twelve, three of them older than two working days, and the two on Stetind on Monday overlap. Everybody has "Rooms". `scripts/browser-board.test.mjs` covers J14, J15 and the facilities part of C8.
+Gro Aasen (`employee5000@example.test`, facilities) is the seventh demo sign-in (`demoMore` in `config.json`). She sees "Room requests" in the navigation; the seed gives her twelve, three of them older than two working days, and two for the same room on Monday overlap (Tjøme at the full size). Everybody has "Rooms". `scripts/browser-board.test.mjs` covers J14, J15 and the facilities part of C8.
 
 ### Availability in the editor (N14a)
 
@@ -344,22 +348,44 @@ The report on 366 days joins every meeting of a year. Its query alone took 290 m
 
 `server/perf_test.go` holds wider limits at the same size (`go test ./server -run 'TestListBudgets|TestOccurrenceRangeBudget|TestLegacyWriteBudget|TestDefaultListsUseIndexes'`, about a minute; skipped with `-short`). `TestDefaultListsUseIndexes` asks SQLite for the plan of the first page of every list and refuses one that reads a table of more than 1 000 rows without an index. Set `CALENDAR_PERF_DB=<file>` to seed once and use the file again while you work on a query.
 
+On 24 December, after N23, the script was run twice more while other jobs kept the machine busy (seeding took 98 s, against 43.7 s for
+the table). Everything was within budget but the meeting report (884 to 998 ms) and the room report (319 to 327 ms); in the first of the two also the
+month of calendars (231 ms) and the weekday series (172 ms). The code of the reports had not changed since the table was made, so read
+those as the machine, not as proof: they have not been confirmed on an idle one.
+
 ### Against the bar
 
-Numbers of COMMON 2.2, counted 24 Dec 2026 after E7 (N23 measures the rest: coverage, the DEMO case):
+Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 
 | | Bar | Now | Counted with |
 | --- | --- | --- | --- |
-| Routed screens | 24+ | 28 core screens and 5 of the extensions (booking pages, public booking, manage a booking, room display, team day); SPEC still calls rows 2 to 5 partial, which N23 has to go through | `type Route` in `src/Route.elm`, SPEC section on screens |
-| Application code, Elm + Go | 18 000+ | 45 500 Elm and 21 450 Go, and 7 500 lines of Go tests | `wc -l` over `src` and `server` |
-| Seed | 50 000+ largest table | 214 165 dates of events at the full size (16 Dec); see "Speed at the full size (N22)" | `scripts/perf.mjs` |
-| Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions | `server/permissions.go` |
-| Demo users | 6+ | 6, and Gro in the "Switch demo user" menu | `config.json` |
-| Go tests | 60+ | 214 `func Test` | `grep -h '^func Test' server/*_test.go` |
+| Routed screens | 24+ | 28 core screens and 5 of the extensions (booking pages, public booking, manage a booking, room display, team day), in both languages | SPEC, section 4 |
+| Application code, Elm + Go | 18 000+ | 45 500 Elm and 21 550 Go, and 7 600 lines of Go tests | `wc -l` over `src` and `server` |
+| Seed | 50 000+ in the largest table | 214 165 dates of events, 70 778 attendees, 19 064 events, 30 000 tasks, 5 006 people, 80 rooms at the full size (16 Dec) | `KLAR_SEED_FULL=1 go test ./server -run TestSeedFullOnce -v` |
+| Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions, each checked for allowed and refused roles | `server/permissions.go` |
+| Demo users | 6+ | 7 (Gro is `demoMore` in `config.json`) | `config.json` |
+| Go tests | 60+, coverage 70 % | 219, coverage 84.6 % (all of them, without `-short`, 194 s) | `go test ./server -cover` |
 | elm-test cases | 15+ | 152 | `npm run test:elm` |
-| Browser cases | 22+ | 121 in 22 files | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Browser cases | 22+ | 123 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Performance | the budgets of the plan | within budget in the table above; two reports not confirmed since | `node scripts/perf.mjs` |
 | Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
+
+Two numbers of the plan are not reached: 26 000 events (19 064, because series are one row each) and 90 000 attendee rows (70 778).
+
+### Where it differs from the other apps
+
+The frozen contract keeps these: passwords are scrypt, the cookie is `calendar_session` with `Path=<prefix>/`, signing in and out is
+`/auth/*`, the page's files lie in the app's root, there are two ready lines, and the flags `--addr`, `--assets` and `--prefix` exist.
+One password for all demo users comes from `CALENDAR_DEMO_PASSWORD`. And by choice:
+
+- Times are Unix seconds in the database and milliseconds in the answers, not RFC 3339 text: a range over 200 000 dates is an integer range.
+- One database connection; every route holds one transaction, also to read.
+- No check of the `Origin` header: the website's proxy changes `Host` and forwards the page's `Origin`. `SameSite` cookies and the key every write needs remain.
+- Three seed sizes; the full one takes longer (20 s on an idle machine) and is larger (139 MB) than the other apps' because of the task register.
+- The meeting report over a whole year may take 500 ms, not 300.
+- Undo writes the old values back (`undoOf`); an invitation and a room request are a pane of a queue, not a page of their own.
+- Own sessions, permissions and migrations instead of klar-go: see FINDINGS, "K1".
 
 ## Existing data
 
