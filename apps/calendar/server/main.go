@@ -86,6 +86,11 @@ func main() {
 		defer close(pollerDone)
 		a.pollGoogle(ctx)
 	}()
+	remindersDone := make(chan struct{})
+	go func() {
+		defer close(remindersDone)
+		a.runReminders(ctx)
+	}()
 	listen := *addr
 	if listen == "" {
 		listen = net.JoinHostPort("127.0.0.1", *port)
@@ -112,6 +117,7 @@ func main() {
 	stop()
 	<-serverDone
 	<-pollerDone
+	<-remindersDone
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}

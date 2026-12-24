@@ -1345,13 +1345,13 @@ migrations at the end; uses no insert without a column list.
   Done when: the first half of J12 passes (the New York person reads "Outside working hours" with her local time before Save); `TestBusyUnionAndGaps`, `TestFreeBusyKindsAndMasking`, `TestSuggestionsRespectWorkingHoursPerZone` (through HTTP with Maya), `TestSuggestionsRankOptionalClashesLower`, `TestSuggestionsExcludeHolidaysWithReason`, `TestFocusBlockIsBusyForOthers` pass; an external guest and a person without a calendar read "No calendar".
   Verify: V.
 
-- [x] HASH (24 Dec 2026: Page/EventEdit/FindTime.elm, Event/Proposal.elm, browser-find.test.mjs 4/4; optional people only rank the suggestions, the editor has no optional guests yet; the proposal is not `TimeGrid.pending`, which says "saving") **N14b Find a time** (sonnet; needs N14a)
+- [x] 3ad0f50f (24 Dec 2026: Page/EventEdit/FindTime.elm, Event/Proposal.elm, browser-find.test.mjs 4/4; optional people only rank the suggestions, the editor has no optional guests yet; the proposal is not `TimeGrid.pending`, which says "saving") **N14b Find a time** (sonnet; needs N14a)
   Goal: section 5 C's grid.
   Client: `Event/FindTime.elm` as a mode of `Page/EventEdit` (routes `.../find`; Main keeps the page model), columns for up to 7 people and a room, proposal drafts with tone in every column, one `Change` moves all, a click on an empty slot moves the proposal, the 14-day `Calendar` strip with counts, the suggestion list, the excluded-day `Alert` lines; `ProposalTest`.
   Done when: J12 passes in full (tone flips after a drag, picking fills the editor, the typed title is still there); the screen draws at most 8 columns; a person without a calendar is listed and has no column; `LeaveGuard` does not fire when switching between the editor and its Find a time mode.
   Verify: V.
 
-- [ ] **N15b Out of office and reminders** (sonnet; needs N15a)
+- [x] N15B_HASH (24 Dec 2026) **N15b Out of office and reminders** (sonnet; needs N15a)
   Goal: the rest of the life cycle that needs no ticker.
   Server: `GET`, `POST`, `DELETE api/out-of-office` (the all-day event, R8 on existing and later invitations); migration "reminders"; the 60-second reminder timer (R9) on `c.now()`.
   Client: out-of-office list and dialog as a user-menu item now (on the person page with N13a, as a palette command with N19a); the reminder as a sticky `Toast` with Open and Dismiss (read from `api/notifications` on a one-minute poll until N15c).

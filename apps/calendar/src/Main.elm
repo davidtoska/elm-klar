@@ -13,6 +13,7 @@ shell for what it cannot do through `Out`.
 import Api exposing (User)
 import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, isSignedIn, navEntries, pageShortcuts, working)
 import AppView
+import Away
 import Browser
 import Browser.Navigation as Nav
 import Clock
@@ -28,6 +29,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
+import Notices
 import Page.Calendar as Calendar
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -114,6 +116,8 @@ init flags url key =
       , work = Work.init 0
       , calendar = Calendar.init route
       , dialogs = Dialogs.init
+      , away = Away.init
+      , notices = Notices.init
       , shortcuts = Shortcut.init
       , import_ = Import.init
       , events = Events.init
@@ -202,7 +206,7 @@ update msg model =
                             Calendar.tick { today = clock.today, signedIn = isSignedIn model, zoneName = clock.zoneName } first model.calendar
                     in
                     ( { next | settings = Settings.withNow clock.now model.settings, dialogs = Dialogs.start clock.now model.dialogs, calendar = calendar }
-                    , Cmd.batch [ Cmd.map ClockMsg cmd, Cmd.map CalendarMsg calendarCmd ]
+                    , Cmd.batch [ Cmd.map ClockMsg cmd, Cmd.map CalendarMsg calendarCmd, pollNotices model ]
                     )
 
                 Just (Clock.ZoneSet before) ->
@@ -248,6 +252,9 @@ update msg model =
                 , permissions = []
                 , rooms = RoomsBoard.init
                 , roomRequests = RoomRequests.init
+                , away = Away.init
+                , notices = Notices.init
+                , toasts = Toast.dismissAll model.toasts
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
                 , events = Events.init
@@ -320,6 +327,23 @@ update msg model =
 
         DialogsMsg inner ->
             Dialogs.update (anyContext model) inner model.dialogs |> lift (\s -> { model | dialogs = s }) DialogsMsg
+
+        OpenAway ->
+            Away.open (Menu.triggerId model.userMenu) model.away |> Tuple.mapBoth (\s -> { model | away = s }) (Cmd.map AwayMsg)
+
+        AwayMsg inner ->
+            withContext model (\ctx -> Away.update ctx inner model.away |> lift (\s -> { model | away = s }) AwayMsg)
+
+        NoticesMsg inner ->
+            withContext model
+                (\ctx ->
+                    let
+                        next =
+                            Notices.update ctx NoticesMsg inner model.notices model.toasts
+                    in
+                    ( { model | notices = next.model, toasts = next.toasts }, Cmd.batch [ Cmd.map NoticesMsg next.cmd, Cmd.map ToastMsg next.toastCmd ] )
+                        |> andThen (applyOuts next.outs)
+                )
 
         ShortcutMsg inner ->
             let
@@ -506,6 +530,7 @@ signedIn user model =
         , Api.people GotPeople
         , Cmd.map CalendarMsg Calendar.scrollToMorning
         , Cmd.map WorkMsg workCmd
+        , Cmd.map NoticesMsg Notices.load
         ]
     )
         |> andThen loadInbox
@@ -517,6 +542,17 @@ signedIn user model =
                 else
                     enterRoute False next
             )
+
+
+{-| The reminders are asked for with every reading of the clock (30 seconds), while signed in.
+-}
+pollNotices : Model -> Cmd Msg
+pollNotices model =
+    if working model then
+        Cmd.map NoticesMsg Notices.load
+
+    else
+        Cmd.none
 
 
 prefConfig : Model -> Preferences.Config Msg

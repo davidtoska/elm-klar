@@ -257,3 +257,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `TimeGrid.pending` says "saving", so a proposal that is not being saved cannot use it. The proposals are plain events with a `tone`; asked for: a draft look without the word, or the word as an argument.
 - `TimeGrid.reveal` sent with the message that opens the page does nothing, because the hours are not drawn before the first answer. The docs do not say so; the page sends it again with the first answer (`FindTime.revealed`).
 - `LeaveGuard` had what was needed: a parser that maps both addresses to one route makes the change between them `SamePage`.
+
+## N15b, Out of office and reminders (24 Dec 2026)
+
+- `Toast` has one action and does not tell the application when a toast is closed, so a reminder closed with the cross cannot be marked read; it comes back when the page is loaded anew. Asked for: `Toast.onDismiss : msg -> Attribute msg`.
+- The sidebar month shows a dot instead of `Calendar.count`: the count hid the day number (see N14b).
+- A guest typed as plain text ("Frida") made `api/freebusy` answer 422 and the editor show a rejected request; only addresses and groups are asked for now.

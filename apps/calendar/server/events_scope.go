@@ -232,7 +232,7 @@ func patchThis(c *Ctx, cal *calendar, master object, in *eventInput) (any, error
 			return nil, err
 		}
 	}
-	warnings, err := busyWarning(c, people, str(ev["id"]), startUTC, endUTC)
+	warnings, err := guestWarnings(c, cal, ev, people, startUTC, endUTC)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +340,7 @@ func patchFollowing(c *Ctx, cal *calendar, master object, in *eventInput) (any, 
 			return nil, err
 		}
 	}
-	warnings, err := busyWarning(c, people, str(ev["id"]), startUTC, endUTC)
+	warnings, err := guestWarnings(c, cal, ev, people, startUTC, endUTC)
 	if err != nil {
 		return nil, err
 	}

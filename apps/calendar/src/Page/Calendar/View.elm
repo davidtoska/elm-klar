@@ -96,7 +96,7 @@ dayMarkers model =
         |> List.filterMap
             (\( iso, n ) ->
                 Date.fromIso iso
-                    |> Maybe.map (\day -> Calendar.count day n (String.fromInt n ++ " events"))
+                    |> Maybe.map (\day -> Calendar.dot day Theme.Info (String.fromInt n ++ " events"))
             )
 
 

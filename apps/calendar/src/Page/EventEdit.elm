@@ -346,8 +346,10 @@ update ctx msg model =
 askOf : Context -> Model -> Availability.Ask
 askOf ctx model =
     let
+        -- A typed name that is neither an address nor a group has no calendar to ask for; the
+        -- server says so on the field when the event is saved.
         guests =
-            Form.get fields.guests model.form
+            List.filter (\g -> String.contains "@" g || String.contains ":" g) (Form.get fields.guests model.form)
 
         own =
             Maybe.map .calendarId model.target |> Maybe.withDefault ctx.user.email

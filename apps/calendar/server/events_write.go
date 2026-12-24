@@ -319,7 +319,7 @@ func createEventRoute(c *Ctx) (any, error) {
 	if err = putEvent(c.tx, cal, ev); err != nil {
 		return nil, err
 	}
-	warnings, err := busyWarning(c, people, id, startUTC, endUTC)
+	warnings, err := guestWarnings(c, cal, ev, people, startUTC, endUTC)
 	if err != nil {
 		return nil, err
 	}
@@ -544,12 +544,12 @@ func patchEventRoute(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	warnings, err := busyWarning(c, people, str(ev["id"]), startUTC, endUTC)
+	warnings, err := guestWarnings(c, cal, ev, people, startUTC, endUTC)
 	if err != nil {
 		return nil, err
 	}
 	warnings = append(warnings, roomWarnings...)
-	return object{"event": av, "warnings": warnings}, nil
+	return object{"event": editorView(c, cal, ev), "warnings": warnings}, nil
 }
 
 // deleteEventRoute cancels the event (status cancelled, occurrences not busy) and tells the

@@ -14,6 +14,7 @@ them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 -}
 
 import Api exposing (User)
+import Away
 import Browser
 import Browser.Navigation as Nav
 import Clock
@@ -28,6 +29,7 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Toast as Toast
 import Navigation
+import Notices
 import Page.Calendar as Calendar
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -73,6 +75,8 @@ type alias Model =
     , work : Work.Model
     , calendar : Calendar.Model
     , dialogs : Dialogs.Model
+    , away : Away.Model
+    , notices : Notices.Model
     , shortcuts : Shortcut.State
     , import_ : Import.Model
     , events : Events.Model
@@ -118,6 +122,9 @@ type Msg
     | WorkMsg Work.Msg
     | CalendarMsg Calendar.Msg
     | DialogsMsg Dialogs.Msg
+    | AwayMsg Away.Msg
+    | OpenAway
+    | NoticesMsg Notices.Msg
     | ImportMsg Import.Msg
     | EventsMsg Events.Msg
     | EventMsg EventDetailPage.Msg

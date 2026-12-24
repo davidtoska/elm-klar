@@ -219,6 +219,12 @@ Gro Aasen (`employee5000@example.test`, facilities) is the seventh demo sign-in 
 
 `Page/EventEdit/Availability.elm` follows the guest field: the editor calls `sync` after every message, and a changed question (people, time, zone) is asked once; an answer to an older question is dropped. It only informs, so a save is never refused because somebody is busy. The ranking is pure Go in `server/schedule.go`. Try it as Ada: a new event at 10:00 with Maya Okafor (New York) reads "Outside working hours, 04:00 – 05:00 in New York"; at 15:00 she is free. `scripts/browser-availability.test.mjs`.
 
+### Out of office and reminders (N15b)
+
+"Out of office…" in the account menu opens `src/Away.elm`: the days already set and a form for new ones. `server/out_of_office.go` stores them as an all-day event of the kind `outOfOffice` in the own calendar, declines the invitations they cover (`declineCovered`) and answers later ones (`declineAway`, called by `guestWarnings` in every write of an event). Days run on the person's own clock. A guest who says yes in spite of the days away stays with yes.
+
+`server/reminders.go` runs once a minute beside the web server, with and without demo data, on the server clock. The time is the event's own `reminderMinutes`, else the person's setting, else ten minutes. `src/Notices.elm` asks for unread reminders with every reading of the clock and shows each as a toast that stays; Open goes to the meeting and marks it read.
+
 ### Find a time (N14b)
 
 "Find a time" under the guest field opens `#/event/new/find` or `#/event/<cal>/<id>/edit/find`. The form keeps the time; `Page/EventEdit/FindTime.elm` reads it as a `Need` and answers with a `Choice`, and `Event/Proposal.elm` has the arithmetic (`tests/ProposalTest.elm`). Try it as Ada: invite Maya Okafor to a meeting at 10:00 (red in her column), drag it to 15:00 (green), turn on "Needs a room" and press a suggestion. `scripts/browser-find.test.mjs` holds J12.

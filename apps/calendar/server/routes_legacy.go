@@ -443,6 +443,9 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			if err == nil {
 				err = putEvent(q.tx, c, ev)
 			}
+			if err == nil {
+				err = a.answerForAway(q, c, ev)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -518,6 +521,9 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 				return nil, apiError(403, "forbidden", "Forbidden")
 			}
 			if err = putEvent(q.tx, found.cal, ev); err != nil {
+				return nil, err
+			}
+			if err = a.answerForAway(q, found.cal, ev); err != nil {
 				return nil, err
 			}
 			q.changed = true

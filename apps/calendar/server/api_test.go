@@ -160,8 +160,8 @@ func TestMigrationsFromLegacyDatabase(t *testing.T) {
 	check(t, h.count("SELECT COUNT(*) FROM users WHERE email='old@example.com'") == 1, "legacy user kept")
 	check(t, h.count("SELECT COUNT(*) FROM events WHERE id='e1'") == 1, "legacy event kept")
 	check(t, h.count("SELECT COUNT(*) FROM idempotency") == 1, "legacy idempotency table kept")
-	check(t, h.count("SELECT COUNT(*) FROM schema_migrations") == 10 && h.count("SELECT MAX(version) FROM schema_migrations") == 10, "versions 1 to 10 recorded")
-	check(t, schemaVersion == 10, "schemaVersion is the length of the list plus the legacy version")
+	check(t, h.count("SELECT COUNT(*) FROM schema_migrations") == 11 && h.count("SELECT MAX(version) FROM schema_migrations") == 11, "versions 1 to 11 recorded")
+	check(t, schemaVersion == 11, "schemaVersion is the length of the list plus the legacy version")
 	body, _ := h.call("GET", "/api/health", "", nil, 200)
 	check(t, number(body["schema"]) == 10, "health reports the last migration")
 	h.call("GET", "/healthz", "", nil, 200)
@@ -184,7 +184,7 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 		if err = s.db.QueryRow("SELECT COUNT(*), group_concat(applied_at) FROM schema_migrations").Scan(&rows, &stamps); err != nil {
 			t.Fatal(err)
 		}
-		check(t, rows == 10, "ten migration rows")
+		check(t, rows == 11, "eleven migration rows")
 		if i == 0 {
 			first = stamps
 		} else {

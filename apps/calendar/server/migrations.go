@@ -187,6 +187,8 @@ ALTER TABLE notifications ADD COLUMN occurrence_start INTEGER NOT NULL DEFAULT 0
 ALTER TABLE notifications ADD COLUMN data TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE notifications ADD COLUMN cause TEXT NOT NULL DEFAULT '';
 CREATE INDEX notification_cause ON notifications(cause);`},
+	{name: "reminders", sql: `
+CREATE UNIQUE INDEX notification_reminder ON notifications(recipient,code,entity_id,occurrence_start) WHERE code='event.reminder';`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

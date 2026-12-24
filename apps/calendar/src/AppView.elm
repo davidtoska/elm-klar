@@ -9,7 +9,9 @@ the page of the route. Moved out of `Main` (N9, B25).
 
 import Api exposing (User)
 import App exposing (Auth(..), Model, Msg(..), contextFor, missingPermission, navEntries, pageShortcuts)
+import Away
 import Browser
+import Copy.Away
 import Dialogs
 import Html exposing (Html)
 import Html.Keyed
@@ -17,6 +19,7 @@ import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.Icon.Calendar as CalendarIcon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
@@ -92,13 +95,13 @@ viewShell user model =
                 [ Menu.kebab "Account menu"
                 , Menu.alignEnd
                 , Menu.settings model.settings
-                , Menu.items (Preferences.menuItems Choose model.settings)
+                , Menu.items (awayItem model ++ Preferences.menuItems Choose model.settings)
                 ]
                 model.userMenu
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (pageShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -144,6 +147,17 @@ viewShell user model =
                     , toMsg = ImportMsg
                     }
         ]
+
+
+{-| Days away are the person's own to set, for those who may write in a calendar.
+-}
+awayItem : Model -> List (Menu.Item Msg)
+awayItem model =
+    if List.member "calendar.write" model.permissions then
+        [ Menu.item (Copy.Away.menuItem (Settings.locale model.settings)) OpenAway |> Menu.withIcon CalendarIcon.calendarX, Menu.separator ]
+
+    else
+        []
 
 
 viewSidebar : Model -> Html Msg
