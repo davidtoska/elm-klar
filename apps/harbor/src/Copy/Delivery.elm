@@ -1,60 +1,4 @@
-module Copy.Delivery exposing
-    ( allDeliveries
-    , backorder
-    , batch
-    , bin
-    , boardLabel
-    , clearFilters
-    , column
-    , confirmPicked
-    , date
-    , dateHint
-    , deliveries
-    , deliveriesIntro
-    , deliveriesList
-    , delivery
-    , evidence
-    , heldBadge
-    , intro
-    , invoiceButton
-    , invoiceConsequence
-    , invoiceMessage
-    , invoiceSummary
-    , invoiceTitle
-    , lines
-    , moved
-    , nextOnly
-    , noDeliveries
-    , nothingOnBoard
-    , nothingToPick
-    , numberLabel
-    , onHold
-    , openBoard
-    , pickList
-    , pickListLabel
-    , picked
-    , pickedFrom
-    , printNote
-    , printPickList
-    , product
-    , quantity
-    , releaseButton
-    , releaseConsequence
-    , releaseMessage
-    , releaseRefused
-    , releaseSummary
-    , releaseTitle
-    , searchDeliveries
-    , shipment
-    , shipmentIntro
-    , shortPick
-    , site
-    , startPicking
-    , stateLabel
-    , title
-    , toPick
-    , warehouse
-    )
+module Copy.Delivery exposing (..)
 
 import Copy exposing (pick)
 import Klar.Locale exposing (Locale)
@@ -360,3 +304,48 @@ invoiceSummary locale done refused =
     pick locale
         (String.fromInt done ++ " invoiced, " ++ String.fromInt refused ++ " refused.")
         (String.fromInt done ++ " fakturert, " ++ String.fromInt refused ++ " avvist.")
+
+
+pickScan : Locale -> String
+pickScan locale =
+    pick locale "Scan or type a code" "Skann eller skriv en kode"
+
+
+pickScanHint : Locale -> String
+pickScanHint locale =
+    pick locale "A batch, a SKU or an EAN-13, then Enter: counts one unit. The first scan starts the count from zero." "Et parti, en SKU eller en EAN-13, så Enter: teller én enhet. Den første skanningen starter tellingen på null."
+
+
+pickScanned : Locale -> String -> Int -> String
+pickScanned locale batchTitle n =
+    pick locale ("Counted " ++ String.fromInt n ++ " of " ++ batchTitle ++ ".") ("Telte " ++ String.fromInt n ++ " av " ++ batchTitle ++ ".")
+
+
+pickFull : Locale -> String -> String
+pickFull locale batchTitle =
+    pick locale ("Everything to pick of " ++ batchTitle ++ " is counted already.") ("Alt som skal plukkes av " ++ batchTitle ++ ", er alt telt.")
+
+
+pickUnknown : Locale -> String -> String
+pickUnknown locale value =
+    pick locale ("No batch of this shipment has the code " ++ value ++ ".") ("Ingen partier i denne leveringen har koden " ++ value ++ ".")
+
+
+groupMenu : Locale -> String
+groupMenu locale =
+    pick locale "Delivery actions" "Handlinger for leveringen"
+
+
+moveNext : Locale -> String -> String
+moveNext locale to =
+    pick locale ("Move to " ++ String.toLower (column locale to)) ("Flytt til " ++ String.toLower (column locale to))
+
+
+openOrder : Locale -> String
+openOrder locale =
+    pick locale "Open the order" "Åpne ordren"
+
+
+openShipment : Locale -> String
+openShipment locale =
+    pick locale "Open the shipment" "Åpne leveringen"

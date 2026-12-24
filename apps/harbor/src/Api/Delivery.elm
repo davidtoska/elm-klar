@@ -16,6 +16,7 @@ type alias Member =
 
 type alias Group =
     { delivery : String
+    , number : String
     , order : String
     , orderTitle : String
     , customer : String
@@ -62,6 +63,7 @@ group : Decoder Group
 group =
     D.succeed Group
         |> andMap (D.field "delivery" D.string)
+        |> andMap (text "number")
         |> andMap (text "order")
         |> andMap (text "orderTitle")
         |> andMap (text "customerTitle")

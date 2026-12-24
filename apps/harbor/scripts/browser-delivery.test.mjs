@@ -35,8 +35,16 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
   await page.wait('!!document.querySelector("#delivery-day")', 'the day field');
   await page.text('#delivery-day', day);
   await page.key('Enter');
-  await see(page, card.delivery);
+  await see(page, card.number);
   await see(page, 'Pick list');
+  // The card's own menu: a right click offers the next step and the way to the order.
+  const at = await page.evaluate(`(() => { const e = document.getElementById(${JSON.stringify('delivery-' + card.delivery)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'right', clickCount: 1 });
+  await page.wait('[...document.querySelectorAll("[role=menuitem]")].some(i => i.innerText.includes("Move to picking"))', 'the next step in the menu');
+  assert.ok(await page.evaluate('[...document.querySelectorAll("a[role=menuitem]")].some(i => i.innerText.includes("Open the order") && i.getAttribute("href").includes("/orders/"))'));
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=menuitem]")', 'the menu is closed');
 
   const note = await getApi(server.url, session, `deliveries/${card.delivery}`);
   assert.equal(note.status, 200, JSON.stringify(note.body));
@@ -118,8 +126,21 @@ test('J7 Shipment: start picking, pick one unit short, plan the rest as a backor
   assert.ok(target, 'a planned shipment with two units can start picking');
   await harborSignIn(page, server.url, sam, `/#/harbor/shipments/${target.id}`);
   await page.wait('!!document.querySelector("#shipment-pack")', 'the pick lines and the confirm button');
+  // A scan counts from zero; a wrong code changes nothing and says so.
+  const code = (await getApi(server.url, session, `shipments/${target.id}`)).body.record.data.ean;
+  assert.match(code, /^\d{13}$/, 'the product has a code');
+  await page.text('#shipment-scan', 'NOT-A-CODE');
+  await page.key('Enter');
+  await page.wait('document.querySelector("#shipment-scan-result")?.innerText.includes("NOT-A-CODE")', 'the unknown code');
+  await page.text('#shipment-scan', code);
+  await page.key('Enter');
+  await page.wait('[...document.querySelectorAll("input[id^=pick-]")].reduce((n, i) => n + Number(i.value), 0) === 1', 'one unit is counted');
+  await page.text('#shipment-scan', code);
+  await page.key('Enter');
+  await page.wait('[...document.querySelectorAll("input[id^=pick-]")].reduce((n, i) => n + Number(i.value), 0) === 2', 'two units are counted');
   const first = await page.evaluate('document.querySelector("input[id^=pick-]").id');
-  const full = Number(await page.evaluate(`document.getElementById(${JSON.stringify(first)}).value`));
+  const quantity = Number((await getApi(server.url, session, `shipments/${target.id}`)).body.record.data.quantity);
+  const full = Math.min(quantity, Number(await page.evaluate(`document.getElementById(${JSON.stringify(first)}).closest('tr').children[2].innerText`)));
   await page.text('#' + first, String(full - 1));
   await page.text('#shipment-reason', 'Counted at the shelf.');
   await page.wait('!!document.querySelector("#shipment-short")', 'the short pick notice');

@@ -1,5 +1,6 @@
 module ScanTest exposing (suite)
 
+import Dict
 import Expect
 import Scan exposing (Outcome(..))
 import Test exposing (Test, describe, test)
@@ -20,7 +21,22 @@ receivedOf =
 suite : Test
 suite =
     describe "Scan"
-        [ test "an EAN, and a SKU in any case, add one to their line" <|
+        [ test "a pick counts the first batch that is not held or full, by batch, SKU or EAN" <|
+            \_ ->
+                let
+                    batches =
+                        [ { batch = "b0", codes = [ "CH-1", "7012" ], toPick = 0, held = True }
+                        , { batch = "b1", codes = [ "CH-1", "7012" ], toPick = 1, held = False }
+                        , { batch = "b2", codes = [ "CH-1", "7012" ], toPick = 1, held = False }
+                        ]
+
+                    step code ( counts, outcomes ) =
+                        Scan.pick code batches counts |> Tuple.mapSecond (\o -> outcomes ++ [ o ])
+                in
+                List.foldl step ( Dict.empty, [] ) [ "ch-1", "7012", "b1", "CH-1", "nope", "b0" ]
+                    |> Tuple.mapFirst Dict.toList
+                    |> Expect.equal ( [ ( "b1", 1 ), ( "b2", 1 ) ], [ Added "b1", Added "b2", OverQuantity "b1", OverQuantity "b1", Unknown, Unknown ] )
+        , test "an EAN, and a SKU in any case, add one to their line" <|
             \_ ->
                 let
                     ( first, o1 ) =

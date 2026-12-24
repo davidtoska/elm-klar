@@ -394,7 +394,7 @@ func (c *Ctx) deliveryBoard() (any, error) {
 		if cu, e := recordByID(db, first.Org, first.Customer); e == nil {
 			customer = cu.Title
 		}
-		cards = append(cards, Object{"delivery": g.Delivery, "order": first.Parent, "orderTitle": orderTitle, "customerTitle": customer, "site": str(first.Data, "site"), "due": str(first.Data, "due"), "status": state, "lines": len(g.Items), "quantity": qty, "shipments": members, "held": held, "warehouse": g.Items[0].Warehouse})
+		cards = append(cards, Object{"delivery": g.Delivery, "number": firstNonEmpty(str(first.Data, "delivery"), str(first.Data, "number"), g.Delivery), "order": first.Parent, "orderTitle": orderTitle, "customerTitle": customer, "site": str(first.Data, "site"), "due": str(first.Data, "due"), "status": state, "lines": len(g.Items), "quantity": qty, "shipments": members, "held": held, "warehouse": g.Items[0].Warehouse})
 	}
 	return Object{"date": day, "columns": boardColumns, "groups": cards, "wip": Object{"picking": 8}}, nil
 }
@@ -431,7 +431,7 @@ func (c *Ctx) pickList() (any, error) {
 			orderTitle = o.Title
 		}
 		for _, l := range lines {
-			l["shipmentTitle"], l["status"], l["delivery"] = s.Rec.Title, s.Rec.Status, str(s.Rec.Data, "delivery")
+			l["shipmentTitle"], l["status"], l["delivery"] = s.Rec.Title, s.Rec.Status, firstNonEmpty(str(s.Rec.Data, "delivery"), str(s.Rec.Data, "number"), s.Rec.ID)
 			l["order"], l["orderTitle"], l["site"] = s.Rec.Parent, orderTitle, str(s.Rec.Data, "site")
 			l["product"], l["productTitle"], l["sku"], l["ean"] = str(s.Rec.Data, "product"), productTitle, sku, eanOf(sku)
 			l["aisle"] = strings.SplitN(str(l, "bin"), "-", 2)[0]

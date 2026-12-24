@@ -14,23 +14,28 @@ import Context exposing (Context)
 import Copy.Delivery as T
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Kanban as Kanban
 import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Table as Table
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Route
 
 
 type alias Model =
@@ -42,6 +47,7 @@ type alias Model =
     , warehouses : List (Select.Option String)
     , warehousesAsked : Bool
     , kanban : Kanban.State
+    , context : ContextMenu.State Group
     , refusals : Dict String String
     , busy : Bool
     , sequence : Int
@@ -57,6 +63,8 @@ type Msg
     | WarehouseMsg (Select.Msg String)
     | WarehousesLoaded (Result Failure (List (Select.Option String)))
     | KanbanMsg Kanban.Msg
+    | ContextMsg (ContextMenu.Msg Group)
+    | Advance String String
     | MoveReply String String (Result Failure Outcome)
     | ToastMsg Toast.Msg
     | NoOp
@@ -77,6 +85,7 @@ init =
     , warehouses = []
     , warehousesAsked = False
     , kanban = Kanban.init "delivery-board"
+    , context = ContextMenu.init "delivery-context"
     , refusals = Dict.empty
     , busy = False
     , sequence = 0
@@ -248,28 +257,26 @@ update ctx scope msg model =
             case Kanban.move cardIds columnIds model.kanban kanban of
                 Just change ->
                     case actionFor (Kanban.source change) (Kanban.target change) of
-                        Just action ->
-                            if model.busy then
-                                ( next, mapped, Stay )
-
-                            else
-                                let
-                                    number =
-                                        Kanban.cardId change
-                                in
-                                ( { next | busy = True, sequence = model.sequence + 1, refusals = Dict.remove number model.refusals }
-                                , Cmd.batch
-                                    [ mapped
-                                    , Delivery.groupCommand scope (ctx.keySeed ++ "-delivery-" ++ String.fromInt model.sequence) number action "Moved on the delivery board" (MoveReply number (Kanban.target change))
-                                    ]
-                                , Stay
-                                )
+                        Just _ ->
+                            advance ctx scope (Kanban.cardId change) (Kanban.source change) (Kanban.target change) next
+                                |> (\( moved, moveCmd ) -> ( moved, Cmd.batch [ mapped, moveCmd ], Stay ))
 
                         Nothing ->
                             ( next, mapped, Stay )
 
                 Nothing ->
                     ( next, mapped, Stay )
+
+        ContextMsg inner ->
+            ContextMenu.update inner model.context |> (\( context, cmd ) -> ( { model | context = context }, Cmd.map ContextMsg cmd, Stay ))
+
+        Advance number from ->
+            case nextOf from of
+                Just to ->
+                    advance ctx scope number from to model |> (\( moved, cmd ) -> ( moved, cmd, Stay ))
+
+                Nothing ->
+                    ( model, Cmd.none, Stay )
 
         MoveReply number target (Ok _) ->
             let
@@ -292,6 +299,25 @@ update ctx scope msg model =
             ( model, Cmd.none, Stay )
 
 
+{-| Run the step that takes a delivery from one column to the next, on every shipment of it.
+-}
+advance : Context -> (String -> String) -> String -> String -> String -> Model -> ( Model, Cmd Msg )
+advance ctx scope number from to model =
+    case ( model.busy, actionFor from to ) of
+        ( False, Just action ) ->
+            ( { model | busy = True, sequence = model.sequence + 1, refusals = Dict.remove number model.refusals }
+            , Delivery.groupCommand scope (ctx.keySeed ++ "-delivery-" ++ String.fromInt model.sequence) number action "Moved on the delivery board" (MoveReply number to)
+            )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+nextOf : String -> Maybe String
+nextOf from =
+    [ "picking", "packed", "dispatched", "delivered" ] |> List.filter (\to -> actionFor from to /= Nothing) |> List.head
+
+
 reload : Model -> Cmd Msg -> (String -> String) -> ( Model, Cmd Msg, Out )
 reload model cmd scope =
     ( { model | board = Remote.refresh model.board, picks = Remote.refresh model.picks, refusals = Dict.empty }
@@ -312,6 +338,31 @@ failed model failure =
 overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)
 overlays ctx toMsg model =
     [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toast |> Overlay.map toMsg ]
+
+
+{-| The menu of a card (a right click, or the menu key on it): the next step, and where to go.
+-}
+groupItems : Context -> { toMsg : Msg -> msg } -> Group -> List (Menu.Item msg)
+groupItems ctx config g =
+    let
+        open kind id =
+            Link.internal (Route.href (Route.forRecord ctx.user.actor.org kind id))
+    in
+    List.concat
+        [ case nextOf g.status of
+            Just to ->
+                [ Menu.item (T.moveNext ctx.locale to) (config.toMsg (Advance g.delivery g.status)) ]
+
+            Nothing ->
+                []
+        , [ Menu.link (T.openOrder ctx.locale) (open "orders" g.order) ]
+        , case g.members of
+            [ one ] ->
+                [ Menu.link (T.openShipment ctx.locale) (open "shipments" one.id) ]
+
+            many ->
+                List.map (\one -> Menu.link (one.title |> String.split " · " |> List.reverse |> List.head |> Maybe.withDefault one.title) (open "shipments" one.id)) many
+        ]
 
 
 view : Context -> { toMsg : Msg -> msg } -> Model -> Html msg
@@ -345,8 +396,8 @@ view ctx config model =
                 ]
                 model.board
                 (\board -> [ boardView ctx config model board ])
-        , Html.h2 [ Attr.id "pick-list-heading" ] [ Html.text (T.pickList locale) ]
-        , Html.a [ Attr.id "pick-list-print", Attr.href ("#/" ++ ctx.user.actor.org ++ "/print/pick-list/" ++ model.day), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (T.printPickList locale) ]
+        , Text.heading (T.pickList locale)
+        , Link.view [ Link.settings ctx.settings, Link.newTab ] (Link.internal ("#/" ++ ctx.user.actor.org ++ "/print/pick-list/" ++ model.day)) (T.printPickList locale)
         , Layout.stack [ Layout.gap 2 ] <|
             RemoteView.view
                 [ RemoteView.id "pick-list-data"
@@ -380,7 +431,8 @@ boardView ctx config model board =
                 base
     in
     Layout.stack [ Layout.gap 2 ]
-        [ Alert.view [ Alert.tone Theme.Info, Alert.settings ctx.settings ] (T.nextOnly locale)
+        [ ContextMenu.view (ContextMsg >> config.toMsg) [ ContextMenu.ariaLabel (T.groupMenu locale), ContextMenu.settings ctx.settings ] (groupItems ctx config) model.context
+        , Alert.view [ Alert.tone Theme.Info, Alert.settings ctx.settings ] (T.nextOnly locale)
         , Kanban.view (KanbanMsg >> config.toMsg)
             [ Kanban.settings ctx.settings
             , Kanban.validateMove columnIds
@@ -399,38 +451,39 @@ boardView ctx config model board =
             , columnIds = columnIds
             , cardIds = cardIds
             , cardId = .delivery
-            , title = \g -> g.delivery ++ " · " ++ g.orderTitle
-            , content = card ctx model
+            , title = \g -> g.number ++ " · " ++ g.orderTitle
+            , content = card ctx config model
             }
             model.kanban
         ]
 
 
-card : Context -> Model -> Group -> Html msg
-card ctx model g =
+card : Context -> { toMsg : Msg -> msg } -> Model -> Group -> Html msg
+card ctx config model g =
     let
         locale =
             ctx.locale
     in
-    Layout.stack [ Layout.gap 1 ]
-        (List.concat
-            [ [ Html.div [] [ Html.text (g.customer ++ " · " ++ g.site) ]
-              , Html.div [] [ Html.text (T.lines locale g.lines g.quantity) ]
-              , Html.a [ Attr.href ("#/" ++ ctx.user.actor.org ++ "/print/delivery-note/" ++ g.delivery), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (T.printNote locale) ]
-              ]
+    ContextMenu.area (ContextMsg >> config.toMsg)
+        model.context
+        { id = "delivery-" ++ g.delivery, target = g }
+        [ Layout.stack [ Layout.gap 1 ]
+            [ Text.paragraph (g.customer ++ " · " ++ g.site)
+            , Text.paragraph (T.lines locale g.lines g.quantity)
+            , Link.view [ Link.settings ctx.settings, Link.newTab ] (Link.internal ("#/" ++ ctx.user.actor.org ++ "/print/delivery-note/" ++ g.delivery)) (T.printNote locale)
             , if g.held /= "" then
-                [ Html.div [ Attr.class "delivery-held" ] [ Html.text (T.heldBadge locale ++ ": " ++ g.held) ] ]
+                Badge.status Theme.Warning (T.heldBadge locale ++ ": " ++ g.held)
 
               else
-                []
+                Html.text ""
             , case Dict.get g.delivery model.refusals of
                 Just reason ->
-                    [ Html.div [ Attr.attribute "role" "alert", Attr.class "delivery-refusal" ] [ Html.text reason ] ]
+                    Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] reason
 
                 Nothing ->
-                    []
+                    Html.text ""
             ]
-        )
+        ]
 
 
 pickTable : Context -> { toMsg : Msg -> msg } -> List PickRow -> Html msg

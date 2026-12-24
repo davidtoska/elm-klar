@@ -69,7 +69,7 @@ need a domain-distinct second composition and matched evaluation as specified.
 
 - Library request: no way to call `window.print` without a port (COMMON 3.8 forbids new ports), so the delivery note has no Print button; the person uses the browser's print command. A `Klar.Print` helper (or a documented print trigger) would close it.
 - Seeded open shipments have no `delivery` number; the board treats a shipment without one as its own group named by its id.
-- `Kanban.validateMove` refuses non-adjacent moves with a reason; there is no ContextMenu on the card yet.
+- `Kanban.validateMove` refuses non-adjacent moves with a reason. The card content is a `ContextMenu.area`; a synthetic `contextmenu` event does not open it for good in a test, a real right press through the browser does.
 
 ## H19 rest (B30)
 

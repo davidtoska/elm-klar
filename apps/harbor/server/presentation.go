@@ -50,6 +50,12 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 	}
 	visible := projected(a, record)
+	if kind == "shipments" {
+		// What a scan of the product reads as, for the count on the shipment's page.
+		if product, e := authorized(s.store.db, a, str(record.Data, "product")); e == nil {
+			visible.Data["sku"], visible.Data["ean"] = str(product.Data, "sku"), eanOf(str(product.Data, "sku"))
+		}
+	}
 	facts, sections := s.presentation(a, visible)
 	out := Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}
 	if kind == "customers" && a.Role != "customer" {

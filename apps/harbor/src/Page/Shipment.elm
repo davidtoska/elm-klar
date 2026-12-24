@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
@@ -30,12 +31,14 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
+import Scan
 
 
 type alias PickLine =
     { batch : String
     , title : String
     , bin : String
+    , codes : List String
     , toPick : Int
     , held : Bool
     }
@@ -44,6 +47,9 @@ type alias PickLine =
 type alias Model =
     { detail : Remote Detail
     , typed : Dict String String
+    , scan : String
+    , counting : Bool
+    , scanNote : Maybe ( Theme.Tone, String )
     , reason : String
     , backorder : Bool
     , busy : Bool
@@ -56,6 +62,8 @@ type alias Model =
 type Msg
     = Loaded (Result Failure Detail)
     | Typed String String
+    | ScanInput String
+    | ScanEnter
     | Reason String
     | Backorder Bool
     | Start
@@ -71,7 +79,7 @@ type Out
 
 init : Model
 init =
-    { detail = Remote.NotAsked, typed = Dict.empty, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "" }
+    { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "" }
 
 
 load : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
@@ -93,13 +101,13 @@ loading remote =
 lines : Detail -> List PickLine
 lines detail =
     Dict.get "pickLines" detail.record.data
-        |> Maybe.andThen (D.decodeValue (D.list lineDecoder) >> Result.toMaybe)
+        |> Maybe.andThen (D.decodeValue (D.list (lineDecoder (List.filterMap (\key -> Dict.get key detail.record.data |> Maybe.andThen (D.decodeValue D.string >> Result.toMaybe)) [ "sku", "ean" ]))) >> Result.toMaybe)
         |> Maybe.withDefault []
 
 
-lineDecoder : Decoder PickLine
-lineDecoder =
-    D.map5 PickLine
+lineDecoder : List String -> Decoder PickLine
+lineDecoder codes =
+    D.map5 (\batch title bin toPick held -> PickLine batch title bin (title :: codes) toPick held)
         (D.field "batch" D.string)
         (D.oneOf [ D.field "batchTitle" D.string, D.field "batch" D.string ])
         (D.oneOf [ D.field "bin" D.string, D.succeed "" ])
@@ -133,6 +141,13 @@ update ctx scope msg model =
 
                     else
                         model.typed
+                , counting = model.counting && not fresh
+                , scanNote =
+                    if fresh then
+                        Nothing
+
+                    else
+                        model.scanNote
                 , filled = detail.record.id ++ "/" ++ detail.record.status
                 , busy = False
               }
@@ -149,6 +164,12 @@ update ctx scope msg model =
 
         Typed batch text ->
             ( { model | typed = Dict.insert batch text model.typed, problem = Nothing }, Cmd.none, Stay )
+
+        ScanInput text ->
+            ( { model | scan = text }, Cmd.none, Stay )
+
+        ScanEnter ->
+            ( scanned ctx.locale model, Klar.focus "shipment-scan" NoOp, Stay )
 
         Reason text ->
             ( { model | reason = text, problem = Nothing }, Cmd.none, Stay )
@@ -203,6 +224,42 @@ update ctx scope msg model =
 
         NoOp ->
             ( model, Cmd.none, Stay )
+
+
+{-| The first scan that fits starts the count from zero; the quantities stand as planned until then.
+-}
+scanned : Locale -> Model -> Model
+scanned locale model =
+    let
+        rows =
+            Remote.toMaybe model.detail |> Maybe.map lines |> Maybe.withDefault []
+
+        before =
+            if model.counting then
+                picked model rows |> Dict.fromList
+
+            else
+                Dict.empty
+
+        ( counted, outcome ) =
+            Scan.pick model.scan rows before
+
+        titleOf batch =
+            List.filter (\row -> row.batch == batch) rows |> List.head |> Maybe.map .title |> Maybe.withDefault batch
+
+        noted note =
+            { model | scan = "", scanNote = Just note, problem = Nothing }
+    in
+    case outcome of
+        Scan.Added batch ->
+            noted ( Theme.Success, T.pickScanned locale (titleOf batch) (Dict.get batch counted |> Maybe.withDefault 0) )
+                |> (\next -> { next | counting = True, typed = List.map (\row -> ( row.batch, String.fromInt (Dict.get row.batch counted |> Maybe.withDefault 0) )) rows |> Dict.fromList })
+
+        Scan.OverQuantity batch ->
+            noted ( Theme.Warning, T.pickFull locale (titleOf batch) )
+
+        Scan.Unknown ->
+            noted ( Theme.Danger, T.pickUnknown locale (String.trim model.scan) )
 
 
 send : Context -> (String -> String) -> Model -> String -> List ( String, String ) -> ( Model, Cmd Msg, Out )
@@ -284,7 +341,25 @@ content ctx config model detail =
 
         "picking" ->
             Layout.stack [ Layout.gap 3 ]
-                [ pickTable ctx config model rows
+                [ Layout.stack [ Layout.maxWidth 480 ]
+                    [ TextInput.view
+                        [ TextInput.id "shipment-scan"
+                        , TextInput.label (T.pickScan locale)
+                        , TextInput.hint (T.pickScanHint locale)
+                        , TextInput.value model.scan
+                        , TextInput.onInput (ScanInput >> config.toMsg)
+                        , TextInput.onEnter (config.toMsg ScanEnter)
+                        , TextInput.verbatim
+                        , TextInput.settings ctx.settings
+                        ]
+                    ]
+                , case model.scanNote of
+                    Just ( tone, text ) ->
+                        Alert.view [ Alert.tone tone, Alert.polite, Alert.id "shipment-scan-result", Alert.settings ctx.settings ] text
+
+                    Nothing ->
+                        Html.text ""
+                , pickTable ctx config model rows
                 , TextArea.view
                     [ TextArea.id "shipment-reason"
                     , TextArea.label (T.evidence locale)
