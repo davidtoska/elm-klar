@@ -4,8 +4,11 @@ module Enter exposing (changed, everything, inbox, newEvent, route, withEditor, 
 -}
 
 import App exposing (Model, Msg(..), Source(..), andThen, contextOf, withContext)
+import Context exposing (Context)
 import Klar.LeaveGuard as LeaveGuard
 import Page.Admin.Organization as OrganizationPage
+import Page.Admin.Users as UsersPage
+import Page.Audit as AuditPage
 import Page.Calendar as Calendar
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as Dashboard
@@ -100,6 +103,18 @@ route alreadyThere model =
                 -- Not known yet, or not allowed: `GotSession` asks again.
                 ( model, Cmd.none )
 
+        ( UsersPage, _ ) ->
+            permitted "people.manage" model <|
+                \ctx ->
+                    choose alreadyThere UsersPage.addressChanged UsersPage.enter ctx model.key model.eventsQuery model.users
+                        |> Tuple.mapBoth (\s -> { model | users = s }) (Cmd.map UsersMsg)
+
+        ( AuditPage, _ ) ->
+            permitted "audit.read" model <|
+                \ctx ->
+                    choose alreadyThere AuditPage.addressChanged AuditPage.enter ctx model.key model.eventsQuery model.audit
+                        |> Tuple.mapBoth (\s -> { model | audit = s }) (Cmd.map AuditMsg)
+
         ( CalendarsPage, Route.Calendars id ) ->
             CalendarsPage.enter id model.calendarsPage |> Tuple.mapBoth (\s -> { model | calendarsPage = s }) (Cmd.map CalendarsMsg)
 
@@ -189,6 +204,26 @@ enterEvents alreadyThere model =
 
         Nothing ->
             ( model, Cmd.none )
+
+
+choose : Bool -> a -> a -> a
+choose is yes no =
+    if is then
+        yes
+
+    else
+        no
+
+
+{-| Asks only when the permission is known: `GotSession` asks again.
+-}
+permitted : String -> Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+permitted permission model ask =
+    if List.member permission model.permissions then
+        withContext model ask
+
+    else
+        ( model, Cmd.none )
 
 
 everything : Model -> ( Model, Cmd Msg )

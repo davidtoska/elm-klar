@@ -1,4 +1,4 @@
-module Page.Events exposing (Model, Msg, addressChanged, enter, init, update, view)
+module Page.Events exposing (Model, Msg, addressChanged, enter, init, overlays, update, view)
 
 {-| The events list: every occurrence the person may read, searched, filtered, sorted
 and paged by the server (`api/events`), with saved views and a CSV file.
@@ -36,6 +36,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Problem)
 import Klar.Rule as Rule
@@ -43,6 +44,7 @@ import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Events.Cancel as Cancel
 import Route
 import Time
 import WriteKey
@@ -63,6 +65,7 @@ type alias Model =
     , stored : List SavedView
     , keys : WriteKey.State
     , csv : Csv
+    , cancel : Cancel.Model
     }
 
 
@@ -75,6 +78,8 @@ type Msg
     | ClearFilters
     | ExportCsv
     | GotCsv (Result Problem String)
+    | AskCancel
+    | CancelMsg Cancel.Msg
 
 
 {-| The list before anyone is signed in: it asks for nothing until `enter`.
@@ -85,6 +90,7 @@ init =
     , stored = []
     , keys = WriteKey.init "events-views"
     , csv = NoCsv
+    , cancel = Cancel.init
     }
 
 
@@ -256,7 +262,16 @@ update : Context -> Nav.Key -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx key msg model =
     case msg of
         ListMsg inner ->
-            follow ctx key { model | csv = NoCsv } (ServerList.update inner model.list)
+            let
+                step =
+                    ServerList.update inner model.list
+            in
+            -- The file is of the list it was made from: a moved focus does not take it away.
+            if ServerList.toQueryString step.state == ServerList.toQueryString model.list then
+                follow ctx key model step
+
+            else
+                follow ctx key { model | csv = NoCsv } step
 
         GotRows request result ->
             follow ctx key model (ServerList.update (ServerList.got request result) model.list)
@@ -294,6 +309,39 @@ update ctx key msg model =
 
         GotCsv (Err _) ->
             ( { model | csv = CsvFailed }, Cmd.none, [] )
+
+        AskCancel ->
+            Cancel.ask "events-cancel" (Table.selectedIds Ids.string (ServerList.table model.list)) model.cancel
+                |> (\( cancel, cmd ) -> ( { model | cancel = cancel }, Cmd.map CancelMsg cmd, [] ))
+
+        CancelMsg inner ->
+            let
+                ( cancel, cmd, result ) =
+                    Cancel.update ctx inner model.cancel
+
+                next =
+                    { model | cancel = cancel }
+            in
+            case result of
+                Cancel.Quiet ->
+                    ( next, Cmd.map CancelMsg cmd, [] )
+
+                Cancel.Lost ->
+                    ( next, Cmd.map CancelMsg cmd, [ SessionLost ] )
+
+                Cancel.Cancelled count ->
+                    -- The bar with the button that had the focus is gone with the selection.
+                    let
+                        cleared =
+                            ServerList.mapTable Table.clearSelection model.list
+
+                        ( asked, askCmd, _ ) =
+                            follow ctx key next (ServerList.refresh cleared.state)
+                    in
+                    ( asked
+                    , Cmd.batch [ Cmd.map CancelMsg cmd, Cmd.map ListMsg cleared.cmd, askCmd, Cmd.map ListMsg (ServerList.focus cleared.state) ]
+                    , [ Notify Theme.Success (Copy.cancelled (Context.locale ctx) count) ]
+                    )
 
 
 
@@ -385,6 +433,15 @@ tableAttributes ctx =
         ]
     , Table.settings ctx.settings
     ]
+        -- Before the permissions are known the column is there: it would push the others aside when it came.
+        ++ (if List.isEmpty ctx.permissions || List.member "calendar.write" ctx.permissions then
+                [ Table.maxSelection 100
+                , Table.bulkActions [ Button.view [ Button.small, Button.danger, Button.id "events-cancel", Button.onClick AskCancel, Button.settings ctx.settings ] (Copy.cancelSelected l) ]
+                ]
+
+            else
+                []
+           )
 
 
 columns : Context -> List (Table.Column Row Msg)
@@ -438,3 +495,8 @@ endText l ctx row =
 
         _ ->
             Format.dateTime l ctx.zone (Time.millisToPosix row.occurrence.endMs)
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ Cancel.view ctx model.cancel |> Overlay.map CancelMsg ]

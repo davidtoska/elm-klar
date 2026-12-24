@@ -1,5 +1,6 @@
 module Api.Events exposing
     ( Row
+    , cancel
     , csv
     , csvUrl
     , fetch
@@ -24,6 +25,7 @@ server's parameters is `parameters`, which reads each filter with `Rule.valuesOf
 import Api
 import Api.Csv as Csv
 import Api.Occurrences as Occurrences exposing (Occurrence)
+import Api.Write exposing (Request)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Remote exposing (Problem)
@@ -118,3 +120,22 @@ putViews key views toMsg =
 csvUrl : List (Rule.Field Row) -> { query : Table.Query, rule : Rule.Rule } -> String
 csvUrl fields current =
     Csv.url "events" (parameters fields current.rule) current.query
+
+
+{-| Cancels the occurrences with these row ids, all of them or none; the answer is how many.
+-}
+cancel : List String -> String -> Request Int
+cancel rows note =
+    let
+        item row =
+            Encode.object
+                [ ( "calendarId", Encode.string row.calendarId )
+                , ( "eventId", Encode.string row.eventId )
+                , ( "originalStartMs", Encode.int row.startMs )
+                ]
+    in
+    { method = "POST"
+    , path = "api/events/cancel"
+    , body = Encode.object [ ( "items", Encode.list item (List.filterMap Occurrences.parseKey rows) ), ( "note", Encode.string note ) ]
+    , decoder = Decode.field "cancelled" Decode.int
+    }

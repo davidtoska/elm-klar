@@ -32,6 +32,8 @@ type Page
     | PersonPage
     | SettingsPage
     | OrganizationPage
+    | UsersPage
+    | AuditPage
     | CalendarsPage
     | NotFoundPage
 
@@ -64,6 +66,8 @@ type Route
     | Person String
     | Settings
     | Organization
+    | Users
+    | Audit
     | Calendars (Maybe String)
     | NotFound
 
@@ -106,6 +110,12 @@ parse url =
 
         [ "", "admin", "organization" ] ->
             Organization
+
+        [ "", "admin", "users" ] ->
+            Users
+
+        [ "", "audit" ] ->
+            Audit
 
         [ "", "calendars" ] ->
             Calendars Nothing
@@ -282,6 +292,12 @@ href route =
         Organization ->
             "#/admin/organization"
 
+        Users ->
+            "#/admin/users"
+
+        Audit ->
+            "#/audit"
+
         Calendars Nothing ->
             "#/calendars"
 
@@ -345,6 +361,12 @@ page route =
 
         Organization ->
             OrganizationPage
+
+        Users ->
+            UsersPage
+
+        Audit ->
+            AuditPage
 
         Calendars _ ->
             CalendarsPage
@@ -444,6 +466,12 @@ title locale route =
 
         Organization ->
             pick "Organisation · Calendar" "Organisasjon · Kalender"
+
+        Users ->
+            pick "Users and roles · Calendar" "Brukere og roller · Kalender"
+
+        Audit ->
+            pick "Audit log · Calendar" "Revisjonslogg · Kalender"
 
         Calendars Nothing ->
             pick "Calendars · Calendar" "Kalendere · Kalender"

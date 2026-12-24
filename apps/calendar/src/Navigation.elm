@@ -63,13 +63,19 @@ keys =
                 OrganizationPage ->
                     "organization"
 
+                UsersPage ->
+                    "users"
+
+                AuditPage ->
+                    "audit"
+
                 CalendarsPage ->
                     "calendars"
 
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -107,6 +113,8 @@ places config =
           , place SettingsPage "Settings" "Innstillinger" "#/settings" Icon.settings (Just 's')
           ]
         , may "org.manage" (place OrganizationPage "Organisation" "Organisasjon" "#/admin/organization" Icon.sliders (Just 'o'))
+        , may "people.manage" (place UsersPage "Users and roles" "Brukere og roller" "#/admin/users" Icon.lock (Just 'u'))
+        , may "audit.read" (place AuditPage "Audit log" "Revisjonslogg" "#/audit" Icon.clock (Just 'a'))
         ]
 
 

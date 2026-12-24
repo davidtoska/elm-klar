@@ -3,6 +3,12 @@ module Copy.Events exposing
     , attendees
     , calendar
     , calendarFilter
+    , cancelMeetings
+    , cancelNote
+    , cancelQuestion
+    , cancelSelected
+    , cancelTitle
+    , cancelled
     , clearFilters
     , conflict
     , conflictsThisWeek
@@ -14,6 +20,7 @@ module Copy.Events exposing
     , filtersLabel
     , hasRoom
     , iOrganise
+    , keepMeetings
     , listLabel
     , loadFailed
     , myReply
@@ -270,3 +277,50 @@ csvLink l =
 csvFailed : Locale -> String
 csvFailed l =
     t l "The file could not be made. Try again." "Filen kunne ikke lages. Prøv igjen."
+
+
+cancelSelected : Locale -> String
+cancelSelected l =
+    t l "Cancel meetings" "Avlys møter"
+
+
+cancelTitle : Locale -> Int -> String
+cancelTitle l n =
+    if n == 1 then
+        t l "Cancel this meeting?" "Avlyse dette møtet?"
+
+    else
+        t l ("Cancel " ++ String.fromInt n ++ " meetings?") ("Avlyse " ++ String.fromInt n ++ " møter?")
+
+
+cancelQuestion : Locale -> String
+cancelQuestion l =
+    t l "The guests are told, and the rooms are free again. Of a repeating meeting only the selected dates are cancelled." "Gjestene får beskjed, og rommene blir ledige igjen. Av et møte som gjentas, avlyses bare de valgte datoene."
+
+
+cancelNote : Locale -> String
+cancelNote l =
+    t l "Note to the guests" "Melding til gjestene"
+
+
+cancelMeetings : Locale -> Int -> String
+cancelMeetings l n =
+    if n == 1 then
+        t l "Cancel the meeting" "Avlys møtet"
+
+    else
+        t l "Cancel the meetings" "Avlys møtene"
+
+
+keepMeetings : Locale -> String
+keepMeetings l =
+    t l "Keep them" "Behold dem"
+
+
+cancelled : Locale -> Int -> String
+cancelled l n =
+    if n == 1 then
+        t l "1 meeting is cancelled" "1 møte er avlyst"
+
+    else
+        t l (String.fromInt n ++ " meetings are cancelled") (String.fromInt n ++ " møter er avlyst")

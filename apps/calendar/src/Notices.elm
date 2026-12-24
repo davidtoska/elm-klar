@@ -416,13 +416,13 @@ viewItem ctx n =
             Context.locale ctx
 
         said =
-            Copy.sentence l { code = n.code, by = n.by, response = n.response, note = n.note, room = n.room, message = n.message }
+            Copy.sentence l { code = n.code, by = n.by, response = n.response, note = n.note, room = n.room, title = n.title, message = n.message }
     in
     Center.notification
         { id = n.id
         , title =
             if n.title == "" then
-                Copy.sentence l { code = n.code, by = n.by, response = n.response, note = "", room = n.room, message = n.message }
+                Copy.sentence l { code = n.code, by = n.by, response = n.response, note = "", room = n.room, title = n.title, message = n.message }
 
             else
                 n.title

@@ -126,7 +126,7 @@ func notifyGuests(c *Ctx, cal *calendar, ev object, code string, start int64) er
 		if p["organizer"] == true || p["resource"] == true || strings.EqualFold(str(p["email"]), col.organizer) {
 			continue
 		}
-		if err := notifyCode(c, str(p["email"]), code, str(ev["id"]), start, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name}); err != nil {
+		if err := notifyCode(c, str(p["email"]), code, str(ev["id"]), start, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name, "reason": c.note}); err != nil {
 			return err
 		}
 	}
@@ -504,6 +504,9 @@ func deleteScoped(c *Ctx, cal *calendar, master object, scope string, originalSt
 		}
 	}
 	detail["exceptionsBefore"] = before
+	if c.note != "" {
+		detail["note"] = c.note
+	}
 	if err = c.audit("event.cancel", "event", str(master["id"]), "Cancelled "+mcol.summary+" from "+isoOfDay(occDay)+" ("+scope+")", detail); err != nil {
 		return nil, err
 	}

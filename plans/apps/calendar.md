@@ -1390,7 +1390,7 @@ migrations at the end; uses no insert without a column list.
   Done when: the people list passes the C4 checks at the small seed; `TestWorkingHoursOnlySelf` passes; changing one's own working hours changes what `api/freebusy` returns; the week shows "Busy" without titles for a person whose calendar the viewer cannot read.
   Verify: V.
 
-- [x] HASH (24 Dec 2026: org_api.go, calendars_api.go, Page/Settings.elm, Page/Admin/Organization.elm, Page/Calendars.elm, browser-settings.test.mjs 7/7; Go tests, frozen files green) **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
+- [x] 9dbcfde7 (24 Dec 2026: org_api.go, calendars_api.go, Page/Settings.elm, Page/Admin/Organization.elm, Page/Calendars.elm, browser-settings.test.mjs 7/7; Go tests, frozen files green) **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
   Goal: screens 24-26.
   Server: `PATCH api/sites/<id>`, `GET`/`PUT api/org`; `GET api/calendars`, `subscribe`.
   Client: `Page/Settings.elm` (preferences to server and `localStorage`; calendar settings; working hours), `Page/Admin/Organization.elm`, `Page/Calendars.elm` and a calendar's page (the modal stays).
@@ -1400,7 +1400,7 @@ migrations at the end; uses no insert without a column list.
 
 ### Droppable completion (dropped from the end: N11b, then N18b, then N13b)
 
-- [ ] **N13b Audit, users, offboarding** (sonnet; needs N13a)
+- [x] HASH (24 Dec 2026: audit_api.go, people_admin.go, offboard.go, events_cancel.go, Page/Audit.elm, Page/Admin/Users.elm, browser-admin.test.mjs 5/5; Go tests green) **N13b Audit, users, offboarding** (sonnet; needs N13a)
   Goal: screens 16 and 17, and the deactivation flow.
   Server: `GET api/audit`, export; `POST api/people`, `PATCH api/people/<email>`, `GET`/`POST .../offboard` (R13); `POST api/events/cancel`.
   Client: `Page/Audit.elm` (`ServerList` + `Drawer` + `Diff`), `Page/Admin/Users.elm` (accounts, create, role with the 409 path, the offboarding dialog, `PermissionMatrix` read-only); the "Cancel" bulk action on `#/events`.

@@ -577,24 +577,9 @@ func deleteEventRoute(c *Ctx) (any, error) {
 			return answer, err
 		}
 	}
-	ev := copyObject(existing)
-	ev["status"] = "cancelled"
-	ev["sequence"] = number(existing["sequence"]) + 1
-	ev["updated"] = c.now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if err = putEvent(c.tx, cal, ev); err != nil {
+	ev, err := cancelWhole(c, cal, existing)
+	if err != nil {
 		return nil, err
-	}
-	col := columnsOf(cal, ev)
-	if err = c.audit("event.cancel", "event", str(ev["id"]), "Cancelled "+col.summary, object{"before": existing}); err != nil {
-		return nil, err
-	}
-	for _, p := range objects(ev["attendees"]) {
-		if p["organizer"] == true || p["resource"] == true {
-			continue
-		}
-		if err = notifyCode(c, str(p["email"]), "event.cancelled", str(ev["id"]), col.start, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name}); err != nil {
-			return nil, err
-		}
 	}
 	return object{"event": editorView(c, cal, ev), "warnings": []object{}}, nil
 }

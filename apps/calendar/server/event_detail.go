@@ -259,20 +259,7 @@ func trailOf(c *Ctx, calID, id string) ([]object, error) {
 		if err = rows.Scan(&rowID, &at, &actor, &action, &summary, &detail); err != nil {
 			return nil, err
 		}
-		changes := []object{}
-		var parsed struct {
-			Changes []struct {
-				Field string `json:"field"`
-				From  any    `json:"from"`
-				To    any    `json:"to"`
-			} `json:"changes"`
-		}
-		if json.Unmarshal([]byte(detail), &parsed) == nil {
-			for _, ch := range parsed.Changes {
-				changes = append(changes, object{"field": ch.Field, "before": diffText(ch.From), "after": diffText(ch.To)})
-			}
-		}
-		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actor, "action": action, "summary": summary, "changes": changes})
+		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actor, "action": action, "summary": summary, "changes": changesOf(detail)})
 	}
 	return trail, rows.Err()
 }

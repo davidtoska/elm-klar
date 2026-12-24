@@ -51,6 +51,7 @@ type Ctx struct {
 	status  int // success status; 0 means 200
 	audited bool
 	week    map[string][][2]int // companyWeek, once it is read
+	note    string              // what the guests are told when a meeting is cancelled
 }
 
 type handler func(c *Ctx) (any, error)

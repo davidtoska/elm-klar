@@ -84,7 +84,7 @@ func (p person) view(c *Ctx) object {
 	_, offset := c.now().In(location(p.Zone)).Zone()
 	return object{"email": p.Email, "name": p.Name, "title": p.Title, "department": p.Department, "team": p.Team, "role": p.Role,
 		"site": object{"id": p.SiteID, "name": p.Site}, "zone": p.Zone, "offsetMinutes": offset / 60,
-		"manager": object{"email": p.Manager, "name": p.ManagerName}, "hasCalendar": p.HasCalendar, "hasAccount": p.HasAccount, "active": p.Active}
+		"manager": object{"email": p.Manager, "name": p.ManagerName}, "hasCalendar": p.HasCalendar, "hasAccount": p.HasAccount, "active": p.Active, "version": p.Version}
 }
 
 func peopleListRoute(c *Ctx) (any, error) {
@@ -156,7 +156,7 @@ func (p person) detail(c *Ctx) object {
 		week = c.week
 	}
 	view := p.view(c)
-	view["workingHours"], view["hoursSet"], view["version"] = hourRows(week), len(hours) > 0, p.Version
+	view["workingHours"], view["hoursSet"] = hourRows(week), len(hours) > 0
 	view["me"] = strings.EqualFold(p.Email, c.user.Email)
 	return view
 }

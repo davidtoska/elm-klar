@@ -670,21 +670,21 @@ test('C4 events list: search, sort, filter, page 2, reload; the count equals the
   await page.click('#events-sort-title');
   await page.wait(`location.hash.includes('sort=title')`, 'the sort in the address');
   const sorted = (await eventsApi('q=N8b&sort=title')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
   await page.text('#events-search', '');
   await page.wait(`!location.hash.includes('search=')`, 'the search cleared');
 
-  await page.wait(`document.querySelectorAll('${eventRows}').length === 25 && (document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'a full page again');
+  await page.wait(`document.querySelectorAll('${eventRows}').length === 25 && (document.querySelector('${eventRows} td:nth-child(2)')?.textContent.trim() || '') !== ''`, 'a full page again');
   // page 2 and a reload keep the page, the sort and the rows
   // A toast of an earlier case may cover the pager: press the button without a pointer.
   await page.evaluate('document.querySelector(\'button[aria-label="Next page"]\').click()');
   await page.wait(`location.hash.includes('page=2')`, 'page 2 in the address');
   await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows on page 2');
   const second = (await eventsApi('sort=title&page=2')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
   const before = await firstCells();
   await page.evaluate('location.reload()');
-  await page.wait(`(document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'rows after the reload');
+  await page.wait(`(document.querySelector('${eventRows} td:nth-child(2)')?.textContent.trim() || '') !== ''`, 'rows after the reload');
   assert.equal(await firstCells(), before, 'the same rows after a reload');
 
   // a saved view: "Conflicts this week" shows what the server counts

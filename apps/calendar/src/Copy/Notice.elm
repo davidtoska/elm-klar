@@ -73,7 +73,7 @@ reminderWhen l when =
 {-| What happened, for a code the server may send. `message` is the server's own English sentence, for a
 code this page does not know (the sharing of a calendar).
 -}
-sentence : Locale -> { code : String, by : String, response : String, note : String, room : String, message : String } -> String
+sentence : Locale -> { code : String, by : String, response : String, note : String, room : String, title : String, message : String } -> String
 sentence l n =
     let
         noted text =
@@ -99,6 +99,12 @@ sentence l n =
 
         "event.cancelled" ->
             noted (n.by ++ t l " cancelled the meeting" " avlyste møtet")
+
+        "event.transferred" ->
+            noted (n.by ++ t l " organises this meeting now" " arrangerer dette møtet nå")
+
+        "meetings.received" ->
+            noted (n.by ++ t l " gave you the meetings of " " ga deg møtene til " ++ n.title)
 
         "event.replied" ->
             noted

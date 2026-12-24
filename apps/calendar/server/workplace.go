@@ -195,7 +195,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if str(b["previousRole"]) != old.Role || str(b["previousDepartment"]) != old.Department {
 			return nil, workError(409, "Employee changed. Refresh before saving.")
 		}
-		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=? WHERE email=?", next, dept, email); err != nil {
+		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=?,version=version+1 WHERE email=?", next, dept, email); err != nil {
 			return nil, err
 		}
 		if err = auditWork(tx, me.Email, "", "Changed "+email+" to "+next+" / "+dept); err != nil {

@@ -223,6 +223,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) session(q *request, u *user) error {
+	var active int
+	if err := q.tx.QueryRow("SELECT active FROM work_employees WHERE email=?", u.Email).Scan(&active); err == nil && active == 0 {
+		return apiError(403, "accountInactive", (&Ctx{lang: langOf(q.r)}).say("accountInactive"))
+	}
 	token := newID() + newID()
 	if err := insertSession(q.tx, token, u.Email, a.clock().Unix()); err != nil {
 		return err

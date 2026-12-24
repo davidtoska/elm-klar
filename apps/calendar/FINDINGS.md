@@ -300,3 +300,10 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - The toasts of three writes in a row lie over the lower right corner for some seconds, and with them the primary button of a card at the end of the page (Share). A press there hits the toast and nothing is said. Asked for: toasts that make room, or a place for them that the page chooses.
 - One form in a dialog and on a page needs two sets of ids, because the dialog can open on top of the page; `emptyForm ids` takes the prefix.
 - `Page/Calendar.elm` passed 800 lines; `needsWhole` and `isInvitation` moved to `Occurrence.elm`, `replaceEntry` to `Gcal.elm`.
+
+## N13b, Audit log, users and offboarding (24 Dec 2026)
+
+- `Table.bulkActions` puts a button "Cancel" beside the actions; it clears the selection. Beside an action that cancels meetings the two read alike, and the text cannot be changed.
+- `ServerList` sends messages that change nothing in the list (focus, a closed popup). A page that threw away a finished CSV file on every one of them lost it now and then; it now compares `ServerList.toQueryString` before and after.
+- A column of checkboxes that waits for the permissions moves every other column when it comes, so the events list draws it until it knows better.
+- `PermissionMatrix` without `onChange` is a good read-only table: no work.

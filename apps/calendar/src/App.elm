@@ -34,6 +34,8 @@ import Klar.Toast as Toast
 import Navigation
 import Notices
 import Page.Admin.Organization as OrganizationPage
+import Page.Admin.Users as UsersPage
+import Page.Audit as AuditPage
 import Page.Calendar as Calendar
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
@@ -104,6 +106,8 @@ type alias Model =
     , eventMinutes : Int
     , settingsPage : SettingsPage.Model
     , organization : OrganizationPage.Model
+    , users : UsersPage.Model
+    , audit : AuditPage.Model
     , calendarsPage : CalendarsPage.Model
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
@@ -169,6 +173,8 @@ type Msg
     | PersonMsg PersonPage.Msg
     | SettingsMsg SettingsPage.Msg
     | OrganizationMsg OrganizationPage.Msg
+    | UsersMsg UsersPage.Msg
+    | AuditMsg AuditPage.Msg
     | CalendarsMsg CalendarsPage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
@@ -250,6 +256,12 @@ missingPermission model =
 
         OrganizationPage ->
             lacking "org.manage" model
+
+        UsersPage ->
+            lacking "people.manage" model
+
+        AuditPage ->
+            lacking "audit.read" model
 
         RoomsPage ->
             lacking "room.read" model

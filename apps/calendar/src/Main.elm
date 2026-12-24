@@ -37,6 +37,8 @@ import Klar.Toast as Toast
 import Navigation
 import Notices
 import Page.Admin.Organization as OrganizationPage
+import Page.Admin.Users as UsersPage
+import Page.Audit as AuditPage
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
 import Page.Calendars as CalendarsPage
@@ -140,6 +142,8 @@ init flags url key =
       , eventMinutes = 30
       , settingsPage = SettingsPage.init
       , organization = OrganizationPage.init
+      , users = UsersPage.init
+      , audit = AuditPage.init
       , calendarsPage = CalendarsPage.init
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
@@ -341,6 +345,12 @@ update msg model =
         OrganizationMsg inner ->
             withContext model (\ctx -> OrganizationPage.update ctx inner model.organization |> lift (\s -> Enter.withOrganization s model) OrganizationMsg)
 
+        UsersMsg inner ->
+            withContext model (\ctx -> UsersPage.update ctx model.key inner model.users |> lift (\s -> { model | users = s }) UsersMsg)
+
+        AuditMsg inner ->
+            withContext model (\ctx -> AuditPage.update ctx model.key inner model.audit |> lift (\s -> { model | audit = s }) AuditMsg)
+
         CalendarsMsg inner ->
             withContext model (\ctx -> CalendarsPage.update ctx inner model.calendarsPage |> lift (\s -> { model | calendarsPage = s }) CalendarsMsg)
 
@@ -370,7 +380,7 @@ update msg model =
                 |> andThen (adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if next.page == RoomRequestsPage || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if next.page == RoomRequestsPage || next.page == UsersPage || next.page == AuditPage || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -524,6 +534,8 @@ forget model =
         , person = PersonPage.init
         , settingsPage = SettingsPage.init
         , organization = OrganizationPage.init
+        , users = UsersPage.init
+        , audit = AuditPage.init
         , calendarsPage = CalendarsPage.init
     }
 
@@ -584,7 +596,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || page == PeoplePage || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || page == PeoplePage || page == UsersPage || page == AuditPage || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
