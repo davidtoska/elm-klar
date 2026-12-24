@@ -122,7 +122,7 @@ func batchView(db DB, a Actor, r Record) (Object, error) {
 		reservations = append(reservations, x)
 	}
 	res.Close()
-	ship, e := db.Query(`SELECT s.id,s.title,s.status,s.parent FROM records s WHERE s.org=? AND s.kind='shipments' AND s.status IN ('planned','packed') AND s.parent IN (SELECT order_id FROM reservations WHERE org=? AND batch=? AND quantity>0) ORDER BY s.id`, org, org, r.ID)
+	ship, e := db.Query(`SELECT s.id,s.title,s.status,s.parent FROM records s WHERE s.org=? AND s.kind='shipments' AND s.status IN ('planned','picking','packed') AND s.parent IN (SELECT order_id FROM reservations WHERE org=? AND batch=? AND quantity>0) ORDER BY s.id`, org, org, r.ID)
 	if e != nil {
 		return nil, e
 	}

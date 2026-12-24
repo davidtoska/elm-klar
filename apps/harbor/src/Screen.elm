@@ -58,6 +58,11 @@ type Screen
     | ShowRfqs
     | ShowRfq
     | ShowRfqForm
+    | ShowReturns
+    | ShowReturn
+    | ShowReturnForm
+    | ShowIncidents
+    | ShowIncident
     | ShowSchedule
     | ShowPolicies
     | ShowIntegrations
@@ -87,6 +92,14 @@ allowedScreen user route =
 
             else
                 ShowRecords
+
+        -- What an incident holds is not shown to a customer, who keeps the plain records of its own.
+        internal page =
+            if user.actor.role == "customer" then
+                ShowRecords
+
+            else
+                page
 
         -- A supplier keeps the plain records of its own scope.
         sourcing page =
@@ -198,6 +211,12 @@ allowedScreen user route =
         Route.Kind "rfqs" ->
             sourcing ShowRfqs
 
+        Route.Kind "returns" ->
+            ShowReturns
+
+        Route.Kind "incidents" ->
+            internal ShowIncidents
+
         Route.Kind _ ->
             ShowRecords
 
@@ -212,6 +231,15 @@ allowedScreen user route =
 
         Route.Item "rfqs" _ ->
             sourcing ShowRfq
+
+        Route.Item "returns" "new" ->
+            ShowReturnForm
+
+        Route.Item "returns" _ ->
+            ShowReturn
+
+        Route.Item "incidents" _ ->
+            internal ShowIncident
 
         Route.Item "customers" "new" ->
             ShowCustomerForm

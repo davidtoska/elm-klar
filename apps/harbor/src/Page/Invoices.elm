@@ -73,7 +73,7 @@ filterNames =
 
 statuses : List String
 statuses =
-    [ "issued", "matched", "disputed", "partially settled", "settled", "voided" ]
+    [ "issued", "matched", "disputed", "partially settled", "settled", "credited", "voided" ]
 
 
 init : Model

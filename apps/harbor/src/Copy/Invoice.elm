@@ -377,3 +377,13 @@ freightLine locale invoiced agreed =
 oldSettlements : Locale -> String
 oldSettlements locale =
     pick locale "This invoice was settled more than 90 days ago. Its settlement documents are not kept here." "Fakturaen ble gjort opp for mer enn 90 dager siden. Oppgjørsbilagene ligger ikke her."
+
+
+print : Locale -> String
+print locale =
+    pick locale "Print" "Skriv ut"
+
+
+creditWaits : Locale -> String
+creditWaits locale =
+    pick locale "Credit note waits for approval" "Kreditnota venter på godkjenning"

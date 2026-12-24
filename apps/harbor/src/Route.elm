@@ -35,6 +35,7 @@ module Route exposing
     #/harbor/products/p-1/edit     Edit "products" "p-1"      (the product form, H28)
     #/harbor/suppliers/new         Item "suppliers" "new"     (the supplier form, H30; edit as above)
     #/harbor/rfqs/new?product=p-1  Item "rfqs" "new"          (the request for offers, H30)
+    #/harbor/returns/new?order=o-1 Item "returns" "new"       (a return in three steps, H31)
     #/harbor/stock                 Kind "stock"  (stock levels, H16)
     #/harbor/stock/harbor-b1       Item "stock" "harbor-b1"  (a batch; `#/harbor/stock/batches/harbor-b1` reads the same)
     #/harbor/movements             Kind "movements"  (the stock ledger; `#/harbor/stock/movements` too)
@@ -452,6 +453,12 @@ title locale route =
         Portal ->
             Copy.kind locale "portal"
 
+        Print "invoice" _ ->
+            Copy.kind locale "invoices"
+
+        Print "credit-note" _ ->
+            Copy.kind locale "credits"
+
         Print "quotation" _ ->
             Copy.kind locale "quotations"
 
@@ -492,6 +499,12 @@ permission route =
         Audit ->
             Just "audit.read"
 
+        Print "invoice" _ ->
+            Just "finance.read"
+
+        Print "credit-note" _ ->
+            Just "finance.read"
+
         Print "quotation" _ ->
             Just "sales.read"
 
@@ -509,6 +522,9 @@ permission route =
 
         Item "rfqs" "new" ->
             Just "rfqs.create"
+
+        Item "returns" "new" ->
+            Just "returns.create"
 
         Edit "suppliers" _ ->
             Just "suppliers.edit"

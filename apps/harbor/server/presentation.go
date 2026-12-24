@@ -100,6 +100,21 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "returns" {
+		if out["view"], e = returnView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "credits" {
+		if out["view"], e = creditView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "incidents" {
+		if out["view"], e = incidentView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "stock" && can(a, "stock.read") {
 		if out["view"], e = batchView(s.store.db, a, record); e != nil {
 			return nil, e
@@ -167,6 +182,19 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 			for _, v := range codes {
 				f.Options = append(f.Options, Option{v, v})
+			}
+		case "severity":
+			f.Value = firstNonEmpty(f.Value, "medium")
+			for _, v := range incidentSeverities {
+				f.Options = append(f.Options, Option{v, v})
+			}
+		case "credit":
+			if left, e := creditable(s.store.db, r); e == nil {
+				f.Value = describeInt(left)
+			}
+		case "batch":
+			if r.Kind == "incidents" {
+				s.fillIncidentBatch(r, action.ID, f)
 			}
 		case "disposition":
 			for _, v := range []string{"restock", "repair", "replace", "reject"} {

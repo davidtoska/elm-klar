@@ -269,6 +269,21 @@ screenView model ctx =
         ShowRfqForm ->
             deskView model ctx
 
+        ShowReturns ->
+            deskView model ctx
+
+        ShowReturn ->
+            deskView model ctx
+
+        ShowReturnForm ->
+            deskView model ctx
+
+        ShowIncidents ->
+            deskView model ctx
+
+        ShowIncident ->
+            deskView model ctx
+
         ShowSchedule ->
             deskView model ctx
 

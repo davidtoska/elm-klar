@@ -221,10 +221,11 @@ type LookupOption struct {
 }
 
 // lookup answers `P/lookup/{kind}?q=&ids=`: up to 25 options, or the labels of the ids named.
+// `delivered=true` keeps the orders with something delivered, the only ones goods can come back from.
 func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	v := r.URL.Query()
 	for name := range v {
-		if name != "q" && name != "ids" {
+		if name != "q" && name != "ids" && !(name == "delivered" && kind == "orders" && v.Get(name) == "true") {
 			return nil, invalid(name, "Unsupported query parameter.")
 		}
 	}
@@ -232,6 +233,9 @@ func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	where, args := scopeSQL(a)
 	l.Where(where, args...)
 	l.Where("kind=?", kind)
+	if v.Has("delivered") {
+		l.Where("(status='fulfilled' OR EXISTS (SELECT 1 FROM records AS s WHERE s.org=records.org AND s.kind='shipments' AND s.parent=records.id AND s.status='delivered'))")
+	}
 	limit := 25
 	if raw := v.Get("ids"); raw != "" {
 		ids := splitValues(raw)

@@ -67,6 +67,9 @@ LEFT JOIN stock_levels l ON l.org=m.org AND l.product=m.product AND l.warehouse=
 	}
 	credited := map[string]int64{}
 	for _, c := range credits {
+		if c.Status == "rejected" {
+			continue
+		}
 		credited[c.Parent+"|"+c.Org] += num(c.Data, "amount")
 	}
 	over, duplicates := 0, 0

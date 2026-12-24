@@ -299,8 +299,12 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 	target := "quotation"
 	var facts map[string]any
 	var e error
+	amount := num(r.Data, "total")
 	if r.Kind == "purchases" {
 		target, facts = "purchase", purchaseFacts(db, r)
+	} else if r.Kind == "credits" {
+		amount = num(r.Data, "amount")
+		target, facts = "credit", map[string]any{"total": majorNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), amount)}
 	} else if facts, e = quotationFacts(db, r); e != nil {
 		return nil, e
 	}
@@ -308,7 +312,7 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 	if e != nil {
 		return nil, e
 	}
-	total := toNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), clock().Format("2006-01"), num(r.Data, "total"))
+	total := toNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), clock().Format("2006-01"), amount)
 	exclude := []string{r.CreatedBy, str(r.Data, "submittedBy"), str(r.Data, "owner"), str(r.Data, "requestedBy")}
 	steps := []Object{}
 	for _, p := range policies {

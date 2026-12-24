@@ -553,7 +553,7 @@ func backfillProjection(db *sql.DB) error {
 // `date`, `status` and today. Each helper returns a predicate over the records table and the
 // arguments it binds.
 
-const closedStates = `'delivered','closed','cancelled','cancelled remainder','invoiced','settled','received','completed','done','rejected','resolved','paid','accepted','fulfilled','voided'`
+const closedStates = `'delivered','closed','cancelled','cancelled remainder','invoiced','settled','credited','received','completed','done','rejected','resolved','paid','accepted','fulfilled','voided'`
 
 func todayString() string { return clock().UTC().Format("2006-01-02") }
 

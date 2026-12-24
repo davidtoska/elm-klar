@@ -39,8 +39,8 @@ var workSources = map[string][]workSource{
 	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}},
 	"planner":     {{"failed", "shipments", "quick=failed"}},
 	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}},
-	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
-	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"hold", "orders", "quick=hold"}},
+	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
+	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"hold", "orders", "quick=hold"}},
 }
 
 // workLimit is how many of one source the queue takes; `more` says when there were others.

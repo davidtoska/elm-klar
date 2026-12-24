@@ -626,7 +626,7 @@ paletteDid out model =
                     else
                         name
             in
-            if List.member kind [ "customers", "products", "suppliers", "rfqs" ] then
+            if List.member kind [ "customers", "products", "suppliers", "rfqs", "returns" ] then
                 ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "new")) )
 
             else
@@ -764,12 +764,8 @@ applyOut out ( model, cmds ) =
                 |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Close ->
-            case LeaveGuard.request model.route model.guard of
-                LeaveGuard.Proceed _ ->
-                    ( { model | command = Command.closeEditor model.command }, Klar.focus "record-actions" NoOp :: cmds )
-
-                LeaveGuard.Hold guard cmd ->
-                    ( { model | guard = guard }, Cmd.map GuardMsg cmd :: cmds )
+            -- "Cancel editing" is the answer itself: nothing is unsaved after it, and the refusal it was about is gone.
+            ( { model | command = Command.closeEditor model.command, guard = LeaveGuard.setDirty "editor" False model.guard, notice = Nothing }, Klar.focus "record-actions" NoOp :: cmds )
 
 
 {-| The person's choices go to the browser (the port) and, signed in, to the server.

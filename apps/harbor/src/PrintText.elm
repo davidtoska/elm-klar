@@ -38,6 +38,13 @@ type Word
     | Supplier
     | DeliverTo
     | Shipping
+    | Invoice
+    | CreditNote
+    | ForInvoice
+    | Issued
+    | PayBy
+    | Discount
+    | Reason
 
 
 {-| The number format of the document's language.
@@ -64,6 +71,48 @@ fromCode code =
 word : Language -> Word -> String
 word language w =
     case ( language, w ) of
+        ( En, Invoice ) ->
+            "Invoice"
+
+        ( Nb, Invoice ) ->
+            "Faktura"
+
+        ( En, CreditNote ) ->
+            "Credit note"
+
+        ( Nb, CreditNote ) ->
+            "Kreditnota"
+
+        ( En, ForInvoice ) ->
+            "Against invoice"
+
+        ( Nb, ForInvoice ) ->
+            "Mot faktura"
+
+        ( En, Issued ) ->
+            "Issued"
+
+        ( Nb, Issued ) ->
+            "Utstedt"
+
+        ( En, PayBy ) ->
+            "Pay by"
+
+        ( Nb, PayBy ) ->
+            "Betales innen"
+
+        ( En, Discount ) ->
+            "Discount"
+
+        ( Nb, Discount ) ->
+            "Rabatt"
+
+        ( En, Reason ) ->
+            "Reason"
+
+        ( Nb, Reason ) ->
+            "Årsak"
+
         ( En, DeliveryNote ) ->
             "Delivery note"
 

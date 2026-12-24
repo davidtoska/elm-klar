@@ -330,15 +330,22 @@ func invoiceView(db DB, a Actor, r Record) (Object, error) {
 		return nil, e
 	}
 	net, gross := num(r.Data, "total"), invoiceGross(r)
-	party := ""
+	party, language := "", "en"
 	if p, e := recordByID(db, r.Org, firstNonEmpty(r.Customer, r.Supplier)); e == nil {
-		party = p.Title
+		party, language = p.Title, firstNonEmpty(str(p.Data, "language"), "en")
 	}
 	documents := func(kind string) ([]Object, error) {
 		found, e := recordsWhere(db, `org=? AND kind=? AND parent=? ORDER BY updated DESC, id LIMIT 100`, r.Org, kind, r.ID)
 		out := []Object{}
 		for _, d := range found {
-			out = append(out, Object{"id": d.ID, "title": d.Title, "status": d.Status, "amount": num(d.Data, "amount"), "at": firstNonEmpty(str(d.Data, "paidAt"), str(d.Data, "issued"), d.Updated), "reason": str(d.Data, "reason")})
+			if external(a) && kind == "credits" && d.Status != "posted" {
+				continue
+			}
+			amount := num(d.Data, "amount")
+			if total := num(r.Data, "total"); kind == "credits" && total > 0 {
+				amount = roundHalfAway(amount*invoiceGross(r), total) // a credit is kept net; what it settles has its VAT
+			}
+			out = append(out, Object{"id": d.ID, "title": d.Title, "status": d.Status, "amount": amount, "at": firstNonEmpty(str(d.Data, "paidAt"), str(d.Data, "issued"), d.Updated), "reason": str(d.Data, "reason")})
 		}
 		return out, e
 	}
@@ -351,7 +358,11 @@ func invoiceView(db DB, a Actor, r Record) (Object, error) {
 		return nil, e
 	}
 	due := str(r.Data, "due")
-	out := Object{"supplier": supplier, "party": firstNonEmpty(r.Customer, r.Supplier), "partyTitle": party, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
+	left, e := creditable(db, r)
+	if e != nil {
+		return nil, e
+	}
+	out := Object{"number": r.numberIn(db), "language": language, "creditable": left, "supplier": supplier, "party": firstNonEmpty(r.Customer, r.Supplier), "partyTitle": party, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
 		"issued": str(r.Data, "issued"), "due": due, "overdue": due != "" && due < todayString() && open > 0, "net": net, "vatTotal": gross - net, "gross": gross, "paid": num(r.Data, "paid"), "credited": credited, "open": open,
 		"payments": payments, "credits": credits, "vat": []vatGroup{}, "lines": []Object{}, "source": r.Parent, "sourceTitle": ""}
 	source, e := recordByID(db, r.Org, r.Parent)

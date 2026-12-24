@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H31, returns, credit notes, incidents)
+
+Server: `server/returns.go` (a return holds lines; `create` from an order, `authorize`, `reject`, `receive` into quarantined batches, `set-dispositions` with restock, scrap, replace and credit per line, `credit`), `server/credits.go` (credit notes on a customer invoice, net, at most what is not credited yet, with the approval policies of the target `credit`), `server/incidents.go` (hold and release batches, resolve only when nothing is held). `GET P/orders/{id}/returnable`. A replacement is an order line with full discount, so the order's total and invoice stay. A credit note that waits for approval counts against what may still be credited, not against what is open. Client: `Quality.elm` (the nested model), `Page/Returns|Return|ReturnForm|InspectForm|Incidents|Incident.elm`, "Create credit note" on the invoice, the printed invoice and credit note.
+Tests: `-run 'TestReturn|TestLookupOfDelivered|TestSeededReturn|TestCredit|TestIncident'`, `scripts/browser-returns.test.mjs` (3: J21, an incident with a hold, Norwegian and the roles; `HARBOR_SHOTS=<directory>` writes pictures).
+
 ## Status (H30, suppliers and requests for offers)
 
 Server: `server/suppliers.go` (the form's rules, the list columns, the page's measures from the same query as the delivery report) and `server/sourcing.go` (one request asks two to five suppliers; `offerRefusal` is the one answer to "can this offer be awarded" for the page, the form and the command; an award goes into the newest draft purchase of the supplier for the same warehouse, currency and order, or a new one). `GET P/products/{id}/offers`, `POST P/purchases/bulk/place`. The older request on an order (one record per supplier) is still read. Client: `Sourcing.elm` (the nested model), `Listing.elm` (the shared model of a list page), `Page/Suppliers|Supplier|SupplierForm|Rfqs|Rfq|RfqForm.elm`; the replenishment list and an order that is short link to a filled request. "Preview order" on a purchase opens `print/purchase-order/{id}`.

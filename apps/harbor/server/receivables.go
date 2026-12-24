@@ -6,7 +6,7 @@ import "sort"
 // receivables report all read the open customer invoices written here, in NOK.
 
 // openInvoiceStates are the states in which an invoice still is to be paid.
-const closedInvoiceStates = `'settled','cancelled','draft','rejected','voided','paid'`
+const closedInvoiceStates = `'settled','credited','cancelled','draft','rejected','voided','paid'`
 
 // openNOK is what is left of an invoice, VAT included, in NOK: the open share of its amount at the
 // rate the invoice was recorded with.

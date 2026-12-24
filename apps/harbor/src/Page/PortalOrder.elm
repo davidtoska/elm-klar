@@ -8,12 +8,15 @@ lines ordered for the site and its shipments with their state and planned date.
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Quality as Quality
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
@@ -23,6 +26,7 @@ import Klar.Text as Text
 import Page.Portal exposing (andMap, money)
 import Route
 import Ui
+import Url
 
 
 type alias Shipment =
@@ -90,9 +94,21 @@ view ctx config order =
             [ PageHeader.title (Remote.toMaybe order |> Maybe.map (.number >> P.orderOf locale) |> Maybe.withDefault (Copy.kind locale "orders"))
             , PageHeader.backLink { href = Route.href (Route.forKind ctx.user.actor.org "portal"), label = P.back locale }
             , PageHeader.subtitle (P.orderIntro locale)
+            , PageHeader.actions (Remote.toMaybe order |> Maybe.map (sendBack ctx) |> Maybe.withDefault [])
             ]
         , Layout.stack [] (RemoteView.view [ RemoteView.id "portal-order", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] order (body ctx config))
         ]
+
+
+{-| Delivered goods can be sent back: the form starts with this order.
+-}
+sendBack : Context -> Order -> List (Html msg)
+sendBack ctx order =
+    if order.delivered > 0 && ctx.can "returns.create" then
+        [ Button.view [ Button.secondary, Button.id "order-return", Button.href (Link.internal (Route.href (Route.Route ctx.user.actor.org (Route.Item "returns" "new")) ++ "?order=" ++ Url.percentEncode order.id)), Button.settings ctx.settings ] (Quality.newReturn ctx.locale) ]
+
+    else
+        []
 
 
 body : Context -> { a | noOp : msg, discussion : Html msg } -> Order -> List (Html msg)

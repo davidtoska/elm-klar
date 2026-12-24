@@ -466,6 +466,9 @@ func recordList(a Actor, kind string) *List {
 	if kind == "memberships" {
 		l.Filters["role"] = equalsFilter("json_extract(data,'$.role')")
 	}
+	if kind == "incidents" {
+		l.Filters["severity"] = equalsFilter("coalesce(json_extract(data,'$.severity'),'medium')")
+	}
 	if kind == "returns" {
 		l.Filters["cause"] = equalsFilter("coalesce(json_extract(data,'$.cause'),'other')")
 	}
@@ -525,6 +528,16 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "suppliers" && a.Role != "supplier" {
 		if page.Items, e = supplierRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "returns" {
+		if page.Items, e = returnRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "incidents" {
+		if page.Items, e = incidentRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
 		}
 	}

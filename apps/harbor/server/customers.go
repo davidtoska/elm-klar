@@ -371,7 +371,7 @@ func customerRows(db DB, org string, page any) (any, error) {
 		var city sql.NullString
 		e := db.QueryRow(`SELECT json_extract(data,'$.address.city'),
 			(SELECT count(*) FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
-			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','cancelled','draft','rejected','paid')),
+			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','credited','cancelled','draft','rejected','paid')),
 			(SELECT COALESCE(MAX(o.date),'') FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
 			FROM records c WHERE c.org=? AND c.id=?`, org, row.ID).Scan(&city, &row.OpenOrders, &row.BalanceDue, &row.LastOrder)
 		if e != nil {

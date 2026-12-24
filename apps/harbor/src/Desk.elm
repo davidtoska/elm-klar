@@ -29,6 +29,7 @@ import Page.Reports
 import Page.Schedule
 import Page.Search
 import Page.Work
+import Quality
 import Route
 import Screen exposing (Screen(..))
 import Sourcing
@@ -52,6 +53,7 @@ type alias Model =
     , policies : Page.Policies.Model
     , schedule : Page.Schedule.Model
     , search : Page.Search.Model
+    , quality : Quality.Model
     , sourcing : Sourcing.Model
     , visits : Int
     , work : Page.Work.Model
@@ -74,6 +76,7 @@ type Msg
     | PoliciesMsg Page.Policies.Msg
     | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
+    | QualityMsg Quality.Msg
     | SourcingMsg Sourcing.Msg
     | WorkMsg Page.Work.Msg
 
@@ -99,7 +102,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, quality = Quality.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -125,6 +128,7 @@ discuss env screen model =
                 { model
                     | discussion = d
                     , sourcing = Sourcing.leave screen model.sourcing
+                    , quality = Quality.leave screen model.quality
                     , productForm =
                         if screen == ShowProductForm then
                             model.productForm
@@ -148,13 +152,16 @@ created screen model =
     if screen == ShowProducts then
         model.products.create
 
+    else if Quality.created screen model.quality /= Nothing then
+        Quality.created screen model.quality
+
     else
         Sourcing.created screen model.sourcing
 
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -241,7 +248,12 @@ enter env screen model =
                 |> (\( matching, cmd ) -> Just ( { model | matching = matching }, Cmd.map MatchingMsg cmd, Stay ))
 
         _ ->
-            Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
+            case Quality.enter env screen model.quality of
+                Just done ->
+                    Just (qualityDid model done)
+
+                Nothing ->
+                    Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
 
 
 {-| The query of the address changed on the page that shows: a list asks only when it is not the one
@@ -266,7 +278,31 @@ queryChanged env screen model =
             Page.Schedule.queryChanged env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
 
         _ ->
-            Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+            case Quality.queryChanged env screen model.quality of
+                Just done ->
+                    Just (qualityDid model done)
+
+                Nothing ->
+                    Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+
+
+qualityDid : Model -> ( Quality.Model, Cmd Quality.Msg, Quality.Out ) -> ( Model, Cmd Msg, Out )
+qualityDid model ( quality, cmd, out ) =
+    ( { model | quality = quality }
+    , Cmd.map QualityMsg cmd
+    , case out of
+        Quality.Stay ->
+            Stay
+
+        Quality.Open address ->
+            Open address
+
+        Quality.Replace query ->
+            Replace query
+
+        Quality.SignedOut failure ->
+            SignedOut failure
+    )
 
 
 sourcingDid : Model -> ( Sourcing.Model, Cmd Sourcing.Msg, Sourcing.Out ) -> ( Model, Cmd Msg, Out )
@@ -504,6 +540,9 @@ update env msg model =
         ScheduleMsg inner ->
             Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
+        QualityMsg inner ->
+            Quality.update env inner model.quality |> qualityDid model
+
         SourcingMsg inner ->
             Sourcing.update env inner model.sourcing |> sourcingDid model
 
@@ -601,7 +640,11 @@ target screen model =
             Page.Matching.target model.matching |> Maybe.map (\( id, revision ) -> { kind = "invoices", record = id, revision = revision })
 
         _ ->
-            Sourcing.target screen model.sourcing
+            if Quality.target screen model.quality /= Nothing then
+                Quality.target screen model.quality
+
+            else
+                Sourcing.target screen model.sourcing
 
 
 {-| A saved action on a screen that stays open (a queue goes on to its next item); `Nothing` lets
@@ -708,4 +751,8 @@ view ctx toMsg config scope screen model =
             Page.Matching.view ctx (MatchingMsg >> toMsg) config model.matching
 
         _ ->
-            Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing
+            if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident ] then
+                Quality.view ctx (QualityMsg >> toMsg) config screen model.quality
+
+            else
+                Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing

@@ -56,7 +56,7 @@ places ctx =
                     [ ( name, visible ) ]
     in
     if ctx.user.actor.role == "customer" then
-        section "yours" [ "portal", "requests", "documents" ]
+        section "yours" [ "portal", "requests", "returns", "documents" ]
 
     else if ctx.user.actor.role == "supplier" then
         section "yours" [ "home", "rfqs", "offers", "purchases", "documents" ]
@@ -180,7 +180,7 @@ statusTone status =
     if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded" ] then
         Theme.Success
 
-    else if List.member status [ "declined", "replaced", "closed" ] then
+    else if List.member status [ "declined", "replaced", "closed", "credited" ] then
         Theme.Neutral
 
     else if List.member status [ "quarantined", "rejected", "disputed", "failed", "delivery failed", "delayed", "cancelled" ] then

@@ -61,7 +61,7 @@ type alias Match =
 
 
 type alias Document =
-    { id : String, title : String, amount : Int, at : String, reason : String }
+    { id : String, title : String, status : String, amount : Int, at : String, reason : String }
 
 
 type alias Invoice =
@@ -177,7 +177,7 @@ invoiceDecoder =
 
 document : Decoder Document
 document =
-    D.map5 Document (D.field "id" D.string) (text "title") (int "amount") (text "at") (text "reason")
+    D.map6 Document (D.field "id" D.string) (text "title") (text "status") (int "amount") (text "at") (text "reason")
 
 
 customerLine : Decoder CustomerLine

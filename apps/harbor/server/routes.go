@@ -62,6 +62,7 @@ func (s *Store) registerRoutes() {
 		app.Route("POST "+p+"replenishment/commands", klar.SignedIn, s.replenishmentCommand)
 		app.Route("GET "+p+"categories", "sales.read", s.h((*Ctx).categories))
 		app.Route("GET "+p+"products/{id}/offers", "supply.read", s.h((*Ctx).productOffers))
+		app.Route("GET "+p+"orders/{id}/returnable", "quality.read", s.h((*Ctx).returnable))
 		app.Route("GET "+p+"schedule", "delivery.read", s.h((*Ctx).schedule))
 		app.Route("GET "+p+"schedule/backlog", "delivery.read", s.h((*Ctx).backlog))
 		app.Route("GET "+p+"receiving", "stock.read", s.h((*Ctx).receivingList))

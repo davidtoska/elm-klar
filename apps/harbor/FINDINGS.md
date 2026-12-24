@@ -100,6 +100,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H31 notes (returns, credit notes, incidents)
+
+- `Spec.step` with `Spec.rows` carried the three-step return. The title of a step and the `item` of rows are plain text, where a field has `label` that follows the language, so the spec is built again when the language changes. Library request (also from H28).
+- A field inside `Spec.rows` has the label "Line 1, Restock" on screen. Good for a screen reader, heavy when the row already has a heading; a visual short label would help. Library request.
+- Old behaviour corrected: a credit note was subtracted from the open amount net, while the open amount has VAT; two returns of the same line (one on the delivery, one on the order) could together pass what was delivered.
+
 ## H30 notes (suppliers, requests for offers)
 
 - `Tooltip.wrap` around a `Button.ariaDisabled` is what "cannot be awarded, and why" needed: focusable, and the reason is in the page's text.

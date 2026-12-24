@@ -236,19 +236,11 @@ func (o Operation) create(kind string) (Record, error) {
 	case "rfqs":
 		return o.createRfq()
 	case "incidents":
-		status = "open"
-		if f["target"] != "" {
-			r, e := o.get(f["target"])
-			if e != nil {
-				return Record{}, e
-			}
-			parent = r.ID
-			customer = r.Customer
-		}
-		if o.actor.Role == "customer" {
-			customer = o.actor.Scope
-		}
-		data = Object{"notes": f["notes"], "owner": "jamie", "severity": "medium"}
+		return o.createIncident()
+	case "returns":
+		return o.createReturn()
+	case "credits":
+		return o.createCredit()
 	case "work-items":
 		if e := o.owner(f["owner"]); e != nil {
 			return Record{}, e
@@ -377,9 +369,10 @@ func (o Operation) change(r Record) (Record, error) {
 		return o.invoice(r)
 	case "work-items":
 		return o.work(r)
+	case "credits":
+		return o.changeCredit(r)
 	case "incidents":
-		r.Status = "resolved"
-		r.Data["resolution"] = f["reason"]
+		return o.changeIncident(r)
 	case "documents":
 		r.Title = f["title"]
 		r.Data["body"] = f["body"]

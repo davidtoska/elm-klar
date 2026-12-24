@@ -157,6 +157,8 @@ func (o Operation) invoice(r Record) (Record, error) {
 		}
 		r.Status = "voided"
 		r.Data["voidReason"] = o.command.Fields["reason"]
+	case "credit":
+		return o.creditInvoice(r)
 	case "pay":
 		return o.settleInvoice(r)
 	}
@@ -205,10 +207,10 @@ func invoiceGross(r Record) int64 {
 }
 
 // creditedGross is what the credit notes of an invoice take off its gross amount: a credit is
-// stored net, and carries the invoice's own share of VAT.
+// stored net, and carries the invoice's own share of VAT. One that waits for approval counts for nothing yet.
 func creditedGross(db DB, r Record) (int64, error) {
 	var net int64
-	if e := db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.amount')),0) FROM records WHERE org=? AND kind='credits' AND parent=? AND status!='rejected'`, r.Org, r.ID).Scan(&net); e != nil {
+	if e := db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.amount')),0) FROM records WHERE org=? AND kind='credits' AND parent=? AND status='posted'`, r.Org, r.ID).Scan(&net); e != nil {
 		return 0, e
 	}
 	total := num(r.Data, "total")
@@ -219,7 +221,7 @@ func creditedGross(db DB, r Record) (int64, error) {
 }
 
 func openAmount(db DB, r Record) (int64, error) {
-	if contains([]string{"voided", "settled"}, r.Status) {
+	if contains([]string{"voided", "settled", "credited"}, r.Status) {
 		return 0, nil
 	}
 	credited, e := creditedGross(db, r)

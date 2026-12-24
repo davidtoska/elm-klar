@@ -286,7 +286,7 @@ func canRead(a Actor, r Record) bool {
 	}
 	switch a.Role {
 	case "customer":
-		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "documents", "attachments"}, r.Kind) && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
+		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "credits", "documents", "attachments"}, r.Kind) && (r.Kind != "credits" || r.Status == "posted") && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
 	case "supplier":
 		return (r.Supplier == a.Scope || (r.Kind == "rfqs" && contains(stringsIn(r.Data, "invited"), a.Scope))) && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
 	default:
@@ -319,6 +319,12 @@ func projected(a Actor, r Record) Record {
 		r.Supplier = ""
 		delete(r.Data, "supplier")
 		delete(r.Data, "purchase")
+		if r.Kind == "credits" {
+			delete(r.Data, "approval")
+		}
+		if r.Kind == "incidents" {
+			delete(r.Data, "batches")
+		}
 	}
 	return r
 }

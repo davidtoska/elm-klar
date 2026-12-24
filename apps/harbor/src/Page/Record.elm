@@ -10,6 +10,7 @@ import Api.Records exposing (Detail, Page)
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Invoice as I
 import Dict
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -75,7 +76,15 @@ view ctx config route command page detail table =
                     title
                 )
              , PageHeader.subtitle (Copy.description locale kind)
-             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale) ]
+             , PageHeader.actions
+                (Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale)
+                    :: (if kind == "credits" && Route.record route /= "" then
+                            [ Button.view [ Button.secondary, Button.id "credit-print", Button.newTab, Button.href (Link.internal (Route.href (Route.Route route.org (Route.Print "credit-note" (Route.record route))))), Button.settings settings ] (I.print locale) ]
+
+                        else
+                            []
+                       )
+                )
              ]
                 ++ (if Route.record route == "" then
                         []

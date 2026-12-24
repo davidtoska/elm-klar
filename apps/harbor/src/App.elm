@@ -333,6 +333,12 @@ searchBox model =
         Just Screen.ShowRfqs ->
             Just "rfqs-search"
 
+        Just Screen.ShowReturns ->
+            Just "returns-search"
+
+        Just Screen.ShowIncidents ->
+            Just "incidents-search"
+
         Just Screen.ShowProducts ->
             Just "products-search"
 

@@ -130,80 +130,22 @@ func (o Operation) shipment(r Record) (Record, error) {
 		if e = o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='returns' AND parent=? AND status!='rejected'`, r.Org, r.ID).Scan(&previous); e != nil {
 			return r, e
 		}
-		count, e := positive(f, "quantity", q-previous)
+		// A return made on the order counts too.
+		returned, e := returnedByLine(o.db, order)
+		if e != nil {
+			return r, e
+		}
+		left := q - previous
+		for _, l := range objects(order.Data, "lines") {
+			if str(l, "id") == str(r.Data, "line") {
+				left = min(left, num(l, "delivered")-returned[str(l, "id")])
+			}
+		}
+		count, e := positive(f, "quantity", left)
 		if e != nil {
 			return r, e
 		}
 		return o.add("returns", "Return · "+r.Title, "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"], "requestedAt": todayString()})
-	}
-	return r, o.save(&r)
-}
-
-func (o Operation) returnGoods(r Record) (Record, error) {
-	f := o.command.Fields
-	switch o.command.Action {
-	case "authorize":
-		r.Status = "authorized"
-		r.Data["authorization"] = f["reason"]
-	case "receive":
-		warehouse, e := o.sameKind(f["warehouse"], "warehouses")
-		if e != nil {
-			return r, e
-		}
-		batch, e := o.add("stock", "Returned · "+r.Title, "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Returns"})
-		if e != nil {
-			return r, e
-		}
-		if e = o.movement("return", batch.ID, r.ID, num(r.Data, "quantity"), "Returned goods received"); e != nil {
-			return r, e
-		}
-		r.Data["batch"] = batch.ID
-		r.Status = "received"
-	case "inspect":
-		if !contains([]string{"restock", "repair", "replace", "reject"}, f["disposition"]) {
-			return r, invalid("disposition", "Choose restock, repair, replace or reject.")
-		}
-		r.Status = "inspected"
-		r.Data["disposition"] = f["disposition"]
-		r.Data["inspection"] = f["reason"]
-		if f["disposition"] == "restock" {
-			batch, e := getRecord(o.db, r.Org, str(r.Data, "batch"))
-			if e != nil {
-				return r, e
-			}
-			batch.Status = "available"
-			batch.Data["releaseEvidence"] = f["reason"]
-			if e = o.save(&batch); e != nil {
-				return r, e
-			}
-		}
-		if f["disposition"] == "reject" {
-			r.Status = "rejected"
-		}
-	case "credit":
-		order, e := getRecord(o.db, r.Org, str(r.Data, "order"))
-		if e != nil {
-			return r, e
-		}
-		var amount int64
-		for _, l := range objects(order.Data, "lines") {
-			if str(l, "id") == str(r.Data, "line") {
-				amount = (num(r.Data, "quantity")*num(l, "price")*(10000-num(l, "discount")) + 5000) / 10000
-			}
-		}
-		if amount <= 0 {
-			return r, fail(409, "evidenceMissing", "A delivered priced line is required for credit.")
-		}
-		var invoiceID string
-		if e = o.db.QueryRow(`SELECT id FROM records WHERE org=? AND kind='invoices' AND parent=? AND json_extract(data,'$.direction')='customer'`, r.Org, order.ID).Scan(&invoiceID); e != nil {
-			return r, fail(409, "invoiceMissing", "Issue the original invoice before posting a credit.")
-		}
-		credit, e := o.add("credits", "Credit · "+r.Title, "posted", invoiceID, r.Customer, "", Object{"amount": amount, "currency": str(order.Data, "currency"), "return": r.ID, "reason": f["reason"], "approvedBy": o.actor.ID})
-		if e != nil {
-			return r, e
-		}
-		r.Status = "resolved"
-		r.Data["credit"] = credit.ID
 	}
 	return r, o.save(&r)
 }

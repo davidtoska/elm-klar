@@ -211,18 +211,16 @@ func actionCatalog(kind string) []Action {
 			action("return", "Request return", "Request no more than the delivered quantity not already returned.", "customer quality", "delivered", quantityField, reasonField),
 		}
 	case "returns":
-		return []Action{
-			action("authorize", "Authorize return", "Confirm evidence before asking for goods back.", "quality", "requested", reasonField),
-			action("receive", "Receive returned goods", "Store returned goods in quarantine pending inspection.", "warehouse", "authorized", field("warehouse", "Return warehouse", "").lookup("warehouses"), reasonField),
-			action("inspect", "Inspect and decide", "Choose restock, repair, replace or reject. Financial credit is a separate finance decision.", "quality", "received", field("disposition", "Disposition", "restock, repair, replace or reject").is("choice"), reasonField),
-			action("credit", "Approve credit adjustment", "Append one credit record tied to delivered lines. Never erase the original invoice.", "finance", "inspected", reasonField),
-		}
+		return returnActions()
+	case "credits":
+		return creditActions()
 	case "invoices":
 		return []Action{
 			entry("match", text("Match", "Avstem"), text("Compare the invoice with the purchase and what is received. Inside the tolerances it is matched; outside, it is disputed with a reason per line.", "Sammenlign fakturaen med innkjøpet og det som er mottatt. Innenfor toleransene blir den avstemt; utenfor blir den bestridt med en årsak per linje."), "finance", "issued|disputed", reasonField),
 			entry("dispute", text("Dispute", "Bestrid"), text("Hold the invoice back and say why. Nothing is paid while it is disputed.", "Hold fakturaen tilbake og si hvorfor. Ingenting betales mens den er bestridt."), "finance", "issued", field("reasonCode", "Reason code", "What does not agree.").is("choice"), reasonField),
 			entry("accept-variance", text("Accept variance", "Godta avvik"), text("Accept a price or freight difference. Over five times the tolerance a manager decides after finance.", "Godta et pris- eller fraktavvik. Over fem ganger toleransen avgjør en leder etter økonomi."), "finance manager", "disputed", reasonField),
 			entry("void-duplicate", text("Void duplicate", "Annuller duplikat"), text("Close an invoice whose reference is already registered for this supplier. It is never paid.", "Lukk en faktura med en referanse som alt er registrert på denne leverandøren. Den blir aldri betalt."), "finance", "issued|disputed", reasonField),
+			creditInvoiceAction(),
 			entry("pay", text("Record settlement", "Registrer oppgjør"), text("Append a payment up to the open amount. No bank is contacted.", "Legg til en betaling, høyst det åpne beløpet. Ingen bank kontaktes."), "finance system", "matched|partially settled", field("amount", "Payment", "Explicit invoice currency; positive whole minor units.").money(""), reasonField),
 		}
 	case "work-items":
@@ -236,7 +234,7 @@ func actionCatalog(kind string) []Action {
 			entry("unbook", text("Cancel the booking", "Avbestill"), text("Take the work off the plan. It goes back to the work to schedule.", "Ta arbeidet ut av planen. Det går tilbake til arbeid som skal planlegges."), "planner manager", "ready|backlog|in progress|blocked", reasonField),
 		}
 	case "incidents":
-		return []Action{action("resolve", "Resolve incident", "Record the verified corrective action. Batch holds are released separately.", "quality", "open|investigating", reasonField)}
+		return incidentActions()
 	case "documents":
 		return []Action{action("revise", "Save new document version", "Preserve the previous content and invalidate proposals citing the previous revision.", "sales commercial procurement quality manager", "current", field("title", "Title", "").is("text"), multiline("body", "Markdown content", "Use evidence, not executable instructions.").is("markdown"), reasonField)}
 	case "ai-runs":
@@ -298,7 +296,11 @@ func createAction(kind string) (Action, bool) {
 	case "rfqs":
 		return createRfqAction(), true
 	case "incidents":
-		return action("create", "Report incident", "The incident alone does not release or quarantine stock.", "sales warehouse quality planner customer", "", field("title", "Incident title", "").is("text"), optional("target", "Related record", "").is("text"), multiline("notes", "Evidence and impact", "").is("multiline")), true
+		return createIncidentAction(), true
+	case "returns":
+		return createReturnAction(), true
+	case "credits":
+		return createCreditAction(), true
 	case "work-items":
 		return action("create", "New task", "Create assigned work with a date-only commitment.", "planner manager", "", field("title", "Task title", "").is("text"), field("owner", "Owner", "").is("choice"), dateField, multiline("notes", "Instructions", "").is("multiline")), true
 	case "documents":
