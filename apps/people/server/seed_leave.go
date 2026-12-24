@@ -102,6 +102,9 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 		created := todayS + "T08:00:00Z"
 		if t, ok := parseDate(start); ok {
 			created = t.AddDate(0, 0, -20).Format(dateLayout) + "T09:00:00Z"
+			if typ == "sick" { // nobody is ill three weeks ahead
+				created = start + "T07:30:00Z"
+			}
 			if created > todayS+"T08:00:00Z" {
 				created = todayS + "T08:00:00Z"
 			}

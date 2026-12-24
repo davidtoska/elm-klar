@@ -131,7 +131,9 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 		case 7:
 			p.workDays, p.fte = "123", 60
 		case 10:
-			p.level = 4
+			p.level, p.family = 4, "engineering"
+			_, _, mid, _, _ := bandFor(bands, "engineering", 4, cur)
+			p.salary = mid * 102 / 100
 		case 11:
 			p.level, p.family = 3, "engineering"
 			_, _, _, hi, _ := bandFor(bands, "engineering", 3, "NOK")

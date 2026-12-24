@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "13"
+const seedVersion = "14"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -249,6 +249,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			if isNamed {
 				title = named.title
 			}
+			if id == 10 {
+				title = "Software Engineer" // Ingrid Nygaard, whose promotion is scheduled
+			}
 			if d.name == "Executive" && i == 0 {
 				heads[d.name] = id
 			}
@@ -443,6 +446,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedNotifications(tx, n); err != nil {
+		return err
+	}
+	if err := seedAudit(tx, today); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,

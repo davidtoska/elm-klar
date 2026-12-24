@@ -394,27 +394,25 @@ func (s *Server) absenceReport(q *req, db DB) (any, error) {
 	for i := range heat {
 		heat[i] = heatRow{Weekday: i + 1, SickC: make([]int, len(months))}
 	}
-	// the database sums by month and weekday (strftime %w: 0 = Sunday)
-	rows, err := db.Query(`SELECT substr(day,1,7),CAST(strftime('%w',day) AS INTEGER),SUM(part_c) FROM leave_days WHERE type_code='sick' AND day>=? AND day<=? GROUP BY 1,2`, from, to)
+	// one row per day, in the order of the index: the database has nothing to sort
+	rows, err := db.Query(`SELECT day,SUM(part_c) FROM leave_days WHERE type_code='sick' AND day>=? AND day<=? GROUP BY day`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var key string
-		var wd, part int
-		if err := rows.Scan(&key, &wd, &part); err != nil {
+		var day string
+		var part int
+		if err := rows.Scan(&day, &part); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		i, ok := index[key]
-		if !ok {
+		date, valid := parseDate(day)
+		i, ok := index[day[:7]]
+		if !ok || !valid {
 			continue
 		}
 		out[i].SickC += part
-		if wd == 0 {
-			wd = 7
-		}
-		heat[wd-1].SickC[i] += part
+		heat[(int(date.Weekday())+6)%7].SickC[i] += part
 	}
 	rows.Close()
 	sickC, possibleC := 0, 0
@@ -429,22 +427,12 @@ func (s *Server) absenceReport(q *req, db DB) (any, error) {
 	if possibleC > 0 {
 		rate = round1(float64(sickC) / float64(possibleC) * 100)
 	}
-	table := []absenceRow{}
-	trows, err := db.Query(`SELECT dep.name,d.type_code,SUM(d.part_c),COUNT(DISTINCT d.employee_id) FROM leave_days d JOIN departments dep ON dep.id=d.department_id WHERE d.type_code<>'vacation' AND d.day>=? AND d.day<=? GROUP BY dep.name,d.type_code ORDER BY d.type_code,dep.name`, from, to)
+	table, err := absenceByDepartment(db, from, to)
 	if err != nil {
 		return nil, err
 	}
-	for trows.Next() {
-		var r absenceRow
-		if err := trows.Scan(&r.Department, &r.Type, &r.DaysC, &r.People); err != nil {
-			trows.Close()
-			return nil, err
-		}
-		table = append(table, r)
-	}
-	trows.Close()
 	spells := count(db, `SELECT COUNT(DISTINCT request_id) FROM leave_days WHERE type_code='sick' AND day>=? AND day<=?`, from, to)
-	certified := count(db, `SELECT COUNT(DISTINCT d.request_id) FROM leave_days d JOIN leave_requests r ON r.id=d.request_id WHERE d.type_code='sick' AND (r.needs_certificate=1 OR EXISTS (SELECT 1 FROM documents x WHERE x.leave_request_id=r.id AND x.deleted_at IS NULL)) AND d.day>=? AND d.day<=?`, from, to)
+	certified := count(db, `SELECT COUNT(*) FROM leave_requests r WHERE r.id IN (SELECT request_id FROM leave_days WHERE type_code='sick' AND day>=? AND day<=?) AND (r.needs_certificate=1 OR EXISTS (SELECT 1 FROM documents x WHERE x.leave_request_id=r.id AND x.deleted_at IS NULL))`, from, to)
 	people := 0
 	for _, m := range months {
 		for k := range emps {
@@ -474,4 +462,26 @@ func (s *Server) absenceReport(q *req, db DB) (any, error) {
 			"certified": certified, "certificateShare": share,
 		},
 	}, nil
+}
+
+// absenceByDepartment is the table of the absence report. The days are grouped by the ids
+// before the department names are looked up: a name on every row makes the sort twice as dear.
+func absenceByDepartment(db DB, from, to string) ([]absenceRow, error) {
+	rows, err := db.Query(`SELECT dep.name,x.kind,x.days,x.people FROM (
+		SELECT department_id AS dept,type_code AS kind,SUM(part_c) AS days,COUNT(DISTINCT employee_id) AS people
+		FROM leave_days WHERE type_code<>'vacation' AND day>=? AND day<=? GROUP BY 1,2
+	) x JOIN departments dep ON dep.id=x.dept ORDER BY x.kind,dep.name`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	table := []absenceRow{}
+	for rows.Next() {
+		var r absenceRow
+		if err := rows.Scan(&r.Department, &r.Type, &r.DaysC, &r.People); err != nil {
+			return nil, err
+		}
+		table = append(table, r)
+	}
+	return table, rows.Err()
 }

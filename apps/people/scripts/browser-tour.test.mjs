@@ -83,6 +83,7 @@ test('TOUR the five-minute demo of the README, step by step', { timeout: 400000 
     await page.wait('location.pathname === "/people/10/job"', 'Job and pay');
     await see(page, 'Position in the band');
     await see(page, 'Scheduled');
+    await gone(page, 'Outside the band');
   });
 
   await t.test('3 Jonas Berg is promoted: a salary over the band needs the tick', async () => {
