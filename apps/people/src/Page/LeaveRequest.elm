@@ -389,7 +389,7 @@ cancelLabel ctx d =
         Ui.pick ctx "Forkort" "Shorten"
 
     else
-        Ui.pick ctx "Kanseller søknaden" "Cancel the request"
+        Ui.pick ctx "Trekk tilbake søknaden" "Cancel the request"
 
 
 openerId : Context -> Model -> Event -> String
@@ -403,6 +403,17 @@ openerId ctx model event =
 -- View
 
 
+{-| Back to where the request belongs: one's own under My time off, another person's under Leave requests.
+-}
+backLink : Context -> Model -> PageHeader.Attribute msg
+backLink ctx model =
+    if Remote.toMaybe model.detail |> Maybe.map (\d -> d.request.employeeId /= ctx.user.employeeId) |> Maybe.withDefault False then
+        PageHeader.backLink { href = Route.href Route.LeaveRequests, label = Ui.pick ctx "Fraværssøknader" "Leave requests" }
+
+    else
+        PageHeader.backLink { href = Route.href Route.Leave, label = Ui.pick ctx "Mitt fravær" "My time off" }
+
+
 view : Context -> Model -> Html Msg
 view ctx model =
     Layout.stack [ Layout.gap 6 ]
@@ -410,7 +421,7 @@ view ctx model =
             [ PageHeader.title (Ui.pick ctx "Fraværssøknad" "Leave request")
             , PageHeader.subtitle (Remote.toMaybe model.detail |> Maybe.map (\d -> d.request.employeeName ++ ", " ++ C.kindName (Ui.lang ctx) d.request.code) |> Maybe.withDefault "")
             , PageHeader.badges (Remote.toMaybe model.detail |> Maybe.map (\d -> [ Ui.Leave.statusBadge ctx d.request.status ]) |> Maybe.withDefault [])
-            , PageHeader.backLink { href = Route.href Route.Leave, label = Ui.pick ctx "Mitt fravær" "My time off" }
+            , backLink ctx model
             ]
             :: (case model.notice of
                     Just text ->
@@ -591,15 +602,15 @@ overlays ctx model =
     in
     [ ConfirmDialog.view CancelDialogMsg
         [ ConfirmDialog.tone Theme.Danger
-        , ConfirmDialog.message (Ui.pick ctx "Er du sikker på at du vil kansellere denne søknaden?" "Do you want to cancel this request?")
+        , ConfirmDialog.message (Ui.pick ctx "Er du sikker på at du vil trekke tilbake denne søknaden?" "Do you want to cancel this request?")
         , ConfirmDialog.consequences consequence
-        , ConfirmDialog.confirmLabel (Ui.pick ctx "Ja, kanseller" "Yes, cancel it")
+        , ConfirmDialog.confirmLabel (Ui.pick ctx "Ja, trekk tilbake" "Yes, cancel it")
         , ConfirmDialog.onConfirm ConfirmCancel
         , ConfirmDialog.onCancel CloseCancel
         , ConfirmDialog.settings ctx.settings
         ]
         model.cancelDialog
-        (Ui.pick ctx "Kanseller søknaden?" "Cancel the request?")
+        (Ui.pick ctx "Trekk tilbake søknaden?" "Cancel the request?")
     , ConfirmDialog.view RejectDialogMsg
         [ ConfirmDialog.tone Theme.Danger
         , ConfirmDialog.body

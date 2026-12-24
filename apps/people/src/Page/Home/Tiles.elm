@@ -7,6 +7,7 @@ import Api.Home exposing (Company)
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Card as Card
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -43,7 +44,7 @@ tiles ctx links c =
             Card.view [ Card.flush ] [ Stat.view (Stat.id id :: Stat.settings ctx.settings :: attributes) ]
 
         percent value =
-            String.fromFloat value ++ " %"
+            Format.decimal (Ui.lang ctx) 1 value ++ " %"
     in
     Layout.grid [ Layout.minColumn 200, Layout.gap 4 ]
         [ tile "tile-headcount"

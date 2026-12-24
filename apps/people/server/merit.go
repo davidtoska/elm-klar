@@ -194,7 +194,7 @@ func (s *Server) createRound(q *req, db DB) (any, error) {
 		return nil, fieldErrors(f)
 	}
 	if count(db, `SELECT COUNT(*) FROM merit_rounds WHERE status<>'applied'`) > 0 {
-		return nil, httpErr(409, "roundOpen", q.say("Another pay round is open. Apply it first.", "En annen lønnsrunde er åpen. Gjennomfør den først."))
+		return nil, httpErr(409, "roundOpen", q.say("Another pay round is open. Apply it first.", "Et annet lønnsoppgjør er åpent. Gjennomfør det først."))
 	}
 	id, err := makeRound(db, in.Name, in.EffectiveDate, int(in.BudgetPercent*100+0.5), q.user.EmployeeID, s.stamp())
 	if err != nil {
@@ -327,7 +327,7 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if !r.CanEdit {
-		return nil, httpErr(409, "roundClosed", q.say("The pay round is sent for approval and can no longer be changed.", "Lønnsrunden er sendt til godkjenning og kan ikke endres."))
+		return nil, httpErr(409, "roundClosed", q.say("The pay round is sent for approval and can no longer be changed.", "Lønnsoppgjøret er sendt til godkjenning og kan ikke endres."))
 	}
 	if len(in.Rows) == 0 || len(in.Rows) > 500 {
 		return nil, fieldErrors(map[string]string{"rows": q.say("Send 1 to 500 lines.", "Send 1 til 500 linjer.")})
@@ -394,7 +394,7 @@ func (s *Server) submitRound(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if !r.CanSubmit {
-		return nil, httpErr(409, "notDraft", q.say("The pay round has already been submitted.", "Lønnsrunden er allerede sendt inn."))
+		return nil, httpErr(409, "notDraft", q.say("The pay round has already been submitted.", "Lønnsoppgjøret er allerede sendt inn."))
 	}
 	if r.Changed == 0 {
 		return nil, httpErr(422, "nothingToSubmit", q.say("No line has a new salary yet.", "Ingen linjer har ny lønn ennå."))
@@ -489,7 +489,7 @@ func (s *Server) decideRound(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if r.Status != "submitted" {
-		return nil, httpErr(409, "notPending", q.say("The pay round is not waiting for approval.", "Lønnsrunden venter ikke på godkjenning."))
+		return nil, httpErr(409, "notPending", q.say("The pay round is not waiting for approval.", "Lønnsoppgjøret venter ikke på godkjenning."))
 	}
 	if !r.CanDecide {
 		return nil, forbidden()
@@ -555,7 +555,7 @@ func (s *Server) applyRound(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if !r.CanApply {
-		return nil, httpErr(409, "notApproved", q.say("Only an approved pay round can be applied.", "Bare en godkjent lønnsrunde kan gjennomføres."))
+		return nil, httpErr(409, "notApproved", q.say("Only an approved pay round can be applied.", "Bare et godkjent lønnsoppgjør kan gjennomføres."))
 	}
 	lines, err := s.meritLines(q, db, r, `l.proposed_minor<>l.current_minor`)
 	if err != nil {

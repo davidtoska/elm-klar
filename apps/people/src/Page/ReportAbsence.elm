@@ -121,33 +121,27 @@ body ctx model report =
             report.tiles
     in
     [ Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-        [ Card.view []
-            [ Stat.view
-                [ Stat.id "absence-rate"
-                , Stat.label (t "Sykefraværsprosent" "Sick-leave rate")
-                , Stat.decimal 1 tiles.rate
-                , Stat.unit "%"
-                , Stat.settings ctx.settings
-                ]
+        [ Stat.view
+            [ Stat.id "absence-rate"
+            , Stat.label (t "Sykefraværsprosent" "Sick-leave rate")
+            , Stat.decimal 1 tiles.rate
+            , Stat.unit "%"
+            , Stat.settings ctx.settings
             ]
-        , Card.view []
-            [ Stat.view
-                [ Stat.id "absence-spells"
-                , Stat.label (t "Fraværsperioder per ansatt" "Spells per person")
-                , Stat.decimal 2 tiles.spellsPerPerson
-                , Stat.caption (String.fromInt tiles.spells ++ t " perioder" " spells")
-                , Stat.settings ctx.settings
-                ]
+        , Stat.view
+            [ Stat.id "absence-spells"
+            , Stat.label (t "Fraværsperioder per ansatt" "Spells per person")
+            , Stat.decimal 2 tiles.spellsPerPerson
+            , Stat.caption (Ui.count ctx tiles.spells ( "periode", "perioder" ) ( "spell", "spells" ))
+            , Stat.settings ctx.settings
             ]
-        , Card.view []
-            [ Stat.view
-                [ Stat.id "absence-certificate"
-                , Stat.label (t "Andel med sykemelding" "Share with a certificate")
-                , Stat.decimal 1 tiles.certificateShare
-                , Stat.unit "%"
-                , Stat.caption (String.fromInt tiles.certified ++ t " av " " of " ++ String.fromInt tiles.spells)
-                , Stat.settings ctx.settings
-                ]
+        , Stat.view
+            [ Stat.id "absence-certificate"
+            , Stat.label (t "Andel med sykmelding" "Share with a certificate")
+            , Stat.decimal 1 tiles.certificateShare
+            , Stat.unit "%"
+            , Stat.caption (String.fromInt tiles.certified ++ t " av " " of " ++ String.fromInt tiles.spells)
+            , Stat.settings ctx.settings
             ]
         ]
     , Layout.grid [ Layout.minColumn 460, Layout.gap 4 ]
@@ -161,7 +155,7 @@ body ctx model report =
     , Card.view [ Card.id "absence-definitions", Card.title (t "Definisjoner" "Definitions") ]
         [ Text.muted (t "Sykefraværsprosent: sykedager (en delvis dag teller sin del) / mulige arbeidsdager." "Sick-leave rate: sick days (a part day counts its part) / possible working days.")
         , Text.muted (t "Mulige arbeidsdager følger hver persons arbeidsmønster fra tilsatt til sluttdato; helligdager trekkes ikke fra." "Possible working days follow each person's work pattern from hire to last day; public holidays are not taken off.")
-        , Text.muted (t "Fraværsperiode: en sykmelding med minst én dag i perioden. Andel med sykemelding: perioder som krever legeerklæring." "Spell: a sick-leave request with at least one day in the period. Share with a certificate: spells that need a medical certificate.")
+        , Text.muted (t "Fraværsperiode: et sykefravær med minst én dag i perioden. Andel med sykmelding: perioder som krever legeerklæring." "Spell: a sick-leave request with at least one day in the period. Share with a certificate: spells that need a medical certificate.")
         ]
     ]
 
@@ -173,7 +167,7 @@ rateChart ctx months =
             Ui.pick ctx
     in
     Chart.line
-        [ Chart.categories (List.map .month months)
+        [ Chart.categories (List.map (.month >> Ui.monthShort ctx) months)
         , Chart.id "chart-absence-rate"
         , Chart.showTable
         , Chart.unit "%"
@@ -254,7 +248,7 @@ heatChart ctx report =
         ]
         (Chart.grid
             { rows = List.map (.weekday >> weekdayName ctx) shown
-            , columns = List.map .month report.months
+            , columns = List.map (.month >> Ui.monthShort ctx) report.months
             , cells = List.map (\row -> List.map (\c -> Just (toFloat c / 100)) row.sickC) shown
             }
         )

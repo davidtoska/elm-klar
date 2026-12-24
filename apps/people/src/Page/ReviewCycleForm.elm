@@ -22,6 +22,7 @@ import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
@@ -54,19 +55,24 @@ type alias Values =
     }
 
 
+words : String -> String -> Locale -> String
+words nb en locale =
+    Locale.pick locale { nb = nb, en = en }
+
+
 form : Form.Form () Fields Values
 form =
     let
-        date label key =
-            Spec.date label |> Spec.required |> Spec.serverKey key
+        date nb label key =
+            Spec.date label |> Spec.label (words nb label) |> Spec.required |> Spec.serverKey key
     in
     Spec.define "review-cycle" Fields Values
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "name")
-        |> Spec.with (date "Period from" "periodFrom")
-        |> Spec.with (date "Period to" "periodTo")
-        |> Spec.with (date "Self reviews due" "selfDue")
-        |> Spec.with (date "Manager reviews due" "managerDue")
-        |> Spec.with (date "Calibration due" "calibrationDue")
+        |> Spec.with (Spec.text "Name" |> Spec.label (words "Navn" "Name") |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "name")
+        |> Spec.with (date "Perioden starter" "Period from" "periodFrom")
+        |> Spec.with (date "Perioden slutter" "Period to" "periodTo")
+        |> Spec.with (date "Frist for egenvurdering" "Self reviews due" "selfDue")
+        |> Spec.with (date "Frist for ledervurdering" "Manager reviews due" "managerDue")
+        |> Spec.with (date "Frist for kalibrering" "Calibration due" "calibrationDue")
         |> Spec.build
 
 

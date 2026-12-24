@@ -386,7 +386,7 @@ page ctx model f =
     Layout.stack [ Layout.gap 6 ]
         ([ PageHeader.view
             [ PageHeader.title (Texts.kindLabel ctx f.kind ++ ": " ++ f.employeeName)
-            , PageHeader.subtitle (f.cycleName ++ " · " ++ t "Frist " "Due " ++ f.due)
+            , PageHeader.subtitle (f.cycleName ++ " · " ++ t "Frist " "Due " ++ Ui.day ctx f.due)
             , PageHeader.backLink { href = Route.href Route.Reviews, label = t "Vurderinger" "Reviews" }
             , PageHeader.actions [ Badge.status (Texts.formTone f.status) (Texts.formStatus ctx f.status) ]
             ]

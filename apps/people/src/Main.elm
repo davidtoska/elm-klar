@@ -79,6 +79,8 @@ type Msg
     | ToggleLanguage
     | ToggleMode
     | GoTo Route
+    | FocusSearch
+    | Focused
     | DismissNotice
     | GuardMsg LeaveGuard.Msg
     | GotInbox (Result Failure Int)
@@ -346,6 +348,17 @@ update msg model =
         GoTo route ->
             closePalette model |> go (Route.href route)
 
+        FocusSearch ->
+            case Navigation.searchBox model.route of
+                Just box ->
+                    ( model, Klar.focus box Focused )
+
+                Nothing ->
+                    update (PaletteMsg Palette.Open) model
+
+        Focused ->
+            ( model, Cmd.none )
+
         Visit label route ->
             closePalette { model | palette = Palette.visited label route model.palette }
                 |> go (Route.href route)
@@ -461,6 +474,9 @@ runOut out ( model, cmd ) =
         InboxStale ->
             ( model, Cmd.batch [ cmd, Shell.inboxCount (locale model) GotInbox ] )
 
+        FocusContent ->
+            ( model, Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ] )
+
         RefreshPages entities ->
             case context model of
                 Just ctx ->
@@ -506,7 +522,7 @@ store settings =
 
 shortcuts : Model -> List (Shortcut.Shortcut Msg)
 shortcuts model =
-    Palette.shortcuts (locale model) (permissionsOf model) { palette = PaletteMsg Palette.Open, help = PaletteMsg Palette.OpenHelp, go = GoTo }
+    Palette.shortcuts (locale model) (permissionsOf model) { palette = PaletteMsg Palette.Open, help = PaletteMsg Palette.OpenHelp, search = FocusSearch, go = GoTo }
 
 
 

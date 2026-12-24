@@ -461,10 +461,10 @@ title locale route =
                     pick "Lønnsbånd" "Salary bands"
 
                 PayRound Nothing ->
-                    pick "Lønnsrunder" "Pay rounds"
+                    pick "Lønnsoppgjør" "Pay rounds"
 
                 PayRound (Just _) ->
-                    pick "Lønnsrunde" "Pay round"
+                    pick "Lønnsoppgjør" "Pay round"
 
                 AdminUsers ->
                     pick "Brukere" "Users"

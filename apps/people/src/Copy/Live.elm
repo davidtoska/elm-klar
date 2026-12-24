@@ -98,13 +98,13 @@ title locale kind params =
             p "Forslaget ditt er avslått" "Your proposal is rejected" locale
 
         "merit.waiting" ->
-            p "En lønnsrunde venter på deg" "A pay round is waiting for you" locale
+            p "Et lønnsoppgjør venter på deg" "A pay round is waiting for you" locale
 
         "merit.approved" ->
-            p "Lønnsrunden er godkjent" "The pay round is approved" locale
+            p "Lønnsoppgjøret er godkjent" "The pay round is approved" locale
 
         "merit.rejected" ->
-            p "Lønnsrunden er avslått" "The pay round is rejected" locale
+            p "Lønnsoppgjøret er avslått" "The pay round is rejected" locale
 
         "bank.waiting" ->
             p "En bankkonto venter på godkjenning" "A bank account is waiting for approval" locale

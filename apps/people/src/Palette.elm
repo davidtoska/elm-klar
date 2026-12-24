@@ -143,9 +143,39 @@ help config list model =
     ShortcutHelp.view (HelpMsg >> config.toMsg)
         [ ShortcutHelp.settings config.settings
         , ShortcutHelp.title (Locale.pick (Settings.locale config.settings) { nb = "Hurtigtaster", en = "Keyboard shortcuts" })
+        , ShortcutHelp.extra (pageKeys (Settings.locale config.settings))
         ]
         list
         model.help
+
+
+{-| Keys that work inside one part of a page: the part listens to them itself, the help only
+lists them.
+-}
+pageKeys : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
+pageKeys lang =
+    let
+        pick nb en =
+            Locale.pick lang { nb = nb, en = en }
+
+        inbox label keys =
+            { group = pick "I innboksen" "In the Inbox", label = label, keys = keys }
+
+        grid label keys =
+            { group = pick "I rutenett (lønnsbånd, lønnsoppgjør, kalibrering)" "In a grid (bands, pay round, calibration)", label = label, keys = keys }
+
+        tree label keys =
+            { group = pick "I organisasjonstreet" "In the organization tree", label = label, keys = keys }
+    in
+    [ inbox (pick "Godkjenn" "Approve") (Shortcut.char 'a')
+    , inbox (pick "Avslå" "Reject") (Shortcut.char 'x')
+    , inbox (pick "Angre siste avgjørelse" "Undo my last decision") (Shortcut.char 'u')
+    , inbox (pick "Åpne" "Open") (Shortcut.char 'e')
+    , grid (pick "Rediger cellen, og bekreft" "Edit the cell, and confirm") Shortcut.enter
+    , grid (pick "Fyll nedover" "Fill down") (Shortcut.mod (Shortcut.char 'd'))
+    , grid (pick "Angre" "Undo") (Shortcut.mod (Shortcut.char 'z'))
+    , tree (pick "Velg avdelingen eller personen" "Choose the department or the person") Shortcut.space
+    ]
 
 
 perKind : Int
@@ -279,7 +309,7 @@ view config model =
 sequences (`g` then a letter) and "request time off" (`n` then `l`). The help lists the
 same list.
 -}
-shortcuts : Locale -> List String -> { palette : msg, help : msg, go : Route -> msg } -> List (Shortcut.Shortcut msg)
+shortcuts : Locale -> List String -> { palette : msg, help : msg, search : msg, go : Route -> msg } -> List (Shortcut.Shortcut msg)
 shortcuts lang permissions msgs =
     let
         pick nb en =
@@ -291,6 +321,7 @@ shortcuts lang permissions msgs =
     [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (pick "Navigasjon" "Navigation") (pick "Åpne kommandopaletten" "Open the command palette") msgs.palette
         |> Shortcut.inInputs
     , Shortcut.shortcut (Shortcut.char '?') (pick "Hjelp" "Help") (pick "Vis hurtigtaster" "Show the keyboard shortcuts") msgs.help
+    , Shortcut.shortcut (Shortcut.char '/') (pick "Navigasjon" "Navigation") (pick "Gå til søkefeltet i listen, ellers kommandopaletten" "Go to the search box of the list, otherwise the command palette") msgs.search
     , sequence 'g' 'h' (pick "Navigasjon" "Navigation") (pick "Gå til oversikten" "Go to Home") (msgs.go Route.Dashboard)
     , sequence 'g' 'i' (pick "Navigasjon" "Navigation") (pick "Gå til innboksen" "Go to Inbox") (msgs.go Route.Inbox)
     , sequence 'g' 'p' (pick "Navigasjon" "Navigation") (pick "Gå til ansatte" "Go to People") (msgs.go Route.Directory)

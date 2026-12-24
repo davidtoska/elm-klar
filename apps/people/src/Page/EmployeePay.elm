@@ -13,6 +13,7 @@ import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Money as Money
 import Klar.Progress as Progress
 import Klar.Text as Text
@@ -83,7 +84,7 @@ positionCard ctx band current =
                 , DescriptionList.view [ DescriptionList.settings ctx.settings ]
                     [ DescriptionList.text (t "Bånd" "Band") (amount ctx b.currency b.minMinor ++ " - " ++ amount ctx b.currency b.maxMinor)
                     , DescriptionList.text (t "Midtpunkt" "Midpoint") (amount ctx b.currency b.midMinor)
-                    , DescriptionList.text (t "Compa-ratio" "Compa-ratio") (String.fromInt (permille // 10) ++ "." ++ String.fromInt (modBy 10 permille) ++ " %")
+                    , DescriptionList.text (t "Compa-ratio" "Compa-ratio") (Format.decimal (Ui.lang ctx) 1 (toFloat permille / 10) ++ " %")
                     , DescriptionList.text (t "Plass i båndet" "Position in the band")
                         (if outside then
                             t "Utenfor båndet" "Outside the band"

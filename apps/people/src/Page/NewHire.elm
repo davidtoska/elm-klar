@@ -17,6 +17,7 @@ import Api.Employee exposing (EmployeeOption)
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
+import Copy.Labels as Labels
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
@@ -110,16 +111,20 @@ words nb en locale =
     Locale.pick locale { nb = nb, en = en }
 
 
-form : Form.Form Step Fields Values
-form =
+{-| The form with its step labels in one language. The fields and the rules are the same in
+both, so `form` serves where no text is drawn.
+-- KLAR GAP: Spec.step takes one text, not a function of the locale as Spec.label does.
+-}
+formIn : Locale -> Form.Form Step Fields Values
+formIn lang =
     Spec.define "newhire" Fields Values
-        |> Spec.step Person "Person"
+        |> Spec.step Person (words "Person" "Person" lang)
         |> Spec.with (Spec.text "First name" |> Spec.label (words "Fornavn" "First name") |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "firstName")
         |> Spec.with (Spec.text "Last name" |> Spec.label (words "Etternavn" "Last name") |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "lastName")
         |> Spec.with (Spec.text "Email" |> Spec.label (words "E-post" "Email") |> Spec.required |> Spec.rules [ Validate.email ] |> Spec.serverKey "email")
         |> Spec.with (Spec.text "Phone" |> Spec.label (words "Telefon" "Phone") |> Spec.serverKey "phone")
         |> Spec.with (Spec.date "Birth date" |> Spec.label (words "Fødselsdato" "Birth date") |> Spec.serverKey "birthDate")
-        |> Spec.step Job "Job"
+        |> Spec.step Job (words "Stilling" "Job" lang)
         |> Spec.with (Spec.date "Start date" |> Spec.label (words "Startdato" "Start date") |> Spec.required |> Spec.serverKey "startDate")
         |> Spec.with (Spec.choice Ids.string "Department" |> Spec.label Copy.departmentName |> Spec.required |> Spec.serverKey "departmentId")
         |> Spec.with (Spec.text "Job title" |> Spec.label Copy.jobTitle |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "title")
@@ -130,12 +135,17 @@ form =
         |> Spec.with (Spec.choice Ids.string "Employment type" |> Spec.label (words "Ansettelsesform" "Employment type") |> Spec.required |> Spec.initial (Just "permanent") |> Spec.serverKey "employmentType")
         |> Spec.with (Spec.number "Employment share" |> Spec.label (words "Stillingsprosent" "Employment share (%)") |> Spec.required |> Spec.range 1 100 |> Spec.whole |> Spec.initial (Just 100) |> Spec.serverKey "ftePercent")
         |> Spec.with (Spec.choice Ids.string "Work pattern" |> Spec.label (words "Arbeidsmønster" "Work pattern") |> Spec.required |> Spec.initial (Just "12345") |> Spec.serverKey "workDays")
-        |> Spec.step Pay "Pay"
+        |> Spec.step Pay (words "Lønn" "Pay" lang)
         |> Spec.with (Spec.number "Annual salary" |> Spec.label (words "Årslønn (hele enheter)" "Annual salary (whole units)") |> Spec.required |> Spec.range 0 100000000 |> Spec.whole |> Spec.serverKey "salaryMinor")
         |> Spec.with (Spec.number "Bonus percent" |> Spec.label (words "Bonus i prosent" "Bonus percent") |> Spec.range 0 100 |> Spec.whole |> Spec.initial (Just 0) |> Spec.serverKey "bonusPercent")
         |> Spec.with (Spec.toggle "Outside the band" |> Spec.label (words "Utenfor lønnsbåndet" "Outside the salary band") |> Spec.serverKey "outsideBand")
-        |> Spec.step Review "Review"
+        |> Spec.step Review (words "Kontroll" "Review" lang)
         |> Spec.build
+
+
+form : Form.Form Step Fields Values
+form =
+    formIn Locale.en
 
 
 fields : Fields
@@ -372,16 +382,7 @@ body v =
 
 families : Locale -> List (Select.Option String)
 families l =
-    List.map (\( key, nb, en ) -> Select.option key (words nb en l))
-        [ ( "engineering", "Utvikling", "Engineering" )
-        , ( "product", "Produkt", "Product" )
-        , ( "design", "Design", "Design" )
-        , ( "sales", "Salg", "Sales" )
-        , ( "support", "Kundeservice", "Support" )
-        , ( "operations", "Drift", "Operations" )
-        , ( "finance", "Økonomi", "Finance" )
-        , ( "people", "Personal", "People" )
-        ]
+    List.map (\key -> Select.option key (Labels.jobFamily l key)) Labels.jobFamilies
 
 
 types : Locale -> List (Select.Option String)
@@ -427,7 +428,7 @@ wizard ctx model =
             Ui.lang ctx
 
         v =
-            Form.bind lang FormMsg form model.form
+            Form.bind lang FormMsg (formIn lang) model.form
 
         step =
             Form.currentStep form model.form |> Maybe.withDefault Person

@@ -7,6 +7,7 @@ import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Test exposing (Test, describe, test)
 
@@ -37,7 +38,7 @@ suite =
                     Ok ( answer, _ ) ->
                         case answer.rows of
                             p :: _ ->
-                                Expect.equal [ "108.3 %", "-" ] [ Pay.compaText p, Pay.compaText { p | hasBand = False } ]
+                                Expect.equal [ "108.3 %", "108,3 %", "-" ] [ Pay.compaText Locale.en p, Pay.compaText Locale.nb p, Pay.compaText Locale.en { p | hasBand = False } ]
 
                             [] ->
                                 Expect.fail "no row"

@@ -71,7 +71,7 @@ activity ctx { canSee, onRetry } trail seen =
 
                         else
                             [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-                                (List.map (\v -> DescriptionList.text v.day (v.viewer ++ " · " ++ C.groupName v.group (Ui.lang ctx))) viewings)
+                                (List.map (\v -> DescriptionList.text (Ui.day ctx v.day) (v.viewer ++ " · " ++ C.groupName v.group (Ui.lang ctx))) viewings)
                             ]
                     )
             )

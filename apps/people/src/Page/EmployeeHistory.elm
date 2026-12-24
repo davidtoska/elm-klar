@@ -252,7 +252,7 @@ asOfCard ctx model =
                                         (Ui.pick ctx "Tilbake til i dag" "Back to today")
                                     ]
                                 ]
-                                (Ui.pick ctx ("Viser posten slik den var " ++ Date.toIso date ++ ".") ("Showing the record as it was on " ++ Date.toIso date ++ "."))
+                                (Ui.pick ctx ("Viser posten slik den var " ++ L.date (Ui.lang ctx) (Date.toIso date) ++ ".") ("Showing the record as it was on " ++ L.date (Ui.lang ctx) (Date.toIso date) ++ "."))
                             , RemoteView.view [ RemoteView.id "as-of", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                                 model.asOf
                                 (\d -> [ asOfFacts ctx d ])
@@ -281,7 +281,7 @@ timelineCard : Context -> Model -> Html Msg
 timelineCard ctx model =
     let
         event h =
-            Timeline.event (String.fromInt h.id) h.at (Labels.field (Ui.lang ctx) h.field ++ ": " ++ h.old ++ " → " ++ h.new)
+            Timeline.event (String.fromInt h.id) h.at (Labels.field (Ui.lang ctx) h.field ++ ": " ++ Ui.day ctx h.old ++ " → " ++ Ui.day ctx h.new)
                 |> Timeline.withAuthor h.actor
                 |> Timeline.withOnClick (Pick h)
     in
@@ -301,7 +301,7 @@ timelineCard ctx model =
 
                 Just h ->
                     Diff.viewStatic [ Diff.ariaLabel (Ui.pick ctx "Valgt endring" "Chosen change"), Diff.settings ctx.settings ]
-                        (Diff.fields [ { label = Labels.field (Ui.lang ctx) h.field, before = Just h.old, after = Just h.new } ])
+                        (Diff.fields [ { label = Labels.field (Ui.lang ctx) h.field, before = Just (Ui.day ctx h.old), after = Just (Ui.day ctx h.new) } ])
             ]
         ]
 
@@ -332,7 +332,7 @@ compareCard ctx model detail =
                         , Table.selectable
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns
-                            [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
+                            [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
                             , Table.text (Table.columnId "title") (Ui.pick ctx "Stilling" "Job title") .title []
                             , Table.text (Table.columnId "department") (Ui.pick ctx "Avdeling" "Department") .departmentName []
                             , Table.text (Table.columnId "state") (Ui.pick ctx "Status" "State") .state []

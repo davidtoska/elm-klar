@@ -174,7 +174,7 @@ line ctx row =
         [ ListItem.avatar row.employeeName
         , ListItem.href (Route.href (Route.Checklist row.id))
         , ListItem.id ("checklist-" ++ String.fromInt row.id)
-        , ListItem.secondary (dateLabel ++ row.anchorDate ++ " · " ++ Texts.stageOf ctx row ++ next)
+        , ListItem.secondary (dateLabel ++ Ui.day ctx row.anchorDate ++ " · " ++ Texts.stageOf ctx row ++ next)
         , ListItem.trailing
             ([ Progress.view
                 [ Progress.outOf row.done row.total

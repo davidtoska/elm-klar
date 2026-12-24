@@ -543,7 +543,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (t Copy.navDirectory)
-            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
+            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map (\n -> Ui.count ctx n ( "ansatt", "ansatte" ) ( "person", "people" )) |> Maybe.withDefault "")
             , PageHeader.actions
                 ((if ctx.can "export.csv" then
                     [ Button.view [ Button.secondary, Button.id "export-csv", Button.icon Icon.download, Button.onClick ExportCsv, Button.settings ctx.settings ] (Ui.pick ctx "Last ned CSV" "Download CSV") ]
@@ -592,7 +592,7 @@ view ctx model =
                     (t Copy.status)
                     (\e -> ( Ui.statusTone e.state, Labels.statusLabel lang e.state ))
                     [ Table.unsortable ]
-                , Table.text (Table.columnId "hireDate") (t Copy.hired) .hireDate []
+                , Table.text (Table.columnId "hireDate") (t Copy.hired) .hireDate [ Table.cell (\r -> Html.text (Ui.day ctx r.hireDate)) ]
                 , Table.text (Table.columnId "email") (t Copy.email) .email [ Table.unsortable, Table.hiddenByDefault ]
                 ]
              , Table.onRowClick Open

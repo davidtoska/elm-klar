@@ -85,7 +85,7 @@ summary ctx item =
             Ui.Change.summary ctx r
 
         Merit r ->
-            Ui.pick ctx "Lønnsrunde, gjelder fra " "Pay round, effective from " ++ C.date (Ui.lang ctx) r.effectiveDate
+            Ui.pick ctx "Lønnsoppgjør, gjelder fra " "Pay round, effective from " ++ C.date (Ui.lang ctx) r.effectiveDate
 
 
 route : Item -> Route

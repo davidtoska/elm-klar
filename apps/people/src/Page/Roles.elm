@@ -494,7 +494,7 @@ compareFields ctx =
     , Compare.heading (t "Personopplysninger" "Personal details")
     , Compare.text (t "Privat telefon" "Private phone")
         (\seen -> seen.detail.privatePhone |> Maybe.withDefault (hidden ctx (permissionFor seen "personal.viewTeam" "personal.viewAll")))
-    , field ctx (t "Fødselsdato" "Birth date") "personal.viewAll" (.detail >> .birthDate)
+    , field ctx (t "Fødselsdato" "Birth date") "personal.viewAll" (.detail >> .birthDate >> Maybe.map (Ui.day ctx))
     , field ctx (t "Adresse" "Address") "personal.viewAll" (.detail >> .address)
     , field ctx (t "Fødselsnummer" "National ID") "personal.viewAll" (.detail >> .nationalId)
     , field ctx (t "Bankkonto" "Bank account") "personal.viewAll" (.detail >> .bankAccount)

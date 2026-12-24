@@ -170,12 +170,12 @@ noScheduled l =
 
 directReports : Locale -> String
 directReports l =
-    pick l "Direkte rapporter" "Direct reports"
+    pick l "Direkte medarbeidere" "Direct reports"
 
 
 noReports : Locale -> String
 noReports l =
-    pick l "Ingen direkte rapporter." "No direct reports."
+    pick l "Ingen direkte medarbeidere." "No direct reports."
 
 
 showInDirectory : Locale -> String
@@ -218,7 +218,7 @@ recordState state l =
             pick l "Gjeldende" "Current"
 
         "cancelled" ->
-            pick l "Kansellert" "Cancelled"
+            pick l "Avlyst" "Cancelled"
 
         _ ->
             pick l "Tidligere" "Past"
@@ -269,9 +269,9 @@ contactsHint l =
     pick l "Opptil tre personer vi kan ringe i en nødsituasjon." "Up to three people we can call in an emergency."
 
 
-contactItem : String
-contactItem =
-    "Contact"
+contactItem : Locale -> String
+contactItem l =
+    pick l "Pårørende" "Contact"
 
 
 addContact : Locale -> String

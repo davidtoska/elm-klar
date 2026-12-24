@@ -229,6 +229,7 @@ func (s *Server) homeActivity(q *req, db DB) (any, error) {
 		if err := rows.Scan(&a.ID, &a.At, &a.Actor, &a.Action, &a.Entity, &a.EntityID, &a.Summary); err != nil {
 			return nil, err
 		}
+		a.Summary = q.trailText(a.Summary)
 		out = append(out, a)
 	}
 	return map[string]any{"items": out}, rows.Err()

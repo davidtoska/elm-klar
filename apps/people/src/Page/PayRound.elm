@@ -300,7 +300,7 @@ update ctx msg model =
             run ctx "submit" (D.succeed ()) Submitted model
 
         Submitted result ->
-            answered ctx (Ui.pick ctx "Lønnsrunden er sendt til godkjenning." "The pay round is sent for approval.") (Result.map (\_ -> ()) result) model
+            answered ctx (Ui.pick ctx "Lønnsoppgjøret er sendt til godkjenning." "The pay round is sent for approval.") (Result.map (\_ -> ()) result) model
 
         AskApply ->
             let
@@ -334,7 +334,7 @@ update ctx msg model =
                 text =
                     case result of
                         Ok done ->
-                            Ui.pick ctx "Lønnsrunden er gjennomført. Nye lønninger: " "The pay round is applied. New salaries: "
+                            Ui.pick ctx "Lønnsoppgjøret er gjennomført. Nye lønninger: " "The pay round is applied. New salaries: "
                                 ++ String.fromInt done.applied
                                 ++ "."
                                 ++ (if List.isEmpty done.skipped then
@@ -492,8 +492,8 @@ header ctx model =
             [ Button.primary, Button.loading model.busy, Button.disabled model.dirty, Button.settings ctx.settings ]
     in
     PageHeader.view
-        ([ PageHeader.title (round |> Maybe.map .name |> Maybe.withDefault (t "Lønnsrunde" "Pay round"))
-         , PageHeader.backLink { href = Route.href (Route.PayRound Nothing), label = t "Lønnsrunder" "Pay rounds" }
+        ([ PageHeader.title (round |> Maybe.map .name |> Maybe.withDefault (t "Lønnsoppgjør" "Pay round"))
+         , PageHeader.backLink { href = Route.href (Route.PayRound Nothing), label = t "Lønnsoppgjør" "Pay rounds" }
          ]
             ++ (case round of
                     Just r ->
@@ -566,7 +566,7 @@ toolbar ctx model data =
                     ]
 
                 else
-                    [ Text.muted (t "Runden kan ikke endres nå." "The round cannot be changed now.") ]
+                    [ Text.muted (t "Lønnsoppgjøret kan ikke endres nå." "The round cannot be changed now.") ]
                )
         )
 
@@ -588,5 +588,5 @@ overlays ctx model =
         , ConfirmDialog.settings ctx.settings
         ]
         model.apply
-        (t "Gjennomføre lønnsrunden?" "Apply the pay round?")
+        (t "Gjennomføre lønnsoppgjøret?" "Apply the pay round?")
     ]

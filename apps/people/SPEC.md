@@ -1,7 +1,7 @@
 # People: specification
 
 Rewritten from the plan in S3b (14 Dec 2026). The plan is `.autobuild/apps/people.md`; this
-file says what is true of the code now and marks each screen `built`, `partial` or `planned`.
+file says what is true of the code now and marks each screen `built` with the slice that built it.
 
 People is the HR system of record for **Nordvik Group AS**, a fictional software and
 logistics company of about 3 000 employees in Oslo, Bergen, Trondheim, Stockholm and London.
@@ -60,16 +60,9 @@ Under `--demo` the user menu can switch demo user (`POST /api/demo-session`).
 
 ## Screens
 
-Built in the client today: sign in (demo users from `GET /api/demo-users`), dashboard,
-directory, employee detail, employee create and edit, departments (org chart), department
-detail, reviews, audit log, settings, command palette.
-The 36 screens of the plan are listed in plan section 4 and are `planned` until their slices:
-Home, Inbox, New hire wizard, Employee record tabs, Change job or pay, History and compare,
-Organisation, My time off, Request time off, Leave requests, Leave request, Absence calendar,
-Leave policies, Balances, Reviews, Review cycle, Review form, Calibration, Checklists,
-Checklist, Pay and bands, Pay round, Documents, Headcount, Absence report, Equality
-statement, Users, Roles and permissions, Search, Employment confirmation and the printed
-equality statement.
+Every screen of plan section 4 is built, in both languages. All routes of the navigation, and the
+screens of one thing under them, are swept by the browser cases C9 (Norwegian), C10 (dark and
+compact) and C14 (390 px); C3 opens every navigation entry of HR and of the administrator.
 
 | Screen | State |
 | --- | --- |
@@ -80,7 +73,7 @@ equality statement.
 | Search (`/search?q=`) | built (S13a: `Page/Search.elm`, `SearchInput`, people, departments and leave requests, at most ten each, the text in the address, the match marked with `Search.highlight` in a second text because a `ListItem` title is plain text) |
 | Shortcuts and palette | built (S13a: `Palette.elm` holds the shortcut list: Mod+K, `?` (`ShortcutHelp`), `g h`, `g i`, `g p`, `g o`, `g r`, `g l`, `n l`; palette sections Go to, Actions, People, Departments, Leave requests, All results, Recent (last five picked records). `g c` (S11b, with `calendar.view`). Not yet: "Register sick day" and "New hire" actions (S28, S18a), `/` for list search) |
 | Directory | built (S4b: `ServerList` with the filter bar - state, department with sub-departments, location, employment type, level, hired between - the query in the address, `?managerId=` as a removable tag; S8b, 16 Dec 2026: saved views on the server (`?list=directory`, four shared and locked: Starting soon, On probation, Leaving, My reports - the filter bar has the fields "Reports to: Me" and "Probation" for them), bulk "Change manager" and "Move to department" for `org.manage` in `Page/Directory/Bulk.elm` with an effective date, and a CSV button for `export.csv`) |
-| Employee record (/people/:id, /:id/job, /:id/activity) | partial (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; the Time off, Reviews and Documents tabs came with S11, S19 and S18b; S17: the Overview tab has a Checklists card that opens the runs) |
+| Employee record (/people/:id, /:id/job, /:id/activity) | built (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; the Time off, Reviews and Documents tabs came with S11, S19 and S18b; S17: the Overview tab has a Checklists card that opens the runs) |
 | Edit personal details (/people/:id/edit) | built (S6: Page/EmployeeEdit.elm, sections, up to three emergency contacts as Spec.rows, bank account as MaskedInput, LeaveGuard, 409 with ConflictResolver, one write per press, the draft survives a new sign-in; job and pay edits return in S7) |
 | Change job or pay (/people/:id/change) | built (S7: Page/EmployeeChange.elm, kind and date, `Diff.fields` of what will change, the scheduled-change alert with "Cancel it and continue") |
 | History and compare (/people/:id/history) | built (S7: Page/EmployeeHistory.elm, "As of" with a banner and "Back to today", `Timeline` of field changes with the change as a `Diff`, `Compare` of two to four ticked job records with "only differences"; `?record=` in the address is not done) |
@@ -104,7 +97,7 @@ equality statement.
 | Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page; S11b: "My deputy for approvals" (`Page/Deputy.elm`: a person with server search and a `DateRangePicker`, the deputies I have named with "End"; shown with `leave.approve`; field errors of the server land on the fields) |
 | Roles and permissions (`/admin/roles`) | built (S14a, 16 Dec 2026): `PermissionMatrix` with the admin column locked, unsaved cells marked, Save and Discard, and "Preview access" (`Compare`, one column per demo user, unsaved cells included; `?employee=<id>` from the Actions menu of the record) |
 | Users (`/admin/users`) | built (S14a): server table with search, role and status filters; a dialog creates an account for an employee without one (a one-time password is shown once) and changes the role or the active flag |
-| All others | planned |
+| Keyboard (every screen, S24, 24 Dec 2026) | built: `/` goes to the search box of the list on the page (the command palette where there is none), `g c` opens the absence calendar, `?` lists the shortcuts with the keys of the Inbox and of the pay grids; after a decision in the Inbox focus goes to the queue, or to the page when the queue is empty |
 
 ## Data model (SQLite, migrations 1 to 4)
 

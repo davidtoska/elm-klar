@@ -414,7 +414,7 @@ myTasks ctx model =
                     , DescriptionList.view [ DescriptionList.settings ctx.settings ]
                         (case my.firstDay of
                             Just day ->
-                                [ DescriptionList.text (t "Startdato" "Start date") day.date
+                                [ DescriptionList.text (t "Startdato" "Start date") (Ui.day ctx day.date)
                                 , DescriptionList.text (t "Leder" "Manager") day.managerName
                                 , DescriptionList.text (t "Sted" "Location") day.location
                                 ]
@@ -444,7 +444,7 @@ myTasks ctx model =
 
                         else
                             [ ListItem.list [ ListItem.ariaLabel (t "Åpne oppgaver" "Open tasks"), ListItem.undivided ]
-                                (List.map (\task -> ListItem.view [ ListItem.icon Icon.check, ListItem.href (Route.href (Route.Checklist task.runId)), ListItem.secondary (t "Frist " "Due " ++ task.dueDate) ] task.title) my.tasks)
+                                (List.map (\task -> ListItem.view [ ListItem.icon Icon.check, ListItem.href (Route.href (Route.Checklist task.runId)), ListItem.secondary (t "Frist " "Due " ++ Ui.day ctx task.dueDate) ] task.title) my.tasks)
                             ]
                        )
             )
@@ -470,7 +470,7 @@ scheduled ctx model =
                     [ ListItem.list [ ListItem.ariaLabel (t "Planlagte endringer" "Scheduled changes"), ListItem.undivided ]
                         (List.map
                             (\change ->
-                                ListItem.view [ ListItem.icon Icon.refresh, ListItem.secondary (change.effectiveFrom ++ " " ++ change.reason) ]
+                                ListItem.view [ ListItem.icon Icon.refresh, ListItem.secondary (Ui.day ctx change.effectiveFrom ++ " " ++ change.reason) ]
                                     (if change.kind == "pay" then
                                         t "Lønnsendring" "Pay change"
 
@@ -516,7 +516,7 @@ teamBlock ctx model =
             , Table.settings ctx.settings
             , Table.onRetry (Retry Team)
             , Table.ariaLabel (t "Mitt team" "My team")
-            , Table.emptyState [ EmptyState.title (t "Du har ingen direkte rapporterende" "You have no direct reports") ]
+            , Table.emptyState [ EmptyState.title (t "Du har ingen direkte medarbeidere" "You have no direct reports") ]
             ]
             model.teamTable
         ]
@@ -579,7 +579,7 @@ headcountCard ctx model =
         model.headcount
         (\points ->
             [ Chart.line
-                [ Chart.categories (List.map Tuple.first points)
+                [ Chart.categories (List.map (Tuple.first >> Ui.monthShort ctx) points)
                 , Chart.hideLegend
                 , Chart.id "chart-headcount"
                 , Chart.showTable
@@ -603,7 +603,7 @@ flowCard ctx model =
         model.flow
         (\points ->
             [ Chart.bar
-                [ Chart.categories (List.map .month points)
+                [ Chart.categories (List.map (.month >> Ui.monthShort ctx) points)
                 , Chart.id "chart-flow"
                 , Chart.showTable
                 , Chart.includeZero

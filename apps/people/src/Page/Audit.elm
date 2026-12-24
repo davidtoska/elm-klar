@@ -2,13 +2,14 @@ module Page.Audit exposing (Model, Msg, init, overlays, update, view)
 
 {-| The audit log (HR): every write of the application, with server paging, sorting,
 search over the summary and actor, and filters for the entity and the action.
-Rows of employees, departments and leave link to the record. A row opens a drawer with what
+Rows of people, departments, leave, checklists and pay rounds link to the record. A row opens a drawer with what
 the write changed (a Diff of its fields) and the raw detail (a JSON viewer); the date range
 and the other filters also decide what the CSV button downloads.
 -}
 
 import Api exposing (Failure, Page)
 import Context exposing (Context)
+import Copy.Audit as Words
 import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -127,16 +128,6 @@ type Msg
     | JsonMsg JsonViewer.Msg
     | Open Entry
     | Download
-
-
-entities : List String
-entities =
-    [ "employee", "department", "leave", "review", "onboarding", "preferences", "user", "role", "delegation", "audit" ]
-
-
-actions : List String
-actions =
-    [ "create", "update", "delete", "cancel", "approve", "reject", "revoke", "comment", "change", "cancelChange", "terminate", "undoTermination", "roles.grants", "export.csv", "submit", "auth.login", "auth.logout", "auth.switch", "signin", "signout" ]
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -306,140 +297,57 @@ update ctx msg model =
             )
 
 
-entityLabel : Context -> String -> String
-entityLabel ctx entity =
-    case entity of
-        "employee" ->
-            Ui.pick ctx "Ansatt" "Employee"
-
-        "department" ->
-            Ui.pick ctx "Avdeling" "Department"
-
-        "leave" ->
-            Ui.pick ctx "Fravær" "Leave"
-
-        "review" ->
-            Ui.pick ctx "Vurdering" "Review"
-
-        "onboarding" ->
-            Ui.pick ctx "Onboarding" "Onboarding"
-
-        "preferences" ->
-            Ui.pick ctx "Innstillinger" "Preferences"
-
-        "user" ->
-            Ui.pick ctx "Bruker" "User"
-
-        "role" ->
-            Ui.pick ctx "Rolle" "Role"
-
-        "delegation" ->
-            Ui.pick ctx "Stedfortreder" "Deputy"
-
-        "audit" ->
-            Ui.pick ctx "Revisjonslogg" "Audit log"
-
-        other ->
-            other
-
-
-actionLabel : Context -> String -> String
-actionLabel ctx action =
-    case action of
-        "create" ->
-            Ui.pick ctx "Opprettet" "Created"
-
-        "update" ->
-            Ui.pick ctx "Endret" "Updated"
-
-        "delete" ->
-            Ui.pick ctx "Slettet" "Deleted"
-
-        "cancel" ->
-            Ui.pick ctx "Trukket" "Cancelled"
-
-        "approve" ->
-            Ui.pick ctx "Godkjent" "Approved"
-
-        "reject" ->
-            Ui.pick ctx "Avslått" "Rejected"
-
-        "submit" ->
-            Ui.pick ctx "Sendt inn" "Submitted"
-
-        "revoke" ->
-            Ui.pick ctx "Angret" "Revoked"
-
-        "comment" ->
-            Ui.pick ctx "Kommentert" "Commented"
-
-        "change" ->
-            Ui.pick ctx "Jobb eller lønn endret" "Job or pay changed"
-
-        "cancelChange" ->
-            Ui.pick ctx "Planlagt endring avlyst" "Scheduled change cancelled"
-
-        "terminate" ->
-            Ui.pick ctx "Sluttdato satt" "Last day set"
-
-        "undoTermination" ->
-            Ui.pick ctx "Sluttdato angret" "Last day undone"
-
-        "roles.grants" ->
-            Ui.pick ctx "Tillatelser endret" "Permissions changed"
-
-        "export.csv" ->
-            Ui.pick ctx "CSV-eksport" "CSV export"
-
-        "auth.switch" ->
-            Ui.pick ctx "Byttet bruker" "Switched user"
-
-        "auth.login" ->
-            Ui.pick ctx "Innlogging" "Sign-in"
-
-        "auth.logout" ->
-            Ui.pick ctx "Utlogging" "Sign-out"
-
-        "signin" ->
-            Ui.pick ctx "Innlogging" "Sign-in"
-
-        "signout" ->
-            Ui.pick ctx "Utlogging" "Sign-out"
-
-        other ->
-            other
-
-
 whenText : Context -> Time.Posix -> String
 whenText ctx at =
     Settings.dateTime ctx.settings at
 
 
-{-| Where a record can be opened: the employee page, the department page, or nowhere.
+{-| Where a record can be opened, or nowhere. The id 0 stands for several records.
 -}
 recordRoute : Entry -> Maybe Route.Route
 recordRoute entry =
-    case entry.entity of
-        "employee" ->
-            Just (Route.Employee entry.entityId)
+    if entry.entityId == 0 then
+        Nothing
 
-        "department" ->
-            Just (Route.Department entry.entityId)
+    else
+        case entry.entity of
+            "employee" ->
+                Just (Route.Employee entry.entityId)
 
-        _ ->
-            Nothing
+            "change" ->
+                Just (Route.Employee entry.entityId)
+
+            "leave" ->
+                -- An adjustment names the person, not a request.
+                if entry.action == "adjust" then
+                    Just (Route.Employee entry.entityId)
+
+                else
+                    Just (Route.LeaveRequest entry.entityId)
+
+            "checklist" ->
+                Just (Route.Checklist entry.entityId)
+
+            "payround" ->
+                Just (Route.PayRound (Just entry.entityId))
+
+            "department" ->
+                Just (Route.Department entry.entityId)
+
+            _ ->
+                Nothing
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
     let
         options label values =
-            List.map (\v -> { value = v, label = label ctx v }) values
+            List.map (\v -> { value = v, label = label (Ui.lang ctx) v }) values
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (Ui.pick ctx "Revisjonslogg" "Audit log")
-            , PageHeader.subtitle (Remote.toMaybe model.entries |> Maybe.map (.total >> String.fromInt) |> Maybe.withDefault "")
+            , PageHeader.subtitle (Remote.toMaybe model.entries |> Maybe.map (\p -> Ui.count ctx p.total ( "oppføring", "oppføringer" ) ( "entry", "entries" )) |> Maybe.withDefault "")
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.id "audit-csv", Button.icon Icon.download, Button.onClick Download, Button.settings ctx.settings ] (Ui.pick ctx "Last ned CSV" "Download CSV")
                 , Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (Ui.pick ctx "Last på nytt" "Reload")
@@ -460,8 +368,8 @@ view ctx model =
             , Table.columns
                 [ Table.text (Table.columnId "at") (Ui.pick ctx "Tidspunkt" "When") (.at >> whenText ctx) [ Table.minWidth 170 ]
                 , Table.text (Table.columnId "actor") (Ui.pick ctx "Utført av" "Actor") .actor [ Table.minWidth 140 ]
-                , Table.text (Table.columnId "action") (Ui.pick ctx "Handling" "Action") (.action >> actionLabel ctx) [ Table.filterSelect, Table.filterOptions (options actionLabel actions) ]
-                , Table.text (Table.columnId "entity") (Ui.pick ctx "Type" "Entity") (.entity >> entityLabel ctx) [ Table.filterSelect, Table.filterOptions (options entityLabel entities) ]
+                , Table.text (Table.columnId "action") (Ui.pick ctx "Handling" "Action") (.action >> Words.action (Ui.lang ctx)) [ Table.filterSelect, Table.filterOptions (options Words.action Words.actions) ]
+                , Table.text (Table.columnId "entity") (Ui.pick ctx "Type" "Entity") (.entity >> Words.entity (Ui.lang ctx)) [ Table.filterSelect, Table.filterOptions (options Words.entity Words.entities) ]
                 , Table.text (Table.columnId "summary")
                     (Ui.pick ctx "Sammendrag" "Summary")
                     .summary
@@ -480,7 +388,7 @@ view ctx model =
                     ]
                 ]
             , Table.searchable
-            , Table.searchPlaceholder (Ui.pick ctx "Søk i sammendrag og utfører" "Search summary and actor")
+            , Table.searchPlaceholder (Ui.pick ctx "Søk etter person eller navn" "Search summary and actor")
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.columnChooser
             , Table.settings ctx.settings
@@ -501,7 +409,7 @@ overlays ctx model =
     [ Drawer.view DrawerMsg
         [ Drawer.large, Drawer.settings ctx.settings ]
         model.drawer
-        (model.selected |> Maybe.map (.action >> actionLabel ctx) |> Maybe.withDefault "")
+        (model.selected |> Maybe.map (.action >> Words.action (Ui.lang ctx)) |> Maybe.withDefault "")
         (case model.selected of
             Just entry ->
                 [ drawerBody ctx model entry ]
@@ -519,20 +427,20 @@ drawerBody ctx model entry =
             Ui.pick ctx
 
         fields =
-            List.map (\c -> { label = Labels.field (Ui.lang ctx) c.field, before = Just c.from, after = Just c.to }) entry.changes
+            List.map (\c -> { label = Labels.field (Ui.lang ctx) c.field, before = Just (Ui.day ctx c.from), after = Just (Ui.day ctx c.to) }) entry.changes
     in
     Layout.stack [ Layout.gap 4 ]
         [ Text.strong entry.summary
-        , Text.muted (whenText ctx entry.at ++ " - " ++ entry.actor ++ " - " ++ entityLabel ctx entry.entity ++ " " ++ String.fromInt entry.entityId)
+        , Text.muted (whenText ctx entry.at ++ " - " ++ entry.actor ++ " - " ++ Words.entity (Ui.lang ctx) entry.entity ++ " " ++ String.fromInt entry.entityId)
         , Text.strong (t "Det som ble endret" "What changed")
         , if List.isEmpty fields then
             Text.muted (t "Denne handlingen la ikke igjen noen felt-endringer." "This action left no field changes.")
 
           else
             Diff.viewStatic [ Diff.ariaLabel (t "Det som ble endret" "What changed"), Diff.settings ctx.settings ] (Diff.fields fields)
-        , Text.strong (t "Rå detalj" "Raw detail")
+        , Text.strong (t "Rådata" "Raw detail")
         , JsonViewer.view JsonMsg
-            [ JsonViewer.rootLabel "detail", JsonViewer.ariaLabel (t "Rå detalj" "Raw detail"), JsonViewer.settings ctx.settings ]
+            [ JsonViewer.rootLabel "detail", JsonViewer.ariaLabel (t "Rådata" "Raw detail"), JsonViewer.settings ctx.settings ]
             model.json
             entry.detail
         ]

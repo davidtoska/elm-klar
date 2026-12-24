@@ -182,31 +182,25 @@ body ctx model report =
                 String.fromInt (round (toFloat report.firstYearLeavers / toFloat report.totalLeavers * 100)) ++ " %"
     in
     [ Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-        [ Card.view []
-            [ Stat.view
-                [ Stat.id "report-headcount"
-                , Stat.label (t "Ansatte ved periodens slutt" "Headcount at the end")
-                , Stat.int (Maybe.map .headcount last |> Maybe.withDefault 0)
-                , Stat.settings ctx.settings
-                ]
+        [ Stat.view
+            [ Stat.id "report-headcount"
+            , Stat.label (t "Ansatte ved periodens slutt" "Headcount at the end")
+            , Stat.int (Maybe.map .headcount last |> Maybe.withDefault 0)
+            , Stat.settings ctx.settings
             ]
-        , Card.view []
-            [ Stat.view
-                [ Stat.id "report-turnover"
-                , Stat.label (t "Turnover siste 12 måneder" "Turnover, last 12 months")
-                , Stat.decimal 1 (Maybe.map .turnover last |> Maybe.withDefault 0)
-                , Stat.unit "%"
-                , Stat.settings ctx.settings
-                ]
+        , Stat.view
+            [ Stat.id "report-turnover"
+            , Stat.label (t "Turnover siste 12 måneder" "Turnover, last 12 months")
+            , Stat.decimal 1 (Maybe.map .turnover last |> Maybe.withDefault 0)
+            , Stat.unit "%"
+            , Stat.settings ctx.settings
             ]
-        , Card.view []
-            [ Stat.view
-                [ Stat.id "report-first-year"
-                , Stat.label (t "Sluttet innen 12 måneder etter ansettelse" "Left within 12 months of hire")
-                , Stat.int report.firstYearLeavers
-                , Stat.caption (t "av " "of " ++ String.fromInt report.totalLeavers ++ t " som sluttet (" " who left (" ++ share ++ ")")
-                , Stat.settings ctx.settings
-                ]
+        , Stat.view
+            [ Stat.id "report-first-year"
+            , Stat.label (t "Sluttet innen 12 måneder etter ansettelse" "Left within 12 months of hire")
+            , Stat.int report.firstYearLeavers
+            , Stat.caption (t "av " "of " ++ String.fromInt report.totalLeavers ++ t " som sluttet (" " who left (" ++ share ++ ")")
+            , Stat.settings ctx.settings
             ]
         ]
     , Layout.grid [ Layout.minColumn 460, Layout.gap 4 ]
@@ -251,7 +245,7 @@ flowChart ctx months =
             Ui.pick ctx
     in
     Chart.combo
-        [ Chart.categories (List.map .month months)
+        [ Chart.categories (List.map (.month >> Ui.monthShort ctx) months)
         , Chart.id "chart-workforce-flow"
         , Chart.showTable
         , Chart.includeZero
@@ -272,7 +266,7 @@ turnoverChart ctx months =
             Ui.pick ctx
     in
     Chart.line
-        [ Chart.categories (List.map .month months)
+        [ Chart.categories (List.map (.month >> Ui.monthShort ctx) months)
         , Chart.id "chart-workforce-turnover"
         , Chart.showTable
         , Chart.unit "%"
@@ -292,7 +286,7 @@ voluntaryChart ctx months =
             Ui.pick ctx
     in
     Chart.bar
-        [ Chart.categories (List.map .month months)
+        [ Chart.categories (List.map (.month >> Ui.monthShort ctx) months)
         , Chart.stacked
         , Chart.id "chart-workforce-voluntary"
         , Chart.showTable
@@ -331,10 +325,10 @@ monthsTable ctx model months =
     in
     Table.view MonthsMsg
         [ Table.rowId Ids.string .month
-        , Table.rowLabel .month
+        , Table.rowLabel (.month >> Ui.month ctx)
         , Table.remote (Remote.Loaded months)
         , Table.columns
-            [ Table.text (Table.columnId "month") (t "Måned" "Month") .month []
+            [ Table.text (Table.columnId "month") (t "Måned" "Month") .month [ Table.cell (\r -> Html.text (Ui.month ctx r.month)) ]
             , Table.int (Table.columnId "headcount") (t "Ansatte" "Headcount") .headcount []
             , Table.int (Table.columnId "hires") (t "Nyansatte" "Hires") .hires [ Table.footerSum ]
             , Table.int (Table.columnId "leavers") (t "Avganger" "Leavers") .leavers [ Table.footerSum ]

@@ -116,8 +116,11 @@ contact =
         |> Spec.build
 
 
-form : Form.Form () Fields Values
-form =
+{-| The form with the name of a contact row in one language ("Contact 1").
+-- KLAR GAP: the `item` of Spec.rows is one text, not a function of the locale as Spec.label is.
+-}
+formIn : Locale -> Form.Form () Fields Values
+formIn lang =
     Spec.define "employee" Fields Values
         |> Spec.with (Spec.text "First name" |> Spec.label Copy.firstName |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "firstName")
         |> Spec.with (Spec.text "Last name" |> Spec.label Copy.lastName |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "lastName")
@@ -126,10 +129,15 @@ form =
         |> Spec.with (Spec.text "Private phone" |> Spec.label C.privatePhone |> Spec.serverKey "privatePhone")
         |> Spec.with (Spec.date "Birth date" |> Spec.label Copy.birthDate |> Spec.serverKey "birthDate")
         |> Spec.with (Spec.text "Address" |> Spec.label Copy.address |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "address")
-        |> Spec.with (Spec.rows { label = "Emergency contacts", item = C.contactItem } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts")
+        |> Spec.with (Spec.rows { label = "Emergency contacts", item = C.contactItem lang } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts")
         |> Spec.with (Spec.masked MaskedInput.norwegianBankAccount "Bank account" |> Spec.label C.bankAccount |> Spec.serverKey "bankAccount")
         |> Spec.with (Spec.masked MaskedInput.iban "IBAN" |> Spec.label (words "IBAN" "IBAN") |> Spec.serverKey "bankIban")
         |> Spec.build
+
+
+form : Form.Form () Fields Values
+form =
+    formIn Locale.en
 
 
 fields : Fields
@@ -547,7 +555,7 @@ save ctx detail version model =
     else
         let
             attempt =
-                Form.submit (Ui.lang ctx) form model.form
+                Form.submit (Ui.lang ctx) (formIn (Ui.lang ctx)) model.form
         in
         case attempt.request of
             Just request ->
@@ -662,7 +670,7 @@ formView ctx model detail backTo =
             Ui.t ctx
 
         v =
-            Form.bind (Ui.lang ctx) FormMsg form model.form
+            Form.bind (Ui.lang ctx) FormMsg (formIn (Ui.lang ctx)) model.form
 
         hrOnly =
             not (ctx.can "personal.editAll")

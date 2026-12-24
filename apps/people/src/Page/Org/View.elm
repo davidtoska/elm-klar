@@ -101,7 +101,7 @@ view ctx model =
                 )
             ]
         , notice ctx model
-        , Layout.row [ Layout.gap 4, Layout.alignEnd ]
+        , Layout.row [ Layout.gap 4, Layout.alignEnd, Layout.wrap ]
             [ SegmentedControl.view
                 [ SegmentedControl.label (pick "Vis" "Show")
                 , SegmentedControl.id "org-mode"
@@ -163,7 +163,7 @@ banner ctx model =
             Alert.viewWith
                 [ Alert.tone Theme.Info
                 , Alert.id "org-banner"
-                , Alert.title (pick "Planlagt organisasjon " "Planned organization " ++ Date.toIso date)
+                , Alert.title (pick "Planlagt organisasjon " "Planned organization " ++ Ui.day ctx (Date.toIso date))
                 , Alert.settings ctx.settings
                 ]
                 [ case model.planned of
@@ -250,7 +250,7 @@ personCard ctx model id =
                 [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
                     [ DescriptionList.text (pick "Stilling" "Title") title
                     , DescriptionList.maybe (pick "Avdeling" "Department") (nonEmpty department)
-                    , DescriptionList.maybe (pick "Direkte rapporter" "Direct reports") (Maybe.map String.fromInt reports)
+                    , DescriptionList.maybe (pick "Direkte medarbeidere" "Direct reports") (Maybe.map String.fromInt reports)
                     ]
                 , Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee id))) (pick "Åpne ansattkortet" "Open the record")
                 ]
@@ -294,7 +294,7 @@ departmentCard ctx model =
                         , DescriptionList.text (pick "HR-partner" "HR partner") (dash d.hrPartnerName)
                         , DescriptionList.text (pick "Kostnadssted" "Cost center") (dash d.costCenter)
                         , DescriptionList.text (pick "Minste dekning" "Coverage rule") (String.fromInt d.minCoveragePercent ++ " %")
-                        , DescriptionList.text (pick "Ledespenn" "Span of control") (String.fromInt detail.spanOfControl)
+                        , DescriptionList.text (pick "Antall direkte medarbeidere" "Span of control") (String.fromInt detail.spanOfControl)
                         , DescriptionList.text (pick "Ansatte" "People") (String.fromInt d.people ++ " (" ++ String.fromInt d.direct ++ " " ++ pick "direkte" "direct" ++ ")")
                         , DescriptionList.text (pick "Underavdelinger" "Sub-departments") (String.fromInt (List.length detail.children))
                         ]

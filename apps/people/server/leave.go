@@ -241,6 +241,7 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 		if err := rows.Scan(&t.At, &t.UserName, &t.Action, &t.Summary); err != nil {
 			return nil, err
 		}
+		t.Summary = q.trailText(t.Summary)
 		trail = append(trail, t)
 	}
 	rows.Close()

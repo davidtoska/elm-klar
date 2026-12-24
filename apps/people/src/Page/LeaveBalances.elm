@@ -376,7 +376,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (t "Saldo og kontoutskrift" "Balances and ledger")
-            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
+            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map (\n -> Ui.count ctx n ( "person", "personer" ) ( "person", "people" )) |> Maybe.withDefault "")
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.small, Button.id "export-csv", Button.icon Icon.download, Button.onClick ExportCsv, Button.settings ctx.settings ] (t "Last ned CSV" "Download CSV") ]
             ]
@@ -481,7 +481,7 @@ overlays ctx model =
                 , Table.rowLabel (\r -> r.effective ++ " " ++ C.ledgerKind lang r.kind)
                 , Table.remote model.ledger
                 , Table.columns
-                    [ Table.text (Table.columnId "effective") (t "Dato" "Date") .effective [ Table.minWidth 110 ]
+                    [ Table.text (Table.columnId "effective") (t "Dato" "Date") .effective [ Table.cell (\r -> Html.text (Ui.day ctx r.effective)), Table.minWidth 110 ]
                     , Table.text (Table.columnId "type") (t "Type" "Type") (\r -> C.kindName lang r.code) []
                     , Table.text (Table.columnId "kind") (t "Postering" "Entry") (\r -> C.ledgerKind lang r.kind) [ Table.minWidth 140 ]
                     , Table.text (Table.columnId "amount") (t "Dager" "Days") (\r -> C.amount lang r.amountC) [ Table.alignRight ]

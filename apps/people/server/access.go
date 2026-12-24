@@ -370,10 +370,10 @@ func (s *Server) employeeTrail(q *req, db DB) (any, error) {
 	// id is a number read from the path, so it may stand in the text of the query.
 	n := strconv.FormatInt(id, 10)
 	from := `SELECT at AS at,'audit' AS kind,user_name AS actor,summary AS summary FROM klar_audit WHERE entity='employee' AND entity_id=` + n + `
-		UNION ALL SELECT r.created_at,'job',COALESCE(u.first_name||' '||u.last_name,''),'Job record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
+		UNION ALL SELECT r.created_at,'job',COALESCE(u.first_name||' '||u.last_name,'System'),'Job record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
 			FROM employment_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
 	if g.Compensation != accNone {
-		from += ` UNION ALL SELECT r.created_at,'pay',COALESCE(u.first_name||' '||u.last_name,''),'Pay record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
+		from += ` UNION ALL SELECT r.created_at,'pay',COALESCE(u.first_name||' '||u.last_name,'System'),'Pay record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
 			FROM compensation_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
 	}
 	// Newest first; the same moment lists audit, then job, then pay (kind in order).
@@ -387,6 +387,7 @@ func (s *Server) employeeTrail(q *req, db DB) (any, error) {
 	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var t trailEntry
 		err := rows.Scan(&t.At, &t.Kind, &t.Actor, &t.Summary)
+		t.Summary = q.trailText(t.Summary)
 		return t, err
 	})
 }

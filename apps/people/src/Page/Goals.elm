@@ -404,7 +404,7 @@ view ctx model =
                                 (titleOf model g)
                         )
                     ]
-                , Table.progress (Table.columnId "progress") (t "Framdrift" "Progress") (.progress >> toFloat) [ Table.width 170 ]
+                , Table.progress (Table.columnId "progress") (t "Fremdrift" "Progress") (.progress >> toFloat) [ Table.width 170 ]
                 , Table.status (Table.columnId "status") (t "Status" "Status") (\g -> ( statusTone g.status, statusLabel ctx g.status )) [ Table.width 140 ]
                 , Table.text (Table.columnId "due") (t "Frist" "Due") (.dueDate >> L.date (Ui.lang ctx)) [ Table.sortText .dueDate, Table.width 130 ]
                 , Table.custom (Table.columnId "update")
@@ -414,7 +414,7 @@ view ctx model =
                 ]
             , Table.pageSizes [ 10, 25 ]
             , Table.ariaLabel (t "Mål" "Goals")
-            , Table.emptyState [ EmptyState.title (t "Ingen mål ennå" "No goals yet"), EmptyState.description (t "Legg til det første målet, og oppdater framdriften etter hvert." "Add the first goal and update its progress as you go.") ]
+            , Table.emptyState [ EmptyState.title (t "Ingen mål ennå" "No goals yet"), EmptyState.description (t "Legg til det første målet, og oppdater fremdriften etter hvert." "Add the first goal and update its progress as you go.") ]
             , Table.settings ctx.settings
             ]
             model.table
@@ -528,7 +528,7 @@ drawerBody ctx model goal =
       else
         Text.paragraph goal.description
     , Slider.view
-        [ Slider.label (t "Framdrift" "Progress")
+        [ Slider.label (t "Fremdrift" "Progress")
         , Slider.id "goal-progress"
         , Slider.min 0
         , Slider.max 100

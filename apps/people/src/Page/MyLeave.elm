@@ -174,7 +174,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (Ui.pick ctx "Mitt fravær" "My time off")
-            , PageHeader.subtitle (Ui.pick ctx "Saldo, hovedbok og søknader." "Balance, ledger and requests.")
+            , PageHeader.subtitle (Ui.pick ctx "Saldo, posteringer og søknader." "Balance, ledger and requests.")
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.id "register-sick", Button.icon Klar.Icon.Science.heartPulse, Button.href (Link.internal (Route.href (Route.AbsenceNew Nothing))), Button.settings ctx.settings ]
                     (Ui.pick ctx "Meld sykdom" "Report sick")
@@ -242,10 +242,10 @@ ledgerCard ctx types model =
         projected =
             Remote.toMaybe model.balances |> Maybe.map (\( _, cards ) -> List.any .projected cards) |> Maybe.withDefault False
     in
-    Card.view [ Card.title (Ui.pick ctx "Hovedbok" "Ledger") ]
+    Card.view [ Card.title (Ui.pick ctx "Posteringer" "Ledger") ]
         [ Layout.stack [ Layout.gap 3 ]
             [ if projected then
-                Text.muted (Ui.pick ctx "Anslått år: hovedboken har bare det som allerede er bokført." "A projected year: the ledger holds only what is already posted.")
+                Text.muted (Ui.pick ctx "Anslått år: her står bare det som allerede er ført." "A projected year: the ledger holds only what is already posted.")
 
               else
                 Html.text ""
@@ -255,7 +255,7 @@ ledgerCard ctx types model =
                 , Table.remote (Remote.map (List.map line) model.ledger)
                 , Table.columns
                     [ Table.text (Table.columnId "group") (Ui.pick ctx "Type" "Type") .group []
-                    , Table.text (Table.columnId "effective") (Ui.pick ctx "Dato" "Date") .effective [ Table.width 120 ]
+                    , Table.text (Table.columnId "effective") (Ui.pick ctx "Dato" "Date") .effective [ Table.cell (\r -> Html.text (Ui.day ctx r.effective)), Table.width 120 ]
                     , Table.text (Table.columnId "kind") (Ui.pick ctx "Postering" "Entry") .kind []
                     , Table.float (Table.columnId "days") (Ui.pick ctx "Dager" "Days") 2 .days [ Table.footerSum, Table.alignRight ]
                     , Table.text (Table.columnId "note") (Ui.pick ctx "Merknad" "Note") .note []
@@ -265,7 +265,7 @@ ledgerCard ctx types model =
                 , Table.maxHeight 420
                 , Table.settings ctx.settings
                 , Table.onRetry Reload
-                , Table.ariaLabel (Ui.pick ctx "Hovedbok for året" "Ledger of the year")
+                , Table.ariaLabel (Ui.pick ctx "Posteringer i året" "Ledger of the year")
                 , Table.emptyState [ EmptyState.title (Ui.pick ctx "Ingen posteringer dette året" "No entries this year") ]
                 ]
                 model.ledgerTable

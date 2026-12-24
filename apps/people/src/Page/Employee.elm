@@ -589,7 +589,7 @@ overview ctx model detail =
                        )
                     ++ (case ( detail.birthDate, detail.address ) of
                             ( Just birth, Just address ) ->
-                                [ DescriptionList.text (t Copy.birthDate) birth
+                                [ DescriptionList.text (t Copy.birthDate) (Ui.day ctx birth)
                                 , DescriptionList.maybe (t Copy.address) (nonEmpty (Just address))
                                 , DescriptionList.maybe (t C.nationalId) (nonEmpty detail.nationalId)
                                 ]
@@ -610,7 +610,7 @@ overview ctx model detail =
                     DescriptionList.html (t Copy.manager) (Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee e.managerId))) e.managerName)
                  , DescriptionList.text (t Copy.location) e.location
                  , DescriptionList.text (t Copy.employmentType) (Labels.employmentLabel (Ui.lang ctx) e.employmentType)
-                 , DescriptionList.text (t Copy.hired) e.hireDate
+                 , DescriptionList.text (t Copy.hired) (Ui.day ctx e.hireDate)
                  ]
                     ++ (if detail.access.employment == "none" then
                             [ Ui.restricted ctx (Ui.pick ctx "Stillingsprosent" "FTE") "employment.viewAll" ]

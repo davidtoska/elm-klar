@@ -2135,7 +2135,7 @@ Optional (in this order):
 
 ### Closing
 
-- [ ] S15 Language and finish sweep (sonnet). needs: S16 and the four required slices
+- [x] S15 b476a545+1 (24 Dec 2026): done. C9, C10, C14 open 44 routes (every navigation route and one of each kind under them); C9 also fails on a raw date or month; audit summaries in Norwegian (`server/audit_nb.go`); `TestMessagesInNorwegian` has 25 areas. Language and finish sweep (sonnet). needs: S16 and the four required slices
   of tier 2 (or the date rule).
   Goal: every route in the navigation of `admin` is right in Norwegian, dark, compact
   and at 390 px, and looks finished.
@@ -2148,7 +2148,7 @@ Optional (in this order):
   no listed English UI word on any route in `nb`; (3) no sideways scroll at 390 px; (4)
   the report lists every route with "swept" or the reason it is not.
 
-- [ ] S24 Keyboard and accessibility pass (sonnet). needs: S15.
+- [x] S24 same commit as S15 (24 Dec 2026): done. `browser-keys.test.mjs` (K1 and C11 as three journeys by keys alone, disabled controls, 200 % zoom on ten routes); C3 runs as HR and as the administrator and checks focus; the organisation cases moved to `browser-org.test.mjs`. Keyboard and accessibility pass (sonnet). needs: S15.
   Work: K1; C11 final; every route in C3 with `checkPage`; focus after each route change,
   dialog close and delete; every disabled control has a reason; `ShortcutHelp` lists all
   shortcuts; 200 % zoom on five routes. Fix what is found; findings on Klar to FINDINGS.md.

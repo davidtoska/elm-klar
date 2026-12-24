@@ -364,6 +364,21 @@ func TestMessagesInNorwegian(t *testing.T) {
 		{"departments", r.hr.sendWith("GET", "/api/departments/99999", nil, "", nb)},
 		{"employee form", r.hr.sendWith("POST", "/api/departments", validDept(""), "nb-1", nb)},
 		{"roles", r.hr.sendWith("PUT", "/api/roles/grants", map[string]any{"changes": []any{}}, "nb-2", nb)},
+		{"job change", r.hr.sendWith("POST", "/api/employees/30/changes", map[string]any{"effectiveFrom": "2026-07-01", "reason": "nope", "title": "Lead"}, "nb-3", nb)},
+		{"termination", r.hr.sendWith("POST", "/api/employees/30/termination", map[string]any{"lastDay": "2020-01-01", "reason": "nope"}, "nb-4", nb)},
+		{"leave request", r.employee.sendWith("POST", "/api/leave/requests", map[string]any{"type": "vacation", "startDate": "2026-07-10", "endDate": "2026-07-01"}, "nb-5", nb)},
+		{"calendar", r.hr.sendWith("GET", "/api/leave/calendar?from=nope", nil, "", nb)},
+		{"documents", r.hr.sendWith("GET", "/api/documents?category=nope", nil, "", nb)},
+		{"checklists", r.hr.sendWith("GET", "/api/checklists/99999", nil, "", nb)},
+		{"goals", r.hr.sendWith("GET", "/api/goals/99999", nil, "", nb)},
+		{"pay", r.employee.sendWith("GET", "/api/pay", nil, "", nb)},
+		{"pay round", r.hr.sendWith("GET", "/api/pay-rounds/99999", nil, "", nb)},
+		{"organisation", r.hr.sendWith("GET", "/api/org?asOf=nope", nil, "", nb)},
+		{"proposals", r.hr.sendWith("GET", "/api/proposals/99999", nil, "", nb)},
+		{"views", r.hr.sendWith("DELETE", "/api/saved-views/99999", nil, "nb-6", nb)},
+		{"users", r.hr.sendWith("GET", "/api/users/99999", nil, "", nb)},
+		{"audit", r.hr.sendWith("GET", "/api/audit?from=nope", nil, "", nb)},
+		{"reports", r.hr.sendWith("GET", "/api/reports/absence?from=nope", nil, "", nb)},
 		{"session", (&client{t: t, base: r.hr.base}).sendWith("GET", "/api/session", nil, "", nb)},
 	}
 	for _, c := range cases {
@@ -373,7 +388,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 		if c.got.status < 400 || msg == "" {
 			t.Fatalf("%s: %d %s", c.name, c.got.status, c.got.raw)
 		}
-		for _, word := range []string{"The ", "You ", "Sign in", "Check the", "Enter "} {
+		for _, word := range []string{"The ", "You ", "Sign in", "Check the", "Enter ", "Choose ", "This ", "Use ", "Only ", "must "} {
 			if len(msg) >= len(word) && msg[:len(word)] == word {
 				t.Fatalf("%s is still English: %q", c.name, msg)
 			}
