@@ -160,6 +160,8 @@ func (s *Server) registerTable() {
 	s.read("GET /api/dashboard/manager", "report.read", s.dashManager)
 	s.read("GET /api/reports/on-time", "report.read", s.reportOnTime)
 	s.read("GET /api/reports/on-time/export.csv", "export.csv", s.reportOnTimeExport)
+	s.read("GET /api/reports/utilisation", "report.read", s.reportUtilisation)
+	s.read("GET /api/reports/utilisation/export.csv", "export.csv", s.reportUtilisationExport)
 	s.read("GET /api/reports/failures", "report.read", s.reportFailures)
 	s.read("GET /api/reports/failures/export.csv", "export.csv", s.reportFailuresExport)
 	s.read("GET /api/search", anySignedIn, s.search)

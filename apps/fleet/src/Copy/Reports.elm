@@ -16,6 +16,57 @@ word locale key =
         "onTimeSubtitle" ->
             pick locale "Stopp med leveringsvindu som kom fram i vinduet, i en periode." "Stops with a delivery window that arrived inside it, over a period."
 
+        "utilisationTitle" ->
+            pick locale "Utnyttelse og kostnad" "Utilisation and cost"
+
+        "utilisationSubtitle" ->
+            pick locale "Hvor fulle bilene kjører, hvor mye en time og en kilometer gir, og hva et stopp koster." "How full the vehicles drive, what an hour and a kilometre give, and what a stop costs."
+
+        "utilisationTable" ->
+            pick locale "Utnyttelse" "Utilisation"
+
+        "costChart" ->
+            pick locale "Kostnad per stopp, de 20 høyeste" "Cost per stop, the 20 highest"
+
+        "cost" ->
+            pick locale "Kostnad" "Cost"
+
+        "costPerStop" ->
+            pick locale "Per stopp" "Per stop"
+
+        "loadFactor" ->
+            pick locale "Last" "Load"
+
+        "stopsPerHour" ->
+            pick locale "Stopp per kjøretime" "Stops per driving hour"
+
+        "stopsHour" ->
+            pick locale "Stopp per time" "Stops per hour"
+
+        "kmPerStop" ->
+            pick locale "Km per stopp" "Km per stop"
+
+        "daysUsed" ->
+            pick locale "Dager i bruk" "Days in use"
+
+        "workShare" ->
+            pick locale "Arbeid av vakten" "Work of the shift"
+
+        "routes" ->
+            pick locale "Ruter" "Routes"
+
+        "stops" ->
+            pick locale "Stopp" "Stops"
+
+        "vehicleKind" ->
+            pick locale "Biltype" "Vehicle kind"
+
+        "vehicle" ->
+            pick locale "Bil" "Vehicle"
+
+        "nobody" ->
+            pick locale "Ingen" "None"
+
         "failuresTitle" ->
             pick locale "Mislykkede leveringer" "Failed deliveries"
 

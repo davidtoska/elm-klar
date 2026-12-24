@@ -267,7 +267,7 @@ enterScreens user model =
     else if Route.key model.route == "maintenance" && List.member "maintenance.read" user.permissions then
         Just (maintenanceStep model Maintenance.open)
 
-    else if List.member (Route.key model.route) [ "reports-on-time", "reports-failures" ] && List.member "report.read" user.permissions then
+    else if List.member (Route.key model.route) [ "reports-on-time", "reports-failures", "reports-utilisation" ] && List.member "report.read" user.permissions then
         Just (reportsStep model (ReportScreens.enter (Types.context model) model.query model.route model.reports))
 
     else if Route.key model.route == "work-orders" && List.member "maintenance.read" user.permissions then

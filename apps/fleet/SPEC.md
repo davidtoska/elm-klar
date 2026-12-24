@@ -75,6 +75,13 @@ The navigation is built from permissions: an entry shows only with its read perm
     An arrival or a result without a network is kept on the page with its Idempotency-Key and sent in order when the run sheet
     answers, every 15 seconds, or by "Send now"; a refused one says why. Closing the tab loses what is not sent.
 
+21. built (D5, 24 Dec 2026): Utilisation and cost `/reports/utilisation` (plan screen 30, `report.read`): the period, the depot and
+    a grouping by vehicle kind, vehicle, driver or depot, all in the address. Tiles: cost, cost per stop, load (the heaviest load
+    of each route against its vehicle), stops per driving hour with kilometres per stop. A chart of the 20 highest costs per stop
+    and a table with, by grouping, the days in use of the days the depot drove and the vehicle was not in the workshop, and the
+    work of the shift (driving and service of the shift without its break). The footer equals the headline in every grouping.
+    The cost of a route is the dashboard's: the vehicle's day and kilometres and the driver's paid minutes. CSV export.
+
 20. built (D4, 24 Dec 2026): The schedule has three views (`SegmentedControl`): Day as before; Week, one row per driver with the
     planned hours against the contract (a warning over it), the shift or the absence of each day and, under each day, the routes
     that have a driver on duty; By vehicle, the vehicles of the depot as columns with the day's routes. A shift in the week opens

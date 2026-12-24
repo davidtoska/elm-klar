@@ -187,6 +187,7 @@ sections ctx user =
           , List.filterMap identity
                 [ item "report.read" Route.ReportOnTime (ReportWords.word locale "onTimeTitle") Icon.barChart
                 , item "report.read" Route.ReportFailures (ReportWords.word locale "failuresTitle") Icon.pieChart
+                , item "report.read" Route.ReportUtilisation (ReportWords.word locale "utilisationTitle") Icon.trendUp
                 ]
           )
         , ( AdminWords.word locale "section"

@@ -133,7 +133,7 @@ test('F29 the roles matrix equals the API, the rules page shows the limits and t
 test('C8 roles: entries, buttons, addresses and the API follow the permissions', { timeout: 300000 }, async () => {
   const navigation = () => page.evaluate(`Array.from(document.querySelectorAll('nav a')).map(a => a.getAttribute('href').replace(/\\d{4}-\\d\\d-\\d\\d/, 'day'))`);
   const offered = {
-    vera: ['/', '/orders', '/customers', '/plan/day', '/routes', '/dispatch/day', '/exceptions', '/maintenance', '/vehicles', '/drivers', '/schedule', '/reports/on-time', '/reports/failures', '/settings'],
+    vera: ['/', '/orders', '/customers', '/plan/day', '/routes', '/dispatch/day', '/exceptions', '/maintenance', '/vehicles', '/drivers', '/schedule', '/reports/on-time', '/reports/failures', '/reports/utilisation', '/settings'],
     mona: ['/maintenance', '/vehicles', '/drivers', '/schedule', '/settings'],
     ola: ['/my-route', '/settings'],
   };

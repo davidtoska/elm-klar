@@ -1,6 +1,6 @@
 module ReportScreens exposing (Model, Msg, Step, enter, init, update, view)
 
-{-| The two report screens as Main sees them (plan screens 25 and 26). Main holds one `Model`
+{-| The three report screens as Main sees them (plan screens 25, 26 and 30). Main holds one `Model`
 and takes back a `Step`: the page's command, an address to go to (a control that changed the
 query writes a new address; entering it reads the query again) and a failure that may end the session.
 -}
@@ -11,18 +11,21 @@ import Html exposing (Html)
 import Page.NotFound as NotFound
 import Page.ReportFailures as Failures
 import Page.ReportOnTime as OnTime
+import Page.ReportUtilisation as Utilisation
 import Route exposing (Route)
 
 
 type alias Model =
     { onTime : OnTime.Model
     , failures : Failures.Model
+    , utilisation : Utilisation.Model
     }
 
 
 type Msg
     = OnTimeMsg OnTime.Msg
     | FailuresMsg Failures.Msg
+    | UtilisationMsg Utilisation.Msg
 
 
 type alias Step =
@@ -31,7 +34,7 @@ type alias Step =
 
 init : Model
 init =
-    { onTime = OnTime.init, failures = Failures.init }
+    { onTime = OnTime.init, failures = Failures.init, utilisation = Utilisation.init }
 
 
 enter : Context -> String -> Route -> Model -> Step
@@ -50,6 +53,13 @@ enter ctx query route model =
                     Failures.open ctx query model.failures
             in
             { model = { model | failures = step.model }, cmd = Cmd.map FailuresMsg step.cmd, go = Nothing, expired = Nothing }
+
+        Route.ReportUtilisation ->
+            let
+                step =
+                    Utilisation.open ctx query model.utilisation
+            in
+            { model = { model | utilisation = step.model }, cmd = Cmd.map UtilisationMsg step.cmd, go = Nothing, expired = Nothing }
 
         _ ->
             { model = model, cmd = Cmd.none, go = Nothing, expired = Nothing }
@@ -72,6 +82,13 @@ update msg model =
             in
             { model = { model | failures = step.model }, cmd = Cmd.map FailuresMsg step.cmd, go = step.go, expired = step.expired }
 
+        UtilisationMsg inner ->
+            let
+                step =
+                    Utilisation.update inner model.utilisation
+            in
+            { model = { model | utilisation = step.model }, cmd = Cmd.map UtilisationMsg step.cmd, go = step.go, expired = step.expired }
+
 
 view : Context -> Route -> Model -> Html Msg
 view ctx route model =
@@ -81,6 +98,9 @@ view ctx route model =
 
         Route.ReportFailures ->
             Failures.view ctx model.failures |> Html.map FailuresMsg
+
+        Route.ReportUtilisation ->
+            Utilisation.view ctx model.utilisation |> Html.map UtilisationMsg
 
         _ ->
             NotFound.view ctx

@@ -117,6 +117,9 @@ title locale route =
         ReportFailures ->
             ReportWords.word locale "failuresTitle"
 
+        ReportUtilisation ->
+            ReportWords.word locale "utilisationTitle"
+
         WorkOrderShow _ ->
             WorkOrderWords.word locale "title"
 
@@ -214,6 +217,7 @@ type Route
     | Maintenance
     | ReportOnTime
     | ReportFailures
+    | ReportUtilisation
     | WorkOrderShow Int
     | WorkOrderNew
     | WorkOrderEdit Int
@@ -280,6 +284,7 @@ parser =
         , Parser.map Maintenance (Parser.s "maintenance")
         , Parser.map ReportOnTime (Parser.s "reports" </> Parser.s "on-time")
         , Parser.map ReportFailures (Parser.s "reports" </> Parser.s "failures")
+        , Parser.map ReportUtilisation (Parser.s "reports" </> Parser.s "utilisation")
         , Parser.map WorkOrderNew (Parser.s "work-orders" </> Parser.s "new")
         , Parser.map WorkOrderEdit (Parser.s "work-orders" </> Parser.int </> Parser.s "edit")
         , Parser.map WorkOrderShow (Parser.s "work-orders" </> Parser.int)
@@ -408,6 +413,9 @@ toPath route =
 
         ReportFailures ->
             "/reports/failures"
+
+        ReportUtilisation ->
+            "/reports/utilisation"
 
         WorkOrderShow id ->
             "/work-orders/" ++ String.fromInt id
@@ -564,6 +572,9 @@ key route =
 
         ReportFailures ->
             "reports-failures"
+
+        ReportUtilisation ->
+            "reports-utilisation"
 
         WorkOrderShow _ ->
             "work-orders"

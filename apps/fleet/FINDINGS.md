@@ -357,6 +357,14 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## D5 Utilisation and cost (24 Dec 2026)
+
+- The server sends sums and the client works out every ratio from them, so a footer over the rows and the headline are one
+  calculation. Only the cost per stop comes ready, because it is rounded to whole øre.
+- By vehicle kind there is no column for the shift: a driver may take vehicles of several kinds on different days, and a share
+  given to each kind would be invented.
+- A new report needed its key in `Reset.elm` too, or the page stayed on "Loading" without a request. The browser case found it.
+
 ## D4 The week and the vehicles (24 Dec 2026)
 
 - The plan names a `ToggleGroup`; its page says to use `SegmentedControl` when exactly one view is chosen, so that is used.

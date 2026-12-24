@@ -2066,7 +2066,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   dates in the user's language.
   Must not touch: the import; seeded order ids.
 
-- [x] HASHD4 (Week with cover, By vehicle, copy week with reasons, strict route change; 4 Go tests, browser-week 4/4) **D4 Schedule: week, vehicles, copy week** (sonnet; needs: F24)
+- [x] 64eb698d (Week with cover, By vehicle, copy week with reasons, strict route change; 4 Go tests, browser-week 4/4) **D4 Schedule: week, vehicles, copy week** (sonnet; needs: F24)
   Goal: the planner's two questions: is next week covered, and who is over hours.
   Server: `POST /api/shifts/copy-week`; week summary in `GET /api/shifts` (`cover` per day).
   Client: a `ToggleGroup` on the schedule: Day (as built), Week (the table of 5.3), By vehicle
@@ -2075,7 +2075,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   springs back with the rule (browser); the Week footer for a day equals the API's cover.
   Must not touch: `checkShift`.
 
-- [ ] **D5 Utilisation and cost report** (sonnet; needs: F28)
+- [x] HASHD5 (Money end to end, footer equals headline in four groupings, same cost as the dashboard; 2 Go tests, browser-utilisation 2/2) **D5 Utilisation and cost report** (sonnet; needs: F28)
   Goal: screen 30: load factor per vehicle kind, stops per driving hour, kilometres per stop,
   cost per stop (`km_minor`, `day_minor`, driver hours), days used of days available per
   vehicle, driving + service minutes of shift minutes per driver.

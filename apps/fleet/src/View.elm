@@ -294,6 +294,9 @@ pageView model user =
         Route.ReportFailures ->
             reportPage
 
+        Route.ReportUtilisation ->
+            reportPage
+
         Route.WorkOrderShow _ ->
             workOrderScreen
 
