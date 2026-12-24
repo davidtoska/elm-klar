@@ -296,20 +296,35 @@ html:has(.klar-modal-lock) {
 }
 .klar-toasts__alerts:not(:empty) {
   margin-bottom: var(--klar-space-2);
-}/* While a dialog is open the toasts leave the corner, where they would cover the footer buttons, and sit at the top of the window instead. */
+}/* A page with a row of form actions: the stack stands above the place the row has at the bottom of the window (sticky, or at the end of the page), so that a toast never lies on Save. From the bottom: the padding of the content, the row (its padding and one line of buttons) and a gap; on a phone the buttons often take two lines. */
+:root:has(.klar-form-actions) .klar-toasts {
+  bottom: calc(var(--klar-content-pad-wide, var(--klar-space-6)) + 2 * var(--klar-space-3) + var(--klar-control) + var(--klar-space-2));
+}
+@media (max-width: 640px) {
+  :root:has(.klar-form-actions) .klar-toasts {
+    bottom: calc(var(--klar-space-4) + 2 * var(--klar-space-3) + 2 * var(--klar-control) + 2 * var(--klar-space-2));
+  }
+}/* While a dialog is open the toasts leave the corner, where they would cover the footer buttons, and sit at the top of the window instead. A dialog is centred, so its footer is always below the middle of the window: the stack ends above it and scrolls when there are more toasts than that. */
 :root:has(.klar-modal-lock) .klar-toasts {
-  top: var(--klar-space-4);
+  --_top: var(--klar-space-4);
+  top: var(--_top);
   bottom: auto;
   left: 0;
   right: 0;
   margin-inline: auto;
-}/* Beside a drawer they go to the other side of the window, at the bottom, so that the title and the close button of the drawer stay in reach. On a narrow screen the drawer fills the window and they are at the top again. */
+  max-height: calc(50vh - var(--_top));
+  max-height: calc(50dvh - var(--_top));
+  overflow: hidden auto;
+}
+:root:has(.klar-modal-lock) .klar-toast { flex: none; }/* Beside a drawer they go to the other side of the window, at the bottom, so that the title and the close button of the drawer stay in reach. On a narrow screen the drawer fills the window and they are at the top again. */
 :root:has(.klar-modal--side.klar-modal--right) .klar-toasts {
   top: auto;
   bottom: var(--klar-space-4);
   left: var(--klar-space-4);
   right: auto;
   margin-inline: 0;
+  max-height: none;
+  overflow: visible;
 }
 :root:has(.klar-modal--side.klar-modal--left) .klar-toasts {
   top: auto;
@@ -317,15 +332,22 @@ html:has(.klar-modal-lock) {
   left: auto;
   right: var(--klar-space-4);
   margin-inline: 0;
-}
+  max-height: none;
+  overflow: visible;
+}/* On a phone a dialog fills the width, so the top of the window is its title and its close button: the stack starts below that header (its padding, the 32px of the close button and the edge of the dialog). */
 @media (max-width: 640px) {
+  :root:has(.klar-modal-lock) .klar-toasts,
   :root:has(.klar-modal--side.klar-modal--right) .klar-toasts,
   :root:has(.klar-modal--side.klar-modal--left) .klar-toasts {
-    top: var(--klar-space-4);
+    --_top: calc(var(--klar-control) + 2 * var(--klar-space-3) + 2 * var(--klar-space-2));
+    top: var(--_top);
     bottom: auto;
     left: 0;
     right: 0;
     margin-inline: auto;
+    max-height: calc(50vh - var(--_top));
+    max-height: calc(50dvh - var(--_top));
+    overflow: hidden auto;
   }
 }
 .klar-toast {
@@ -400,6 +422,10 @@ html:has(.klar-modal-lock) {
 .klar-popover__popup {
   padding: 0;
   outline: none;
+}/* A panel that would touch the edge of the window counts as one that does not fit: the margin on the side it grows to is part of the test. */
+@supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
+  .klar-popover__popup { margin-right: var(--klar-space-2); }
+  .klar-popover__popup.klar-popup--end { margin-right: 0; margin-left: var(--klar-space-2); }
 }
 .klar-popover__header {
   display: flex;

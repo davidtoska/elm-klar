@@ -2,7 +2,7 @@ module Klar.Toast exposing
     ( view
     , State, Msg, init, update, setMaxVisible, count, queued, focus
     , push, dismiss, dismissAll
-    , Attribute, title, message, action, key
+    , Attribute, title, message, action, key, onDismiss
     , tone, duration, sticky
     , settings
     )
@@ -67,12 +67,13 @@ bar with it. The timer of a toast stops while focus is in it.
 Render the stack once, always, near the root of the application: it is the live
 region that screen readers listen to. Put it in the list of overlays of
 [`Overlay.host`](Klar-Overlay#host), so that the toasts stay usable while a dialog
-is open: they move out of the corner (to the top of the window, or to the other side
-of a drawer) and `Tab` reaches them after the footer of the dialog. New toasts are
+is open: they move out of the corner (see `view`) and `Tab` reaches them after the
+footer of the dialog. New toasts are
 announced politely, without interrupting what the screen reader is saying; a
 `Danger` toast is announced at once. A toast that goes away is not announced, and
 neither are the ones that stay. Every toast has a close button, and one with an
-action has a button for it; both can be reached with `Tab`. When the toast that has
+action has a button for it; both can be reached with `Tab`, and `Escape` on either
+closes the toast. When the toast that has
 focus goes away (it was closed, its action ran, or the application dismissed it),
 focus moves to the next toast, or back to where it was before it came into the
 stack (to the start of the page content when that element has no id), never to the
@@ -98,7 +99,7 @@ raise the limit).
 
 # Content
 
-@docs Attribute, title, message, action, key
+@docs Attribute, title, message, action, key, onDismiss
 
 
 # Tone and time
@@ -126,6 +127,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -175,6 +177,7 @@ type alias Item msg =
     , message : String
     , action : Maybe ( String, msg )
     , key : Maybe String
+    , onDismiss : Maybe msg
     , duration : Maybe Int
     , hovered : Bool
     , focused : Bool
@@ -494,6 +497,7 @@ push attributes (State previous) =
             , message = config.message
             , action = config.action
             , key = config.key
+            , onDismiss = config.onDismiss
             , duration = resolveDuration config
             , hovered = False
             , focused = False
@@ -708,6 +712,7 @@ type alias Config msg =
     , message : String
     , action : Maybe ( String, msg )
     , key : Maybe String
+    , onDismiss : Maybe msg
     , duration : Maybe (Maybe Int)
     , locale : Locale
     }
@@ -721,6 +726,7 @@ configure attributes =
         , message = ""
         , action = Nothing
         , key = Nothing
+        , onDismiss = Nothing
         , duration = Nothing
         , locale = Locale.default
         }
@@ -783,6 +789,29 @@ key value =
     Attribute (\config -> { config | key = Just value })
 
 
+{-| Sent when the user closes the toast: with its close button, or with `Escape` while
+focus is in it. For a notice that must not come back once it has been put away, such as a
+reminder that is marked as read on the server:
+
+    Toast.push
+        [ Toast.sticky
+        , Toast.key ("reminder-" ++ reminder.id)
+        , Toast.title reminder.title
+        , Toast.onDismiss (ReminderRead reminder.id)
+        ]
+        model.toasts
+
+It is not sent when the toast goes away without the user: its time ran out, a toast with
+the same `key` replaced it, or the application called `dismiss` or `dismissAll`. The
+action button does not send it either; it sends its own message. By default nothing is
+sent.
+
+-}
+onDismiss : msg -> Attribute msg
+onDismiss msg =
+    Attribute (\config -> { config | onDismiss = Just msg })
+
+
 {-| Dismiss after this many milliseconds, whatever the tone. The timer stops
 while the pointer is over the toast or focus is inside it.
 -}
@@ -818,10 +847,21 @@ Put it in the list of overlays of [`Overlay.host`](Klar-Overlay#host) (or
 `AppShell.overlays`), always, even when there are no toasts: it is the live region
 screen readers listen to. Of the attributes only `settings` has an effect here.
 
-While a dialog is open the stack moves to the top of the window, so that it never
-covers the footer buttons; beside a drawer it goes to the bottom of the other side of
-the window, so that the title and the close button of the drawer stay in reach (on a
-narrow screen, where the drawer fills the window, it is at the top). It becomes the last stop of the dialog's
+**Where the toasts are.** The stack takes clicks only on the toasts themselves.
+
+  - On a page: the bottom right corner. When the page has a row of form actions
+    ([`FormLayout.actions` or `stickyActions`](Klar-Form-Layout#stickyActions)) the
+    stack stands above the place that row has at the bottom of the window, so Save can
+    be pressed. Any other button in that corner is under a toast while it shows: say
+    "saved" on the page (`FormLayout.status`) when the next click is likely there.
+  - While a dialog is open: the top of the window, in the middle. It never reaches below
+    the middle of the window (more toasts scroll), so it never covers the footer buttons
+    of a `Modal` or a `ConfirmDialog`. On a phone it is under the header of the dialog,
+    so the title and the close button stay free too.
+  - Beside a drawer: the bottom of the other side of the window. On a phone, where the
+    drawer fills the window, as for a dialog.
+
+It becomes the last stop of the dialog's
 `Tab` loop: after the footer, `Tab` goes through the toasts (the action and the
 close button of each) and then to the first element of the dialog again.
 
@@ -951,6 +991,28 @@ cameFromDecoder stackId =
 
 viewItem : (Msg -> msg) -> Locale -> String -> Item msg -> Html msg
 viewItem toMsg language stackId item =
+    let
+        -- As with a click on the action: the button that has focus sends the
+        -- application's message, and the same event bubbles on and dismisses.
+        escape =
+            case item.onDismiss of
+                Just msg ->
+                    [ Event.on "keydown" (Escape.unused msg) ]
+
+                Nothing ->
+                    []
+
+        closeButton msg =
+            Button.iconOnly
+                [ Button.ghost
+                , Button.small
+                , Button.id (closeId stackId item.id)
+                , Button.onClick msg
+                , Button.htmlAttrs escape
+                ]
+                Icon.close
+                (Locale.pick language { nb = "Lukk varsel", en = "Dismiss notification" })
+    in
     Html.div
         [ Internal.cls [ "klar-toast", "klar-toast--" ++ Internal.toneSuffix item.tone ]
         , Attr.id (toastId stackId item.id)
@@ -958,6 +1020,7 @@ viewItem toMsg language stackId item =
         , Events.onMouseLeave (toMsg (Hover item.id False))
         , Event.on "focusin" (Decode.succeed (toMsg (Focused item.id True)))
         , Event.on "focusout" (Decode.succeed (toMsg (Focused item.id False)))
+        , Event.preventDefaultOn "keydown" (Escape.unused ( toMsg (Dismiss item.id), True ))
         ]
         [ Html.span [ Internal.cls [ "klar-toast__icon" ] ] [ Icon.sized Icon.Medium (iconFor item.tone) ]
         , Html.div [ Internal.cls [ "klar-toast__content" ] ]
@@ -971,19 +1034,18 @@ viewItem toMsg language stackId item =
                         [ Internal.cls [ "klar-toast__actions" ]
                         , Events.onClick (toMsg (Dismiss item.id))
                         ]
-                        [ Button.view [ Button.small, Button.id (actionId stackId item.id), Button.onClick msg ] label ]
+                        [ Button.view [ Button.small, Button.id (actionId stackId item.id), Button.onClick msg, Button.htmlAttrs escape ] label ]
 
                 Nothing ->
                     Html.text ""
             ]
-        , Button.iconOnly
-            [ Button.ghost
-            , Button.small
-            , Button.id (closeId stackId item.id)
-            , Button.onClick (toMsg (Dismiss item.id))
-            ]
-            Icon.close
-            (Locale.pick language { nb = "Lukk varsel", en = "Dismiss notification" })
+        , case item.onDismiss of
+            Just msg ->
+                Html.div [ Internal.cls [ "klar-contents" ], Events.onClick (toMsg (Dismiss item.id)) ]
+                    [ closeButton msg ]
+
+            Nothing ->
+                closeButton (toMsg (Dismiss item.id))
         ]
 
 

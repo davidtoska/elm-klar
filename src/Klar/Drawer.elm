@@ -51,6 +51,58 @@ outside the form's `<form>` element, so the button cannot be `Button.submit`: gi
 `Button.onClick SaveClicked` (the same message as `FormLayout.onSubmit SaveClicked`,
 which handles Enter in a field), and `Button.loading` while saving.
 
+**A form that must not be lost.** By default `Escape` and a click on the backdrop close
+the drawer, and what was typed goes with it. Ask first when the form has changed, with
+`onRequestClose`, [`Form.isDirty`](Klar-Form#isDirty) and a
+[Klar.ConfirmDialog](Klar-ConfirmDialog):
+
+    -- the form changed: ask first; otherwise close at once
+    CloseRequested ->
+        if Form.isDirty model.form then
+            let
+                ( discard, cmd ) =
+                    ConfirmDialog.open (Drawer.closeButtonId model.drawer) model.discard
+            in
+            ( { model | discard = discard }, Cmd.map DiscardMsg cmd )
+
+        else
+            update Discarded model
+
+    -- the confirm button of the question. Only the command of the drawer is run: it
+    -- gives focus back to the button that opened it.
+    Discarded ->
+        let
+            ( discard, _ ) =
+                ConfirmDialog.close model.discard
+
+            ( drawer, cmd ) =
+                Drawer.close model.drawer
+        in
+        ( { model | discard = discard, drawer = drawer, form = Form.init goalForm }
+        , Cmd.map DrawerMsg cmd
+        )
+
+    -- view: the question after the drawer in the list of overlays
+    [ Drawer.view DrawerMsg
+        [ Drawer.onRequestClose CloseRequested
+        , Drawer.footer
+            [ Button.view [ Button.onClick CloseRequested ] "Cancel"
+            , Button.view [ Button.primary, Button.onClick SaveGoal ] "Save"
+            ]
+        ]
+        model.drawer
+        "New goal"
+        [ goalFields model.form ]
+    , ConfirmDialog.view DiscardMsg
+        [ ConfirmDialog.message "What you have typed is not saved."
+        , ConfirmDialog.confirmLabel "Discard"
+        , ConfirmDialog.cancelLabel "Keep editing"
+        , ConfirmDialog.onConfirm Discarded
+        ]
+        model.discard
+        "Discard the changes?"
+    ]
+
 A drawer is a [Klar.Modal](Klar-Modal) shown along the right or left edge of
 the window. It has the same state and the same attributes, and it behaves the
 same way: focus moves in when it opens, `Tab` stays inside, focus returns to
@@ -174,7 +226,13 @@ type alias Attribute msg =
 
 
 {-| A closed drawer. The `String` is the DOM id of the drawer and must be
-unique on the page.
+unique on the page. Its parts get ids made from it, which no other element may have:
+`<id>-title`, `<id>-body`, `<id>-close` and `<id>-end` (see
+[`Modal.init`](Klar-Modal#init)). So end it with `-dialog` or `-drawer`: in a drawer
+called `order`, the field `order-title` of a form would lose its label.
+
+    Drawer.init "order-drawer"
+
 -}
 init : String -> State
 init =
@@ -199,6 +257,10 @@ when you create the state:
 When the place depends on the row that is opened, set it right before `open`:
 
     Drawer.open "order-1042-row" (Drawer.setInitialFocus [ "order-note" ] model.drawer)
+
+A field that is drawn later, when the data of the drawer has come, is not found by this:
+call [`Klar.focus`](Klar#focus) in the update branch of the answer
+(`Klar.focus "order-note" NoOp`).
 
 -}
 setInitialFocus : List String -> State -> State

@@ -211,7 +211,20 @@ type Phase
 
 
 {-| A closed dialog. The id must be unique on the page: it is the DOM id of the
-dialog, and the ids of the parts inside it start with it.
+dialog. Its parts get ids made from it, which no other element may have (a browser test
+finds the buttons by them):
+
+  - `<id>-confirm` and `<id>-cancel`: the two buttons
+  - `<id>-phrase`: the field of `typeToConfirm`
+  - `<id>-message` and `<id>-consequences`: the texts
+  - `<id>-title`, `<id>-body`, `<id>-close` and `<id>-end`: as in every
+    [`Modal`](Klar-Modal#init)
+
+So end the id with `-dialog`: a page button `delete-confirm` and a dialog `delete` would
+have the same id.
+
+    ConfirmDialog.init "delete-dialog"
+
 -}
 init : String -> State
 init id =

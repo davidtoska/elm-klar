@@ -30,8 +30,10 @@ type alias StateParts msg =
     , onSidebarLinkKey : String -> msg
     , tipsHidden : Bool
     , onTipsHidden : Bool -> msg
-    , watchingFocus : Bool
+    , focusWatch : Maybe Int
     , onFocusLost : msg
+    , takingFocus : Bool
+    , onFocusTakenFrom : String -> msg
     }
 
 
@@ -154,4 +156,8 @@ type alias Inner page =
     -- content. `n` tells the timer that ends this watch from an older one.
     , focusWatch : Maybe Int
     , focusWatches : Int
+
+    -- The watch is sending focus to the content. If something on the page got focus in the
+    -- same frame, the content area reports what it took it from, and that gets it back.
+    , takingFocus : Bool
     }

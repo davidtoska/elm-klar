@@ -85,6 +85,14 @@ on the element of the row that takes the focus). In a long list that has its own
 focus, put `attrs` on the items instead and give them `tabindex` yourself. A
 "⋯" button or a keyboard shortcut opens the same menu with `openFor`.
 
+**In a browser test** press the real right button, down and up, over the element: the
+browser then sends `contextmenu` itself (Windows on the release, macOS and Linux on the
+press). Chrome's DevTools protocol does it with `Input.dispatchMouseEvent`,
+`mousePressed` and then `mouseReleased`, both with `button: "right"`; in Playwright it is
+`click({ button: "right" })`. A plain `contextmenu` event made with `dispatchEvent` says
+nothing of a right button and counts as the context menu key, which opens the menu with
+its first item highlighted. The menu is the element with `role="menu"`.
+
 When a menu item opens a dialog, give the dialog to
 [`Overlay.host`](Klar-Overlay#host): the page behind it is then `inert`, so closing
 the menu cannot take focus back from the dialog (the same holds for

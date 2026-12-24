@@ -320,6 +320,23 @@ table {
 .klar-popup--wide {
   min-width: max(100%, 320px);
 }
+/* A popup that fits neither from the left nor from the right edge of its anchor (a 400px panel from a button in the middle of a phone's top bar) is centred on the anchor and shifted into the window, below or above. */
+@position-try --klar-popup-below-shift {
+  top: anchor(bottom);
+  bottom: auto;
+  left: var(--klar-space-2);
+  right: var(--klar-space-2);
+  margin: var(--klar-space-1) 0 0;
+  justify-self: anchor-center;
+}
+@position-try --klar-popup-above-shift {
+  top: auto;
+  bottom: anchor(top);
+  left: var(--klar-space-2);
+  right: var(--klar-space-2);
+  margin: 0 0 var(--klar-space-1);
+  justify-self: anchor-center;
+}
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-anchor {
     anchor-name: --klar-anchor;
@@ -334,7 +351,7 @@ table {
     bottom: auto;
     margin-top: var(--klar-space-1);
     min-width: anchor-size(width);
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --klar-popup-below-shift, --klar-popup-above-shift;
   }
   .klar-popup--end {
     left: auto;

@@ -106,6 +106,7 @@
 }
 .klar-app-shell__bar-end { justify-content: flex-end; }
 .klar-app-shell__bar-middle { min-width: 0; }
+.klar-app-shell__toggle { flex: none; }
 .klar-app-shell__toggle--narrow { display: none; }/* Only the menu button shows that it is on (the drawer is open). The sidebar toggle is expanded most of the time (aria-expanded="true" while the sidebar is not collapsed), so it keeps the look of the other quiet buttons. */
 .klar-app-shell__toggle[aria-expanded="true"]:not(.klar-app-shell__toggle--wide) { background: var(--klar-gray-100); color: var(--klar-text); }
 .klar-app-shell__brand {
@@ -261,13 +262,22 @@
 @container klar-app-shell (min-width: 900px) {
   .klar-app-shell--collapsed .klar-app-shell__sidebar { width: var(--klar-sidebar-w-collapsed); }
 }/* narrow: the sidebar is a drawer */
-@container klar-app-shell (max-width: 899px) {/* the start cell gives way first: the brand name is cut with an ellipsis, then disappears, but nothing ever overlaps */
+@container klar-app-shell (max-width: 899px) {/* the start cell gives way first: the brand name is cut with an ellipsis, then disappears. When the actions still do not fit beside the user they go under it (wrap-reverse: the last line is the top one), and the bar grows with them; nothing ever overlaps */
   .klar-app-shell__bar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    display: flex;
+    align-items: flex-start;
+    height: auto;
+    min-height: var(--klar-header-h);
     column-gap: var(--klar-space-2);
-    padding: 0 var(--klar-space-2);
+    padding: calc((var(--klar-header-h) - var(--klar-control) - 1px) / 2) var(--klar-space-2);
   }
-  .klar-app-shell__bar-start { min-width: 0; }
+  .klar-app-shell__bar-start,
+  .klar-app-shell__bar-middle,
+  .klar-app-shell__user { min-height: var(--klar-control); }
+  .klar-app-shell__bar-start { flex: 1 1000 auto; min-width: calc(4 * var(--klar-control)); }
+  .klar-app-shell__bar-middle { flex: none; align-items: center; }
+  .klar-app-shell__bar-end { flex: 0 1 auto; min-width: 0; flex-wrap: wrap-reverse; }
+  .klar-app-shell__actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
   .klar-app-shell__brand { min-width: 0; }
   .klar-app-shell__toggle--wide { display: none; }
   .klar-app-shell__toggle--narrow { display: inline-flex; }
@@ -314,6 +324,7 @@
   .klar-app-shell__brand-name { max-width: 14ch; }
 }/* On a phone there is no room for the name ("Ac..." looks broken). When the brand has a logo (brandLink adds --logo), the logo stands for the name, which stays in the link for screen readers. A brand without a logo keeps its name: it is all there is to show, and the rule above cuts it with an ellipsis. */
 @container klar-app-shell (max-width: 429px) {
+  .klar-app-shell__bar-start { min-width: calc(2 * var(--klar-control) + var(--klar-space-3)); }
   .klar-app-shell__brand-link--logo .klar-app-shell__brand-name {
     position: absolute;
     width: 1px;
@@ -937,6 +948,8 @@
 @media (hover: hover) {
   .klar-tabs__tab:hover { color: var(--klar-text); }
 }
+/* a strip wider than its container starts at the active tab (Tabs.links has no state, so no reveal) */
+.klar-tabs__tab--active { scroll-initial-target: nearest; }
 /* Tabs.links: the tabs are links, never underlined */
 a.klar-tabs__tab,
 a.klar-tabs__tab:hover { text-decoration: none; }
@@ -1294,6 +1307,7 @@ a.klar-tabs__tab:hover { text-decoration: none; }
   min-width: 0;
 }
 .klar-stepper__head {
+  position: relative; /* the hidden status text ("completed") scrolls with its step, not outside the row */
   display: flex;
   align-items: center;
   gap: var(--klar-space-2h);
@@ -1409,27 +1423,45 @@ button.klar-stepper__head:disabled { cursor: not-allowed; }
   flex: none;
   background: var(--klar-gray-300);
 }
-.klar-stepper__step--passed > .klar-stepper__line { background: var(--klar-primary); }/* horizontal: markers in a row, connected by a thin line that takes the room left. With very many steps the row scrolls sideways (the padding keeps the focus ring and the marker glow from being clipped). */
+.klar-stepper__step--passed > .klar-stepper__line { background: var(--klar-primary); }/* horizontal: markers in a row, connected by a thin line that takes the room left. With very many steps the row scrolls sideways (the padding keeps the focus ring and the marker glow from being clipped). The row is a size container for its steps (see the narrow row below); the intrinsic size stands in for the content that the containment hides, where a parent asks for it. */
 .klar-stepper--horizontal {
+  container: klar-stepper / inline-size;
+  contain-intrinsic-inline-size: 640px;
   flex-direction: row;
   padding: var(--klar-space-1);
   margin: calc(var(--klar-space-1) * -1);
   overflow-x: auto;
 }
-.klar-stepper--horizontal .klar-stepper__step {
+.klar-stepper--horizontal .klar-stepper__step {/* a step with its label takes its marker, a stretch of line and enough of the label to read it ("Contact", not "C..."). --_room is very large when all the steps (--klar-steps of them) have that in the row and negative when they do not: a clamp around it is then its upper or its lower end */
+  --_labelled: calc(var(--_marker) + 100px);
+  --_room: calc((100cqi - var(--klar-steps, 1) * var(--_labelled)) * 999);
   flex: 1 1 0;
-  align-items: center;/* a step never gets narrower than its marker, a stretch of line and enough of the label to read it ("Contact", not "C..."): when the steps do not fit the row scrolls sideways instead */
-  min-width: calc(var(--_marker) + 100px);
+  align-items: center;
+  min-width: var(--_labelled);
 }/* the last step has no line after it: it keeps the width of its label */
 .klar-stepper--horizontal .klar-stepper__step--last {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: var(--_marker);
 }
 .klar-stepper--horizontal .klar-stepper__line {
   flex: 1 1 24px;
-  min-width: 12px;
+  min-width: 8px;
   height: 1px;
-  margin: 0 var(--klar-space-2);
+  margin: 0 clamp(2px, var(--_room), var(--klar-space-2));
+}/* No room for every label: only the current step (whatever its state, so aria-current and not the class) shows its label, and the others are markers. Their labels have no width but stay in the page for a screen reader, and in the tooltip. */
+.klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) {
+  min-width: clamp(calc(var(--_marker) + 18px), var(--_room), var(--_labelled)); /* the space after the marker, 8px of line and its margins */
+  max-width: clamp(calc(2.5 * var(--_marker)), var(--_room), 100%);
+}
+.klar-stepper--horizontal .klar-stepper__step--last:not([aria-current], :has(> [aria-current])) { min-width: var(--_marker); }
+.klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) > .klar-stepper__head {
+  flex: 0 1 auto;
+  gap: clamp(0px, var(--_room), var(--klar-space-2h));
+  min-width: calc(var(--_marker) + var(--klar-space-1h));
+}
+.klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) .klar-stepper__text {
+  max-width: clamp(0px, var(--_room), 1000px); /* a length, not a percentage: it has to count in the width of the head too */
+  overflow: hidden;
 }/* vertical: markers in a column, the line runs down from the marker */
 .klar-stepper--vertical { flex-direction: column; }
 .klar-stepper--vertical .klar-stepper__step {

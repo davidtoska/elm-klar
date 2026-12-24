@@ -792,15 +792,16 @@ recent value =
 
 
 {-| The hint in the empty search box. The default is "Search commands and
-content ...".
+content ...". A text given here is also the accessible name of the search box.
 -}
 placeholder : String -> Attribute msg
 placeholder value =
     Attribute (\config -> { config | placeholder = Just value })
 
 
-{-| The accessible name of the dialog and of its list, which only a screen reader
-hears. The default is "Command palette".
+{-| The accessible name of the dialog, of its list and of the search box (unless a
+`placeholder` is given, which then names the box), which only a screen reader hears. The
+default is "Command palette".
 -}
 ariaLabel : String -> Attribute msg
 ariaLabel value =
@@ -1127,7 +1128,7 @@ focusGuard lost =
 viewSearch :
     (Msg -> msg)
     -> Config msg
-    -> { a | placeholder : String, clear : String }
+    -> { a | placeholder : String, label : String, clear : String }
     -> { b | id : String, query : String }
     -> Maybe (Placed msg)
     -> Bool
@@ -1143,6 +1144,7 @@ viewSearch toMsg config language state activeEntry hasList runMsg hasRetry =
              , Attr.type_ "text"
              , Attr.value state.query
              , Attr.placeholder (Maybe.withDefault language.placeholder config.placeholder)
+             , Attr.attribute "aria-label" (firstOf [ config.placeholder, config.label ] language.label)
              , Attr.attribute "role" "combobox"
              , Attr.attribute "aria-autocomplete" "list"
              , Attr.attribute "aria-expanded"
@@ -1202,6 +1204,13 @@ viewSearch toMsg config language state activeEntry hasList runMsg hasRetry =
             -- a hint for the eye; the dialog itself says that Escape closes it
             Html.span [ Internal.cls [ "klar-palette__esc" ], Attr.attribute "aria-hidden" "true" ] [ Internal.kbd "Esc" ]
         ]
+
+
+{-| The first text that is given, or else the fallback.
+-}
+firstOf : List (Maybe String) -> String -> String
+firstOf texts fallback =
+    List.filterMap identity texts |> List.head |> Maybe.withDefault fallback
 
 
 {-| The keys of the search box: `Enter` and `Tab` without modifiers, with the

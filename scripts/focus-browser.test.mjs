@@ -209,6 +209,27 @@ test('AppShell sends focus to the content after a route change', { timeout: 2400
     assert.equal(now.id, link.id);
   });
 
+  await t.test('a field the new page focuses in the frame of the shell\'s own signal keeps focus', async () => {
+    await start();
+    // Focus is on the body and a new page comes without a link. `Klar.focus` waits one frame,
+    // so a page that focuses a field just then does it right before the shell's own focus.
+    await b.evaluate(`(() => {
+      const field = document.createElement('input');
+      field.id = 'focus-test-field';
+      document.body.append(field);
+      addEventListener('animationstart', event => {
+        if (event.animationName === 'klar-focus-lost' && !window.focusSignal) { window.focusSignal = true; requestAnimationFrame(() => field.focus()); }
+      }, true);
+      document.activeElement.blur();
+    })()`);
+    const link = await otherLink();
+    await b.evaluate(`location.hash = ${JSON.stringify(link.href)}`);
+    await b.wait('window.focusSignal === true', 'the signal that nothing has focus');
+    await frames(b);
+    await frames(b);
+    await assertFocus(b, 'focus-test-field', 'after the page focused its own field');
+  });
+
   await t.test('narrow viewport: a link in the open drawer closes it and focuses the content', async () => {
     await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: false });
     try {

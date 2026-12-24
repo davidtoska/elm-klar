@@ -128,7 +128,10 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     (`<main tabindex="-1">`, as the skip link does), so the next Tab starts in the new
     page and a screen reader is in it. A control that is still there keeps focus (route
     tabs, a row that opened its detail beside the list, the side menu link chosen with
-    Enter). The shell watches for one second after the new page, so a page that waits a
+    Enter). **The page has the first word**: a field that it focuses itself
+    (`Klar.focus "search-field" NoOp` when it opens, or when its data comes) keeps the
+    focus, and no second call or pause is needed. The shell watches for one second after
+    the new page, so a page that waits a
     moment for its data before it replaces the old one is covered. Focus on the shell
     itself (with `AppShell.shortcuts`, a click on empty space in the top bar) counts as
     nothing. Moving focus to the content may scroll the window to it when the shell is
@@ -267,9 +270,10 @@ landmark of the page.
 field (`onSearch`), your `actions`, and the signed-in user (`userName`,
 `userRole`, `userAvatar`, `userMenu`). A `banner` sits above the bar. Every part
 appears only when you give it. On narrower shells the bar gives way step by step:
-below 900px the search field shrinks to an icon button, at 640px or less the name
-and role of the user disappear, and below 430px the brand name too, when
-`brandLink` has a logo to stand for it. The search field is a button that looks
+below 900px the search field shrinks to an icon button and `actions` that do not fit
+beside the rest go on a line of their own (the bar grows, nothing overlaps), at 640px
+or less the name and role of the user disappear, and below 430px the brand name too,
+when `brandLink` has a logo to stand for it. The search field is a button that looks
 like a text field: connect `onSearch` to whatever opens your search, such as a
 command palette. The shell only draws the key caps (`searchShortcut`); the
 keyboard shortcut itself belongs to the application (see
@@ -385,6 +389,7 @@ import Browser.Navigation as Nav
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.AppShell.Address as Address
 import Klar.AppShell.Helpers exposing (contentId, firstJust, initials, isJust, menuButtonId, searchId, sidebarId, spaceStep)
@@ -556,8 +561,26 @@ searchShortcut value =
 
 
 {-| Buttons at the right of the top bar, before the user: a language switch, help,
-notifications. Pass small, quiet buttons, for example
-`Button.iconOnly [ Button.ghost, Button.onClick OpenHelp ] Icon.help "Help"`.
+notifications. Default: none.
+
+On a phone there is room for two or three icon buttons beside the logo, the search and
+the user. So pass `Button.iconOnly` buttons, and put what is rarely used in `userMenu`
+or in one [`Menu.kebab`](Klar-Menu#kebab):
+
+    AppShell.actions
+        [ Button.iconOnly [ Button.ghost, Button.onClick OpenHelp ] Icon.help "Help"
+        , Menu.view MoreMsg
+            [ Menu.kebab "More"
+            , Menu.alignEnd
+            , Menu.items [ Menu.item "Keyboard shortcuts" OpenShortcuts ]
+            ]
+            model.moreMenu
+        ]
+
+Below 900px actions that do not fit go under the search and the user, on one line or
+more, and the top bar grows with them: labelled buttons are never drawn over the logo,
+but they take room from the page.
+
 -}
 actions : List (Html msg) -> Attribute msg
 actions value =
@@ -908,6 +931,7 @@ init options =
         , tipsHidden = False
         , focusWatch = Nothing
         , focusWatches = 0
+        , takingFocus = False
         }
 
 
@@ -946,6 +970,8 @@ type Msg
     | TipsHidden Bool
     | FocusLost
     | FocusWatchEnd Int
+    | FocusTakenFrom String
+    | FocusSettled
     | NoOp
 
 
@@ -1020,10 +1046,25 @@ update msg (State inner) =
         FocusLost ->
             case inner.focusWatch of
                 Just _ ->
-                    ( State { inner | focusWatch = Nothing }, focusContent inner.id NoOp, Nothing )
+                    ( State { inner | focusWatch = Nothing, takingFocus = True }
+                    , focusContent inner.id FocusSettled
+                    , Nothing
+                    )
 
                 Nothing ->
                     ( State inner, Cmd.none, Nothing )
+
+        FocusTakenFrom target ->
+            -- The page's own `Klar.focus` ran in the same frame, just before the
+            -- shell's: the page has the first word, so its element gets focus back.
+            if inner.takingFocus then
+                ( State { inner | takingFocus = False }, Internal.focus target NoOp, Nothing )
+
+            else
+                ( State inner, Cmd.none, Nothing )
+
+        FocusSettled ->
+            ( State { inner | takingFocus = False }, Cmd.none, Nothing )
 
         FocusWatchEnd watch ->
             if inner.focusWatch == Just watch then
@@ -1109,8 +1150,10 @@ state toMsg (State inner) =
                         , onSidebarLinkKey = \href -> toMsg (SidebarLinkKey href)
                         , tipsHidden = inner.tipsHidden
                         , onTipsHidden = \hidden -> toMsg (TipsHidden hidden)
-                        , watchingFocus = isJust inner.focusWatch
+                        , focusWatch = inner.focusWatch
                         , onFocusLost = toMsg FocusLost
+                        , takingFocus = inner.takingFocus
+                        , onFocusTakenFrom = \target -> toMsg (FocusTakenFrom target)
                         }
             }
         )
@@ -1484,7 +1527,16 @@ view attributes content =
                 -- last, so that it comes and goes without moving the parts before it
                 , case config.fromState of
                     Just parts ->
-                        Internal.viewIf parts.watchingFocus (focusGuard config.id parts.onFocusLost)
+                        case parts.focusWatch of
+                            Just watch ->
+                                -- keyed by the watch: a page that comes while the
+                                -- watch of the last one runs starts the wait anew
+                                Keyed.node "div"
+                                    [ Internal.cls [ "klar-contents" ] ]
+                                    [ ( String.fromInt watch, focusGuard config.id parts.onFocusLost ) ]
+
+                            Nothing ->
+                                Html.text ""
 
                     Nothing ->
                         Html.text ""
@@ -1550,6 +1602,25 @@ focusGuard shellId lost =
             )
         ]
         []
+
+
+{-| The content area got focus from an element of the page (`relatedTarget`) while the
+shell was sending it there. Plain Elm can only focus, not focus on a condition: the
+signal that nothing has focus can come in the very frame in which a `Klar.focus` of the
+page is waiting, and then the shell's own runs right after it. The element (its id) gets
+focus back. From nothing, or from the shell root, the content keeps it.
+-}
+takenFrom : String -> (String -> msg) -> Decoder msg
+takenFrom shellId toMsg =
+    Decode.at [ "relatedTarget", "id" ] Decode.string
+        |> Decode.andThen
+            (\target ->
+                if target == "" || target == shellId then
+                    Decode.fail "nothing had focus"
+
+                else
+                    Decode.succeed (toMsg target)
+            )
 
 
 {-| How long after a new page the shell watches for focus on the body: long enough for
@@ -1882,6 +1953,12 @@ viewContent config content =
                     "var(--klar-space-" ++ String.fromInt (spaceStep config.contentPadding) ++ ")"
               )
             ]
+        , case config.fromState of
+            Just parts ->
+                Internal.attrIf parts.takingFocus (Event.on "focus" (takenFrom config.id parts.onFocusTakenFrom))
+
+            Nothing ->
+                Internal.noAttr
         ]
         [ Page.view config.pageKey
             ([ Internal.cls [ "klar-app-shell__page" ]
