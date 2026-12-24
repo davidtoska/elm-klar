@@ -27,7 +27,7 @@ The grid is for typing into cells. One way for each job.
 - Server-side paging and sorting (the grid edits the rows it is given; for large sets
   the application pages and saves between pages).
 - In the first slice also: range selection, copy and paste of ranges, fill down, undo
-  (slice 2, on `Klar.History`), pinned columns, column resize, a date picker popup.
+  (slice 2, on `Klar.History`), column resize, a date picker popup.
 
 ## Decisions
 
@@ -264,6 +264,17 @@ state with
   - Parsing `Form.Submission.Problem` paths in the grid: ties the grid to one server's
     path shape and to `Klar.Form`.
 
+## An import
+
+A file read by the server and corrected in the grid before it is saved needs nothing of
+its own: the parsed rows are the grid's rows (`remote`), and what the server found wrong is
+given to `rejected` in the same update, before anything was edited. A raw text that could
+not be read has no value in the row, so its cell is empty and the problem quotes it. A
+rule of the column wins over the server's problem, so such a column is not `required`.
+`setCells` is wrong here: it is the user's change ("Changed 3 cells"), and an undo empties
+the grid. The module doc has the code; `tests/DataGridWidthTest.elm` and
+`tests/DataGridImportTest.elm` hold both parts.
+
 ## Values the application writes
 
 An application writes into cells for the user ("All present", a looked-up account, a
@@ -354,17 +365,33 @@ included: a disabled option named in full is refused ("This option cannot be cho
 and never falls through to another option that starts the same. The cell keeps the typed text until it is saved and
 `accept`ed (rule 7); the suggestions of the text box show the full labels.
 
+## Widths
+
+`Grid.width : Int -> Column row -> Column row` gives a column a fixed width in pixels, as
+`Klar.Table.width`; a grid without one is as before (equal parts, at least 8rem each).
+
+- **Every track is said by the table.** Each row is a CSS grid of its own (the rows of a
+  `virtual` grid come and go), so a track that depended on its content would differ from
+  row to row. `Layout.columnTracks` writes them all in `--klar-data-grid-columns` on the
+  table: `56px` for a width, `12rem` for a pinned column without one, the narrow column
+  of Remove buttons, `minmax(8rem,1fr)` for the rest. A grid with none of these sets nothing.
+- **Never narrower than the header needs**, by an estimate in Elm (`Layout.headerNeed`, as
+  Klar.Table's), for the same reason: the longest word, since a header wraps, or the whole
+  header in a `virtual` grid, whose rows are one line high.
+- **The room left over** goes to the columns without a width; when all have one, to the last
+  column of data, so the rows fill the box.
+- Not done: resizing by the user, a minimum width per column, fitting to the content.
+
 ## Pinned columns
 
 `pinned` is a column modifier with `Klar.Table.pinned`'s name and rule: the leading
 run of `pinned` columns stays in view (`Values.pinCount`), a pinned column after one
 that scrolls scrolls too, and at least one column scrolls (if every column is pinned,
-the last one scrolls). A grid's columns have no width of their own, so each pinned
-column is 12rem (`--klar-data-grid-pin-w`); the rows' `grid-template-columns` repeat
-it `--klar-data-grid-pins` times (set on the table), and each pinned cell (header, body,
-footer) carries `klar-data-grid__cell--pinned` and its place `--klar-data-grid-pin-at`
-(0, 1, ...), so it is `position: sticky` at `inset-inline-start: pin-at * 12rem`, at
-`--klar-z-sticky`. The last pinned column (`klar-data-grid__cell--pin-edge`) has the
+the last one scrolls). A pinned column is as wide as its `width`, 12rem without one (see
+Widths), and each pinned cell (header, body, footer) carries
+`klar-data-grid__cell--pinned` and the width of the pinned columns before it as
+`--klar-data-grid-pin-at` (`0px`, `56px`, `calc(56px + 12rem)` ...), so it is
+`position: sticky` at that `inset-inline-start`, at `--klar-z-sticky`. The last pinned column (`klar-data-grid__cell--pin-edge`) has the
 1px border at the edge (a shape, kept in forced colours). A sticky cell is a stacking
 context, so the focused pinned cell (`:focus-within`: its text box, its problem bubble)
 goes to +2, over the pinned cells of the rows below; the header cell is +1; in a
@@ -382,8 +409,7 @@ keys' own sideways scroll (`Focus.revealColumn`) measures the pinned strip from 
 start of the first pinned cell to the end of the last in the target's row. The root
 is a size container when pinned; under 480px (as `Klar.Table`) the columns scroll with
 the rest. Like `Klar.Table`, a pinned grid in a shrink-to-fit parent collapses (the
-`pinned` doc says so). Not done: a width per pinned column (the grid has no column
-widths), pinning at the end, the edge shadow `Klar.Table` animates with a scroll
+`pinned` doc says so). Not done: pinning at the end, the edge shadow `Klar.Table` animates with a scroll
 timeline, and a browser check of more than one pinned column
 (`scripts/datagrid-browser.test.mjs`).
 
@@ -523,7 +549,7 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   the focus, Enter moving inside a range, and drag-to-select scrolling at the edges,
   server problems (`rejected`), values the application writes (`setCells`), footer
   totals (`footerSum`, `footerAverage`, `footerCount`), per-row read-only (`readOnlyWhen`), choices by
-  the start of their name, pinned leading columns (`pinned`, Table's rule), choices searched on the
+  the start of their name, pinned leading columns (`pinned`, Table's rule), column widths (`width`), choices searched on the
   server (`serverChoice`, `query`) and computed columns (`computed`).
-- Later: a date picker, a width per pinned column, auto-scroll for the fill handle, text series ("Item 1",
+- Later: a date picker, auto-scroll for the fill handle, text series ("Item 1",
   "Item 2"; month names) and trend fill for values that do not step evenly.

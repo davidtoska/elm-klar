@@ -333,6 +333,9 @@ type alias ColumnData row =
     -- leading run of pinned columns, `Klar.DataGrid.Values.pinCount`)
     , pinned : Bool
 
+    -- the width in pixels (`width`); Nothing shares the room left
+    , width : Maybe Int
+
     -- a `serverChoice` column: what the server found, the row's own option and how a
     -- list of options makes the column's kind (`Klar.DataGrid.searching`)
     , search : Maybe (Search row)
@@ -410,6 +413,9 @@ type alias Env msg =
 
     -- how many leading columns are `pinned` (`Klar.DataGrid.Values.pinCount`)
     , pins : Int
+
+    -- how far from the start each of them sticks (`Klar.DataGrid.Layout.pinOffsets`)
+    , pinOffsets : Array String
 
     -- whether the cell at a row and a column index can be edited (`readOnly`, `readOnlyWhen`)
     , editable : Int -> Int -> Bool

@@ -3,7 +3,7 @@ module Klar.DataGrid.ViewCell exposing (pinClasses, pinEndClass, pinOffset, view
 {-| A cell and its clipboard box.
 -}
 
-import Array
+import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as Decode
@@ -134,7 +134,7 @@ viewRemoveCell env ri key removing ci c =
              ]
                 ++ pinClasses env.pins ci
             )
-        , pinOffset env.pins ci
+        , pinOffset env.pinOffsets ci
         , Attr.id (cellDomId s.id key c.id)
         , Attr.attribute "role" "gridcell"
         , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
@@ -465,7 +465,7 @@ viewDataCell env ri key row draft shownRowSave ci column =
              ]
                 ++ pinClasses env.pins ci
             )
-         , pinOffset env.pins ci
+         , pinOffset env.pinOffsets ci
          , Attr.id domId
          , Attr.attribute "role" "gridcell"
          , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
@@ -807,9 +807,9 @@ pinEndClass removes =
         ""
 
 
-{-| The place of a pinned cell among the pinned columns, which sets how far from the
-start it sticks (each pinned column is as wide as the stylesheet makes it).
+{-| How far from the start a pinned cell sticks: the widths of the pinned columns before
+it (`Klar.DataGrid.Layout.pinOffsets`).
 -}
-pinOffset : Int -> Int -> Html.Attribute msg
-pinOffset pins ci =
-    Internal.attrIf (ci < pins) (Internal.styleVars [ ( "--klar-data-grid-pin-at", String.fromInt ci ) ])
+pinOffset : Array String -> Int -> Html.Attribute msg
+pinOffset offsets ci =
+    Internal.attrMaybe (\at -> Internal.styleVars [ ( "--klar-data-grid-pin-at", at ) ]) (Array.get ci offsets)

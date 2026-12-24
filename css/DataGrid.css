@@ -1,5 +1,5 @@
 /* Data grid (Klar.DataGrid): an editable grid of typed cells. Rows are CSS grid rows of
-   equal columns; the focused cell carries the ring, in forced colours too. */
+   equal columns, or of the tracks the table says (DataGrid.width); the focused cell carries the ring, in forced colours too. */
 
 .klar-data-grid {
   display: flex;
@@ -95,7 +95,8 @@
   font-weight: var(--klar-weight-bold);
 }
 .klar-data-grid__row {
-  display: grid;
+  display: grid;/* the columns share the width; a column with a width of its own (DataGrid.width, pinned, onRemove) makes the table say every track */
+  grid-template-columns: var(--klar-data-grid-columns, none);
   grid-auto-flow: column;
   grid-auto-columns: minmax(8rem, 1fr);
   border-bottom: 1px solid var(--klar-border-subtle);
@@ -401,16 +402,9 @@
 }/* The search of a serverChoice cell being edited ("Searching…", "No matches"), before what the status line says otherwise */
 .klar-data-grid__search-note {
   margin-inline-end: var(--klar-space-2);
-}/* Pinned leading columns (DataGrid.pinned), as Klar.Table's pinned columns: their headers, cells and footer cells stay at the start while the grid scrolls sideways, side by side over the other cells, with a line at the edge of the last (a shape, also in forced colours). Each is 12rem wide; the table sets how many there are (--klar-data-grid-pins) and each pinned cell its place among them (--klar-data-grid-pin-at), which sets its offset. The focus targets of the other cells (the cell, its clipboard box, its text box) keep the pinned columns' width of room at their start (scroll margin), so the browser's scrolling to a focused cell stops clear of them; the pinned cells have no such margin, so a move within the pinned columns keeps the sideways scroll. The focus ring, drawn inside the cell, is never under them. The root is a size container: in a narrow grid (under 480px, as Klar.Table: a phone, a side panel) the pinned columns scroll with the rest, or they would cover most of the grid. */
+}/* Pinned leading columns (DataGrid.pinned), as Klar.Table's pinned columns: their headers, cells and footer cells stay at the start while the grid scrolls sideways, side by side over the other cells, with a line at the edge of the last (a shape, also in forced colours). Each has its width (DataGrid.width, 12rem without one); the table sets their width together (--klar-data-grid-pins-w) and each pinned cell the width of those before it (--klar-data-grid-pin-at), its offset. The focus targets of the other cells (the cell, its clipboard box, its text box) keep the pinned columns' width of room at their start (scroll margin), so the browser's scrolling to a focused cell stops clear of them; the pinned cells have no such margin, so a move within the pinned columns keeps the sideways scroll. The focus ring, drawn inside the cell, is never under them. The root is a size container: in a narrow grid (under 480px, as Klar.Table: a phone, a side panel) the pinned columns scroll with the rest, or they would cover most of the grid. */
 .klar-data-grid--pinned {
   container: klar-data-grid / inline-size;
-}
-.klar-data-grid__table--pinned {
-  --klar-data-grid-pin-w: 12rem;
-  --klar-data-grid-pins-w: calc(var(--klar-data-grid-pins, 1) * var(--klar-data-grid-pin-w));
-}
-.klar-data-grid__table--pinned .klar-data-grid__row {
-  grid-template-columns: repeat(var(--klar-data-grid-pins, 1), var(--klar-data-grid-pin-w));
 }
 .klar-data-grid__table--pinned :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned),
 .klar-data-grid__table--pinned .klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
@@ -418,7 +412,7 @@
 }
 .klar-data-grid__table--pinned .klar-data-grid__cell--pinned {
   position: sticky;
-  inset-inline-start: calc(var(--klar-data-grid-pin-at, 0) * var(--klar-data-grid-pin-w));
+  inset-inline-start: var(--klar-data-grid-pin-at, 0px);
   z-index: var(--klar-z-sticky);
 }
 .klar-data-grid__table--pinned .klar-data-grid__cell--pin-edge {
@@ -438,15 +432,9 @@
 .klar-data-grid__table--pinned .klar-data-grid__total.klar-data-grid__cell--pinned {
   background: var(--klar-surface-subtle);
 }
-/* The column of Remove buttons (DataGrid.onRemove): the grid's last column, narrow (as wide as a row is high, and a little), after the columns of data, which share the rest as they do without it (--klar-data-grid-free: how many there are beside the pinned ones). Its header has no visible text. */
+/* The column of Remove buttons (DataGrid.onRemove): the grid's last column, narrow (as wide as a row is high, and a little), after the columns of data, which share the rest as they do without it. Its header has no visible text. */
 .klar-data-grid__table--removable {
   --klar-data-grid-remove-w: calc(var(--klar-row) + var(--klar-space-2));
-}
-.klar-data-grid__table--removable .klar-data-grid__row {
-  grid-template-columns: repeat(var(--klar-data-grid-free, 1), minmax(8rem, 1fr)) var(--klar-data-grid-remove-w);
-}
-.klar-data-grid__table--pinned.klar-data-grid__table--removable .klar-data-grid__row {
-  grid-template-columns: repeat(var(--klar-data-grid-pins, 1), var(--klar-data-grid-pin-w)) repeat(var(--klar-data-grid-free, 1), minmax(8rem, 1fr)) var(--klar-data-grid-remove-w);
 }
 /* The column of Remove buttons is pinned to the end (inset-inline-end, so also in a right-to-left page), as AG Grid and MUI X pin an actions column: in a grid wider than its box the buttons stay in view while it scrolls sideways, over the cells scrolled under them, with a line at their edge. Its cells, header and footer cell have the pinned ground (above); the focus targets of the other cells keep its width of room at their end, so the browser's scrolling to a focused cell stops clear of it. */
 .klar-data-grid__table--removable .klar-data-grid__cell--pinned-end {

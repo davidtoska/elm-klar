@@ -12,7 +12,7 @@ import Klar.DataGrid.Chunks as Chunks
 import Klar.DataGrid.DomIds exposing (footDomId, gridDomId)
 import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
-import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
+import Klar.DataGrid.Layout exposing (columnTracks, pinsWidth, room, rowPx, spacer)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
 import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownOf, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (pinClasses, pinEndClass, pinOffset, viewCell)
@@ -86,13 +86,11 @@ viewTable env config rows layout rowCount colCount =
                 _ ->
                     \_ _ _ -> Nothing
 
-        -- the columns that share the room left beside the pinned ones and the narrow
-        -- column of Remove buttons
-        free =
-            List.length (List.filter (\c -> not c.removes) config.columns) - pins
-
         removable =
-            List.any .removes config.columns && free > 0
+            List.any .removes config.columns
+
+        tracks =
+            columnTracks config pins
     in
     Html.div
         [ Internal.cls
@@ -128,24 +126,15 @@ viewTable env config rows layout rowCount colCount =
               else
                 ""
             ]
-        , Internal.attrIf (pins > 0 || removable)
+        , Internal.attrIf (tracks /= "")
             (Internal.styleVars
-                (List.filter (\( _, value ) -> value /= "")
-                    [ ( "--klar-data-grid-pins"
-                      , if pins > 0 then
-                            String.fromInt pins
+                (( "--klar-data-grid-columns", tracks )
+                    :: (if pins > 0 then
+                            [ ( "--klar-data-grid-pins-w", pinsWidth config pins ) ]
 
                         else
-                            ""
-                      )
-                    , ( "--klar-data-grid-free"
-                      , if removable then
-                            String.fromInt free
-
-                        else
-                            ""
-                      )
-                    ]
+                            []
+                       )
                 )
             )
 
@@ -225,7 +214,7 @@ viewTable env config rows layout rowCount colCount =
                     (\ci c ->
                         Html.div
                             [ Internal.cls ("klar-data-grid__header" :: pinEndClass c.removes :: pinClasses pins ci)
-                            , pinOffset pins ci
+                            , pinOffset env.pinOffsets ci
                             , Attr.attribute "role" "columnheader"
                             , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
 
@@ -376,7 +365,7 @@ viewFooter env config rows rowCount =
                                 ++ pinEndClass c.removes
                                 :: pinClasses env.pins ci
                             )
-                        , pinOffset env.pins ci
+                        , pinOffset env.pinOffsets ci
                         , Attr.id (footDomId env.state.id c.id)
                         , Attr.attribute "role" "gridcell"
                         , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))

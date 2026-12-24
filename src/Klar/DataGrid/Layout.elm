@@ -1,11 +1,14 @@
-module Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, indexFrom, indexOf, pageSize, room, rowPx, spacer)
+module Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, columnTracks, first, indexFrom, indexOf, pageSize, pinOffsets, pinsWidth, room, rowPx, spacer)
 
-{-| The sizes of a `virtual` grid and the rows drawn around the focused one.
+{-| The sizes of a `virtual` grid, the rows drawn around the focused one and the
+widths of the columns.
 -}
 
+import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.DataGrid.Chunks as Chunks
+import Klar.DataGrid.Types exposing (ColumnData, Config)
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 
@@ -102,3 +105,109 @@ indexFrom n key list =
 first : List String -> List String -> Maybe ( String, String )
 first keys columnIds =
     Maybe.map2 Tuple.pair (List.head keys) (List.head columnIds)
+
+
+{-| The columns of every row as `grid-template-columns`, "" when they all share the
+width (the stylesheet's own rule). Each row is a grid of its own, so every track is a
+length that does not depend on the row's content: a `width` in pixels, 12rem for a
+`pinned` column without one, the narrow column of Remove buttons (`onRemove`), and
+equal parts of at least 8rem for the others. When every column of data has a width, the
+last one takes the room left over.
+-}
+columnTracks : Config id row msg -> Int -> String
+columnTracks config pins =
+    let
+        isFree ci c =
+            c.width == Nothing && ci >= pins && not c.removes
+
+        data =
+            List.length (List.filter (\c -> not c.removes) config.columns)
+
+        noneFree =
+            not (List.any identity (List.indexedMap isFree config.columns))
+
+        track ci c =
+            if c.removes then
+                "var(--klar-data-grid-remove-w)"
+
+            else if noneFree && ci == data - 1 then
+                "minmax(" ++ fixedWidth config c ++ ",1fr)"
+
+            else if isFree ci c then
+                "minmax(8rem,1fr)"
+
+            else
+                fixedWidth config c
+    in
+    if pins == 0 && not (List.any (\c -> c.width /= Nothing || c.removes) config.columns) then
+        ""
+
+    else
+        String.join " " (List.indexedMap track config.columns)
+
+
+{-| How far from the start each of the first `pins` columns sticks: the widths of the
+ones before it.
+-}
+pinOffsets : Config id row msg -> Int -> Array String
+pinOffsets config pins =
+    List.range 0 (pins - 1)
+        |> List.map (pinsWidth config)
+        |> Array.fromList
+
+
+{-| The width of the first `count` columns together.
+-}
+pinsWidth : Config id row msg -> Int -> String
+pinsWidth config count =
+    case List.map (fixedWidth config) (List.take count config.columns) of
+        [] ->
+            "0px"
+
+        [ one ] ->
+            one
+
+        several ->
+            "calc(" ++ String.join " + " several ++ ")"
+
+
+fixedWidth : Config id row msg -> ColumnData row -> String
+fixedWidth config c =
+    case c.width of
+        Just pixels ->
+            Internal.px (max pixels (headerNeed config.virtual c))
+
+        Nothing ->
+            "12rem"
+
+
+{-| A generous estimate, in pixels, of what a header needs so that no word of it is cut:
+its longest word (a header wraps between words), the whole of it in a `virtual` grid
+(rows of one line), with the lock of a read-only column and the cell's padding.
+-}
+headerNeed : Bool -> ColumnData row -> Int
+headerNeed oneLine c =
+    let
+        lock =
+            if c.editable then
+                0
+
+            else
+                20
+
+        text value =
+            ceiling (toFloat (String.length value) * 7.6)
+    in
+    if String.trim c.header == "" then
+        24
+
+    else if oneLine then
+        24 + text c.header + lock
+
+    else
+        case List.reverse (String.words c.header) of
+            last :: before ->
+                24 + List.foldl (\word most -> max (text word) most) (text last + lock) before
+
+            [] ->
+                24
