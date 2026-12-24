@@ -1191,7 +1191,7 @@ a.klar-tabs__tab:hover { text-decoration: none; }
 }
 .klar-toolbar--scroll > * { flex: none; }/* A bar that scrolls clips what sticks out of it, so a plain one keeps room inside for the focus ring of the controls at its edges. */
 .klar-toolbar--plain.klar-toolbar--scroll { padding: var(--klar-space-1); margin: calc(-1 * var(--klar-space-1)); }
-.klar-toolbar--scroll .klar-toolbar__group { flex-wrap: nowrap; }/* A group stays together while it fits; in a bar narrower than the group itself its own controls wrap rather than run out of the bar. */
+.klar-toolbar--scroll .klar-toolbar__group { flex: none; flex-wrap: nowrap; max-width: none; }/* A group stays together while it fits; in a bar narrower than the group itself its own controls wrap rather than run out of the bar. */
 .klar-toolbar__group {
   display: flex;
   flex: 0 1 auto;

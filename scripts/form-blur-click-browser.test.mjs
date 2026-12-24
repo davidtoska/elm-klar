@@ -16,7 +16,10 @@
 //   5. at 390 px nothing of a form is squeezed: a segmented control with six options cuts no
 //      text (in every size and with fullWidth), a failed save has the whole row in
 //      FormLayout.actions with the buttons below it, and the bullet of a long line in the
-//      summary stands at its first line.
+//      summary stands at its first line;
+//   6. at 390 px a segmented control in a bar that scrolls (Toolbar.scroll), alone or in a group,
+//      keeps its one line and the next button stands beside it; a bar that wraps holds it too;
+//   7. one word wider than the whole control breaks inside its segment.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -46,6 +49,7 @@ import Klar.MaskedInput as MaskedInput
 import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Theme as Theme
+import Klar.Toolbar as Toolbar
 
 
 type alias Fields =
@@ -143,6 +147,14 @@ view model =
                     , Button.view [ Button.primary ] "Save invoice"
                     ]
                 ]
+            , Html.div [ Attr.id "fixture-bar-scroll" ] [ Toolbar.view [ Toolbar.scroll ] (barItems "scroll") ]
+            , Html.div [ Attr.id "fixture-bar-group" ]
+                [ Toolbar.view [ Toolbar.scroll ] [ Toolbar.group (List.take 3 (barItems "group")), Button.view [] "New order" ] ]
+            , Html.div [ Attr.id "fixture-bar-wrap" ] [ Toolbar.view [] (barItems "wrap") ]
+            , Html.div [ Attr.id "fixture-word", Attr.style "width" "160px" ]
+                [ choices "word" [ "Leverandørfakturagodkjenning", "Nei" ] []
+                , choices "word-full" [ "Leverandørfakturagodkjenning", "Nei" ] [ SegmentedControl.fullWidth ]
+                ]
             ]
         ]
 
@@ -157,6 +169,27 @@ segmented name extra =
                 [ "Not started", "In progress", "Waiting for supplier", "Delivered", "Invoiced", "Cancelled" ]
             )
          , SegmentedControl.selected "Delivered"
+         , SegmentedControl.onChange (\_ -> Next)
+         ]
+            ++ extra
+        )
+
+
+barItems : String -> List (Html Msg)
+barItems name =
+    [ Button.view [] "Print the list"
+    , Button.view [] "Export to spreadsheet"
+    , choices name [ "Not started", "In progress", "Done" ] [ SegmentedControl.labelHidden ]
+    , Button.view [] "New order"
+    ]
+
+
+choices : String -> List String -> List (SegmentedControl.Attribute String Msg) -> Html Msg
+choices name texts extra =
+    SegmentedControl.view
+        ([ SegmentedControl.id ("fixture-" ++ name)
+         , SegmentedControl.label name
+         , SegmentedControl.options (List.map (\text -> SegmentedControl.option text text) texts)
          , SegmentedControl.onChange (\_ -> Next)
          ]
             ++ extra
@@ -331,7 +364,7 @@ test('Form: a press below a focused empty required field is not lost to its prob
     await frames(b);
     const found = await b.evaluate(`(() => {
       const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
-      const groups = [...document.querySelectorAll('.klar-segmented')].map(group => {
+      const groups = [...document.querySelectorAll('.klar-segmented')].slice(0, 4).map(group => {
         const within = box(group);
         const labels = [...group.querySelectorAll('.klar-segmented__label')];
         const lines = l => { const range = document.createRange(); range.selectNodeContents(l); return range.getClientRects().length; };
@@ -361,6 +394,54 @@ test('Form: a press below a focused empty required field is not lost to its prob
     assert.equal(found.cancel.top, found.save.top, 'and beside each other');
     assert.ok(found.link.bottom - found.link.top > 40, 'the line of the summary wraps');
     assert.ok(found.baseline < found.link.top + 24, `the bullet's baseline is on the first line: ${JSON.stringify(found)}`);
+    assert.deepEqual(b.errors, []);
+  });
+
+  // The segmented controls below `selector`: the labels that stick out of their control, the
+  // most lines a label has, the rows of segments, and whether the control lies on the next element.
+  const segmentedIn = selector => b.evaluate(`(() => {
+    const box = e => e.getBoundingClientRect();
+    return [...document.querySelectorAll(${JSON.stringify(selector + ' .klar-segmented')})].map(control => {
+      const within = box(control);
+      const text = l => { const range = document.createRange(); range.selectNodeContents(l); return [...range.getClientRects()]; };
+      const labels = [...control.querySelectorAll('.klar-segmented__label')];
+      const next = [...document.querySelectorAll(${JSON.stringify(selector + ' button')})].at(-1);
+      const n = next && box(next);
+      return {
+        outside: labels.filter(l => text(l).some(r => r.left < within.left || r.right > within.right || r.top < within.top - 1 || r.bottom > within.bottom + 1)).map(l => l.textContent),
+        lines: Math.max(...labels.map(l => text(l).length)),
+        rows: new Set([...control.querySelectorAll('.klar-segmented__item')].map(i => Math.round(box(i).top))).size,
+        width: within.width,
+        overlapped: !!n && n.left < within.right && n.right > within.left && n.top < within.bottom && n.bottom > within.top
+      };
+    });
+  })()`);
+
+  await t.test('6. a segmented control in a toolbar at 390 px holds its labels and nothing lies on it', async () => {
+    await b.setViewport(390, 900);
+    await frames(b);
+    for (const name of ['scroll', 'group', 'wrap']) {
+      const [found] = await segmentedIn('#fixture-bar-' + name);
+      const seen = name + ': ' + JSON.stringify(found);
+      assert.deepEqual(found.outside, [], seen);
+      assert.equal(found.lines, 1, seen);
+      assert.equal(found.rows, 1, seen);
+      assert.equal(found.overlapped, false, seen);
+    }
+    assert.ok(await b.evaluate(`(() => { const bar = document.querySelector('#fixture-bar-scroll .klar-toolbar'); return bar.scrollWidth > bar.clientWidth; })()`), 'the bar scrolls sideways');
+    assert.deepEqual(b.errors, []);
+  });
+
+  await t.test('7. one word wider than the control breaks inside its segment', async () => {
+    const found = await segmentedIn('#fixture-word');
+    assert.equal(found.length, 2);
+    for (const control of found) {
+      const seen = JSON.stringify(control);
+      assert.deepEqual(control.outside, [], seen);
+      assert.ok(control.lines > 1, seen);
+      assert.equal(control.rows, 2, 'the short one goes below it: ' + seen);
+      assert.ok(control.width <= 160, seen);
+    }
     assert.deepEqual(b.errors, []);
   });
 });

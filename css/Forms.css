@@ -804,16 +804,20 @@
   align-self: stretch;
   width: 100%;
 }
-.klar-segmented--full .klar-segmented__item { flex: 1 1 0; }/* Straight in a toolbar the control has the width of its segments, not that of a search field. */
+.klar-segmented--full .klar-segmented__item { flex: 1 1 0; min-width: fit-content; }
+.klar-segmented--full .klar-segmented__label { overflow-wrap: anywhere; }/* Straight in a toolbar the control has the width of its segments, not that of a search field. */
 .klar-toolbar > .klar-field:has(> .klar-segmented-field),
-.klar-toolbar__group > .klar-field:has(> .klar-segmented-field) { flex: 0 1 auto; min-width: 0; }
+.klar-toolbar__group > .klar-field:has(> .klar-segmented-field) { flex: 0 1 auto; min-width: 0; }/* A bar that scrolls has room for everything on its one line, so there the control never shrinks. */
+.klar-toolbar--scroll > .klar-field:has(> .klar-segmented-field),
+.klar-toolbar--scroll .klar-toolbar__group > .klar-field:has(> .klar-segmented-field) { flex: none; }
 .klar-segmented--invalid { border-color: var(--klar-danger); }
-/* A label is never cut: a segment is at least as wide as its text, so segments that do not fit go onto a next line and grow to fill it (with fullWidth the equal widths hold while every text fits). Only a text wider than the whole control breaks inside its segment. */
+/* A label is never cut: a segment is at least as wide as its text, so segments that do not fit go onto a next line and grow to fill it (with fullWidth the equal widths hold while every text fits). Only a text wider than the whole control breaks inside its segment, also within a word: the segment does not shrink, but it is never wider than the control. */
 .klar-segmented__item {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
-  min-width: fit-content;
+  flex: 1 0 auto;
+  min-width: 0;
+  max-width: 100%;
   cursor: pointer;
 }
 .klar-segmented__input {
