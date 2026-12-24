@@ -1,4 +1,4 @@
-module Copy.Fees exposing (feeKind, kind, method, overdue, per, status, tone)
+module Copy.Fees exposing (ages, feeKind, kind, method, overdue, per, status, tone)
 
 {-| The words of the fees (S30): a value the server stores becomes a text in the reader's language.
 -}
@@ -117,3 +117,15 @@ method locale value =
 
         _ ->
             say locale "Kontant" "Cash"
+
+
+{-| The columns of the fee report: how late an open amount is.
+-}
+ages : Locale -> List String
+ages locale =
+    [ say locale "Ikke forfalt" "Not due"
+    , say locale "1-30 dager" "1-30 days"
+    , say locale "31-60 dager" "31-60 days"
+    , say locale "61-90 dager" "61-90 days"
+    , say locale "Over 90 dager" "Over 90 days"
+    ]

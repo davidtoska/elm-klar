@@ -1,4 +1,4 @@
-module Page.FeesTab exposing (Model, Msg, activate, init, update, view)
+module Page.FeesTab exposing (Model, Msg, Whose(..), activate, init, update, view)
 
 {-| The Fees tab of a student and of a guardian (S30): what is open per currency, and the invoices.
 Asked when the tab is opened.
@@ -9,9 +9,11 @@ import Api.Fees as Data exposing (Account)
 import Context exposing (Context)
 import Copy.Fees as Words
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
@@ -25,7 +27,7 @@ import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { path : String, id : String, namesStudent : Bool, account : Remote Account, table : Table.State Int }
+    { path : String, id : String, whose : Whose, account : Remote Account, table : Table.State Int }
 
 
 type Msg
@@ -34,11 +36,18 @@ type Msg
     | TableMsg Table.Msg
 
 
-{-| `namesStudent` adds the column of the child, for a guardian who pays for more than one.
+{-| Whose account it is. A payer can have several children, so the child has a column and there is a
+statement to print; in the portal an invoice opens as its document.
 -}
-init : Bool -> String -> String -> Model
-init namesStudent path id =
-    { path = path, id = id, namesStudent = namesStudent, account = Remote.NotAsked, table = Table.init id }
+type Whose
+    = Student
+    | Payer Int
+    | Portal
+
+
+init : Whose -> String -> String -> Model
+init whose path id =
+    { path = path, id = id, whose = whose, account = Remote.NotAsked, table = Table.init id }
 
 
 activate : Context -> Model -> ( Model, Cmd Msg )
@@ -104,6 +113,12 @@ view context model =
                                     )
                                     account.balances
                                 )
+                        , case model.whose of
+                            Payer guardian ->
+                                Layout.row [] [ Button.view [ Button.secondary, Button.id "fees-statement", Button.href (Link.internal (Route.href (Route.PrintStatement guardian))), Button.settings settings ] (text locale "Kontoutskrift" "Statement") ]
+
+                            _ ->
+                                Html.text ""
                         , Table.view TableMsg
                             [ Table.ariaLabel (text locale "Fakturaer" "Invoices")
                             , Table.settings settings
@@ -119,7 +134,12 @@ view context model =
                                             , Table.cell
                                                 (\i ->
                                                     ListKit.link settings
-                                                        (Route.InvoiceDetail i.id)
+                                                        (if model.whose == Portal then
+                                                            Route.PrintInvoice i.id
+
+                                                         else
+                                                            Route.InvoiceDetail i.id
+                                                        )
                                                         (if i.number == "" then
                                                             text locale "Kladd " "Draft " ++ String.fromInt i.id
 
@@ -128,7 +148,7 @@ view context model =
                                                         )
                                                 )
                                             ]
-                                    , if model.namesStudent then
+                                    , if model.whose /= Student && model.whose /= Portal then
                                         Just (Table.text (Table.columnId "student") (text locale "Elev" "Student") .student [ Table.minWidth 160 ])
 
                                       else

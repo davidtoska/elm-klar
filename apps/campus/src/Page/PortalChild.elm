@@ -23,6 +23,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
+import Page.FeesTab as FeesTab
 import Page.NotFound
 import Page.StudentAttendance as Attendance
 import Route
@@ -38,6 +39,7 @@ type alias Model =
     , attendance : Attendance.Model
     , grades : Remote Portal.Grades
     , cards : Remote (List Portal.CardRow)
+    , fees : FeesTab.Model
     }
 
 
@@ -46,6 +48,7 @@ type Tab
     | GradesTab
     | AttendanceTab
     | CardsTab
+    | FeesPanel
 
 
 type Msg
@@ -55,6 +58,7 @@ type Msg
     | AttendanceMsg Attendance.Msg
     | GotGrades (Result Api.Failure Portal.Grades)
     | GotCards (Result Api.Failure (List Portal.CardRow))
+    | FeesMsg FeesTab.Msg
     | Retry
 
 
@@ -76,6 +80,7 @@ init context id =
       , attendance = Attendance.initAt context "/api/portal/children/" id
       , grades = Remote.Loading
       , cards = Remote.Loading
+      , fees = FeesTab.init FeesTab.Portal (base id ++ "/invoices") "portal-fees"
       }
     , Cmd.batch
         [ Ui.get context.settings "/api/portal/children" Portal.childrenDecoder GotChildren
@@ -112,12 +117,22 @@ update context msg model =
 
                     else
                         ( model.attendance, Cmd.none )
+
+                ( fees, feesAsked ) =
+                    if Tabs.active tabs == FeesPanel then
+                        FeesTab.activate context model.fees
+
+                    else
+                        ( model.fees, Cmd.none )
             in
-            ( { model | tabs = tabs, attendance = attendance }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked ], NoEffect )
+            ( { model | tabs = tabs, attendance = attendance, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked ], NoEffect )
 
         AttendanceMsg inner ->
             Attendance.update context inner model.attendance
                 |> (\( attendance, cmd, effect ) -> ( { model | attendance = attendance }, Cmd.map AttendanceMsg cmd, effect ))
+
+        FeesMsg inner ->
+            FeesTab.update context inner model.fees |> (\( fees, cmd, effect ) -> ( { model | fees = fees }, Cmd.map FeesMsg cmd, effect ))
 
         WeekMsg inner ->
             let
@@ -169,6 +184,7 @@ view context model =
                         , Tabs.tab GradesTab (text locale "Karakterer" "Grades") |> Tabs.withPanel (\() -> gradesPanel context model)
                         , Tabs.tab AttendanceTab (text locale "Fravær" "Attendance") |> Tabs.withPanel (\() -> Html.map AttendanceMsg (Attendance.view context model.attendance))
                         , Tabs.tab CardsTab (text locale "Vitnemål" "Report cards") |> Tabs.withPanel (\() -> cardsPanel context model)
+                        , Tabs.tab FeesPanel (text locale "Betaling" "Fees") |> Tabs.withPanel (\() -> Html.map FeesMsg (FeesTab.view context model.fees))
                         ]
                     ]
                     model.tabs

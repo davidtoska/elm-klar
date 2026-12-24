@@ -53,6 +53,7 @@ var permissions = map[string][]string{
 	"admissions.decide":    {roleAdministrator},
 	"fees.read":            {roleAdministrator, roleRegistrar, roleBursar},
 	"fees.write":           {roleAdministrator, roleBursar},
+	"fees.run":             {roleAdministrator, roleBursar},
 	"portal.read":          {roleGuardian},
 	"portal.reportAbsence": {roleGuardian},
 }

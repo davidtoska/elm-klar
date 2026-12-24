@@ -54,6 +54,10 @@ type Route
     | InvoiceDetail Int
     | Payments
     | FeeItems
+    | BillingRun
+    | FeesReport
+    | PrintInvoice Int
+    | PrintStatement Int
     | GradesReport
     | Search
     | TermCalendar
@@ -80,7 +84,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, TermCalendar, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Admissions, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, TermCalendar, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Invoices, Payments, FeeItems, BillingRun, FeesReport, Admissions, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -228,6 +232,18 @@ permission route =
         FeeItems ->
             Just "fees.read"
 
+        BillingRun ->
+            Just "fees.run"
+
+        FeesReport ->
+            Just "fees.read"
+
+        PrintInvoice _ ->
+            Just "fees.read"
+
+        PrintStatement _ ->
+            Just "fees.read"
+
         GradesReport ->
             Just "report.read"
 
@@ -298,6 +314,9 @@ allowed granted route =
     case route of
         -- a guardian prints the published card of a child: the server checks whose it is
         PrintReportCard _ ->
+            needed || List.member "portal.read" granted
+
+        PrintInvoice _ ->
             needed || List.member "portal.read" granted
 
         _ ->
@@ -386,6 +405,12 @@ section route =
 
         InvoiceDetail _ ->
             Invoices
+
+        PrintInvoice _ ->
+            Invoices
+
+        PrintStatement _ ->
+            Guardians
 
         PortalChild _ ->
             Portal
@@ -549,6 +574,18 @@ toString route =
         FeeItems ->
             "fees/items"
 
+        BillingRun ->
+            "fees/billing-run"
+
+        FeesReport ->
+            "reports/fees"
+
+        PrintInvoice id ->
+            "print/invoice/" ++ String.fromInt id
+
+        PrintStatement id ->
+            "print/statement/" ++ String.fromInt id
+
         GradesReport ->
             "reports/grades"
 
@@ -663,6 +700,10 @@ parser =
         , Parser.map InvoiceEdit (Parser.s "fees" </> Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map InvoiceDetail (Parser.s "fees" </> Parser.s "invoices" </> Parser.int)
         , Parser.map Payments (Parser.s "fees" </> Parser.s "payments")
+        , Parser.map BillingRun (Parser.s "fees" </> Parser.s "billing-run")
+        , Parser.map FeesReport (Parser.s "reports" </> Parser.s "fees")
+        , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
+        , Parser.map PrintStatement (Parser.s "print" </> Parser.s "statement" </> Parser.int)
         , Parser.map FeeItems (Parser.s "fees" </> Parser.s "items")
         , Parser.map PrintTranscript (Parser.s "print" </> Parser.s "transcript" </> Parser.int)
         , Parser.map GradesReport (Parser.s "reports" </> Parser.s "grades")

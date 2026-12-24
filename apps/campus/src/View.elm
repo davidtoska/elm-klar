@@ -138,6 +138,12 @@ isPrint route =
         Route.PrintTranscript _ ->
             True
 
+        Route.PrintInvoice _ ->
+            True
+
+        Route.PrintStatement _ ->
+            True
+
         _ ->
             False
 

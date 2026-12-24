@@ -46,6 +46,11 @@ type alias Invoice =
     , note : String
     , voidReason : String
     , overdue : Bool
+    , credited : Money
+    , reminders : Int
+    , creditsNumber : String
+    , creditsId : Maybe Int
+    , lastRemindedOn : Maybe String
     , termId : Maybe Int
     , issuedOn : Maybe String
     , dueOn : Maybe String
@@ -72,7 +77,13 @@ type alias Payment =
 
 
 type alias Detail =
-    { invoice : Invoice, lines : List Line, payments : List Payment, trail : List Trail }
+    { invoice : Invoice, lines : List Line, payments : List Payment, credits : List CreditNote, trail : List Trail }
+
+
+{-| A credit note written on the invoice.
+-}
+type alias CreditNote =
+    { id : Int, number : String, issuedOn : String, reason : String, amount : Money }
 
 
 {-| The sums of a whole list in one currency.
@@ -154,6 +165,11 @@ invoiceDecoder =
                     |> req "note" Decode.string
                     |> req "voidReason" Decode.string
                     |> req "overdue" Decode.bool
+                    |> minor "creditedMinor" unit
+                    |> req "reminderLevel" Decode.int
+                    |> req "creditsNumber" Decode.string
+                    |> Decode.map2 (|>) (maybeInt "creditsId")
+                    |> Decode.map2 (|>) (maybeString "lastRemindedOn")
                     |> Decode.map2 (|>) (maybeInt "termId")
                     |> Decode.map2 (|>) (maybeString "issuedOn")
                     |> Decode.map2 (|>) (maybeString "dueOn")
@@ -185,7 +201,7 @@ detailDecoder =
     invoiceDecoder
         |> Decode.andThen
             (\invoice ->
-                Decode.map3 (Detail invoice)
+                Decode.map4 (Detail invoice)
                     (Decode.field "lines"
                         (Decode.list
                             (Decode.map6 Line
@@ -199,6 +215,17 @@ detailDecoder =
                         )
                     )
                     (Decode.field "payments" (Decode.list paymentDecoder))
+                    (Decode.field "credits"
+                        (Decode.list
+                            (Decode.map5 CreditNote
+                                (Decode.field "id" Decode.int)
+                                (Decode.field "number" Decode.string)
+                                (Decode.field "issuedOn" Decode.string)
+                                (Decode.field "reason" Decode.string)
+                                (Decode.field "amountMinor" (Money.minorDecoder invoice.currency))
+                            )
+                        )
+                    )
                     Api.People.trailDecoder
             )
 

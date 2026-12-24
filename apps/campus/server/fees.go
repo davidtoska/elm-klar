@@ -25,37 +25,43 @@ const invoiceFrom = `invoices i JOIN students s ON s.id=i.student_id JOIN guardi
 
 const invoiceColumns = `i.id,i.version,COALESCE(i.number,''),COALESCE(i.kid,''),i.student_id,s.first_name||' '||s.last_name,s.number,
 	i.guardian_id,g.first_name||' '||g.last_name,i.term_id,COALESCE(t.name,''),i.kind,i.status,i.issued_on,i.due_on,i.currency,
-	i.total_minor,i.paid_minor,i.credited_minor,` + openSQL + `,i.note,i.void_reason`
+	i.total_minor,i.paid_minor,i.credited_minor,` + openSQL + `,i.note,i.void_reason,
+	i.reminder_level,i.last_reminded_on,i.credits_invoice_id,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credits_invoice_id),'')`
 
 type invoice struct {
-	ID            int64   `json:"id"`
-	Version       int64   `json:"version"`
-	Number        string  `json:"number"`
-	KID           string  `json:"kid"`
-	StudentID     int64   `json:"studentId"`
-	Student       string  `json:"student"`
-	StudentNumber string  `json:"studentNumber"`
-	GuardianID    int64   `json:"guardianId"`
-	Guardian      string  `json:"guardian"`
-	TermID        *int64  `json:"termId"`
-	Term          string  `json:"term"`
-	Kind          string  `json:"kind"`
-	Status        string  `json:"status"`
-	IssuedOn      *string `json:"issuedOn"`
-	DueOn         *string `json:"dueOn"`
-	Currency      string  `json:"currency"`
-	Total         int64   `json:"totalMinor"`
-	Paid          int64   `json:"paidMinor"`
-	Credited      int64   `json:"creditedMinor"`
-	Balance       int64   `json:"balanceMinor"`
-	Note          string  `json:"note"`
-	VoidReason    string  `json:"voidReason"`
-	Overdue       bool    `json:"overdue"`
+	ID             int64   `json:"id"`
+	Version        int64   `json:"version"`
+	Number         string  `json:"number"`
+	KID            string  `json:"kid"`
+	StudentID      int64   `json:"studentId"`
+	Student        string  `json:"student"`
+	StudentNumber  string  `json:"studentNumber"`
+	GuardianID     int64   `json:"guardianId"`
+	Guardian       string  `json:"guardian"`
+	TermID         *int64  `json:"termId"`
+	Term           string  `json:"term"`
+	Kind           string  `json:"kind"`
+	Status         string  `json:"status"`
+	IssuedOn       *string `json:"issuedOn"`
+	DueOn          *string `json:"dueOn"`
+	Currency       string  `json:"currency"`
+	Total          int64   `json:"totalMinor"`
+	Paid           int64   `json:"paidMinor"`
+	Credited       int64   `json:"creditedMinor"`
+	Balance        int64   `json:"balanceMinor"`
+	Note           string  `json:"note"`
+	VoidReason     string  `json:"voidReason"`
+	Overdue        bool    `json:"overdue"`
+	ReminderLevel  int64   `json:"reminderLevel"`
+	LastRemindedOn *string `json:"lastRemindedOn"`
+	CreditsID      *int64  `json:"creditsId"`
+	CreditsNumber  string  `json:"creditsNumber"`
 }
 
 func scanInvoice(row interface{ Scan(...any) error }, today string) (v invoice, err error) {
 	err = row.Scan(&v.ID, &v.Version, &v.Number, &v.KID, &v.StudentID, &v.Student, &v.StudentNumber, &v.GuardianID, &v.Guardian, &v.TermID,
-		&v.Term, &v.Kind, &v.Status, &v.IssuedOn, &v.DueOn, &v.Currency, &v.Total, &v.Paid, &v.Credited, &v.Balance, &v.Note, &v.VoidReason)
+		&v.Term, &v.Kind, &v.Status, &v.IssuedOn, &v.DueOn, &v.Currency, &v.Total, &v.Paid, &v.Credited, &v.Balance, &v.Note, &v.VoidReason,
+		&v.ReminderLevel, &v.LastRemindedOn, &v.CreditsID, &v.CreditsNumber)
 	v.Overdue = v.Balance > 0 && v.DueOn != nil && *v.DueOn < today
 	return v, err
 }
@@ -211,12 +217,25 @@ func (s *Server) invoicesCSV(c *Ctx) (any, error) {
 	return klar.File{Name: "campus-invoices-" + today + ".csv", Type: "text/csv; charset=utf-8", Body: buf.Bytes()}, nil
 }
 
-// invoiceView is the invoice with its lines, its payments and its trail.
+type invoiceParts struct {
+	invoice
+	Lines    any       `json:"lines"`
+	Payments []payment `json:"payments"`
+	Credits  any       `json:"credits"`
+	Trail    any       `json:"trail"`
+}
+
+// invoiceView is the invoice with its lines, its payments, its credit notes and its trail.
 func (c *Ctx) invoiceView(id int64) (any, error) {
 	v, err := c.loadInvoice(id)
 	if err != nil {
 		return nil, err
 	}
+	return c.invoiceParts(v)
+}
+
+func (c *Ctx) invoiceParts(v invoice) (*invoiceParts, error) {
+	id := v.ID
 	lines, err := rowsToList(c.DB, `SELECT id,fee_item_id,description,quantity,unit_minor,amount_minor FROM invoice_lines WHERE invoice_id=? ORDER BY position,id`,
 		[]string{"id", "feeItemId", "description", "quantity", "unitMinor", "amountMinor"}, id)
 	if err != nil {
@@ -226,16 +245,15 @@ func (c *Ctx) invoiceView(id int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	credits, err := rowsToList(c.DB, `SELECT id,number,issued_on,-total_minor,note FROM invoices WHERE credits_invoice_id=? ORDER BY id`, []string{"id", "number", "issuedOn", "amountMinor", "reason"}, id)
+	if err != nil {
+		return nil, err
+	}
 	trail, err := trailOf(c.DB, "invoice", id)
 	if err != nil {
 		return nil, err
 	}
-	return struct {
-		invoice
-		Lines    any `json:"lines"`
-		Payments any `json:"payments"`
-		Trail    any `json:"trail"`
-	}{v, lines, payments, trail}, nil
+	return &invoiceParts{v, lines, payments, credits, trail}, nil
 }
 
 func (s *Server) invoiceGet(c *Ctx) (any, error) {
@@ -316,13 +334,17 @@ func (c *Ctx) invoicesOf(where string, id int64) ([]invoice, []map[string]any, e
 		list = append(list, v)
 		open[v.Currency] += v.Balance
 	}
+	return list, balancesOf(open), rows.Err()
+}
+
+func balancesOf(open map[string]int64) []map[string]any {
 	balances := []map[string]any{}
 	for _, currency := range feeCurrencies {
 		if amount, ok := open[currency]; ok {
 			balances = append(balances, map[string]any{"currency": currency, "balanceMinor": amount})
 		}
 	}
-	return list, balances, rows.Err()
+	return balances
 }
 
 func (s *Server) studentInvoices(c *Ctx) (any, error) {
@@ -355,6 +377,10 @@ func (s *Server) guardianStatement(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.statementOf(id)
+}
+
+func (c *Ctx) statementOf(id int64) (any, error) {
 	list, balances, err := c.invoicesOf("i.guardian_id", id)
 	if err != nil {
 		return nil, err
@@ -363,7 +389,11 @@ func (s *Server) guardianStatement(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"items": list, "balances": balances, "payments": payments}, nil
+	head, err := c.letterhead(id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": list, "balances": balances, "payments": payments, "head": head}, nil
 }
 
 // existing reads the id of the path and answers 404 when the table has no such row.

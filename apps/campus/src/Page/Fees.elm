@@ -1,13 +1,15 @@
 module Page.Fees exposing (Model, Msg, enter, isDirty, overlays, save, update, view)
 
 {-| The fee screens (S30) as one page of the application, the way `Page.Admin` and `Page.Messages` do it:
-Main knows one page, this module knows which of the five it is.
+Main knows one page, this module knows which of the seven it is.
 -}
 
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.BillingRun as Billing
 import Page.FeeItems as Items
+import Page.FeesReport as Report
 import Page.Invoice as Detail
 import Page.InvoiceForm as Editor
 import Page.Invoices as Invoices
@@ -22,6 +24,8 @@ type Model
     | EditorPage Editor.Model
     | PaymentsPage Payments.Model
     | ItemsPage Items.Model
+    | BillingPage Billing.Model
+    | ReportPage Report.Model
 
 
 type Msg
@@ -30,6 +34,8 @@ type Msg
     | EditorMsg Editor.Msg
     | PaymentsMsg Payments.Msg
     | ItemsMsg Items.Msg
+    | BillingMsg Billing.Msg
+    | ReportMsg Report.Msg
 
 
 {-| The page of an address. A list that is already open keeps its rows while the address changes.
@@ -52,6 +58,12 @@ enter context nonce route query before =
 
         Route.FeeItems ->
             Items.init context nonce |> opened ItemsPage ItemsMsg
+
+        Route.BillingRun ->
+            Billing.init context nonce |> opened BillingPage BillingMsg
+
+        Route.FeesReport ->
+            Report.init context |> opened ReportPage ReportMsg
 
         Route.Payments ->
             Payments.enter context
@@ -101,6 +113,12 @@ update context msg model =
         ( ItemsMsg inner, ItemsPage page ) ->
             Items.update context inner page |> wrapped ItemsPage ItemsMsg
 
+        ( BillingMsg inner, BillingPage page ) ->
+            Billing.update context inner page |> wrapped BillingPage BillingMsg
+
+        ( ReportMsg inner, ReportPage page ) ->
+            Report.update context inner page |> wrapped ReportPage ReportMsg
+
         _ ->
             ( model, Cmd.none, Ui.NoEffect )
 
@@ -139,6 +157,12 @@ view context model =
 
         ItemsPage page ->
             Html.map ItemsMsg (Items.view context page)
+
+        BillingPage page ->
+            Html.map BillingMsg (Billing.view context page)
+
+        ReportPage page ->
+            Html.map ReportMsg (Report.view context page)
 
 
 overlays : Context -> Model -> List (Overlay Msg)

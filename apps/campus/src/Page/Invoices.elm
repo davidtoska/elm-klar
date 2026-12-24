@@ -32,6 +32,7 @@ import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type alias Model =
@@ -55,6 +56,8 @@ type Msg
     | Show String
     | InCurrency String
     | IssueSelected
+    | RemindSelected
+    | Reminded (Result Api.Failure ( Int, Int ))
     | Issued (Result Api.Failure ( Int, Int ))
 
 
@@ -195,43 +198,102 @@ update context msg model =
                 _ ->
                     ( model, Cmd.none, NoEffect )
 
-        Issued result ->
-            let
-                settled =
-                    { model | issuing = False, keys = Api.settleKey result model.keys }
+        RemindSelected ->
+            case ( model.issuing, ServerList.target Ids.int model.list ) of
+                ( False, Just target ) ->
+                    let
+                        ( key, keys ) =
+                            Api.takeKey model.keys
 
+                        ( query, body ) =
+                            case target of
+                                ServerList.Picked ids ->
+                                    ( "", [ ( "ids", Encode.list Encode.int ids ) ] )
+
+                                ServerList.Matching matching ->
+                                    ( Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) (( "q", String.trim matching.query.search ) :: params model.filters))
+                                    , [ ( "matching", Encode.bool True ), ( "except", Encode.list Encode.int matching.except ) ]
+                                    )
+                    in
+                    ( { model | issuing = True, keys = keys, problem = Nothing }
+                    , Api.request
+                        { language = Context.language context.settings
+                        , method = "POST"
+                        , path = "/api/invoices/remind" ++ query
+                        , key = key
+                        , body = Just (Encode.object body)
+                        , decoder = Decode.map2 Tuple.pair (Decode.field "sent" Decode.int) (Decode.field "recentlyReminded" Decode.int)
+                        , toMsg = Reminded
+                        }
+                    , NoEffect
+                    )
+
+                _ ->
+                    ( model, Cmd.none, NoEffect )
+
+        Reminded result ->
+            let
                 locale =
                     Settings.locale context.settings
             in
-            case result of
-                Ok ( issued, skipped ) ->
-                    let
-                        cleared =
-                            ServerList.mapTable Table.clearSelection model.list
+            written context
+                (text locale "Purringer sendt" "Reminders sent")
+                (\( sent, recent ) ->
+                    String.fromInt sent
+                        ++ text locale " sendt" " sent"
+                        ++ (if recent > 0 then
+                                ", " ++ String.fromInt recent ++ text locale " er purret de siste 14 dagene." " were reminded in the last 14 days."
 
-                        ( next, cmd, _ ) =
-                            follow context settled (ServerList.refresh cleared.state)
-                    in
-                    ( next
-                    , cmd
-                    , Notice (text locale "Fakturaer utstedt" "Invoices issued")
-                        (String.fromInt issued
-                            ++ text locale " utstedt" " issued"
-                            ++ (if skipped > 0 then
-                                    ", " ++ String.fromInt skipped ++ text locale " var ikke kladder." " were not drafts."
+                            else
+                                "."
+                           )
+                )
+                result
+                model
 
-                                else
-                                    "."
-                               )
-                        )
-                    )
+        Issued result ->
+            let
+                locale =
+                    Settings.locale context.settings
+            in
+            written context
+                (text locale "Fakturaer utstedt" "Invoices issued")
+                (\( issued, skipped ) ->
+                    String.fromInt issued
+                        ++ text locale " utstedt" " issued"
+                        ++ (if skipped > 0 then
+                                ", " ++ String.fromInt skipped ++ text locale " var ikke kladder." " were not drafts."
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( settled, Cmd.none, Unauthorized )
+                            else
+                                "."
+                           )
+                )
+                result
+                model
 
-                    else
-                        ( { settled | problem = Just failure.message }, Cmd.none, NoEffect )
+
+{-| The answer to a bulk action: the selection goes, the list is read again and a notice says how many.
+-}
+written : Context -> String -> (( Int, Int ) -> String) -> Result Api.Failure ( Int, Int ) -> Model -> ( Model, Cmd Msg, Effect )
+written context title describe result model =
+    let
+        settled =
+            { model | issuing = False, keys = Api.settleKey result model.keys }
+    in
+    case result of
+        Ok counts ->
+            let
+                ( next, cmd, _ ) =
+                    follow context settled (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
+            in
+            ( next, cmd, Notice title (describe counts) )
+
+        Err failure ->
+            if failure.status == 401 then
+                ( settled, Cmd.none, Unauthorized )
+
+            else
+                ( { settled | problem = Just failure.message }, Cmd.none, NoEffect )
 
 
 follow : Context -> Model -> ServerList.Step Int Invoice -> ( Model, Cmd Msg, Effect )
@@ -387,6 +449,14 @@ view context model =
                             , Table.bulkActions
                                 [ Button.view [ Button.primary, Button.small, Button.id "invoice-issue-selected", Button.loading model.issuing, Button.onClick IssueSelected, Button.settings settings ]
                                     (text locale "Utsted" "Issue")
+                                ]
+                            ]
+
+                        else if writes && model.filters.show == "overdue" then
+                            [ Table.selectable
+                            , Table.bulkActions
+                                [ Button.view [ Button.primary, Button.small, Button.id "invoice-remind-selected", Button.loading model.issuing, Button.onClick RemindSelected, Button.settings settings ]
+                                    (text locale "Send purring" "Send reminder")
                                 ]
                             ]
 

@@ -1,7 +1,7 @@
-module Page.InvoiceActionSpec exposing (PayFields, PayValues, ReasonFields, ReasonValues, encodePay, pay, payFields, reason, reasonFields)
+module Page.InvoiceActionSpec exposing (CreditFields, CreditValues, PayFields, PayValues, ReasonFields, ReasonValues, credit, creditFields, encodeCredit, encodePay, pay, payFields, reason, reasonFields)
 
-{-| The two small forms of an invoice (S30): a payment, at most what is open, and the reason of a void or
-a reversal.
+{-| The small forms of an invoice (S30, S31): a payment and a credit note, each at most what is open, and
+the reason of a void or a reversal.
 -}
 
 import Json.Encode as Encode
@@ -67,6 +67,48 @@ pay open =
 payFields : PayFields
 payFields =
     Form.fields (pay (Money.zero Money.nok))
+
+
+type alias CreditFields =
+    { description : Form.Field String, amount : Form.Field (Maybe Money), reason : Form.Field String }
+
+
+type alias CreditValues =
+    { description : String, amount : Money, reason : String }
+
+
+{-| A credit note of one line, at most what is open.
+-}
+credit : Money -> Form.Form () CreditFields CreditValues
+credit open =
+    let
+        currency =
+            Money.currencyOf open
+    in
+    Spec.define "credit" CreditFields CreditValues
+        |> Spec.with (Spec.text "description" |> Spec.label (say "Hva som krediteres" "What is credited") |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "lines.0.description")
+        |> Spec.with
+            (Spec.money currency "amount"
+                |> Spec.label (say "Beløp" "Amount")
+                |> Spec.minMoney (Money.fromMinor currency 1 |> Maybe.withDefault open)
+                |> Spec.maxMoney open
+                |> Spec.required
+                |> Spec.serverKey "lines.0.amountMinor"
+            )
+        |> Spec.with (Spec.text "reason" |> Spec.label (say "Begrunnelse" "Reason") |> Spec.required |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "reason")
+        |> Spec.build
+
+
+creditFields : CreditFields
+creditFields =
+    Form.fields (credit (Money.zero Money.nok))
+
+
+encodeCredit : CreditValues -> List ( String, Encode.Value )
+encodeCredit v =
+    [ ( "reason", Encode.string v.reason )
+    , ( "lines", Encode.list Encode.object [ [ ( "description", Encode.string v.description ), ( "amountMinor", Money.encodeMinor v.amount ) ] ] )
+    ]
 
 
 reason : Form.Form () ReasonFields ReasonValues

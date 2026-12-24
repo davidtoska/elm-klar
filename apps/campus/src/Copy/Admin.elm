@@ -174,6 +174,9 @@ areaName locale area =
         "grades" ->
             say locale "Karakterer" "Grades"
 
+        "billing" ->
+            say locale "Fakturering av termin" "Billing run"
+
         "payment" ->
             say locale "Betaling" "Payment"
 
@@ -491,6 +494,12 @@ verbName locale verb =
 
         "issue" ->
             say locale "utstedt" "issued"
+
+        "credit" ->
+            say locale "kreditert" "credited"
+
+        "run" ->
+            say locale "kjørt" "run"
 
         "void" ->
             say locale "annullert" "voided"

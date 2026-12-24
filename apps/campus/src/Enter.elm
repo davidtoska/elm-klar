@@ -447,6 +447,12 @@ enter model =
                     Route.FeeItems ->
                         fees
 
+                    Route.BillingRun ->
+                        fees
+
+                    Route.FeesReport ->
+                        fees
+
                     Route.Followups ->
                         Page.Followups.init context nonce |> openWith FollowupsPage FollowupsMsg open
 
@@ -466,6 +472,12 @@ enter model =
                         printed
 
                     Route.PrintTranscript _ ->
+                        printed
+
+                    Route.PrintInvoice _ ->
+                        printed
+
+                    Route.PrintStatement _ ->
                         printed
 
                     Route.GradesReport ->

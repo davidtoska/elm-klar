@@ -288,3 +288,12 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - KLAR GAP: in `Klar.StateMachine` a transition "Part payment → Partly paid" runs out of its card at 390 px. The transitions have one-word labels here.
 - The start page asked for the registers tile without the permission check; the bursar is the first staff role without `attendance.read` and got a 403.
 - A fee's price is changed on a small page of its own (`/fees/items`), which the plan has as a route only.
+
+## S31 notes (billing run, reminders, credit notes, fee report)
+
+- The report needs `fees.read`, not the plan's `report.read`: the bursar has no `report.read`, which would also open the attendance and grades reports.
+- The plan speaks of a credit on the statement when payments exceed what is open. The same plan limits a credit note to what is open, so that cannot happen.
+- "The same run" of the sibling discount is literal: a child billed in a later run than its older sister pays full. Bill whole years together.
+- A guardian gets no notification (they are for staff), only the message. The seed's Kari has the invoices of the children she pays for.
+- KLAR GAP: `Layout.width` on a child of a `Layout.stack` becomes a height (a flex basis in a column), and 320 px of empty page followed the field. It stands in a `Layout.row` here.
+- KLAR GAP: in `Klar.Chart` the labels of a bar chart with twelve long categories move away from their bars at the edges ("January 2026" stood under February). Short names ("Jan 2026") fit.

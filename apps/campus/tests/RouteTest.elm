@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Invoices, InvoiceNew, InvoiceEdit 3, InvoiceDetail 3, Payments, FeeItems, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Invoices, InvoiceNew, InvoiceEdit 3, InvoiceDetail 3, Payments, FeeItems, BillingRun, FeesReport, PrintInvoice 3, PrintStatement 3, Settings, NotFound ]
 
 
 suite : Test
@@ -57,6 +57,10 @@ suite =
             \_ ->
                 Expect.equal ( [ Just "fees.read", Just "fees.read", Just "fees.read", Just "fees.read", Just "fees.write", Just "fees.write" ], [ Invoices, Invoices ] )
                     ( List.map Route.permission [ Invoices, InvoiceDetail 1, Payments, FeeItems, InvoiceNew, InvoiceEdit 1 ], List.map Route.section [ InvoiceDetail 1, InvoiceNew ] )
+        , test "the billing run needs fees.run; a guardian prints an invoice, not a statement" <|
+            \_ ->
+                Expect.equal ( Just "fees.run", [ True, False, False ] )
+                    ( Route.permission BillingRun, List.map (Route.allowed [ "portal.read" ]) [ PrintInvoice 1, PrintStatement 1, FeesReport ] )
         , test "the notice routes: the list needs attendance.read, recording needs attendance.amend, both are the Notices entry" <|
             \_ ->
                 Expect.equal ( [ Just "attendance.read", Just "attendance.amend" ], [ Notices, Notices ], NoticeNew )

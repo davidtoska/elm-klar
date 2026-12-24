@@ -115,7 +115,13 @@ entries settings permissions =
                     []
                )
             ++ (if List.member "fees.read" permissions then
-                    [ item Route.Invoices Icon.creditCard, item Route.Payments Icon.fileText, item Route.FeeItems Icon.list ]
+                    [ item Route.Invoices Icon.creditCard, item Route.Payments Icon.fileText, item Route.FeeItems Icon.list, item Route.FeesReport Icon.barChart ]
+
+                else
+                    []
+               )
+            ++ (if List.member "fees.run" permissions then
+                    [ item Route.BillingRun Icon.receipt ]
 
                 else
                     []

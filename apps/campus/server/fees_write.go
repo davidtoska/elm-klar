@@ -213,15 +213,19 @@ func (s *Server) invoiceUpdate(c *Ctx) (any, error) {
 	return c.invoiceView(before.ID)
 }
 
+// nextInvoiceNumber counts per year; credit notes share the series. It also answers the day.
+func (c *Ctx) nextInvoiceNumber() (number, day string, err error) {
+	day = schoolDate(c.Now())
+	n, err := nextNumber(c.DB, "invoice-"+day[:4], 1)
+	return fmt.Sprintf("INV-%s-%05d", day[:4], n), day, err
+}
+
 // issue gives a draft its number, its KID and its due date. Nothing to pay is paid at once.
 func (c *Ctx) issue(v invoice) (string, error) {
-	today := c.Now()
-	day := schoolDate(today)
-	n, err := nextNumber(c.DB, "invoice-"+day[:4], 1)
+	number, day, err := c.nextInvoiceNumber()
 	if err != nil {
 		return "", err
 	}
-	number := fmt.Sprintf("INV-%s-%05d", day[:4], n)
 	t, err := time.Parse("2006-01-02", day)
 	if err != nil {
 		return "", err

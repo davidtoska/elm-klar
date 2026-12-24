@@ -2071,7 +2071,7 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   audit entry. Done when: the three tests of `reissue_test.go` pass; the batch print of
   a group has as many cards as the group has students (browser assertion); credits on
   the transcript add up to the lines. (600 / 600 / 100)
-- [ ] **S30 Fees: invoices and payments** (sonnet; needs S5; taken after S34). Server: the fees
+- [x] d85d20ec (migration 16, role bursar; 12 Go tests, J19 first half 7/7) **S30 Fees: invoices and payments** (sonnet; needs S5; taken after S34). Server: the fees
   migration, the bursar role, its permissions and demo user; `fees.go` (invoices, lines,
   issue with KID, void, payments, reversal, derived status, totals per currency), fee
   items in NOK and EUR, `seed_fees.go` (F12); the students and guardians lists gain

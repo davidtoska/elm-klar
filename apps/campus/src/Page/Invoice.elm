@@ -10,6 +10,7 @@ import Api.Fees as Data exposing (Detail, Payment)
 import Context exposing (Context)
 import Copy.Fees as Words
 import Html exposing (Html)
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.AuditLog as AuditLog
@@ -53,6 +54,7 @@ type alias Model =
     , ask : Ask
     , pay : Form.State ()
     , reason : Form.State ()
+    , credit : Form.State ()
     , lines : Table.State Int
     , payments : Table.State Int
     , problem : Maybe String
@@ -65,6 +67,7 @@ type alias Model =
 -}
 type Ask
     = Pay
+    | Credit
     | Void
     | Reverse Payment
 
@@ -79,6 +82,10 @@ type Msg
     | ModalMsg Modal.Msg
     | PayMsg Form.Msg
     | ReasonMsg Form.Msg
+    | CreditMsg Form.Msg
+    | Remind
+    | Reminded (Result Api.Failure ())
+    | Credited Submission.Ticket (Result Api.Failure Detail)
     | Send
     | Paid Submission.Ticket (Result Api.Failure Detail)
     | Explained Submission.Ticket (Result Api.Failure Detail)
@@ -94,6 +101,7 @@ init context nonce id =
       , ask = Pay
       , pay = Form.init (Spec.pay (Money.zero Money.nok))
       , reason = Form.init Spec.reason
+      , credit = Form.init (Spec.credit (Money.zero Money.nok))
       , lines = Table.init "invoice-lines"
       , payments = Table.init "invoice-payments"
       , problem = Nothing
@@ -111,7 +119,7 @@ load context id =
 
 saving : Model -> Bool
 saving model =
-    List.any (\form -> Submission.status (Form.submission form) == FormLayout.Submitting) [ model.pay, model.reason ]
+    List.any (\form -> Submission.status (Form.submission form) == FormLayout.Submitting) [ model.pay, model.reason, model.credit ]
 
 
 {-| What is open, which is the most the payment form takes.
@@ -176,6 +184,36 @@ update context msg model =
                 Err failure ->
                     ( { settled | problem = Just failure.message }, Cmd.none, unauthorized failure )
 
+        Remind ->
+            if model.issuing then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                ( { model | issuing = True, keys = keys, problem = Nothing }
+                , Api.request
+                    { language = Context.language context.settings
+                    , method = "POST"
+                    , path = "/api/invoices/remind"
+                    , key = key1
+                    , body = Just (Encode.object [ ( "ids", Encode.list Encode.int [ model.id ] ) ])
+                    , decoder = Decode.succeed ()
+                    , toMsg = Reminded
+                    }
+                , NoEffect
+                )
+
+        Reminded result ->
+            let
+                settled =
+                    { model | issuing = False, keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok () ->
+                    ( { settled | data = Remote.refresh model.data }, load context model.id, Notice (tx "Purringen er sendt" "Reminder sent") (tx "Betaleren har fått en melding." "The payer got a message.") )
+
+                Err failure ->
+                    ( { settled | problem = Just failure.message }, Cmd.none, unauthorized failure )
+
         Open opener ask ->
             let
                 pay =
@@ -187,16 +225,20 @@ update context msg model =
                 ( modal, cmd ) =
                     Modal.open opener
                         (Modal.setInitialFocus
-                            [ if ask == Pay then
-                                Form.domId Spec.payFields.amount
+                            [ case ask of
+                                Pay ->
+                                    Form.domId Spec.payFields.amount
 
-                              else
-                                Form.domId Spec.reasonFields.reason
+                                Credit ->
+                                    Form.domId Spec.creditFields.description
+
+                                _ ->
+                                    Form.domId Spec.reasonFields.reason
                             ]
                             model.modal
                         )
             in
-            ( { model | modal = modal, ask = ask, pay = pay, reason = Form.init Spec.reason }, Cmd.map ModalMsg cmd, NoEffect )
+            ( { model | modal = modal, ask = ask, pay = pay, reason = Form.init Spec.reason, credit = Form.init (Spec.credit (open model)) }, Cmd.map ModalMsg cmd, NoEffect )
 
         Close ->
             if saving model then
@@ -214,6 +256,9 @@ update context msg model =
         ReasonMsg inner ->
             Form.update Spec.reason inner model.reason |> (\( form, cmd ) -> ( { model | reason = form }, Cmd.map ReasonMsg cmd, NoEffect ))
 
+        CreditMsg inner ->
+            Form.update (Spec.credit (open model)) inner model.credit |> (\( form, cmd ) -> ( { model | credit = form }, Cmd.map CreditMsg cmd, NoEffect ))
+
         Send ->
             if saving model then
                 ( model, Cmd.none, NoEffect )
@@ -228,6 +273,21 @@ update context msg model =
                     [ Cmd.map PayMsg attempt.cmd
                     , attempt.request
                         |> Maybe.map (\r -> post (at ++ "/payments") key1 (version :: Spec.encodePay r.values) (Paid r.ticket))
+                        |> Maybe.withDefault Cmd.none
+                    ]
+                , NoEffect
+                )
+
+            else if model.ask == Credit then
+                let
+                    attempt =
+                        Form.submit locale (Spec.credit (open model)) model.credit
+                in
+                ( { model | credit = attempt.state, keys = keys }
+                , Cmd.batch
+                    [ Cmd.map CreditMsg attempt.cmd
+                    , attempt.request
+                        |> Maybe.map (\r -> post (at ++ "/credit") key1 (version :: Spec.encodeCredit r.values) (Credited r.ticket))
                         |> Maybe.withDefault Cmd.none
                     ]
                 , NoEffect
@@ -262,6 +322,13 @@ update context msg model =
                     Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.pay (open model)) model.pay
             in
             done context (tx "Betalingen er ført" "Payment recorded") result { model | pay = form } (Cmd.map PayMsg cmd)
+
+        Credited ticket result ->
+            let
+                ( form, cmd ) =
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.credit (open model)) model.credit
+            in
+            done context (tx "Kreditnotaen er laget" "Credit note written") result { model | credit = form } (Cmd.map CreditMsg cmd)
 
         Explained ticket result ->
             let
@@ -365,7 +432,7 @@ view context model =
             , subtitle = invoice |> Maybe.map (\i -> i.student ++ ", " ++ Words.kind locale i.kind ++ " " ++ i.term) |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Invoices, tx "Fakturaer" "Invoices" )
             , actions =
-                case ( Context.can context "fees.write", invoice ) of
+                (case ( Context.can context "fees.write", invoice ) of
                     ( True, Just i ) ->
                         List.concat
                             [ if i.status == "draft" then
@@ -376,11 +443,18 @@ view context model =
                               else
                                 []
                             , if i.status == "issued" || i.status == "partly_paid" then
-                                [ button [ Button.primary, Button.id "invoice-pay", Button.onClick (Open "invoice-pay" Pay) ] (tx "Før betaling" "Record payment") ]
+                                [ button [ Button.primary, Button.id "invoice-pay", Button.onClick (Open "invoice-pay" Pay) ] (tx "Før betaling" "Record payment")
+                                , button [ Button.secondary, Button.id "invoice-credit", Button.onClick (Open "invoice-credit" Credit) ] (tx "Krediter" "Credit")
+                                ]
 
                               else
                                 []
-                            , if i.status == "draft" || i.status == "issued" then
+                            , if i.overdue then
+                                [ button [ Button.secondary, Button.id "invoice-remind", Button.loading model.issuing, Button.onClick Remind ] (tx "Send purring" "Send reminder") ]
+
+                              else
+                                []
+                            , if i.status == "draft" || (i.status == "issued" && Money.isZero i.credited) then
                                 [ button [ Button.secondary, Button.id "invoice-void", Button.onClick (Open "invoice-void" Void) ] (tx "Annuller" "Void") ]
 
                               else
@@ -389,6 +463,8 @@ view context model =
 
                     _ ->
                         []
+                )
+                    ++ [ button [ Button.secondary, Button.id "invoice-print", Button.href (Link.internal (Route.href (Route.PrintInvoice model.id))) ] (tx "Utskrift" "Print view") ]
             , badges =
                 case invoice of
                     Just i ->
@@ -435,9 +511,14 @@ body context model detail =
         [ Stat.row
             [ Stat.view [ Stat.id "invoice-total", Stat.label (tx "Beløp" "Total"), Stat.money i.total, Stat.settings settings ]
             , Stat.view [ Stat.id "invoice-paid", Stat.label (tx "Betalt" "Paid"), Stat.money i.paid, Stat.settings settings ]
+            , Stat.view [ Stat.id "invoice-credited", Stat.label (tx "Kreditert" "Credited"), Stat.money i.credited, Stat.settings settings ]
             , Stat.view [ Stat.id "invoice-balance", Stat.label (tx "Rest" "Balance"), Stat.money i.balance, Stat.settings settings ]
             ]
-        , Machine.view [ Machine.id "invoice-status", Machine.settings settings ] (machine locale i.status)
+        , if i.kind == "credit" then
+            Html.text ""
+
+          else
+            Machine.view [ Machine.id "invoice-status", Machine.settings settings ] (machine locale i.status)
         , if i.voidReason == "" then
             Html.text ""
 
@@ -454,6 +535,29 @@ body context model detail =
 
                  else
                     i.kid
+                )
+            , DescriptionList.text (tx "Purringer" "Reminders")
+                (case i.lastRemindedOn of
+                    Just on ->
+                        String.fromInt i.reminders ++ tx ", sist " ", last on " ++ Ui.date settings on
+
+                    Nothing ->
+                        "0"
+                )
+            , DescriptionList.html (tx "Kreditnotaer" "Credit notes")
+                (case ( i.creditsId, detail.credits ) of
+                    ( Just original, _ ) ->
+                        ListKit.link settings (Route.InvoiceDetail original) (tx "Krediterer " "Credits " ++ i.creditsNumber)
+
+                    ( Nothing, [] ) ->
+                        Html.text "-"
+
+                    ( Nothing, notes ) ->
+                        Layout.stack [ Layout.gap 1 ]
+                            (List.map
+                                (\note -> ListKit.link settings (Route.InvoiceDetail note.id) (note.number ++ ": " ++ Money.toString locale note.amount ++ ", " ++ note.reason))
+                                notes
+                            )
                 )
             , DescriptionList.text (tx "Merknad" "Note")
                 (if i.note == "" then
@@ -572,6 +676,9 @@ overlays context model =
                 Pay ->
                     ( tx "Før betaling" "Record payment", tx "Før betaling" "Record payment" )
 
+                Credit ->
+                    ( tx "Krediter fakturaen" "Credit the invoice", tx "Lag kreditnota" "Write credit note" )
+
                 Void ->
                     ( tx "Annuller fakturaen" "Void the invoice", tx "Annuller fakturaen" "Void invoice" )
 
@@ -594,6 +701,18 @@ overlays context model =
                     ]
                 ]
 
+            else if model.ask == Credit then
+                let
+                    bound =
+                        Form.bind locale CreditMsg (Spec.credit (open model)) model.credit
+                in
+                [ Text.paragraph (tx "Kreditnotaen trekkes fra det som står åpent: " "The credit note comes off what is open: " ++ Money.toString locale (open model))
+                , Form.summary bound
+                , Form.textInput bound Spec.creditFields.description [ TextInput.settings settings ]
+                , Form.moneyInput bound Spec.creditFields.amount [ MoneyInput.settings settings ]
+                , Form.textArea bound Spec.creditFields.reason [ TextArea.rows 3, TextArea.settings settings ]
+                ]
+
             else
                 let
                     bound =
@@ -613,6 +732,9 @@ overlays context model =
         submission =
             if model.ask == Pay then
                 Form.submission model.pay
+
+            else if model.ask == Credit then
+                Form.submission model.credit
 
             else
                 Form.submission model.reason

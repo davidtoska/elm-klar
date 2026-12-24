@@ -1,10 +1,12 @@
 module Page.Print exposing (Model, Msg(..), init, update, view)
 
-{-| The pages with no shell: one report card, every card of a group, and a transcript. The host reads the
+{-| The pages with no shell: one report card, every card of a group, a transcript,
+an invoice and the statement of a payer. The host reads the
 document of the address and draws it with its Print button, which asks Main for the `printPage` port.
 -}
 
 import Api
+import Api.Billing as Billing
 import Api.ReportCards as Data exposing (Card, Transcript)
 import Context exposing (Context)
 import Html exposing (Html)
@@ -14,6 +16,7 @@ import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Page.PrintFees
 import Page.PrintKit as Kit
 import Page.PrintReportCard
 import Page.PrintTranscript
@@ -24,12 +27,16 @@ import Ui exposing (Effect(..))
 type Model
     = Cards (Remote (List Card))
     | StudentTranscript (Remote Transcript)
+    | Invoice (Remote Billing.Document)
+    | Statement (Remote Billing.Statement)
     | Nothing_
 
 
 type Msg
     = GotCards (Result Api.Failure (List Card))
     | GotTranscript (Result Api.Failure Transcript)
+    | GotInvoice (Result Api.Failure Billing.Document)
+    | GotStatement (Result Api.Failure Billing.Statement)
     | Retry
     | PrintClicked
 
@@ -62,6 +69,22 @@ init context route query =
         Route.PrintTranscript id ->
             ( StudentTranscript Remote.Loading, ask ("/api/students/" ++ String.fromInt id ++ "/transcript") Data.transcriptDecoder GotTranscript )
 
+        Route.PrintInvoice id ->
+            ( Invoice Remote.Loading
+            , ask
+                (if Context.can context "portal.read" then
+                    "/api/portal/invoices/" ++ String.fromInt id
+
+                 else
+                    "/api/invoices/" ++ String.fromInt id ++ "/document"
+                )
+                Billing.documentDecoder
+                GotInvoice
+            )
+
+        Route.PrintStatement id ->
+            ( Statement Remote.Loading, ask ("/api/guardians/" ++ String.fromInt id ++ "/statement") Billing.statementDecoder GotStatement )
+
         _ ->
             ( Nothing_, Cmd.none )
 
@@ -74,6 +97,12 @@ update context route query msg model =
 
         ( GotTranscript result, StudentTranscript old ) ->
             Ui.settle old result |> (\( transcript, effect ) -> ( StudentTranscript transcript, Cmd.none, effect ))
+
+        ( GotInvoice result, Invoice old ) ->
+            Ui.settle old result |> (\( document, effect ) -> ( Invoice document, Cmd.none, effect ))
+
+        ( GotStatement result, Statement old ) ->
+            Ui.settle old result |> (\( document, effect ) -> ( Statement document, Cmd.none, effect ))
 
         ( Retry, _ ) ->
             init context route query |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
@@ -118,6 +147,12 @@ view context model =
 
         StudentTranscript transcript ->
             remote transcript (\t -> Kit.frame settings "print-transcript" PrintClicked [ Page.PrintTranscript.document settings t ])
+
+        Invoice document ->
+            remote document (\d -> Kit.frame settings "print-invoice" PrintClicked [ Page.PrintFees.invoice settings d ])
+
+        Statement document ->
+            remote document (\d -> Kit.frame settings "print-statement" PrintClicked [ Page.PrintFees.statement settings d ])
 
         Nothing_ ->
             Html.text ""

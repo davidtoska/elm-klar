@@ -138,7 +138,7 @@ init context nonce id =
       , attendance = Attendance.init context id
       , grades = Grades.init id
       , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
-      , fees = FeesTab.init False ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
+      , fees = FeesTab.init FeesTab.Student ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
       , notes = Notes.init nonce id
       }
     , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
