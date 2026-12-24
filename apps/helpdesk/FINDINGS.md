@@ -465,4 +465,5 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - The same form for new and existing took one `Maybe` less than feared: `Form.Spec` did not care where its first values came from.
 - At 390 px the bullet of `Form.summary` stands beside the second line when a message wraps.
 - A form that must be empty after a save (a password) has no word for it. `Form.finish` makes the saved values the baseline, `set ""` afterwards leaves the touched required field in error, and `revert` clears that together with the success text, which its document does not say. The page keeps its own `changed : Bool` and `Alert` (`Page/Password.elm`, X5).
+- X6: `Table.actions` has no width of its own: with two small buttons a row the second was cut off at 1280 px until the column got `Table.width 220`, and the document of `actions` does not mention it.
 - SQLite plans a prepared statement again for each new value when a bare `?` meets a table with partial indexes or a join; `=+?` stops it. A walk over many rows with klar-go pays five times the price without knowing. Worth a line in `doc.go`; so is `PRAGMA cache_size` for bulk work (the default 2 MiB).

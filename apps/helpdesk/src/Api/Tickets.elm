@@ -84,10 +84,11 @@ type alias Ticket =
     }
 
 
-{-| A contact reason, or a product area when `parentId` is Nothing.
+{-| A contact reason, or a product area when `parentId` is Nothing. `offered` is False when it or
+its area is archived: lists still name it, a ticket cannot be given it.
 -}
 type alias Topic =
-    { id : Int, parentId : Maybe Int, name : String, nameNb : String }
+    { id : Int, parentId : Maybe Int, name : String, nameNb : String, offered : Bool }
 
 
 type alias Message =
@@ -234,7 +235,7 @@ topics : Decoder (List Topic)
 topics =
     D.field "items"
         (D.list
-            (D.map4 Topic (D.field "id" D.int) (D.field "parentId" (D.nullable D.int)) (D.field "name" D.string) (D.field "nameNb" D.string))
+            (D.map5 Topic (D.field "id" D.int) (D.field "parentId" (D.nullable D.int)) (D.field "name" D.string) (D.field "nameNb" D.string) (D.field "offered" D.bool))
         )
 
 

@@ -1,4 +1,4 @@
-module Api.Admin exposing (Person, Queue, Roles, Saved, Tag, activePeople, person, queue, queueList, queues, roles, saved, tag, tagList)
+module Api.Admin exposing (Person, Queue, Roles, Saved, Tag, Topic, activePeople, person, queue, queueList, queues, roles, saved, tag, tagList, topic, topicList)
 
 {-| What the user administration reads: a person with the numbers the screens show, and
 the roles with their permissions (`GET /api/roles`), and the queues and tags the
@@ -130,6 +130,47 @@ tag =
 tagList : Decoder (List Tag)
 tagList =
     D.field "items" (D.list tag)
+
+
+{-| A contact reason, or a product area when `parentId` is Nothing. `words` and `queueId` are what the
+assistant works from; `offered` is False when it or its area is archived.
+-}
+type alias Topic =
+    { id : Int
+    , parentId : Maybe Int
+    , name : String
+    , nameNb : String
+    , queueId : Maybe Int
+    , words : List String
+    , archived : Bool
+    , offered : Bool
+    , uses : Int
+    , version : Int
+    }
+
+
+topic : Decoder Topic
+topic =
+    let
+        with =
+            D.map2 (|>)
+    in
+    D.succeed Topic
+        |> with (D.field "id" D.int)
+        |> with (D.field "parentId" (D.nullable D.int))
+        |> with (D.field "name" D.string)
+        |> with (D.field "nameNb" D.string)
+        |> with (D.field "queueId" (D.nullable D.int))
+        |> with (D.field "words" (D.list D.string))
+        |> with (D.field "archived" D.bool)
+        |> with (D.field "offered" D.bool)
+        |> with (D.field "uses" D.int)
+        |> with (D.field "version" D.int)
+
+
+topicList : Decoder (List Topic)
+topicList =
+    D.field "items" (D.list topic)
 
 
 {-| The people who can be put in a queue: active users, from `GET /api/users`.

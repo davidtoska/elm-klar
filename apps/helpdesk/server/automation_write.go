@@ -87,8 +87,8 @@ func validateActions(c *Ctx, actions []autoAction) error {
 				return bad("Choose a queue.", "Velg en kø.")
 			}
 		case "setTopic":
-			if !known("topics") {
-				return bad("Choose a topic.", "Velg et emne.")
+			if idErr != nil || !exists(c.DB, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, id) {
+				return bad("Choose a contact reason.", "Velg en kontaktårsak.")
 			}
 		case "addTag", "removeTag":
 			if !known("tags") {

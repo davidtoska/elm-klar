@@ -279,24 +279,29 @@ func (c *Ctx) summaryAnswer(t Ticket) (string, error) {
 func quoted(text string) string { return "\"" + text + "\"" }
 
 func (c *Ctx) similarAnswer(t Ticket) (string, []assistSource, error) {
-	g := c.reasonOf(t)
+	g, err := c.reasonOf(t)
+	if err != nil {
+		return "", nil, err
+	}
 	none := c.Say("I found no solved ticket with the same contact reason.", "Jeg fant ingen løst sak med samme kontaktårsak.")
-	if g.topic < 0 {
+	if g.topic == nil {
 		return none, nil, nil
 	}
-	tickets, err := c.similar(int64(topicID(g.topic)), t.ID)
+	tickets, err := c.similar(g.topic.ID, t.ID)
 	if err != nil || len(tickets) == 0 {
 		return none, nil, err
 	}
-	def := topicDefs[g.topic]
-	return fmt.Sprintf(c.Say("The newest solved tickets about **%s** are listed below. Open one to see how it was answered.", "De nyeste løste sakene om **%s** står under. Åpne en for å se hvordan den ble besvart."), c.Say(def.Name, def.NameNb)), tickets, nil
+	return fmt.Sprintf(c.Say("The newest solved tickets about **%s** are listed below. Open one to see how it was answered.", "De nyeste løste sakene om **%s** står under. Åpne en for å se hvordan den ble besvart."), c.Say(g.topic.Name, g.topic.NameNb)), tickets, nil
 }
 
 func (c *Ctx) replyAnswer(t Ticket) (string, []assistSource, error) {
-	g := c.reasonOf(t)
-	def := topicDef{}
-	if g.topic >= 0 {
-		def = topicDefs[g.topic]
+	g, err := c.reasonOf(t)
+	if err != nil {
+		return "", nil, err
+	}
+	var def *topicDef
+	if g.topic != nil {
+		def = vocabulary(g.topic.code)
 	}
 	p, ok, err := c.replyProposal(t, def, "")
 	if err != nil {

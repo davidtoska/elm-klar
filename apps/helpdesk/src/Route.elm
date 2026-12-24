@@ -32,6 +32,7 @@ type Route
     | Roles
     | Queues
     | Tags
+    | Topics
     | Tickets String
     | Ticket Int
     | TicketAssist Int
@@ -139,6 +140,9 @@ fromUrl url =
 
         [ "admin", "tags" ] ->
             Tags
+
+        [ "admin", "reasons" ] ->
+            Topics
 
         [ "tickets" ] ->
             Tickets query
@@ -285,6 +289,9 @@ permission route =
         Tags ->
             Just "tag.manage"
 
+        Topics ->
+            Just "tag.manage"
+
         NewTicket ->
             Just "ticket.create"
 
@@ -384,6 +391,9 @@ href route =
 
         Tags ->
             "/admin/tags"
+
+        Topics ->
+            "/admin/reasons"
 
         Tickets query ->
             Route.Query.withQuery "/tickets" query
@@ -690,6 +700,9 @@ title locale route =
 
         Tags ->
             Locale.pick locale { nb = "Merker", en = "Tags" }
+
+        Topics ->
+            Locale.pick locale { nb = "Kontaktårsaker", en = "Contact reasons" }
 
         Tickets _ ->
             Locale.pick locale { nb = "Saker", en = "Tickets" }

@@ -741,7 +741,7 @@ sidebar settings blocked state detail =
                 , Form.select bound f.assignee (Options.users state.users) [ Select.disabled locked, Select.clearable, Select.onRetry Retry, Select.settings settings ]
                 , Cascader.view CascadeMsg
                     [ Cascader.label (Copy.Topic.reason l)
-                    , Cascader.remote (Remote.map (topicNodes l) state.topics)
+                    , Cascader.remote (Remote.map (topicNodes l ticket.topicId) state.topics)
                     , Cascader.disabled locked
                     , Cascader.settings settings
                     ]
@@ -757,20 +757,18 @@ sidebar settings blocked state detail =
         ]
 
 
-topicNodes : Locale -> List Api.Topic -> List (Picking.Node Int)
-topicNodes l all =
+topicNodes : Locale -> Maybe Int -> List Api.Topic -> List (Picking.Node Int)
+topicNodes l chosen all =
+    let
+        reasons area =
+            List.filter (\t -> t.parentId == Just area.id && (t.offered || Just t.id == chosen)) all
+
+        branch area =
+            Picking.branch Ids.int area.id (Copy.Topic.name l area) (List.map (\t -> Picking.leaf Ids.int t.id (Copy.Topic.name l t)) (reasons area))
+    in
     all
-        |> List.filter (\t -> t.parentId == Nothing)
-        |> List.map
-            (\area ->
-                Picking.branch Ids.int
-                    area.id
-                    (Copy.Topic.name l area)
-                    (all
-                        |> List.filter (\t -> t.parentId == Just area.id)
-                        |> List.map (\t -> Picking.leaf Ids.int t.id (Copy.Topic.name l t))
-                    )
-            )
+        |> List.filter (\t -> t.parentId == Nothing && not (List.isEmpty (reasons t)))
+        |> List.map branch
 
 
 {-| `l`: the focus goes to the tags field.

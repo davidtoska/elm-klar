@@ -124,6 +124,7 @@ navigation settings can inbox =
             , ( Roles, SideNav.item ids { key = Roles, label = Route.title l Roles, href = Route.href Roles } |> SideNav.withIcon Icon.shieldCheck )
             , ( Queues, SideNav.item ids { key = Queues, label = Route.title l Queues, href = Route.href Queues } |> SideNav.withIcon Icon.inbox )
             , ( Tags, SideNav.item ids { key = Tags, label = Route.title l Tags, href = Route.href Tags } |> SideNav.withIcon Icon.tag )
+            , ( Topics, SideNav.item ids { key = Topics, label = Route.title l Topics, href = Route.href Topics } |> SideNav.withIcon Icon.bookmark )
             ]
                 |> List.filter shown
                 |> List.map Tuple.second
@@ -378,6 +379,9 @@ shellView model user =
                         Tags ->
                             Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
 
+                        Topics ->
+                            Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
+
                         Audit ->
                             Page.Audit.overlays model.settings model.audit |> List.map (Overlay.map AuditMsg)
 
@@ -510,6 +514,9 @@ allowedPage model user =
             Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
 
         Tags ->
+            Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
+
+        Topics ->
             Page.Admin.view model.settings user.id model.route model.admin |> Html.map AdminMsg
 
         Audit ->

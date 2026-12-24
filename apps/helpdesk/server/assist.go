@@ -10,7 +10,7 @@ import (
 // The simulated assistant (plan F6, slice S35). It is a rule-based classifier that runs on
 // this server and calls nothing outside it: the same ticket at the same version always gets
 // the same proposals. It matches the subject and the last customer message against the
-// keywords of the contact reasons in topics.go (English and Norwegian) and proposes queue,
+// words of the contact reasons (table topics, changed under Contact reasons) and proposes queue,
 // priority, contact reason, tags and a reply from the reason's macro. Each proposal carries
 // a rationale and its sources: the three newest solved tickets of the same reason (only
 // those the reader may see) and the macro. Applying decisions is in assist_apply.go.
@@ -26,42 +26,38 @@ var topicMacro = map[string]string{
 
 var urgentWords = []string{"urgent", "asap", "emergency", "immediately", "outage", "haster", "umiddelbart", "kritisk", "nedetid", "akutt"}
 
-// guess is what the classifier found: a contact reason (an index into topicDefs, -1 for
-// none) and the keywords that matched.
+// guess is what the classifier found: a contact reason (nil for none) and the words that
+// matched.
 type guess struct {
-	topic int
+	topic *topicRow
 	hits  []string
 	text  string // the subject and the last customer message, as read
 }
 
 // classify picks the reason with the most matching keywords; a tie goes to the longer
-// matched text, then to the lower index, so the answer never depends on map order.
-func classify(text string) guess {
+// matched text, then to the lower id. A reason that is not on offer is not proposed.
+func classify(text string, topics []topicRow) guess {
 	text = strings.ToLower(text)
-	best, bestHits, bestLen := -1, []string(nil), 0
-	for i, t := range topicDefs {
+	var best *topicRow
+	var bestHits []string
+	bestLen := 0
+	for i, t := range topics {
+		if t.ParentID == nil || !t.Offered {
+			continue
+		}
 		var hits []string
 		n := 0
-		for _, k := range append(append([]string{}, t.Keywords...), t.KeywordsNb...) {
+		for _, k := range t.Words {
 			if strings.Contains(text, strings.ToLower(k)) {
 				hits = append(hits, k)
 				n += len(k)
 			}
 		}
 		if len(hits) > len(bestHits) || len(hits) == len(bestHits) && len(hits) > 0 && n > bestLen {
-			best, bestHits, bestLen = i, hits, n
+			best, bestHits, bestLen = &topics[i], hits, n
 		}
 	}
 	return guess{best, bestHits, ""}
-}
-
-// topicIndex is the position in topicDefs of a contact reason's database id, or -1.
-func topicAt(id int64) int {
-	i := int(id) - len(topicAreas) - 1
-	if i < 0 || i >= len(topicDefs) {
-		return -1
-	}
-	return i
 }
 
 type assistSource struct {
@@ -103,15 +99,18 @@ type suggestionsAnswer struct {
 
 // reasonOf finds the contact reason the assistant works from: the best keyword match in the
 // subject and the last customer message, else the ticket's own reason.
-func (c *Ctx) reasonOf(t Ticket) guess {
+func (c *Ctx) reasonOf(t Ticket) (guess, error) {
 	var last string
 	_ = c.DB.QueryRow(`SELECT body FROM messages WHERE ticket_id=? AND author_kind='customer' ORDER BY id DESC LIMIT 1`, t.ID).Scan(&last)
-	g := classify(t.Subject + "\n" + last)
+	topics, err := topicRows(c.DB, false)
+	g := classify(t.Subject+"\n"+last, topics)
 	g.text = strings.ToLower(t.Subject + "\n" + last)
-	if g.topic < 0 && t.TopicID != nil {
-		g.topic = topicAt(*t.TopicID)
+	for i := range topics {
+		if g.topic == nil && t.TopicID != nil && topics[i].ID == *t.TopicID {
+			g.topic = &topics[i]
+		}
 	}
-	return g
+	return g, err
 }
 
 // priorityFor raises the reason's usual priority to urgent for an urgent word, and to high
@@ -163,19 +162,17 @@ func (c *Ctx) bestArticle(topicID int64) (assistSource, bool) {
 
 // propose builds the proposals of one ticket and the sources they share.
 func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
-	g := c.reasonOf(t)
-	if g.topic < 0 {
-		return nil, nil, nil
+	g, err := c.reasonOf(t)
+	if err != nil || g.topic == nil {
+		return nil, nil, err
 	}
-	def := topicDefs[g.topic]
-	topicID := int64(topicID(g.topic))
-	reason := c.Say(def.Name, def.NameNb)
+	def := vocabulary(g.topic.code)
+	topicID := g.topic.ID
+	reason := c.Say(g.topic.Name, g.topic.NameNb)
 	sources, err := c.similar(topicID, t.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	var queueName string
-	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, def.Queue).Scan(&queueName)
 	matched := c.Say("Kept the contact reason already set: "+reason+".", "Beholdt kontaktårsaken som allerede er satt: "+reason+".")
 	if len(g.hits) > 0 {
 		quoted := "'" + strings.Join(g.hits, "', '") + "'"
@@ -186,14 +183,19 @@ func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 		matched += c.Say(" "+n+" similar tickets were solved.", " "+n+" lignende saker er løst.")
 	}
 	var out []proposal
-	if int64(def.Queue) != t.QueueID && c.queueVisible(int64(def.Queue)) {
-		out = append(out, proposal{kind: "queue", before: t.Queue, after: queueName, value: strconv.Itoa(def.Queue), rationale: matched + c.Say(" The queue that usually handles it is "+queueName+".", " Køen som vanligvis tar den er "+queueName+".")})
+	if q := g.topic.QueueID; q != nil && *q != t.QueueID && c.queueVisible(*q) {
+		queueName := c.queueName(*q)
+		out = append(out, proposal{kind: "queue", before: t.Queue, after: queueName, value: strconv.FormatInt(*q, 10), rationale: matched + c.Say(" The queue that usually handles it is "+queueName+".", " Køen som vanligvis tar den er "+queueName+".")})
 	}
-	if p := c.priorityFor(t, def.Priority, g.text); p != t.Priority {
-		out = append(out, proposal{kind: "priority", before: t.Priority, after: p, value: p, rationale: matched + c.Say(" The usual priority is "+def.Priority+"; urgent words or an enterprise plan raise it.", " Vanlig prioritet er "+def.Priority+"; hastende ord eller en enterprise-plan hever den.")})
+	usual, why := t.Priority, c.Say(" Urgent words or an enterprise plan raise the priority.", " Hastende ord eller en enterprise-plan hever prioriteten.")
+	if def != nil {
+		usual, why = def.Priority, c.Say(" The usual priority is "+def.Priority+"; urgent words or an enterprise plan raise it.", " Vanlig prioritet er "+def.Priority+"; hastende ord eller en enterprise-plan hever den.")
+	}
+	if p := c.priorityFor(t, usual, g.text); p != t.Priority {
+		out = append(out, proposal{kind: "priority", before: t.Priority, after: p, value: p, rationale: matched + why})
 	}
 	if t.TopicID == nil || *t.TopicID != topicID {
-		out = append(out, proposal{kind: "topic", before: t.Topic, after: reason, value: strconv.FormatInt(topicID, 10), rationale: matched})
+		out = append(out, proposal{kind: "topic", before: t.Topic, after: reason, value: topicValue(topicID), rationale: matched})
 	}
 	if p, ok := c.tagProposal(t, def, matched); ok {
 		out = append(out, p)
@@ -214,14 +216,17 @@ func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 	return out, sources, nil
 }
 
-func macroNameOf(def topicDef) string {
-	if n, ok := topicMacro[def.Name]; ok {
-		return n
+func macroNameOf(def *topicDef) string {
+	if def != nil && topicMacro[def.Name] != "" {
+		return topicMacro[def.Name]
 	}
 	return "Acknowledge"
 }
 
-func (c *Ctx) tagProposal(t Ticket, def topicDef, matched string) (proposal, bool) {
+func (c *Ctx) tagProposal(t Ticket, def *topicDef, matched string) (proposal, bool) {
+	if def == nil { // only the seeded reasons know their usual tags
+		return proposal{}, false
+	}
 	have := map[int64]bool{}
 	var before []string
 	for _, g := range t.Tags {
@@ -244,7 +249,7 @@ func (c *Ctx) tagProposal(t Ticket, def topicDef, matched string) (proposal, boo
 }
 
 // replyProposal renders the reason's macro for this ticket in the customer's language.
-func (c *Ctx) replyProposal(t Ticket, def topicDef, matched string) (proposal, bool, error) {
+func (c *Ctx) replyProposal(t Ticket, def *topicDef, matched string) (proposal, bool, error) {
 	name := macroNameOf(def)
 	var id int64
 	if err := c.DB.QueryRow(`SELECT id FROM macros WHERE name=? AND active=1`, name).Scan(&id); err != nil {
@@ -263,14 +268,25 @@ func (c *Ctx) replyProposal(t Ticket, def topicDef, matched string) (proposal, b
 
 // hint is the one line of the inbox: what the assistant would propose, with no write.
 func (c *Ctx) hint(t Ticket) string {
-	g := c.reasonOf(t)
-	if g.topic < 0 {
+	g, err := c.reasonOf(t)
+	if err != nil || g.topic == nil {
 		return ""
 	}
-	def := topicDefs[g.topic]
-	var q string
-	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, def.Queue).Scan(&q)
-	return c.Say(def.Name, def.NameNb) + " · " + q + " · " + c.priorityFor(t, def.Priority, g.text)
+	parts := []string{c.Say(g.topic.Name, g.topic.NameNb)}
+	if q := g.topic.QueueID; q != nil && c.queueVisible(*q) {
+		parts = append(parts, c.queueName(*q))
+	}
+	usual := t.Priority
+	if def := vocabulary(g.topic.code); def != nil {
+		usual = def.Priority
+	}
+	return strings.Join(append(parts, c.priorityFor(t, usual, g.text)), " · ")
+}
+
+func (c *Ctx) queueName(id int64) string {
+	var name string
+	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, id).Scan(&name)
+	return name
 }
 
 // suggestionsOf reads the ticket's proposals, newest batch last. Ticket sources the reader

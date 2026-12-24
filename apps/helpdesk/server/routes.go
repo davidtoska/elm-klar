@@ -84,6 +84,8 @@ func (s *Server) routes() {
 	a.Route("PUT /api/shifts/{id}", "shift.write", handle(updateShift))
 	a.Route("DELETE /api/shifts/{id}", "shift.write", handle(deleteShift))
 	a.Route("GET /api/topics", "ticket.read", handle(listTopics))
+	a.Route("POST /api/topics", "tag.manage", handle(createTopic))
+	a.Route("PUT /api/topics/{id}", "tag.manage", handle(updateTopic))
 	a.Route("GET /api/tags", "ticket.read", handle(listTags))
 	a.Route("POST /api/tags", "tag.manage", handle(createTag))
 	a.Route("PUT /api/tags/{id}", "tag.manage", handle(updateTag))

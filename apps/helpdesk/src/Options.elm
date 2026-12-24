@@ -38,14 +38,15 @@ users =
     Remote.map (List.map (\u -> Select.option u.id u.name |> Select.withDescription u.email))
 
 
-{-| The 24 contact reasons, each described by its product area.
+{-| The contact reasons that may be chosen, each described by its product area, and the one that
+is chosen already.
 -}
-topics : Locale -> Remote (List Api.Topic) -> Remote (List (Select.Option Int))
-topics l =
+topics : Locale -> Maybe Int -> Remote (List Api.Topic) -> Remote (List (Select.Option Int))
+topics l chosen =
     Remote.map
         (\all ->
             all
-                |> List.filter (\t -> t.parentId /= Nothing)
+                |> List.filter (\t -> t.parentId /= Nothing && (t.offered || Just t.id == chosen))
                 |> List.map
                     (\t ->
                         let

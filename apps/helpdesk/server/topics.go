@@ -46,14 +46,21 @@ func joinTopics(areas ...[]topicDef) []topicDef {
 	return all
 }
 
-// topicRow is what GET /topics returns for one entry of the two-level list.
+// topicRow is what GET /topics returns for one entry of the two-level list. Code names the
+// seeded vocabulary behind a reason (topicDefs); the assistant falls back to its words.
 type topicRow struct {
-	ID       int64  `json:"id"`
-	ParentID *int64 `json:"parentId"`
-	Name     string `json:"name"`
-	NameNb   string `json:"nameNb"`
-	QueueID  *int64 `json:"queueId"`
-	Position int    `json:"position"`
+	ID       int64    `json:"id"`
+	ParentID *int64   `json:"parentId"`
+	Name     string   `json:"name"`
+	NameNb   string   `json:"nameNb"`
+	QueueID  *int64   `json:"queueId"`
+	Position int      `json:"position"`
+	Archived bool     `json:"archived"`
+	Offered  bool     `json:"offered"`
+	Words    []string `json:"words"`
+	Version  int      `json:"version"`
+	Uses     *int     `json:"uses,omitempty"`
+	code     string
 }
 
 // seedTopics writes the six areas (ids 1-6) and the 24 reasons (ids 7-30).
@@ -64,8 +71,8 @@ func seedTopics(db DB) error {
 		}
 	}
 	for i, t := range topicDefs {
-		if _, err := db.Exec(`INSERT INTO topics(id,parent_id,name,name_nb,queue_id,position) VALUES(?,?,?,?,?,?)`,
-			len(topicAreas)+i+1, t.Area+1, t.Name, t.NameNb, t.Queue, i+1); err != nil {
+		if _, err := db.Exec(`INSERT INTO topics(id,parent_id,name,name_nb,queue_id,position,code) VALUES(?,?,?,?,?,?,?)`,
+			len(topicAreas)+i+1, t.Area+1, t.Name, t.NameNb, t.Queue, i+1, t.Name); err != nil {
 			return err
 		}
 	}
@@ -73,12 +80,12 @@ func seedTopics(db DB) error {
 }
 
 // topicFor is the contact reason a request leaves a ticket with: the requested one, which
-// must be one of the reasons (not an area), or the ticket's own when none is requested.
+// must be on offer (or the one it has already), or the ticket's own when none is requested.
 func (c *Ctx) topicFor(cur, requested *int64) (*int64, error) {
-	if requested == nil {
+	if requested == nil || idText(cur) == idText(requested) {
 		return cur, nil
 	}
-	if !exists(c.DB, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, *requested) {
+	if !offeredTopic(c.DB, *requested) {
 		return nil, c.Invalid("topic", "Choose a contact reason.", "Velg en kontaktårsak.")
 	}
 	return requested, nil
@@ -95,21 +102,3 @@ func (c *Ctx) saveTopic(id int64, cur, next *int64) error {
 
 // topicID is the database id of reason i of topicDefs.
 func topicID(i int) int { return len(topicAreas) + i + 1 }
-
-// listTopics answers GET /api/topics: areas first, each followed by its reasons.
-func listTopics(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT id,parent_id,name,name_nb,queue_id,position FROM topics ORDER BY COALESCE(parent_id,id), parent_id IS NOT NULL, position`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []topicRow{}
-	for rows.Next() {
-		var t topicRow
-		if err = rows.Scan(&t.ID, &t.ParentID, &t.Name, &t.NameNb, &t.QueueID, &t.Position); err != nil {
-			return nil, err
-		}
-		items = append(items, t)
-	}
-	return map[string]any{"items": items}, rows.Err()
-}

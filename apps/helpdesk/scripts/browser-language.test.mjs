@@ -52,7 +52,7 @@ async function routes(cookie) {
     '/organisations/1', '/organisations/1/edit', '/kb', '/kb/new', `/kb/${kb}`, `/kb/${kb}/edit`, `/kb/${kb}/history`, '/macros',
     '/macros/new', '/macros/1', '/sla', '/sla/plan/1', '/sla/calendar/1', '/automations', '/automations/runs', '/automations/new',
     `/automations/${rule}`, '/reports/sla', '/reports/volume', '/reports/csat', '/reports/agents', '/admin/users', '/admin/users/3',
-    '/admin/roles', '/admin/queues', '/admin/tags', '/audit', '/notifications', '/search?q=refund', '/settings', `/print/ticket/${t}`, '/nonsense'];
+    '/admin/roles', '/admin/queues', '/admin/tags', '/admin/reasons', '/audit', '/notifications', '/search?q=refund', '/settings', `/print/ticket/${t}`, '/nonsense'];
 }
 
 // The words of the interface itself: field labels, column headings, tabs and buttons.

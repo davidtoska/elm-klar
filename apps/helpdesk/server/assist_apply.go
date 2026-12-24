@@ -144,8 +144,12 @@ func (c *Ctx) applyProposals(t Ticket, todo []pendingSuggestion) error {
 				return err
 			}
 		case "topic":
-			topic, _ := strconv.ParseInt(p.value, 10, 64)
-			if err := c.saveTopic(id, t.TopicID, &topic); err != nil {
+			n, _ := strconv.ParseInt(p.value, 10, 64)
+			topic, err := c.topicFor(t.TopicID, &n)
+			if err != nil {
+				return err
+			}
+			if err := c.saveTopic(id, t.TopicID, topic); err != nil {
 				return err
 			}
 			if err := c.event(id, "topic", idText(t.TopicID), p.value); err != nil {

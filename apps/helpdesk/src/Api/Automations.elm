@@ -32,6 +32,7 @@ deep (`maxDepth 1`), so a rule is one group of conditions.
 -}
 
 import Api
+import Api.Tickets as Tickets
 import Copy
 import Copy.Customers
 import Copy.Names as Names
@@ -98,11 +99,32 @@ pairs =
     D.field "items" (D.list (D.map2 Tuple.pair (D.field "id" (D.map String.fromInt D.int)) (D.field "name" D.string)))
 
 
+{-| The contact reasons (not the product areas) in the reader's language. An archived one is marked:
+a rule made before it was archived still names it.
+-}
+reasons : Locale -> Decoder (List ( String, String ))
+reasons l =
+    Tickets.topics
+        |> D.map
+            (List.filter (\t -> t.parentId /= Nothing)
+                >> List.map
+                    (\t ->
+                        ( String.fromInt t.id
+                        , if t.offered then
+                            Copy.p l t.nameNb t.name
+
+                          else
+                            Copy.p l (t.nameNb ++ " (arkivert)") (t.name ++ " (archived)")
+                        )
+                    )
+            )
+
+
 optionRequests : Locale -> (String -> Result Api.Failure (List ( String, String )) -> msg) -> List (Cmd msg)
 optionRequests l toMsg =
     List.map
-        (\( name, path ) -> Api.get l path pairs (toMsg name))
-        [ ( "queues", "/api/queues" ), ( "tags", "/api/tags" ), ( "topics", "/api/topics" ), ( "users", "/api/users" ), ( "macros", "/api/macros" ) ]
+        (\( name, path, decoder ) -> Api.get l path decoder (toMsg name))
+        [ ( "queues", "/api/queues", pairs ), ( "tags", "/api/tags", pairs ), ( "topics", "/api/topics", reasons l ), ( "users", "/api/users", pairs ), ( "macros", "/api/macros", pairs ) ]
 
 
 {-| Puts one answer of `optionRequests` in the options.
@@ -357,7 +379,7 @@ fields l o =
     , choice "priority" (Copy.p l "Prioritet" "Priority") priorities one
     , choice "type" (Copy.p l "Type" "Type") (List.map (\v -> ( v, Names.ticketType l v )) Names.types) one
     , choice "queue" (Copy.p l "Kø" "Queue") o.queues one
-    , choice "topic" (Copy.p l "Henvendelsesgrunn" "Contact reason") o.topics (one ++ [ IsEmpty, IsNotEmpty ])
+    , choice "topic" (Copy.p l "Kontaktårsak" "Contact reason") o.topics (one ++ [ IsEmpty, IsNotEmpty ])
     , choice "channel" (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, Copy.NewTicket.channelName l v )) [ "email", "web", "chat", "phone" ]) one
     , choice "assignee" (Copy.p l "Tildelt" "Assignee") (( "none", Copy.p l "Ingen" "Nobody" ) :: o.users) one
     , choice "tag" (Copy.p l "Merke" "Tag") o.tags [ Is, IsNot, IsAnyOf, IsNoneOf, IsEmpty, IsNotEmpty ]

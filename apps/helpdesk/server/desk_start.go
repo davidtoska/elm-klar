@@ -22,12 +22,12 @@ const realDeskArea = "real-desk"
 
 var starterTopics = []struct {
 	name, nameNb string
-	reasons      [][2]string
+	reasons      [][3]string // English, Norwegian, the words the assistant looks for
 }{
-	{"Using the product", "Bruk av produktet", [][2]string{{"How do I do this?", "Hvordan gjør jeg dette?"}, {"Something does not work", "Noe virker ikke"}, {"A wish or an idea", "Et ønske eller en idé"}}},
-	{"Account and access", "Konto og tilgang", [][2]string{{"Cannot sign in", "Får ikke logget inn"}, {"Change of details", "Endring av opplysninger"}}},
-	{"Invoice and payment", "Faktura og betaling", [][2]string{{"Question about an invoice", "Spørsmål om en faktura"}, {"Cancel or change plan", "Si opp eller bytte avtale"}}},
-	{"Other", "Annet", [][2]string{{"Something else", "Noe annet"}}},
+	{"Using the product", "Bruk av produktet", [][3]string{{"How do I do this?", "Hvordan gjør jeg dette?", "how do i,how can i,hvordan"}, {"Something does not work", "Noe virker ikke", "does not work,not working,error,crash,virker ikke,fungerer ikke,feilmelding"}, {"A wish or an idea", "Et ønske eller en idé", "feature request,suggestion,ønske,forslag"}}},
+	{"Account and access", "Konto og tilgang", [][3]string{{"Cannot sign in", "Får ikke logget inn", "sign in,log in,login,password,logge inn,logget inn,passord"}, {"Change of details", "Endring av opplysninger", "new address,change of address,new email,ny adresse,ny e-post"}}},
+	{"Invoice and payment", "Faktura og betaling", [][3]string{{"Question about an invoice", "Spørsmål om en faktura", "invoice,receipt,faktura,kvittering"}, {"Cancel or change plan", "Si opp eller bytte avtale", "cancel,upgrade,downgrade,si opp,oppsigelse,oppgradere"}}},
+	{"Other", "Annet", [][3]string{{"Something else", "Noe annet", ""}}},
 }
 
 func hasArea(db DB, name string) bool {
@@ -86,7 +86,7 @@ func createAdmin(store *Store, now time.Time, email, name, password string) erro
 }
 
 // startDesk writes what a ticket cannot do without. All of it can be changed in the
-// application, except the contact reasons.
+// application.
 func startDesk(db DB, now time.Time) error {
 	if _, err := db.Exec(`INSERT INTO queues(name,description) VALUES('Support','Every new request')`); err != nil {
 		return err
@@ -104,7 +104,7 @@ func startDesk(db DB, now time.Time) error {
 			return err
 		}
 		for j, reason := range area.reasons {
-			if _, err = db.Exec(`INSERT INTO topics(parent_id,name,name_nb,queue_id,position) VALUES(?,?,?,NULL,?)`, parent, reason[0], reason[1], j+1); err != nil {
+			if _, err = db.Exec(`INSERT INTO topics(parent_id,name,name_nb,queue_id,position,words) VALUES(?,?,?,NULL,?,?)`, parent, reason[0], reason[1], j+1, strings.ReplaceAll(reason[2], ",", "\n")); err != nil {
 				return err
 			}
 		}

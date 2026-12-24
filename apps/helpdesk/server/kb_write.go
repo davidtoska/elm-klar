@@ -107,7 +107,7 @@ type articleInput struct {
 	Version int    `json:"version"`
 }
 
-func (c *Ctx) validateArticle(in *articleInput) error {
+func (c *Ctx) validateArticle(own *int64, in *articleInput) error {
 	f := c.Fields()
 	in.Title, in.Note = strings.TrimSpace(in.Title), strings.TrimSpace(in.Note)
 	if n := length(in.Title); n < 3 || n > 160 {
@@ -119,7 +119,7 @@ func (c *Ctx) validateArticle(in *articleInput) error {
 	if !exists(c.DB, `SELECT COUNT(*) FROM kb_categories WHERE id=?`, in.CategoryID) {
 		f.Add("categoryId", "Choose a category.", "Velg en kategori.")
 	}
-	if in.TopicID != nil && !exists(c.DB, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, *in.TopicID) {
+	if in.TopicID != nil && idText(in.TopicID) != idText(own) && !offeredTopic(c.DB, *in.TopicID) {
 		f.Add("topicId", "Choose a contact reason.", "Velg en kontaktårsak.")
 	}
 	if in.Locale != "en" && in.Locale != "nb" {
@@ -167,7 +167,7 @@ func createArticle(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	if err := c.validateArticle(&in); err != nil {
+	if err := c.validateArticle(nil, &in); err != nil {
 		return nil, err
 	}
 	res, err := c.DB.Exec(`INSERT INTO kb_articles(category_id,topic_id,title,slug,body,keywords,status,locale,author_id,updated_at) VALUES(?,?,?,?,?,?,'draft',?,?,?)`,
@@ -227,7 +227,7 @@ func updateArticle(c *Ctx) (any, error) {
 	if err = c.articleConflict(a, in.Version); err != nil {
 		return nil, err
 	}
-	if err = c.validateArticle(&in); err != nil {
+	if err = c.validateArticle(a.TopicID, &in); err != nil {
 		return nil, err
 	}
 	slug := a.Slug

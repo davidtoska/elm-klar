@@ -591,7 +591,7 @@ card context categories title state =
                         , Form.textInput bound f.title [ TextInput.autofocus, TextInput.settings settings ]
                         , Layout.grid [ Layout.columns 3, Layout.gap 4 ]
                             [ Form.treeSelect bound f.category (Remote.map (categoryNodes l) categories) [ TreeSelect.searchPlaceholder (Copy.p l "Søk etter kategori" "Search for a category"), TreeSelect.settings settings ]
-                            , Form.select bound f.topic (Options.topics l state.topics) [ Select.clearable, Select.settings settings ]
+                            , Form.select bound f.topic (Options.topics l (Form.get f.topic state.form) state.topics) [ Select.clearable, Select.settings settings ]
                             , Form.select bound f.locale (Remote.Loaded (List.map (\code -> Select.option code (localeName l code)) [ "en", "nb" ])) [ Select.settings settings ]
                             ]
                         , Form.tagInput bound f.keywords [ TagInput.hint (Copy.p l "Ord en kunde ville søkt med. Trykk Enter etter hvert ord." "Words a customer would search for. Press Enter after each word."), TagInput.settings settings ]

@@ -15,7 +15,7 @@ and never read.
 | --- | --- |
 | observer (Oda Viken) | Read tickets, customers, macros and reports (5 permissions). Cannot export, write or sign anything off. |
 | agent (Ada Lindqvist, Jonas Moen) | Everything an observer may, plus create tickets, reply, add internal notes, apply macros, change a ticket of a queue they belong to, take an unassigned ticket or release their own (`ticket.assignSelf`), keep personal saved views, export, edit customers (19). |
-| editor (Eirin Åsheim) | Everything an agent may, plus publish articles, write macros, manage tags (22). |
+| editor (Eirin Åsheim) | Everything an agent may, plus publish articles, write macros, manage tags and contact reasons (22). |
 | lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, import customers, change the shift plan, read the audit log (33). Changes any open queue's ticket without membership. |
 | admin (Alma Strand) | Everything a lead may, plus manage staff and queues (35). Sees every queue. Cannot demote or deactivate themselves. |
 
@@ -168,7 +168,7 @@ them for old rows.
 
 ### Contact reasons (slice S11, 16 Dec 2026)
 
-`topics` holds 6 product areas and 24 contact reasons (read-only, `GET /api/topics`).
+`topics` holds 6 product areas and 24 contact reasons in the demo (`GET /api/topics`; changed in the app since X6, see "Contact reasons").
 A ticket has an optional `topic_id`; the ticket JSON carries `topicId`, `topic` and
 `topicNb`. `GET /api/tickets` filters with `topic=<ids>` (an area id matches its reasons)
 and sorts by `topic`. A ticket is solved only with a reason: `topicId` on `PUT
@@ -206,7 +206,7 @@ Round robin (automations and the bulk action) picks somebody on shift in the que
 
 Passwords (X5): everybody changes their own under Settings, tab Password (`PUT /api/me/password`, `current` and `password`), and stays signed in while every other session ends. An administrator gives somebody else a new one on the user's page (`PUT /api/users/{id}/password`, `user.manage`), which ends all of that person's sessions; their own needs the old one. The passwords of the demo users cannot be changed, because the sign-in page shows them. Audit `user.password` and `user.passwordReset`; code `server/passwords.go`, `Page/Password.elm`.
 
-The rest is done in the app: `POST /api/queues` (`queue.manage`; the button "New queue", the same drawer as Edit), `POST /api/organisations` (`organisation.write`; `/organisations/new`, the same form as the edit, which now also has the name and the domain), users and customers as before. Contact reasons cannot be changed in the app. A share of nothing is a dash and not 0 %: the dashboard's gauge and the SLA report.
+The rest is done in the app: `POST /api/queues` (`queue.manage`; the button "New queue", the same drawer as Edit), `POST /api/organisations` (`organisation.write`; `/organisations/new`, the same form as the edit, which now also has the name and the domain), users and customers as before. Contact reasons are changed under `/admin/reasons` (X6). A share of nothing is a dash and not 0 %: the dashboard's gauge and the SLA report.
 
 ## API conventions
 
@@ -242,6 +242,17 @@ Tables `automations`, `automation_actions`, `automation_runs`, `automation_pass`
 ## Automation writes (S29, 17 Dec 2026)
 
 `POST /api/automations` and `PUT /api/automations/{id}` share `validateAutomation`: name 2 or more, kind and event consistent, known fields and operators, a time rule needs hours, 1 to 10 actions whose values are checked per kind (ids exist, enumerations, a note is not empty, `sendReply` names an existing macro, `notify` is `assignee`, `leads` or `user:<id>`); errors are `actions.<n>.value`. A body with a name is the full rule (replaces actions, bumps `version`, 409 on a stale one); a body without is the active switch. `DELETE` removes the rule and its runs. `PUT /api/automations/order` takes `{ids}`: those rules take each other's places by position (a tab's rules reorder without touching the other tab); unknown or repeated ids are 422. `POST /api/automations/match-count` (a read: no key, no transaction) answers `{count, capped}`; `POST /api/automations/dry-run` (a write route, because it needs the transaction) answers `{total, capped, items}` where each of the first ten matches ran its actions in a savepoint that is rolled back. Both use `matchingTickets`: all tickets not closed, pre-selected in SQL by the statuses and hours in status an "all" rule names (cap 5000 candidates), then the engine's own evaluator, so count and dry run agree by construction. Deviation from the plan: the evaluator also runs for the fields SQL could compile (no SQL compiler), which is slower on a rule with no status condition. `rule_json` is what `Rule.encode` gave and is kept so the builder reopens the rule; the wizard reopens from the wire conditions.
+
+## Contact reasons (X6)
+
+`/admin/reasons` (`tag.manage`, editors and above): the reasons grouped by product area (usual queue, words, tickets, status, Edit and Archive or Restore) and a table of the areas. "New area", "New contact reason" and Edit share one `Modal` with two forms. Code `Page/Admin/Topics.elm`, `server/topics_admin.go`.
+
+- Migration 29: `topics` has `archived`, `version`, `words` (one a line) and `code`. `words` NULL means the words of the seeded reason that `code` names (`topicDefs`); the first edit writes the reason's own.
+- `GET /api/topics` lists every area followed by its reasons, archived ones too, since lists and filters name them; `offered` says which may be chosen. `?all=1` with `tag.manage` adds `uses`.
+- `POST /api/topics` and `PUT /api/topics/{id}` `{ parentId, name, nameNb, queueId, words, archived, version }`; `parentId` null is an area. Names 2 to 60 characters and unique in their area in each language; at most 30 words of 3 to 40 characters. An area and a reason cannot become each other. 409 with the current row on a stale version. Audit `topic.create|update|archive|restore`.
+- An archived reason, or a reason in an archived area, cannot be given to a ticket or an article (422), but those that have it keep it, and a rule that sets it goes on. The last reason on offer cannot be archived, since a ticket needs one to be solved.
+- The assistant reads the reasons, words and queues of this table. Until X6 it used the numbers of the demo's rows, so on a desk without demo data it proposed reasons and queues that were not there. Usual priority, tags and macro are still known for the seeded reasons only.
+- Not built: the order of areas and reasons (a new one goes last).
 
 ## Queues and tags (S30, 17 Dec 2026)
 

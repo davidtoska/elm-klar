@@ -204,6 +204,8 @@ var routeTests = map[string]string{
 	"GET /api/queues":                              "TestTicketListPagingSortingFiltering",
 	"GET /api/tags":                                "TestTicketUpdate",
 	"GET /api/topics":                              "TestTopicsEndpoint",
+	"POST /api/topics":                             "TestTopicWrites",
+	"PUT /api/topics/{id}":                         "TestTopicWrites",
 	"POST /api/tags":                               "TestEveryWriteIsAudited",
 	"PUT /api/tags/{id}":                           "TestTagRenameAndArchive",
 	"POST /api/queues":                             "TestCreateQueue",

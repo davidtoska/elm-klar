@@ -224,6 +224,9 @@ loadAllowed user model =
         Tags ->
             fromAdmin (Page.Admin.open l Tags model.admin) model
 
+        Topics ->
+            fromAdmin (Page.Admin.open l Topics model.admin) model
+
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model
 

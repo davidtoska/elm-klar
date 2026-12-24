@@ -57,9 +57,9 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	if next == t.Status && waitingOn == "" {
 		waitingOn = t.WaitingOn
 	}
-	topic, err := c.topicFor(t.TopicID, topicID)
-	if err != nil {
-		return err
+	topic := topicID // the caller has checked it
+	if topic == nil {
+		topic = t.TopicID
 	}
 	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.DB, t.ID), assignID, topic)
 	if err != nil {
@@ -175,6 +175,9 @@ func postMessage(c *Ctx) (any, error) {
 				in.WaitingOn = "customer"
 			}
 		}
+	}
+	if in.TopicID, err = c.topicFor(t.TopicID, in.TopicID); err != nil {
+		return nil, err
 	}
 	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID); err != nil {
 		return nil, err

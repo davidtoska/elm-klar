@@ -357,6 +357,14 @@ var migrations = []klar.Migration{
 	  starts_at TEXT NOT NULL, ends_at TEXT NOT NULL CHECK(ends_at>starts_at), version INTEGER NOT NULL DEFAULT 1);
 	CREATE INDEX shifts_queue ON shifts(queue_id,starts_at);
 	CREATE INDEX shifts_agent ON shifts(agent_id,starts_at);`},
+	{Version: 29, Name: "contact reasons", SQL: `
+	-- Contact reasons are edited in the app (X6). words NULL means the words of the seeded reason
+	-- that code names (topicDefs); an edit writes its own, one a line.
+	ALTER TABLE topics ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE topics ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE topics ADD COLUMN words TEXT;
+	ALTER TABLE topics ADD COLUMN code TEXT NOT NULL DEFAULT '';
+	UPDATE topics SET code=name WHERE parent_id IS NOT NULL;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

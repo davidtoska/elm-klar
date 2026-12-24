@@ -11,6 +11,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Page.Admin.Queues as Queues
 import Page.Admin.Roles as Roles
 import Page.Admin.Tags as Tags
+import Page.Admin.Topics as Topics
 import Page.Admin.UserEdit as UserEdit
 import Page.Admin.Users as Users
 import Route exposing (Route)
@@ -27,6 +28,7 @@ type alias State =
     , roles : Roles.State
     , queues : Queues.State
     , tags : Tags.State
+    , topics : Topics.State
     }
 
 
@@ -36,11 +38,12 @@ type Msg
     | RolesMsg Roles.Msg
     | QueuesMsg Queues.Msg
     | TagsMsg Tags.Msg
+    | TopicsMsg Topics.Msg
 
 
 init : Locale -> State
 init l =
-    { users = Users.init l, edit = UserEdit.init l, roles = Roles.init, queues = Queues.init l, tags = Tags.init l }
+    { users = Users.init l, edit = UserEdit.init l, roles = Roles.init, queues = Queues.init l, tags = Tags.init l, topics = Topics.init }
 
 
 open : Locale -> Route -> State -> ( State, Cmd Msg, Out )
@@ -80,6 +83,13 @@ open l route state =
                     Tags.open l state.tags
             in
             ( { state | tags = tags }, Cmd.map TagsMsg cmd, Stay )
+
+        Route.Topics ->
+            let
+                ( topics, cmd ) =
+                    Topics.open l state.topics
+            in
+            ( { state | topics = topics }, Cmd.map TopicsMsg cmd, Stay )
 
         _ ->
             ( state, Cmd.none, Stay )
@@ -132,6 +142,13 @@ update l seed msg state =
             in
             ( { state | tags = tags }, Cmd.map TagsMsg cmd, out expired )
 
+        TopicsMsg inner ->
+            let
+                ( topics, cmd, expired ) =
+                    Topics.update l seed inner state.topics
+            in
+            ( { state | topics = topics }, Cmd.map TopicsMsg cmd, out expired )
+
 
 view : Settings -> Int -> Route -> State -> Html Msg
 view settings selfId route state =
@@ -147,6 +164,9 @@ view settings selfId route state =
 
         Route.Tags ->
             Tags.view settings state.tags |> Html.map TagsMsg
+
+        Route.Topics ->
+            Topics.view settings state.topics |> Html.map TopicsMsg
 
         _ ->
             Users.view settings state.users |> Html.map UsersMsg
@@ -166,6 +186,9 @@ overlays settings route state =
 
         Route.Tags ->
             Tags.overlays settings state.tags |> List.map (Overlay.map TagsMsg)
+
+        Route.Topics ->
+            Topics.overlays settings state.topics |> List.map (Overlay.map TopicsMsg)
 
         _ ->
             []

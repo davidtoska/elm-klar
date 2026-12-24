@@ -22,6 +22,7 @@ routes =
     , Inbox "mine" (Just 35990)
     , Inbox "snoozed" Nothing
     , Macros
+    , Topics
     , MacroNew
     , MacroEdit 7
     , Views

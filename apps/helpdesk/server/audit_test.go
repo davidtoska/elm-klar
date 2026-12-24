@@ -19,6 +19,7 @@ func TestEveryWriteIsAudited(t *testing.T) {
 		{agent, "PUT", "/api/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "compact"}, "user.preferences"},
 		{agent, "POST", "/api/views", map[string]any{"name": "Mine", "params": "status=open"}, "view.create"},
 		{lead, "POST", "/api/tags", map[string]any{"name": "newtag", "color": "info"}, "tag.create"},
+		{lead, "POST", "/api/topics", map[string]any{"parentId": 1, "name": "Audited", "nameNb": "Revidert"}, "topic.create"},
 		{lead, "POST", "/api/macros", map[string]any{"name": "Audit macro", "body": "x"}, "macro.create"},
 		{lead, "PUT", "/api/sla/plans/3", slaPlansOf(t, lead)[2].input(), "sla.plan"},
 		{lead, "PUT", "/api/sla/plans/order", map[string]any{"ids": []int{2, 1, 3}}, "sla.order"},
