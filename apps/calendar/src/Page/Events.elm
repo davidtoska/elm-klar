@@ -363,7 +363,7 @@ view ctx model =
             , PageHeader.subtitle (Copy.pageSubtitle l)
             , PageHeader.actions
                 (if can then
-                    [ csvControl l model.csv ]
+                    [ csvControl ctx model.csv ]
 
                  else
                     []
@@ -381,17 +381,22 @@ view ctx model =
         ]
 
 
-csvControl : Locale -> Csv -> Html Msg
-csvControl l csv =
+csvControl : Context -> Csv -> Html Msg
+csvControl ctx csv =
+    let
+        l =
+            Context.locale ctx
+    in
     case csv of
         Ready text ->
-            Link.view [ Link.icon Icon.download ]
+            Link.view [ Link.settings ctx.settings, Link.icon Icon.download ]
                 (Link.download { fileName = "events.csv", mimeType = "text/csv", content = text })
                 (Copy.csvLink l)
 
         _ ->
             Button.view
-                [ Button.id "events-export"
+                [ Button.settings ctx.settings
+                , Button.id "events-export"
                 , Button.icon Icon.download
                 , Button.onClick ExportCsv
                 , Button.disabled (csv == Preparing)
@@ -429,7 +434,7 @@ tableAttributes ctx =
         [ EmptyState.icon Icon.list
         , EmptyState.title (Copy.noMatchTitle l)
         , EmptyState.description (Copy.noMatchHelp l)
-        , EmptyState.actions [ Button.view [ Button.id "events-clear", Button.onClick ClearFilters ] (Copy.clearFilters l) ]
+        , EmptyState.actions [ Button.view [ Button.settings ctx.settings, Button.id "events-clear", Button.onClick ClearFilters ] (Copy.clearFilters l) ]
         ]
     , Table.settings ctx.settings
     ]

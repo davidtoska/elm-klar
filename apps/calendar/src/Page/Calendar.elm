@@ -23,6 +23,7 @@ import Api.Occurrences as Served
 import Api.People exposing (Hour)
 import Api.Settings exposing (Personal)
 import Context exposing (Context, Out(..), Undoable)
+import Copy.Calendar
 import Dict exposing (Dict)
 import Editor exposing (Editor, fromWall, newEditor)
 import Gcal exposing (CalendarEntry, Event, EventTime(..), ResponseStatus)
@@ -374,7 +375,7 @@ update ctx msg model =
                         ( { model | items = model.items ++ List.filter (not << known) answer.items, more = model.more + 1 }, Cmd.none, [] )
 
                 Err failure ->
-                    ( model, Cmd.none, [ Notify Theme.Danger ("More days could not be loaded: " ++ Api.message (Api.toProblem failure)) ] )
+                    ( model, Cmd.none, [ Notify Theme.Danger (Copy.Calendar.moreFailed (Context.locale ctx) (Api.message (Context.locale ctx) (Api.toProblem failure))) ] )
 
         GotDays range result ->
             case result of
@@ -400,7 +401,7 @@ update ctx msg model =
         GotFull occ opener (Err problem) ->
             -- What the list holds is enough to read; a person who may change it needs the whole event.
             if Gcal.canEdit occ.calendar && not (Occurrence.isInvitation occ) then
-                ( model, Cmd.none, [ Notify Theme.Danger ("The event could not be opened: " ++ Api.message problem) ] )
+                ( model, Cmd.none, [ Notify Theme.Danger (Copy.Calendar.openFailed (Context.locale ctx) (Api.message (Context.locale ctx) problem)) ] )
 
             else
                 ( model, Cmd.none, [ ShowDetails occ opener ] )
@@ -415,7 +416,7 @@ update ctx msg model =
             ( model, Cmd.none, [ Reload ] )
 
         Synced (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) problem) ] )
 
         GoDay date ->
             let
@@ -533,7 +534,7 @@ update ctx msg model =
             ( replaceEntry entry model, Cmd.none, [] )
 
         GotListEntry (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) problem) ] )
 
         OpenOccurrence occ ->
             let
@@ -568,10 +569,10 @@ update ctx msg model =
             ( { model | returnTo = Nothing }, Cmd.none, [ AskDeleteEvent occ ] )
 
         GotReplied (Ok _) ->
-            ( model, Cmd.none, [ Notify Theme.Success "Your answer was sent.", Reload ] )
+            ( model, Cmd.none, [ Notify Theme.Success (Copy.Calendar.answerSent (Context.locale ctx)), Reload ] )
 
         GotReplied (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) problem) ] )
 
         Undo undoable ->
             Move.undo (Time.posixToMillis ctx.now) undoable model.move

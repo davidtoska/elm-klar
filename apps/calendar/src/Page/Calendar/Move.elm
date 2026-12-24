@@ -48,7 +48,7 @@ askFor ctx occ when =
     in
     { calendarId = occ.calendar.id
     , eventId = occ.event.id
-    , title = Occurrence.title occ
+    , title = Occurrence.title (Context.locale ctx) occ
     , allDay = allDay
     , start = begin
     , end = finish

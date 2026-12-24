@@ -367,3 +367,7 @@ legacy migration. The HTTP integration check launches real Go processes with
 fresh temporary databases, mounted and standalone. Elm tests cover ICS, Google
 JSON, recurrence, the zone eras and the mapping of occurrences to grid events. `npm run check` includes these
 checks; production Google authorization is not exercised by the local test suite.
+
+### Two languages (N20)
+
+Every text of the client is a function of the locale in `src/Copy/`, and every message of the server is in `server/messages.go` or, for the older routes, `server/messages_legacy.go`. What is left outside `Copy` as text is not read by a person: the names of `Spec` fields (their label is `Spec.label`), the English keys of the Google colours (shown through `Copy.Calendars.colorName`), the English problems of `Ics.parse` (shown through `Copy.Calendar.fileProblem`), HTTP header names, decoder errors and search words of the palette. `scripts/browser-norsk.test.mjs` walks every page of the navigation in Norwegian and uses the workplace, the connections and the event dialogs.

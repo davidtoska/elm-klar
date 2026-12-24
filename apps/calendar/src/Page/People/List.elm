@@ -245,7 +245,7 @@ csvControl ctx csv =
     in
     case csv of
         Ready text ->
-            Link.view [ Link.icon Icon.download ] (Link.download { fileName = "people.csv", mimeType = "text/csv", content = text }) (Copy.csvLink l)
+            Link.view [ Link.settings ctx.settings, Link.icon Icon.download ] (Link.download { fileName = "people.csv", mimeType = "text/csv", content = text }) (Copy.csvLink l)
 
         Preparing ->
             button (Copy.Events.csvPreparing l)

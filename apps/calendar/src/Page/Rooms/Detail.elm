@@ -119,7 +119,7 @@ update ctx msg model =
                         [ SessionLost ]
 
                     else
-                        [ Notify Theme.Danger (Api.message (Api.toProblem failure)) ]
+                        [ Notify Theme.Danger (Api.message (Context.locale ctx) (Api.toProblem failure)) ]
             )
 
 
@@ -157,7 +157,7 @@ header ctx { room } =
                 []
 
              else
-                [ Badge.view [ Badge.tone Theme.Warning ] (Copy.outOfUse l) ]
+                [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Warning ] (Copy.outOfUse l) ]
             )
         , PageHeader.actions
             (Button.view [ Button.id "room-sign", Button.icon Icon.print, Button.href (Link.internal (Links.roomSign room.id ctx.today)), Button.newTab, Button.settings ctx.settings ] (Copy.doorSign l)

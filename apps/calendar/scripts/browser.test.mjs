@@ -271,8 +271,8 @@ test('the holiday bar of 1 January 2027 and the text "Week 53"', { timeout: 1200
   await open(`${app.url}/?h#/week/2026-12-28`);
   await page.wait(signedInSelector, 'the calendar');
   await page.wait('/Week 53/.test(document.body.innerText)', 'the text Week 53');
-  await page.wait(`!!([...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => /^New year/.test(e.getAttribute('aria-label') || '')))`, 'the holiday bar');
-  const label = (await gridLabels()).find(l => /^New year/.test(l));
+  await page.wait(`!!([...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => /^New Year/.test(e.getAttribute('aria-label') || '')))`, 'the holiday bar');
+  const label = (await gridLabels()).find(l => /^New Year/.test(l));
   assert.match(label, /1 January/, 'on 1 January');
   const api = await page.evaluate(`fetch('api/occurrences?from=2027-01-01&to=2027-01-01&zone=Europe/Oslo&holidays=1').then(r => r.json())`);
   assert.ok(api.items.some(i => i.calendarId.startsWith('holidays-')), 'the API holds the holiday');
@@ -1057,14 +1057,14 @@ test('N9 a weekly all-day event with a suggested location and an outside guest i
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
 // the server and in localStorage, so a reload and a new sign-in have them.
 async function chooseFromUserMenu(name) {
-  await page.click('button[aria-label="Account menu"]');
+  await page.click('#user-menu-trigger');
   await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
   await page.click('[role=menuitemradio]', name);
   await page.wait('!document.querySelector("[role=menuitemradio]")', 'the menu closes');
 }
 
 async function checkedInUserMenu() {
-  await page.click('button[aria-label="Account menu"]');
+  await page.click('#user-menu-trigger');
   await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
   const checked = await page.evaluate(`[...document.querySelectorAll('[role=menuitemradio][aria-checked="true"]')].map(e => e.textContent.trim())`);
   await page.key('Escape');
@@ -1078,7 +1078,7 @@ test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign
   await page.wait(signedInSelector, 'the calendar');
   await chooseFromUserMenu('Norsk bokmål');
   await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("nb")', 'the language kept');
-  await chooseFromUserMenu('Dark');
+  await chooseFromUserMenu('Mørkt');
   await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("dark")', 'the mode kept');
   const kept = await page.evaluate('JSON.parse(localStorage.getItem("northstar.preferences"))');
   assert.equal(kept.locale, 'nb');
@@ -1096,11 +1096,11 @@ test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign
 
   // A new sign-in on a browser that kept nothing locally: the server's choices apply.
   await page.evaluate('localStorage.removeItem("northstar.preferences")');
-  await page.click('button', 'Sign out');
+  await page.click('button', 'Logg ut');
   await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
   await page.click('button', 'Ada Lovelace (ada@example.com)');
   await page.wait(signedInSelector, 'the calendar after a new sign-in');
-  await page.wait(`document.querySelector('button[aria-label="Account menu"]') !== null`);
+  await page.wait(`document.querySelector('#user-menu-trigger') !== null`);
   await expectChoices();
   // Signing out while the page still loads leaves requests in flight whose 401 is not an error of the page; any other error fails.
   assert.deepEqual(problems(/./), []);
@@ -1112,8 +1112,8 @@ async function expectChoices() {
   let seen = [];
   for (let attempt = 0; attempt < 10; attempt++) {
     seen = (await checkedInUserMenu()).filter(t => t !== 'Normal');
-    if (seen.join() === 'Norsk bokmål,Dark') return;
+    if (seen.join() === 'Norsk bokmål,Mørkt') return;
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  assert.deepEqual(seen, ['Norsk bokmål', 'Dark']);
+  assert.deepEqual(seen, ['Norsk bokmål', 'Mørkt']);
 }

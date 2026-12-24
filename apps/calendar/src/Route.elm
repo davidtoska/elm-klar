@@ -9,8 +9,9 @@ inside the shell. The empty address is the calendar.
 
 -}
 
+import Copy.Pages as Pages
 import Klar.Date as Date exposing (Date)
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 
 
@@ -485,104 +486,96 @@ navPage current =
 -}
 title : Locale -> Route -> String
 title locale route =
-    let
-        pick en nb =
-            if locale == Locale.nb then
-                nb
-
-            else
-                en
-    in
     case route of
         Home ->
-            pick "Calendar" "Kalender"
+            Pages.titleHome locale
 
         Dated _ _ ->
-            pick "Calendar" "Kalender"
+            Pages.titleDated locale
 
         Workplace ->
-            pick "Company workspace · Northstar" "Bedriftsområde · Northstar"
+            Pages.titleWorkplace locale
 
         Invitations ->
-            pick "Invitations · Calendar" "Invitasjoner · Kalender"
+            Pages.titleInvitations locale
 
         Import ->
-            pick "Import · Calendar" "Import · Kalender"
+            Pages.titleImport locale
 
         Events ->
-            pick "Events · Calendar" "Hendelser · Kalender"
+            Pages.titleEvents locale
 
         RoomsBoard _ ->
-            pick "Rooms · Calendar" "Rom · Kalender"
+            Pages.titleRoomsBoard locale
 
         RoomRequests ->
-            pick "Room requests · Calendar" "Romforespørsler · Kalender"
+            Pages.titleRoomRequests locale
 
         EventDetail _ ->
-            pick "Event · Calendar" "Hendelse · Kalender"
+            Pages.titleEventDetail locale
 
         EventEdit Nothing ->
-            pick "New event · Calendar" "Ny hendelse · Kalender"
+            Pages.titleEventEdit locale
 
         EventEdit (Just _) ->
-            pick "Edit event · Calendar" "Rediger hendelse · Kalender"
+            Pages.titleEventEditNew locale
 
         EventFind _ ->
-            pick "Find a time · Calendar" "Finn et tidspunkt · Kalender"
+            Pages.titleEventFind locale
 
         Search ->
-            pick "Search · Calendar" "Søk · Kalender"
+            Pages.titleSearch locale
 
         Dashboard ->
-            pick "Dashboard · Calendar" "Dashbord · Kalender"
+            Pages.titleDashboard locale
 
         People ->
-            pick "People · Calendar" "Personer · Kalender"
+            Pages.titlePeople locale
 
         Person _ ->
-            pick "Person · Calendar" "Person · Kalender"
+            Pages.titlePerson locale
 
         Settings ->
-            pick "Settings · Calendar" "Innstillinger · Kalender"
+            Pages.titleSettings locale
 
         Organization ->
-            pick "Organisation · Calendar" "Organisasjon · Kalender"
+            Pages.titleOrganization locale
 
         Users ->
-            pick "Users and roles · Calendar" "Brukere og roller · Kalender"
+            Pages.titleUsers locale
 
         RoomList ->
-            pick "Room list · Calendar" "Romliste · Kalender"
+            Pages.titleRoomList locale
 
         RoomDetail _ ->
-            pick "Room · Calendar" "Rom · Kalender"
+            Pages.titleRoomDetail locale
 
         RoomEdit Nothing ->
-            pick "New room · Calendar" "Nytt rom · Kalender"
+            Pages.titleRoomEdit locale
 
         RoomEdit (Just _) ->
-            pick "Edit room · Calendar" "Rediger rom · Kalender"
+            Pages.titleRoomEditNew locale
 
         RoomSign _ ->
-            pick "Door sign · Calendar" "Dørskilt · Kalender"
+            Pages.titleRoomSign locale
 
         MeetingsReport ->
-            pick "Meeting load · Calendar" "Møtebelastning · Kalender"
+            Pages.titleMeetingsReport locale
 
         RoomsReport ->
-            pick "Room utilisation · Calendar" "Rombruk · Kalender"
+            Pages.titleRoomsReport locale
 
         Audit ->
-            pick "Audit log · Calendar" "Revisjonslogg · Kalender"
+            Pages.titleAudit locale
 
         Calendars Nothing ->
-            pick "Calendars · Calendar" "Kalendere · Kalender"
+            Pages.titleCalendars locale
 
         Calendars (Just _) ->
-            pick "One calendar · Calendar" "En kalender · Kalender"
+            Pages.titleCalendarsNew locale
 
         NotFound ->
-            pick "Page not found · Calendar" "Siden finnes ikke · Kalender"
+            Pages.titleNotFound locale
 
 
 {-| The id of a room in an address.

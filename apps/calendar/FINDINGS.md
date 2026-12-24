@@ -319,3 +319,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `ServerList.target` gives a bulk action "these ids" or "all that match, except" in one value; the page only encodes it.
 - `ConflictResolver` wants every field as text, both ways. One list of records (key, stored text, typed text, how the form takes the stored value) gives the fields, the merge and the first fill of the form.
 - The room form's 409 message told the user to reload, while the page offered the merge above it: the message of a conflict belongs to the page, not to the server.
+
+## N20, Norwegian everywhere (24 Dec 2026)
+
+- klar-lint named 135 views without `X.settings`: a view without it draws its own words ("Loading", "Try again", "Rows per page") in English inside a Norwegian page. The lint list was the work list, and it is empty now.
+- `Remote.title` and `Remote.detail` want a locale; a helper that fixed it to English hid that from 30 callers.
+- `Table`: a column of buttons is cut on the right when the button's text grows in another language ("Open task" and "Åpne oppgave"). The page gives the column a width; a column that is never narrower than its button would need none.

@@ -1,5 +1,6 @@
 module Occurrence exposing
     ( Occurrence
+    , calendarName
     , clock
     , colorOf
     , covers
@@ -11,7 +12,6 @@ module Occurrence exposing
     , isInvitation
     , isLocked
     , isUnsupported
-    , monthName
     , movedFrom
     , needsWhole
     , pageAddress
@@ -34,12 +34,14 @@ on the wall clock of the zone the events were fetched in.
 -}
 
 import Api.Occurrences as Served
+import Copy.Calendar as Copy
+import Copy.Holidays
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
 import Klar.Color as Color
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
 import Klar.Recurrence as Recurrence
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
@@ -348,7 +350,7 @@ strangerEntry item =
     { id = item.calendarId
     , summary =
         if String.startsWith holidayPrefix item.calendarId then
-            "Public holidays"
+            ""
 
         else
             item.organizer
@@ -366,46 +368,6 @@ strangerEntry item =
 -- TEXT
 
 
-monthName : Int -> String
-monthName m =
-    case m of
-        1 ->
-            "January"
-
-        2 ->
-            "February"
-
-        3 ->
-            "March"
-
-        4 ->
-            "April"
-
-        5 ->
-            "May"
-
-        6 ->
-            "June"
-
-        7 ->
-            "July"
-
-        8 ->
-            "August"
-
-        9 ->
-            "September"
-
-        10 ->
-            "October"
-
-        11 ->
-            "November"
-
-        _ ->
-            "December"
-
-
 clock : Int -> String
 clock minutes =
     let
@@ -417,8 +379,8 @@ clock minutes =
 
 {-| "10:00 – 11:30", "All day", or with dates when it spans days.
 -}
-timeRange : Occurrence -> String
-timeRange occ =
+timeRange : Locale -> Occurrence -> String
+timeRange l occ =
     let
         startDay =
             floor (toFloat occ.start / 1440)
@@ -427,11 +389,11 @@ timeRange occ =
             floor (toFloat (occ.end - 1) / 1440)
 
         dayText d =
-            Format.date Locale.en (Date.fromEpochDay d)
+            Format.date l (Date.fromEpochDay d)
     in
     if occ.allDay then
         if endDay <= startDay then
-            "All day"
+            Copy.allDay l
 
         else
             dayText startDay ++ " – " ++ dayText endDay
@@ -443,19 +405,38 @@ timeRange occ =
         dayText startDay ++ " " ++ clock occ.start ++ " – " ++ dayText (floor (toFloat occ.end / 1440)) ++ " " ++ clock occ.end
 
 
+{-| The name of its calendar; the holidays of a country are in no calendar of the list.
+-}
+calendarName : Locale -> Occurrence -> String
+calendarName l occ =
+    if isHoliday occ then
+        Copy.holidays l
+
+    else
+        occ.calendar.summary
+
+
 {-| The title as the person may read it: "Busy" on a calendar they see only as
 free and busy.
 -}
-title : Occurrence -> String
-title occ =
+title : Locale -> Occurrence -> String
+title l occ =
     if occ.calendar.accessRole == FreeBusyReader then
-        "Busy"
+        Copy.busy l
+
+    else if holidayCode occ /= "" then
+        Copy.Holidays.name l (holidayCode occ)
 
     else if occ.event.summary == "" then
-        "(No title)"
+        Copy.noTitle l
 
     else
         occ.event.summary
+
+
+holidayCode : Occurrence -> String
+holidayCode occ =
+    occ.served |> Maybe.map .holiday |> Maybe.withDefault ""
 
 
 {-| The color of the event (its own Google color) or else of its calendar, as a
@@ -543,8 +524,8 @@ whenOf zone occ =
 {-| Where a changed occurrence of a series was: "moved from 16 Dec 09:00" in the viewer's
 zone, "moved" when the server did not say, and nothing for an occurrence that keeps its time.
 -}
-movedFrom : Time.Zone -> Occurrence -> String
-movedFrom zone occ =
+movedFrom : Locale -> Time.Zone -> Occurrence -> String
+movedFrom l zone occ =
     case occ.served of
         Just item ->
             case ( item.moved, item.originalStartMs ) of
@@ -553,10 +534,10 @@ movedFrom zone occ =
                         at =
                             Time.millisToPosix ms
                     in
-                    "moved from " ++ Format.dateShort Locale.en (Date.fromPosix zone at) ++ " " ++ Format.time zone at
+                    Copy.movedFrom l ++ Format.dateShort l (Date.fromPosix zone at) ++ " " ++ Format.time zone at
 
                 ( True, Nothing ) ->
-                    "moved"
+                    Copy.moved l
 
                 _ ->
                     ""
@@ -578,8 +559,8 @@ its calendar's), the person's answer as the look (tentative for "maybe" and no
 answer yet, declined for "no"), the location as the second line, and locked when
 it may not be moved here.
 -}
-toGridEvent : Time.Zone -> Occurrence -> TimeGrid.Event String
-toGridEvent zone occ =
+toGridEvent : Locale -> Time.Zone -> Occurrence -> TimeGrid.Event String
+toGridEvent l zone occ =
     let
         busyOnly =
             occ.calendar.accessRole == FreeBusyReader
@@ -626,7 +607,7 @@ toGridEvent zone occ =
 
                       else
                         occ.event.location
-                    , movedFrom zone occ
+                    , movedFrom l zone occ
                     ]
                 )
 
@@ -657,7 +638,7 @@ toGridEvent zone occ =
                         TimeGrid.category 1
     in
     TimeGrid.event occ.key
-        { title = title occ, when = whenOf zone occ }
+        { title = title l occ, when = whenOf zone occ }
         (color
             :: look
             ++ (if detailText == "" then

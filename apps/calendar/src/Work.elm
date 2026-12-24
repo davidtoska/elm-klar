@@ -7,7 +7,9 @@ dropped.
 -}
 
 import Connections
+import Context exposing (Context)
 import Html exposing (Html)
+import Klar.Locale exposing (Locale)
 import Time
 import Workplace
 import Workplace.View
@@ -65,7 +67,7 @@ subscriptions active model =
 {-| Nothing is sent while `active` is false (nobody is signed in, or the sign-out is on
 its way and a request would be refused).
 -}
-update : { now : Time.Posix, active : Bool } -> Msg -> Model -> ( Model, Cmd Msg )
+update : { now : Time.Posix, active : Bool, locale : Locale } -> Msg -> Model -> ( Model, Cmd Msg )
 update env msg model =
     case msg of
         WorkplaceMsg n inner ->
@@ -73,7 +75,7 @@ update env msg model =
                 ( model, Cmd.none )
 
             else
-                Workplace.update inner (Workplace.withClock (Time.posixToMillis env.now) model.workplace)
+                Workplace.update env.locale inner (Workplace.withClock (Time.posixToMillis env.now) model.workplace)
                     |> Tuple.mapBoth (\s -> { model | workplace = s }) (Cmd.map (WorkplaceMsg n))
 
         ConnectionsMsg n inner ->
@@ -81,7 +83,7 @@ update env msg model =
                 ( model, Cmd.none )
 
             else
-                Connections.update inner (Connections.withClock (Time.posixToMillis env.now) model.connections)
+                Connections.update env.locale inner (Connections.withClock (Time.posixToMillis env.now) model.connections)
                     |> Tuple.mapBoth (\s -> { model | connections = s }) (Cmd.map (ConnectionsMsg n))
 
 
@@ -90,16 +92,16 @@ unread model =
     Connections.unread model.connections
 
 
-viewWorkplace : Model -> Html Msg
-viewWorkplace model =
-    Workplace.View.view model.workplace |> Html.map (WorkplaceMsg model.session)
+viewWorkplace : Context -> Model -> Html Msg
+viewWorkplace ctx model =
+    Workplace.View.view ctx model.workplace |> Html.map (WorkplaceMsg model.session)
 
 
-viewInbox : Model -> Html Msg
-viewInbox model =
-    Connections.viewInbox model.connections |> Html.map (ConnectionsMsg model.session)
+viewInbox : Context -> Model -> Html Msg
+viewInbox ctx model =
+    Connections.viewInbox ctx model.connections |> Html.map (ConnectionsMsg model.session)
 
 
-viewGoogle : Model -> Html Msg
-viewGoogle model =
-    Connections.viewGoogle model.connections |> Html.map (ConnectionsMsg model.session)
+viewGoogle : Context -> Model -> Html Msg
+viewGoogle ctx model =
+    Connections.viewGoogle ctx model.connections |> Html.map (ConnectionsMsg model.session)

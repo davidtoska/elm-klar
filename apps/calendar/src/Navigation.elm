@@ -4,10 +4,11 @@ module Navigation exposing (entries, keys, places)
 the invitations page. The room requests are only listed for those who decide them.
 -}
 
+import Copy.Pages as Pages
 import Klar.Icon as Icon
 import Klar.Icon.Calendar as CalendarIcon
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
 import Route exposing (Page(..))
 
@@ -113,29 +114,29 @@ places config =
             else
                 []
 
-        place page en nb href icon key =
-            { page = page, label = Locale.pick config.locale { en = en, nb = nb }, href = href, icon = icon, key = key }
+        place page name href icon key =
+            { page = page, label = name config.locale, href = href, icon = icon, key = key }
     in
     List.concat
-        [ [ place CalendarPage "Calendar" "Kalender" "#/" Icon.calendar (Just 'c')
-          , place DashboardPage "Dashboard" "Dashbord" "#/dashboard" Icon.dashboard (Just 'd')
-          , place EventsPage "Events" "Hendelser" "#/events" Icon.list (Just 'e')
-          , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
+        [ [ place CalendarPage Pages.calendar "#/" Icon.calendar (Just 'c')
+          , place DashboardPage Pages.dashboard "#/dashboard" Icon.dashboard (Just 'd')
+          , place EventsPage Pages.events "#/events" Icon.list (Just 'e')
+          , place RoomsPage Pages.rooms "#/rooms" Icon.building (Just 'r')
           ]
-        , may "room.read" (place RoomListPage "Room list" "Romliste" "#/rooms/list" Icon.building (Just 'l'))
-        , may "room.decide" (place RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" Icon.inbox (Just 'q'))
-        , [ place PeoplePage "People" "Personer" "#/people" Icon.users (Just 'p')
-          , place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
-          , place InvitationsPage "Invitations" "Invitasjoner" "#/invitations" Icon.mail (Just 'i')
-          , place ImportPage "Connections and import" "Tilkoblinger og import" "#/import" Icon.upload Nothing
-          , place CalendarsPage "Calendars" "Kalendere" "#/calendars" CalendarIcon.calendarDays (Just 'k')
-          , place SettingsPage "Settings" "Innstillinger" "#/settings" Icon.settings (Just 's')
+        , may "room.read" (place RoomListPage Pages.roomList "#/rooms/list" Icon.building (Just 'l'))
+        , may "room.decide" (place RoomRequestsPage Pages.roomRequests "#/room-requests" Icon.inbox (Just 'q'))
+        , [ place PeoplePage Pages.people "#/people" Icon.users (Just 'p')
+          , place WorkplacePage Pages.workplace "#/workplace" Icon.briefcase (Just 'w')
+          , place InvitationsPage Pages.invitations "#/invitations" Icon.mail (Just 'i')
+          , place ImportPage Pages.importing "#/import" Icon.upload Nothing
+          , place CalendarsPage Pages.calendars "#/calendars" CalendarIcon.calendarDays (Just 'k')
+          , place SettingsPage Pages.settings "#/settings" Icon.settings (Just 's')
           ]
-        , may "report.read" (place MeetingsReportPage "Meeting load" "Møtebelastning" "#/reports/meetings" Icon.barChart (Just 'm'))
-        , may "report.read" (place RoomsReportPage "Room utilisation" "Rombruk" "#/reports/rooms" Icon.trendUp (Just 'b'))
-        , may "org.manage" (place OrganizationPage "Organisation" "Organisasjon" "#/admin/organization" Icon.sliders (Just 'o'))
-        , may "people.manage" (place UsersPage "Users and roles" "Brukere og roller" "#/admin/users" Icon.lock (Just 'u'))
-        , may "audit.read" (place AuditPage "Audit log" "Revisjonslogg" "#/audit" Icon.clock (Just 'a'))
+        , may "report.read" (place MeetingsReportPage Pages.meetingsReport "#/reports/meetings" Icon.barChart (Just 'm'))
+        , may "report.read" (place RoomsReportPage Pages.roomsReport "#/reports/rooms" Icon.trendUp (Just 'b'))
+        , may "org.manage" (place OrganizationPage Pages.organization "#/admin/organization" Icon.sliders (Just 'o'))
+        , may "people.manage" (place UsersPage Pages.users "#/admin/users" Icon.lock (Just 'u'))
+        , may "audit.read" (place AuditPage Pages.audit "#/audit" Icon.clock (Just 'a'))
         ]
 
 

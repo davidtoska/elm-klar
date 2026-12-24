@@ -243,7 +243,7 @@ update ctx key msg model =
                             [ SessionLost ]
 
                           else
-                            [ Notify Theme.Danger (Api.message (Api.toProblem failure)) ]
+                            [ Notify Theme.Danger (Api.message l (Api.toProblem failure)) ]
                         )
                    )
 

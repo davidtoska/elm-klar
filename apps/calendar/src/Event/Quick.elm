@@ -7,6 +7,7 @@ grid) is asked of the shell as an `Out`.
 
 import Api
 import Context exposing (Context, Out(..))
+import Copy.Calendar as Copy
 import Editor exposing (Editor, fromWall, newEditor, toWall)
 import Gcal
 import Html
@@ -99,6 +100,9 @@ primaryId ctx =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     let
+        l =
+            Context.locale ctx
+
         editor =
             model.editor
 
@@ -229,7 +233,7 @@ update ctx msg model =
             ( { model | editor = { editor | guests = guests } }, Cmd.map GuestsMsg cmd, [] )
 
         Save ->
-            case Editor.buildEvent { zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
+            case Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
                 Err problem ->
                     ( { model | editor = { editor | problem = Just problem } }, Cmd.none, [] )
 
@@ -263,7 +267,7 @@ update ctx msg model =
                             Nothing
 
                 times =
-                    case Editor.buildEvent { zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
+                    case Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
                         Ok ( _, event ) ->
                             [ ( "start", wall event.start ), ( "end", wall event.end ) ]
 
@@ -294,17 +298,11 @@ update ctx msg model =
                     Modal.close model.modal
 
                 said =
-                    (if event.summary == "" then
-                        "The event"
-
-                     else
-                        "“" ++ event.summary ++ "”"
-                    )
-                        ++ " was saved."
+                    Copy.wasSaved l event.summary
 
                 -- A new event offers Undo, which cancels it (N10).
                 told =
-                    case ( editor.original, Editor.buildEvent { zoneName = ctx.zoneName, primaryId = primaryId ctx } editor ) of
+                    case ( editor.original, Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor ) of
                         ( Nothing, Ok ( calendarId, _ ) ) ->
                             OfferUndo said { calendarId = calendarId, eventId = event.id, title = event.summary, undoOf = "" }
 
@@ -320,12 +318,15 @@ update ctx msg model =
             )
 
         Saved (Err problem) ->
-            ( { model | editor = { editor | busy = False, problem = Just (Api.message problem) } }, Cmd.none, [] )
+            ( { model | editor = { editor | busy = False, problem = Just (Api.message l problem) } }, Cmd.none, [] )
 
 
 view : Context -> Model -> Overlay Msg
 view ctx model =
     let
+        l =
+            Context.locale ctx
+
         editor =
             model.editor
 
@@ -336,51 +337,54 @@ view ctx model =
             editor.original /= Nothing
     in
     Modal.view ModalMsg
-        [ Modal.large
+        [ Modal.settings ctx.settings
+        , Modal.large
         , Modal.busy editor.busy
         , Modal.footer
             ((if editing then
                 []
 
               else
-                [ Button.view [ Button.ghost, Button.onClick MoreOptions, Button.id "event-more-options", Button.settings ctx.settings ] "More options" ]
+                [ Button.view [ Button.ghost, Button.onClick MoreOptions, Button.id "event-more-options", Button.settings ctx.settings ] (Copy.moreOptions l) ]
              )
-                ++ [ Button.view [ Button.primary, Button.onClick Save, Button.loading editor.busy ] "Save" ]
+                ++ [ Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick Save, Button.loading editor.busy ] (Copy.save l) ]
             )
         ]
         model.modal
         (if editing then
-            "Edit event"
+            Copy.editEvent l
 
          else
-            "New event"
+            Copy.newEvent l
         )
         [ Html.form [ Attr.novalidate True, onSubmit Save ]
             [ Layout.stack [ Layout.gap 3 ]
                 [ TextInput.view
-                    [ TextInput.label "Title"
+                    [ TextInput.settings ctx.settings
+                    , TextInput.label (Copy.title l)
                     , TextInput.id "event-title"
                     , TextInput.value editor.summary
                     , TextInput.onInput Summary
                     , TextInput.onEnter Save
-                    , TextInput.placeholder "Add a title"
+                    , TextInput.placeholder (Copy.titleHint l)
                     ]
-                , Switch.view [ Switch.label "All day", Switch.checked editor.allDay, Switch.onCheck AllDay, Switch.id "event-all-day" ]
+                , Switch.view [ Switch.settings ctx.settings, Switch.label (Copy.allDay l), Switch.checked editor.allDay, Switch.onCheck AllDay, Switch.id "event-all-day" ]
                 , if editor.allDay then
                     Layout.grid [ Layout.columns 2, Layout.gap 3 ]
-                        [ DatePicker.view StartDayMsg [ DatePicker.label "First day", DatePicker.settings ctx.settings ] editor.startDay
-                        , DatePicker.view EndDayMsg [ DatePicker.label "Last day", DatePicker.settings ctx.settings ] editor.endDay
+                        [ DatePicker.view StartDayMsg [ DatePicker.label (Copy.firstDay l), DatePicker.settings ctx.settings ] editor.startDay
+                        , DatePicker.view EndDayMsg [ DatePicker.label (Copy.lastDay l), DatePicker.settings ctx.settings ] editor.endDay
                         ]
 
                   else
                     Layout.grid [ Layout.columns 2, Layout.gap 3 ]
-                        [ DateTimePicker.view StartMsg [ DateTimePicker.label "Starts", DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.start
-                        , DateTimePicker.view EndMsg [ DateTimePicker.label "Ends", DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.end
+                        [ DateTimePicker.view StartMsg [ DateTimePicker.label (Copy.starts l), DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.start
+                        , DateTimePicker.view EndMsg [ DateTimePicker.label (Copy.ends l), DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.end
                         ]
-                , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label "Repeat", RecurrencePicker.settings ctx.settings ] editor.repeat
+                , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Copy.repeat l), RecurrencePicker.settings ctx.settings ] editor.repeat
                 , Layout.grid [ Layout.columns 2, Layout.gap 3 ]
                     [ Select.view CalendarMsg
-                        [ Select.label "Calendar"
+                        [ Select.settings ctx.settings
+                        , Select.label (Copy.calendar l)
                         , Select.options
                             (List.map
                                 (\c ->
@@ -398,7 +402,7 @@ view ctx model =
                         , Select.disabled editing
                         , Select.hint
                             (if editing then
-                                "An event stays in its calendar."
+                                Copy.stays l
 
                              else
                                 ""
@@ -406,12 +410,13 @@ view ctx model =
                         ]
                         editor.calendar
                     , Select.view ColorMsg
-                        [ Select.label "Color"
+                        [ Select.settings ctx.settings
+                        , Select.label (Copy.color l)
                         , Select.options
-                            (Select.option "" "Calendar color"
+                            (Select.option "" (Copy.calendarColor l)
                                 :: List.map
                                     (\c ->
-                                        Select.option c.id c.name
+                                        Select.option c.id (Copy.colorName l c.id c.name)
                                             |> (case Color.hex c.hex of
                                                     Just color ->
                                                         Select.withColor color
@@ -425,10 +430,11 @@ view ctx model =
                         ]
                         editor.color
                     ]
-                , TextInput.view [ TextInput.label "Location", TextInput.id "event-location", TextInput.value editor.location, TextInput.onInput Location, TextInput.prefixIcon Icon.mapPin ]
+                , TextInput.view [ TextInput.settings ctx.settings, TextInput.label (Copy.location l), TextInput.id "event-location", TextInput.value editor.location, TextInput.onInput Location, TextInput.prefixIcon Icon.mapPin ]
                 , TagInput.view GuestsMsg
-                    [ TagInput.label "Guests"
-                    , TagInput.placeholder "Email address, then Enter"
+                    [ TagInput.settings ctx.settings
+                    , TagInput.label (Copy.guests l)
+                    , TagInput.placeholder (Copy.guestHint l)
                     , TagInput.hint (guestHint ctx)
                     , TagInput.delimiters [ ',', ';', ' ' ]
                     , TagInput.validate
@@ -437,14 +443,14 @@ view ctx model =
                                 Nothing
 
                             else
-                                Just "Write an email address."
+                                Just (Copy.guestInvalid l)
                         )
                     ]
                     editor.guests
-                , TextArea.view [ TextArea.label "Description", TextArea.id "event-description", TextArea.value editor.description, TextArea.onInput Description, TextArea.rows 3 ]
+                , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.id "event-description", TextArea.value editor.description, TextArea.onInput Description, TextArea.rows 3 ]
                 , case editor.problem of
                     Just problem ->
-                        Alert.view [ Alert.tone Theme.Danger ] problem
+                        Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Danger ] problem
 
                     Nothing ->
                         Html.text ""
@@ -456,11 +462,14 @@ view ctx model =
 guestHint : Context -> String
 guestHint ctx =
     let
+        l =
+            Context.locale ctx
+
         others =
             List.filter (\p -> p.email /= ctx.user.email) ctx.people
     in
     if List.isEmpty others then
-        "Guests who have an account here see the invitation in their calendar."
+        Copy.guestAccounts l
 
     else
-        "People here: " ++ String.join ", " (List.map .email (List.take 6 others)) ++ "."
+        Copy.peopleHere l (List.map .email (List.take 6 others))

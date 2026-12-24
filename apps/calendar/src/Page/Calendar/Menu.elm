@@ -4,21 +4,25 @@ module Page.Calendar.Menu exposing (items)
 an event the person may change). The menu key and a right-click both open it.
 -}
 
+import Copy.Calendar as Copy
 import Gcal exposing (ResponseStatus(..))
 import Klar.Icon as Icon
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Occurrence exposing (Occurrence)
 
 
 items :
-    { open : Occurrence -> msg
-    , openPage : Occurrence -> msg
-    , reply : Occurrence -> ResponseStatus -> msg
-    , delete : Occurrence -> msg
-    }
+    Locale
+    ->
+        { open : Occurrence -> msg
+        , openPage : Occurrence -> msg
+        , reply : Occurrence -> ResponseStatus -> msg
+        , delete : Occurrence -> msg
+        }
     -> Occurrence
     -> List (Menu.Item msg)
-items config occ =
+items l config occ =
     let
         invited =
             occ.served |> Maybe.map .invited |> Maybe.withDefault False
@@ -34,15 +38,15 @@ items config occ =
         reply label status =
             Menu.item label (config.reply occ status)
     in
-    [ Menu.item "Open" (config.open occ) |> Menu.withIcon Icon.externalLink
-    , Menu.item "Open event page" (config.openPage occ) |> Menu.withIcon Icon.fileText
+    [ Menu.item (Copy.open l) (config.open occ) |> Menu.withIcon Icon.externalLink
+    , Menu.item (Copy.openPage l) (config.openPage occ) |> Menu.withIcon Icon.fileText
     ]
         ++ (if invited && not organiser then
                 [ Menu.separator
-                , Menu.heading "Reply"
-                , reply "Yes" Accepted
-                , reply "Maybe" Tentative
-                , reply "No" Declined
+                , Menu.heading (Copy.reply l)
+                , reply (Copy.yes l) Accepted
+                , reply (Copy.maybe l) Tentative
+                , reply (Copy.no l) Declined
                 ]
 
             else
@@ -50,7 +54,7 @@ items config occ =
            )
         ++ (if Gcal.canEdit occ.calendar && not (invited && not organiser) && not (Occurrence.isHoliday occ) then
                 [ Menu.separator
-                , Menu.item "Delete" (config.delete occ) |> Menu.danger |> Menu.withIcon Icon.trash
+                , Menu.item (Copy.delete l) (config.delete occ) |> Menu.danger |> Menu.withIcon Icon.trash
                 ]
 
             else

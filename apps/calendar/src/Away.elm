@@ -121,7 +121,7 @@ update ctx msg model =
             )
 
         Saved (Err failure) ->
-            failed failure model
+            failed ctx failure model
 
         Remove id ->
             if model.sending then
@@ -137,7 +137,7 @@ update ctx msg model =
             )
 
         Removed (Err failure) ->
-            failed failure model
+            failed ctx failure model
 
         Close ->
             Modal.close model.modal
@@ -170,8 +170,8 @@ send request toMsg ctx model =
         |> (\( keys, cmd ) -> ( { model | keys = keys, sending = True, errors = noErrors }, cmd, [] ))
 
 
-failed : Failure -> Model -> ( Model, Cmd Msg, List Out )
-failed failure model =
+failed : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
+failed ctx failure model =
     let
         field name =
             Dict.get name failure.fields
@@ -191,7 +191,7 @@ failed failure model =
             , note = field "note"
             , other =
                 if days == Nothing && field "note" == Nothing then
-                    Just (Api.message (Api.toProblem failure))
+                    Just (Api.message (Context.locale ctx) (Api.toProblem failure))
 
                 else
                     Nothing

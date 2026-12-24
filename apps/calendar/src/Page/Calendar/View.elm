@@ -9,6 +9,7 @@ import Agenda
 import Api
 import Api.Occurrences as Served
 import Context exposing (Context)
+import Copy.Calendar as Copy
 import Copy.Search
 import Dict
 import Gcal exposing (AccessRole(..), CalendarEntry)
@@ -24,7 +25,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.SegmentedControl as SegmentedControl
@@ -50,13 +51,15 @@ import Ui exposing (domId)
 below the side navigation.
 -}
 viewSidebar :
-    { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
-    -> Date
-    -> Time.Zone
+    Context
+    -> { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
     -> Model
     -> List (Html msg)
-viewSidebar config today zone model =
+viewSidebar ctx config model =
     let
+        l =
+            Context.locale ctx
+
         calendars =
             Page.entries model
 
@@ -67,97 +70,101 @@ viewSidebar config today zone model =
             List.filter (\c -> c.accessRole /= Owner) calendars
     in
     [ if config.mayCreate then
-        Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] "Create event"
+        Button.view [ Button.settings ctx.settings, Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] (Copy.createEvent l)
 
       else
         Html.text ""
     , Calendar.view (config.toMsg << MiniMsg)
-        [ Calendar.ariaLabel "Go to date"
+        [ Calendar.settings ctx.settings
+        , Calendar.ariaLabel (Copy.goToDate l)
         , Calendar.size Theme.Small
         , Calendar.weekNumbers
-        , Calendar.markers (dayMarkers model)
+        , Calendar.markers (dayMarkers l model)
         ]
-        (Calendar.setToday today model.mini)
+        (Calendar.setToday ctx.today model.mini)
     , if model.mode == MonthMode then
-        dayList config zone model
+        dayList ctx config model
 
       else
         Html.text ""
-    , calendarSection config
-        "My calendars"
-        (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus "New calendar"))
+    , calendarSection ctx
+        config
+        (Copy.myCalendars l)
+        (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus (Copy.newCalendar l)))
         mine
     , if List.isEmpty others then
         Html.text ""
 
       else
-        calendarSection config "Other calendars" Nothing others
+        calendarSection ctx config (Copy.otherCalendars l) Nothing others
     ]
 
 
 {-| The number of occurrences of each day the server counted, as marks on the mini month.
 -}
-dayMarkers : Model -> List Calendar.Marker
-dayMarkers model =
+dayMarkers : Locale -> Model -> List Calendar.Marker
+dayMarkers l model =
     Dict.toList model.days
         |> List.filterMap
             (\( iso, n ) ->
                 Date.fromIso iso
-                    |> Maybe.map (\day -> Calendar.dot day Theme.Info (String.fromInt n ++ " events"))
+                    |> Maybe.map (\day -> Calendar.dot day Theme.Info (Copy.eventCount l n))
             )
-
-
-shortDate : Date -> String
-shortDate date =
-    String.fromInt (Date.day date) ++ " " ++ String.left 3 (Occurrence.monthName (Date.month date))
 
 
 {-| In the month span the grid is read-only: the day chosen in the mini month lists its
 events here, with a button that makes a new one on that day.
 -}
-dayList : { a | toMsg : Msg -> msg } -> Time.Zone -> Model -> Html msg
-dayList config zone model =
+dayList : Context -> { a | toMsg : Msg -> msg } -> Model -> Html msg
+dayList ctx config model =
     let
+        l =
+            Context.locale ctx
+
         start =
             Date.toEpochDay model.focus * 1440
 
         ofDay =
-            Page.occurrences zone model
+            Page.occurrences ctx.zone model
                 |> List.filter (Occurrence.covers start (start + 1440))
                 |> List.sortBy (\o -> ( o.start, o.event.summary ))
 
         row o =
             ListItem.view
-                [ ListItem.meta (Occurrence.timeRange o)
+                [ ListItem.meta (Occurrence.timeRange l o)
                 , ListItem.onClick (config.toMsg (OpenOccurrence o))
                 , ListItem.id ("day-" ++ Agenda.openerId o)
                 ]
-                (Occurrence.title o)
+                (Occurrence.title l o)
     in
-    Html.section [ Attr.attribute "aria-label" ("Events on " ++ shortDate model.focus), Attr.id "day-events" ]
+    Html.section [ Attr.attribute "aria-label" (Copy.eventsOn l (Format.dateShort l model.focus)), Attr.id "day-events" ]
         [ Layout.stack [ Layout.gap 2 ]
-            [ Text.overline (shortDate model.focus)
+            [ Text.overline (Format.dateShort l model.focus)
             , if List.isEmpty ofDay then
-                Text.muted "Nothing planned"
+                Text.muted (Copy.agendaEmpty l)
 
               else
-                ListItem.list [ ListItem.bordered, ListItem.ariaLabel ("Events on " ++ shortDate model.focus) ] (List.map row ofDay)
-            , Button.view [ Button.onClick (config.toMsg OpenNew), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] ("New event on " ++ shortDate model.focus)
+                ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Copy.eventsOn l (Format.dateShort l model.focus)) ] (List.map row ofDay)
+            , Button.view [ Button.settings ctx.settings, Button.onClick (config.toMsg OpenNew), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] (Copy.newEventOn l (Format.dateShort l model.focus))
             ]
         ]
 
 
-calendarSection : { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> String -> Maybe (Html msg) -> List CalendarEntry -> Html msg
-calendarSection config title action list =
+calendarSection : Context -> { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> String -> Maybe (Html msg) -> List CalendarEntry -> Html msg
+calendarSection ctx config title action list =
     Html.section [ Attr.attribute "aria-label" title ]
         [ Layout.row [ Layout.alignCenter, Layout.justifyBetween ]
             [ Text.overline title, Maybe.withDefault (Html.text "") action ]
-        , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow config) list)
+        , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow ctx config) list)
         ]
 
 
-calendarRow : { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> CalendarEntry -> Html msg
-calendarRow config entry =
+calendarRow : Context -> { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> CalendarEntry -> Html msg
+calendarRow ctx config entry =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.row [ Layout.alignCenter, Layout.gap 2 ]
         [ Ui.swatch entry.backgroundColor
         , Html.div [ Attr.style "flex" "1", Attr.style "min-width" "0" ]
@@ -175,7 +182,7 @@ calendarRow config entry =
             , Button.id ("calendar-settings-" ++ domId entry.id)
             ]
             Icon.settings
-            ("Settings and sharing for " ++ entry.summary)
+            (Copy.settingsFor l entry.summary)
         ]
 
 
@@ -211,24 +218,29 @@ button that asks the server to try again now, while the rest of the grid is draw
 -}
 staleAlert : Context -> Served.Stale -> Html Msg
 staleAlert ctx stale =
+    let
+        l =
+            Context.locale ctx
+    in
     Alert.view
-        [ Alert.tone Theme.Warning
+        [ Alert.settings ctx.settings
+        , Alert.tone Theme.Warning
         , Alert.title
             (stale.summary
                 ++ (if stale.lastSyncMs > 0 then
-                        ": last synchronised " ++ clockIn ctx.zone (Time.millisToPosix stale.lastSyncMs)
+                        Copy.lastSynchronised l ++ clockIn ctx.zone (Time.millisToPosix stale.lastSyncMs)
 
                     else
-                        ": not synchronised yet"
+                        Copy.notSynchronised l
                    )
             )
-        , Alert.actions [ Button.view [ Button.small, Button.onClick SyncNow, Button.id ("sync-now-" ++ domId stale.calendarId) ] "Sync now" ]
+        , Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick SyncNow, Button.id ("sync-now-" ++ domId stale.calendarId) ] (Copy.syncNow l) ]
         ]
         stale.failure
 
 
-periodTitle : Model -> String
-periodTitle model =
+periodTitle : Locale -> Model -> String
+periodTitle l model =
     let
         ( from, to ) =
             Range.visibleRange model
@@ -237,58 +249,68 @@ periodTitle model =
             Date.addDays -1 to
 
         monthYear d =
-            Occurrence.monthName (Date.month d) ++ " " ++ String.fromInt (Date.year d)
+            monthName l d ++ " " ++ String.fromInt (Date.year d)
     in
     case model.mode of
         DayMode ->
-            Format.dateLong Locale.en model.focus ++ weekText model.focus
+            Format.dateLong l model.focus ++ weekText l model.focus
 
         MonthMode ->
             monthYear model.focus
 
         _ ->
             (if Date.month from == Date.month last then
-                String.fromInt (Date.day from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+                Copy.dayOf l (Date.day from) ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
 
              else if Date.year from == Date.year last then
-                String.fromInt (Date.day from) ++ " " ++ Occurrence.monthName (Date.month from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+                Copy.dayOf l (Date.day from) ++ " " ++ monthName l from ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
 
              else
-                String.fromInt (Date.day from) ++ " " ++ monthYear from ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+                Copy.dayOf l (Date.day from) ++ " " ++ monthYear from ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
             )
-                ++ weekText (Date.addDays 3 from)
+                ++ weekText l (Date.addDays 3 from)
 
 
-weekText : Date -> String
-weekText date =
-    " · Week " ++ String.fromInt (Date.isoWeek date)
+weekText : Locale -> Date -> String
+weekText l date =
+    " · " ++ Copy.week l ++ " " ++ String.fromInt (Date.isoWeek date)
+
+
+{-| The whole name of the month a date is in, as `Klar.Format` writes it in a long date.
+-}
+monthName : Locale -> Date -> String
+monthName l date =
+    Copy.monthName l (Date.month date)
 
 
 {-| The events of the grid: the occurrences of the period, with the move being
 saved drawn as a draft in place of its occurrence.
 -}
-gridEvents : Time.Zone -> Model -> List Occurrence -> List (TimeGrid.Event String)
-gridEvents zone model occurrences =
+gridEvents : Locale -> Time.Zone -> Model -> List Occurrence -> List (TimeGrid.Event String)
+gridEvents l zone model occurrences =
     case model.moving of
         Just m ->
-            TimeGrid.event m.occurrence.key { title = Occurrence.title m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
+            TimeGrid.event m.occurrence.key { title = Occurrence.title l m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
                 :: List.filterMap
                     (\o ->
                         if o.key == m.occurrence.key then
                             Nothing
 
                         else
-                            Just (Occurrence.toGridEvent zone o)
+                            Just (Occurrence.toGridEvent l zone o)
                     )
                     occurrences
 
         Nothing ->
-            List.map (Occurrence.toGridEvent zone) occurrences
+            List.map (Occurrence.toGridEvent l zone) occurrences
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
     let
+        l =
+            Context.locale ctx
+
         ( from, to ) =
             Range.visibleRange model
 
@@ -300,7 +322,7 @@ view ctx model =
         loaded =
             case Remote.toMaybe model.calendars of
                 Just _ ->
-                    Loaded (gridEvents ctx.zone model occurrences)
+                    Loaded (gridEvents l ctx.zone model occurrences)
 
                 Nothing ->
                     Loading
@@ -308,46 +330,58 @@ view ctx model =
         previousLabel =
             case model.mode of
                 DayMode ->
-                    "Previous day"
+                    Copy.previousDay l
 
                 WorkWeekMode ->
-                    "Previous week"
+                    Copy.previousWeek l
 
                 WeekMode ->
-                    "Previous week"
+                    Copy.previousWeek l
 
                 MonthMode ->
-                    "Previous month"
+                    Copy.previousMonth l
 
                 AgendaMode ->
-                    "Previous 30 days"
+                    Copy.previousDays l
 
         nextLabel =
-            String.replace "Previous" "Next" previousLabel
+            case model.mode of
+                DayMode ->
+                    Copy.nextDay l
+
+                MonthMode ->
+                    Copy.nextMonth l
+
+                AgendaMode ->
+                    Copy.nextDays l
+
+                _ ->
+                    Copy.nextWeek l
     in
     Layout.stack [ Layout.gap 3 ]
         [ PageHeader.view
-            [ PageHeader.title (periodTitle model)
+            [ PageHeader.title (periodTitle l model)
             , PageHeader.actions
-                [ Button.view [ Button.onClick GoToday ] "Today"
+                [ Button.view [ Button.settings ctx.settings, Button.onClick GoToday ] (Copy.today l)
                 , Button.iconOnly [ Button.ghost, Button.onClick GoPrevious ] Icon.chevronLeft previousLabel
                 , Button.iconOnly [ Button.ghost, Button.onClick GoNext ] Icon.chevronRight nextLabel
                 , SegmentedControl.view
-                    [ SegmentedControl.options
-                        [ SegmentedControl.option "day" "Day"
-                        , SegmentedControl.option "workweek" "Work week"
-                        , SegmentedControl.option "week" "Week"
-                        , SegmentedControl.option "month" "Month"
-                        , SegmentedControl.option "agenda" "Agenda"
+                    [ SegmentedControl.settings ctx.settings
+                    , SegmentedControl.options
+                        [ SegmentedControl.option "day" (Copy.day l)
+                        , SegmentedControl.option "workweek" (Copy.workWeek l)
+                        , SegmentedControl.option "week" (Copy.week l)
+                        , SegmentedControl.option "month" (Copy.month l)
+                        , SegmentedControl.option "agenda" (Copy.agenda l)
                         ]
                     , SegmentedControl.selected (modeKey model.mode)
                     , SegmentedControl.onChange SetMode
-                    , SegmentedControl.label "View"
+                    , SegmentedControl.label (Copy.view l)
                     , SegmentedControl.labelHidden
                     ]
                 , Choices.view ctx model.choices |> Html.map ChoicesMsg
                 , if List.member "calendar.write" ctx.permissions then
-                    Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] "Create"
+                    Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] (Copy.create l)
 
                   else
                     Html.text ""
@@ -359,20 +393,21 @@ view ctx model =
         , case model.eventsProblem of
             Just problem ->
                 Alert.view
-                    [ Alert.tone Theme.Danger
-                    , Alert.title "Some events could not be loaded"
-                    , Alert.actions [ Button.view [ Button.small, Button.onClick Retry ] "Try again" ]
+                    [ Alert.settings ctx.settings
+                    , Alert.tone Theme.Danger
+                    , Alert.title (Copy.someFailed l)
+                    , Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick Retry ] (Copy.tryAgain l) ]
                     ]
-                    (Api.message problem)
+                    (Api.message l problem)
 
             Nothing ->
                 Html.text ""
         , ContextMenu.view ContextMsg
-            [ ContextMenu.ariaLabel "Event actions", ContextMenu.settings ctx.settings ]
+            [ ContextMenu.ariaLabel (Copy.actions l), ContextMenu.settings ctx.settings ]
             (\key ->
                 case List.filter (\o -> o.key == key) occurrences of
                     occ :: _ ->
-                        RowMenu.items { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
+                        RowMenu.items l { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
 
                     [] ->
                         []
@@ -380,12 +415,12 @@ view ctx model =
             model.context
         , case model.calendars of
             Failed problem ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.title "Your calendars could not be loaded", Alert.actions [ Button.view [ Button.small, Button.onClick Retry ] "Try again" ] ] (Api.message problem)
+                Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Danger, Alert.title (Copy.calendarsFailed l), Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick Retry ] (Copy.tryAgain l) ] ] (Api.message l problem)
 
             _ ->
                 case model.mode of
                     AgendaMode ->
-                        Agenda.view { today = ctx.today, onOpen = OpenOccurrence, onMore = LoadMore, toContext = ContextMsg, context = model.context } from (30 * (1 + model.more)) occurrences
+                        Agenda.view ctx { onOpen = OpenOccurrence, onMore = LoadMore, toContext = ContextMsg, context = model.context } from (30 * (1 + model.more)) occurrences
 
                     _ ->
                         let
@@ -393,7 +428,7 @@ view ctx model =
                                 Range.fetchRange model
                         in
                         TimeGrid.view GridMsg
-                            ([ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
+                            ([ TimeGrid.ariaLabel (Copy.calendar l ++ ", " ++ periodTitle l model)
                              , TimeGrid.settings ctx.settings
                              , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
                              , TimeGrid.slotMinutes model.choices.value.slotMinutes

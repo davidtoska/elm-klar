@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// Messages of the new routes, English and Norwegian. c.say picks the language from
-// Accept-Language; legacy routes keep their English messages until N20.
+// Messages of the new routes, English and Norwegian. c.say picks the language of the request
+// (langOf); the sentences of the legacy routes are in messages_legacy.go.
 var catalog = map[string][2]string{
 	"unauthenticated":     {"Sign in first.", "Logg inn først."},
 	"forbidden":           {"Your role may not do this. It needs the permission %s.", "Rollen din har ikke lov til dette. Det krever tillatelsen %s."},
@@ -136,8 +136,12 @@ var catalog = map[string][2]string{
 	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 
-// langOf reads the first language of Accept-Language: nb, no and nn give Norwegian.
+// langOf is the language the person chose (withLanguage), otherwise the first language of
+// Accept-Language: nb, no and nn give Norwegian.
 func langOf(r *http.Request) string {
+	if chosen, ok := r.Context().Value(languageKey{}).(string); ok {
+		return chosen
+	}
 	tag := strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]))
 	if tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-") {
 		return "nb"

@@ -165,7 +165,7 @@ update ctx msg model =
             )
 
         Subscribed_ _ (Err failure) ->
-            ( { model | busy = Nothing, keys = WriteKey.confirm model.keys }, Cmd.none, [ Notify Theme.Danger (Api.message (Api.toProblem failure)) ] )
+            ( { model | busy = Nothing, keys = WriteKey.confirm model.keys }, Cmd.none, [ Notify Theme.Danger (Api.message l (Api.toProblem failure)) ] )
 
         New ->
             ( model, Cmd.none, [ NewCalendar "calendars-new" ] )
@@ -219,7 +219,8 @@ view ctx model =
 
                                 Nothing ->
                                     [ EmptyState.view
-                                        [ EmptyState.title (Copy.calendarGone l)
+                                        [ EmptyState.settings ctx.settings
+                                        , EmptyState.title (Copy.calendarGone l)
                                         , EmptyState.description (Copy.calendarGoneHelp l)
                                         , EmptyState.actions [ Button.view [ Button.href (Link.internal (Route.href (Route.Calendars Nothing))), Button.settings ctx.settings ] (Copy.calendarFrom l) ]
                                         ]
@@ -269,7 +270,7 @@ lists ctx l model items =
                 |> Tabs.withPanel
                     (\_ ->
                         if List.isEmpty others then
-                            EmptyState.view [ EmptyState.title (Copy.noShared l), EmptyState.description (Copy.noSharedHelp l), EmptyState.icon Icon.calendar ]
+                            EmptyState.view [ EmptyState.settings ctx.settings, EmptyState.title (Copy.noShared l), EmptyState.description (Copy.noSharedHelp l), EmptyState.icon Icon.calendar ]
 
                         else
                             Layout.stack [ Layout.gap 4 ]
@@ -302,7 +303,7 @@ row ctx l model item =
         , ListItem.trailing
             (if item.role == Owner || not (mayWrite ctx) then
                 if item.primary then
-                    [ Badge.view [] (Copy.Calendars.ownerYou l) ]
+                    [ Badge.view [ Badge.settings ctx.settings ] (Copy.Calendars.ownerYou l) ]
 
                 else
                     []

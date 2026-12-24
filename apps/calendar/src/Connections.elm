@@ -3,14 +3,20 @@ module Connections exposing (Model, Msg, init, load, subscriptions, unread, upda
 import Api
 import Browser.Events as Events
 import Browser.Navigation as Nav
+import Context exposing (Context)
+import Copy.Connections as Copy
+import Copy.Notice
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Date as Date
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
@@ -21,7 +27,7 @@ import WriteKey
 
 
 type alias Notice =
-    { id : String, kind : String, message : String, shareId : String, seen : Bool, at : String }
+    { kind : String, message : String, seen : Bool, at : String, code : String, title : String, by : String, response : String, note : String, room : String }
 
 
 type alias Share =
@@ -117,8 +123,8 @@ busy model =
     Submission.status model.submission == FormLayout.Submitting
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg )
+update l msg model =
     case msg of
         Clock now ->
             ( { model | now = round (toFloat (Time.posixToMillis now) / 1000) }, Cmd.none )
@@ -185,7 +191,7 @@ update msg model =
         Written ticket result ->
             let
                 ( submission, command ) =
-                    Submission.finish ticket (Result.map (\_ -> "Saved. Server data refreshed.") result |> Result.mapError Submission.Failed) model.submission
+                    Submission.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError Submission.Failed) model.submission
 
                 next =
                     { model
@@ -210,50 +216,47 @@ update msg model =
         Retry ->
             case model.lastWrite of
                 Just ( path, body ) ->
-                    update (Write path body) model
+                    update l (Write path body) model
 
                 Nothing ->
                     load model
 
 
-post : Model -> String -> List ( String, E.Value ) -> String -> Html Msg
-post model path fields label =
-    Button.view [ Button.onClick (Write path (E.object fields)), Button.ariaDisabled (busy model) ] label
+post : Context -> Model -> String -> List ( String, E.Value ) -> String -> Html Msg
+post ctx model path fields label =
+    Button.view [ Button.settings ctx.settings, Button.onClick (Write path (E.object fields)), Button.ariaDisabled (busy model) ] label
 
 
-viewInbox : Model -> Html Msg
-viewInbox model =
-    Card.view [ Card.title ("Notifications · " ++ String.fromInt (unread model) ++ " unread"), Card.subtitle "Calendar sharing requires acceptance. Updates appear within 15 seconds while this tab is visible." ]
-        [ Button.view [ Button.onClick Refresh, Button.ariaDisabled (busy model) ] "Refresh notifications"
+viewInbox : Context -> Model -> Html Msg
+viewInbox ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Card.view [ Card.title (Copy.unread l (unread model)), Card.subtitle (Copy.sharingHelp l) ]
+        [ Button.view [ Button.settings ctx.settings, Button.onClick Refresh, Button.ariaDisabled (busy model) ] (Copy.refresh l)
 
         -- klar-lint: verified write-only actions (mark read, accept, decline): no fields, so no field problems to summarize
-        , Submission.view [ FormLayout.onRetry Retry ] model.submission
+        , Submission.view [ FormLayout.onRetry Retry, FormLayout.settings ctx.settings ] model.submission
         , Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.onRetry Refresh ]
+            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Refresh ]
                 model.inbox
                 (\inbox ->
-                    [ post model "collaboration/read" [] "Mark notifications read"
-                    , Text.headingAt 3 "Calendar sharing"
+                    [ post ctx model "collaboration/read" [] (Copy.markRead l)
+                    , Text.headingAt 3 (Copy.sharing l)
                     , if List.isEmpty inbox.shares then
-                        Text.muted "No calendar sharing invitations yet. Share a calendar from its settings."
+                        Text.muted (Copy.noShares l)
 
                       else
-                        Layout.stack [ Layout.gap 2 ] (List.map (viewShare model inbox.email) inbox.shares)
-                    , Text.headingAt 3 "Latest notifications"
+                        Layout.stack [ Layout.gap 2 ] (List.map (viewShare ctx model inbox.email) inbox.shares)
+                    , Text.headingAt 3 (Copy.latest l)
                     , Layout.stack [ Layout.gap 2 ]
                         (List.map
                             (\notice ->
                                 Layout.stack []
-                                    [ Text.paragraph notice.message
+                                    [ Text.paragraph (sentence l notice)
                                     , Text.muted
-                                        (notice.at
-                                            ++ (if notice.seen then
-                                                    " · read"
-
-                                                else
-                                                    " · unread"
-                                               )
-                                        )
+                                        (Copy.noticeWhen l notice.seen (Date.posixFromIso notice.at |> Maybe.map (Format.dateTime l ctx.zone) |> Maybe.withDefault notice.at))
                                     ]
                             )
                             inbox.items
@@ -264,112 +267,151 @@ viewInbox model =
         ]
 
 
-viewShare : Model -> String -> Share -> Html Msg
-viewShare model email share =
+viewShare : Context -> Model -> String -> Share -> Html Msg
+viewShare ctx model email share =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack [ Layout.gap 2 ]
-        [ Text.paragraph (share.name ++ " · " ++ share.status)
-        , Text.muted (share.sender ++ " → " ++ share.recipient ++ " · " ++ share.role)
+        [ Text.paragraph (share.name ++ " · " ++ Copy.shareStatus l share.status)
+        , Text.muted (share.sender ++ " → " ++ share.recipient ++ " · " ++ Copy.shareRole l share.role)
         , if share.status == "pending" then
             Layout.row [ Layout.gap 2, Layout.wrap ]
                 (if email == share.recipient then
-                    [ post model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "accept" ) ] "Accept calendar"
-                    , post model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "decline" ) ] "Decline calendar"
+                    [ post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "accept" ) ] (Copy.accept l)
+                    , post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "decline" ) ] (Copy.decline l)
                     ]
 
                  else
-                    [ post model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "cancel" ) ] "Cancel invitation" ]
+                    [ post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "cancel" ) ] (Copy.cancel l) ]
                 )
 
           else
-            Text.muted ("Calendar: " ++ share.calendarId)
+            Text.muted (Copy.calendarId l share.calendarId)
         ]
 
 
-viewGoogle : Model -> Html Msg
-viewGoogle model =
-    Card.view [ Card.title "Google Calendar connection", Card.subtitle "Continuous one-way synchronization. Google owns the events; the local mirror is private and read only." ]
+viewGoogle : Context -> Model -> Html Msg
+viewGoogle ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Card.view [ Card.title (Copy.googleTitle l), Card.subtitle (Copy.googleHelp l) ]
         -- klar-lint: verified write-only actions (synchronize, disconnect): no fields, so no field problems to summarize
-        [ Submission.view [ FormLayout.onRetry Retry ] model.submission
+        [ Submission.view [ FormLayout.onRetry Retry, FormLayout.settings ctx.settings ] model.submission
         , Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.onRetry Refresh ]
+            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Refresh ]
                 model.google
                 (\google ->
                     if google.mode == "" then
-                        [ Text.paragraph "Connect Google to your current Northstar account. Offline access lets the server poll even after you close this tab."
+                        [ Text.paragraph (Copy.connectHelp l)
                         , if google.demo then
-                            post model "connections/google/dummy" [] "Connect demo Google account"
+                            post ctx model "connections/google/dummy" [] (Copy.connectDemo l)
 
                           else
                             Html.text ""
                         , if google.configured then
-                            Button.view [ Button.primary, Button.onClick Connect ] "Connect real Google account"
+                            Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick Connect ] (Copy.connectReal l)
 
                           else
-                            Text.muted "Real Google access requires a private server without demo sign-ins, plus Google OAuth configuration. See GOOGLE-CALENDAR.md for the private test launcher."
+                            Text.muted (Copy.notConfigured l)
                         ]
 
                     else
-                        [ Text.paragraph ("Connected provider: " ++ google.mode)
-                        , Text.muted "The server polls each selected calendar every 2–3 minutes. Failed polls retain existing events and back off. Sync now respects error backoff."
+                        [ Text.paragraph (Copy.provider l google.mode)
+                        , Text.muted (Copy.pollHelp l)
                         , Layout.row [ Layout.gap 2, Layout.wrap ]
-                            [ Button.view [ Button.onClick Discover, Button.ariaDisabled (busy model) ] "Choose Google calendars"
-                            , post model "connections/google/sync" [] "Sync now"
-                            , post model "connections/google/disconnect" [] "Disconnect and remove mirrors"
+                            [ Button.view [ Button.settings ctx.settings, Button.onClick Discover, Button.ariaDisabled (busy model) ] (Copy.choose l)
+                            , post ctx model "connections/google/sync" [] (Copy.syncNow l)
+                            , post ctx model "connections/google/disconnect" [] (Copy.disconnect l)
                             , if google.mode == "google" then
-                                Button.view [ Button.onClick Connect ] "Reconnect Google access"
+                                Button.view [ Button.settings ctx.settings, Button.onClick Connect ] (Copy.reconnect l)
 
                               else
                                 Html.text ""
                             ]
                         , case model.calendars of
                             Remote.NotAsked ->
-                                Text.muted "Choose Google calendars to select or add a mirror."
+                                Text.muted (Copy.chooseHelp l)
 
                             _ ->
                                 Layout.stack [ Layout.gap 2 ]
-                                    (RemoteView.view [ RemoteView.onRetry Discover ]
+                                    (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Discover ]
                                         model.calendars
                                         (\calendars ->
                                             if List.isEmpty calendars then
-                                                [ Text.muted "No accessible Google calendars were found." ]
+                                                [ Text.muted (Copy.noCalendars l) ]
 
                                             else
-                                                List.map (\calendar -> post model "connections/google/select" [ ( "id", E.string calendar.id ) ] ("Synchronize " ++ calendar.summary)) calendars
+                                                List.map (\calendar -> post ctx model "connections/google/select" [ ( "id", E.string calendar.id ) ] (Copy.synchronize l calendar.summary)) calendars
                                         )
                                     )
-                        , Layout.stack [ Layout.gap 2 ] (List.map (viewStream model) google.streams)
+                        , Layout.stack [ Layout.gap 2 ] (List.map (viewStream ctx model) google.streams)
                         , if google.mode == "dummy" then
                             Layout.stack [ Layout.gap 2 ]
-                                [ Text.headingAt 3 "Remote Google simulator"
-                                , Text.muted "Change the simulated provider, then Sync now. After an error, clear it and wait for the displayed retry time."
+                                [ Text.headingAt 3 (Copy.simulator l)
+                                , Text.muted (Copy.simulatorHelp l)
                                 , Layout.row [ Layout.gap 2, Layout.wrap ]
-                                    (List.map (\( change, label ) -> post model "connections/google/simulate" [ ( "change", E.string change ) ] label)
-                                        [ ( "change", "Change remote event" ), ( "delete", "Delete remote event" ), ( "expired", "Expire sync token" ), ( "rate", "Rate limit (429)" ), ( "offline", "Outage" ), ( "denied", "Revoke access (401)" ), ( "", "Clear error" ) ]
+                                    (List.map (\( change, label ) -> post ctx model "connections/google/simulate" [ ( "change", E.string change ) ] label)
+                                        [ ( "change", Copy.changeRemote l ), ( "delete", Copy.deleteRemote l ), ( "expired", Copy.expire l ), ( "rate", Copy.rate l ), ( "offline", Copy.outage l ), ( "denied", Copy.revoke l ), ( "", Copy.clear l ) ]
                                     )
                                 ]
 
                           else
-                            Text.muted "No changes are written back to your Google account. Disconnect removes local credentials and mirrored data; you can revoke the grant in your Google account too."
+                            Text.muted (Copy.oneWay l)
                         ]
                 )
             )
         ]
 
 
-viewStream : Model -> Stream -> Html Msg
-viewStream model stream =
+viewStream : Context -> Model -> Stream -> Html Msg
+viewStream ctx model stream =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack []
         [ Text.paragraph stream.name
         , Text.muted
             (if stream.lastSync == 0 then
-                "Waiting for first sync"
+                Copy.waiting l
 
              else
-                "Last successful sync: " ++ String.fromInt (max 0 (model.now - stream.lastSync)) ++ " seconds ago"
+                Copy.lastSync l (max 0 (model.now - stream.lastSync))
             )
-        , Text.muted ("Next poll in " ++ String.fromInt (max 0 (stream.nextSync - model.now)) ++ " seconds · consecutive failures: " ++ String.fromInt stream.failures)
+        , Text.muted (Copy.nextPoll l (max 0 (stream.nextSync - model.now)) stream.failures)
         , Text.paragraph stream.error
         ]
+
+
+noticeDecoder : D.Decoder Notice
+noticeDecoder =
+    let
+        data names =
+            D.map2 (|>) (D.oneOf (List.map (\name -> D.at [ "data", name ] D.string) names ++ [ D.succeed "" ]))
+    in
+    D.map5 Notice (D.field "kind" D.string) (D.field "message" D.string) (D.field "seen" D.bool) (D.field "at" D.string) (D.oneOf [ D.field "code" D.string, D.succeed "" ])
+        |> data [ "title" ]
+        |> data [ "by" ]
+        |> data [ "response" ]
+        |> data [ "comment", "reason" ]
+        |> data [ "room" ]
+
+
+{-| What a notice says. The server's own sentence is English for a meeting, so a reader of another
+language gets the meeting's title and the sentence of its code; about a shared calendar the server
+writes in the reader's language itself.
+-}
+sentence : Locale -> Notice -> String
+sentence l n =
+    if l == Locale.en || n.title == "" || n.code == "" then
+        n.message
+
+    else
+        n.title ++ ": " ++ Copy.Notice.sentence l { code = n.code, by = n.by, response = n.response, note = n.note, room = n.room, title = n.title, message = n.message }
 
 
 inboxDecoder : D.Decoder Inbox
@@ -377,7 +419,7 @@ inboxDecoder =
     D.map4 Inbox
         (D.field "email" D.string)
         (D.field "unread" D.int)
-        (D.field "items" (D.list (D.map6 Notice (D.field "id" D.string) (D.field "kind" D.string) (D.field "message" D.string) (D.field "shareId" D.string) (D.field "seen" D.bool) (D.field "at" D.string))))
+        (D.field "items" (D.list noticeDecoder))
         (D.field "shares" (D.list (D.map7 Share (D.field "id" D.string) (D.field "calendarId" D.string) (D.field "sender" D.string) (D.field "recipient" D.string) (D.field "role" D.string) (D.field "status" D.string) (D.field "name" D.string))))
 
 

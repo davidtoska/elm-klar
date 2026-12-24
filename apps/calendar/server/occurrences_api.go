@@ -248,12 +248,12 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 			calendarID: r.calendarID, eventID: r.eventID, startUTC: r.start, endUTC: r.end,
 			allDay: r.allDay, invited: r.invited, ownResponse: r.response}, role, say))
 	}
-	stale, err = staleStreams(c.tx, me.Email, wanted, cals)
+	stale, err = staleStreams(c.tx, c.lang, me.Email, wanted, cals)
 	return items, truncated, stale, err
 }
 
 // staleStreams lists the Google mirror calendars in the answer whose last syncs failed.
-func staleStreams(tx *sql.Tx, email string, wanted map[string]bool, cals map[string]*calendar) ([]object, error) {
+func staleStreams(tx *sql.Tx, lang, email string, wanted map[string]bool, cals map[string]*calendar) ([]object, error) {
 	rows, err := tx.Query("SELECT local_id,last_sync,error FROM google_streams WHERE email=? AND failures>0 ORDER BY local_id", email)
 	if err != nil {
 		return nil, err
@@ -267,7 +267,7 @@ func staleStreams(tx *sql.Tx, email string, wanted map[string]bool, cals map[str
 			return nil, err
 		}
 		if wanted[id] && cals[id] != nil {
-			stale = append(stale, object{"calendarId": id, "summary": cals[id].Summary, "lastSyncMs": last * 1000, "failure": failure})
+			stale = append(stale, object{"calendarId": id, "summary": cals[id].Summary, "lastSyncMs": last * 1000, "failure": legacyText(lang, failure)})
 		}
 	}
 	return stale, rows.Err()

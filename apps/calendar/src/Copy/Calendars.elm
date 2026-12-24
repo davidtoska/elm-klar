@@ -6,6 +6,7 @@ module Copy.Calendars exposing
     , choosePerson
     , color
     , colorHint
+    , colorName
     , createCalendar
     , created
     , deleteCalendar
@@ -238,3 +239,88 @@ access l =
 share : Locale -> String
 share l =
     t l "Share" "Del"
+
+
+{-| Google's colours for a calendar, from their English names.
+-}
+colorName : Locale -> String -> String
+colorName l name_ =
+    if l /= Locale.nb then
+        name_
+
+    else
+        case name_ of
+            "Cocoa" ->
+                "Kakao"
+
+            "Flamingo" ->
+                "Flamingo"
+
+            "Tomato" ->
+                "Tomat"
+
+            "Tangerine" ->
+                "Mandarin"
+
+            "Pumpkin" ->
+                "Gresskar"
+
+            "Mango" ->
+                "Mango"
+
+            "Eucalyptus" ->
+                "Eukalyptus"
+
+            "Basil" ->
+                "Basilikum"
+
+            "Pistachio" ->
+                "Pistasj"
+
+            "Avocado" ->
+                "Avokado"
+
+            "Citron" ->
+                "Sitron"
+
+            "Banana" ->
+                "Banan"
+
+            "Sage" ->
+                "Salvie"
+
+            "Peacock" ->
+                "Påfugl"
+
+            "Cobalt" ->
+                "Kobolt"
+
+            "Blueberry" ->
+                "Blåbær"
+
+            "Lavender" ->
+                "Lavendel"
+
+            "Wisteria" ->
+                "Blåregn"
+
+            "Graphite" ->
+                "Grafitt"
+
+            "Birch" ->
+                "Bjørk"
+
+            "Radicchio" ->
+                "Radicchio"
+
+            "Cherry blossom" ->
+                "Kirsebærblomst"
+
+            "Grape" ->
+                "Drue"
+
+            "Amethyst" ->
+                "Ametyst"
+
+            _ ->
+                name_

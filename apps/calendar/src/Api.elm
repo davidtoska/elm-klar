@@ -152,10 +152,10 @@ legacyProblem status body =
 
 {-| The text to show for a problem: the server's own message when it gave one.
 -}
-message : Problem -> String
-message problem =
-    Remote.detail Locale.en problem
-        |> Maybe.withDefault (Remote.title Locale.en problem)
+message : Locale.Locale -> Problem -> String
+message l problem =
+    Remote.detail l problem
+        |> Maybe.withDefault (Remote.title l problem)
 
 
 resolve : Decoder a -> Http.Response String -> Result Problem a

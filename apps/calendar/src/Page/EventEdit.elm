@@ -727,7 +727,7 @@ editor ctx locale model =
                 [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
                 { label = Locale.pick locale { en = "Someone changed this event", nb = "Noen endret denne hendelsen" }
                 , ids = fieldIds
-                , fields = Remote.map (Merge.fields (Remote.toMaybe model.base) model.form) model.latest
+                , fields = Remote.map (Merge.fields (Context.locale ctx) (Remote.toMaybe model.base) model.form) model.latest
                 }
                 model.conflict
         , FormLayout.view [ FormLayout.id "event-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings ctx.settings ]
@@ -767,7 +767,7 @@ editor ctx locale model =
             , Form.textArea bound fields.description [ TextArea.rows 4 ]
             , FormLayout.unsavedFlag [] (Form.isDirty model.form)
             , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.primary, Button.submit, Button.loading (saving model), Button.settings ctx.settings ] (Locale.pick locale { en = "Save", nb = "Lagre" })
                 ]

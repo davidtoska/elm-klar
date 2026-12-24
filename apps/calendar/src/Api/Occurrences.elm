@@ -65,6 +65,7 @@ type alias Occurrence =
     , originalStartMs : Maybe Int
     , unsupported : Bool
     , rule : String
+    , holiday : String
     }
 
 
@@ -153,6 +154,7 @@ occurrenceDecoder =
         |> andMap (optional "originalStartMs" Nothing (Decode.map Just Decode.int))
         |> andMap (optional "unsupported" False Decode.bool)
         |> andMap (optional "rule" "" Decode.string)
+        |> andMap (optional "holiday" "" Decode.string)
 
 
 staleDecoder : Decoder Stale

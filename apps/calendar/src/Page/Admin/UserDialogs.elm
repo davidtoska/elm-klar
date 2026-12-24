@@ -310,7 +310,7 @@ update ctx msg model =
 
 named : (Locale -> String -> String) -> Locale -> Result Failure Person -> Result Submission.Error String
 named text l =
-    Result.map (.name >> text l) >> Result.mapError Hours.refused
+    Result.map (.name >> text l) >> Result.mapError (Hours.refused l)
 
 
 alongside : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )

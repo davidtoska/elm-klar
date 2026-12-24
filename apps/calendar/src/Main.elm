@@ -19,6 +19,7 @@ import Browser
 import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context, Out(..))
+import Copy.Calendar
 import Copy.Search
 import Dialogs
 import Enter
@@ -281,7 +282,7 @@ update msg model =
             ( { model | demoUsers = Result.map .demo result |> Result.withDefault model.demoUsers }, Cmd.none )
 
         WorkMsg inner ->
-            Work.update { now = model.clock.now, active = working model } inner model.work
+            Work.update { now = model.clock.now, active = working model, locale = Settings.locale model.settings } inner model.work
                 |> Tuple.mapBoth (\s -> { model | work = s }) (Cmd.map WorkMsg)
 
         GotMe (Ok user) ->
@@ -293,7 +294,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( signIn, cmd, outs ) =
-                    SignIn.update { zoneName = model.clock.device.name } inner model.signIn
+                    SignIn.update { zoneName = model.clock.device.name, locale = Settings.locale model.settings } inner model.signIn
             in
             ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
                 |> andThen (applyOuts outs)
@@ -317,7 +318,7 @@ update msg model =
             signedIn user (forget { model | signingOut = False })
 
         Switched (Err problem) ->
-            toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message problem)) { model | signingOut = False }
+            toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem)) { model | signingOut = False }
 
         Visit address ->
             ( model, Nav.pushUrl model.key address )
@@ -678,7 +679,7 @@ applyOut out model =
             toast tone text model
 
         OfferUndo text undoable ->
-            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action "Undo" (CalendarMsg (Calendar.Undo undoable)), Toast.duration 8000 ] model.toasts
+            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action (Copy.Calendar.undo (Settings.locale model.settings)) (CalendarMsg (Calendar.Undo undoable)), Toast.duration 8000 ] model.toasts
                 |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
 
         Context.OpenDaysAway opener ->

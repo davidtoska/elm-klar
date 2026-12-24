@@ -228,7 +228,7 @@ update ctx msg model =
         Saved ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError Hours.refused) (form l) model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused l)) (form l) model.form
 
                 next =
                     { model | form = state }
@@ -283,7 +283,7 @@ update ctx msg model =
         SavedSite ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError Hours.refused) siteForm model.siteForm
+                    Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError (Hours.refused l)) siteForm model.siteForm
 
                 next =
                     { model | siteForm = state }

@@ -66,7 +66,7 @@ test('C9 and C10: language, mode and density from the Settings page survive a re
   await page.wait(`${ready} && ${kept} === 'Norsk bokmål/Mørk/Kompakt'`, 'after a reload');
 
   await page.evaluate('localStorage.removeItem("northstar.preferences")');
-  await page.click('button', 'Sign out');
+  await page.click('button', 'Logg ut');
   await page.wait('!!document.querySelector("#auth-email")', 'signed out');
   await page.evaluate('localStorage.removeItem("northstar.preferences")');
   await page.evaluate('location.reload()');

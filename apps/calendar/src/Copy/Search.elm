@@ -1,4 +1,4 @@
-module Copy.Search exposing (actions, agenda, allResults, calendarGroup, calendarView, comfortable, compact, createEvent, dark, day, declinedEvents, deleteEvent, demoUsers, density, display, emptyHelp, emptyTitle, events, fieldLabel, findTime, general, goTo, goToDate, goToDateHelp, goToDateOf, goToWeek, goToWeekHelp, goToWeekOf, goToday, hiddenByHours, language, leaveDraftFirst, light, minutes, mode, month, nextPeriod, normal, openPalette, openSearch, outOfOffice, paletteHint, people, placeholder, previousPeriod, refresh, repeats, roomFacts, rooms, showInGrid, showKeys, slotHeading, startHelp, startTitle, subtitle, switchFailed, system, title, view, viewNotSaved, week, weekends, workWeek, workingHoursOnly)
+module Copy.Search exposing (actions, agenda, allResults, calendarGroup, calendarView, comfortable, compact, createEvent, dark, day, declinedEvents, deleteEvent, demoUsers, density, display, emptyHelp, emptyTitle, english, events, fieldLabel, findTime, general, goTo, goToDate, goToDateHelp, goToDateOf, goToWeek, goToWeekHelp, goToWeekOf, goToday, hiddenByHours, language, leaveDraftFirst, light, minutes, mode, month, nextPeriod, normal, norwegian, openPalette, openSearch, outOfOffice, paletteHint, people, placeholder, previousPeriod, refresh, repeats, roomFacts, rooms, showInGrid, showKeys, slotHeading, startHelp, startTitle, subtitle, switchFailed, system, title, view, viewNotSaved, week, weekends, workWeek, workingHoursOnly)
 
 {-| The words of the search page, the command palette, the keys and the "View" menu, in English and Norwegian.
 -}
@@ -324,3 +324,15 @@ outOfOffice l =
 deleteEvent : Locale -> String
 deleteEvent l =
     Locale.pick l { en = "Delete", nb = "Slett" }
+
+
+{-| A language is called by its own name in every language.
+-}
+english : String
+english =
+    "English"
+
+
+norwegian : String
+norwegian =
+    "Norsk bokmål"

@@ -11,7 +11,10 @@ import Api exposing (User)
 import App exposing (Auth(..), Model, Msg(..), contextFor, missingPermission, navEntries)
 import Away
 import Browser
+import Context
+import Copy
 import Copy.Away
+import Copy.Calendar
 import Copy.Search
 import Dialogs
 import Html exposing (Html)
@@ -76,7 +79,7 @@ view model =
                 Route.title (Settings.locale model.settings) Route.Home
 
             ( _, CalendarPage ) ->
-                CalendarView.periodTitle model.calendar ++ " · " ++ Route.title (Settings.locale model.settings) Route.Home
+                CalendarView.periodTitle (Settings.locale model.settings) model.calendar ++ " · " ++ Route.title (Settings.locale model.settings) Route.Home
 
             _ ->
                 Route.title (Settings.locale model.settings) model.route
@@ -84,10 +87,10 @@ view model =
         [ Klar.stylesheetFor (paper model).settings
         , case ( Time.posixToMillis model.clock.now == 0, model.auth ) of
             ( True, _ ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
+                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label (Copy.Calendar.loading (Settings.locale model.settings)) ] ]
 
             ( _, Checking ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
+                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label (Copy.Calendar.loading (Settings.locale model.settings)) ] ]
 
             ( _, SignedOut ) ->
                 SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
@@ -122,20 +125,20 @@ viewShell user model =
     AppShell.view
         [ AppShell.state ShellMsg model.shell
         , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = "Northstar", href = "#/workplace", logo = Nothing })
-        , AppShell.sidebar (viewSidebar model)
+        , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = "#/workplace", logo = Nothing })
+        , AppShell.sidebar (viewSidebar ctx model)
         , AppShell.userName user.name
         , AppShell.userRole user.email
         , AppShell.userMenu
             (Menu.view UserMenuMsg
-                [ Menu.kebab "Account menu"
+                [ Menu.kebab (Copy.Calendar.accountMenu (Settings.locale model.settings))
                 , Menu.alignEnd
                 , Menu.settings model.settings
                 , Menu.items (awayItem model ++ keysItem model :: demoItems user model ++ Preferences.menuItems Choose model.settings)
                 ]
                 model.userMenu
             )
-        , AppShell.actions [ Notices.viewLive ctx model.notices |> Html.map NoticesMsg, Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out", Notices.viewBell ctx model.notices |> Html.map NoticesMsg ]
+        , AppShell.actions [ Notices.viewLive ctx model.notices |> Html.map NoticesMsg, Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut, Button.settings model.settings ] (Copy.Calendar.signOut (Settings.locale model.settings)), Notices.viewBell ctx model.notices |> Html.map NoticesMsg ]
         , AppShell.onSearch (OpenPalette "")
         , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
@@ -161,12 +164,12 @@ viewShell user model =
                 CalendarView.view ctx model.calendar |> Html.map CalendarMsg
 
             ( Nothing, WorkplacePage ) ->
-                Work.viewWorkplace model.work |> Html.map WorkMsg
+                Work.viewWorkplace ctx model.work |> Html.map WorkMsg
 
             ( Nothing, InvitationsPage ) ->
                 Invitations.view ctx
                     { meetings = Inbox.view ctx model.inbox |> Html.map InboxMsg
-                    , sharing = Work.viewInbox model.work |> Html.map WorkMsg
+                    , sharing = Work.viewInbox ctx model.work |> Html.map WorkMsg
                     }
 
             ( Nothing, EventsPage ) ->
@@ -225,7 +228,7 @@ viewShell user model =
 
             ( Nothing, ImportPage ) ->
                 Import.viewPage ctx
-                    { google = Work.viewGoogle model.work |> Html.map WorkMsg
+                    { google = Work.viewGoogle ctx model.work |> Html.map WorkMsg
                     , import_ = model.import_
                     , toMsg = ImportMsg
                     }
@@ -264,13 +267,11 @@ demoItems user model =
         ]
 
 
-viewSidebar : Model -> Html Msg
-viewSidebar model =
+viewSidebar : Context.Context -> Model -> Html Msg
+viewSidebar ctx model =
     Layout.stack [ Layout.gap 4, Layout.padding 1 ]
-        (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel "Pages" ] model.shell
-            :: CalendarView.viewSidebar
+        (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel (Copy.Calendar.pages (Settings.locale model.settings)), SideNav.settings model.settings ] model.shell
+            :: CalendarView.viewSidebar ctx
                 { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf, mayCreate = List.member "calendar.write" model.permissions }
-                model.clock.today
-                model.clock.zone
                 model.calendar
         )

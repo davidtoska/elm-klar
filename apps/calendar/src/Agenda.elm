@@ -5,6 +5,8 @@ that has any. `Klar.TimeGrid` draws the day, the weeks and the month; a list of
 days is not a grid, so it is `Klar.ListItem` rows.
 -}
 
+import Context exposing (Context)
+import Copy.Calendar as Copy
 import Gcal exposing (AccessRole(..))
 import Html exposing (Html)
 import Klar.Button as Button
@@ -15,7 +17,6 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Locale as Locale
 import Klar.Text as Text
 import Occurrence exposing (Occurrence)
 
@@ -44,18 +45,22 @@ rowId day o =
 (its target is the key of the occurrence).
 -}
 view :
-    { today : Date
-    , onOpen : Occurrence -> msg
-    , onMore : msg
-    , toContext : ContextMenu.Msg String -> msg
-    , context : ContextMenu.State String
-    }
+    Context
+    ->
+        { onOpen : Occurrence -> msg
+        , onMore : msg
+        , toContext : ContextMenu.Msg String -> msg
+        , context : ContextMenu.State String
+        }
     -> Date
     -> Int
     -> List Occurrence
     -> Html msg
-view config from days occurrences =
+view ctx config from days occurrences =
     let
+        l =
+            Context.locale ctx
+
         dates =
             List.map (\i -> Date.addDays i from) (List.range 0 (days - 1))
 
@@ -69,9 +74,9 @@ view config from days occurrences =
                 |> List.sortBy (\o -> ( o.start, o.event.summary ))
 
         heading day =
-            Format.dateLong Locale.en day
-                ++ (if day == config.today then
-                        " · Today"
+            Format.dateLong l day
+                ++ (if day == ctx.today then
+                        " · " ++ Copy.today l
 
                     else
                         ""
@@ -82,7 +87,7 @@ view config from days occurrences =
             ContextMenu.area config.toContext
                 config.context
                 { id = "agenda-row-" ++ rowId day o, target = o.key }
-                [ ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Occurrence.title o ++ ", " ++ Occurrence.timeRange o) ] [ rowView day o ] ]
+                [ ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Occurrence.title l o ++ ", " ++ Occurrence.timeRange l o) ] [ rowView day o ] ]
 
         rowView day o =
             ListItem.view
@@ -96,7 +101,7 @@ view config from days occurrences =
                 , ListItem.secondary
                     (String.join " · "
                         (List.filter ((/=) "")
-                            [ o.calendar.summary
+                            [ Occurrence.calendarName l o
                             , if o.calendar.accessRole == FreeBusyReader then
                                 ""
 
@@ -105,11 +110,11 @@ view config from days occurrences =
                             ]
                         )
                     )
-                , ListItem.meta (Occurrence.timeRange o)
+                , ListItem.meta (Occurrence.timeRange l o)
                 , ListItem.onClick (config.onOpen o)
                 , ListItem.id (rowId day o)
                 ]
-                (Occurrence.title o)
+                (Occurrence.title l o)
 
         sections =
             List.filterMap
@@ -131,12 +136,13 @@ view config from days occurrences =
     Layout.stack [ Layout.gap 4 ]
         [ if List.isEmpty sections then
             EmptyState.view
-                [ EmptyState.icon Icon.calendar
-                , EmptyState.title "Nothing planned"
-                , EmptyState.description ("Nothing planned in the " ++ String.fromInt days ++ " days from " ++ Format.dateLong Locale.en from ++ ".")
+                [ EmptyState.settings ctx.settings
+                , EmptyState.icon Icon.calendar
+                , EmptyState.title (Copy.agendaEmpty l)
+                , EmptyState.description (Copy.agendaEmptyHelp l days (Format.dateLong l from))
                 ]
 
           else
             Layout.stack [ Layout.gap 4 ] sections
-        , Button.view [ Button.onClick config.onMore, Button.id "agenda-more" ] "Load 30 more days"
+        , Button.view [ Button.settings ctx.settings, Button.onClick config.onMore, Button.id "agenda-more" ] (Copy.agendaMore l)
         ]

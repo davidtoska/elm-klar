@@ -5,6 +5,8 @@ employees, projects, audit trail) and the task detail with its approval flow. Th
 and the requests are `Workplace`.
 -}
 
+import Context exposing (Context)
+import Copy.Work as Copy
 import Dict
 import Html exposing (Html)
 import Klar.ApprovalFlow as ApprovalFlow
@@ -13,12 +15,15 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
+import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
@@ -33,37 +38,42 @@ import Klar.Theme as Theme
 import Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, field)
 
 
-view : Model -> Html Msg
-view model =
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack [ Layout.padding 6, Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title "Northstar · Company workspace", PageHeader.subtitle "People, projects and work — connected to your calendars." ]
+        [ PageHeader.view [ PageHeader.title (Copy.pageTitle l), PageHeader.subtitle (Copy.subtitle l) ]
         , Layout.row [ Layout.wrap, Layout.gap 2 ]
             [ if Remote.toMaybe model.data |> Maybe.map manager |> Maybe.withDefault False then
-                Button.view [ Button.primary, Button.onClick Compose ] "Assign task"
+                Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick Compose ] (Copy.assignTask l)
 
               else
                 Html.text ""
-            , Button.view [ Button.onClick Reload, Button.ariaDisabled (busy model) ] "Refresh data"
-            , Button.view [ Button.href (Link.internal "#/") ] "Open calendar"
-            , Button.view [ Button.href (Link.internal "#/invitations") ] "My invitations"
+            , Button.view [ Button.settings ctx.settings, Button.onClick Reload, Button.ariaDisabled (busy model) ] (Copy.refresh l)
+            , Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/") ] (Copy.openCalendar l)
+            , Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/invitations") ] (Copy.myInvitations l)
             ]
 
         -- klar-lint: verified the submission only reports the result of the write buttons above; there is no field a problem could belong to, so there is nothing for a summary to list
-        , Submission.view [ FormLayout.onRetry RetryWrite ] model.submission
+        , Submission.view [ FormLayout.onRetry RetryWrite, FormLayout.settings ctx.settings ] model.submission
         , Layout.stack []
-            (RemoteView.view [ RemoteView.id "work-data", RemoteView.onRetry Reload ]
+            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.id "work-data", RemoteView.onRetry Reload ]
                 model.data
                 (\data ->
-                    [ Text.secondary ("Signed in as " ++ data.me ++ " · " ++ data.role)
+                    [ Text.secondary (Copy.signedInAs l data.me data.role)
                     , Tabs.view TabMsg
-                        [ Tabs.ariaLabel "Company workspace sections"
+                        [ Tabs.settings ctx.settings
+                        , Tabs.ariaLabel (Copy.sections l)
                         , Tabs.tabs
-                            [ Tabs.tab Overview "Overview" |> Tabs.withPanel (\_ -> overview model data)
-                            , Tabs.tab Tasks "Tasks" |> Tabs.withPanel (\_ -> taskPage model data)
-                            , Tabs.tab Approvals "Approvals" |> Tabs.withPanel (\_ -> taskPage model data)
-                            , Tabs.tab Employees "Employees" |> Tabs.withPanel (\_ -> employeePage model data)
-                            , Tabs.tab Projects "Projects" |> Tabs.withPanel (\_ -> projectPage data)
-                            , Tabs.tab Activity "Audit trail" |> Tabs.withPanel (\_ -> auditPage data)
+                            [ Tabs.tab Overview (Copy.overview l) |> Tabs.withPanel (\_ -> overview ctx model data)
+                            , Tabs.tab Tasks (Copy.tasks l) |> Tabs.withPanel (\_ -> taskPage ctx model data)
+                            , Tabs.tab Approvals (Copy.approvals l) |> Tabs.withPanel (\_ -> taskPage ctx model data)
+                            , Tabs.tab Employees (Copy.employees l) |> Tabs.withPanel (\_ -> employeePage ctx model data)
+                            , Tabs.tab Projects (Copy.projects l) |> Tabs.withPanel (\_ -> projectPage ctx data)
+                            , Tabs.tab Activity (Copy.trail l) |> Tabs.withPanel (\_ -> auditPage ctx data)
                             ]
                         ]
                         model.tabs
@@ -73,24 +83,28 @@ view model =
         ]
 
 
-overview : Model -> Snapshot -> Html Msg
-overview model data =
+overview : Context -> Model -> Snapshot -> Html Msg
+overview ctx model data =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack [ Layout.gap 4 ]
         [ Layout.grid [ Layout.minColumn 170 ]
-            (List.map (\( key, label ) -> Card.view [ Card.title label ] [ Text.figure (Dict.get key data.stats |> Maybe.withDefault 0 |> String.fromInt) ])
-                [ ( "employees", "Employees" ), ( "tasks", "Work items" ), ( "review", "Awaiting approval" ), ( "done", "Completed" ), ( "mine", "My open tasks" ) ]
+            (List.map (\( key, label ) -> Card.view [ Card.title label ] [ Text.figure (Dict.get key data.stats |> Maybe.withDefault 0 |> Format.int l) ])
+                [ ( "employees", Copy.employees l ), ( "tasks", Copy.workItems l ), ( "review", Copy.awaiting l ), ( "done", Copy.completed l ), ( "mine", Copy.myOpen l ) ]
             )
-        , Card.view [ Card.title "A working company, at demonstration scale" ]
-            [ Text.paragraph ((Dict.get "employees" data.stats |> Maybe.withDefault 0 |> String.fromInt) ++ " employees · " ++ (Dict.get "tasks" data.stats |> Maybe.withDefault 0 |> String.fromInt) ++ " work items · " ++ String.fromInt (List.length data.projects) ++ " projects. Search across the company or open a project to focus on its work.")
-            , Text.paragraph "Managers assign work and schedule deadline events with invitations. Assignees complete checklists and request approval. An independent manager approves operations, then an administrator approves leadership. Rejection includes a reason and can be reopened."
-            , Text.paragraph "Organization roles and calendar sharing are independent. An administrator still needs write access to a calendar to schedule into it. The audit trail records successful changes."
+        , Card.view [ Card.title (Copy.aboutTitle l) ]
+            [ Text.paragraph (Copy.size l { employees = Dict.get "employees" data.stats |> Maybe.withDefault 0, tasks = Dict.get "tasks" data.stats |> Maybe.withDefault 0, projects = List.length data.projects })
+            , Text.paragraph (Copy.aboutFlow l)
+            , Text.paragraph (Copy.aboutRoles l)
             ]
-        , projectPage data
+        , projectPage ctx data
         , if manager data then
-            createForm model
+            createForm ctx model
 
           else
-            Text.secondary "Your role can inspect work; assignees can update their own work. Managers create and assign tasks."
+            Text.secondary (Copy.readOnlyRole l)
         ]
 
 
@@ -99,58 +113,65 @@ manager data =
     data.role == "admin" || data.role == "manager"
 
 
-createForm : Model -> Html Msg
-createForm model =
-    Card.view [ Card.title "Assign a work item" ]
-        [ FormLayout.view [ FormLayout.onSubmit Create ]
+createForm : Context -> Model -> Html Msg
+createForm ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Card.view [ Card.title (Copy.assignTitle l) ]
+        [ FormLayout.view [ FormLayout.onSubmit Create, FormLayout.settings ctx.settings ]
             [ FormLayout.grid 2
-                [ TextInput.view [ TextInput.id "work-title", TextInput.label "Task title", TextInput.required, TextInput.value (field "title" model), TextInput.onInput (Draft "title"), TextInput.disabled (busy model) ]
-                , TextInput.view [ TextInput.id "work-project", TextInput.label "Project", TextInput.required, TextInput.value (field "project" model), TextInput.onInput (Draft "project"), TextInput.disabled (busy model) ]
-                , assigneePicker model
-                , DatePicker.view DueMsg [ DatePicker.label "Due date", DatePicker.required, DatePicker.disabled (busy model) ] model.due
+                [ TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-title", TextInput.label (Copy.taskTitle l), TextInput.required, TextInput.value (field "title" model), TextInput.onInput (Draft "title"), TextInput.disabled (busy model) ]
+                , TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-project", TextInput.label (Copy.project l), TextInput.required, TextInput.value (field "project" model), TextInput.onInput (Draft "project"), TextInput.disabled (busy model) ]
+                , assigneePicker ctx model
+                , DatePicker.view DueMsg [ DatePicker.settings ctx.settings, DatePicker.label (Copy.dueDate l), DatePicker.required, DatePicker.disabled (busy model) ] model.due
                 ]
-            , TextArea.view [ TextArea.label "Description", TextArea.value (field "description" model), TextArea.onInput (Draft "description"), TextArea.disabled (busy model) ]
-            , TextArea.view [ TextArea.label "Checklist — one item per line", TextArea.required, TextArea.value (field "checklist" model), TextArea.onInput (Draft "checklist"), TextArea.disabled (busy model) ]
-            , Segmented.view [ Segmented.label "Priority", Segmented.options (List.map (\s -> Segmented.option s s) [ "normal", "high", "urgent" ]), Segmented.selected (field "priority" model), Segmented.onChange (Draft "priority"), Segmented.disabled (busy model) ]
-            , Button.view [ Button.primary, Button.submit, Button.loading (busy model) ] "Create task"
+            , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.value (field "description" model), TextArea.onInput (Draft "description"), TextArea.disabled (busy model) ]
+            , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.checklist l), TextArea.required, TextArea.value (Workplace.checklist l model), TextArea.onInput (Draft "checklist"), TextArea.disabled (busy model) ]
+            , Segmented.view [ Segmented.settings ctx.settings, Segmented.label (Copy.priority l), Segmented.options (List.map (\s -> Segmented.option s (Copy.priorityName l s)) [ "normal", "high", "urgent" ]), Segmented.selected (field "priority" model), Segmented.onChange (Draft "priority"), Segmented.disabled (busy model) ]
+            , Button.view [ Button.settings ctx.settings, Button.primary, Button.submit, Button.loading (busy model) ] (Copy.create l)
             ]
         ]
 
 
-assigneePicker : Model -> Html Msg
-assigneePicker model =
-    Select.view AssigneeMsg [ Select.label "Assignee", Select.required, Select.serverSearch, Select.remote model.options, Select.onRetry RetryPeople, Select.disabled (busy model), Select.placeholder "Search employees by name or email" ] model.assignee
+assigneePicker : Context -> Model -> Html Msg
+assigneePicker ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Select.view AssigneeMsg [ Select.settings ctx.settings, Select.label (Copy.assignee l), Select.required, Select.serverSearch, Select.remote model.options, Select.onRetry RetryPeople, Select.disabled (busy model), Select.placeholder (Copy.findPerson l) ] model.assignee
 
 
-taskPage : Model -> Snapshot -> Html Msg
-taskPage model data =
+taskPage : Context -> Model -> Snapshot -> Html Msg
+taskPage ctx model data =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack [ Layout.gap 3 ]
         [ Layout.row [ Layout.wrap, Layout.gap 3, Layout.alignEnd ]
-            [ TextInput.view [ TextInput.id "work-search", TextInput.label "Search task title or ID", TextInput.value model.query, TextInput.onInput Query, TextInput.onEnter Reload ]
-            , Button.view [ Button.onClick Reload ] "Search tasks"
-            , Checkbox.view [ Checkbox.label "Assigned to me", Checkbox.checked model.mine, Checkbox.onCheck Mine ]
+            [ TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-search", TextInput.label (Copy.searchLabel l), TextInput.value model.query, TextInput.onInput Query, TextInput.onEnter Reload ]
+            , Button.view [ Button.settings ctx.settings, Button.onClick Reload ] (Copy.search l)
+            , Checkbox.view [ Checkbox.label (Copy.mine l), Checkbox.checked model.mine, Checkbox.onCheck Mine ]
             , if model.project == "" then
                 Html.text ""
 
               else
-                Button.view [ Button.onClick (SetProject "") ] ("Clear project: " ++ model.project)
+                Button.view [ Button.settings ctx.settings, Button.onClick (SetProject "") ] (Copy.clearProject l model.project)
             ]
         , if Tabs.active model.tabs == Approvals then
-            Text.secondary "Review queue: operations first, leadership second. You cannot approve your own work."
+            Text.secondary (Copy.reviewHelp l)
 
           else
             Segmented.view
-                [ Segmented.label "Task status"
+                [ Segmented.settings ctx.settings
+                , Segmented.label (Copy.statusLabel l)
                 , Segmented.options
                     (List.map
                         (\s ->
-                            Segmented.option s
-                                (if s == "" then
-                                    "All"
-
-                                 else
-                                    s
-                                )
+                            Segmented.option s (Copy.statusName l s)
                         )
                         [ "", "todo", "in-progress", "review", "done", "rejected" ]
                     )
@@ -158,7 +179,8 @@ taskPage model data =
                 , Segmented.onChange Status
                 ]
         , Table.view TableMsg
-            [ Table.ariaLabel "Company work items"
+            [ Table.settings ctx.settings
+            , Table.ariaLabel (Copy.tableLabel l)
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
             , Table.server { total = Just data.total }
@@ -167,50 +189,58 @@ taskPage model data =
             , Table.pageSizes [ 25 ]
             , Table.densityToggle
             , Table.columns
-                [ Table.text (Table.columnId "id") "ID" .id [ Table.unsortable ]
-                , Table.text (Table.columnId "title") "Task" .title [ Table.wrap ]
-                , Table.text (Table.columnId "assignee") "Assignee" .assignee []
-                , Table.text (Table.columnId "project") "Project" .project []
-                , Table.text (Table.columnId "due") "Due" .due []
-                , Table.text (Table.columnId "status") "Status" .status []
-                , Table.text (Table.columnId "priority") "Priority" .priority []
-                , Table.actions (Table.columnId "actions") "Actions" (\task -> [ Button.view [ Button.small, Button.onClick (Open task.id) ] "Open task" ]) []
+                [ Table.text (Table.columnId "id") (Copy.id l) .id [ Table.unsortable, Table.width 120 ]
+                , Table.text (Table.columnId "title") (Copy.task l) .title [ Table.wrap ]
+                , Table.text (Table.columnId "assignee") (Copy.assignee l) .assignee []
+                , Table.text (Table.columnId "project") (Copy.project l) .project []
+                , Table.text (Table.columnId "due") (Copy.due l) (.due >> shownDate l) [ Table.width 110 ]
+                , Table.text (Table.columnId "status") (Copy.status l) (.status >> Copy.statusName l) [ Table.width 130 ]
+                , Table.text (Table.columnId "priority") (Copy.priority l) (.priority >> Copy.priorityName l) [ Table.width 105 ]
+                , Table.actions (Table.columnId "actions") (Copy.actions l) (\task -> [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick (Open task.id) ] (Copy.openTask l) ]) [ Table.width 150 ]
                 ]
             ]
             (Table.setPage (model.page + 1) model.table)
-        , data.tasks |> List.filter (\t -> t.id == model.selected) |> List.head |> Maybe.map (taskCard model data) |> Maybe.withDefault (Html.text "")
+        , data.tasks |> List.filter (\t -> t.id == model.selected) |> List.head |> Maybe.map (taskCard ctx model data) |> Maybe.withDefault (Html.text "")
         ]
 
 
-pager : Int -> Int -> Html Msg
-pager page total =
+pager : Context -> Int -> Int -> Html Msg
+pager ctx page total =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
-        [ Button.view [ Button.disabled (page <= 0), Button.onClick (Page (page - 1)) ] "Previous page"
-        , Text.secondary ("Page " ++ String.fromInt (page + 1) ++ " · " ++ String.fromInt total ++ " results · 25 per page")
-        , Button.view [ Button.disabled ((page + 1) * 25 >= total), Button.onClick (Page (page + 1)) ] "Next page"
+        [ Button.view [ Button.settings ctx.settings, Button.disabled (page <= 0), Button.onClick (Page (page - 1)) ] (Copy.previousPage l)
+        , Text.secondary (Copy.pageOf l (page + 1) total)
+        , Button.view [ Button.settings ctx.settings, Button.disabled ((page + 1) * 25 >= total), Button.onClick (Page (page + 1)) ] (Copy.nextPage l)
         ]
 
 
-taskCard : Model -> Snapshot -> Task -> Html Msg
-taskCard model data task =
+taskCard : Context -> Model -> Snapshot -> Task -> Html Msg
+taskCard ctx model data task =
+    let
+        l =
+            Context.locale ctx
+    in
     Card.view
         [ Card.title task.title
-        , Card.subtitle (task.id ++ " · " ++ task.project ++ " · due " ++ task.due)
+        , Card.subtitle (Copy.taskLine l task.id task.project (shownDate l task.due))
         , Card.actions
-            [ Badge.view [] task.status
-            , Badge.view [] task.priority
-            , Button.view [ Button.onClick (Open task.id) ]
+            [ Badge.view [ Badge.settings ctx.settings ] (Copy.statusName l task.status)
+            , Badge.view [ Badge.settings ctx.settings ] (Copy.priorityName l task.priority)
+            , Button.view [ Button.settings ctx.settings, Button.onClick (Open task.id) ]
                 (if model.selected == task.id then
-                    "Close details"
+                    Copy.closeTask l
 
                  else
-                    "Open task"
+                    Copy.openTask l
                 )
             ]
         ]
-        ([ Text.secondary ("Assigned to " ++ task.assignee) ]
+        ([ Text.secondary (Copy.assignedTo l task.assignee) ]
             ++ (if model.selected == task.id then
-                    [ taskDetail model data task ]
+                    [ taskDetail ctx model data task ]
 
                 else
                     []
@@ -218,9 +248,12 @@ taskCard model data task =
         )
 
 
-taskDetail : Model -> Snapshot -> Task -> Html Msg
-taskDetail model data task =
+taskDetail : Context -> Model -> Snapshot -> Task -> Html Msg
+taskDetail ctx model data task =
     let
+        l =
+            Context.locale ctx
+
         canWork =
             data.role /= "auditor" && (manager data || data.me == task.assignee)
 
@@ -228,7 +261,7 @@ taskDetail model data task =
             canWork && List.member task.status [ "todo", "in-progress" ]
 
         action label name =
-            Button.view [ Button.onClick (Act task name), Button.ariaDisabled (busy model) ] label
+            Button.view [ Button.settings ctx.settings, Button.onClick (Act task name), Button.ariaDisabled (busy model) ] label
 
         decision index roleName =
             let
@@ -262,10 +295,10 @@ taskDetail model data task =
             in
             ApprovalFlow.step
                 (if index == 0 then
-                    "Operations manager"
+                    Copy.operations l
 
                  else
-                    "Leadership"
+                    Copy.leadership l
                 )
                 ApprovalFlow.all
                 (ApprovalFlow.approver who answer)
@@ -276,10 +309,10 @@ taskDetail model data task =
         , Layout.stack [] (List.indexedMap (\i item -> Checkbox.view [ Checkbox.id ("work-check-" ++ task.id ++ "-" ++ String.fromInt i), Checkbox.label item.title, Checkbox.checked item.done, Checkbox.disabled (not editable), Checkbox.readOnly (busy model), Checkbox.onCheck (Check task i) ]) task.checklist)
         , Layout.row [ Layout.gap 2, Layout.wrap ]
             (if editable then
-                [ action "Start work" "start", Button.view [ Button.onClick (Act task "submit"), Button.ariaDisabled (busy model || not (List.all .done task.checklist)) ] "Request approval" ]
+                [ action (Copy.start l) "start", Button.view [ Button.settings ctx.settings, Button.onClick (Act task "submit"), Button.ariaDisabled (busy model || not (List.all .done task.checklist)) ] (Copy.request l) ]
 
              else if canWork && task.status == "rejected" then
-                [ action "Reopen for changes" "reopen" ]
+                [ action (Copy.reopen l) "reopen" ]
 
              else
                 []
@@ -288,10 +321,10 @@ taskDetail model data task =
             (\who ->
                 Avatar.entry
                     (if who == "manager-approval-required" then
-                        "Independent manager"
+                        Copy.independentManager l
 
                      else if who == "admin-approval-required" then
-                        "Independent administrator"
+                        Copy.independentAdmin l
 
                      else
                         who
@@ -310,56 +343,61 @@ taskDetail model data task =
             , ApprovalFlow.id ("approval-" ++ task.id)
             ]
             (ApprovalFlow.flow [ decision 0 "manager", decision 1 "admin" ])
-        , Text.secondary "Two independent decisions are required. A rejection reason uses the comment field below."
-        , Layout.stack [] (List.map (\c -> Text.paragraph (c.author ++ " · " ++ c.at ++ " — " ++ c.text)) task.comments)
+        , Text.secondary (Copy.twoDecisions l)
+        , Layout.stack [] (List.map (\c -> Text.paragraph (c.author ++ " · " ++ shownTime ctx c.at ++ ": " ++ c.text)) task.comments)
         , if data.role == "auditor" then
-            Text.secondary "Auditor: read-only access"
+            Text.secondary (Copy.auditor l)
 
           else
             Layout.stack []
-                [ TextArea.view [ TextArea.label "Comment / rejection reason", TextArea.value (field ("comment-" ++ task.id) model), TextArea.onInput (Draft ("comment-" ++ task.id)), TextArea.disabled (busy model) ]
-                , action "Add comment" "comment"
+                [ TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.comment l), TextArea.value (field ("comment-" ++ task.id) model), TextArea.onInput (Draft ("comment-" ++ task.id)), TextArea.disabled (busy model) ]
+                , action (Copy.addComment l) "comment"
                 ]
         , if task.eventId /= "" then
-            Layout.stack [] [ Badge.view [ Badge.tone Theme.Success ] "Deadline scheduled; assignee invited", Text.mono (task.calendarId ++ " / " ++ task.eventId), Button.view [ Button.href (Link.internal "#/") ] "View calendar" ]
+            Layout.stack [] [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Success ] (Copy.scheduled l), Text.mono (task.calendarId ++ " / " ++ task.eventId), Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/") ] (Copy.viewCalendar l) ]
 
           else if manager data then
             Layout.stack []
-                [ Select.view CalendarMsg [ Select.label "Destination calendar", Select.options (List.map (\c -> Select.option c.id c.name) data.calendars), Select.disabled (busy model) ] model.calendar
-                , Button.view [ Button.onClick (Act task "schedule"), Button.disabled (busy model || Select.value model.calendar == Nothing) ] "Schedule deadline & invite assignee"
+                [ Select.view CalendarMsg [ Select.settings ctx.settings, Select.label (Copy.destination l), Select.options (List.map (\c -> Select.option c.id c.name) data.calendars), Select.disabled (busy model) ] model.calendar
+                , Button.view [ Button.settings ctx.settings, Button.onClick (Act task "schedule"), Button.disabled (busy model || Select.value model.calendar == Nothing) ] (Copy.schedule l)
                 ]
 
           else
             Html.text ""
         , if manager data && List.member task.status [ "todo", "in-progress", "rejected" ] then
-            Layout.stack [] [ assigneePicker model, action "Reassign task" "reassign" ]
+            Layout.stack [] [ assigneePicker ctx model, action (Copy.reassign l) "reassign" ]
 
           else
             Html.text ""
         ]
 
 
-employeePage : Model -> Snapshot -> Html Msg
-employeePage model data =
+employeePage : Context -> Model -> Snapshot -> Html Msg
+employeePage ctx model data =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.stack [ Layout.gap 3 ]
-        [ TextInput.view [ TextInput.id "work-people-search", TextInput.label "Search employees, email or department", TextInput.value model.peopleQuery, TextInput.onInput PeopleQuery, TextInput.onEnter Reload ]
-        , Button.view [ Button.onClick Reload ] "Search employees"
-        , pager model.page data.employeeTotal
+        [ TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-people-search", TextInput.label (Copy.searchPeopleLabel l), TextInput.value model.peopleQuery, TextInput.onInput PeopleQuery, TextInput.onEnter Reload ]
+        , Button.view [ Button.settings ctx.settings, Button.onClick Reload ] (Copy.searchPeople l)
+        , pager ctx model.page data.employeeTotal
         , Table.view EmployeeTableMsg
-            [ Table.ariaLabel "Employee directory"
+            [ Table.settings ctx.settings
+            , Table.ariaLabel (Copy.directory l)
             , Table.rowId Ids.string .email
             , Table.remote (Remote.map .employees model.data)
             , Table.unpaged
             , Table.columns
-                [ Table.text (Table.columnId "name") "Employee" .name [ Table.unsortable ]
-                , Table.text (Table.columnId "email") "Email" .email [ Table.unsortable ]
-                , Table.text (Table.columnId "department") "Department" .department [ Table.unsortable ]
-                , Table.text (Table.columnId "role") "Role" .role [ Table.unsortable ]
+                [ Table.text (Table.columnId "name") (Copy.employee l) .name [ Table.unsortable ]
+                , Table.text (Table.columnId "email") (Copy.email l) .email [ Table.unsortable ]
+                , Table.text (Table.columnId "department") (Copy.department l) .department [ Table.unsortable ]
+                , Table.text (Table.columnId "role") (Copy.role l) (.role >> Copy.roleName l) [ Table.unsortable ]
                 , Table.actions (Table.columnId "actions")
-                    "Actions"
+                    (Copy.actions l)
                     (\e ->
                         if data.role == "admin" && data.me /= e.email then
-                            [ Button.view [ Button.small, Button.onClick (EditEmployee e) ] "Edit role" ]
+                            [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick (EditEmployee e) ] (Copy.editRole l) ]
 
                         else
                             []
@@ -373,27 +411,49 @@ employeePage model data =
                 Html.text ""
 
             Just e ->
-                Card.view [ Card.title ("Role and department · " ++ e.name) ]
-                    [ Segmented.view [ Segmented.label "Organization role", Segmented.options (List.map (\s -> Segmented.option s s) [ "employee", "manager", "admin", "auditor" ]), Segmented.selected (field "role" model), Segmented.onChange (Draft "role"), Segmented.disabled (busy model) ]
-                    , TextInput.view [ TextInput.label "Department", TextInput.value (field "department" model), TextInput.onInput (Draft "department"), TextInput.disabled (busy model) ]
-                    , Button.view [ Button.primary, Button.onClick SaveEmployee, Button.loading (busy model) ] "Save employee"
+                Card.view [ Card.title (Copy.roleAndDepartment l e.name) ]
+                    [ Segmented.view [ Segmented.settings ctx.settings, Segmented.label (Copy.orgRole l), Segmented.options (List.map (\s -> Segmented.option s (Copy.roleName l s)) [ "employee", "manager", "admin", "auditor" ]), Segmented.selected (field "role" model), Segmented.onChange (Draft "role"), Segmented.disabled (busy model) ]
+                    , TextInput.view [ TextInput.settings ctx.settings, TextInput.label (Copy.department l), TextInput.value (field "department" model), TextInput.onInput (Draft "department"), TextInput.disabled (busy model) ]
+                    , Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick SaveEmployee, Button.loading (busy model) ] (Copy.saveEmployee l)
                     ]
         ]
 
 
-projectPage : Snapshot -> Html Msg
-projectPage data =
+projectPage : Context -> Snapshot -> Html Msg
+projectPage ctx data =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.grid [ Layout.minColumn 250 ]
         (List.map
             (\p ->
                 Card.view [ Card.title p.name ]
-                    [ Layout.stack [ Layout.gap 2 ] [ Text.figure (String.fromInt p.total), Text.secondary (String.fromInt p.done ++ " completed · " ++ String.fromInt p.review ++ " in review"), Button.view [ Button.onClick (SetProject p.name) ] "Open project work" ] ]
+                    [ Layout.stack [ Layout.gap 2 ] [ Text.figure (String.fromInt p.total), Text.secondary (Copy.projectLine l p.done p.review), Button.view [ Button.settings ctx.settings, Button.onClick (SetProject p.name) ] (Copy.openProject l) ] ]
             )
             data.projects
         )
 
 
-auditPage : Snapshot -> Html Msg
-auditPage data =
-    Card.view [ Card.title "Latest 50 changes", Card.subtitle "Recorded in the same transaction as the change." ]
-        (List.map (\a -> Layout.stack [] [ Text.strong a.action, Text.secondary (a.actor ++ " · " ++ a.at ++ " · " ++ a.taskId), Layout.divider ]) data.audit)
+auditPage : Context -> Snapshot -> Html Msg
+auditPage ctx data =
+    let
+        l =
+            Context.locale ctx
+    in
+    Card.view [ Card.title (Copy.latest l), Card.subtitle (Copy.latestHelp l) ]
+        (List.map (\a -> Layout.stack [] [ Text.strong a.action, Text.secondary (String.join " · " (List.filter ((/=) "") [ a.actor, shownTime ctx a.at, a.taskId ])), Layout.divider ]) data.audit)
+
+
+{-| A date of the server ("2026-12-31") as the person reads dates; anything else as it is.
+-}
+shownDate : Locale -> String -> String
+shownDate l iso =
+    Date.fromIso iso |> Maybe.map (Format.date l) |> Maybe.withDefault iso
+
+
+{-| A moment of the server in the person's zone.
+-}
+shownTime : Context -> String -> String
+shownTime ctx iso =
+    Date.posixFromIso iso |> Maybe.map (Format.dateTime (Context.locale ctx) ctx.zone) |> Maybe.withDefault iso

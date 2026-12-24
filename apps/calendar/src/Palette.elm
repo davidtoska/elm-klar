@@ -339,8 +339,8 @@ display l settings =
                 |> CommandPalette.withDescription group
                 |> CommandPalette.withKeywords words
     in
-    [ item (Copy.language l) "English" [ "language", "engelsk", "språk" ] (Settings.withLocale Locale.en settings)
-    , item (Copy.language l) "Norsk bokmål" [ "norwegian", "language", "språk" ] (Settings.withLocale Locale.nb settings)
+    [ item (Copy.language l) Copy.english [ "language", "engelsk", "språk" ] (Settings.withLocale Locale.en settings)
+    , item (Copy.language l) Copy.norwegian [ "norwegian", "language", "språk" ] (Settings.withLocale Locale.nb settings)
     , item (Copy.mode l) (Copy.light l) [ "light mode", "lys" ] (Settings.withMode Theme.Light settings)
     , item (Copy.mode l) (Copy.dark l) [ "dark mode", "mørk", "night" ] (Settings.withMode Theme.Dark settings)
     , item (Copy.mode l) (Copy.system l) [ "system mode" ] (Settings.withMode Theme.System settings)

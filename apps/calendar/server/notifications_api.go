@@ -36,7 +36,7 @@ func notificationsRoute(c *Ctx) (any, error) {
 		at, _ := time.Parse(time.RFC3339, created)
 		details := object{}
 		_ = json.Unmarshal([]byte(data), &details)
-		return object{"id": id, "code": code, "message": message, "atMs": max(0, at.UnixMilli()), "unread": seen == 0,
+		return object{"id": id, "code": code, "message": legacyText(c.lang, message), "atMs": max(0, at.UnixMilli()), "unread": seen == 0,
 			"entity": entity, "entityId": entityID, "startMs": start * 1000, "data": details}, nil
 	})
 	if err != nil {

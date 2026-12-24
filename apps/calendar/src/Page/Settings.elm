@@ -10,6 +10,7 @@ import Api.People as People exposing (Detail)
 import Api.Settings as Settings exposing (Personal, Settings)
 import Api.Write as Write
 import Context exposing (Context, Out(..))
+import Copy.Search
 import Copy.Settings as Copy
 import Html exposing (Html)
 import Json.Decode as Decode
@@ -215,7 +216,7 @@ update ctx msg model =
         Saved ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError Hours.refused) form model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused l)) form model.form
 
                 next =
                     { model | form = state }
@@ -315,7 +316,8 @@ appearance l settings =
         choice label id options selected change =
             Layout.stack [ Layout.gap 1 ]
                 [ SegmentedControl.view
-                    [ SegmentedControl.label label
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label label
                     , SegmentedControl.id id
                     , SegmentedControl.options (List.map (\( value, name ) -> SegmentedControl.option value name) options)
                     , SegmentedControl.selected selected
@@ -325,7 +327,7 @@ appearance l settings =
     in
     Card.view [ Card.title (Copy.appearance l), Card.subtitle (Copy.appearanceHelp l), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 4 ]
-            [ choice (Copy.language l) "settings-language" [ ( Locale.en, "English" ), ( Locale.nb, "Norsk bokmål" ) ] (Klar.Settings.locale settings) Klar.Settings.withLocale
+            [ choice (Copy.language l) "settings-language" [ ( Locale.en, Copy.Search.english ), ( Locale.nb, Copy.Search.norwegian ) ] (Klar.Settings.locale settings) Klar.Settings.withLocale
             , choice (Copy.mode l) "settings-mode" [ ( Theme.Light, Copy.light l ), ( Theme.Dark, Copy.dark l ), ( Theme.System, Copy.system l ) ] (Klar.Settings.mode settings) Klar.Settings.withMode
             , choice (Copy.density l) "settings-density" (List.map (\d -> ( d, Copy.densityName l d )) [ Theme.Compact, Theme.Normal, Theme.Comfortable ]) (Klar.Settings.density settings) Klar.Settings.withDensity
             ]

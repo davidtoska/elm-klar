@@ -1,10 +1,11 @@
-module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, field, init, load, update, withClock)
+module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, field, init, load, update, withClock)
 
 {-| An independent Klar consumer: only generated public references were used.
 The server owns permissions, SQL pages, versions and approval transitions.
 -}
 
 import Api
+import Copy.Work as Copy
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
@@ -13,6 +14,7 @@ import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Table as Table
@@ -132,7 +134,7 @@ init session =
     , page = 0
     , ticket = 0
     , selected = ""
-    , draft = Dict.fromList [ ( "priority", "normal" ), ( "checklist", "Prepare deliverable\nVerify with the team" ) ]
+    , draft = Dict.fromList [ ( "priority", "normal" ) ]
     , due = DatePicker.init "work-due"
     , assignee = Select.init "work-assignee"
     , personQuery = ""
@@ -187,6 +189,13 @@ busy model =
 field : String -> Model -> String
 field key model =
     Dict.get key model.draft |> Maybe.withDefault ""
+
+
+{-| The lines of the checklist; until the person writes there, a start in their language.
+-}
+checklist : Locale -> Model -> String
+checklist l model =
+    Dict.get "checklist" model.draft |> Maybe.withDefault (Copy.checklistStart l)
 
 
 {-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
@@ -272,8 +281,8 @@ taskWrite task action extras model =
         model
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg )
+update l msg model =
     case msg of
         Compose ->
             ( { model | tabs = Tabs.setActive Overview model.tabs }, Klar.focus "work-title" NoOp )
@@ -410,8 +419,9 @@ update msg model =
         Create ->
             write "/tasks"
                 (E.object
-                    (List.map (\key -> ( key, E.string (field key model) )) [ "title", "description", "project", "priority", "checklist" ]
-                        ++ [ ( "due", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+                    (List.map (\key -> ( key, E.string (field key model) )) [ "title", "description", "project", "priority" ]
+                        ++ [ ( "checklist", E.string (checklist l model) )
+                           , ( "due", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
                            , ( "assignee", E.string (Select.value model.assignee |> Maybe.withDefault "") )
                            ]
                     )
@@ -440,7 +450,7 @@ update msg model =
         Written ticket result ->
             let
                 ( submission, cmd ) =
-                    Submission.finish ticket (result |> Result.map (\_ -> "Saved. Refreshing server data.") |> Result.mapError Submission.Failed) model.submission
+                    Submission.finish ticket (result |> Result.map (\_ -> Copy.saved l) |> Result.mapError Submission.Failed) model.submission
 
                 next =
                     { model

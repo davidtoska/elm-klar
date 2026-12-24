@@ -94,10 +94,10 @@ load detail model =
 
 {-| The hours were changed elsewhere (409): the words of the server, without a field.
 -}
-refused : Failure -> Submission.Error
-refused failure =
+refused : Locale.Locale -> Failure -> Submission.Error
+refused l failure =
     if failure.status == 409 then
-        Submission.Rejected [ { field = "", message = Api.message (Api.toProblem failure) } ]
+        Submission.Rejected [ { field = "", message = Api.message l (Api.toProblem failure) } ]
 
     else
         Api.toSubmission failure
@@ -135,7 +135,7 @@ update ctx saved msg model =
         Saved ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError refused) (form l) model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (refused l)) (form l) model.form
 
                 next =
                     { model | form = state }

@@ -62,6 +62,7 @@ served =
     , originalStartMs = Nothing
     , unsupported = False
     , rule = ""
+    , holiday = ""
     }
 
 

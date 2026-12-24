@@ -326,7 +326,7 @@ update ctx msg model =
             ( model, Cmd.none, [ EntryChanged entry ] )
 
         GotColorSaved (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message l problem) ] )
 
         Save ->
             if String.trim form.name == "" then
@@ -362,7 +362,7 @@ update ctx msg model =
             )
 
         GotCreated (Err problem) ->
-            updateForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
+            updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
 
         GotSaved (Ok ()) ->
             ( { model | form = { form | busy = False } }
@@ -371,7 +371,7 @@ update ctx msg model =
             )
 
         GotSaved (Err problem) ->
-            updateForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
+            updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
 
         GotAcl result ->
             updateForm (\f -> { f | acl = Remote.fromResult result }) model
@@ -432,7 +432,7 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
         GotAclChange (Err problem) ->
-            updateForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
+            updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
 
         AskDelete entry ->
             ( model, Cmd.none, [ AskDeleteCalendar entry (form.ids ++ "-delete") ] )
@@ -460,7 +460,7 @@ update ctx msg model =
             updateForm (\f -> { f | export = Just text }) model
 
         GotExport _ (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message l problem) ] )
 
 
 withNoOut : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
@@ -489,16 +489,17 @@ view ctx model =
     case form.entry of
         Nothing ->
             Modal.view ModalMsg
-                [ Modal.small
+                [ Modal.settings ctx.settings
+                , Modal.small
                 , Modal.busy form.busy
-                , Modal.footer [ Button.view [ Button.primary, Button.onClick Save, Button.loading form.busy ] (Copy.createCalendar l) ]
+                , Modal.footer [ Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick Save, Button.loading form.busy ] (Copy.createCalendar l) ]
                 ]
                 model.modal
                 (Copy.newCalendar l)
                 [ Html.form [ Attr.novalidate True, Ui.onSubmit Save ]
                     [ Layout.stack [ Layout.gap 3 ]
-                        [ TextInput.view [ TextInput.label (Copy.name l), TextInput.id "calendar-name", TextInput.value form.name, TextInput.onInput Name, TextInput.required, TextInput.errorMaybe form.problem ]
-                        , TextArea.view [ TextArea.label (Copy.description l), TextArea.id "calendar-description", TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
+                        [ TextInput.view [ TextInput.settings ctx.settings, TextInput.label (Copy.name l), TextInput.id "calendar-name", TextInput.value form.name, TextInput.onInput Name, TextInput.required, TextInput.errorMaybe form.problem ]
+                        , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.id "calendar-description", TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
                         , Text.muted (Copy.shareLater l)
                         ]
                     ]
@@ -506,10 +507,11 @@ view ctx model =
 
         Just entry ->
             Modal.view ModalMsg
-                [ Modal.subtitle (Copy.roleText l entry.accessRole)
+                [ Modal.settings ctx.settings
+                , Modal.subtitle (Copy.roleText l entry.accessRole)
                 , Modal.large
-                , Modal.footerStart (leaving l form entry)
-                , Modal.footer (exporting l form entry)
+                , Modal.footerStart (leaving ctx l form entry)
+                , Modal.footer (exporting ctx l form entry)
                 ]
                 model.modal
                 entry.summary
@@ -529,7 +531,7 @@ viewPage ctx model =
             Layout.stack [ Layout.gap 5 ]
                 [ settingsForm ctx model entry
                 , Layout.row [ Layout.justifyBetween, Layout.wrap, Layout.gap 3 ]
-                    [ Layout.row [ Layout.gap 2 ] (exporting l model.form entry), Layout.row [ Layout.gap 2 ] (leaving l model.form entry) ]
+                    [ Layout.row [ Layout.gap 2 ] (exporting ctx l model.form entry), Layout.row [ Layout.gap 2 ] (leaving ctx l model.form entry) ]
                 ]
 
         Nothing ->
@@ -538,30 +540,30 @@ viewPage ctx model =
 
 {-| Deleting an own calendar, or taking somebody else's off the list.
 -}
-leaving : Locale -> Form -> CalendarEntry -> List (Html Msg)
-leaving l form entry =
+leaving : Context -> Locale -> Form -> CalendarEntry -> List (Html Msg)
+leaving ctx l form entry =
     if entry.accessRole == Owner && not entry.primary then
-        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDelete entry), Button.id (form.ids ++ "-delete") ] (Copy.deleteCalendar l) ]
+        [ Button.view [ Button.settings ctx.settings, Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDelete entry), Button.id (form.ids ++ "-delete") ] (Copy.deleteCalendar l) ]
 
     else if entry.accessRole /= Owner then
-        [ Button.view [ Button.ghost, Button.onClick (AskRemove entry), Button.id (form.ids ++ "-unsubscribe") ] (Copy.removeFromList l) ]
+        [ Button.view [ Button.settings ctx.settings, Button.ghost, Button.onClick (AskRemove entry), Button.id (form.ids ++ "-unsubscribe") ] (Copy.removeFromList l) ]
 
     else
         []
 
 
-exporting : Locale -> Form -> CalendarEntry -> List (Html Msg)
-exporting l form entry =
+exporting : Context -> Locale -> Form -> CalendarEntry -> List (Html Msg)
+exporting ctx l form entry =
     case form.export of
         Just content ->
-            [ Button.view [ Button.href (Link.download { fileName = Ui.domId entry.summary ++ ".ics", mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadIcs l) ]
+            [ Button.view [ Button.settings ctx.settings, Button.href (Link.download { fileName = Ui.domId entry.summary ++ ".ics", mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadIcs l) ]
 
         Nothing ->
             if entry.accessRole == FreeBusyReader then
                 []
 
             else
-                [ Button.view [ Button.icon Icon.download, Button.onClick (PrepareExport entry), Button.id (form.ids ++ "-export") ] (Copy.export l) ]
+                [ Button.view [ Button.settings ctx.settings, Button.icon Icon.download, Button.onClick (PrepareExport entry), Button.id (form.ids ++ "-export") ] (Copy.export l) ]
 
 
 {-| The zone the calendar has, also while the list of zones is on its way.
@@ -590,8 +592,8 @@ settingsForm ctx model entry =
     Layout.stack [ Layout.gap 5 ]
         [ Layout.stack [ Layout.gap 3 ]
             (if owner then
-                [ TextInput.view [ TextInput.label (Copy.name l), TextInput.id (form.ids ++ "-name"), TextInput.value form.name, TextInput.onInput Name, TextInput.errorMaybe form.problem ]
-                , TextArea.view [ TextArea.label (Copy.description l), TextArea.id (form.ids ++ "-description"), TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
+                [ TextInput.view [ TextInput.settings ctx.settings, TextInput.label (Copy.name l), TextInput.id (form.ids ++ "-name"), TextInput.value form.name, TextInput.onInput Name, TextInput.errorMaybe form.problem ]
+                , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.id (form.ids ++ "-description"), TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
                 , if form.ids == pageIds then
                     Select.view ZoneMsg
                         [ Select.label (Copy.Settings.zone l)
@@ -602,7 +604,7 @@ settingsForm ctx model entry =
 
                   else
                     Html.text ""
-                , Layout.row [ Layout.justifyEnd ] [ Button.view [ Button.onClick Save, Button.loading form.busy ] (Copy.saveNameAndDescription l) ]
+                , Layout.row [ Layout.justifyEnd ] [ Button.view [ Button.settings ctx.settings, Button.onClick Save, Button.loading form.busy ] (Copy.saveNameAndDescription l) ]
                 ]
 
              else
@@ -616,12 +618,13 @@ settingsForm ctx model entry =
                 ]
             )
         , Select.view ColorMsg
-            [ Select.label (Copy.color l)
+            [ Select.settings ctx.settings
+            , Select.label (Copy.color l)
             , Select.hint (Copy.colorHint l)
             , Select.options
                 (List.map
                     (\( id, hex, name ) ->
-                        Select.option id name
+                        Select.option id (Copy.colorName l name)
                             |> (case Color.hex hex of
                                     Just color ->
                                         Select.withColor color
@@ -674,7 +677,7 @@ viewSharing ctx model entry =
     in
     Card.view [ Card.title (Copy.shareWithPeople l), Card.subtitle (Copy.shareHelp l) ]
         [ Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.onRetry (GotAclChange (Ok ())) ]
+            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry (GotAclChange (Ok ())) ]
                 form.acl
                 (\rules ->
                     [ ListItem.list [ ListItem.ariaLabel (Copy.peopleWithAccess l), ListItem.bordered ]
@@ -688,15 +691,16 @@ viewSharing ctx model entry =
                                         Maybe.map .name person |> Maybe.withDefault rule.email
                                 in
                                 ListItem.view
-                                    [ ListItem.leading (Avatar.view [ Avatar.size Theme.Small ] label)
+                                    [ ListItem.leading (Avatar.view [ Avatar.settings ctx.settings, Avatar.size Theme.Small ] label)
                                     , ListItem.secondary rule.email
                                     , ListItem.trailing
                                         (if rule.email == me then
-                                            [ Badge.view [] (Copy.ownerYou l) ]
+                                            [ Badge.view [ Badge.settings ctx.settings ] (Copy.ownerYou l) ]
 
                                          else
                                             [ SegmentedControl.view
-                                                [ SegmentedControl.options (roleOptions l)
+                                                [ SegmentedControl.settings ctx.settings
+                                                , SegmentedControl.options (roleOptions l)
                                                 , SegmentedControl.selected (Gcal.accessRoleToString rule.role)
                                                 , SegmentedControl.onChange (ChangeRole rule)
                                                 , SegmentedControl.label (Copy.accessFor l label)
@@ -716,7 +720,8 @@ viewSharing ctx model entry =
                 ++ [ Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
                         [ Html.div [ Attr.style "flex" "1 1 240px" ]
                             [ Select.view ShareWithMsg
-                                [ Select.label (Copy.addPerson l)
+                                [ Select.settings ctx.settings
+                                , Select.label (Copy.addPerson l)
                                 , Select.options candidates
                                 , Select.creatable String.toLower
                                 , Select.placeholder (Copy.nameOrEmail l)
@@ -724,12 +729,13 @@ viewSharing ctx model entry =
                                 form.shareWith
                             ]
                         , SegmentedControl.view
-                            [ SegmentedControl.options (List.take 3 (roleOptions l))
+                            [ SegmentedControl.settings ctx.settings
+                            , SegmentedControl.options (List.take 3 (roleOptions l))
                             , SegmentedControl.selected form.shareRole
                             , SegmentedControl.onChange ShareRole
                             , SegmentedControl.label (Copy.access l)
                             ]
-                        , Button.view [ Button.primary, Button.icon Icon.share, Button.onClick Share, Button.loading form.busy ] (Copy.share l)
+                        , Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.share, Button.onClick Share, Button.loading form.busy ] (Copy.share l)
                         ]
                    , case ( form.problem, form.invited, form.busy ) of
                         ( Just problem, _, _ ) ->
