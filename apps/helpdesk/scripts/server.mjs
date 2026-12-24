@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { runGo } from '../../../scripts/lib/go.mjs';
@@ -34,12 +34,18 @@ function removeTemporary(directory, prefix) {
 }
 
 // startApp({ args }) -> { url, close }: demo mode, port 0, the small seed, its own
-// database in a temp directory, the fixed clock.
-export async function startApp({ seedSize = 'small', args = [] } = {}) {
+// database in a temp directory, the fixed clock. With admin: { email, name, password } it is a desk
+// without demo data on the real clock, whose administrator --create-admin has made.
+export async function startApp({ seedSize = 'small', args = [], admin } = {}) {
   const { binary } = build();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-helpdesk-data-'));
-  const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', seedSize, '--clock', clock,
-    '--db', path.join(data, 'helpdesk.sqlite'), '--public', path.join(appDir, 'public'), ...args],
+  const db = path.join(data, 'helpdesk.sqlite');
+  if (admin) {
+    const made = spawnSync(binary, ['--db', db, '--create-admin', admin.email, '--admin-name', admin.name], { cwd: appDir, input: admin.password + '\n', encoding: 'utf8', windowsHide: true });
+    if (made.status !== 0) throw Error(`--create-admin: ${made.stderr || made.stdout}`);
+  }
+  const child = spawn(binary, [...(admin ? [] : ['--demo', '--seed-size', seedSize, '--clock', clock]), '--port', '0',
+    '--db', db, '--public', path.join(appDir, 'public'), ...args],
   { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });

@@ -1,11 +1,12 @@
-module Api.Organisations exposing (Detail, OpenTicket, PlanChange, detail, planChange)
+module Api.Organisations exposing (Detail, OpenTicket, PlanChange, blank, detail, planChange)
 
-{-| `GET` and `PUT /api/organisations/{id}` (screen 12) and the question the form asks
+{-| `POST /api/organisations`, `GET` and `PUT /api/organisations/{id}` (screen 12) and the question the form asks
 before a save: how many active tickets another plan moves.
 -}
 
 import Api
 import Json.Decode as D exposing (Decoder)
+import Klar.Money as Money
 
 
 type alias OpenTicket =
@@ -28,6 +29,22 @@ type alias Detail =
     , openTickets : List OpenTicket
     , canEdit : Bool
     , moved : Int
+    }
+
+
+{-| What the form for a new organisation starts from.
+-}
+blank : Detail
+blank =
+    { organisation =
+        { id = 0, name = "", plan = "standard", domain = "", customers = 0, tickets = 0, open = 0, mrr = Money.zero Money.nok, breached = 0, csat = Nothing, accountManagerId = Nothing, accountManager = Nothing }
+    , notes = ""
+    , version = 0
+    , slaPlans = []
+    , months = []
+    , openTickets = []
+    , canEdit = True
+    , moved = 0
     }
 
 

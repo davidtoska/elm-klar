@@ -44,6 +44,7 @@ type Route
     | CustomerImport
     | Organisations String
     | Organisation Int
+    | OrganisationNew
     | OrganisationEdit Int
     | Settings
     | Notifications
@@ -172,6 +173,9 @@ fromUrl url =
         [ "organisations" ] ->
             Organisations query
 
+        [ "organisations", "new" ] ->
+            OrganisationNew
+
         [ "organisations", id ] ->
             String.toInt id |> Maybe.map Organisation |> Maybe.withDefault NotFound
 
@@ -293,6 +297,9 @@ permission route =
         CustomerImport ->
             Just "customer.import"
 
+        OrganisationNew ->
+            Just "organisation.write"
+
         OrganisationEdit _ ->
             Just "organisation.write"
 
@@ -378,11 +385,8 @@ href route =
         Tags ->
             "/admin/tags"
 
-        Tickets "" ->
-            "/tickets"
-
         Tickets query ->
-            "/tickets?" ++ query
+            Route.Query.withQuery "/tickets" query
 
         Ticket id ->
             "/tickets/" ++ String.fromInt id
@@ -396,11 +400,8 @@ href route =
         NewTicket ->
             "/tickets/new"
 
-        Customers "" ->
-            "/customers"
-
         Customers query ->
-            "/customers?" ++ query
+            Route.Query.withQuery "/customers" query
 
         Customer id ->
             "/customers/" ++ String.fromInt id
@@ -414,14 +415,14 @@ href route =
         CustomerImport ->
             "/customers/import"
 
-        Organisations "" ->
-            "/organisations"
-
         Organisations query ->
-            "/organisations?" ++ query
+            Route.Query.withQuery "/organisations" query
 
         Organisation id ->
             "/organisations/" ++ String.fromInt id
+
+        OrganisationNew ->
+            "/organisations/new"
 
         OrganisationEdit id ->
             "/organisations/" ++ String.fromInt id ++ "/edit"
@@ -457,22 +458,19 @@ href route =
             "/search?q=" ++ Url.percentEncode text
 
         ReportSla query ->
-            report "sla" query
+            Route.Query.withQuery "/reports/sla" query
 
         ReportVolume query ->
-            report "volume" query
+            Route.Query.withQuery "/reports/volume" query
 
         ReportCsat query ->
-            report "csat" query
+            Route.Query.withQuery "/reports/csat" query
 
         ReportAgents query ->
-            report "agents" query
-
-        Shifts "" ->
-            "/shifts"
+            Route.Query.withQuery "/reports/agents" query
 
         Shifts query ->
-            "/shifts?" ++ query
+            Route.Query.withQuery "/shifts" query
 
         Survey token ->
             "/survey/" ++ token
@@ -538,6 +536,9 @@ key route =
             Organisations ""
 
         Organisation _ ->
+            Organisations ""
+
+        OrganisationNew ->
             Organisations ""
 
         OrganisationEdit _ ->
@@ -628,18 +629,6 @@ back locale route =
     { href = href route
     , label = Locale.pick locale { nb = "Tilbake til ", en = "Back to " } ++ inSentence
     }
-
-
-report : String -> String -> String
-report name query =
-    "/reports/"
-        ++ name
-        ++ (if query == "" then
-                ""
-
-            else
-                "?" ++ query
-           )
 
 
 title : Locale -> Route -> String
@@ -737,6 +726,9 @@ title locale route =
 
         Organisation id ->
             Locale.pick locale { nb = "Organisasjon #", en = "Organisation #" } ++ String.fromInt id
+
+        OrganisationNew ->
+            Locale.pick locale { nb = "Ny organisasjon", en = "New organisation" }
 
         OrganisationEdit _ ->
             Locale.pick locale { nb = "Rediger organisasjon", en = "Edit organisation" }

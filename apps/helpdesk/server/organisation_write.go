@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,6 +200,9 @@ func previewPlanChange(c *Ctx) (any, error) {
 }
 
 type organisationInput struct {
+	// Name and Domain are left as they are by a change that does not carry them.
+	Name             *string `json:"name"`
+	Domain           *string `json:"domain"`
 	Plan             string `json:"plan"`
 	MrrMinor         int64  `json:"mrrMinor"`
 	AccountManagerID *int64 `json:"accountManagerId"`
@@ -208,6 +212,22 @@ type organisationInput struct {
 
 func (c *Ctx) validateOrganisation(in *organisationInput, cur OrganisationDetail) error {
 	f := c.Fields()
+	if in.Name == nil {
+		in.Name = &cur.Name
+	}
+	if in.Domain == nil {
+		in.Domain = &cur.Domain
+	}
+	name, domain := strings.TrimSpace(*in.Name), strings.ToLower(strings.TrimSpace(*in.Domain))
+	in.Name, in.Domain = &name, &domain
+	if n := length(name); n < 2 || n > 120 {
+		f.Add("name", "The name must be 2 to 120 characters.", "Navnet må være 2 til 120 tegn.")
+	} else if exists(c.DB, `SELECT COUNT(*) FROM organisations WHERE name=? COLLATE NOCASE AND id<>?`, name, cur.ID) {
+		f.Add("name", "An organisation with this name exists.", "Det finnes en organisasjon med dette navnet.")
+	}
+	if domain != "" && (length(domain) > 120 || !strings.Contains(domain, ".") || strings.ContainsAny(domain, " @/,;")) {
+		f.Add("domain", "Write the domain only, such as example.com.", "Skriv bare domenet, som eksempel.no.")
+	}
 	in.Notes = strings.TrimSpace(in.Notes)
 	if !slices.Contains(organisationPlans, in.Plan) {
 		f.Add("plan", "Choose a plan.", "Velg en plan.")
@@ -225,7 +245,32 @@ func (c *Ctx) validateOrganisation(in *organisationInput, cur OrganisationDetail
 	return f.Err()
 }
 
-// updateOrganisation saves the plan, the MRR, the account manager and the notes. A new plan
+// createOrganisation is POST /organisations.
+func createOrganisation(c *Ctx) (any, error) {
+	var in organisationInput
+	if err := c.Decode(&in); err != nil {
+		return nil, err
+	}
+	if err := c.validateOrganisation(&in, OrganisationDetail{}); err != nil {
+		return nil, err
+	}
+	res, err := c.DB.Exec(`INSERT INTO organisations(name,domain,plan,mrr_minor,account_manager_id,notes) VALUES(?,?,?,?,?,?)`,
+		*in.Name, *in.Domain, in.Plan, in.MrrMinor, in.AccountManagerID, in.Notes)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if err = c.Audit("organisation.create", "organisation", id, *in.Name, nil); err != nil {
+		return nil, err
+	}
+	c.Status = http.StatusCreated
+	return c.organisationDetail(id)
+}
+
+// updateOrganisation saves the name, the domain, the plan, the MRR, the account manager and the notes. A new plan
 // chooses the SLA plan of every active ticket again and derives its clocks.
 func updateOrganisation(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
@@ -246,11 +291,17 @@ func updateOrganisation(c *Ctx) (any, error) {
 	if err = c.validateOrganisation(&in, cur); err != nil {
 		return nil, err
 	}
-	if _, err = c.DB.Exec(`UPDATE organisations SET plan=?,mrr_minor=?,account_manager_id=?,notes=?,version=version+1 WHERE id=?`,
-		in.Plan, in.MrrMinor, in.AccountManagerID, in.Notes, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE organisations SET name=?,domain=?,plan=?,mrr_minor=?,account_manager_id=?,notes=?,version=version+1 WHERE id=?`,
+		*in.Name, *in.Domain, in.Plan, in.MrrMinor, in.AccountManagerID, in.Notes, id); err != nil {
 		return nil, err
 	}
 	var changes []klar.Change
+	if *in.Name != cur.Name {
+		changes = append(changes, klar.Change{Field: "name", From: cur.Name, To: *in.Name})
+	}
+	if *in.Domain != cur.Domain {
+		changes = append(changes, klar.Change{Field: "domain", From: cur.Domain, To: *in.Domain})
+	}
 	moved := 0
 	if in.Plan != cur.Plan {
 		changes = append(changes, klar.Change{Field: "plan", From: cur.Plan, To: in.Plan})
@@ -279,7 +330,7 @@ func updateOrganisation(c *Ctx) (any, error) {
 	if from, to := personText(cur.AccountManager), personText(next.AccountManager); from != to {
 		changes = append(changes, klar.Change{Field: "accountManager", From: from, To: to})
 	}
-	if err = c.Audit("organisation.update", "organisation", id, cur.Name, changes); err != nil {
+	if err = c.Audit("organisation.update", "organisation", id, *in.Name, changes); err != nil {
 		return nil, err
 	}
 	next.SlaPlanChanges = moved

@@ -12,11 +12,14 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
 import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -194,8 +197,8 @@ update l current msg state =
 -- VIEW
 
 
-viewList : Settings -> State -> Html Msg
-viewList settings state =
+viewList : Settings -> Bool -> State -> Html Msg
+viewList settings canWrite state =
     let
         l =
             Settings.locale settings
@@ -207,6 +210,13 @@ viewList settings state =
                 (ServerList.total state.list
                     |> Maybe.map (\total -> [ Badge.status Theme.Neutral (String.fromInt total) ])
                     |> Maybe.withDefault []
+                )
+            , PageHeader.actions
+                (if canWrite then
+                    [ Button.view [ Button.primary, Button.id "organisation-new", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.OrganisationNew)), Button.settings settings ] (Route.title l Route.OrganisationNew) ]
+
+                 else
+                    []
                 )
             ]
         , ServerList.viewFilterBar ListMsg

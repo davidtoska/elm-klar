@@ -184,6 +184,8 @@ actionNames =
         , ( "sla.order", { nb = "Rekkefølge på SLA-avtaler endret", en = "SLA plans reordered" } )
         , ( "sla.plan", { nb = "SLA-avtale endret", en = "SLA plan changed" } )
         , ( "sla.recalculate", { nb = "SLA-frister regnet på nytt", en = "SLA due times recalculated" } )
+        , ( "queue.create", { nb = "Kø opprettet", en = "Queue created" } )
+        , ( "organisation.create", { nb = "Organisasjon opprettet", en = "Organisation created" } )
         , ( "tag.archive", { nb = "Merke arkivert", en = "Tag archived" } )
         , ( "tag.create", { nb = "Merke opprettet", en = "Tag created" } )
         , ( "tag.restore", { nb = "Merke gjenopprettet", en = "Tag restored" } )

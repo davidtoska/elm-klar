@@ -287,7 +287,7 @@ navigation l env =
                 else
                     Nothing
             )
-            [ ( Macros, Icon.messageSquare ), ( Sla Route.Sla.Overview, Icon.shieldCheck ), ( Automations, Icon.zap ), ( Audit, Icon.inbox ), ( CustomerImport, Icon.upload ) ]
+            [ ( Macros, Icon.messageSquare ), ( Sla Route.Sla.Overview, Icon.shieldCheck ), ( Automations, Icon.zap ), ( Audit, Icon.inbox ), ( CustomerImport, Icon.upload ), ( OrganisationNew, Icon.building ) ]
 
 
 actions : Locale -> Env -> String -> List (CommandPalette.Item Msg)

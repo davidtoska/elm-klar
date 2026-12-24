@@ -68,6 +68,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/organisations", "customer.read", handle(listOrganisations))
 	a.Route("GET /api/organisations/{id}", "customer.read", handle(showOrganisation))
 	a.Route("GET /api/organisations/{id}/plan-changes", "organisation.write", handle(previewPlanChange))
+	a.Route("POST /api/organisations", "organisation.write", handle(createOrganisation))
 	a.Route("PUT /api/organisations/{id}", "organisation.write", handle(updateOrganisation))
 
 	a.Route("GET /api/users", "ticket.read", handle(listUsers))
@@ -84,6 +85,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/tags", "ticket.read", handle(listTags))
 	a.Route("POST /api/tags", "tag.manage", handle(createTag))
 	a.Route("PUT /api/tags/{id}", "tag.manage", handle(updateTag))
+	a.Route("POST /api/queues", "queue.manage", handle(createQueue))
 	a.Route("PUT /api/queues/{id}", "queue.manage", handle(updateQueue))
 	a.Route("PUT /api/queues/{id}/members", "queue.manage", handle(setQueueMembers))
 

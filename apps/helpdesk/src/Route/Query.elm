@@ -1,9 +1,20 @@
-module Route.Query exposing (int, text)
+module Route.Query exposing (int, text, withQuery)
 
 {-| One value of the query part of an address: `text "q" "q=late+invoice&page=2"`.
 -}
 
 import Url
+
+
+{-| A path with its query part, when there is one.
+-}
+withQuery : String -> String -> String
+withQuery path query =
+    if query == "" then
+        path
+
+    else
+        path ++ "?" ++ query
 
 
 {-| The value of the first `name=` in the query, decoded.

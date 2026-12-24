@@ -476,12 +476,23 @@ complianceCard settings state =
             , Chart.range 0 100
             , Chart.height 120
             , Chart.centerCaption "%"
+            , Chart.emptyText (Copy.p l "Ingen svar ennå" "No replies yet")
             , Chart.thresholds
                 [ { upTo = 90, label = Copy.p l "Under målet (90 %)" "Below target (90 %)", tone = Theme.Danger }
                 , { upTo = 100, label = Copy.p l "På målet" "On target", tone = Theme.Success }
                 ]
             ]
-            (Remote.map (.percent >> (\v -> toFloat (round v))) state.compliance)
+            (Remote.map
+                (\c ->
+                    -- Nothing answered is no measurement, not 0 %.
+                    if c.answered == 0 then
+                        0 / 0
+
+                    else
+                        toFloat (round c.percent)
+                )
+                state.compliance
+            )
         ]
 
 

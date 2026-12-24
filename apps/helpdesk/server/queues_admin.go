@@ -102,6 +102,46 @@ type queueInput struct {
 	Version     int    `json:"version"`
 }
 
+// checkQueue trims the input and says what is wrong with it; except is the queue being
+// changed (0 for a new one).
+func (c *Ctx) checkQueue(in *queueInput, except int64) error {
+	f := c.Fields()
+	in.Name, in.Description = strings.TrimSpace(in.Name), strings.TrimSpace(in.Description)
+	if n := length(in.Name); n < 2 || n > 60 {
+		f.Add("name", "The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
+	} else if exists(c.DB, `SELECT COUNT(*) FROM queues WHERE name=? AND id<>?`, in.Name, except) {
+		f.Add("name", "A queue with this name exists.", "Det finnes en kø med dette navnet.")
+	}
+	if length(in.Description) > 200 {
+		f.Add("description", "Use at most 200 characters.", "Bruk høyst 200 tegn.")
+	}
+	return f.Err()
+}
+
+// createQueue is POST /queues: a queue without members, which PUT /queues/{id}/members sets.
+func createQueue(c *Ctx) (any, error) {
+	var in queueInput
+	if err := c.Decode(&in); err != nil {
+		return nil, err
+	}
+	if err := c.checkQueue(&in, 0); err != nil {
+		return nil, err
+	}
+	res, err := c.DB.Exec(`INSERT INTO queues(name,description,restricted) VALUES(?,?,?)`, in.Name, in.Description, boolInt(in.Restricted))
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if err = c.Audit("queue.create", "queue", id, in.Name, nil); err != nil {
+		return nil, err
+	}
+	c.Status = http.StatusCreated
+	return c.loadQueue(id)
+}
+
 // updateQueue is PUT /queues/{id}: name, description and the restricted switch.
 func updateQueue(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
@@ -119,17 +159,7 @@ func updateQueue(c *Ctx) (any, error) {
 	if in.Version != cur.Version {
 		return nil, c.queueConflict(cur)
 	}
-	f := c.Fields()
-	in.Name, in.Description = strings.TrimSpace(in.Name), strings.TrimSpace(in.Description)
-	if n := length(in.Name); n < 2 || n > 60 {
-		f.Add("name", "The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
-	} else if exists(c.DB, `SELECT COUNT(*) FROM queues WHERE name=? AND id<>?`, in.Name, id) {
-		f.Add("name", "A queue with this name exists.", "Det finnes en kø med dette navnet.")
-	}
-	if length(in.Description) > 200 {
-		f.Add("description", "Use at most 200 characters.", "Bruk høyst 200 tegn.")
-	}
-	if err = f.Err(); err != nil {
+	if err = c.checkQueue(&in, id); err != nil {
 		return nil, err
 	}
 	restricted := boolInt(in.Restricted)

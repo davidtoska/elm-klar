@@ -166,13 +166,20 @@ stat settings state id label read =
                     row =
                         read report
                 in
-                [ Stat.decimal 1 row.percent
-                , Stat.unit "%"
-                , Stat.caption (String.fromInt row.met ++ " / " ++ String.fromInt row.total)
-                , Stat.onClick (OpenList row.query)
-                ]
+                share row.percent row.met row.total ++ [ Stat.onClick (OpenList row.query) ]
             )
         ]
+
+
+{-| A share with its two numbers. Of nothing there is no share: a dash, not 0 %.
+-}
+share : Float -> Int -> Int -> List (Stat.Attribute Msg)
+share percent part whole =
+    if whole == 0 then
+        [ Stat.value "-", Stat.caption "0 / 0" ]
+
+    else
+        [ Stat.decimal 1 percent, Stat.unit "%", Stat.caption (String.fromInt part ++ " / " ++ String.fromInt whole) ]
 
 
 clockStat : Settings -> State -> String -> String -> (Report.Sla -> Report.Clock) -> Html Msg
@@ -188,10 +195,7 @@ clockStat settings state id label clock =
                     c =
                         clock report
                 in
-                [ Stat.decimal 1 c.percent
-                , Stat.unit "%"
-                , Stat.caption (String.fromInt c.hit ++ " / " ++ String.fromInt (c.hit + c.miss))
-                ]
+                share c.percent c.hit (c.hit + c.miss)
             )
         ]
 

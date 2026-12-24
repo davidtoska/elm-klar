@@ -565,10 +565,13 @@ allowedPage model user =
             Page.Customer.view model.settings (canDo model "customer.write") model.customer |> Html.map CustomerMsg
 
         Organisations _ ->
-            Page.Organisations.viewList model.settings model.organisations |> Html.map OrganisationsMsg
+            Page.Organisations.viewList model.settings (canDo model "organisation.write") model.organisations |> Html.map OrganisationsMsg
 
         Organisation _ ->
             Page.Organisation.view model.settings model.organisation |> Html.map OrganisationMsg
+
+        OrganisationNew ->
+            Page.OrganisationForm.view model.settings model.organisationForm |> Html.map OrganisationFormMsg
 
         OrganisationEdit _ ->
             Page.OrganisationForm.view model.settings model.organisationForm |> Html.map OrganisationFormMsg

@@ -48,7 +48,7 @@ async function routes(cookie) {
   const kb = await first('/api/kb/articles');
   const rule = await first('/api/automations');
   return ['/', '/inbox', '/inbox/unassigned', '/inbox/breaching', '/tickets', '/tickets/new', `/tickets/${t}`, `/tickets/${problem}`,
-    `/tickets/${t}/merge`, '/views', '/customers', '/customers/new', '/customers/import', '/shifts', '/customers/1', '/customers/1/edit', '/organisations',
+    `/tickets/${t}/merge`, '/views', '/customers', '/customers/new', '/customers/import', '/shifts', '/customers/1', '/customers/1/edit', '/organisations', '/organisations/new',
     '/organisations/1', '/organisations/1/edit', '/kb', '/kb/new', `/kb/${kb}`, `/kb/${kb}/edit`, `/kb/${kb}/history`, '/macros',
     '/macros/new', '/macros/1', '/sla', '/sla/plan/1', '/sla/calendar/1', '/automations', '/automations/runs', '/automations/new',
     `/automations/${rule}`, '/reports/sla', '/reports/volume', '/reports/csat', '/reports/agents', '/admin/users', '/admin/users/3',

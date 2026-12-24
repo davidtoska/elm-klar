@@ -26,6 +26,8 @@ type config struct {
 	seedSize         string
 	interval         time.Duration
 	clock            time.Time // zero: the real clock
+	// createAdmin is the address of the first administrator; the program makes it and ends.
+	createAdmin, adminName string
 }
 
 // parseFlags reads the command line. --clock is honoured only with --demo: a real desk
@@ -43,6 +45,8 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
 	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity: a colleague or customer acts every interval (needs --demo)")
 	fs.DurationVar(&cfg.interval, "simulate-interval", 8*time.Second, "Time between simulated events")
+	fs.StringVar(&cfg.createAdmin, "create-admin", "", "Make the first administrator of a desk without demo data, with this email address, and stop; asks for the password")
+	fs.StringVar(&cfg.adminName, "admin-name", "", "The administrator's name, with --create-admin")
 	clock := fs.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo; use a fresh --db)")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -53,6 +57,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	}
 	if cfg.seedSize != "small" && cfg.seedSize != "full" {
 		return cfg, fmt.Errorf("--seed-size is %q: use small or full.", cfg.seedSize)
+	}
+	if cfg.createAdmin != "" && cfg.demo {
+		return cfg, errors.New("--create-admin is for a desk without --demo: the demo has its own administrator.")
 	}
 	if *clock != "" {
 		if !cfg.demo {
@@ -96,7 +103,20 @@ func main() {
 	}
 	defer srv.app.Close()
 	store := srv.store
+	if cfg.createAdmin != "" {
+		if err = runCreateAdmin(store, now(), cfg, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "helpdesk:", err)
+			srv.app.Close()
+			os.Exit(1)
+		}
+		return
+	}
 	if cfg.demo {
+		if line := demoRefusal(store); line != "" {
+			fmt.Fprintln(os.Stderr, "helpdesk:", line)
+			srv.app.Close()
+			os.Exit(1)
+		}
 		isEmpty, err := store.empty()
 		if err != nil {
 			log.Fatal(err)
@@ -119,6 +139,9 @@ func main() {
 				fmt.Println(line)
 			}
 		}
+	}
+	if isEmpty, err := store.empty(); err == nil && isEmpty {
+		fmt.Println("Nobody can sign in yet: stop the server and run it once with --create-admin <email>.")
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.host, fmt.Sprint(cfg.port)))
 	if err != nil {

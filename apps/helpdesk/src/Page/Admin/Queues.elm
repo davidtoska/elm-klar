@@ -1,8 +1,9 @@
 module Page.Admin.Queues exposing (Msg, State, init, open, overlays, update, view)
 
-{-| The queues (screen 30): every queue with its members and open tickets. "Edit" opens a
-drawer with the name, the description, the restricted switch and the members in a
-`Transfer`. Saving is two writes, one after the other: the queue (which answers its new
+{-| The queues (screen 30): every queue with its members and open tickets. "New queue" and
+"Edit" open a drawer with the name, the description, the restricted switch and the members in a
+`Transfer`. Saving is two writes, one after the other: the queue (which answers its
+id and
 version), then the members when they changed.
 -}
 
@@ -75,6 +76,7 @@ type Msg
     = TableMsg Table.Msg
     | GotQueues (Result Api.Failure (List Admin.Queue))
     | GotPeople (Result Api.Failure (List { id : Int, name : String }))
+    | New
     | Edit Admin.Queue
     | DrawerMsg Drawer.Msg
     | FormMsg Form.Msg
@@ -147,15 +149,11 @@ update l seed msg state =
         GotPeople (Err error) ->
             ( { state | people = Remote.settle state.people (Err error.problem) }, Cmd.none, Api.expired error )
 
-        Edit queue ->
-            let
-                ( drawer, cmd ) =
-                    Drawer.open ("queue-edit-" ++ String.fromInt queue.id) state.drawer
+        New ->
+            edit l "queue-new" { id = 0, name = "", description = "", open = 0, restricted = False, version = 0, members = [] } state
 
-                fresh =
-                    fill l queue (Form.init (form l))
-            in
-            ( { state | drawer = drawer, form = fresh, editing = Just queue, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
+        Edit queue ->
+            edit l ("queue-edit-" ++ String.fromInt queue.id) queue state
 
         DrawerMsg inner ->
             let
@@ -193,10 +191,12 @@ update l seed msg state =
                             ( { state | form = attempt.state, writes = state.writes + 1 }
                             , Cmd.batch
                                 [ Cmd.map FormMsg attempt.cmd
-                                , Api.write l
-                                    "PUT"
-                                    (seed ++ "-queue-" ++ String.fromInt (state.writes + 1) ++ "-a")
-                                    ("/api/queues/" ++ String.fromInt queue.id)
+                                , (if queue.id == 0 then
+                                    Api.write l "POST" (seed ++ "-queue-" ++ String.fromInt (state.writes + 1) ++ "-a") "/api/queues"
+
+                                   else
+                                    Api.write l "PUT" (seed ++ "-queue-" ++ String.fromInt (state.writes + 1) ++ "-a") ("/api/queues/" ++ String.fromInt queue.id)
+                                  )
                                     (E.object
                                         [ ( "name", E.string v.name )
                                         , ( "description", E.string (Maybe.withDefault "" v.description) )
@@ -215,7 +215,8 @@ update l seed msg state =
                 done l ticket queue state
 
             else
-                ( { state | editing = Just queue }
+                -- A new queue is in the list from here: when its members are refused, Save tries them again.
+                ( { state | editing = Just queue, queues = Remote.map (upsert queue) state.queues }
                 , Api.write l
                     "PUT"
                     (seed ++ "-queue-" ++ String.fromInt state.writes ++ "-b")
@@ -253,6 +254,32 @@ update l seed msg state =
             ( next, cmd, False )
 
 
+edit : Locale -> String -> Admin.Queue -> State -> ( State, Cmd Msg, Bool )
+edit l opener queue state =
+    let
+        ( drawer, cmd ) =
+            Drawer.open opener state.drawer
+    in
+    ( { state | drawer = drawer, form = fill l queue (Form.init (form l)), editing = Just queue, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
+
+
+upsert : Admin.Queue -> List Admin.Queue -> List Admin.Queue
+upsert queue queues =
+    if List.any (\q -> q.id == queue.id) queues then
+        List.map
+            (\q ->
+                if q.id == queue.id then
+                    queue
+
+                else
+                    q
+            )
+            queues
+
+    else
+        queues ++ [ queue ]
+
+
 done : Locale -> Submission.Ticket -> Admin.Queue -> State -> ( State, Cmd Msg, Bool )
 done l ticket queue state =
     let
@@ -261,19 +288,12 @@ done l ticket queue state =
 
         ( drawer, closeCmd ) =
             Drawer.close state.drawer
-
-        replace q =
-            if q.id == queue.id then
-                queue
-
-            else
-                q
     in
     ( { state
         | form = Form.markClean next
         , drawer = drawer
         , editing = Nothing
-        , queues = Remote.map (List.map replace) state.queues
+        , queues = Remote.map (upsert queue) state.queues
         , notice = Just (Copy.p l (queue.name ++ " er lagret.") (queue.name ++ " was saved."))
       }
     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd ]
@@ -300,6 +320,8 @@ view settings state =
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Køer" "Queues")
             , PageHeader.subtitle (Copy.p l "Hvem som er medlem av hver kø, og hvilke køer som er begrenset." "Who is a member of each queue, and which queues are restricted.")
+            , PageHeader.actions
+                [ Button.view [ Button.primary, Button.id "queue-new", Button.icon Icon.plus, Button.onClick New, Button.settings settings ] (Copy.p l "Ny kø" "New queue") ]
             ]
         , case state.notice of
             Just text ->
@@ -387,7 +409,15 @@ overlays settings state =
             Submission.status (Form.submission state.form) == FormLayout.Submitting
 
         title =
-            state.editing |> Maybe.map .name |> Maybe.withDefault (Copy.p l "Kø" "Queue")
+            case state.editing |> Maybe.map .name of
+                Just "" ->
+                    Copy.p l "Ny kø" "New queue"
+
+                Just name ->
+                    name
+
+                Nothing ->
+                    Copy.p l "Kø" "Queue"
     in
     [ Drawer.view DrawerMsg
         [ Drawer.medium, Drawer.right, Drawer.busy busy, Drawer.onRequestClose Cancel, Drawer.settings settings ]

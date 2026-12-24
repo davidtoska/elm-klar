@@ -74,7 +74,7 @@ suite =
                 let
                     sample : OrganisationForm.Values
                     sample =
-                        { plan = "business", mrr = Money.zero Money.sek, manager = Just 4, notes = Just "Renews in June" }
+                        { name = "Nordlys Kraft", domain = Just "nordlys.example", plan = "business", mrr = Money.zero Money.sek, manager = Just 4, notes = Just "Renews in June" }
                 in
                 Check.roundTrip OrganisationForm.form OrganisationForm.fillValues sample
                     |> Expect.equal (Ok sample)

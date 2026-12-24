@@ -436,7 +436,7 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - Walking the tour in one sitting found what the tests of the parts had not: beside the chip "Breached 1 d 8 h ago" the Due column said "16 d 4 h late". The chip counted from the server's time, the column from the browser's. A wrong clock on one machine would do the same to a real desk, and "Snooze for a day" would ask for the wrong day. The session now carries `servedAt` and `Settings.withNow` gets the server's time.
 - docs: `Settings.withNow` could say that an application with times from a server should give it the server's time, with the three lines that do it.
 - Gaps that are still worked around (`KLAR GAP` in the code): no `Klar.Image` for a picture the application itself serves (`Page/Ticket/Files.elm` draws it through `Markdown`), and a `TimePicker` without 24:00 (`Page/Sla/Calendar.elm` reads 00:00 as midnight). The rest are described under their slices above.
-- What the application does not do: customers do not sign in, mail is not sent or read, nobody can make the first administrator without `--demo`.
+- What the application does not do: customers do not sign in, mail is not sent or read. (The first administrator without `--demo`: slice X4.)
 
 ## Slice X2 (customer survey)
 
@@ -457,3 +457,11 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - `Layout.width` on a child of a `stack` becomes its height: `Layout.stack [] [ Layout.stack [ Layout.width 320 ] [ field ] ]` leaves 320 pixels of empty page under the field. It has to sit in a `Layout.row`. `Layout.container [ Layout.maxWidth 320 ]` centres instead, so a narrow control at the start of a stack has no obvious layout.
 - A wall-clock time of a date as a moment (`Date` + `TimePicker.Time` + zone) is written by hand in `Page/Shifts.elm` (`wallClock`, right on days the clock changes). `DateTimePicker` must have the same inside; a `Date.toPosixAt` would spare each application the trap.
 - `Klar.Format` has no date with its weekday; a plan needs one. Put together here from `Locale.weekdayLong` and `Format.dateLong`.
+
+## Slice X4 (a desk without demo data)
+
+- Nothing in the ten plans says how a real installation gets its first user, and klar-go has no word for it. The command, the password on standard input and the guard against `--demo` are 60 lines here (`server/desk_start.go`) that every application needs. A `klar.FirstUser` or a recipe in `doc.go` would give them to all.
+- `Chart.gauge` with `0 / 0` and `emptyText` is the right answer for "nothing measured", and the document says it well. `Stat` has no such thing: `Stat.decimal 1 (0 / 0)` is not described, so the dash is written by hand with `Stat.value "-"`.
+- The same form for new and existing took one `Maybe` less than feared: `Form.Spec` did not care where its first values came from.
+- At 390 px the bullet of `Form.summary` stands beside the second line when a message wraps.
+- SQLite plans a prepared statement again for each new value when a bare `?` meets a table with partial indexes or a join; `=+?` stops it. A walk over many rows with klar-go pays five times the price without knowing. Worth a line in `doc.go`; so is `PRAGMA cache_size` for bulk work (the default 2 MiB).

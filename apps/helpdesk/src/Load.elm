@@ -302,12 +302,11 @@ loadAllowed user model =
             in
             ( { model | organisation = organisation }, Cmd.map OrganisationMsg cmd )
 
+        OrganisationNew ->
+            openOrganisationForm ctx Page.OrganisationForm.newId model
+
         OrganisationEdit id ->
-            let
-                ( organisationForm, cmd ) =
-                    Page.OrganisationForm.open ctx id model.organisationForm
-            in
-            ( { model | organisationForm = organisationForm }, Cmd.map OrganisationFormMsg cmd )
+            openOrganisationForm ctx id model
 
         _ ->
             ( model, Cmd.none )
@@ -325,6 +324,15 @@ openReport kind address ctx model =
             Page.Reports.open ctx kind address model.reports
     in
     ( { model | reports = reports }, Cmd.map ReportsMsg cmd )
+
+
+openOrganisationForm : Context.Context -> Int -> Model -> ( Model, Cmd Msg )
+openOrganisationForm ctx id model =
+    let
+        ( organisationForm, cmd ) =
+            Page.OrganisationForm.open ctx id model.organisationForm
+    in
+    ( { model | organisationForm = organisationForm }, Cmd.map OrganisationFormMsg cmd )
 
 
 openCustomerForm : Page.CustomerForm.Target -> Model -> ( Model, Cmd Msg )

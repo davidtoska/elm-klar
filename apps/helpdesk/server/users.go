@@ -43,6 +43,14 @@ type userInput struct {
 	Queues       *[]int64 `json:"queues"`
 }
 
+// minPassword is the shortest password a person may have.
+const minPassword = 10
+
+func validEmail(email string) bool {
+	at := strings.Index(email, "@")
+	return at > 0 && at < len(email)-1 && len(email) <= 120 && !strings.ContainsAny(email, " ,;")
+}
+
 func createUser(c *Ctx) (any, error) {
 	var in userInput
 	if err := c.Decode(&in); err != nil {
@@ -51,7 +59,7 @@ func createUser(c *Ctx) (any, error) {
 	f := c.Fields()
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Name = strings.TrimSpace(in.Name)
-	if !strings.Contains(in.Email, "@") || len(in.Email) > 120 || strings.ContainsAny(in.Email, " ,;") {
+	if !validEmail(in.Email) {
 		f.Add("email", "Enter a valid email address.", "Skriv inn en gyldig e-postadresse.")
 	} else if exists(c.DB, `SELECT COUNT(*) FROM users WHERE email=?`, in.Email) {
 		f.Add("email", "A user with this email already exists.", "Det finnes allerede en bruker med denne e-postadressen.")
@@ -62,7 +70,7 @@ func createUser(c *Ctx) (any, error) {
 	if !validRole(in.Role) {
 		f.Add("role", "Choose observer, agent, editor, lead or admin.", "Velg observer, agent, editor, lead eller admin.")
 	}
-	if len(in.Password) < 10 {
+	if len(in.Password) < minPassword {
 		f.Add("password", "Use at least 10 characters.", "Bruk minst 10 tegn.")
 	}
 	if in.Capacity != nil && (*in.Capacity < 1 || *in.Capacity > 200) {

@@ -1,6 +1,6 @@
-module Page.OrganisationForm exposing (Fields, Msg, State, Values, fillValues, form, init, isDirty, open, update, view)
+module Page.OrganisationForm exposing (Fields, Msg, State, Values, fillValues, form, init, isDirty, newId, open, update, view)
 
-{-| The organisation form (`/organisations/:id/edit`): plan, MRR in the organisation's own
+{-| The organisation form (`/organisations/new` and `/organisations/:id/edit`): name, domain, plan, MRR in the organisation's own
 currency, account manager and notes. Choosing another plan asks the server how many active
 tickets will get another SLA plan, and says so above the Save button. Saves with the
 version: a 409 opens the `ConflictResolver`, and applying the merge saves again.
@@ -34,13 +34,16 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextArea as TextArea
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 
 
 type alias Fields =
-    { plan : Form.Field (Maybe String)
+    { name : Form.Field String
+    , domain : Form.Field String
+    , plan : Form.Field (Maybe String)
     , mrr : Form.Field (Maybe Money)
     , manager : Form.Field (Maybe Int)
     , notes : Form.Field String
@@ -48,7 +51,9 @@ type alias Fields =
 
 
 type alias Values =
-    { plan : String
+    { name : String
+    , domain : Maybe String
+    , plan : String
     , mrr : Money
     , manager : Maybe Int
     , notes : Maybe String
@@ -58,6 +63,8 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "organisation" Fields Values
+        |> Spec.with (Spec.text "name" |> Spec.label Copy.nameLabel |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 120 ] |> Spec.serverKey "name")
+        |> Spec.with (Spec.text "domain" |> Spec.label Copy.domain |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "domain")
         |> Spec.with (Spec.choice Ids.string "plan" |> Spec.label Copy.plan |> Spec.required |> Spec.serverKey "plan")
         |> Spec.with (Spec.money Money.nok "mrr" |> Spec.label (\at -> Copy.p at "MRR (månedlig inntekt)" "MRR (monthly revenue)") |> Spec.required |> Spec.serverKey "mrrMinor")
         |> Spec.with (Spec.choice Ids.int "manager" |> Spec.label (\at -> Copy.p at "Kundeansvarlig" "Account manager") |> Spec.serverKey "accountManagerId")
@@ -79,6 +86,8 @@ fillValues values state =
             fields
     in
     state
+        |> Form.set f.name values.name
+        |> Form.set f.domain (Maybe.withDefault "" values.domain)
         |> Form.set f.plan (Just values.plan)
         |> Form.setCurrency f.mrr (Money.currencyOf values.mrr)
         |> Form.set f.mrr (Just values.mrr)
@@ -92,7 +101,7 @@ fill detail state =
         o =
             detail.organisation
     in
-    fillValues { plan = o.plan, mrr = o.mrr, manager = o.accountManagerId, notes = Just detail.notes } state
+    fillValues { name = o.name, domain = Just o.domain, plan = o.plan, mrr = o.mrr, manager = o.accountManagerId, notes = Just detail.notes } state
         |> Form.markClean
 
 
@@ -122,9 +131,16 @@ type Msg
     | RetryManagers
 
 
+{-| The id of an organisation that is not saved yet.
+-}
+newId : Int
+newId =
+    0
+
+
 init : State
 init =
-    { id = 0
+    { id = newId
     , form = Form.init form
     , loaded = Remote.NotAsked
     , managers = Remote.NotAsked
@@ -151,6 +167,11 @@ open context id state =
     in
     if state.id == id && isDirty state then
         ( state, Cmd.none )
+
+    else if id == newId then
+        ( { init | form = fill Organisations.blank init.form, loaded = Remote.Loaded Organisations.blank, managers = Remote.Loading, writes = state.writes }
+        , loadManagers l
+        )
 
     else
         ( { init | id = id, loaded = Remote.Loading, managers = Remote.Loading, writes = state.writes }
@@ -194,11 +215,11 @@ update context msg state =
         Saved ticket result ->
             let
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> FormText.customerSaved l) |> Result.mapError Api.toSubmission) form state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.p l "Organisasjonen er lagret." "Organisation saved.") |> Result.mapError Api.toSubmission) form state.form
             in
             case result of
-                Ok _ ->
-                    ( { state | form = Form.markClean next, key = Nothing, conflict = Nothing }, Cmd.map FormMsg cmd, Just (Go (Route.Organisation state.id)) )
+                Ok saved ->
+                    ( { state | form = Form.markClean next, key = Nothing, conflict = Nothing }, Cmd.map FormMsg cmd, Just (Go (Route.Organisation saved.organisation.id)) )
 
                 Err error ->
                     ( { state
@@ -288,7 +309,15 @@ save context state =
             ( { state | form = attempt.state, key = Just key, writes = writes }
             , Cmd.batch
                 [ Cmd.map FormMsg attempt.cmd
-                , Api.write l "PUT" key (path state.id) (encode loaded.version request.values) Organisations.detail (Saved request.ticket)
+                , (if state.id == newId then
+                    Api.write l "POST" key "/api/organisations"
+
+                   else
+                    Api.write l "PUT" key (path state.id)
+                  )
+                    (encode loaded.version request.values)
+                    Organisations.detail
+                    (Saved request.ticket)
                 ]
             , Nothing
             )
@@ -300,7 +329,9 @@ save context state =
 encode : Int -> Values -> E.Value
 encode version values =
     E.object
-        [ ( "plan", E.string values.plan )
+        [ ( "name", E.string values.name )
+        , ( "domain", E.string (Maybe.withDefault "" values.domain) )
+        , ( "plan", E.string values.plan )
         , ( "mrrMinor", Money.encodeMinor values.mrr )
         , ( "accountManagerId", values.manager |> Maybe.map E.int |> Maybe.withDefault E.null )
         , ( "notes", E.string (Maybe.withDefault "" values.notes) )
@@ -323,7 +354,7 @@ askChange l state before =
     else
         case ( plan, Remote.toMaybe state.loaded ) of
             ( Just chosen, Just loaded ) ->
-                if chosen == loaded.organisation.plan then
+                if state.id == newId || chosen == loaded.organisation.plan then
                     ( { state | change = Remote.NotAsked }, Cmd.none )
 
                 else
@@ -359,7 +390,9 @@ failed result =
 
 
 type OField
-    = FPlan
+    = FName
+    | FDomain
+    | FPlan
     | FMrr
     | FManager
     | FNotes
@@ -370,6 +403,12 @@ conflictIds =
     Ids.list
         (\field ->
             case field of
+                FName ->
+                    "name"
+
+                FDomain ->
+                    "domain"
+
                 FPlan ->
                     "plan"
 
@@ -382,7 +421,7 @@ conflictIds =
                 FNotes ->
                     "notes"
         )
-        [ FPlan, FMrr, FManager, FNotes ]
+        [ FName, FDomain, FPlan, FMrr, FManager, FNotes ]
 
 
 type alias Three a =
@@ -392,7 +431,7 @@ type alias Three a =
 {-| The three versions of every field. Nobody as account manager is id 0 here, so clearing
 the field is a choice like any other.
 -}
-threeWays : Organisations.Detail -> Organisations.Detail -> State -> { plan : Three String, mrr : Three Money, manager : Three Int, notes : Three String }
+threeWays : Organisations.Detail -> Organisations.Detail -> State -> { name : Three String, domain : Three String, plan : Three String, mrr : Three Money, manager : Three Int, notes : Three String }
 threeWays base theirs state =
     let
         f =
@@ -401,7 +440,9 @@ threeWays base theirs state =
         three get yours =
             { base = Just (get base), yours = yours, theirs = Just (get theirs) }
     in
-    { plan = three (.organisation >> .plan) (Form.get f.plan state.form)
+    { name = three (.organisation >> .name) (Just (Form.get f.name state.form))
+    , domain = three (.organisation >> .domain) (Just (Form.get f.domain state.form))
+    , plan = three (.organisation >> .plan) (Form.get f.plan state.form)
     , mrr = three (.organisation >> .mrr) (Form.get f.mrr state.form)
     , manager = three (.organisation >> .accountManagerId >> Maybe.withDefault 0) (Just (Form.get f.manager state.form |> Maybe.withDefault 0))
     , notes = three .notes (Just (Form.get f.notes state.form))
@@ -440,6 +481,8 @@ applyMerge l base theirs state =
                     draft
     in
     state.form
+        |> put identity FName three.name (Maybe.withDefault "" >> Form.set f.name)
+        |> put identity FDomain three.domain (Maybe.withDefault "" >> Form.set f.domain)
         |> put (Copy.planName l) FPlan three.plan (Form.set f.plan)
         |> put (Money.toString l) FMrr three.mrr (Form.set f.mrr)
         |> put (managerName l state)
@@ -467,13 +510,19 @@ view settings state =
         l =
             Settings.locale settings
 
-        name =
-            Remote.toMaybe state.loaded |> Maybe.map (.organisation >> .name) |> Maybe.withDefault (Route.title l (Route.Organisation state.id))
+        ( title, parent ) =
+            if state.id == newId then
+                ( Route.title l Route.OrganisationNew, Route.Organisations "" )
+
+            else
+                ( Copy.p l "Rediger " "Edit " ++ (Remote.toMaybe state.loaded |> Maybe.map (.organisation >> .name) |> Maybe.withDefault (Route.title l (Route.Organisation state.id)))
+                , Route.Organisation state.id
+                )
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title (Copy.p l "Rediger " "Edit " ++ name)
-            , PageHeader.backLink (Route.back l (Route.Organisation state.id))
+            [ PageHeader.title title
+            , PageHeader.backLink (Route.back l parent)
             ]
         , Layout.stack [ Layout.gap 4, Layout.id "organisation-form-body" ]
             (RemoteView.view
@@ -506,8 +555,10 @@ formCard settings state =
             Form.bind l FormMsg form state.form
     in
     Card.view []
-        [ FormLayout.view [ FormLayout.id "organisation-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.p l "Rediger organisasjonen" "Edit the organisation") ]
+        [ FormLayout.view [ FormLayout.id "organisation-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.p l "Organisasjonen" "The organisation") ]
             [ Form.summary bound
+            , Form.textInput bound f.name [ TextInput.settings settings ]
+            , Form.textInput bound f.domain [ TextInput.hint (Copy.p l "Det som står etter @ i e-postadressene deres." "The part after @ in their email addresses."), TextInput.settings settings ]
             , Form.select bound f.plan (Remote.Loaded (List.map (\plan -> Select.option plan (Copy.planName l plan)) [ "standard", "business", "enterprise" ])) [ Select.settings settings ]
             , changeNote settings state
             , Form.moneyInput bound f.mrr [ MoneyInput.settings settings ]
@@ -521,7 +572,12 @@ formCard settings state =
                 , Layout.spacer
                 , Button.view
                     [ Button.primary, Button.submit, Button.id "organisation-submit", Button.loading (saving state), Button.settings settings ]
-                    (Copy.p l "Lagre endringene" "Save changes")
+                    (if state.id == newId then
+                        Copy.p l "Opprett organisasjonen" "Create organisation"
+
+                     else
+                        Copy.p l "Lagre endringene" "Save changes"
+                    )
                 ]
             ]
         ]
@@ -591,7 +647,9 @@ conflictView settings base theirs state =
         , ids = conflictIds
         , fields =
             Remote.Loaded
-                [ ConflictResolver.fieldWith (Copy.planName l) FPlan (Copy.plan l) three.plan
+                [ ConflictResolver.field FName (Copy.nameLabel l) three.name
+                , ConflictResolver.field FDomain (Copy.domain l) three.domain
+                , ConflictResolver.fieldWith (Copy.planName l) FPlan (Copy.plan l) three.plan
                 , ConflictResolver.fieldWith (Money.toString l) FMrr "MRR" three.mrr
                 , ConflictResolver.fieldWith (managerName l state) FManager (Copy.p l "Kundeansvarlig" "Account manager") three.manager
                 , ConflictResolver.field FNotes (FormText.notesLabel l) three.notes
