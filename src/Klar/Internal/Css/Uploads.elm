@@ -29,6 +29,7 @@ css =
         , "align-items: center;color: var(--klar-green-700)}.klar-upload-queue__status--failed{color: var(--klar-red-700)}"
         , ".klar-upload-queue__detail{white-space: pre-line}.klar-upload-queue__invalid{margin: 0;padding: var(--klar-space-3);"
         , "color: var(--klar-red-700);background: var(--klar-surface-subtle);border: 1px solid var(--klar-border)}"
+        , ".klar-upload-queue__staging-actions + .klar-upload-queue__invalid{margin-block-start: var(--klar-space-3)}"
         , ".klar-upload-queue__progress{display: block;inline-size: 100%;min-inline-size: 0;block-size: var(--klar-space-2);"
         , "accent-color: var(--klar-primary);border: 0;border-radius: var(--klar-radius-full);overflow: hidden;"
         , "background: var(--klar-surface-sunken)}.klar-upload-queue__progress::-webkit-progress-bar{background: var(--klar-surface"

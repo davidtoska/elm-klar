@@ -8,6 +8,7 @@ import Json.Encode as Encode
 import Klar.FileDrop as FileDrop
 import Klar.Format as Format
 import Klar.Ids as Ids
+import Klar.Internal.Css.Uploads as Uploads
 import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Settings as Settings
@@ -218,6 +219,28 @@ suite =
 
                         Ok state ->
                             view [ Upload.accept [ "image/*" ] ] [] state |> Query.fromHtml |> Query.has [ S.text "File rules changed. Clear the selection and choose files again before adding them." ]
+            , test "the rules notice follows the buttons and is kept off them, while the notice after the bar stays flush" <|
+                \_ ->
+                    case pick [] [ sample ] (Upload.init "uploads") of
+                        Err message ->
+                            Expect.fail message
+
+                        Ok state ->
+                            Expect.all
+                                [ \_ ->
+                                    view [ Upload.maxSize 1199 ] [] state
+                                        |> Query.fromHtml
+                                        |> Query.children []
+                                        |> Expect.all
+                                            [ Query.index 1 >> Query.has [ S.class "klar-upload-queue__staging-actions" ]
+                                            , Query.index 2 >> Query.has [ S.class "klar-upload-queue__invalid" ]
+                                            ]
+                                , \_ ->
+                                    Uploads.css
+                                        |> String.contains ".klar-upload-queue__staging-actions + .klar-upload-queue__invalid"
+                                        |> Expect.equal True
+                                ]
+                                ()
             , test "switching rules back cannot admit files selected under a broader intervening policy" <|
                 \_ ->
                     let

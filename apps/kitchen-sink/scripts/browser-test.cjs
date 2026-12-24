@@ -146,8 +146,8 @@ fs.mkdirSync(screenshots,{recursive:true});
     await go('Files');
     await page.locator('input[type=file]').setInputFiles({name:'browser-upload.txt',mimeType:'text/plain',buffer:Buffer.from('Browser upload bytes')});
     const card=page.locator('#component-UploadQueue');
-    const add=card.getByRole('button',{name:'Add files to queue',exact:true});
-    if(await add.isVisible()) await add.click();
+    // One chosen file reads "Add file to queue". No isVisible guard: a missing button must fail here.
+    await card.getByRole('button',{name:/^Add files? to queue$/}).click();
     await card.getByRole('button',{name:/Start/}).first().click();
     await card.getByText('Completed',{exact:true}).waitFor();
   });
