@@ -158,7 +158,8 @@ type Config[U Account] struct {
 	// as for any record. Any Problem (a closed tenant: c.Fail(409, ...)) is answered as it
 	// is. Two exceptions: on GET and DELETE /api/session an error is set aside and the
 	// request goes on in no tenant, so a member of a closed tenant can still see why and
-	// sign out; at sign-in sql.ErrNoRows refuses the sign-in as a wrong password would.
+	// sign out; at sign-in, which asks it too (of the user who signs in), sql.ErrNoRows
+	// refuses the sign-in as a wrong password would, and a Problem refuses it as it is.
 	Tenant func(c *Ctx[U], tenant int64) (int64, U, error)
 
 	// SessionPolicy is the application's rule for a session, asked on every request that

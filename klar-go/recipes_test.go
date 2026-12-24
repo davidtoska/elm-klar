@@ -104,9 +104,10 @@ func TestActingForSomeoneElse(t *testing.T) {
 		u := &agent{}
 		return u, db.QueryRow(`SELECT id,name,role FROM users WHERE id=?`, id).Scan(&u.ID, &u.Name, &u.Role)
 	}
+	mayChange := map[string]bool{"POST /api/session": true, "POST /api/leave": true}
 	app, err := Open(Config[*agent]{
 		Name: "orders", Database: filepath.Join(t.TempDir(), "a.sqlite"),
-		Migrations: []Migration{testMigrations[0], {2, "acting", `CREATE TABLE acting(user_id INTEGER PRIMARY KEY, as_id INTEGER NOT NULL, locked INTEGER NOT NULL DEFAULT 0)`}},
+		Migrations: []Migration{testMigrations[0], {2, "acting", `CREATE TABLE acting(user_id INTEGER PRIMARY KEY, as_id INTEGER NOT NULL, ends_at TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0)`}},
 		Now:        func() time.Time { return h.now },
 		LoadUser:   load,
 		Credentials: func(db DB, email string) (id int64, hash string, err error) {
@@ -115,14 +116,14 @@ func TestActingForSomeoneElse(t *testing.T) {
 		Session: func(c *Ctx[*agent]) (any, error) { return map[string]any{"name": c.User.Name}, nil },
 		Tenant: func(c *Ctx[*agent], tenant int64) (int64, *agent, error) {
 			var id, locked int64
-			err := c.DB.QueryRow(`SELECT as_id,locked FROM acting WHERE user_id=?`, c.User.ID).Scan(&id, &locked)
+			err := c.DB.QueryRow(`SELECT as_id,locked FROM acting WHERE user_id=? AND ends_at>?`, c.User.ID, c.Now().UTC().Format(time.RFC3339)).Scan(&id, &locked)
 			if err == sql.ErrNoRows {
 				return 0, c.User, nil
 			}
 			if err != nil {
 				return 0, nil, err
 			}
-			if locked == 1 {
+			if locked == 2 || locked == 1 && c.R.Method != "GET" && !mayChange[c.R.Pattern] {
 				return 0, nil, c.Fail(403, "readOnly", "x", "x")
 			}
 			as, err := load(c.DB, id)
@@ -151,9 +152,13 @@ func TestActingForSomeoneElse(t *testing.T) {
 		return nil, c.Audit("order.touch", "order", 1, "Touched", detail)
 	})
 	app.Route("POST /api/none", "nobody.may", func(c *Ctx[*agent]) (any, error) { return nil, nil })
-	app.Route("GET /api/who", Anyone, func(c *Ctx[*agent]) (any, error) { return map[string]bool{"known": c.User != nil}, nil })
+	app.Route("POST /api/who", Anyone, func(c *Ctx[*agent]) (any, error) { return map[string]bool{"known": c.User != nil}, nil })
 	app.Route("POST /api/leave", SignedIn, func(c *Ctx[*agent]) (any, error) {
-		if _, err := c.DB.Exec(`DELETE FROM acting WHERE user_id=?`, c.User.Actor.ID); err != nil {
+		real := c.User
+		if c.User.Actor != nil {
+			real = c.User.Actor
+		}
+		if _, err := c.DB.Exec(`DELETE FROM acting WHERE user_id=?`, real.ID); err != nil {
 			return nil, err
 		}
 		if err := c.Audit("support.end", "user", c.User.ID, "Ended", nil); err != nil {
@@ -169,28 +174,53 @@ func TestActingForSomeoneElse(t *testing.T) {
 	}
 	h.signIn("ada@example.com")
 	h.call("POST", "/api/touch", "", "Idempotency-Key", "1").expect(t, 403, "forbidden")
-	set(`INSERT INTO acting(user_id,as_id) VALUES(1,2)`)
+	set(`INSERT INTO acting(user_id,as_id,ends_at) VALUES(1,2,'2026-12-15T10:00:00Z')`)
 	h.call("POST", "/api/touch", "", "Idempotency-Key", "2").expect(t, 200, "") // the customer's permission
 	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action='order.touch' AND user_id=1 AND user_name='Ada' AND detail='{"address":"192.0.2.1","onBehalfOf":2}'`); n != 1 {
 		t.Fatalf("the row of the real user: %d", n)
 	}
-	// The rule comes before the permission; the session routes go on as the real user.
+	// The rule comes before the permission; what it lets through goes on as the customer.
 	set(`UPDATE acting SET locked=1`)
 	h.call("POST", "/api/none", "", "Idempotency-Key", "3").expect(t, 403, "readOnly")
-	if a := h.call("GET", "/api/session", ""); a.json["name"] != "Ada" {
+	if a := h.call("GET", "/api/session", ""); a.json["name"] != "Kari" {
 		t.Fatalf("GET /api/session: %s", a.body)
 	}
-	if a := h.call("GET", "/api/who", ""); a.json["known"] != false {
-		t.Fatalf("an Anyone route: %s", a.body)
-	}
-	set(`UPDATE acting SET locked=0`)
-	h.call("POST", "/api/leave", "", "Idempotency-Key", "4").expect(t, 200, "")
+	// Signing out and in again works under the rule, and so does the route that ends the acting.
+	h.call("DELETE", "/api/session", "", "Idempotency-Key", "4").expect(t, 204, "")
+	h.signIn("ada@example.com")
+	h.call("POST", "/api/leave", "", "Idempotency-Key", "5").expect(t, 200, "")
 	if h.cookie != nil || h.count(`SELECT count(*) FROM klar_sessions`) != 0 || h.count(`SELECT count(*) FROM acting`) != 0 {
 		t.Fatal("the application's sign-out did not end the session and the acting")
 	}
-	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action IN ('support.end','auth.logout') AND user_id=1 AND user_name='Ada'`); n != 2 {
-		t.Fatalf("rows of the sign-out: %d", n)
+	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action IN ('support.end','auth.logout') AND user_id=1 AND user_name='Ada'`); n != 3 {
+		t.Fatalf("rows of the sign-outs: %d", n)
 	}
+	// An acting past its end is nobody, whatever became of its row: the user is themselves,
+	// under no rule, and can sign out, sign in and clear it.
+	h.signIn("ada@example.com")
+	set(`INSERT INTO acting(user_id,as_id,ends_at,locked) VALUES(1,2,'2026-12-15T10:00:00Z',1)`)
+	h.now = h.now.Add(time.Hour)
+	h.call("POST", "/api/touch", "", "Idempotency-Key", "6").expect(t, 403, "forbidden")
+	h.call("DELETE", "/api/session", "", "Idempotency-Key", "7").expect(t, 204, "")
+	h.signIn("ada@example.com")
+	if a := h.call("GET", "/api/session", ""); a.json["name"] != "Ada" {
+		t.Fatalf("after the end: %s", a.body)
+	}
+	h.call("POST", "/api/leave", "", "Idempotency-Key", "8").expect(t, 200, "")
+	// A rule with no exceptions refuses the sign-in too, and makes an Anyone route anonymous;
+	// only GET and DELETE /api/session go on, as the real user.
+	h.signIn("ada@example.com")
+	set(`INSERT INTO acting(user_id,as_id,ends_at,locked) VALUES(1,2,'2026-12-15T12:00:00Z',2)`)
+	h.call("POST", "/api/leave", "", "Idempotency-Key", "11").expect(t, 403, "readOnly")
+	if a := h.call("GET", "/api/session", ""); a.json["name"] != "Ada" {
+		t.Fatalf("GET /api/session under the rule: %s", a.body)
+	}
+	h.call("POST", "/api/who", "", "Idempotency-Key", "9").expect(t, 200, "")
+	if h.count(`SELECT count(*) FROM klar_audit WHERE summary='POST /api/who' AND user_id IS NULL`) != 1 {
+		t.Fatal("an Anyone route the rule refuses is not anonymous")
+	}
+	h.call("DELETE", "/api/session", "", "Idempotency-Key", "10").expect(t, 204, "")
+	h.call("POST", "/api/session", `{"email":"ada@example.com","password":"secret"}`).expect(t, 403, "readOnly")
 }
 
 // The list of doc.go's "Tables": what the package writes by itself.

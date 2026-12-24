@@ -368,7 +368,7 @@
 // [Ctx.SignIn] for it: the session would be the customer's, and so every row in the log.
 //
 //	Tenant: func(c *klar.Ctx[*User], tenant int64) (int64, *User, error) {
-//		as, err := actingFor(c.DB, c.User.ID) // nil for nobody
+//		as, err := actingFor(c.DB, c.User.ID, c.Now()) // nil for nobody, or past its end time
 //		if err != nil || as == nil {
 //			return 0, c.User, err
 //		}
@@ -400,18 +400,34 @@
 //
 // The rows the package writes itself (see Tables) have no such detail.
 //
-// A rule for every request (no changes while acting for someone, a time limit on it) is a
-// Problem from Config.Tenant, which runs after the session is read and before the permission is
-// asked. It holds on every route with a session except GET and DELETE /api/session, which go on
-// as the real user in no tenant; on an [Anyone] route the request becomes anonymous instead of
-// refused. A rule about the session itself is [Config].SessionPolicy, asked before Config.Tenant
-// and with the user LoadUser gave.
+// Give the acting an end time, and let one past it count as nobody, as above: Config.Tenant
+// answers c.User. Never answer a Problem for it: the row outlives the session, so the user
+// could neither end the acting nor sign in again.
+//
+// A rule for every request (no changes while acting for someone) is a Problem from
+// Config.Tenant, which runs after the session is read and before the permission is asked. It
+// holds on every route with a session, and on the sign-in: POST /api/session and [Ctx.SignIn]
+// ask Config.Tenant for the user who signs in. Only GET and DELETE /api/session set it aside
+// and go on as the real user in no tenant; on an [Anyone] route the request becomes anonymous
+// instead of refused. So the rule must let through the sign-in and the application's own route
+// that ends the acting:
+//
+//	var whileActing = map[string]bool{"POST /api/session": true, "POST /api/acting/end": true}
+//
+//	// in Config.Tenant, when as is not nil
+//	if c.R.Method != "GET" && !whileActing[c.R.Pattern] {
+//		return 0, nil, c.Fail(403, "readOnly", "You cannot change anything while acting for someone.", "Du kan ikke endre noe mens du opptrer for noen andre.")
+//	}
+//
+// In the route that ends the acting the real user is c.User.Actor, or c.User when Actor is nil
+// (the acting reached its end time first). A rule about the session itself is
+// [Config].SessionPolicy, asked before Config.Tenant and with the user LoadUser gave.
 //
 // A sign-out that must do more (end the acting, write a row about it) is a route of the
 // application's own that does its work and ends with [Ctx.SignOut], and the client calls that
 // route instead of DELETE /api/session. The package's route still answers, and a session may
 // end with no request at all (after twelve hours, or by [EndSessions]), so nothing may depend
-// on that work having run: give the acting its own end time and check it in Config.Tenant.
+// on that work having run: the end time is what ends an acting nobody ended.
 //
 // # The client
 //
@@ -616,8 +632,8 @@
 //
 // A database migrated before the package, with a table migrations of versions 1 to n, is
 // taken over on the first Open; the old table stays as migrations_before_klar. So is one whose
-// own table is called schema_migrations and lacks the package's columns; it is rebuilt in
-// place (see [Migration]).
+// own table is called schema_migrations, rebuilt in place when its shape is not the package's
+// (see [Migration]).
 //
 // # Tests
 //

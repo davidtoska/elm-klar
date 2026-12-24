@@ -68,11 +68,12 @@ func (t *changeTx) Exec(query string, args ...any) (sql.Result, error) {
 //
 // An old table that is already called schema_migrations is taken over by the same rule: it
 // has a version column, no others than applied_at or at and name, and exactly the versions 1
-// to n that the build knows. It is then rebuilt in the package's shape, with the versions and
-// their times kept and the names of Config.Migrations. Since the package needs that name for
-// its own table, any other shape (a gap, more versions than the build has, a column the
-// package does not know) is an error from Open that says what was found, and the table is
-// left as it is.
+// to n that the build knows. One in the package's own shape (version INTEGER PRIMARY KEY, name
+// TEXT, applied_at TEXT) is used as it is; any other is rebuilt in that shape, with the
+// versions and their times kept and the names of Config.Migrations. Since the package needs
+// that name for its own table, anything else (a gap, a version that is not a whole number,
+// more versions than the build has, a column the package does not know) is an error from Open
+// that says what was found, and the table is left as it is.
 type Migration struct {
 	Version int
 	Name    string
@@ -211,11 +212,17 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 	return nil
 }
 
-// adoptOwn rebuilds a table schema_migrations that an application's own runner made before
-// the package came (CREATE TABLE IF NOT EXISTS in ownTables leaves it as it is). A table with
-// the package's three columns is the package's and is not touched.
+// adoptOwn checks the table schema_migrations, which an application's own runner may have made
+// before the package came (CREATE TABLE IF NOT EXISTS in ownTables leaves it as it is), and
+// rebuilds it when it is not in the package's shape. The versions are read in either case: a
+// gap would make migrate, which goes by the highest, skip a migration that never ran.
 func adoptOwn(db *sql.DB, migrations []Migration, now time.Time) error {
-	if _, ours, err := oldShape(db); err != nil || ours {
+	at, ours, err := oldShape(db)
+	if err != nil {
+		return err
+	}
+	if ours {
+		_, err = oldVersions(db, at, now)
 		return err
 	}
 	tx, err := db.Begin()
@@ -224,37 +231,13 @@ func adoptOwn(db *sql.DB, migrations []Migration, now time.Time) error {
 	}
 	defer tx.Rollback()
 	// Looked at again under the write lock: another process may have rebuilt it meanwhile.
-	at, ours, err := oldShape(tx)
-	if err != nil || ours {
+	if at, ours, err = oldShape(tx); err != nil || ours {
 		return err
 	}
-	rows, err := tx.Query(`SELECT version,` + at + ` FROM schema_migrations ORDER BY version`)
+	times, err := oldVersions(tx, at, now)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var times []string
-	for rows.Next() {
-		var v, when any
-		if err = rows.Scan(&v, &when); err != nil {
-			return err
-		}
-		if n, ok := v.(int64); !ok || n != int64(len(times)+1) {
-			found := fmt.Sprint(v)
-			switch t := v.(type) {
-			case nil:
-				found = "NULL"
-			case string:
-				found = strconv.Quote(t)
-			}
-			return fmt.Errorf("klar: the database has a table schema_migrations of its own that cannot be taken over: it has version %s where %d was expected; its versions must be the whole numbers 1 to n with no gaps, as in Config.Migrations", found, len(times)+1)
-		}
-		times = append(times, oldTime(when, now))
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
 	if len(times) > len(migrations) {
 		return fmt.Errorf("klar: the database has a table schema_migrations of its own with versions 1 to %d, but this build knows only %d: it was made by a newer build, or Config.Migrations does not hold the old migrations", len(times), len(migrations))
 	}
@@ -269,36 +252,74 @@ func adoptOwn(db *sql.DB, migrations []Migration, now time.Time) error {
 	return tx.Commit()
 }
 
-// oldShape reads the columns of schema_migrations. ours is true for the package's own shape;
-// otherwise at is the column that holds the time ("NULL" for none), or the error says which
-// columns stand in the way.
+// oldVersions reads the times (the column at) of the versions in schema_migrations, version 1
+// first. Versions that are not exactly the whole numbers 1 to n are an error.
+func oldVersions(db DB, at string, now time.Time) ([]string, error) {
+	rows, err := db.Query(`SELECT version,` + at + ` FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var times []string
+	for rows.Next() {
+		var v, when any
+		if err = rows.Scan(&v, &when); err != nil {
+			return nil, err
+		}
+		if n, ok := v.(int64); !ok || n != int64(len(times)+1) {
+			found := fmt.Sprint(v)
+			switch t := v.(type) {
+			case nil:
+				found = "NULL"
+			case string:
+				found = strconv.Quote(t)
+			}
+			return nil, fmt.Errorf("klar: the database has a table schema_migrations that cannot be taken over: it has version %s where %d was expected; its versions must be the whole numbers 1 to n with no gaps, as in Config.Migrations", found, len(times)+1)
+		}
+		times = append(times, oldTime(when, now))
+	}
+	return times, rows.Err()
+}
+
+// oldShape reads the columns of schema_migrations. at is the column that holds the time
+// ("NULL" for none). ours is true for the package's own shape: its three columns and no other,
+// with their types and key. The error says which columns stand in the way.
 func oldShape(db DB) (at string, ours bool, err error) {
-	rows, err := db.Query(`SELECT name FROM pragma_table_info('schema_migrations')`)
+	rows, err := db.Query(`SELECT name,upper(type),pk FROM pragma_table_info('schema_migrations')`)
 	if err != nil {
 		return "", false, err
 	}
 	defer rows.Close()
 	var columns []string
 	has := map[string]bool{}
+	known, same := true, 0
 	for rows.Next() {
-		var name string
-		if err = rows.Scan(&name); err != nil {
+		var name, kind string
+		var pk int
+		if err = rows.Scan(&name, &kind, &pk); err != nil {
 			return "", false, err
 		}
 		columns = append(columns, name)
-		has[strings.ToLower(name)] = true
+		name = strings.ToLower(name)
+		has[name] = true
+		switch name {
+		case "version":
+			if kind == "INTEGER" && pk == 1 {
+				same++
+			}
+		case "name", "applied_at":
+			if kind == "TEXT" && pk == 0 {
+				same++
+			}
+		case "at":
+		default:
+			known = false
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return "", false, err
 	}
-	if has["version"] && has["name"] && has["applied_at"] {
-		return "", true, nil
-	}
-	known := has["version"]
-	for name := range has {
-		known = known && (name == "version" || name == "name" || name == "applied_at" || name == "at")
-	}
-	if !known {
+	if !known || !has["version"] {
 		return "", false, fmt.Errorf("klar: the database has a table schema_migrations of its own that cannot be taken over: it has the columns %s; the package takes over one with version, and applied_at or at, and keeps its own versions under that name, so rename the table before Open", strings.Join(columns, ", "))
 	}
 	at = "NULL"
@@ -307,7 +328,7 @@ func oldShape(db DB) (at string, ours bool, err error) {
 	} else if has["at"] {
 		at = "at"
 	}
-	return at, false, nil
+	return at, same == 3 && len(columns) == 3, nil
 }
 
 // adopt takes over a database that an application migrated before it used this package.
