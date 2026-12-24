@@ -1338,7 +1338,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: "approve in another room".
 
-- [x] HASH_N14A (24 Dec 2026: schedule.go, freebusy_api.go, Page/EventEdit/Availability.elm, browser-availability.test.mjs 3/3; suggestions are served and tested, their screen is N14b) **N14a Free/busy, suggestions, availability in the editor** (sonnet; needs N11a)
+- [x] 899216e3 (24 Dec 2026: schedule.go, freebusy_api.go, Page/EventEdit/Availability.elm, browser-availability.test.mjs 3/3; suggestions are served and tested, their screen is N14b) **N14a Free/busy, suggestions, availability in the editor** (sonnet; needs N11a)
   Goal: conflicts are visible before the save.
   Server: `schedule.go` (busy union, gaps, the ranking and exclusions of section 5 C; pure functions), `freebusy_api.go`: `GET api/freebusy`, `GET api/suggestions` on `busyOf`.
   Client: the availability list under the guest field with the "n of m free" line; `Api/Schedule.elm`.
