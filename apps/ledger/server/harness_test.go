@@ -154,6 +154,7 @@ func newHarnessSized(t *testing.T, size seedSize) *harness {
 type reply struct {
 	status int
 	body   map[string]any
+	raw    string
 	header http.Header
 }
 
@@ -199,7 +200,7 @@ func (h *harness) login(email, password string) reply {
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
 	recordRoute(req)
-	out := reply{status: rec.Code, header: rec.Header()}
+	out := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == sessionCookie {
@@ -250,7 +251,7 @@ func (h *harness) call(token, method, path string, body any, key string) reply {
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
 	recordRoute(req)
-	out := reply{status: rec.Code, header: rec.Header()}
+	out := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
 }

@@ -102,7 +102,7 @@ test('C3 again: every route in Norwegian, dark and compact is clean and has no E
       '/customers', '/customers/new', `/customers/${customer}`, `/customers/${customer}?tab=statement`, `/customers/${customer}?tab=history`, `/customers/${customer}/edit`,
       '/suppliers', '/suppliers/new', `/suppliers/${supplier}`, `/suppliers/${supplier}/edit`,
       '/invoices', '/invoices/new', `/invoices/${invoice}`, `/invoices/${invoice}/credit`, `/invoices/${note}`, `/invoices/${draft}/edit`, '/reminders',
-      '/bills', '/bills/new', `/bills/${bill}`, '/products', '/bank', '/bank/import', '/bank/reconcile/1', '/bank/rules', '/periods', `/periods/${period}`,
+      '/bills', '/bills/new', '/bills/pay', '/bills/pay/1', `/bills/${bill}`, '/products', '/bank', '/bank/import', '/bank/reconcile/1', '/bank/rules', '/periods', `/periods/${period}`,
       '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/vat', '/reports/vat/2026-T5', '/reports/aged', '/reports/aged?side=payables',
       '/budget', '/budget/2025', '/admin/rates', '/audit', '/notifications', '/search?q=nord', '/settings', '/settings/profile', '/no-such-page'],
     [INGRID.email]: ['/admin/company', '/admin/users', '/admin/roles'],

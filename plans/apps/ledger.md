@@ -58,10 +58,14 @@ Tail, in this order (taken only while the closing rule below allows):
 - [x] S31 Products, company settings, exchange rate table. needs: S13 021061a6 (T5, C6 and the roles in browser-setup; the reminder fee came with S29)
 - [x] S32 Corrected VAT return. needs: S20 c4e4ec97 (migration 23; T6 in browser-vat; the diff is per code, since the last filing while the term is open)
 
+Depth, from "Discovered" (designed here, small):
+
+- [x] S36 Supplier payment run. needs: S27 (migration 28; `/bills/pay` and `/bills/pay/:id`: approved bills ticked, day, account, balance against earlier runs, bank file as CSV, cancel while nothing is paid; score 95 for a bill in a run; posts nothing; roles in TestPaymentRunRoles and browser-payruns)
+
 Closing (always run, last):
 
 - [x] S33 Language, dark, density, narrow and keyboard pass. needs: S24 d85f68dc (C3 a second time in Norwegian + dark + compact with a search for English text, J11, J12, focus, in browser-language; C14 and C9 over 42 routes)
-- [x] S34 Performance and hardening on the full seed. needs: S33 f6bde2bd + HASH34 (migration 27, embed, perf.mjs, TestListBudgets, TestDefaultListsUseIndexes, TestEveryRouteIsHitByATest, coverage 78.6 %; second part: seed 11-13 s of 15 s in five runs of the test on a half busy machine, 16-25 s when other builds fill it, where the code before took 22-32 s; perf.mjs all within budget; main.js 6.7 MB of 3.5 stays missed, 4.4 MB of it is Klar)
+- [x] S34 Performance and hardening on the full seed. needs: S33 f6bde2bd + 631e6d73 (migration 27, embed, perf.mjs, TestListBudgets, TestDefaultListsUseIndexes, TestEveryRouteIsHitByATest, coverage 78.6 %; second part: seed 11.0-13.1 s of 15 s in three runs of the test alone, 16-25 s (red) when other builds fill the machine, where the code before took 22-32 s; perf.mjs all within budget; main.js 6.7 MB of 3.5 stays missed, 4.4 MB of it is Klar)
 - [x] S35 Measure against the bar and close gaps. needs: S34 c8c85bc9 (J14 in both languages, README tour, deploy and the bar, FINDINGS per gap; two misses with their reason in section 11: seed time, main.js)
 
 Rules for the orchestrator:
@@ -2073,7 +2077,7 @@ server-side permission checks; S33-S35.
 - Plan review, 14 Dec: bill documents (an `attachments` table, `UploadQueue` on the bill
   form, a server-drawn SVG for seeded bills, the document beside the approver's decision).
   One slice, after S27.
-- Plan review, 14 Dec: supplier payment run (`/bills/pay`: select approved bills, total
+- (built as S36) Plan review, 14 Dec: supplier payment run (`/bills/pay`: select approved bills, total
   against the bank balance, a remittance CSV, status `scheduled`, score 95 for a
   scheduled item). One slice, after S27.
 - Plan review, 14 Dec: recurring journal entries (monthly-on-day and weekly rules only,

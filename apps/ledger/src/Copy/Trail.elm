@@ -22,7 +22,9 @@ detail : Locale -> String -> String
 detail locale text =
     List.foldl (\( en, nb ) -> String.replace en (Locale.pick locale { en = en, nb = nb }))
         text
-        [ ( " credited by ", " kreditert med " )
+        [ ( " bills, ", " regninger, " )
+        , ( " bill, ", " regning, " )
+        , ( " credited by ", " kreditert med " )
         , ( " reversed by ", " tilbakeført med " )
         , ( " new lines", " nye linjer" )
         , ( " lines, ", " linjer, " )
@@ -59,6 +61,9 @@ names =
         , ( "bill.approve", { en = "Approved", nb = "Godkjent" } )
         , ( "bill.create", { en = "Entered", nb = "Registrert" } )
         , ( "bill.payment", { en = "Payment registered", nb = "Betaling registrert" } )
+        , ( "bill.schedule", { en = "Put in a payment run", nb = "Lagt i betalingskjøring" } )
+        , ( "paymentrun.create", { en = "Payment run created", nb = "Betalingskjøring opprettet" } )
+        , ( "paymentrun.cancel", { en = "Payment run cancelled", nb = "Betalingskjøring annullert" } )
         , ( "bill.reject", { en = "Rejected", nb = "Avvist" } )
         , ( "bill.reverse", { en = "Reversed", nb = "Tilbakeført" } )
         , ( "bill.submit", { en = "Submitted for approval", nb = "Sendt til godkjenning" } )

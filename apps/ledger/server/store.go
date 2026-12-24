@@ -304,6 +304,7 @@ DROP INDEX invoices_number;
 	{Version: 25, Name: "reminders and what is owed", SQL: remindersSQL},
 	{Version: 26, Name: "partial credit notes, refunds and write-offs", SQL: creditsSQL},
 	{Version: 27, Name: "indexes that answer the reports alone", SQL: reportIndexesSQL},
+	{Version: 28, Name: "payment runs", SQL: paymentRunsSQL},
 }
 
 // reportIndexesSQL puts the amounts into the two indexes the reports read, so a report never

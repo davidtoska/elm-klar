@@ -256,6 +256,8 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 - S35: Norwegian labels wrote both "MVA-kode" and "Mva-kode"; they are now "Mva-kode" (the suffix of an organisation number stays "MVA"). The demo found no other fault.
 
+- S36: no library gap. `Table.rowDisabled` keeps a bill that cannot be paid out of "select all", `Spec.serverKey` put the refused day on its field, and `Link.serverFile` made the bank file a plain link.
+
 ## The gaps of plan section 8, at the end (24 December 2026)
 
 | Gap | State |

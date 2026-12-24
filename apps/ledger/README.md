@@ -16,6 +16,8 @@ Corrected VAT return (S32): migration 23 `vat_return_versions` (one row per file
 
 Bank rules (S28): migration 24 `bank_rules`; `server/bank_rules.go` (the whitelist of the rule's JSON, `matches`, CRUD, `/order`, `/test`, `/draft?line=`), `bank_rules_apply.go` (a savepoint per line; `POST /api/bank/rules/apply` and the commit of an import), `seed_rules.go` (12 rules). Client `Page/BankRules.elm`, `Page/BankRuleForm.elm`. Go: `TestRuleShapeWhitelist`, `TestRuleCrudOrderAndRoles`, `TestRuleSuggestsAndCounts`, `TestRuleAutoApply`, `TestRuleRefusedPostingLeavesLineOpen`; `scripts/browser-rules.test.mjs` 4 cases (T2).
 
+Payment runs (S36): migration 28 (`payment_runs`, `payment_run_items`); `server/payment_runs.go` (`GET /api/payment-runs`, `/payable`, `/{id}`, `/{id}/remittance.csv`; `POST /api/payment-runs`, `/{id}/cancel`), `paymentRunCore` shared with the seed (PR-000001 with two bills); client `Page/PaymentRuns.elm` and `Page/PaymentRun.elm`, held by `Page/Setup.elm`. Tests: `payment_runs_test.go`, `scripts/browser-payruns.test.mjs` (4 cases, five roles).
+
 Reminders and aged balances (S29): migration 25 (`reminders`, `reminder_runs`, `invoices.fees`, `credited_amount`, `outstanding` and the hold, `company.reminder_fee` and `reminder_fee_max`); `server/reminders.go`, `server/aged.go`, `seed_reminders.go`. Client `Page/Reminders.elm`, `Page/Aged.elm`, `Page/SalesPrint.elm` (both letters), `Page/InvoiceReminders.elm` (the card of the invoice page). Go: `TestAgedEqualsControlAccount`, `TestReminderTimingAndFee`, `TestReminderCancel`, `TestHoldExcludesFromRun`; `scripts/browser-reminders.test.mjs` 5 cases (T3).
 
 Languages, dark, narrow and keys (S33): `scripts/browser-language.test.mjs` opens every built route in Norwegian, dark and compact and fails on any English text of `src/Copy`; it refuses every form in Norwegian, pays an invoice in Norwegian and dark (J11), reconciles and closes with keys only (J12), and checks that six dialogs give the focus back. `scripts/browser-narrow.test.mjs` opens 42 routes at 390 px. `TestNorwegianMessages` has one refused request in each of sixteen places.
@@ -104,7 +106,7 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 ```sh
 npm test               # go test ./server (temporary databases; the tests of the full seed need one to two minutes, `-short` skips them)
 node scripts/perf.mjs  # the budgets of "Against the bar" over HTTP on the full seed (--small, --no-fail)
-npm run test:browser   # the 24 browser files one after the other (118 cases, about ten minutes); needs Chrome or Edge
+npm run test:browser   # the 25 browser files one after the other (122 cases, about ten minutes); needs Chrome or Edge
                        # one alone: node --test scripts/browser-demo.test.mjs
 npm run test:elm       # elm-test --offline: routes, decoders, every form (Check.roundTrip), VAT vectors, totals, texts of the log
 npm run verify         # build + go test + elm-test + browser cases
@@ -211,8 +213,8 @@ upper bounds. `node scripts/perf.mjs` prints the whole table.
 | Measure | Bar | Now |
 | --- | --- | --- |
 | Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 209; 78.6 %; 21 to 37 s |
-| Every API route called by a test | all | 159 of 159 (`TestEveryRouteIsHitByATest`) |
-| elm-test; browser cases | 35; 37 | 186; 118 in 24 files |
+| Every API route called by a test | all | 165 of 165 (`TestEveryRouteIsHitByATest`) |
+| elm-test; browser cases | 35; 37 | 188; 122 in 25 files |
 | Lines of code | 30 000 | Elm 45 700, Go 24 500 of which 7 400 tests |
 | Full seed | 15 s, 80 MB | 11 to 13 s with the machine half busy, up to 25 s when other builds fill it; 51.1 MB |
 | Start on an existing database | 2 s | 0.15 s |

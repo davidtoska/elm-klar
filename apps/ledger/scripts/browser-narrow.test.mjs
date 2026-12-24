@@ -42,7 +42,7 @@ async function routes() {
   const account = await first('/api/accounts');
   return ['/', '/accounts', '/journal', '/journal/new', '/customers', '/customers/new', '/invoices', '/invoices/new', `/invoices/${invoice}`,
     `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/bank', '/bank/import', '/periods', '/audit', '/settings',
-    `/invoices/${issued}`, `/invoices/${issued}/credit`, `/accounts/${account}`, `/accounts/${account}/edit`, '/suppliers', '/suppliers/new', `/suppliers/${supplier}`, '/bills', '/bills/new', `/bills/${await first('/api/bills')}`,
+    `/invoices/${issued}`, `/invoices/${issued}/credit`, `/accounts/${account}`, `/accounts/${account}/edit`, '/suppliers', '/suppliers/new', `/suppliers/${supplier}`, '/bills', '/bills/new', '/bills/pay', '/bills/pay/1', `/bills/${await first('/api/bills')}`,
     '/products', '/reminders', '/bank/rules', '/bank/reconcile/1', `/periods/${await first('/api/periods')}`, '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet',
     '/reports/vat', '/reports/vat/2026-T5', '/reports/aged', '/budget', '/admin/rates', '/notifications', '/search?q=nord', '/settings/profile'];
 }

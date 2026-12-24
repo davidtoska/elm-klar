@@ -13,6 +13,7 @@ import Copy
 import Copy.Bills as B
 import Copy.Customers as Words
 import Copy.Lists as Lists
+import Copy.PaymentRuns as P
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -467,7 +468,9 @@ view context model =
     ListKit.frame context
         { title = B.bills locale
         , intro = B.intro locale
-        , actions = ListKit.newButton context "bill.enter" Route.BillNew (B.newBill locale)
+        , actions =
+            Button.view [ Button.secondary, Button.icon Icon.creditCard, Button.id "bill-pay-runs", Button.href (Link.internal (Route.href Route.PaymentRuns)), Button.settings settings ] (P.title locale)
+                :: ListKit.newButton context "bill.enter" Route.BillNew (B.newBill locale)
         }
         (Layout.stack [ Layout.gap 3 ]
             [ tiles settings mayApprove model.summary

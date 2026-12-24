@@ -10,6 +10,14 @@ import "regexp"
 // forms, keyed by the English text; Server.handle applies it. New messages are written
 // with c.say where they are made.
 var nbMessages = map[string]string{
+	"The payment date cannot be in the past.":                                                     "Betalingsdatoen kan ikke være i fortiden.",
+	"The payment date is at most a year ahead.":                                                   "Betalingsdatoen er høyst et år frem.",
+	"Choose the bank account to pay from.":                                                        "Velg bankkontoen det betales fra.",
+	"Choose at least one bill.":                                                                   "Velg minst én regning.",
+	"Pay at most 200 bills in one run.":                                                           "Betal høyst 200 regninger i én kjøring.",
+	"That payment run does not exist.":                                                            "Betalingskjøringen finnes ikke.",
+	"Only a payment run that nothing of is paid can be cancelled.":                                "Bare en betalingskjøring der ingenting er betalt, kan annulleres.",
+	"This payment run is cancelled.":                                                              "Betalingskjøringen er annullert.",
 	"There is nothing left to credit on this invoice.":                                            "Det er ingenting igjen å kreditere på fakturaen.",
 	"Choose at least one line to credit.":                                                         "Velg minst én linje å kreditere.",
 	"This line is not on the invoice.":                                                            "Linjen finnes ikke på fakturaen.",

@@ -81,6 +81,7 @@ type alias Bill =
     , steps : List Step
     , block : String
     , payments : List Payment
+    , run : Maybe { id : Int, number : String, payDate : String }
     , trail : List Audit
     }
 
@@ -125,6 +126,7 @@ billDecoder =
         |> orElse "steps" (Decode.list stepDecoder) []
         |> orElse "block" Decode.string ""
         |> orElse "payments" (Decode.list paymentDecoder) []
+        |> orElse "run" (Decode.nullable runDecoder) Nothing
         |> orElse "trail" (Decode.list auditDecoder) []
 
 
@@ -143,6 +145,14 @@ orElse name decoder fallback =
                         Decode.field name decoder
                 )
         )
+
+
+runDecoder : Decoder { id : Int, number : String, payDate : String }
+runDecoder =
+    Decode.map3 (\id number payDate -> { id = id, number = number, payDate = payDate })
+        (Decode.field "id" Decode.int)
+        (Decode.field "number" Decode.string)
+        (Decode.field "payDate" Decode.string)
 
 
 stepDecoder : Decoder Step

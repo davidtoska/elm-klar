@@ -12,6 +12,7 @@ import Api.Bills exposing (Bill)
 import Copy
 import Copy.Bills as B
 import Copy.Customers as Words
+import Copy.PaymentRuns as P
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
@@ -496,7 +497,7 @@ facts settings b =
             Link.view [ Link.settings settings ] (Link.internal (Route.href route)) label
     in
     Card.view [ Card.title (B.bill locale), Card.headingLevel 2, Card.id "bill-facts" ]
-        [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
+        [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] <|
             [ DescriptionList.html (B.supplier locale) (linked (Route.SupplierDetail b.supplierId) b.supplierName)
             , DescriptionList.text (B.supplierRef locale) b.supplierRef
             , DescriptionList.text (B.billDate locale) (Ui.date settings b.billDate)
@@ -515,6 +516,13 @@ facts settings b =
                 )
             , DescriptionList.maybe (B.memo locale) (filled b.memo)
             ]
+                ++ (case b.run of
+                        Just run ->
+                            [ DescriptionList.html (P.run locale) (linked (Route.PaymentRun run.id) (P.inRun locale run.number (Ui.date settings run.payDate))) ]
+
+                        Nothing ->
+                            []
+                   )
         ]
 
 

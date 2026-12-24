@@ -2,7 +2,8 @@ module Page.Setup exposing (Model, Msg, enter, isDirty, overlays, update, view)
 
 {-| The screens that set the application up, as one page of `Pages`: the products, the company and
 the exchange rates (S31), the users and the roles (S22), and the bank rules (S28). The
-reminders, the aged balances and the two letters (S29), and a new credit note (S30), are held here too, so `Pages` stays small.
+reminders, the aged balances and the two letters (S29), a new credit note (S30) and the payment runs
+(S36) are held here too, so `Pages` stays small.
 -}
 
 import Context exposing (Context)
@@ -13,6 +14,8 @@ import Page.Aged
 import Page.BankRules
 import Page.Company
 import Page.CreditNote
+import Page.PaymentRun
+import Page.PaymentRuns
 import Page.Products
 import Page.Rates
 import Page.Reminders
@@ -34,6 +37,8 @@ type Model
     | Reminders Page.Reminders.Model
     | Letter Page.SalesPrint.Model
     | CreditNote Page.CreditNote.Model
+    | PaymentRuns Page.PaymentRuns.Model
+    | PaymentRun Page.PaymentRun.Model
 
 
 type Msg
@@ -47,6 +52,8 @@ type Msg
     | RemindersMsg Page.Reminders.Msg
     | LetterMsg Page.SalesPrint.Msg
     | CreditNoteMsg Page.CreditNote.Msg
+    | PaymentRunsMsg Page.PaymentRuns.Msg
+    | PaymentRunMsg Page.PaymentRun.Msg
 
 
 {-| Open the screen of a route. `before` is the page that was open: the products list writes its
@@ -86,6 +93,12 @@ enter settings seed query route before =
 
         Route.InvoiceCredit id ->
             Page.CreditNote.init seed settings id |> (\( page, cmd ) -> ( CreditNote page, Cmd.map CreditNoteMsg cmd, NoEffect ))
+
+        Route.PaymentRuns ->
+            Page.PaymentRuns.init seed |> (\( page, cmd ) -> ( PaymentRuns page, Cmd.map PaymentRunsMsg cmd, NoEffect ))
+
+        Route.PaymentRun id ->
+            Page.PaymentRun.init seed id |> (\( page, cmd ) -> ( PaymentRun page, Cmd.map PaymentRunMsg cmd, NoEffect ))
 
         Route.PrintReminder id ->
             Page.SalesPrint.reminder id |> (\( page, cmd ) -> ( Letter page, Cmd.map LetterMsg cmd, NoEffect ))
@@ -143,6 +156,12 @@ update settings msg model =
         ( CreditNoteMsg inner, CreditNote page ) ->
             Page.CreditNote.update settings inner page |> with CreditNote CreditNoteMsg
 
+        ( PaymentRunsMsg inner, PaymentRuns page ) ->
+            Page.PaymentRuns.update settings inner page |> with PaymentRuns PaymentRunsMsg
+
+        ( PaymentRunMsg inner, PaymentRun page ) ->
+            Page.PaymentRun.update settings inner page |> with PaymentRun PaymentRunMsg
+
         _ ->
             ( model, Cmd.none, NoEffect )
 
@@ -161,6 +180,9 @@ isDirty model =
 
         CreditNote page ->
             Page.CreditNote.isDirty page
+
+        PaymentRuns page ->
+            Page.PaymentRuns.isDirty page
 
         _ ->
             False
@@ -183,6 +205,12 @@ overlays settings model =
 
         Reminders page ->
             List.map (Overlay.map RemindersMsg) (Page.Reminders.overlays settings page)
+
+        PaymentRuns page ->
+            List.map (Overlay.map PaymentRunsMsg) (Page.PaymentRuns.overlays settings page)
+
+        PaymentRun page ->
+            List.map (Overlay.map PaymentRunMsg) (Page.PaymentRun.overlays settings page)
 
         _ ->
             []
@@ -220,3 +248,9 @@ view context model =
 
         CreditNote page ->
             Html.map CreditNoteMsg (Page.CreditNote.view context.settings page)
+
+        PaymentRuns page ->
+            Html.map PaymentRunsMsg (Page.PaymentRuns.view context page)
+
+        PaymentRun page ->
+            Html.map PaymentRunMsg (Page.PaymentRun.view context page)

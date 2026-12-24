@@ -85,6 +85,8 @@ try {
   for (const tile of ['cash', 'vat', 'result', 'bank', 'invoiced', 'revenue-costs', 'aged', 'cash-forecast', 'cost-classes', 'receivables', 'close', 'payables', 'for-you'])
     await measure(`dashboard: ${tile}`, 300, accountant, `/api/reports/dashboard/${tile}`);
   for (const report of ['trial-balance', 'profit-loss', 'balance-sheet', 'aged']) await measure(`report: ${report}`, 150, accountant, `/api/reports/${report}`);
+  await measure('bills to pay', 150, accountant, '/api/payment-runs/payable');
+  await measure('payment runs', 150, accountant, '/api/payment-runs');
   await measure('report: VAT terms', 150, accountant, '/api/vat/terms');
   await measure('report: budget', 150, accountant, '/api/budgets/2026');
   await measure('chart of accounts', 150, accountant, '/api/accounts/tree');

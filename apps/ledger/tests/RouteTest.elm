@@ -52,6 +52,8 @@ everyRoute =
     , BillNew
     , BillDetail 6
     , BillEdit 6
+    , PaymentRuns
+    , PaymentRun 3
     , Budget Nothing
     , Budget (Just 2026)
     , Audit

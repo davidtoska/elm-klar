@@ -13,6 +13,7 @@ import Copy.BankRules as BankRules
 import Copy.Bills as Bills
 import Copy.Budget as Budgets
 import Copy.Credits as Credits
+import Copy.PaymentRuns as PaymentRuns
 import Copy.Reconcile as Reconcile
 import Copy.Reminders as R
 import Copy.Setup as Setup
@@ -47,6 +48,8 @@ type Route
     | BillNew
     | BillDetail Int
     | BillEdit Int
+    | PaymentRuns
+    | PaymentRun Int
     | Invoices
     | InvoiceNew
     | InvoiceDetail Int
@@ -136,6 +139,12 @@ section route =
             Bills
 
         BillEdit _ ->
+            Bills
+
+        PaymentRuns ->
+            Bills
+
+        PaymentRun _ ->
             Bills
 
         InvoiceNew ->
@@ -254,6 +263,12 @@ toString route =
 
         BillEdit id ->
             "bills/" ++ String.fromInt id ++ "/edit"
+
+        PaymentRuns ->
+            "bills/pay"
+
+        PaymentRun id ->
+            "bills/pay/" ++ String.fromInt id
 
         Invoices ->
             "invoices"
@@ -406,6 +421,8 @@ parser =
         , Parser.map BillNew (Parser.s "bills" </> Parser.s "new")
         , Parser.map BillDetail (Parser.s "bills" </> Parser.int)
         , Parser.map BillEdit (Parser.s "bills" </> Parser.int </> Parser.s "edit")
+        , Parser.map PaymentRuns (Parser.s "bills" </> Parser.s "pay")
+        , Parser.map PaymentRun (Parser.s "bills" </> Parser.s "pay" </> Parser.int)
         , Parser.map Invoices (Parser.s "invoices")
         , Parser.map InvoiceNew (Parser.s "invoices" </> Parser.s "new")
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
@@ -513,6 +530,12 @@ title locale route =
 
         BillEdit _ ->
             Bills.editBill locale
+
+        PaymentRuns ->
+            PaymentRuns.title locale
+
+        PaymentRun _ ->
+            PaymentRuns.run locale
 
         Invoices ->
             Copy.invoices locale

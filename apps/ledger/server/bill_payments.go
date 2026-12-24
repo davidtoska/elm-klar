@@ -58,6 +58,7 @@ type BillDetail struct {
 	Steps         []BillStep    `json:"steps"`
 	Block         string        `json:"block"`
 	Payments      []BillPayment `json:"payments"`
+	Run           *BillRun      `json:"run"`
 	Trail         []AuditRow    `json:"trail"`
 }
 
@@ -91,6 +92,9 @@ func billDetail(c *Ctx, id int64) (*BillDetail, error) {
 		d.Payments = append(d.Payments, p)
 	}
 	rows.Close()
+	if d.Run, err = scheduledFor(c.db, id); err != nil {
+		return nil, err
+	}
 	d.Trail, err = trailOf(c.db, "bill", id)
 	return d, err
 }
@@ -273,12 +277,12 @@ func mirrorEntry(db DB, userID int64, at string, entryID int64, date, memo, sour
 }
 
 // suggestBills finds the approved bills an outgoing line pays in full: 90 when the line carries the
-// bill's KID, 60 when it names the supplier.
+// bill's KID, 60 when it names the supplier, and 95 for both when the bill is in a payment run.
 func suggestBills(db DB, ln *lineCtx) ([]Suggestion, error) {
 	if ln.Amount >= 0 || ln.Currency != "NOK" {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT b.id,b.number,s.name,b.supplier_ref,b.due_date,b.kid FROM bills b JOIN suppliers s ON s.id=b.supplier_id
+	rows, err := db.Query(`SELECT b.id,b.number,s.name,b.supplier_ref,b.due_date,b.kid,`+scheduledRun+` FROM bills b JOIN suppliers s ON s.id=b.supplier_id
  WHERE b.status='approved' AND b.gross>=? AND b.gross-b.paid_amount=? AND b.bill_date<=? ORDER BY b.due_date,b.id LIMIT 200`, -ln.Amount, -ln.Amount, ln.Date)
 	if err != nil {
 		return nil, err
@@ -288,8 +292,8 @@ func suggestBills(db DB, ln *lineCtx) ([]Suggestion, error) {
 	var out []Suggestion
 	for rows.Next() {
 		s := Suggestion{Kind: "bill", Badge: "bill", Acceptable: true}
-		var kid string
-		if err := rows.Scan(&s.BillID, &s.BillNumber, &s.SupplierName, &s.SupplierRef, &s.BillDue, &kid); err != nil {
+		var kid, run string
+		if err := rows.Scan(&s.BillID, &s.BillNumber, &s.SupplierName, &s.SupplierRef, &s.BillDue, &kid, &run); err != nil {
 			return nil, err
 		}
 		switch name, cp := fold(s.SupplierName), fold(ln.Counterparty); {
@@ -299,6 +303,9 @@ func suggestBills(db DB, ln *lineCtx) ([]Suggestion, error) {
 			s.Score = 60
 		default:
 			continue
+		}
+		if run != "" {
+			s.Score = 95
 		}
 		out = append(out, s)
 	}

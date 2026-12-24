@@ -127,6 +127,7 @@ func (e *seedEnv) billPurchase(date time.Time, net int64, account, who string, a
 func (e *seedEnv) seedBills() error {
 	stamp := e.today.AddDate(0, 0, -3).Format(time.RFC3339)
 	start := monthStart(e.today)
+	run := map[int64]int64{} // two of the five wait in payment run PR-000001
 	for i, dueIn := range []int{-2, 2, 5, 14, 30} {
 		who := domesticSuppliers[(i*3+1)%len(domesticSuppliers)]
 		billed := e.today.AddDate(0, 0, -(4 + 2*i))
@@ -138,10 +139,17 @@ func (e *seedEnv) seedBills() error {
 			due = billed
 		}
 		kid := fmt.Sprintf("%07d", 7_100_000+i*411)
-		if _, err := e.writeBill(seedBill{supplier: e.suppliers[who], name: who, ref: fmt.Sprintf("U-%d", 3100+i), date: e.day(billed), due: e.day(due), text: "Goods for resale",
-			account: e.ids["4300"], vat: "1", net: int64(184_000+i*96_000) / 4 * 4, kid: kid + mod10(kid), author: e.actors[i%2], at: stamp, approve: true}); err != nil {
+		b, err := e.writeBill(seedBill{supplier: e.suppliers[who], name: who, ref: fmt.Sprintf("U-%d", 3100+i), date: e.day(billed), due: e.day(due), text: "Goods for resale",
+			account: e.ids["4300"], vat: "1", net: int64(184_000+i*96_000) / 4 * 4, kid: kid + mod10(kid), author: e.actors[i%2], at: stamp, approve: true})
+		if err != nil {
 			return err
 		}
+		if i == 1 || i == 2 {
+			run[b.ID] = b.Gross
+		}
+	}
+	if _, _, err := paymentRunCore(e.db, e.anna, stamp, e.day(e.today.AddDate(0, 0, 2)), 1, run); err != nil {
+		return err
 	}
 	for i := 0; i < 6; i++ {
 		who := domesticSuppliers[i]
