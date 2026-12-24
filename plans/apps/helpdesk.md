@@ -1888,7 +1888,7 @@ Done:
   dashboard equals the report's for the same 30 days (browser).
   Check: `-run 'TestCsat|TestAgentReport'`.
 
-- [ ] S39 Assistant chat. Tier 2. Model: sonnet. Needs: S35.
+- [x] S39 (1fda072a) Assistant chat. Tier 2. Model: sonnet. Needs: S35.
   Goal: `AiChat` under the proposals. If it is not built, no application shows `AiChat`;
   the README then says so under "Not built".
   Server: migration; intents; chunked runs with cancel.
