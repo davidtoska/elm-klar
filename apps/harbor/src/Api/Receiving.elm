@@ -108,15 +108,15 @@ receive scope key purchase input toMsg =
     Api.command key (scope ("purchases/" ++ purchase.id ++ "/commands")) body Api.Records.outcomeDecoder toMsg
 
 
-receiveTransfer : (String -> String) -> String -> Item -> (Result Failure Outcome -> msg) -> Cmd msg
-receiveTransfer scope key transfer toMsg =
+receiveTransfer : (String -> String) -> String -> String -> Item -> (Result Failure Outcome -> msg) -> Cmd msg
+receiveTransfer scope key reason transfer toMsg =
     let
         body =
             E.object
                 [ ( "id", E.string key )
                 , ( "action", E.string "receive" )
                 , ( "revision", E.int transfer.revision )
-                , ( "fields", E.object [ ( "reason", E.string "Received at the receiving desk" ) ] )
+                , ( "fields", E.object [ ( "reason", E.string reason ) ] )
                 ]
     in
     Api.command key (scope ("transfers/" ++ transfer.id ++ "/commands")) body Api.Records.outcomeDecoder toMsg

@@ -10,6 +10,7 @@ import Api exposing (Failure)
 import Api.Stock exposing (Movement)
 import Context exposing (Context)
 import Copy.Stock as S
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -202,7 +203,7 @@ view ctx config model =
             [ Table.ariaLabel (S.movementList locale)
             , Table.settings settings
             , Table.columns
-                [ Table.text (Table.columnId "at") (S.date locale) (.at >> String.left 16 >> String.replace "T" " ") [ Table.width 150, Table.unsortable ]
+                [ Table.text (Table.columnId "at") (S.date locale) (.at >> Date.Text.moment settings) [ Table.width 150, Table.unsortable ]
                 , Table.text (Table.columnId "kind") (S.kind locale) (.kind >> S.kindLabel locale) [ Table.width 130, Table.unsortable ]
                 , Table.text (Table.columnId "title") (S.product locale) .title [ Table.minWidth 200, Table.unsortable ]
                 , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 120, Table.unsortable ]

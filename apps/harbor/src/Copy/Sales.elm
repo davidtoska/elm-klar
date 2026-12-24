@@ -79,6 +79,7 @@ module Copy.Sales exposing
     , site
     , siteName
     , sites
+    , usualAccess
     , vat
     )
 
@@ -308,7 +309,7 @@ access locale =
 
 accessHint : Locale -> String
 accessHint locale =
-    pick locale "Days and hours, for example \"Weekdays 09:00-16:00\"." "Dager og timer, for eksempel \"Weekdays 09:00-16:00\"."
+    pick locale "Days and hours, for example \"Weekdays 09:00-16:00\"." "Dager og timer, for eksempel «Hverdager 09:00-16:00»."
 
 
 site : Locale -> String
@@ -539,3 +540,10 @@ costChanged locale n =
 noDocuments : Locale -> String
 noDocuments locale =
     pick locale "No documents of this kind yet" "Ingen dokumenter av denne typen ennå"
+
+
+{-| The opening hours a new site starts with.
+-}
+usualAccess : Locale -> String
+usualAccess locale =
+    pick locale "Weekdays 08:00-16:00" "Hverdager 08:00-16:00"

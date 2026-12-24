@@ -13,6 +13,8 @@ import Context exposing (Context)
 import Copy
 import Copy.Quotation as Q
 import Copy.Sales as T
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -230,8 +232,8 @@ view ctx config model =
                     else
                         []
                    )
-                ++ [ Table.text (Table.columnId "date") (Q.validUntilColumn locale) .date [ Table.width 120 ]
-                   , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 120 ]
+                ++ [ Table.text (Table.columnId "date") (Q.validUntilColumn locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
+                   , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 120 ]
                    , Table.text (Table.columnId "owner") (Q.preparer locale) .owner [ Table.width 110 ]
                    , Table.text (Table.columnId "lostReason") (Q.lostReason locale) .lostReason [ Table.width 140 ]
                    ]

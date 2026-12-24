@@ -335,6 +335,9 @@ stepLabel locale status =
         "received" ->
             pick locale "Received" "Mottatt"
 
+        "partially received" ->
+            pick locale "Partially received" "Delvis mottatt"
+
         other ->
             other
 

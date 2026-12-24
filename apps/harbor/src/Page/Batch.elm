@@ -11,7 +11,9 @@ import Api.Stock exposing (Batch)
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Status as Status
 import Copy.Stock as S
+import Date.Text
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -110,7 +112,7 @@ body config ctx batch =
             Table.text (Table.columnId key) label (Tuple.second >> read) (Table.unsortable :: extra)
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone batch.status) (Copy.state locale ++ ": " ++ batch.status) ]
+        [ Badge.status (Ui.statusTone batch.status) (Copy.state locale ++ ": " ++ Status.name locale batch.status) ]
     , if batch.inScope then
         Html.text ""
 
@@ -150,7 +152,7 @@ body config ctx batch =
                 (S.shipmentsAffected locale)
                 batch.shipments
                 [ Table.link (Table.columnId "title") (S.shipmentsAffected locale) { text = Tuple.second >> .title, target = \( _, r ) -> Link.internal (Route.href (Route.forRecord org "shipments" r.id)) } [ Table.unsortable, Table.minWidth 240 ]
-                , plain "status" (Copy.state locale) .status [ Table.width 140 ]
+                , plain "status" (Copy.state locale) (.status >> Status.name locale) [ Table.width 140 ]
                 ]
                 (S.noReservations locale)
             ]
@@ -159,7 +161,7 @@ body config ctx batch =
         [ static "batch-ledger-table"
             (S.batchLedger locale)
             (List.map2 Tuple.pair batch.ledger batch.balances)
-            [ Table.text (Table.columnId "at") (S.date locale) (Tuple.second >> Tuple.first >> .at >> String.left 16 >> String.replace "T" " ") [ Table.unsortable, Table.width 150 ]
+            [ Table.text (Table.columnId "at") (S.date locale) (Tuple.second >> Tuple.first >> .at >> Date.Text.moment settings) [ Table.unsortable, Table.width 150 ]
             , Table.text (Table.columnId "kind") (S.kind locale) (Tuple.second >> Tuple.first >> .kind >> S.kindLabel locale) [ Table.unsortable, Table.width 130 ]
             , Table.text (Table.columnId "quantity") (S.quantity locale) (Tuple.second >> Tuple.first >> .quantity >> String.fromInt) [ Table.unsortable, Table.alignRight, Table.width 90 ]
             , Table.text (Table.columnId "balance") (S.balance locale) (Tuple.second >> Tuple.second >> String.fromInt) [ Table.unsortable, Table.alignRight, Table.width 90 ]

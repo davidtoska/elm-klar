@@ -23,7 +23,9 @@ import Copy.Quotation as Q
 import Copy.Recovery
 import Copy.Sales as T
 import Copy.Sourcing as S
+import Copy.Status as Status
 import Copy.Work as W
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -389,8 +391,8 @@ body ctx config model ( detail, order ) =
             List.map .availability order.lines
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone order.fulfilment) (T.fulfilment locale ++ ": " ++ order.fulfilment)
-        , Badge.status Theme.Neutral (T.financial locale ++ ": " ++ order.financial)
+        [ Badge.status (Ui.statusTone order.fulfilment) (T.fulfilment locale ++ ": " ++ Status.name locale order.fulfilment)
+        , Badge.status Theme.Neutral (T.financial locale ++ ": " ++ Status.name locale order.financial)
         , Badge.status
             (if order.exception == "none" then
                 Theme.Neutral
@@ -398,7 +400,7 @@ body ctx config model ( detail, order ) =
              else
                 Theme.Warning
             )
-            (T.exception locale ++ ": " ++ order.exception)
+            (T.exception locale ++ ": " ++ Status.name locale order.exception)
         ]
     , creditHold ctx detail order
     , Alert.view
@@ -567,7 +569,7 @@ documentsPanel ctx config kind order =
         , Table.remote (Remote.Loaded (List.filter (\d -> d.kind == kind) order.documents))
         , Table.columns
             [ Table.link (Table.columnId "title") (T.name ctx.locale) { text = .title, target = \d -> Link.internal (Route.href (Route.forRecord org d.kind d.id)) } [ Table.unsortable, Table.minWidth 240 ]
-            , Table.status (Table.columnId "status") (Copy.state ctx.locale) (\d -> ( Ui.statusTone d.status, d.status )) [ Table.unsortable ]
+            , Table.status (Table.columnId "status") (Copy.state ctx.locale) (\d -> ( Ui.statusTone d.status, Status.name ctx.locale d.status )) [ Table.unsortable ]
             ]
         , Table.unpaged
         , Table.emptyState [ EmptyState.title (T.noDocuments ctx.locale) ]
@@ -625,7 +627,7 @@ lifecyclePanel ctx config detail order =
             ctx.locale
 
         state id =
-            { id = id, label = id, terminal = List.member id [ "closed", "cancelled" ] }
+            { id = id, label = Status.name locale id, terminal = List.member id [ "closed", "cancelled" ] }
 
         event from to id label =
             { from = from, to = to, event = id, label = label }
@@ -697,18 +699,18 @@ whyBody ctx line =
                 O.noIncoming locale
 
             else
-                a.incoming |> List.map (\i -> String.fromInt i.quantity ++ " · " ++ i.date) |> String.join "; "
+                a.incoming |> List.map (\i -> String.fromInt i.quantity ++ " · " ++ Date.Text.short locale i.date) |> String.join "; "
     in
     [ Layout.stack [ Layout.gap 4 ]
         [ Text.paragraph
             (if a.short > 0 then
-                O.shortBy locale a.short a.earliest line.due
+                O.shortBy locale a.short (Date.Text.short locale a.earliest) (Date.Text.short locale line.due)
 
              else
                 O.covered locale
             )
         , DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-            [ DescriptionList.text (O.promisedFor locale) line.due
+            [ DescriptionList.text (O.promisedFor locale) (Date.Text.short locale line.due)
             , DescriptionList.text (T.ordered locale) (String.fromInt line.quantity)
             , DescriptionList.text (T.reserved locale) (String.fromInt a.reserved)
             , DescriptionList.text (O.inStock locale) (String.fromInt a.inStock)

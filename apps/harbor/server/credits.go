@@ -14,12 +14,12 @@ func creditable(db DB, invoice Record) (int64, error) {
 
 func creditInvoiceAction() Action {
 	return entry("credit", text("Create credit note", "Lag kreditnota"), text("Take a net amount off the invoice; its VAT follows. Over the limit of the credit policy another person approves it.", "Trekk et nettobeløp fra fakturaen; momsen følger med. Over grensen i kredittregelen godkjenner en annen."), "finance", "issued|matched|partially settled|settled",
-		field("credit", "Net amount", "At most what is not credited yet.").money(""), reasonField)
+		field("credit", say("Net amount", "Nettobeløp"), say("At most what is not credited yet.", "Høyst det som ikke er kreditert ennå.")).money(""), reasonField)
 }
 
 func createCreditAction() Action {
 	return entry("create", text("New credit note", "Ny kreditnota"), text("Take a net amount off a customer invoice.", "Trekk et nettobeløp fra en kundefaktura."), "finance", "",
-		field("invoice", "Invoice", "").lookup("invoices"), field("amount", "Net amount", "At most what is not credited yet.").money(""), optional("return", "Return", "The return it settles.").lookup("returns"), reasonField)
+		field("invoice", say("Invoice", "Faktura"), "").lookup("invoices"), field("amount", say("Net amount", "Nettobeløp"), say("At most what is not credited yet.", "Høyst det som ikke er kreditert ennå.")).money(""), optional("return", say("Return", "Retur"), say("The return it settles.", "Returen den gjør opp.")).lookup("returns"), reasonField)
 }
 
 func creditActions() []Action {
@@ -41,10 +41,10 @@ func (o Operation) createCredit() (Record, error) {
 			return Record{}, e
 		}
 		if str(from.Data, "order") != invoice.Parent {
-			return Record{}, invalid("return", "The return belongs to another order than the invoice.")
+			return Record{}, invalid("return", say("The return belongs to another order than the invoice.", "Returen hører til en annen ordre enn fakturaen."))
 		}
 		if from.Status != "inspected" {
-			return Record{}, invalid("return", "Only an inspected return that is not credited yet can be settled.")
+			return Record{}, invalid("return", say("Only an inspected return that is not credited yet can be settled.", "Bare en kontrollert retur som ikke er kreditert, kan gjøres opp."))
 		}
 	}
 	amount, e := positive(f, "amount", 1_000_000_000_000)
@@ -70,10 +70,10 @@ func (o Operation) issueCredit(invoice Record, amount int64, from Record, reason
 // issueCreditOn makes the credit note; field is where a too large amount is reported.
 func (o Operation) issueCreditOn(invoice Record, amount int64, from Record, reason, field string) (Record, error) {
 	if str(invoice.Data, "direction") != "customer" {
-		return Record{}, invalid("invoice", "Only an invoice to a customer is credited here.")
+		return Record{}, invalid("invoice", say("Only an invoice to a customer is credited here.", "Bare en faktura til en kunde krediteres her."))
 	}
 	if invoice.Status == "voided" {
-		return Record{}, invalid("invoice", "This invoice is annulled.")
+		return Record{}, invalid("invoice", say("This invoice is annulled.", "Fakturaen er annullert."))
 	}
 	left, e := creditable(o.db, invoice)
 	if e != nil {
@@ -81,7 +81,7 @@ func (o Operation) issueCreditOn(invoice Record, amount int64, from Record, reas
 	}
 	currency := firstNonEmpty(str(invoice.Data, "currency"), "NOK")
 	if amount > left {
-		return Record{}, invalid(field, "At most "+humanAmount(left, currency)+" of this invoice is not credited yet.")
+		return Record{}, invalid(field, say("At most ", "Høyst ")+humanAmount(left, currency)+say(" of this invoice is not credited yet.", " av denne fakturaen er ikke kreditert ennå."))
 	}
 	number, e := nextNumber(o.db, invoice.Org, "credits")
 	if e != nil {
@@ -146,7 +146,7 @@ func (o Operation) changeCredit(r Record) (Record, error) {
 	switch o.command.Action {
 	case "approve":
 		if r.CreatedBy == o.actor.ID {
-			return r, fail(403, "independentReview", "The person who prepared the credit cannot approve it.")
+			return r, fail(403, "independentReview", say("The person who prepared the credit cannot approve it.", "Den som laget kreditten, kan ikke godkjenne den."))
 		}
 		if e := o.decide(&r, clock()); e != nil {
 			return r, e
@@ -165,7 +165,7 @@ func (o Operation) changeCredit(r Record) (Record, error) {
 			return r, e
 		}
 		if !seated {
-			return r, fail(403, "notASeat", "Only the named people of the current step can refuse this credit.")
+			return r, fail(403, "notASeat", say("Only the named people of the current step can refuse this credit.", "Bare personene i det gjeldende trinnet kan avslå denne kreditten."))
 		}
 		r.Status = "rejected"
 		r.Data["reviewReason"] = o.command.Fields["reason"]

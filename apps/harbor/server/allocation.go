@@ -15,15 +15,15 @@ const allocators = "planner manager"
 
 func productTransferAction() Action {
 	return entry("transfer", text("Transfer", "Overfør"), text("Send free goods to another warehouse, the oldest batch first. They are on hand nowhere until they are received.", "Send ledige varer til et annet lager, eldste parti først. De er ikke på lager noe sted før de er mottatt."), "warehouse", "active|discontinued",
-		field("from", "From", "").lookup("warehouses"), field("warehouse", "To", "").lookup("warehouses"), quantityField, reasonField)
+		field("from", say("From", "Fra"), "").lookup("warehouses"), field("warehouse", say("To", "Til"), "").lookup("warehouses"), quantityField, reasonField)
 }
 
 func allocationActions() []Action {
 	return []Action{
 		entry("release-reservation", text("Release a reservation", "Frigi en reservasjon"), text("Give reserved goods back to free stock.", "Gi reserverte varer tilbake til ledig lager."), allocators, "confirmed|fulfilling",
-			field("product", "Product", "").lookup("products"), quantityField, reasonField),
+			field("product", say("Product", "Produkt"), "").lookup("products"), quantityField, reasonField),
 		entry("move-reservation", text("Move a reservation", "Flytt en reservasjon"), text("Give reserved goods to another order that waits for the same product.", "Gi reserverte varer til en annen ordre som venter på samme produkt."), allocators, "confirmed|fulfilling",
-			field("product", "Product", "").lookup("products"), field("order", "To order", "").lookup("orders"), quantityField, reasonField),
+			field("product", say("Product", "Produkt"), "").lookup("products"), field("order", say("To order", "Til ordre"), "").lookup("orders"), quantityField, reasonField),
 	}
 }
 
@@ -40,28 +40,28 @@ func (o Operation) transferProduct(p Record) (Record, error) {
 	f := o.command.Fields
 	from, e := o.sameKind(f["from"], "warehouses")
 	if e != nil {
-		return p, invalid("from", "Choose a warehouse.")
+		return p, invalid("from", say("Choose a warehouse.", "Velg et lager."))
 	}
 	to, e := o.sameKind(f["warehouse"], "warehouses")
 	if e != nil {
-		return p, invalid("warehouse", "Choose a warehouse.")
+		return p, invalid("warehouse", say("Choose a warehouse.", "Velg et lager."))
 	}
 	if to.ID == from.ID {
-		return p, invalid("warehouse", "Choose another warehouse.")
+		return p, invalid("warehouse", say("Choose another warehouse.", "Velg et annet lager."))
 	}
 	days, ok, e := laneDays(o.db, p.Org, from.ID, to.ID)
 	if e != nil {
 		return p, e
 	}
 	if !ok {
-		return p, invalid("warehouse", "Nothing drives between these two warehouses.")
+		return p, invalid("warehouse", say("Nothing drives between these two warehouses.", "Det går ingen transport mellom disse to lagrene."))
 	}
 	batches, free, e := freeBatches(o.db, p.Org, p.ID, from.ID)
 	if e != nil {
 		return p, e
 	}
 	if free == 0 {
-		return p, invalid("quantity", "Nothing of this product is free in "+from.Title+".")
+		return p, invalid("quantity", say("Nothing of this product is free in ", "Ingenting av dette produktet er ledig på ")+from.Title+".")
 	}
 	q, e := positive(f, "quantity", free)
 	if e != nil {
@@ -114,14 +114,14 @@ func freeBatches(db DB, org, product, warehouse string) ([]Object, int64, error)
 // from with what is free there, every warehouse to send to, and the lanes with the day of arrival.
 func (c *Ctx) transferOptions() (any, error) {
 	if !can(c.a, "products.transfer") {
-		return nil, fail(403, "forbidden", "Your role does not hold the permission products.transfer.")
+		return nil, fail(403, "forbidden", say("Your role does not hold the permission products.transfer.", "Rollen din har ikke rettigheten products.transfer."))
 	}
 	p, e := authorized(c.db, c.a, c.params["id"])
 	if e != nil {
 		return nil, e
 	}
 	if p.Kind != "products" {
-		return nil, fail(404, "notFound", "Record unavailable.")
+		return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	warehouses, e := recordsWhere(c.db, `org=? AND kind='warehouses' ORDER BY title,id`, c.a.Org)
 	if e != nil {
@@ -217,7 +217,7 @@ func (o Operation) changeReservation(r Record) (Record, error) {
 	f := o.command.Fields
 	product, e := o.sameKind(f["product"], "products")
 	if e != nil {
-		return r, invalid("product", "Choose a product.")
+		return r, invalid("product", say("Choose a product.", "Velg et produkt."))
 	}
 	claims, _, e := productClaims(o.db, r.Org, product.ID)
 	if e != nil {
@@ -233,18 +233,18 @@ func (o Operation) changeReservation(r Record) (Record, error) {
 	}
 	giver, limit := find(r.ID), int64(0)
 	if limit = giver.Movable; limit == 0 {
-		return r, fail(409, "nothingToMove", "Nothing of "+product.Title+" can be moved from this order: it holds none, or planned deliveries count on it.")
+		return r, fail(409, "nothingToMove", say("Nothing of ", "Ingenting av ")+product.Title+say(" can be moved from this order: it holds none, or planned deliveries count on it.", " kan flyttes fra denne ordren: den har ingen reservert, eller planlagte leveringer regner med dem."))
 	}
 	move := o.command.Action == "move-reservation"
 	var taker Record
 	var needs claim
 	if move {
 		if f["order"] == r.ID {
-			return r, invalid("order", "Choose another order.")
+			return r, invalid("order", say("Choose another order.", "Velg en annen ordre."))
 		}
 		needs = find(f["order"])
 		if needs.ID == "" || needs.Missing == 0 || needs.Status == "on hold" {
-			return r, invalid("order", "Choose a confirmed order that waits for this product.")
+			return r, invalid("order", say("Choose a confirmed order that waits for this product.", "Velg en bekreftet ordre som venter på dette produktet."))
 		}
 		if taker, e = o.sameKind(needs.ID, "orders"); e != nil {
 			return r, e

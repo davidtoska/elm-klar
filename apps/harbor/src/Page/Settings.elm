@@ -6,6 +6,7 @@ profile of the signed-in person.
 
 import Context exposing (Context)
 import Copy
+import Copy.Admin
 import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Button as Button
@@ -66,8 +67,8 @@ view ctx config =
         , Card.view [ Card.title (Shell.profile locale), Card.subtitle (Shell.profileHint locale), Card.headingLevel 2 ]
             [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
                 [ DescriptionList.text (Copy.email locale) user.email
-                , DescriptionList.text "Name" user.actor.name
-                , DescriptionList.text "Role" user.actor.role
+                , DescriptionList.text (Copy.Admin.name locale) user.actor.name
+                , DescriptionList.text (Copy.Admin.role locale) (Copy.Admin.roleName locale user.actor.role)
                 , DescriptionList.text (Copy.organization locale) user.actor.org
                 ]
             , Text.caption (Shell.themeLine locale)

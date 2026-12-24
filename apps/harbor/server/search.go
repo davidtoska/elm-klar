@@ -43,7 +43,7 @@ func (c *Ctx) search() (any, error) {
 	if id := v.Get("id"); id != "" {
 		kind := v.Get("kind")
 		if !contains(resourceKinds, kind) {
-			return nil, invalid("kind", "Choose a supported resource family.")
+			return nil, invalid("kind", say("Choose a supported resource family.", "Velg en type som støttes."))
 		}
 		if !c.mayRead(kind) {
 			return Object{"query": "", "groups": groups}, nil
@@ -58,7 +58,7 @@ func (c *Ctx) search() (any, error) {
 	}
 	q := strings.TrimSpace(v.Get("q"))
 	if utf8.RuneCountInString(q) > 100 {
-		return nil, invalid("q", "Search for at most 100 characters.")
+		return nil, invalid("q", say("Search for at most 100 characters.", "Søk med høyst 100 tegn."))
 	}
 	if utf8.RuneCountInString(q) >= 2 {
 		for _, kind := range searchKinds {
@@ -146,10 +146,10 @@ func (c *Ctx) viewList() (string, error) {
 	list := c.kc.R.PathValue("list")
 	permission, ok := viewLists[list]
 	if !ok {
-		return "", fail(404, "notFound", "This list keeps no saved views.")
+		return "", fail(404, "notFound", say("This list keeps no saved views.", "Denne listen har ingen lagrede visninger."))
 	}
 	if !can(c.a, permission) {
-		return "", fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
+		return "", fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
 	}
 	return list, nil
 }
@@ -192,7 +192,7 @@ func (c *Ctx) putViews() (any, error) {
 		return nil, e
 	}
 	if len(input.Views) > 50 {
-		return nil, invalid("views", "Keep at most 50 views of a list.")
+		return nil, invalid("views", say("Keep at most 50 views of a list.", "Behold høyst 50 visninger av en liste."))
 	}
 	names := map[string]bool{}
 	for _, raw := range input.Views {
@@ -200,10 +200,10 @@ func (c *Ctx) putViews() (any, error) {
 			Name string `json:"name"`
 		}
 		if json.Unmarshal(raw, &view) != nil || strings.TrimSpace(view.Name) == "" || utf8.RuneCountInString(view.Name) > 80 {
-			return nil, invalid("views", "A view needs a name of at most 80 characters.")
+			return nil, invalid("views", say("A view needs a name of at most 80 characters.", "En visning trenger et navn på høyst 80 tegn."))
 		}
 		if names[strings.ToLower(view.Name)] {
-			return nil, invalid("views", "Two views have the same name.")
+			return nil, invalid("views", say("Two views have the same name.", "To visninger har samme navn."))
 		}
 		names[strings.ToLower(view.Name)] = true
 	}
@@ -212,7 +212,7 @@ func (c *Ctx) putViews() (any, error) {
 	}
 	text := encoded(input)
 	if len(text) > 64*1024 {
-		return nil, invalid("views", "The views are too large to keep.")
+		return nil, invalid("views", say("The views are too large to keep.", "Visningene er for store til å lagres."))
 	}
 	if _, e = c.db.Exec(`INSERT INTO saved_views(org,actor,list,json) VALUES(?,?,?,?) ON CONFLICT(org,actor,list) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, list, text); e != nil {
 		return nil, e

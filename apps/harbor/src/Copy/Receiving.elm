@@ -26,6 +26,7 @@ module Copy.Receiving exposing
     , product
     , receiveTransfer
     , received
+    , receivedAtDesk
     , removeHint
     , scanHint
     , scanLabel
@@ -221,3 +222,10 @@ removeHint locale =
 problemLine : Locale -> Int -> String -> String -> String
 problemLine locale n field message =
     pick locale ("Line " ++ String.fromInt n ++ ", " ++ field ++ ": " ++ message) ("Linje " ++ String.fromInt n ++ ", " ++ field ++ ": " ++ message)
+
+
+{-| The reason kept in the history when a transfer is received.
+-}
+receivedAtDesk : Locale -> String
+receivedAtDesk locale =
+    pick locale "Received at the receiving desk" "Mottatt i varemottaket"

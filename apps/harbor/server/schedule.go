@@ -151,13 +151,13 @@ func (p jobPlace) access(start, end time.Time) error {
 	if inside && minuteOf(start) >= from && last <= to {
 		return nil
 	}
-	return bookingConflict("start", fmt.Sprintf("%s can only be visited %s.", str(p.site, "name"), str(p.site, "access")))
+	return bookingConflict("start", sayf("%s can only be visited %s.", "%s kan bare besøkes %s.", str(p.site, "name"), str(p.site, "access")))
 }
 
 // bookingTimes reads the two moments of a command in the zone it names.
 func bookingTimes(f map[string]string) (start, end time.Time, zone *time.Location, e error) {
 	if zone, e = time.LoadLocation(firstString2(f["zone"], "Europe/Oslo")); e != nil {
-		return start, end, nil, invalid("zone", "Choose an IANA time zone.")
+		return start, end, nil, invalid("zone", say("Choose an IANA time zone.", "Velg en IANA-tidssone."))
 	}
 	moment := func(key, wrong string) (time.Time, error) {
 		t, e := time.Parse(time.RFC3339, f[key])
@@ -168,18 +168,18 @@ func bookingTimes(f map[string]string) (start, end time.Time, zone *time.Locatio
 		_, offset := t.Zone()
 		_, actual := t.In(zone).Zone()
 		if offset != actual && !strings.HasSuffix(f[key], "Z") {
-			return t, invalid(key, "The explicit UTC offset does not match this zone at that instant.")
+			return t, invalid(key, say("The explicit UTC offset does not match this zone at that instant.", "Avviket fra UTC stemmer ikke med denne tidssonen på det tidspunktet."))
 		}
 		return t.In(zone), nil
 	}
-	if start, e = moment("start", "Use an ISO timestamp with an explicit UTC offset."); e != nil {
+	if start, e = moment("start", say("Use an ISO timestamp with an explicit UTC offset.", "Bruk et ISO-tidspunkt med avvik fra UTC.")); e != nil {
 		return
 	}
-	if end, e = moment("end", "Use an ISO timestamp with an explicit UTC offset."); e != nil {
+	if end, e = moment("end", say("Use an ISO timestamp with an explicit UTC offset.", "Bruk et ISO-tidspunkt med avvik fra UTC.")); e != nil {
 		return
 	}
 	if end.Sub(start) < minimumBooking || end.Sub(start) > 24*time.Hour {
-		e = invalid("end", "End must be at least 30 minutes after start, within 24 hours.")
+		e = invalid("end", say("End must be at least 30 minutes after start, within 24 hours.", "Slutten må være minst 30 minutter etter starten og innen 24 timer."))
 	}
 	return
 }
@@ -198,7 +198,7 @@ func (o Operation) book(r Record) (Record, error) {
 		return r, e
 	}
 	if o.command.Action == "rebook" && len(old) == 0 {
-		return r, fail(409, "transition", "This work item has no booking to move. Book it first.")
+		return r, fail(409, "transition", say("This work item has no booking to move. Book it first.", "Oppgaven har ingen bestilling å flytte. Bestill den først."))
 	}
 	resources, e := resourcesOf(o.db, r.Org)
 	if e != nil {
@@ -211,19 +211,19 @@ func (o Operation) book(r Record) (Record, error) {
 		}
 	}
 	if resource == nil {
-		return r, invalid("resource", "Choose one of the organisation's teams or vans.")
+		return r, invalid("resource", say("Choose one of the organisation's teams or vans.", "Velg et av organisasjonens lag eller en varebil."))
 	}
 	reason := strings.TrimSpace(f["reason"])
 	override := o.actor.Role == "manager" && reason != ""
 	day := start.Format("2006-01-02")
 	outside := ""
 	if name := holidays(start.Year())[day]; name != "" {
-		outside = fmt.Sprintf("%s is a public holiday (%s).", day, name)
+		outside = sayf("%s is a public holiday (%s).", "%s er en helligdag (%s).", day, say(name, holidayNamesNb[name]))
 	} else if !resource.covers(start, end) {
-		outside = fmt.Sprintf("%s does not work then: %s.", resource.Name, resource.hoursOn(isoWeekday(start)))
+		outside = sayf("%s does not work then: %s.", "%s arbeider ikke da: %s.", resource.Name, resource.hoursOn(isoWeekday(start)))
 	}
 	if outside != "" && !override {
-		return r, bookingConflict("start", outside+" A manager can book it with a reason.")
+		return r, bookingConflict("start", outside+say(" A manager can book it with a reason.", " En leder kan bestille det med en begrunnelse."))
 	}
 	place, e := placeOf(o.db, r)
 	if e != nil {
@@ -237,14 +237,14 @@ func (o Operation) book(r Record) (Record, error) {
 		return r, e
 	}
 	if earliest != "" && day < earliest {
-		return r, bookingConflict("start", fmt.Sprintf("The goods are planned for delivery on %s. Book the work for that day or later.", earliest))
+		return r, bookingConflict("start", sayf("The goods are planned for delivery on %s. Book the work for that day or later.", "Varene er planlagt levert %s. Bestill arbeidet den dagen eller senere.", earliest))
 	}
 	var other string
 	var from, to int64
 	e = o.db.QueryRow(`SELECT w.title,b.start_ms,b.end_ms FROM booking_slots b JOIN records w ON w.id=b.work_item WHERE b.org=? AND b.resource=? AND b.active=1 AND b.work_item<>? AND b.start_ms<? AND b.end_ms>? ORDER BY b.start_ms LIMIT 1`,
 		r.Org, resource.ID, r.ID, end.UnixMilli(), start.UnixMilli()).Scan(&other, &from, &to)
 	if e == nil {
-		return r, bookingConflict("start", fmt.Sprintf("%s is already booked %s-%s for %s.", resource.Name, time.UnixMilli(from).In(zone).Format("2006-01-02 15:04"), time.UnixMilli(to).In(zone).Format("15:04"), other))
+		return r, bookingConflict("start", sayf("%s is already booked %s-%s for %s.", "%s er alt bestilt %s-%s til %s.", resource.Name, time.UnixMilli(from).In(zone).Format("2006-01-02 15:04"), time.UnixMilli(to).In(zone).Format("15:04"), other))
 	} else if e != sql.ErrNoRows {
 		return r, e
 	}
@@ -278,7 +278,7 @@ func (o Operation) unbook(r Record) (Record, error) {
 		return r, e
 	}
 	if len(old) == 0 {
-		return r, fail(409, "transition", "This work item has no booking to cancel.")
+		return r, fail(409, "transition", say("This work item has no booking to cancel.", "Oppgaven har ingen bestilling å avbestille."))
 	}
 	for _, b := range old {
 		b.Status = "cancelled"
@@ -295,10 +295,10 @@ func (o Operation) unbook(r Record) (Record, error) {
 func (r *resourceRow) hoursOn(weekday int) string {
 	for _, h := range r.Hours {
 		if h.Weekday == weekday {
-			return "the hours that day are " + clockText(h.From) + "-" + clockText(h.To)
+			return say("the hours that day are ", "arbeidstiden den dagen er ") + clockText(h.From) + "-" + clockText(h.To)
 		}
 	}
-	return "it is a day off"
+	return say("it is a day off", "det er en fridag")
 }
 
 // backlogSQL is the work the schedule still has to place: installations, and what was taken off the
@@ -307,7 +307,7 @@ const backlogSQL = `((json_extract(data,'$.installation')=1 OR json_extract(data
 
 func (c *Ctx) scheduleReader() error {
 	if external(c.a) {
-		return fail(403, "forbidden", "The schedule is for the people of the organisation.")
+		return fail(403, "forbidden", say("The schedule is for the people of the organisation.", "Timeplanen er for organisasjonens egne folk."))
 	}
 	return nil
 }
@@ -325,11 +325,11 @@ func (c *Ctx) schedule() (any, error) {
 	q := c.r.URL.Query()
 	first, e := time.ParseInLocation("2006-01-02", q.Get("from"), zone)
 	if e != nil {
-		return nil, invalid("from", "Use a date as YYYY-MM-DD.")
+		return nil, invalid("from", say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 	}
 	last, e := time.ParseInLocation("2006-01-02", q.Get("to"), zone)
 	if e != nil || last.Before(first) || last.After(first.AddDate(0, 0, 41)) {
-		return nil, invalid("to", "Use a date as YYYY-MM-DD, at most 42 days from the first.")
+		return nil, invalid("to", say("Use a date as YYYY-MM-DD, at most 42 days from the first.", "Bruk en dato på formen ÅÅÅÅ-MM-DD, høyst 42 dager fra den første."))
 	}
 	until := last.AddDate(0, 0, 1)
 	resources, e := resourcesOf(c.db, c.a.Org)

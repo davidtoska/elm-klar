@@ -7,6 +7,7 @@ tones and the notice banner.
 import Api exposing (DemoUser)
 import Context exposing (Context)
 import Copy
+import Copy.Admin
 import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -230,7 +231,7 @@ userMenu ctx toMsg state config =
                 [ Menu.submenu (Shell.switchDemoUser ctx.locale)
                     (config.users
                         |> List.filter (\user -> user.organisation == org)
-                        |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ user.role) (user.email == ctx.user.email) (config.switchTo user))
+                        |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ Copy.Admin.roleName ctx.locale user.role) (user.email == ctx.user.email) (config.switchTo user))
                     )
                 ]
 

@@ -58,7 +58,7 @@ func checkWarehouseScope(db DB, a Actor, r Record, c Command) error {
 	if db.QueryRow(`SELECT title FROM records WHERE org=? AND id=?`, a.Org, w).Scan(&title) == nil && title != "" {
 		name = title
 	}
-	return fail(403, "forbidden", "Your warehouse list does not include "+name+".")
+	return fail(403, "forbidden", say("Your warehouse list does not include ", "Lagrene dine omfatter ikke ")+name+".")
 }
 
 type ledgerLine struct {

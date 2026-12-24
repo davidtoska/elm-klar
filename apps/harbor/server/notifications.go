@@ -90,16 +90,16 @@ func (s *Store) readNotifications(c *klar.Ctx[*Member]) (any, error) {
 		return nil, e
 	}
 	if len(in.IDs) == 0 || len(in.IDs) > 100 {
-		return nil, invalid("ids", "Pick between 1 and 100 notifications.")
+		return nil, invalid("ids", say("Pick between 1 and 100 notifications.", "Velg mellom 1 og 100 varsler."))
 	}
 	if len(in.ID) < 8 || in.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	done := 0
 	for _, id := range in.IDs {
 		n, e := getRecord(c.DB, c.User.Actor.Org, id)
 		if e != nil || n.Kind != "notifications" || str(n.Data, "owner") != c.User.Actor.ID {
-			return nil, fail(403, "forbidden", "Only the recipient may mark this notification as read.")
+			return nil, fail(403, "forbidden", say("Only the recipient may mark this notification as read.", "Bare mottakeren kan merke varselet som lest."))
 		}
 		if n.Status != "unread" {
 			continue

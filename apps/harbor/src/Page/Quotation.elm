@@ -15,7 +15,9 @@ import Copy.Approval as A
 import Copy.Portal as P
 import Copy.Quotation as Q
 import Copy.Sales as T
+import Copy.Status as Status
 import Copy.Work as W
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -248,8 +250,8 @@ body ctx config model ( detail, quote ) =
             ctx.locale
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone quote.status) (Copy.state locale ++ ": " ++ quote.status)
-        , Html.text (Q.validUntil locale quote.validUntil)
+        [ Badge.status (Ui.statusTone quote.status) (Copy.state locale ++ ": " ++ Status.name locale quote.status)
+        , Html.text (Q.validUntil locale (Date.Text.short locale quote.validUntil))
         ]
     , case quote.changeRequest of
         Just request ->
@@ -261,7 +263,7 @@ body ctx config model ( detail, quote ) =
         Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale)
 
       else if not quote.editable then
-        Alert.view [ Alert.tone Theme.Info, Alert.id "quotation-read-only", Alert.settings ctx.settings ] (Q.readOnly locale quote.status)
+        Alert.view [ Alert.tone Theme.Info, Alert.id "quotation-read-only", Alert.settings ctx.settings ] (Q.readOnly locale (Status.name locale quote.status))
 
       else
         Html.text ""

@@ -6,6 +6,7 @@ a label and the document summary ("8 lines in stock, 4 lines short (40 units), e
 -}
 
 import Copy exposing (pick)
+import Date.Text
 import Json.Decode as D exposing (Decoder)
 import Klar.Locale exposing (Locale)
 
@@ -65,7 +66,7 @@ earliest locale date =
         ""
 
     else
-        pick locale ", earliest " ", tidligst " ++ date
+        pick locale ", earliest " ", tidligst " ++ Date.Text.short locale date
 
 
 {-| The document: lines covered (from stock or incoming in time), lines short with their units,

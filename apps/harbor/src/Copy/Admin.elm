@@ -506,3 +506,10 @@ actorLabel locale =
 revision : Locale -> String
 revision locale =
     pick locale "Revision" "Revisjon"
+
+
+{-| The rule of a new password.
+-}
+passwordProblem : Locale -> String
+passwordProblem locale =
+    pick locale "Use at least 12 characters" "Bruk minst 12 tegn"

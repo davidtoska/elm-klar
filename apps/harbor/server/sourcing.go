@@ -18,20 +18,20 @@ func rfqActions() []Action {
 	const buyer = "procurement"
 	return []Action{
 		entry("offer", text("Give an offer", "Gi et tilbud"), text("Price, shipping, the least you sell and the day you deliver. A new offer replaces the one before it.", "Pris, frakt, det minste dere selger og dagen dere leverer. Et nytt tilbud erstatter det forrige."), "supplier procurement", "open|answered",
-			optional("supplier", "Supplier", "Whose offer this is, when a buyer enters it.").is("choice"), field("price", "Unit price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice"), optional("shipping", "Shipping charge", "A missing optional charge is explicitly zero.").money(""),
-			field("minimum", "Minimum order quantity", "Whole units.").is("quantity"), quantityField, dateField, optional("validUntil", "Valid until", "Empty: no limit.").is("date"), reasonField),
-		entry("invite", text("Invite a supplier", "Inviter en leverandør"), text("Ask one more supplier for an offer, at most five in all.", "Spør én leverandør til om tilbud, høyst fem til sammen."), buyer, "open|answered", field("supplier", "Supplier", "").lookup("suppliers")),
+			optional("supplier", say("Supplier", "Leverandør"), say("Whose offer this is, when a buyer enters it.", "Hvem tilbudet er fra, når en innkjøper legger det inn.")).is("choice"), field("price", say("Unit price", "Enhetspris"), "").money(""), field("currency", say("Currency", "Valuta"), say("NOK or EUR", "NOK eller EUR")).is("choice"), optional("shipping", say("Shipping charge", "Frakttillegg"), say("A missing optional charge is explicitly zero.", "Et tillegg som ikke er oppgitt, regnes som null.")).money(""),
+			field("minimum", say("Minimum order quantity", "Minste bestillingsantall"), say("Whole units.", "Hele enheter.")).is("quantity"), quantityField, dateField, optional("validUntil", say("Valid until", "Gyldig til"), say("Empty: no limit.", "Tomt: ingen grense.")).is("date"), reasonField),
+		entry("invite", text("Invite a supplier", "Inviter en leverandør"), text("Ask one more supplier for an offer, at most five in all.", "Spør én leverandør til om tilbud, høyst fem til sammen."), buyer, "open|answered", field("supplier", say("Supplier", "Leverandør"), "").lookup("suppliers")),
 		entry("award", text("Award", "Tildel"), text("Put the offer into a draft purchase for its supplier; the other offers are declined.", "Legg tilbudet i et innkjøpsutkast til leverandøren; de andre tilbudene avslås."), buyer, "open|answered",
-			field("offer", "Supplier offer", "An offer that is in time, valid and at or above its minimum.").is("choice"), optional("quantity", "Quantity", "Empty: what was asked for.").is("quantity"), reasonField),
+			field("offer", say("Supplier offer", "Leverandørtilbud"), say("An offer that is in time, valid and at or above its minimum.", "Et tilbud som er i tide, gyldig og på minst minstekjøpet.")).is("choice"), optional("quantity", say("Quantity", "Antall"), say("Empty: what was asked for.", "Tomt: det som ble spurt om.")).is("quantity"), reasonField),
 		entry("close", text("Close without award", "Lukk uten tildeling"), text("No offer is taken. The offers are declined and the request can no longer be answered.", "Ingen tilbud tas. Tilbudene avslås, og forespørselen kan ikke lenger besvares."), buyer, "open|answered", reasonField),
 	}
 }
 
 func createRfqAction() Action {
 	return entry("create", text("New request for offers", "Ny tilbudsforespørsel"), text("Ask two to five suppliers for a price on one product.", "Spør to til fem leverandører om pris på ett produkt."), "procurement", "",
-		field("product", "Product", "").lookup("products"), quantityField, field("needBy", "Needed by", "The day the goods must be in the warehouse.").is("date"), field("due", "Answer by", "The last day to answer.").is("date"),
-		field("warehouse", "Deliver to", "").lookup("warehouses"), field("suppliers", "Suppliers", "Two to five supplier ids, separated by commas.").is("text"),
-		optional("order", "For order", "The order whose shortage this covers.").lookup("orders"), optional("notes", "Notes to the suppliers", "").is("multiline"))
+		field("product", say("Product", "Produkt"), "").lookup("products"), quantityField, field("needBy", say("Needed by", "Trengs innen"), say("The day the goods must be in the warehouse.", "Dagen varene må være på lageret.")).is("date"), field("due", say("Answer by", "Svarfrist"), say("The last day to answer.", "Den siste dagen å svare.")).is("date"),
+		field("warehouse", say("Deliver to", "Leveres til"), "").lookup("warehouses"), field("suppliers", say("Suppliers", "Leverandører"), say("Two to five supplier ids, separated by commas.", "To til fem leverandør-id-er, atskilt med komma.")).is("text"),
+		optional("order", say("For order", "Til ordre"), say("The order whose shortage this covers.", "Ordren dette dekker mangelen på.")).lookup("orders"), optional("notes", say("Notes to the suppliers", "Merknader til leverandørene"), "").is("multiline"))
 }
 
 // needDay is the day an rfq's goods are needed.
@@ -51,10 +51,10 @@ func (o Operation) supplierIDs(raw string, already []string) ([]string, string) 
 	for _, id := range splitValues(raw) {
 		s, e := o.sameKind(id, "suppliers")
 		if e != nil {
-			return nil, "Choose suppliers of this organisation."
+			return nil, say("Choose suppliers of this organisation.", "Velg blant organisasjonens leverandører.")
 		}
 		if s.Status != "active" {
-			return nil, "Only active suppliers can be invited."
+			return nil, say("Only active suppliers can be invited.", "Bare aktive leverandører kan inviteres.")
 		}
 		if !contains(ids, id) {
 			ids = append(ids, id)
@@ -68,26 +68,26 @@ func (o Operation) createRfq() (Record, error) {
 	problems := map[string]string{}
 	product, e := o.sameKind(f["product"], "products")
 	if e != nil {
-		problems["product"] = "Choose a product of this organisation."
+		problems["product"] = say("Choose a product of this organisation.", "Velg et av organisasjonens produkter.")
 	} else if product.Status != "active" {
-		problems["product"] = product.Title + " is discontinued." + o.insteadOf(product)
+		problems["product"] = product.Title + say(" is discontinued.", " er utgått.") + o.insteadOf(product)
 	}
 	quantity, e := positive(f, "quantity", 1_000_000)
 	if e != nil {
-		problems["quantity"] = "Enter a whole number from 1 to 1 000 000."
+		problems["quantity"] = say("Enter a whole number from 1 to 1 000 000.", "Skriv et helt tall fra 1 til 1 000 000.")
 	}
 	if f["due"] < todayString() {
-		problems["due"] = "The date is in the past."
+		problems["due"] = say("The date is in the past.", "Datoen har passert.")
 	}
 	if f["needBy"] < f["due"] {
-		problems["needBy"] = "The goods cannot be needed before the answers are in."
+		problems["needBy"] = say("The goods cannot be needed before the answers are in.", "Varene kan ikke trengs før svarene er inne.")
 	}
 	if _, e = o.sameKind(f["warehouse"], "warehouses"); e != nil {
-		problems["warehouse"] = "Choose a warehouse."
+		problems["warehouse"] = say("Choose a warehouse.", "Velg et lager.")
 	}
 	invited, problem := o.supplierIDs(f["suppliers"], nil)
 	if problem == "" && (len(invited) < minInvited || len(invited) > maxInvited) {
-		problem = "Invite two to five suppliers."
+		problem = say("Invite two to five suppliers.", "Inviter to til fem leverandører.")
 	}
 	if problem != "" {
 		problems["suppliers"] = problem
@@ -101,9 +101,9 @@ func (o Operation) createRfq() (Record, error) {
 		}
 		switch {
 		case e != nil || !contains([]string{"confirmed", "fulfilling"}, order.Status):
-			problems["order"] = "Choose an open order."
+			problems["order"] = say("Choose an open order.", "Velg en åpen ordre.")
 		case !covers:
-			problems["order"] = "The order has no line with this product."
+			problems["order"] = say("The order has no line with this product.", "Ordren har ingen linje med dette produktet.")
 		default:
 			parent, customer = order.ID, order.Customer
 		}
@@ -127,7 +127,7 @@ func (o Operation) changeRfq(r Record) (Record, error) {
 		return o.supplierOffer(r)
 	case "invite":
 		if r.Supplier != "" {
-			return r, invalid("supplier", "This request was made for one supplier. Make a new request to compare several.")
+			return r, invalid("supplier", say("This request was made for one supplier. Make a new request to compare several.", "Denne forespørselen ble laget for én leverandør. Lag en ny for å sammenligne flere."))
 		}
 		before := invitedTo(r)
 		invited, problem := o.supplierIDs(o.command.Fields["supplier"], before)
@@ -135,9 +135,9 @@ func (o Operation) changeRfq(r Record) (Record, error) {
 		case problem != "":
 			return r, invalid("supplier", problem)
 		case len(invited) == len(before):
-			return r, invalid("supplier", "This supplier is already invited.")
+			return r, invalid("supplier", say("This supplier is already invited.", "Leverandøren er alt invitert."))
 		case len(invited) > maxInvited:
-			return r, invalid("supplier", "Invite at most five suppliers.")
+			return r, invalid("supplier", say("Invite at most five suppliers.", "Inviter høyst fem leverandører."))
 		}
 		r.Data["invited"] = invited
 		r.Status = "open"
@@ -220,10 +220,10 @@ func laterAccepted(order Record, product, day string) int64 {
 // offerRefusals are the reasons an offer cannot be awarded, by code (the client's words for them are in
 // `Copy.Sourcing`).
 var offerRefusals = map[string]string{
-	"discontinued": "Discontinued products cannot be bought.",
-	"expired":      "This offer is no longer valid. Ask the supplier for a new one.",
-	"late":         "This offer comes after the goods are needed. Choose an offer in time, or have the customer accept a later delivery on the order first.",
-	"minimum":      "The quantity is below the supplier's minimum order.",
+	"discontinued": say("Discontinued products cannot be bought.", "Utgåtte produkter kan ikke kjøpes."),
+	"expired":      say("This offer is no longer valid. Ask the supplier for a new one.", "Tilbudet er ikke lenger gyldig. Be leverandøren om et nytt."),
+	"late":         say("This offer comes after the goods are needed. Choose an offer in time, or have the customer accept a later delivery on the order first.", "Tilbudet kommer etter at varene trengs. Velg et tilbud som er i tide, eller få først kunden til å akseptere en senere levering på ordren."),
+	"minimum":      say("The quantity is below the supplier's minimum order.", "Antallet er under leverandørens minstekjøp."),
 }
 
 // offerRefusal is the code of why quantity units of the offer cannot be awarded, "" when they can.
@@ -256,7 +256,7 @@ func (o Operation) award(r Record) (Record, error) {
 	f := o.command.Fields
 	offer, e := o.sameKind(f["offer"], "offers")
 	if e != nil || offer.Parent != r.ID || offer.Status != "submitted" {
-		return r, invalid("offer", "Choose a current offer on this request.")
+		return r, invalid("offer", say("Choose a current offer on this request.", "Velg et gjeldende tilbud på denne forespørselen."))
 	}
 	quantity := awardable(r, offer)
 	if f["quantity"] != "" {
@@ -448,12 +448,12 @@ func rfqRows(db DB, a Actor, page any) (any, error) {
 // product, the newest of each supplier, with its lead time.
 func (c *Ctx) productOffers() (any, error) {
 	if c.a.Role == "supplier" {
-		return nil, fail(403, "forbidden", "The offers are for the people of the organisation.")
+		return nil, fail(403, "forbidden", say("The offers are for the people of the organisation.", "Tilbudene er for organisasjonens egne folk."))
 	}
 	db := c.s.store.db
 	product, e := authorized(db, c.a, c.kc.R.PathValue("id"))
 	if e != nil || product.Kind != "products" {
-		return nil, fail(404, "notFound", "Record unavailable.")
+		return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	offers, e := recordsWhere(db, `org=? AND kind='offers' AND product=? AND supplier!='' ORDER BY date DESC,id`, c.a.Org, product.ID)
 	if e != nil {

@@ -2,6 +2,7 @@
 // exists; then the common ones are imported from it. Everything finds things the way a person
 // does: by selector the app gave on purpose (`#sign-in`), by role and visible text.
 import { appDir, startHarbor } from './server.mjs';
+import { checkPage } from '../../../scripts/lib/browser.mjs';
 
 export { appDir, startHarbor };
 
@@ -78,3 +79,50 @@ export async function command(url, session, kind, id, action, fields = {}) {
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }
+
+// checkPage without its one false alarm here: the expander of a Klar Tree row is an unnamed
+// button, but it is aria-hidden and not in the tab order (FINDINGS, H33).
+export async function checkClean(page, label) {
+  const hidden = await page.evaluate(`[...document.querySelectorAll('button[aria-hidden=true][tabindex="-1"]')].filter(e => e.offsetParent !== null && !e.textContent.trim() && !e.getAttribute('aria-label')).length`);
+  try { await checkPage(page, label); } catch (error) {
+    const found = error.message.split('\n').slice(1);
+    const unnamed = found.filter(line => line === '- unnamed button');
+    const rest = found.filter(line => line !== '- unnamed button');
+    if (unnamed.length > hidden) rest.push(`- ${unnamed.length - hidden} unnamed button(s)`);
+    if (rest.length > 0) throw new Error(`${label}:\n${rest.join('\n')}`);
+  }
+}
+
+// Texts whose colour is too close to what is painted behind them (WCAG AA: 4.5, or 3 for large
+// text). Colours are read through a canvas, so any syntax counts; text over a picture or a
+// gradient is left out, and so is a control that is switched off.
+export const lowContrast = page => page.evaluate(`(() => {
+  const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const cache = {};
+  const rgba = c => cache[c] || (cache[c] = (() => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; })());
+  const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const light = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const out = new Map();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const text = walk.currentNode.textContent.trim(), e = walk.currentNode.parentElement;
+    if (!text || !e || e.closest('[aria-disabled=true],[disabled],[aria-hidden=true],script,style,.klar-sr-only')) continue;
+    const box = e.getBoundingClientRect(), style = getComputedStyle(e);
+    if (box.width < 2 || box.height < 2 || style.visibility === 'hidden' || !e.checkVisibility({ opacityProperty: true })) continue;
+    const layers = []; let picture = false, faded = false;
+    for (let p = e; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.backgroundImage !== 'none') picture = true;
+      if (+s.opacity < 1) faded = true;
+      const c = rgba(s.backgroundColor);
+      if (c[3] > 0) { layers.push(c); if (c[3] === 1) break; }
+    }
+    if (picture || faded) continue;
+    const behind = layers.reverse().reduce((under, c) => over(c, under), [255, 255, 255, 1]);
+    const front = over(rgba(style.color), behind);
+    const [a, b] = [light(front), light(behind)].sort((x, y) => y - x);
+    const ratio = (a + 0.05) / (b + 0.05), size = parseFloat(style.fontSize), large = size >= 24 || (size >= 18.66 && +style.fontWeight >= 700);
+    if (ratio < (large ? 3 : 4.5) - 0.02) out.set(e.className + '|' + ratio.toFixed(1), ratio.toFixed(2) + ' "' + text.slice(0, 40) + '" ' + e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 60));
+  }
+  return [...out.values()];
+})()`);

@@ -11,7 +11,7 @@ import (
 // inBranch keeps the products of a category and of everything under it, by the category's id.
 func inBranch(l *List, values []string) error {
 	if len(values) != 1 {
-		return invalid("branch", "Use one category.")
+		return invalid("branch", say("Use one category.", "Bruk én kategori."))
 	}
 	l.Where(`EXISTS (SELECT 1 FROM categories c WHERE c.org=records.org AND c.id=? AND (records.category=c.path OR substr(records.category,1,length(c.path)+3)=c.path||' / '))`, values[0])
 	return nil
@@ -32,7 +32,7 @@ type categoryNode struct {
 // children) with the products in its branch, discontinued ones included, as the list counts them.
 func (c *Ctx) categories() (any, error) {
 	if c.a.Role == "customer" {
-		return nil, fail(403, "forbidden", "The catalogue is for the people of the organisation.")
+		return nil, fail(403, "forbidden", say("The catalogue is for the people of the organisation.", "Katalogen er for organisasjonens egne folk."))
 	}
 	counts := map[string]int{}
 	total := 0

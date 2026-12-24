@@ -50,18 +50,24 @@ func returnedByLine(db DB, order Record) (map[string]int64, error) {
 	return out, nil
 }
 
+// siteNamesOf are the names of a customer's delivery sites by id.
+func siteNamesOf(db DB, org, customer string) map[string]string {
+	sites := map[string]string{}
+	if c, e := recordByID(db, org, customer); e == nil {
+		for _, s := range objects(c.Data, "sites") {
+			sites[str(s, "id")] = str(s, "name")
+		}
+	}
+	return sites
+}
+
 // returnableLines are the delivered lines of an order with what can still be sent back.
 func returnableLines(db DB, order Record) ([]Object, error) {
 	returned, e := returnedByLine(db, order)
 	if e != nil {
 		return nil, e
 	}
-	sites := map[string]string{}
-	if c, e := recordByID(db, order.Org, order.Customer); e == nil {
-		for _, s := range objects(c.Data, "sites") {
-			sites[str(s, "id")] = str(s, "name")
-		}
-	}
+	sites := siteNamesOf(db, order.Org, order.Customer)
 	out := []Object{}
 	for _, l := range objects(order.Data, "lines") {
 		delivered := num(l, "delivered")
@@ -86,7 +92,7 @@ func (c *Ctx) returnable() (any, error) {
 		return nil, e
 	}
 	if order.Kind != "orders" {
-		return nil, fail(404, "notFound", "Record unavailable.")
+		return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	lines, e := returnableLines(c.db, order)
 	if e != nil {
@@ -97,7 +103,7 @@ func (c *Ctx) returnable() (any, error) {
 
 func createReturnAction() Action {
 	return entry("create", text("New return", "Ny retur"), text("Ask to send delivered goods back. Quality decides before anything is sent.", "Be om å sende leverte varer tilbake. Kvalitet avgjør før noe sendes."), "customer quality", "",
-		field("order", "Order", "").lookup("orders"), field("lines", "Lines (JSON)", "[{line,quantity,cause}]").is("json"), optional("notes", "Notes", "").is("multiline"))
+		field("order", say("Order", "Ordre"), "").lookup("orders"), field("lines", say("Lines (JSON)", "Linjer (JSON)"), "[{line,quantity,cause}]").is("json"), optional("notes", say("Notes", "Merknader"), "").is("multiline"))
 }
 
 type returnInput struct {
@@ -114,7 +120,7 @@ func (o Operation) createReturn() (Record, error) {
 	}
 	var in []returnInput
 	if e := json.Unmarshal([]byte(f["lines"]), &in); e != nil || len(in) == 0 || len(in) > 200 {
-		return Record{}, invalid("lines", "Choose 1 to 200 lines to send back.")
+		return Record{}, invalid("lines", say("Choose 1 to 200 lines to send back.", "Velg 1 til 200 linjer som skal sendes tilbake."))
 	}
 	possible, e := returnableLines(o.db, order)
 	if e != nil {
@@ -128,24 +134,24 @@ func (o Operation) createReturn() (Record, error) {
 	for i, l := range in {
 		from := known[l.Line]
 		if from == nil || seen[l.Line] {
-			problems[lineKey(i, "line")] = "Choose each delivered line of the order at most once."
+			problems[lineKey(i, "line")] = say("Choose each delivered line of the order at most once.", "Velg hver leverte linje på ordren høyst én gang.")
 			continue
 		}
 		seen[l.Line] = true
 		if left := num(from, "returnable"); l.Quantity < 1 || l.Quantity > left {
-			problems[lineKey(i, "quantity")] = fmt.Sprintf("Enter a whole number from 1 to %d: what is delivered and not already sent back.", left)
+			problems[lineKey(i, "quantity")] = sayf("Enter a whole number from 1 to %d: what is delivered and not already sent back.", "Skriv et helt tall fra 1 til %d: det som er levert og ikke alt sendt tilbake.", left)
 			if left == 0 {
-				problems[lineKey(i, "quantity")] = "Everything on this line is already sent back."
+				problems[lineKey(i, "quantity")] = say("Everything on this line is already sent back.", "Alt på denne linjen er alt sendt tilbake.")
 			}
 		}
 		if !contains(returnCauseCodes, l.Cause) {
-			problems[lineKey(i, "cause")] = "Choose why the goods come back."
+			problems[lineKey(i, "cause")] = say("Choose why the goods come back.", "Velg hvorfor varene kommer tilbake.")
 		}
 		lines = append(lines, Object{"id": fmt.Sprint(i + 1), "line": l.Line, "product": str(from, "product"), "quantity": l.Quantity, "cause": l.Cause})
 		total += l.Quantity
 	}
 	if len(problems) > 0 {
-		return Record{}, &Problem{Status: 422, Code: "validation", Message: "Correct the lines marked below.", Fields: problems}
+		return Record{}, &Problem{Status: 422, Code: "validation", Message: say("Correct the lines marked below.", "Rett linjene som er merket nedenfor."), Fields: problems}
 	}
 	data := Object{"order": order.ID, "lines": lines, "quantity": total, "cause": str(lines[0], "cause"), "evidence": f["notes"], "requestedAt": todayString()}
 	title := str(known[str(lines[0], "line")], "title")
@@ -222,25 +228,25 @@ func (o Operation) setDispositions(r Record) (Record, error) {
 	var in []dispositionInput
 	lines := returnLines(r)
 	if e := json.Unmarshal([]byte(f["lines"]), &in); e != nil || len(in) != len(lines) {
-		return r, invalid("lines", "Decide every line of the return.")
+		return r, invalid("lines", say("Decide every line of the return.", "Avgjør hver linje i returen."))
 	}
 	byID := map[string]dispositionInput{}
 	problems := map[string]string{}
 	for i, d := range in {
 		byID[d.ID] = d
 		if i >= len(lines) || d.ID != str(lines[i], "id") {
-			return r, invalid("lines", "Decide every line of the return, in its order.")
+			return r, invalid("lines", say("Decide every line of the return, in its order.", "Avgjør hver linje i returen, i samme rekkefølge."))
 		}
 		q := num(lines[i], "quantity")
 		if d.Restock < 0 || d.Scrap < 0 || d.Restock+d.Scrap != q {
-			problems[lineKey(i, "restock")] = fmt.Sprintf("Restock and scrap must add up to %d.", q)
+			problems[lineKey(i, "restock")] = sayf("Restock and scrap must add up to %d.", "Tilbake på lager og kassert må til sammen bli %d.", q)
 		}
 		if d.Replace < 0 || d.Credit < 0 || d.Replace+d.Credit > q {
-			problems[lineKey(i, "replace")] = fmt.Sprintf("Replace and credit are together at most %d.", q)
+			problems[lineKey(i, "replace")] = sayf("Replace and credit are together at most %d.", "Erstattet og kreditert kan til sammen være høyst %d.", q)
 		}
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the lines marked below.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the lines marked below.", "Rett linjene som er merket nedenfor."), Fields: problems}
 	}
 	var credit int64
 	replaced := []Object{}
@@ -294,7 +300,7 @@ func (o Operation) placeGoods(r Record, l Object, reason string) error {
 			return e
 		}
 		if onHand < scrap {
-			return fail(409, "stockUnavailable", "The batch of this return no longer holds the goods to scrap.")
+			return fail(409, "stockUnavailable", say("The batch of this return no longer holds the goods to scrap.", "Partiet fra denne returen har ikke lenger varene som skal kasseres."))
 		}
 		if e = o.movement("adjustment", batch.ID, r.ID, -scrap, "Scrapped after inspection of "+firstNonEmpty(r.numberIn(o.db), r.Title)); e != nil {
 			return e
@@ -337,7 +343,7 @@ func (o Operation) addReplacements(r Record, replaced []Object) error {
 		return e
 	}
 	if order.Status == "cancelled" {
-		return invalid("lines", "The order is cancelled, so nothing can be replaced on it.")
+		return invalid("lines", say("The order is cancelled, so nothing can be replaced on it.", "Ordren er avbestilt, så ingenting kan erstattes på den."))
 	}
 	lines := objects(order.Data, "lines")
 	due := workday(clock().UTC(), 5).Format("2006-01-02")
@@ -349,7 +355,7 @@ func (o Operation) addReplacements(r Record, replaced []Object) error {
 			}
 		}
 		if from == nil {
-			return fail(409, "lineMissing", "The order line no longer exists.")
+			return fail(409, "lineMissing", say("The order line no longer exists.", "Ordrelinjen finnes ikke lenger."))
 		}
 		added := clone(from)
 		delete(added, "originalDue")
@@ -369,7 +375,7 @@ func (o Operation) addReplacements(r Record, replaced []Object) error {
 func (o Operation) inspectReturn(r Record) (Record, error) {
 	f := o.command.Fields
 	if !contains([]string{"restock", "repair", "replace", "reject"}, f["disposition"]) {
-		return r, invalid("disposition", "Choose restock, repair, replace or reject.")
+		return r, invalid("disposition", say("Choose restock, repair, replace or reject.", "Velg restock, repair, replace eller reject."))
 	}
 	r.Status = "inspected"
 	r.Data["disposition"], r.Data["inspection"] = f["disposition"], f["reason"]
@@ -432,14 +438,14 @@ func (o Operation) creditReturn(r Record) (Record, error) {
 		return r, e
 	}
 	if amount <= 0 {
-		return r, fail(409, "evidenceMissing", "A delivered priced line is required for credit.")
+		return r, fail(409, "evidenceMissing", say("A delivered priced line is required for credit.", "Kreditt krever en levert linje med pris."))
 	}
 	invoice, e := customerInvoiceOf(o.db, r.Org, str(r.Data, "order"))
 	if e != nil {
 		return r, e
 	}
 	if invoice.ID == "" {
-		return r, fail(409, "invoiceMissing", "Issue the original invoice before posting a credit.")
+		return r, fail(409, "invoiceMissing", say("Issue the original invoice before posting a credit.", "Send den opprinnelige fakturaen før en kreditt bokføres."))
 	}
 	if _, e = o.issueCredit(invoice, amount, r, o.command.Fields["reason"]); e != nil {
 		return r, e
@@ -552,9 +558,9 @@ func returnActions() []Action {
 	return []Action{
 		entry("authorize", text("Authorise return", "Godkjenn retur"), text("Tell the customer to send the goods.", "Be kunden sende varene."), "quality", "requested", reasonField),
 		entry("reject", text("Refuse return", "Avslå retur"), text("Close the return without taking the goods back. The customer sees the reason.", "Lukk returen uten å ta varene tilbake. Kunden ser begrunnelsen."), "quality", "requested|authorized", reasonField),
-		entry("receive", text("Receive goods", "Motta varer"), text("Put the goods in quarantine until they are inspected.", "Legg varene i karantene til de er kontrollert."), "warehouse", "authorized", field("warehouse", "Return warehouse", "").lookup("warehouses"), reasonField),
-		entry("set-dispositions", text("Inspect", "Kontroller"), text("Decide per line: restock or scrap the goods, replace or credit the customer.", "Avgjør per linje: til lager eller vrak, ny vare eller kreditt til kunden."), "quality", "received", field("lines", "Lines (JSON)", "[{id,restock,scrap,replace,credit}]").is("json"), reasonField),
-		entry("inspect", text("Inspect in one word", "Kontroller samlet"), text("One decision for the whole return.", "Én avgjørelse for hele returen."), "quality", "received", field("disposition", "Disposition", "restock, repair, replace or reject").is("choice"), reasonField),
+		entry("receive", text("Receive goods", "Motta varer"), text("Put the goods in quarantine until they are inspected.", "Legg varene i karantene til de er kontrollert."), "warehouse", "authorized", field("warehouse", say("Return warehouse", "Lager for returen"), "").lookup("warehouses"), reasonField),
+		entry("set-dispositions", text("Inspect", "Kontroller"), text("Decide per line: restock or scrap the goods, replace or credit the customer.", "Avgjør per linje: til lager eller vrak, ny vare eller kreditt til kunden."), "quality", "received", field("lines", say("Lines (JSON)", "Linjer (JSON)"), "[{id,restock,scrap,replace,credit}]").is("json"), reasonField),
+		entry("inspect", text("Inspect in one word", "Kontroller samlet"), text("One decision for the whole return.", "Én avgjørelse for hele returen."), "quality", "received", field("disposition", say("Disposition", "Avgjørelse"), say("restock, repair, replace or reject", "restock, repair, replace eller reject")).is("choice"), reasonField),
 		entry("credit", text("Create credit note", "Lag kreditnota"), text("Credit the inspected units at the price of the order. Over the limit of the credit policy another person approves it.", "Krediter de kontrollerte enhetene til prisen på ordren. Over grensen i kredittregelen godkjenner en annen."), "finance", "inspected", reasonField),
 	}
 }

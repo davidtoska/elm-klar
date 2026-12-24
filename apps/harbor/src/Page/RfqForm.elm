@@ -303,7 +303,7 @@ update ctx scope msg model =
                 Just request ->
                     let
                         ( state, cmd ) =
-                            Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError Api.toSubmission) form model.form
+                            Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError (Api.toSubmission ctx.locale)) form model.form
 
                         next =
                             { model | form = state, pending = Nothing }

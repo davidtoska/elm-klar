@@ -400,7 +400,7 @@ update ctx env change msg model =
             ( put of_
                 { its
                     | grid = grid
-                    , notice = Just failure.message
+                    , notice = Just (Api.message ctx.locale failure)
                     , problems = List.map (\p -> { field = Grid.cellId Ids.string grid p.row.line.product nextColumn, product = p.row.line.product, message = T.lineProblem ctx.locale (p.row.line.sku ++ " " ++ p.row.line.title) p.problem }) found
                 }
                 { model | saving = False, sequence = next_ failure }
@@ -453,7 +453,7 @@ update ctx env change msg model =
                 Just ticket ->
                     let
                         ( form, cmd ) =
-                            Form.finish ticket (result |> Result.map (\_ -> T.adjusted ctx.locale) |> Result.mapError Api.toSubmission) AdjustForm.form model.adjust
+                            Form.finish ticket (result |> Result.map (\_ -> T.adjusted ctx.locale) |> Result.mapError (Api.toSubmission ctx.locale)) AdjustForm.form model.adjust
                     in
                     case result of
                         Ok _ ->

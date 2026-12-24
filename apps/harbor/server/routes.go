@@ -120,7 +120,7 @@ func (s *Store) registerRoutes() {
 			if c.params["id"] == "export.csv" {
 				delete(c.params, "id")
 				if !can(c.a, "export.csv") {
-					return nil, fail(403, "forbidden", "Your role does not hold the permission export.csv.")
+					return nil, fail(403, "forbidden", say("Your role does not hold the permission export.csv.", "Rollen din har ikke rettigheten export.csv."))
 				}
 				return c.exportList()
 			}
@@ -135,9 +135,9 @@ func readable(h handler) handler {
 	return func(c *Ctx) (any, error) {
 		if permission := readPermission(c.params["kind"]); permission != "" && !can(c.a, permission) {
 			if c.params["id"] != "" && (c.a.Role == "customer" || c.a.Role == "supplier") {
-				return nil, fail(404, "notFound", "This record is unavailable in your workspace.")
+				return nil, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 			}
-			return nil, fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
 		}
 		return h(c)
 	}
@@ -174,7 +174,7 @@ func (c *Ctx) commandOutcome() (any, error) {
 	var result string
 	e := c.s.store.db.QueryRow(`SELECT body FROM klar_idempotency WHERE user_id=? AND key=? AND method='POST' AND status=200`, c.a.UID, c.params["id"]).Scan(&result)
 	if errors.Is(e, sql.ErrNoRows) {
-		return nil, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely.")
+		return nil, fail(404, "notCommitted", say("No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely.", "Ingen fullført handling finnes for denne kommandoen. Prøv akkurat samme kommando igjen for å avklare den trygt."))
 	}
 	if e != nil {
 		return nil, e
@@ -193,7 +193,7 @@ func (c *Ctx) knownKind() error {
 	if contains(resourceKinds, c.params["kind"]) {
 		return nil
 	}
-	return fail(404, "notFound", "Unknown resource family.")
+	return fail(404, "notFound", say("Unknown resource family.", "Ukjent type post."))
 }
 
 func (c *Ctx) list() (any, error) {

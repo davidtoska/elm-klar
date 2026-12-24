@@ -40,9 +40,9 @@ func (o Operation) shipment(r Record) (Record, error) {
 		}
 		if total < q {
 			if o.heldReserved(r) {
-				return r, fail(409, "heldBatch", "A reserved batch is on hold. Resolve the hold before this delivery moves.")
+				return r, fail(409, "heldBatch", say("A reserved batch is on hold. Resolve the hold before this delivery moves.", "Et reservert parti er sperret. Avklar sperren før leveringen går videre."))
 			}
-			return r, fail(409, "stockUnavailable", "Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.")
+			return r, fail(409, "stockUnavailable", say("Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.", "Det er ikke nok reserverte varer som kan leveres. Reserver mer, eller avklar kvalitetssperren først."))
 		}
 		if o.command.Action == "pack" {
 			r.Status = "packed"
@@ -60,7 +60,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 					return r, e
 				}
 				if balance < take {
-					return r, fail(409, "stockUnavailable", "Physical stock does not cover the shipment.")
+					return r, fail(409, "stockUnavailable", say("Physical stock does not cover the shipment.", "Det er ikke nok varer på lageret til forsendelsen."))
 				}
 				if _, e = o.db.Exec(`UPDATE reservations SET quantity=quantity-? WHERE id=? AND quantity>=?`, take, str(item, "id"), take); e != nil {
 					return r, e
@@ -92,13 +92,13 @@ func (o Operation) shipment(r Record) (Record, error) {
 			if str(l, "id") == str(r.Data, "line") {
 				l["delivered"] = num(l, "delivered") + q
 				if num(l, "delivered") > num(l, "quantity") {
-					return r, fail(409, "overdelivery", "The shipment exceeds this order line.")
+					return r, fail(409, "overdelivery", say("The shipment exceeds this order line.", "Forsendelsen er større enn ordrelinjen."))
 				}
 				found = true
 			}
 		}
 		if !found {
-			return r, fail(409, "lineMissing", "The order line no longer exists.")
+			return r, fail(409, "lineMissing", say("The order line no longer exists.", "Ordrelinjen finnes ikke lenger."))
 		}
 		order.Data["lines"] = lines
 		if deliveredQuantity(order) == orderedQuantity(order) {
@@ -148,4 +148,36 @@ func (o Operation) shipment(r Record) (Record, error) {
 		return o.add("returns", "Return · "+r.Title, "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"], "requestedAt": todayString()})
 	}
 	return r, o.save(&r)
+}
+
+// shipmentRow is a shipment in the list, with the name of its warehouse.
+type shipmentRow struct {
+	Row
+	WarehouseTitle string `json:"warehouseTitle"`
+}
+
+func shipmentRows(db DB, a Actor, page any) (any, error) {
+	items, ok := page.([]any)
+	if !ok {
+		return page, nil
+	}
+	names := map[string]string{}
+	rows, e := db.Query(`SELECT id,title FROM records WHERE org=? AND kind='warehouses'`, a.Org)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, title string
+		if e = rows.Scan(&id, &title); e != nil {
+			return nil, e
+		}
+		names[id] = lastPart(title)
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		row := item.(Row)
+		out = append(out, shipmentRow{Row: row, WarehouseTitle: firstNonEmpty(names[row.Warehouse], row.Warehouse)})
+	}
+	return out, rows.Err()
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"net/mail"
 	"strconv"
 	"strings"
@@ -15,13 +14,13 @@ const supplierRowsMax = 100 // rows of each table on the supplier page
 
 func supplierFields() []Field {
 	return []Field{
-		field("title", "Supplier name", "").is("text"),
-		field("currency", "Currency", "NOK or EUR: what the supplier charges in.").is("choice"),
-		field("leadDays", "Lead time (days)", "From placement to delivery, 0 to 365.").is("integer"),
-		field("minOrder", "Minimum order", "Units per product, at least 1.").is("quantity"),
-		optional("contact", "Contact", "").is("text"),
-		optional("email", "Email", "").is("text"),
-		optional("phone", "Phone", "").is("text"),
+		field("title", say("Supplier name", "Leverandørnavn"), "").is("text"),
+		field("currency", say("Currency", "Valuta"), say("NOK or EUR: what the supplier charges in.", "NOK eller EUR: valutaen leverandøren tar betalt i.")).is("choice"),
+		field("leadDays", say("Lead time (days)", "Leveringstid (dager)"), say("From placement to delivery, 0 to 365.", "Fra bestilling til levering, 0 til 365.")).is("integer"),
+		field("minOrder", say("Minimum order", "Minstekjøp"), say("Units per product, at least 1.", "Enheter per produkt, minst 1.")).is("quantity"),
+		optional("contact", say("Contact", "Kontakt"), "").is("text"),
+		optional("email", say("Email", "E-post"), "").is("text"),
+		optional("phone", say("Phone", "Telefon"), "").is("text"),
 	}
 }
 
@@ -45,35 +44,35 @@ func (o Operation) supplierData(self string, data Object) error {
 	}
 	problems := map[string]string{}
 	if len([]rune(f["title"])) > 160 {
-		problems["title"] = "Enter a name of at most 160 characters."
+		problems["title"] = say("Enter a name of at most 160 characters.", "Skriv et navn på høyst 160 tegn.")
 	} else {
 		var taken int
 		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='suppliers' AND id!=? AND lower(title)=lower(?)`, o.actor.Org, self, f["title"]).Scan(&taken); e != nil {
 			return e
 		}
 		if taken > 0 {
-			problems["title"] = "Another supplier already has this name."
+			problems["title"] = say("Another supplier already has this name.", "En annen leverandør har alt dette navnet.")
 		}
 	}
 	if !contains([]string{"NOK", "EUR"}, f["currency"]) {
-		problems["currency"] = "Choose NOK or EUR."
+		problems["currency"] = say("Choose NOK or EUR.", "Velg NOK eller EUR.")
 	}
 	lead, _ := strconv.ParseInt(f["leadDays"], 10, 64)
 	if lead < 0 || lead > 365 {
-		problems["leadDays"] = "Enter a whole number from 0 to 365."
+		problems["leadDays"] = say("Enter a whole number from 0 to 365.", "Skriv et helt tall fra 0 til 365.")
 	}
 	least, _ := strconv.ParseInt(f["minOrder"], 10, 64)
 	if least < 1 || least > 1_000_000 {
-		problems["minOrder"] = "Enter a whole number from 1 to 1 000 000."
+		problems["minOrder"] = say("Enter a whole number from 1 to 1 000 000.", "Skriv et helt tall fra 1 til 1 000 000.")
 	}
 	if v := f["email"]; v != "" {
 		if a, e := mail.ParseAddress(v); e != nil || a.Address != v {
-			problems["email"] = "Enter an email address."
+			problems["email"] = say("Enter an email address.", "Skriv en e-postadresse.")
 		}
 	}
 	for _, k := range []string{"contact", "phone"} {
 		if len([]rune(f[k])) > 100 {
-			problems[k] = "Use at most 100 characters."
+			problems[k] = say("Use at most 100 characters.", "Bruk høyst 100 tegn.")
 		}
 	}
 	if e := fieldProblems(problems); e != nil {
@@ -100,7 +99,7 @@ func fieldProblems(problems map[string]string) error {
 			return invalid(k, m)
 		}
 	}
-	return &Problem{Status: 422, Code: "validation", Message: fmt.Sprintf("Correct the %d fields marked below.", len(problems)), Fields: problems}
+	return &Problem{Status: 422, Code: "validation", Message: sayf("Correct the %d fields marked below.", "Rett de %d feltene som er merket nedenfor.", len(problems)), Fields: problems}
 }
 
 func (o Operation) createSupplier() (Record, error) {

@@ -40,10 +40,10 @@ func (c *Ctx) dashboardChart() (any, error) {
 	name := c.kc.R.PathValue("chart")
 	draw, ok := charts[name]
 	if !ok {
-		return nil, fail(404, "notFound", "There is no such chart.")
+		return nil, fail(404, "notFound", say("There is no such chart.", "Diagrammet finnes ikke."))
 	}
 	if !contains(boards[c.a.Role].Charts, name) {
-		return nil, fail(403, "forbidden", "Your role's dashboard does not have this chart.")
+		return nil, fail(403, "forbidden", say("Your role's dashboard does not have this chart.", "Oversikten for rollen din har ikke dette diagrammet."))
 	}
 	out, e := draw(c.s, c.a)
 	if e != nil {

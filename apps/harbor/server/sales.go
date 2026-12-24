@@ -36,33 +36,33 @@ func (o Operation) validateQuote(r Record) error {
 	sites := objects(c.Data, "sites")
 	lines := objects(r.Data, "lines")
 	if len(lines) == 0 {
-		return invalid("lines", "Add at least one line.")
+		return invalid("lines", say("Add at least one line.", "Legg til minst én linje."))
 	}
 	problems := map[string]string{}
 	for _, l := range lines {
 		key := "line:" + str(l, "id")
 		p, e := o.sameKind(str(l, "product"), "products")
 		if e != nil || p.Status != "active" {
-			problems[key] = "The product must be active."
+			problems[key] = say("The product must be active.", "Produktet må være aktivt.")
 		}
 		if num(l, "quantity") < 1 || num(l, "price") < 1 {
-			problems[key] = "Quantity and price must be positive."
+			problems[key] = say("Quantity and price must be positive.", "Antall og pris må være over null.")
 		}
 		found := false
 		for _, site := range sites {
 			if str(site, "id") == str(l, "site") {
 				found = true
 				if strings.TrimSpace(str(site, "contact")) == "" {
-					problems[key] = "Add a site contact for " + str(site, "name") + " on the customer record."
+					problems[key] = say("Add a site contact for ", "Legg til en stedskontakt for ") + str(site, "name") + say(" on the customer record.", " på kundekortet.")
 				}
 			}
 		}
 		if !found {
-			problems[key] = "Unknown delivery site."
+			problems[key] = say("Unknown delivery site.", "Ukjent leveringssted.")
 		}
 	}
 	if len(problems) > 0 {
-		return &Problem{Status: 422, Code: "validation", Message: "Correct the quotation lines and missing site contacts before review.", Fields: problems}
+		return &Problem{Status: 422, Code: "validation", Message: say("Correct the quotation lines and missing site contacts before review.", "Rett tilbudslinjene og legg til stedskontaktene som mangler, før kontrollen."), Fields: problems}
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 			}
 		}
 		if !found {
-			return r, invalid("line", "Choose an existing line.")
+			return r, invalid("line", say("Choose an existing line.", "Velg en linje som finnes."))
 		}
 		r.Data["lines"] = lines
 		r.Data["total"] = lineTotal(lines)
@@ -124,7 +124,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "submittedBy") == o.actor.ID {
-			return r, fail(403, "independentReview", "The preparer cannot approve their own offer.")
+			return r, fail(403, "independentReview", say("The preparer cannot approve their own offer.", "Den som laget tilbudet, kan ikke godkjenne det selv."))
 		}
 		if e := o.validateQuote(r); e != nil {
 			return r, e
@@ -134,13 +134,13 @@ func (o Operation) quotation(r Record) (Record, error) {
 		}
 	case "reject", "decline":
 		if !contains(lostReasonCodes, f["reasonCode"]) {
-			return r, invalid("reasonCode", "Choose a reason code.")
+			return r, invalid("reasonCode", say("Choose a reason code.", "Velg en årsakskode."))
 		}
 		if f["reasonCode"] == "other" && strings.TrimSpace(f["reason"]) == "" {
-			return r, invalid("reason", "Describe the reason when the code is Other.")
+			return r, invalid("reason", say("Describe the reason when the code is Other.", "Beskriv årsaken når koden er Annet."))
 		}
 		if o.command.Action == "decline" && o.actor.Role == "customer" && r.Customer != o.actor.Scope {
-			return r, fail(403, "scope", "Only the customer's authorized contact may decline.")
+			return r, fail(403, "scope", say("Only the customer's authorized contact may decline.", "Bare kundens kontakt kan takke nei."))
 		}
 		r.Status = map[string]string{"reject": "rejected", "decline": "declined"}[o.command.Action]
 		r.Data["reviewReason"] = f["reason"]
@@ -148,11 +148,11 @@ func (o Operation) quotation(r Record) (Record, error) {
 		delete(r.Data, "approval")
 	case "ask-change":
 		if r.Customer != o.actor.Scope {
-			return r, fail(403, "scope", "Only the customer's authorized contact may ask for a change.")
+			return r, fail(403, "scope", say("Only the customer's authorized contact may ask for a change.", "Bare kundens kontakt kan be om en endring."))
 		}
 		message := strings.TrimSpace(f["message"])
 		if message == "" {
-			return r, invalid("message", "Say what should change.")
+			return r, invalid("message", say("Say what should change.", "Si hva som bør endres."))
 		}
 		backToDraft(&r)
 		delete(r.Data, "sentAt")
@@ -160,13 +160,13 @@ func (o Operation) quotation(r Record) (Record, error) {
 	case "send":
 		delete(r.Data, "changeRequest")
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
-			return r, fail(409, "reviewRequired", "The exact quotation needs independent approval.")
+			return r, fail(409, "reviewRequired", say("The exact quotation needs independent approval.", "Akkurat dette tilbudet må godkjennes av en annen først."))
 		}
 		r.Status = "sent"
 		r.Data["sentAt"] = now()
 	case "accept":
 		if o.actor.Role != systemActor && r.Customer != o.actor.Scope {
-			return r, fail(403, "scope", "Only the customer's authorized contact may accept.")
+			return r, fail(403, "scope", say("Only the customer's authorized contact may accept.", "Bare kundens kontakt kan akseptere."))
 		}
 		r.Status = "accepted"
 		r.Data["acceptedBy"] = o.actor.ID
@@ -243,12 +243,12 @@ func (o Operation) order(r Record) (Record, error) {
 		}
 		lines := objects(r.Data, "lines")
 		if len(lines) == 0 {
-			return r, invalid("order", "No order lines.")
+			return r, invalid("order", say("No order lines.", "Ingen ordrelinjer."))
 		}
 		product := str(lines[0], "product")
 		for _, l := range lines {
 			if str(l, "product") != product {
-				return r, invalid("order", "This purchase action currently supports a single product per order. Split the purchase explicitly.")
+				return r, invalid("order", say("This purchase action currently supports a single product per order. Split the purchase explicitly.", "Denne innkjøpshandlingen støtter ett produkt per ordre. Del opp innkjøpet selv."))
 			}
 		}
 		return o.add("purchases", "Purchase · "+r.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
@@ -260,7 +260,7 @@ func (o Operation) order(r Record) (Record, error) {
 			}
 		}
 		if line == nil {
-			return r, invalid("line", "Choose an order line.")
+			return r, invalid("line", say("Choose an order line.", "Velg en ordrelinje."))
 		}
 		planned, e := plannedShipments(o.db, r.Org, r.ID, f["line"], "", "")
 		if e != nil {
@@ -282,7 +282,7 @@ func (o Operation) order(r Record) (Record, error) {
 		condition := "<="
 		if late {
 			if due != str(line, "revisedDue") {
-				return r, invalid("due", "This site has not accepted that later delivery date.")
+				return r, invalid("due", say("This site has not accepted that later delivery date.", "Stedet har ikke akseptert den senere leveringsdatoen."))
 			}
 			limit = num(line, "lateQuantity")
 			condition = ">"
@@ -292,7 +292,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		if q+scheduled > limit {
-			return r, invalid("quantity", "This exceeds the accepted quantity for this site's selected delivery date.")
+			return r, invalid("quantity", say("This exceeds the accepted quantity for this site's selected delivery date.", "Dette er mer enn det avtalte antallet for stedet på den valgte leveringsdatoen."))
 		}
 		return o.add("shipments", "Delivery · "+str(line, "site")+" · "+r.Title, "planned", r.ID, r.Customer, "", Object{"order": r.ID, "line": f["line"], "product": str(line, "product"), "site": str(line, "site"), "quantity": q, "due": due})
 	case "project":
@@ -301,7 +301,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		if n > 0 {
-			return r, fail(409, "exists", "This order already has an installation project.")
+			return r, fail(409, "exists", say("This order already has an installation project.", "Ordren har alt et monteringsprosjekt."))
 		}
 		project, e := o.add("projects", "Installation · "+r.Title, "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
 		if e != nil {
@@ -319,7 +319,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		if n > 0 {
-			return r, fail(409, "exists", "This order has already been invoiced.")
+			return r, fail(409, "exists", say("This order has already been invoiced.", "Ordren er alt fakturert."))
 		}
 		invoice, e := o.issueInvoice(&r)
 		if e != nil {
@@ -336,7 +336,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		if active > 0 {
-			return r, fail(409, "shipmentsActive", "Resolve active shipments before cancelling the remainder.")
+			return r, fail(409, "shipmentsActive", say("Resolve active shipments before cancelling the remainder.", "Avslutt aktive forsendelser før resten avbestilles."))
 		}
 		if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
 			return r, e

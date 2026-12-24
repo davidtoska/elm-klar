@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ func (o Operation) supplierInvoice() (Record, error) {
 		return Record{}, e
 	}
 	if !contains([]string{"NOK", "EUR"}, f["currency"]) {
-		return Record{}, invalid("currency", "Use NOK or EUR.")
+		return Record{}, invalid("currency", say("Use NOK or EUR.", "Bruk NOK eller EUR."))
 	}
 	lines, e := invoiceLineInput(p, f)
 	if e != nil {
@@ -29,7 +30,7 @@ func (o Operation) supplierInvoice() (Record, error) {
 	}
 	charges := []Object{}
 	if freight > 0 {
-		charges = append(charges, Object{"label": "Freight", "amount": freight})
+		charges = append(charges, Object{"label": say("Freight", "Frakt"), "amount": freight})
 	}
 	total := freight
 	for _, l := range lines {
@@ -82,30 +83,30 @@ func invoiceLineInput(p Record, f map[string]string) ([]Object, error) {
 			Price        int64  `json:"price"`
 		}
 		if e := json.Unmarshal([]byte(f["lines"]), &in); e != nil || len(in) == 0 || len(in) > 500 {
-			return nil, invalid("lines", "Give 1 to 500 lines, each with purchaseLine, quantity and price.")
+			return nil, invalid("lines", say("Give 1 to 500 lines, each with purchaseLine, quantity and price.", "Oppgi 1 til 500 linjer, hver med purchaseLine, quantity og price."))
 		}
 		problems, seen, out := map[string]string{}, map[string]bool{}, []Object{}
 		for i, l := range in {
 			if known[l.PurchaseLine] == nil || seen[l.PurchaseLine] {
-				problems[lineKey(i, "purchaseLine")] = "Choose each line of the purchase at most once."
+				problems[lineKey(i, "purchaseLine")] = say("Choose each line of the purchase at most once.", "Velg hver linje i innkjøpet høyst én gang.")
 			}
 			if l.Quantity < 1 || l.Quantity > 1000000 {
-				problems[lineKey(i, "quantity")] = "Enter a whole number from 1 to 1000000."
+				problems[lineKey(i, "quantity")] = say("Enter a whole number from 1 to 1000000.", "Skriv et helt tall fra 1 til 1000000.")
 			}
 			if l.Price < 0 || l.Price > 100000000 {
-				problems[lineKey(i, "price")] = "Enter a price from 0."
+				problems[lineKey(i, "price")] = say("Enter a price from 0.", "Skriv en pris fra 0.")
 			}
 			seen[l.PurchaseLine] = true
 			out = append(out, Object{"purchaseLine": l.PurchaseLine, "quantity": l.Quantity, "price": l.Price})
 		}
 		if len(problems) > 0 {
-			return nil, &Problem{Status: 422, Code: "validation", Message: "Correct the invoice lines marked below.", Fields: problems}
+			return nil, &Problem{Status: 422, Code: "validation", Message: say("Correct the invoice lines marked below.", "Rett fakturalinjene som er merket nedenfor."), Fields: problems}
 		}
 		return out, nil
 	}
 	if strings.TrimSpace(f["quantity"]) != "" || strings.TrimSpace(f["price"]) != "" {
 		if len(stored) != 1 {
-			return nil, invalid("quantity", "This purchase has several lines: leave quantity and price empty to invoice everything received, or send the lines.")
+			return nil, invalid("quantity", say("This purchase has several lines: leave quantity and price empty to invoice everything received, or send the lines.", "Innkjøpet har flere linjer: la antall og pris stå tomt for å fakturere alt som er mottatt, eller send linjene."))
 		}
 		q, e := positive(f, "quantity", 1000000)
 		if e != nil {
@@ -124,7 +125,7 @@ func invoiceLineInput(p Record, f map[string]string) ([]Object, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, invalid("purchase", "Nothing is received and still to be invoiced on this purchase.")
+		return nil, invalid("purchase", say("Nothing is received and still to be invoiced on this purchase.", "Ingenting på dette innkjøpet er mottatt og venter på faktura."))
 	}
 	return out, nil
 }
@@ -143,7 +144,7 @@ func (o Operation) invoice(r Record) (Record, error) {
 			}
 		}
 		if !contains([]string{"fulfilled", "closed"}, order.Status) || num(order.Data, "total") != num(r.Data, "total") {
-			return r, fail(409, "evidenceMissing", "The invoice does not reconcile with completed delivery and accepted terms.")
+			return r, fail(409, "evidenceMissing", say("The invoice does not reconcile with completed delivery and accepted terms.", "Fakturaen stemmer ikke med fullført levering og avtalte vilkår."))
 		}
 		r.Status = "matched"
 		r.Data["matchEvidence"] = o.command.Fields["reason"]
@@ -153,7 +154,7 @@ func (o Operation) invoice(r Record) (Record, error) {
 		return o.acceptVariance(r)
 	case "void-duplicate":
 		if !truthy(r.Data, "duplicate") {
-			return r, fail(409, "notDuplicate", "Only an invoice whose reference is already registered for this supplier can be voided.")
+			return r, fail(409, "notDuplicate", say("Only an invoice whose reference is already registered for this supplier can be voided.", "Bare en faktura med en referanse som alt er registrert på denne leverandøren, kan annulleres."))
 		}
 		r.Status = "voided"
 		r.Data["voidReason"] = o.command.Fields["reason"]
@@ -275,7 +276,18 @@ func orderInvoiceLines(db DB, order Record) ([]Object, error) {
 	return out, rows.Err()
 }
 
+// humanAmount is an amount in a sentence: "NOK 1400.00", in Norwegian "1 400,00 kr".
 func humanAmount(n int64, currency string) string {
+	unit := strings.Replace(currency, "NOK", "kr", 1)
+	whole := strconv.FormatInt(n/100, 10)
+	for i := len(whole) - 3; i > 0 && whole[i-1] != '-'; i -= 3 {
+		whole = whole[:i] + "\u00a0" + whole[i:]
+	}
+	return say(plainAmount(n, currency), fmt.Sprintf("%s,%02d\u00a0%s", whole, max(n%100, -(n%100)), unit))
+}
+
+// plainAmount is an amount as the history stores it, the same for every reader.
+func plainAmount(n int64, currency string) string {
 	return fmt.Sprintf("%s %d.%02d", currency, n/100, n%100)
 }
 

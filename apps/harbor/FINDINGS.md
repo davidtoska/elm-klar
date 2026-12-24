@@ -20,7 +20,7 @@ independent first-time builder trial.
 | M14–M15 / processes | The public Elm workflow builder is reusable; durable Go execution cannot run the Elm engine without a prohibited hidden runtime. Expected application duplication. | A small adapter maps the visual definition to Go's bounded ordered runner. No JavaScript runtime. Shared transition fixtures and the complete template bindings remain open. |
 | M04 / large choices | The current action-schema option lookup caps results at 100. Exact-ID entry is available, but this is not a satisfactory large-catalogue selector. Application limitation, not a measured Klar defect. | Kept the limitation explicit in hints and coverage. A remote `Select.serverSearch` composition is required before the 100,000-option gate. |
 | M17 / reports | Current report tiles count authorized records, not operational risk or financial variance. Product scope gap. | Labels state their definition and snapshot; no claim that these are the required operational intelligence reports. |
-| Locale | Navigation, common actions and Klar built-in text switch language without replacing inputs. Business action descriptions and server validation text are still predominantly English. Application localization gap. | Language/density preferences persist. Complete Bokmål product copy remains open. |
+| Locale | Navigation, common actions and Klar built-in text switch language without replacing inputs. Until H33 most business action descriptions and server validation text were English only. Application localization gap, closed. | Every client text is in `Copy`, every server message carries both languages (`server/language.go`); two source-reading tests and `scripts/browser-norwegian.test.mjs` keep it so. |
 | Schema-generated actions | Typed server action descriptors avoid duplicating field labels, allowed transitions and role filtering in Elm. The generic editor still needs stronger domain-specific compositions for large orders and comparisons. Application tradeoff. | Business operations stay in named Go functions. This is not presented as a new Klar API or free library complexity. |
 | H4 / projections | A projection column is only as good as its single writer: a second place that writes `records` without `project` leaves columns stale. Application concern. | `project(r)` is the only writer; `TestProjectionMatchesData` compares columns with `data` for every record. Per-order sums over child records (planned shipments) run in Go over the `parent` column rather than reading `data` in SQL. No library request. |
 | H7 / permission map | The client needs the area read permission of a kind to hide navigation and show No access, but the session answer lists only permission names, not which kind needs which. Application duplication. | `Route.permission` copies `areaOf` of `server/permissions.go`; a drift shows as a page that loads for a person the server refuses (a 403 inside the page). A server `GET` listing the map would remove the copy. No library request. |
@@ -160,16 +160,23 @@ need a domain-distinct second composition and matched evaluation as specified.
 - `DateTimePicker.toPosix` moves a time the spring change skips and takes the first of a repeated one. A form that must refuse or ask needs its own check (`LocalMoment.read`, twelve lines). Library request: a reading with the three cases.
 - `ListItem.secondary` is one line with an ellipsis. In a pane of 270 px the facts of a job do not fit, so the chosen job says them in full below the list.
 - The generic form for "book" could never succeed: it sent the start in UTC, and the server refused any offset but the zone's own. A time in UTC is now accepted.
-- The server's refusals are in English in both languages, as elsewhere in Harbor (H33).
 
 ## H28 notes (catalogue)
 
 - `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
 - Library request: with `Splitter.stackBelow` every pane is as high as the splitter, so on a phone a short navigator fills the first screen and the list starts below it. A height for a pane when stacked (or "as high as its content") would fix it.
-- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form is a function of the language instead.
+- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form (and since H33 the customer form) is a function of the language instead; `Spec.label` does translate the name of the rows field.
 - `Form.setCurrency` made one currency field govern two amounts in three lines.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
 - The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).
+
+## H33 notes (both languages)
+
+- The client's transport failures had English text in `Failure`, made in an `Http` expect that has no language. They are now a code, and the text is chosen where it is shown (`Api.message locale`). klar-go's `Say` answers in the language of the request, but a domain function deep in a transaction has no request: Harbor lets a message carry both languages and picks at the edge. Library request (klar-go): such a two-language message type, which `WriteJSON` resolves.
+- Raw state words ("partially received"), ISO days and role codes were on most lists. English hid it: `Format.date Locale.en` is the ISO day, so only a sweep in Norwegian showed the difference.
+- `<html lang>` stayed "en" in a Norwegian app: the shell sets `lang` on its own element only (documented). The page's script follows the saved preference now.
+- Found by the sweep: two tooltips with the same text on one page of stock levels had the same generated id (`Tooltip.wrap` without `Tooltip.id`), so the id was in the document twice. The rows give an id now.
+- Test tools: `checkPage` calls the expander of a `Tree` row an unnamed button, although it is `aria-hidden` and out of the tab order.
 
 ## H25 notes (people, matrix, audit)
 

@@ -15,7 +15,7 @@ func (c *Ctx) draft() (any, error) {
 		if strings.HasPrefix(record, "new:") {
 			definition, ok := createAction(strings.TrimPrefix(record, "new:"))
 			if !ok || !contains(definition.Roles, a.Role) {
-				return nil, fail(403, "forbidden", "This draft is not available under your current role.")
+				return nil, fail(403, "forbidden", say("This draft is not available under your current role.", "Utkastet er ikke tilgjengelig med rollen du har nå."))
 			}
 		} else {
 			if _, e := authorized(s.store.db, a, record); e != nil {
@@ -36,7 +36,7 @@ func (c *Ctx) draft() (any, error) {
 		return Object{"fields": data, "revision": revision}, nil
 	}
 	if r.Method != "POST" {
-		return nil, fail(405, "methodNotAllowed", "Unsupported draft method.")
+		return nil, fail(405, "methodNotAllowed", say("Unsupported draft method.", "Metoden støttes ikke for utkast."))
 	}
 	var input struct {
 		Record   string            `json:"record"`
@@ -50,7 +50,7 @@ func (c *Ctx) draft() (any, error) {
 	if strings.HasPrefix(input.Record, "new:") {
 		definition, ok := createAction(strings.TrimPrefix(input.Record, "new:"))
 		if !ok || !contains(definition.Roles, a.Role) {
-			return nil, fail(403, "forbidden", "This draft is not available under your current role.")
+			return nil, fail(403, "forbidden", say("This draft is not available under your current role.", "Utkastet er ikke tilgjengelig med rollen du har nå."))
 		}
 	} else {
 		if _, e := authorized(s.store.db, a, input.Record); e != nil {
@@ -61,5 +61,5 @@ func (c *Ctx) draft() (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	return Object{"saved": true, "message": "Draft saved. No business action has been submitted."}, nil
+	return Object{"saved": true, "message": say("Draft saved. No business action has been submitted.", "Utkastet er lagret. Ingen handling er sendt inn.")}, nil
 }

@@ -11,6 +11,7 @@ import Api.Records exposing (Record)
 import Context exposing (Context)
 import Copy
 import Copy.Approval as A
+import Copy.Status as Status
 import Dict
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -56,7 +57,7 @@ entryDecoder =
     D.map5 Entry
         (D.field "revision" D.int)
         (D.oneOf [ D.field "actor" D.string, D.succeed "" ])
-        (D.oneOf [ D.field "action" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "actionLabel" D.string, D.succeed "" ])
         (D.oneOf [ D.field "at" D.string, D.succeed "" ])
         (D.field "status" D.string)
 
@@ -238,7 +239,7 @@ diffView ctx entries model =
                     Remote.toMaybe model.before
             in
             Layout.stack [ Layout.gap 2 ]
-                [ Text.caption (when entry ++ " · " ++ Copy.state locale ++ ": " ++ entry.status)
+                [ Text.caption (when entry ++ " · " ++ Copy.state locale ++ ": " ++ Status.name locale entry.status)
                 , Text.strong
                     (case before of
                         Just b ->
@@ -285,7 +286,7 @@ fieldsOf locale before after =
             , after = lines after |> lookup id |> Maybe.map describe
             }
     in
-    [ pair (A.fieldStatus locale) .status
+    [ pair (A.fieldStatus locale) (.status >> Status.name locale)
     , pair (A.fieldTitle locale) .title
     , pair (A.fieldTotal locale) (number "total")
     , pair (A.fieldValidUntil locale) (text "validUntil")

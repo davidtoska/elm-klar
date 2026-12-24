@@ -29,7 +29,7 @@ func safeCSV(value string) string {
 func (s *Server) export(r *http.Request, a Actor) (any, error) {
 	kind := r.URL.Query().Get("kind")
 	if !contains(resourceKinds, kind) {
-		return nil, invalid("kind", "Choose a supported resource family.")
+		return nil, invalid("kind", say("Choose a supported resource family.", "Velg en type som støttes."))
 	}
 	q, e := parseQuery(r)
 	if e != nil {
@@ -108,7 +108,7 @@ func (c *Ctx) exportList() (any, error) {
 			permission = "audit.read"
 		}
 		if !can(a, permission) {
-			return nil, fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
 		}
 		switch kind {
 		case "stock-levels":
@@ -135,7 +135,7 @@ func (c *Ctx) exportList() (any, error) {
 		}
 	case contains(exportKinds, kind):
 		if p := readPermission(kind); p != "" && !can(a, p) {
-			return nil, fail(403, "forbidden", "Your role does not hold the permission "+p+".")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
 		}
 		l, search, scan = recordList(a, kind), recordSearch, scanRow(a)
 		header = []string{pick("number", "nummer"), pick("title", "tittel"), pick("state", "status"), pick("date", "dato"), pick("amount", "beløp"), pick("currency", "valuta"), pick("owner", "eier"), pick("customer", "kunde"), pick("supplier", "leverandør"), pick("warehouse", "lager")}
@@ -144,7 +144,7 @@ func (c *Ctx) exportList() (any, error) {
 			return []string{safeCSV(x.Number), safeCSV(x.Title), x.Status, x.Date, money(x.Amount), x.Currency, x.Owner, x.Customer, x.Supplier, x.Warehouse}
 		}
 	default:
-		return nil, fail(404, "notFound", "This list has no export.")
+		return nil, fail(404, "notFound", say("This list has no export.", "Denne listen kan ikke eksporteres."))
 	}
 	if e := s.exportScope(l, a, kind); e != nil {
 		return nil, e
@@ -174,7 +174,11 @@ func (c *Ctx) exportList() (any, error) {
 			return e
 		}
 		written++
-		return writer.Write(cells(item))
+		row := cells(item)
+		for i := range row {
+			row[i] = inLanguage(row[i], s.languageOf(r, a))
+		}
+		return writer.Write(row)
 	})
 	if e == nil && total > written {
 		_ = writer.Write([]string{pick(fmt.Sprintf("Cut at %d of %d rows.", written, total), fmt.Sprintf("Kuttet ved %d av %d rader.", written, total))})

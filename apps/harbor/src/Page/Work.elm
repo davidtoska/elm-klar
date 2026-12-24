@@ -212,7 +212,7 @@ update locked ctx scope msg model =
                 ( next, Work.outcome scope item.id (GotOutcome item.id), Stay )
 
             else
-                ( { next | failed = Just failure.message }, Cmd.none, Stay )
+                ( { next | failed = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         GotOutcome id result ->
             case result of
@@ -220,7 +220,7 @@ update locked ctx scope msg model =
                     ( { model | outcomes = Dict.insert id outcome model.outcomes, marks = Set.remove id model.marks }, Cmd.none, Stay )
 
                 Err failure ->
-                    ( { model | failed = Just failure.message }, Cmd.none, Stay )
+                    ( { model | failed = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         Mark id on ->
             ( { model

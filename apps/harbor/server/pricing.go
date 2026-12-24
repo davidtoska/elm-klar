@@ -22,19 +22,19 @@ const priceWriters = "commercial procurement manager"
 
 func createPriceChangeAction() Action {
 	return entry("create", text("New price change", "Ny prisendring"), text("A draft with new prices for a list, from a coming day.", "Et utkast med nye priser for en liste, fra en kommende dag."), priceWriters, "",
-		field("list", "Price list", "").lookup("price-lists"), field("validFrom", "Valid from", "Tomorrow or later.").is("date"))
+		field("list", say("Price list", "Prisliste"), "").lookup("price-lists"), field("validFrom", say("Valid from", "Gyldig fra"), say("Tomorrow or later.", "I morgen eller senere.")).is("date"))
 }
 
 // The same from the page of a list, which gives the list.
 func priceListActions() []Action {
-	return []Action{entry("change-prices", text("New price change", "Ny prisendring"), text("A draft with new prices for this list, from a coming day.", "Et utkast med nye priser for denne listen, fra en kommende dag."), priceWriters, "active", field("validFrom", "Valid from", "Tomorrow or later.").is("date"))}
+	return []Action{entry("change-prices", text("New price change", "Ny prisendring"), text("A draft with new prices for this list, from a coming day.", "Et utkast med nye priser for denne listen, fra en kommende dag."), priceWriters, "active", field("validFrom", say("Valid from", "Gyldig fra"), say("Tomorrow or later.", "I morgen eller senere.")).is("date"))}
 }
 
 func priceChangeActions() []Action {
 	return []Action{
-		entry("set-prices", text("Save prices", "Lagre priser"), text("Write the changed prices into the draft.", "Skriv de endrede prisene i utkastet."), priceWriters, "draft", field("lines", "Prices (JSON)", "[{product,price}] in minor units.").is("json")),
+		entry("set-prices", text("Save prices", "Lagre priser"), text("Write the changed prices into the draft.", "Skriv de endrede prisene i utkastet."), priceWriters, "draft", field("lines", say("Prices (JSON)", "Priser (JSON)"), say("[{product,price}] in minor units.", "[{product,price}] i øre eller cent.")).is("json")),
 		entry("adjust", text("Adjust prices", "Juster priser"), text("Raise or lower every price of a category or of the whole list. A price that is already changed in the draft is adjusted from there.", "Hev eller senk hver pris i en kategori eller i hele listen. En pris som alt er endret i utkastet, justeres videre derfra."), priceWriters, "draft",
-			optional("category", "Category", "Empty: the whole list.").is("text"), field("mode", "Adjust by", "percent or amount").is("choice"), field("value", "Change", "Basis points or minor units; negative lowers.").is("integer"), field("rounding", "Rounding", "none, 1, 5 or 10").is("choice")),
+			optional("category", say("Category", "Kategori"), say("Empty: the whole list.", "Tomt: hele listen.")).is("text"), field("mode", say("Adjust by", "Juster med"), say("percent or amount", "percent eller amount")).is("choice"), field("value", say("Change", "Endring"), say("Basis points or minor units; negative lowers.", "Basispunkter eller øre/cent; et negativt tall senker prisen.")).is("integer"), field("rounding", say("Rounding", "Avrunding"), say("none, 1, 5 or 10", "none, 1, 5 eller 10")).is("choice")),
 		entry("request-approval", text("Request approval", "Be om godkjenning"), text("The policies for price changes decide who approves. Without a match the change is approved at once.", "Reglene for prisendringer avgjør hvem som godkjenner. Uten treff er endringen godkjent med en gang."), priceWriters, "draft"),
 		entry("approve", text("Approve prices", "Godkjenn priser"), text("The prices apply from their day.", "Prisene gjelder fra dagen sin."), "commercial finance manager", "in review", reasonField),
 		entry("reject", text("Send back", "Send tilbake"), text("The change is a draft again, with your reason on it.", "Endringen er et utkast igjen, med begrunnelsen din."), "commercial finance manager", "in review", reasonField),
@@ -61,7 +61,7 @@ func (o Operation) newPriceChange(list Record) (Record, error) {
 func comingDay(value string) (string, error) {
 	at, e := time.Parse("2006-01-02", value)
 	if e != nil || value <= todayString() || at.After(clock().AddDate(2, 0, 0)) {
-		return "", invalid("validFrom", "Choose a day from tomorrow and at most two years ahead.")
+		return "", invalid("validFrom", say("Choose a day from tomorrow and at most two years ahead.", "Velg en dag fra i morgen og høyst to år fram."))
 	}
 	return value, nil
 }
@@ -88,7 +88,7 @@ func (o Operation) changePrices(r Record) (Record, error) {
 			return r, e
 		}
 		if !seated {
-			return r, fail(403, "notASeat", "Only the named people of the current step can send this change back.")
+			return r, fail(403, "notASeat", say("Only the named people of the current step can send this change back.", "Bare personene i det gjeldende trinnet kan sende endringen tilbake."))
 		}
 		r.Status = "draft"
 		r.Data["reviewReason"] = o.command.Fields["reason"]
@@ -96,7 +96,7 @@ func (o Operation) changePrices(r Record) (Record, error) {
 	case "withdraw":
 		r.Status = "withdrawn"
 	default:
-		return r, fail(422, "action", "Unsupported action.")
+		return r, fail(422, "action", say("Unsupported action.", "Handlingen støttes ikke."))
 	}
 	return r, o.save(&r)
 }
@@ -174,7 +174,7 @@ func (o Operation) priceLines(r Record, category string, changedOnly bool) ([]pr
 
 func belowCost(price, cost int64, currency string) string {
 	if price < cost {
-		return "Below cost " + humanAmount(cost, currency) + "."
+		return say("Below cost ", "Under kostpris ") + humanAmount(cost, currency) + "."
 	}
 	return ""
 }
@@ -187,7 +187,7 @@ func (o Operation) setPrices(r Record) (Record, error) {
 		Price   int64  `json:"price"`
 	}
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &in); e != nil || len(in) == 0 || len(in) > maxPriceLines {
-		return r, invalid("lines", fmt.Sprintf("Send 1 to %d prices.", maxPriceLines))
+		return r, invalid("lines", sayf("Send 1 to %d prices.", "Send 1 til %d priser.", maxPriceLines))
 	}
 	all, e := o.priceLines(r, "", false)
 	if e != nil {
@@ -203,10 +203,10 @@ func (o Operation) setPrices(r Record) (Record, error) {
 		l, ok := known[x.Product]
 		switch {
 		case !ok:
-			problems[lineKey(i+1, "product")] = "This product has no price in the list."
+			problems[lineKey(i+1, "product")] = say("This product has no price in the list.", "Produktet har ingen pris i listen.")
 			continue
 		case x.Price < 1 || x.Price > 100_000_000:
-			problems[lineKey(i+1, "price")] = "Enter a price above zero, at most 1 000 000."
+			problems[lineKey(i+1, "price")] = say("Enter a price above zero, at most 1 000 000.", "Skriv en pris over null, høyst 1 000 000.")
 			continue
 		}
 		if p := belowCost(x.Price, l.Cost, currency); p != "" {
@@ -221,10 +221,10 @@ func (o Operation) setPrices(r Record) (Record, error) {
 		if before == 0 {
 			before = l.Price
 		}
-		changes = append(changes, Object{"field": "price." + l.SKU, "from": humanAmount(before, currency), "to": humanAmount(x.Price, currency)})
+		changes = append(changes, Object{"field": "price." + l.SKU, "from": plainAmount(before, currency), "to": plainAmount(x.Price, currency)})
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the prices marked below.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the prices marked below.", "Rett prisene som er merket nedenfor."), Fields: problems}
 	}
 	return o.savePrices(r, fmt.Sprintf("%d prices", len(in)), changes)
 }
@@ -303,29 +303,29 @@ func (o Operation) adjustPrices(r Record) (Record, error) {
 	value, _ := strconv.ParseInt(f["value"], 10, 64)
 	problems := map[string]string{}
 	if !known {
-		problems["rounding"] = "Choose none, 1, 5 or 10."
+		problems["rounding"] = say("Choose none, 1, 5 or 10.", "Velg none, 1, 5 eller 10.")
 	}
 	switch f["mode"] {
 	case "percent":
 		if value == 0 || value < -9000 || value > 10_000 {
-			problems["value"] = "Enter a change from -90 to 100 %, not zero."
+			problems["value"] = say("Enter a change from -90 to 100 %, not zero.", "Skriv en endring fra -90 til 100 %, ikke null.")
 		}
 	case "amount":
 		if value == 0 || value < -100_000_000 || value > 100_000_000 {
-			problems["value"] = "Enter an amount other than zero, at most 1 000 000."
+			problems["value"] = say("Enter an amount other than zero, at most 1 000 000.", "Skriv et beløp som ikke er null, høyst 1 000 000.")
 		}
 	default:
-		problems["mode"] = "Choose percent or amount."
+		problems["mode"] = say("Choose percent or amount.", "Velg percent eller amount.")
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the fields marked below.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the fields marked below.", "Rett feltene som er merket nedenfor."), Fields: problems}
 	}
 	lines, e := o.priceLines(r, f["category"], false)
 	if e != nil {
 		return r, e
 	}
 	if len(lines) == 0 {
-		return r, invalid("category", "No product of the list is in this category.")
+		return r, invalid("category", say("No product of the list is in this category.", "Ingen produkter i listen er i denne kategorien."))
 	}
 	below, first := 0, ""
 	for i, l := range lines {
@@ -346,7 +346,7 @@ func (o Operation) adjustPrices(r Record) (Record, error) {
 		lines[i].Next = next
 	}
 	if below > 0 {
-		return r, invalid("value", fmt.Sprintf("%d products would be priced below cost, the first is %s. Adjust them by themselves, or by less.", below, first))
+		return r, invalid("value", sayf("%d products would be priced below cost, the first is %s. Adjust them by themselves, or by less.", "%d produkter ville fått en pris under kostpris, det første er %s. Juster dem for seg, eller juster mindre.", below, first))
 	}
 	for _, l := range lines {
 		if e = o.writePrice(r, l, l.Next); e != nil {
@@ -358,10 +358,10 @@ func (o Operation) adjustPrices(r Record) (Record, error) {
 
 func (o Operation) requestPriceApproval(r Record) (Record, error) {
 	if num(r.Data, "changed") == 0 {
-		return r, invalid("lines", "Change at least one price first.")
+		return r, invalid("lines", say("Change at least one price first.", "Endre minst én pris først."))
 	}
 	if str(r.Data, "validFrom") <= todayString() {
-		return r, invalid("validFrom", "The day of this change has passed. Withdraw it and make a new one.")
+		return r, invalid("validFrom", say("The day of this change has passed. Withdraw it and make a new one.", "Dagen for denne endringen har passert. Trekk den tilbake og lag en ny."))
 	}
 	// The costs may have moved since the prices were typed.
 	lines, e := o.priceLines(r, "", true)
@@ -545,7 +545,7 @@ func pricesOf(kind string) func(*Ctx) (any, error) {
 			return nil, e
 		}
 		if r.Kind != kind {
-			return nil, fail(404, "notFound", "Record unavailable.")
+			return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 		}
 		list, change, currency := r.ID, "", firstNonEmpty(str(r.Data, "currency"), "NOK")
 		if kind == "price-changes" {
@@ -554,7 +554,7 @@ func pricesOf(kind string) func(*Ctx) (any, error) {
 		q := c.r.URL.Query()
 		changed := change != "" && q.Get("changed") == "true"
 		if !changed && q.Get("category") == "" {
-			return nil, invalid("category", "Choose a category.")
+			return nil, invalid("category", say("Choose a category.", "Velg en kategori."))
 		}
 		limit := maxPriceLines
 		if changed {

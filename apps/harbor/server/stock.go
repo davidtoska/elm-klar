@@ -124,10 +124,10 @@ func (o Operation) stock(r Record) (Record, error) {
 	case "adjust":
 		difference, e := strconv.ParseInt(f["difference"], 10, 64)
 		if e != nil || difference == 0 || difference < -1000000 || difference > 1000000 {
-			return r, invalid("difference", "Enter a nonzero whole adjustment up to one million units.")
+			return r, invalid("difference", say("Enter a nonzero whole adjustment up to one million units.", "Skriv et helt avvik som ikke er null, høyst én million enheter."))
 		}
 		if balance+difference < reserved || balance+difference < 0 {
-			return r, invalid("difference", "This would remove reserved goods or make stock negative.")
+			return r, invalid("difference", say("This would remove reserved goods or make stock negative.", "Dette ville fjernet reserverte varer eller gjort beholdningen negativ."))
 		}
 		if e = o.movement("adjustment", r.ID, r.ID, difference, f["reason"]); e != nil {
 			return r, e
@@ -142,7 +142,7 @@ func (o Operation) stock(r Record) (Record, error) {
 			return r, e
 		}
 		if warehouse.ID == str(r.Data, "warehouse") {
-			return r, invalid("warehouse", "Choose another warehouse.")
+			return r, invalid("warehouse", say("Choose another warehouse.", "Velg et annet lager."))
 		}
 		days, _, e := laneDays(o.db, r.Org, str(r.Data, "warehouse"), warehouse.ID)
 		if e != nil {

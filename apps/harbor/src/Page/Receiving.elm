@@ -14,6 +14,7 @@ import Api.Receiving as Receiving exposing (Item, Posted)
 import Api.Records exposing (Outcome)
 import Context exposing (Context)
 import Copy.Receiving as T
+import Date.Text
 import Dict
 import File exposing (File)
 import Html exposing (Html)
@@ -420,7 +421,7 @@ update ctx scope msg model =
 
                     else
                         ( { model | busy = True, sequence = model.sequence + 1, notice = Nothing }
-                        , Receiving.receiveTransfer scope (ctx.keySeed ++ "-transfer-" ++ String.fromInt model.sequence) item (TransferReply item.title)
+                        , Receiving.receiveTransfer scope (ctx.keySeed ++ "-transfer-" ++ String.fromInt model.sequence) (T.receivedAtDesk ctx.locale) item (TransferReply item.title)
                         , Stay
                         )
 
@@ -467,7 +468,7 @@ failed ctx model failure =
                     _ ->
                         message
         in
-        ( { model | busy = False, notice = Just failure.message, problems = List.map (\( k, v ) -> line k v) (Dict.toList failure.fields) |> List.filter (\_ -> not (List.isEmpty posted)) }, Cmd.none, Stay )
+        ( { model | busy = False, notice = Just (Api.message ctx.locale failure), problems = List.map (\( k, v ) -> line k v) (Dict.toList failure.fields) |> List.filter (\_ -> not (List.isEmpty posted)) }, Cmd.none, Stay )
 
 
 setUpload : Int -> (Up -> Up) -> Model -> Model
@@ -603,7 +604,7 @@ listPane ctx config model =
         row item =
             ListItem.view
                 [ ListItem.id ("receiving-item-" ++ item.id)
-                , ListItem.secondary (item.supplier ++ " · " ++ item.warehouseTitle ++ " · " ++ item.due)
+                , ListItem.secondary (item.supplier ++ " · " ++ item.warehouseTitle ++ " · " ++ Date.Text.short locale item.due)
                 , ListItem.meta (T.expectedNow locale item.open)
                 , ListItem.selected (model.selected == Just item.id)
                 , ListItem.onClick (config.toMsg (Choose item.id))

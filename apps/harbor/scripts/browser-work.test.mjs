@@ -79,7 +79,7 @@ test('J17 Noor opens My work with g w and approves two items with the A key; one
     await press(page, 'r');
     await page.wait('!!document.querySelector("#command-form")', 'the reason form');
     await page.click('#field-reasonCode');
-    await page.click('[role="option"]', 'price');
+    await page.click('[role="option"]', 'Price');
     await page.text('#field-reason', 'Ask for the volume price first.');
     await page.click('#command-form button', 'Review and submit');
     await page.wait(`!document.querySelector("#work-queue-item-${back}")`, 'the returned offer is gone');

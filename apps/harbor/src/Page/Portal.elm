@@ -8,6 +8,7 @@ answer, purchases to confirm and what it delivers (H40).
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Status as Status
 import Copy.Vendor as V
 import Date.Text
 import Html exposing (Html)
@@ -216,14 +217,14 @@ purchaseFields ctx =
 offerFields : Context -> List (CardList.Field Card msg)
 offerFields ctx =
     [ CardList.field (P.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
-    , CardList.field (P.validUntil ctx.locale) (\c -> Html.text c.date)
-    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) c.status)
+    , CardList.field (P.validUntil ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (Status.name ctx.locale c.status))
     ]
 
 
 orderFields : Context -> List (CardList.Field Card msg)
 orderFields ctx =
     [ CardList.field (P.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
-    , CardList.field (P.due ctx.locale) (\c -> Html.text c.date)
-    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
+    , CardList.field (P.due ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (Status.name ctx.locale c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
     ]

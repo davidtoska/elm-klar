@@ -36,7 +36,7 @@ func discussedRecord(db DB, a Actor, kind, id string) (Record, error) {
 		return r, e
 	}
 	if r.Kind != kind || !contains(discussed, kind) {
-		return r, fail(404, "notFound", "This record has no discussion.")
+		return r, fail(404, "notFound", say("This record has no discussion.", "Denne posten har ingen diskusjon."))
 	}
 	return r, nil
 }
@@ -90,33 +90,33 @@ func (s *Store) postComment(c *klar.Ctx[*Member]) (any, error) {
 		return nil, e
 	}
 	if len(in.ID) < 8 || in.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	return addComment(c.DB, c.User.Actor, c.R.PathValue("kind"), c.R.PathValue("id"), in)
 }
 
 func addComment(db DB, a Actor, kind, id string, in newComment) (any, error) {
 	if !can(a, "comments.write") {
-		return nil, fail(403, "forbidden", "Your role does not hold the permission comments.write.")
+		return nil, fail(403, "forbidden", say("Your role does not hold the permission comments.write.", "Rollen din har ikke rettigheten comments.write."))
 	}
 	if p := readPermission(kind); p != "" && !can(a, p) {
-		return nil, fail(403, "forbidden", "Your role does not hold the permission "+p+".")
+		return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
 	}
 	r, e := discussedRecord(db, a, kind, id)
 	if e != nil {
 		return nil, e
 	}
 	if in.Visibility != "internal" && in.Visibility != "shared" {
-		return nil, invalid("visibility", "A comment is internal or shared.")
+		return nil, invalid("visibility", say("A comment is internal or shared.", "En kommentar er intern eller delt."))
 	}
 	if external(a) && in.Visibility != "shared" {
-		return nil, fail(403, "forbidden", "An external contact writes shared comments only.")
+		return nil, fail(403, "forbidden", say("An external contact writes shared comments only.", "En ekstern kontakt skriver bare delte kommentarer."))
 	}
 	if strings.TrimSpace(in.Body) == "" {
-		return nil, invalid("body", "Write a comment.")
+		return nil, invalid("body", say("Write a comment.", "Skriv en kommentar."))
 	}
 	if len([]rune(in.Body)) > maxComment {
-		return nil, invalid("body", "Use at most "+strconv.Itoa(maxComment)+" characters.")
+		return nil, invalid("body", say("Use at most ", "Bruk høyst ")+strconv.Itoa(maxComment)+say(" characters.", " tegn."))
 	}
 	if in.Parent != 0 {
 		// The answer stays in the thread of what it answers: a reply never makes a note public.
@@ -126,7 +126,7 @@ func addComment(db DB, a Actor, kind, id string, in newComment) (any, error) {
 			return nil, e
 		}
 		if visibility != in.Visibility {
-			return nil, invalid("parent", "The comment you answer is not in this discussion.")
+			return nil, invalid("parent", say("The comment you answer is not in this discussion.", "Kommentaren du svarer på, er ikke i denne diskusjonen."))
 		}
 	}
 	x := commentRow{Visibility: in.Visibility, Parent: in.Parent, Author: a.ID, AuthorName: a.Name, Body: in.Body, At: now()}

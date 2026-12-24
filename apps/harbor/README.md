@@ -11,7 +11,14 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
-## Status (H41, recovery plan)
+## Status (H33, both languages everywhere)
+
+Server: `server/language.go`. A message is written once with both languages, `say("English.", "Norsk.")` or `sayf` with arguments, and travels through the domain code as one string. The answer picks the reader's language on the way out: the one saved in the person's preferences, else the browser's. So refusals, field problems, acknowledgements, facts, sections, work items and the whole action catalogue are in Norwegian for a Norwegian reader, and logic never compares a translated text. `TestEveryMessageIsInBothLanguages` reads the source and fails for a new message in one language.
+Client: every text is a function in `src/Copy.elm` or `src/Copy/`; `Copy/Status.elm` names the record states, `Copy/Failure.elm` what the client says when no answer came, `Date/Text.elm` writes days and moments as the language does (2027-01-25, 25.01.2027). `public/boot.js` keeps `<html lang>` in step.
+What people typed and the demo data (task names, notes, names of policies) stay in the language they were written in.
+Tests: `-run 'TestSay|TestNorwegian|TestCatalogue|TestEveryMessage|TestAnswersCarry'`, `scripts/browser-norwegian.test.mjs` (2: C9, and the first half of J1 in Norwegian and dark).
+
+## H41, recovery plan
 
 Server: `server/recovery.go`. `P/orders/{id}/recovery?line=` (`sales.read`, not for customers and suppliers) works out for one line with something missing: wait (the day of what is bought for the order, else the next supply), another supplier (the newest valid offers, lead time and landed cost over the cost price), a transfer (a warehouse with enough free units, days of the lane) and a split delivery. Each has its day, units in time and late, extra cost and margin after in NOK; the amounts are null without `margin.read`. Two suggestions are wrong on purpose (a discontinued substitute, a held batch): `orders.review-recovery` (sales, planner, manager) keeps a rejection with its reason as a `proposals` record and refuses every approval; one approval among rejections stops them all. No model is called. A later day goes through the existing `orders.change` and its approvals.
 Client: `src/Page/Recovery.elm` at `#/{org}/orders/{id}/recovery`, opened from an order with something missing.
@@ -203,9 +210,8 @@ draw a control per type (`src/Ui/TypedField.elm`): `MoneyInput`, `DatePicker`, `
 `P/lookup/{kind}` for lookups. The wire values did not change: money is integer minor units, a
 date `YYYY-MM-DD`, an instant RFC 3339, a discount basis points (`tests/TypedFieldTest.elm`). A
 command's fields are checked all at once (`checkFields`: required and type), so a dialog with two
-bad fields shows both messages. Catalogue entries from H11 on are built with
-`entry(id, text(en, nb), text(en, nb), ...)` and served in Norwegian when the browser asks for it;
-the 93 older entries are listed in `server/catalog_legacy_test.go` until H33 translates them.
+bad fields shows both messages. Catalogue entries are built with
+`entry(id, text(en, nb), text(en, nb), ...)`, with every label, description and hint in both languages.
 `Ui/ActionForm.elm` still draws every dialog from the server's descriptions; the typed
 `Form.Spec` forms per page (receive, hold, transfer, ...) come with those pages.
 

@@ -308,7 +308,7 @@ update ctx scope msg model =
                                 setErrors (Dict.singleton "" (T.limitsChanged ctx.locale)) model.form
 
                             else if Dict.isEmpty failure.fields then
-                                setErrors (Dict.singleton "" failure.message) model.form
+                                setErrors (Dict.singleton "" (Api.message ctx.locale failure)) model.form
 
                             else
                                 setErrors failure.fields model.form

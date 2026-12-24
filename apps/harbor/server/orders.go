@@ -365,13 +365,13 @@ func orderRows(db DB, page any) (any, error) {
 func availabilityRoute(db DB, v url.Values, org string) (any, error) {
 	quantity, e := strconv.ParseInt(v.Get("quantity"), 10, 64)
 	if e != nil || quantity <= 0 {
-		return nil, invalid("quantity", "Use a whole number above zero.")
+		return nil, invalid("quantity", say("Use a whole number above zero.", "Bruk et helt tall over null."))
 	}
 	if v.Get("product") == "" || v.Get("warehouse") == "" {
-		return nil, invalid("product", "Name a product and a warehouse.")
+		return nil, invalid("product", say("Name a product and a warehouse.", "Oppgi et produkt og et lager."))
 	}
 	if _, e = time.Parse("2006-01-02", v.Get("date")); e != nil {
-		return nil, invalid("date", "Use a date as YYYY-MM-DD.")
+		return nil, invalid("date", say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 	}
 	line := demandLine{ID: "new", Product: v.Get("product"), Warehouse: v.Get("warehouse"), Due: v.Get("date"), Quantity: quantity, Own: true}
 	out, e := availabilityOf(db, org, v.Get("document"), []demandLine{line}, clock())

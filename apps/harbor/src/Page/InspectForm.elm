@@ -195,7 +195,7 @@ update ctx scope msg model =
                 Just ticket ->
                     let
                         ( state, cmd ) =
-                            Form.finish ticket (result |> Result.map (\_ -> T.decided ctx.locale) |> Result.mapError Api.toSubmission) (form ctx.locale) model.form
+                            Form.finish ticket (result |> Result.map (\_ -> T.decided ctx.locale) |> Result.mapError (Api.toSubmission ctx.locale)) (form ctx.locale) model.form
                     in
                     case result of
                         Ok _ ->

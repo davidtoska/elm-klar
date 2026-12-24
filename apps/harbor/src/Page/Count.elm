@@ -184,7 +184,7 @@ update ctx scope count msg model =
             ( { model
                 | saving = False
                 , grid = grid
-                , notice = Just failure.message
+                , notice = Just (Api.message ctx.locale failure)
                 , problems = List.map (\p -> { field = Grid.cellId Ids.string grid p.row.batch countedColumn, batch = p.row.batch, message = T.lineProblem ctx.locale (p.row.bin ++ " " ++ p.row.sku) p.problem }) found
                 , sequence =
                     -- A lost answer keeps the command id: the next press sends the same command again.

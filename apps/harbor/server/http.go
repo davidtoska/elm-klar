@@ -29,6 +29,9 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		w, r = s.reading(w, r)
+	}
 	switch {
 	case r.URL.Path == "/favicon.ico":
 		w.WriteHeader(http.StatusNoContent)
@@ -105,23 +108,23 @@ func parseQuery(r *http.Request) (ListQuery, error) {
 		q.Direction = "asc"
 	}
 	if !contains([]string{"title", "status", "updated", "id"}, q.Sort) || !contains([]string{"asc", "desc"}, q.Direction) {
-		return q, invalid("sort", "Unsupported sort field or direction.")
+		return q, invalid("sort", say("Unsupported sort field or direction.", "Feltet eller retningen kan ikke sorteres."))
 	}
 	for k, dst := range map[string]*int{"page": &q.Page, "pageSize": &q.Size} {
 		if v.Get(k) != "" {
 			n, e := strconv.Atoi(v.Get(k))
 			if e != nil || n < 1 {
-				return q, invalid(k, "Use a positive integer.")
+				return q, invalid(k, say("Use a positive integer.", "Bruk et positivt helt tall."))
 			}
 			*dst = n
 		}
 	}
 	if q.Size > 100 || q.Page > 10000000 {
-		return q, invalid("pageSize", "Pages contain at most 100 records.")
+		return q, invalid("pageSize", say("Pages contain at most 100 records.", "En side har høyst 100 poster."))
 	}
 	for k := range v {
 		if !contains([]string{"search", "status", "sort", "direction", "page", "pageSize", "kind"}, k) {
-			return q, invalid(k, "Unsupported query parameter.")
+			return q, invalid(k, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 	}
 	return q, nil

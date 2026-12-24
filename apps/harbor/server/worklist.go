@@ -161,7 +161,7 @@ func (c *Ctx) workOutcome() (any, error) {
 		return nil, e
 	}
 	if p := readPermission(r.Kind); p != "" && !can(c.a, p) {
-		return nil, fail(403, "forbidden", "Your role does not hold the permission "+p+".")
+		return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
 	}
 	history, e := auditEntries(c.db, c.a.Org, r.ID, 20)
 	if e != nil {

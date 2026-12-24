@@ -21,7 +21,7 @@ func portalCustomer(a Actor) (supplier bool, e error) {
 	case "supplier":
 		return true, nil
 	}
-	return false, fail(403, "forbidden", "The portal is for customers and suppliers.")
+	return false, fail(403, "forbidden", say("The portal is for customers and suppliers.", "Portalen er for kunder og leverandører."))
 }
 
 // portalHome answers P/portal: what waits for this customer, newest first.
@@ -88,7 +88,7 @@ func (s *Server) portalRecord(a Actor, id, kind string) (Record, error) {
 		return Record{}, e
 	}
 	if r.Kind != kind {
-		return Record{}, fail(404, "notFound", "This record is unavailable in your workspace.")
+		return Record{}, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 	}
 	return r, nil
 }

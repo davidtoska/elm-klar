@@ -21,13 +21,13 @@ type purchaseLineInput struct {
 func (o Operation) setPurchaseLines(r Record) (Record, error) {
 	var input []purchaseLineInput
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &input); e != nil {
-		return r, invalid("lines", "Send the lines as a JSON list.")
+		return r, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 {
-		return r, invalid("lines", "Add at least one line.")
+		return r, invalid("lines", say("Add at least one line.", "Legg til minst én linje."))
 	}
 	if len(input) > maxPurchaseLines {
-		return r, invalid("lines", "A purchase holds at most 500 lines.")
+		return r, invalid("lines", say("A purchase holds at most 500 lines.", "Et innkjøp har høyst 500 linjer."))
 	}
 	today := clock().UTC().Format("2006-01-02")
 	problems := map[string]string{}
@@ -38,28 +38,28 @@ func (o Operation) setPurchaseLines(r Record) (Record, error) {
 		p, e := o.sameKind(in.Product, "products")
 		switch {
 		case e != nil:
-			problems[lineKey(n, "product")] = "Choose a product of this organisation."
+			problems[lineKey(n, "product")] = say("Choose a product of this organisation.", "Velg et av organisasjonens produkter.")
 		case p.Status == "discontinued":
-			problems[lineKey(n, "product")] = p.Title + " is discontinued."
+			problems[lineKey(n, "product")] = p.Title + say(" is discontinued.", " er utgått.")
 		case seen[in.Product]:
-			problems[lineKey(n, "product")] = "This product is already on another line."
+			problems[lineKey(n, "product")] = say("This product is already on another line.", "Produktet står alt på en annen linje.")
 		}
 		seen[in.Product] = true
 		if in.Quantity < 1 || in.Quantity > 1_000_000 {
-			problems[lineKey(n, "quantity")] = "Enter a whole number from 1 to 1000000."
+			problems[lineKey(n, "quantity")] = say("Enter a whole number from 1 to 1000000.", "Skriv et helt tall fra 1 til 1000000.")
 		}
 		cost := in.Cost
 		if cost == 0 && e == nil {
 			cost = num(p.Data, "cost")
 		}
 		if cost < 1 {
-			problems[lineKey(n, "cost")] = "Enter a cost above zero."
+			problems[lineKey(n, "cost")] = say("Enter a cost above zero.", "Skriv en kostnad over null.")
 		}
 		if in.Due != "" {
 			if _, e := time.Parse("2006-01-02", in.Due); e != nil {
-				problems[lineKey(n, "due")] = "Use a date as YYYY-MM-DD."
+				problems[lineKey(n, "due")] = say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD.")
 			} else if in.Due < today {
-				problems[lineKey(n, "due")] = "The date is in the past."
+				problems[lineKey(n, "due")] = say("The date is in the past.", "Datoen har passert.")
 			}
 		}
 		id := in.ID
@@ -69,7 +69,7 @@ func (o Operation) setPurchaseLines(r Record) (Record, error) {
 		lines = append(lines, Object{"id": id, "product": in.Product, "quantity": in.Quantity, "received": 0, "invoiced": 0, "cost": cost, "due": in.Due})
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was saved.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was saved.", "Rett linjene som er merket; ingenting er lagret."), Fields: problems}
 	}
 	data := purchaseData(lines, str(r.Data, "warehouse"), firstNonEmpty(str(r.Data, "currency"), "NOK"), str(r.Data, "requestedBy"))
 	total := num(data, "total") + num(r.Data, "shipping")

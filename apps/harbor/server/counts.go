@@ -26,15 +26,15 @@ const (
 
 func createCountAction() Action {
 	return entry("create", text("New count", "Ny telling"), text("Freezes what the stock ledger says now. The people who count do not see it.", "Fryser det lagerreskontroen sier nå. De som teller, ser det ikke."), countEveryone, "",
-		field("warehouse", "Warehouse", "").lookup("warehouses"), optional("aisle", "Aisle or bin", "The start of the bins to count, for example B. Empty: the whole warehouse.").is("text"), optional("due", "Due date", "Empty: today.").is("date"))
+		field("warehouse", say("Warehouse", "Lager"), "").lookup("warehouses"), optional("aisle", say("Aisle or bin", "Hylleseksjon eller hylleplass"), say("The start of the bins to count, for example B. Empty: the whole warehouse.", "Begynnelsen på hylleplassene som skal telles, for eksempel B. Tomt: hele lageret.")).is("text"), optional("due", say("Due date", "Forfallsdato"), say("Empty: today.", "Tomt: i dag.")).is("date"))
 }
 
 func countActions() []Action {
 	return []Action{
-		entry("enter", text("Save the count", "Lagre tellingen"), text("Write the counted quantities of the changed lines.", "Skriv de talte antallene for linjene som er endret."), countEveryone, "open", field("lines", "Lines (JSON)", "[{batch,counted}]; counted null empties a line.").is("json")),
+		entry("enter", text("Save the count", "Lagre tellingen"), text("Write the counted quantities of the changed lines.", "Skriv de talte antallene for linjene som er endret."), countEveryone, "open", field("lines", say("Lines (JSON)", "Linjer (JSON)"), say("[{batch,counted}]; counted null empties a line.", "[{batch,counted}]; counted null tømmer en linje.")).is("json")),
 		entry("submit", text("Finish counting", "Fullfør tellingen"), text("Every line must be counted. The differences are worked out now.", "Hver linje må være talt. Avvikene regnes ut nå."), countEveryone, "open"),
-		entry("recount", text("Count again", "Tell på nytt"), text("Opens the chosen lines again. Without a choice, the lines over the limit.", "Åpner de valgte linjene igjen. Uten et valg, linjene over grensen."), countApprovers, "counted", optional("lines", "Lines (JSON)", "Ids of batches; empty is every line over the limit.").is("json"), reasonField),
-		entry("approve", text("Post the differences", "Bokfør avvikene"), text("One stock movement per line with a difference. A line over the limit needs quality or a manager who did not count it.", "Én lagerbevegelse per linje med avvik. En linje over grensen krever kvalitet eller en leder som ikke har talt den."), countEveryone, "counted", optional("reason", "Note", "").is("multiline")),
+		entry("recount", text("Count again", "Tell på nytt"), text("Opens the chosen lines again. Without a choice, the lines over the limit.", "Åpner de valgte linjene igjen. Uten et valg, linjene over grensen."), countApprovers, "counted", optional("lines", say("Lines (JSON)", "Linjer (JSON)"), say("Ids of batches; empty is every line over the limit.", "Id-er for partier; tomt betyr alle linjer over grensen.")).is("json"), reasonField),
+		entry("approve", text("Post the differences", "Bokfør avvikene"), text("One stock movement per line with a difference. A line over the limit needs quality or a manager who did not count it.", "Én lagerbevegelse per linje med avvik. En linje over grensen krever kvalitet eller en leder som ikke har talt den."), countEveryone, "counted", optional("reason", say("Note", "Merknad"), "").is("multiline")),
 		entry("cancel", text("Cancel the count", "Avbryt tellingen"), text("Nothing is posted.", "Ingenting bokføres."), countEveryone, countOpenStatus, reasonField),
 	}
 }
@@ -87,7 +87,7 @@ func (o Operation) createCount() (Record, error) {
 		return Record{}, e
 	}
 	if own := memberWarehouses(o.db, o.actor); len(own) > 0 && !contains(own, warehouse.ID) {
-		return Record{}, fail(403, "forbidden", "Your warehouse list does not include "+warehouse.Title+".")
+		return Record{}, fail(403, "forbidden", say("Your warehouse list does not include ", "Lagrene dine omfatter ikke ")+warehouse.Title+".")
 	}
 	due := firstNonEmpty(f["due"], todayString())
 	if f["due"] != "" {
@@ -95,7 +95,7 @@ func (o Operation) createCount() (Record, error) {
 			return Record{}, e
 		}
 		if due < todayString() {
-			return Record{}, invalid("due", "Choose today or a later day.")
+			return Record{}, invalid("due", say("Choose today or a later day.", "Velg i dag eller en senere dag."))
 		}
 	}
 	aisle := strings.ToUpper(strings.TrimSpace(f["aisle"]))
@@ -129,10 +129,10 @@ func (o Operation) createCount() (Record, error) {
 		return Record{}, e
 	}
 	if len(lines) == 0 {
-		return Record{}, invalid("aisle", "No goods to count here, or another count already has them.")
+		return Record{}, invalid("aisle", say("No goods to count here, or another count already has them.", "Det er ingen varer å telle her, eller en annen telling har dem alt."))
 	}
 	if len(lines) > maxCountLines {
-		return Record{}, invalid("aisle", fmt.Sprintf("More than %d lines. Choose an aisle.", maxCountLines))
+		return Record{}, invalid("aisle", sayf("More than %d lines. Choose an aisle.", "Mer enn %d linjer. Velg en hylleseksjon.", maxCountLines))
 	}
 	place := lastPart(warehouse.Title)
 	if aisle != "" {
@@ -171,7 +171,7 @@ func (o Operation) changeCount(r Record) (Record, error) {
 		r.Status = "cancelled"
 		r.Data["cancelReason"] = f["reason"]
 	default:
-		return r, fail(422, "action", "Unsupported action.")
+		return r, fail(422, "action", say("Unsupported action.", "Handlingen støttes ikke."))
 	}
 	return r, o.save(&r)
 }
@@ -183,7 +183,7 @@ func (o Operation) enterCount(r Record, lines []countLine) (Record, error) {
 		Counted *int64 `json:"counted"`
 	}
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &in); e != nil || len(in) == 0 || len(in) > maxCountLines {
-		return r, invalid("lines", fmt.Sprintf("Send 1 to %d lines with whole numbers.", maxCountLines))
+		return r, invalid("lines", sayf("Send 1 to %d lines with whole numbers.", "Send 1 til %d linjer med hele tall.", maxCountLines))
 	}
 	known := map[string]bool{}
 	for _, l := range lines {
@@ -197,10 +197,10 @@ func (o Operation) enterCount(r Record, lines []countLine) (Record, error) {
 	for i, x := range in {
 		switch {
 		case !known[x.Batch]:
-			problems[lineKey(i+1, "batch")] = "This batch is not in the count."
+			problems[lineKey(i+1, "batch")] = say("This batch is not in the count.", "Partiet er ikke med i tellingen.")
 			continue
 		case x.Counted != nil && (*x.Counted < 0 || *x.Counted > 1_000_000):
-			problems[lineKey(i+1, "counted")] = "Enter a whole number from 0 to 1 000 000."
+			problems[lineKey(i+1, "counted")] = say("Enter a whole number from 0 to 1 000 000.", "Skriv et helt tall fra 0 til 1 000 000.")
 			continue
 		}
 		delete(known, x.Batch) // the same batch twice is refused
@@ -213,7 +213,7 @@ func (o Operation) enterCount(r Record, lines []countLine) (Record, error) {
 		}
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the lines marked below.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the lines marked below.", "Rett linjene som er merket nedenfor."), Fields: problems}
 	}
 	return r, o.saveCount(&r, fmt.Sprintf("%d lines", len(in)))
 }
@@ -240,7 +240,7 @@ func (o Operation) submitCount(r Record, lines []countLine) (Record, error) {
 		}
 	}
 	if missing > 0 {
-		return r, fail(409, "notCounted", fmt.Sprintf("%d lines are not counted yet. Write 0 where the bin is empty.", missing))
+		return r, fail(409, "notCounted", sayf("%d lines are not counted yet. Write 0 where the bin is empty.", "%d linjer er ikke talt ennå. Skriv 0 der hyllen er tom.", missing))
 	}
 	for _, l := range lines {
 		var ledger int64
@@ -269,7 +269,7 @@ func (o Operation) recount(r Record, lines []countLine) (Record, error) {
 	chosen := []string{}
 	if raw := o.command.Fields["lines"]; raw != "" {
 		if e := json.Unmarshal([]byte(raw), &chosen); e != nil {
-			return r, invalid("lines", "Send the ids of the batches.")
+			return r, invalid("lines", say("Send the ids of the batches.", "Send id-ene til partiene."))
 		}
 	}
 	known := map[string]bool{}
@@ -280,11 +280,11 @@ func (o Operation) recount(r Record, lines []countLine) (Record, error) {
 		}
 	}
 	if len(chosen) == 0 {
-		return r, invalid("lines", "Choose at least one line to count again.")
+		return r, invalid("lines", say("Choose at least one line to count again.", "Velg minst én linje som skal telles på nytt."))
 	}
 	for _, batch := range chosen {
 		if !known[batch] {
-			return r, invalid("lines", "Choose lines of this count.")
+			return r, invalid("lines", say("Choose lines of this count.", "Velg linjer i denne tellingen."))
 		}
 		if _, e := o.db.Exec(`UPDATE count_lines SET counted=NULL,counted_by='',variance=NULL,over=0 WHERE org=? AND count=? AND batch=?`, r.Org, r.ID, batch); e != nil {
 			return r, e
@@ -305,10 +305,10 @@ func (o Operation) approveCount(r Record, lines []countLine) (Record, error) {
 			continue
 		}
 		if !contains(roles(countApprovers), o.actor.Role) {
-			return r, fail(403, "forbidden", "A difference is over the limit. Quality or a manager must approve this count.")
+			return r, fail(403, "forbidden", say("A difference is over the limit. Quality or a manager must approve this count.", "Et avvik er over grensen. Kvalitet eller en leder må godkjenne denne tellingen."))
 		}
 		if l.By == o.actor.ID {
-			return r, fail(403, "ownCount", "You counted a line with a difference over the limit. Somebody else must approve it.")
+			return r, fail(403, "ownCount", say("You counted a line with a difference over the limit. Somebody else must approve it.", "Du har talt en linje med et avvik over grensen. En annen må godkjenne den."))
 		}
 	}
 	for _, l := range lines {
@@ -320,7 +320,7 @@ func (o Operation) approveCount(r Record, lines []countLine) (Record, error) {
 			return r, e
 		}
 		if balance+*l.Variance < reserved {
-			return r, fail(409, "reservedGoods", fmt.Sprintf("%s %s in bin %s: %d units are reserved for orders, and fewer are left. Put the batch on hold or move the reservations first.", l.SKU, l.Title, l.Bin, reserved))
+			return r, fail(409, "reservedGoods", sayf("%s %s in bin %s: %d units are reserved for orders, and fewer are left. Put the batch on hold or move the reservations first.", "%s %s på hylleplass %s: %d enheter er reservert til ordrer, og det er færre igjen. Sperr partiet eller flytt reservasjonene først.", l.SKU, l.Title, l.Bin, reserved))
 		}
 		if e = o.movement("count", l.Batch, r.ID, *l.Variance, "Cycle count "+r.numberIn(o.db)); e != nil {
 			return r, e

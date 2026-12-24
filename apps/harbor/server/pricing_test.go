@@ -48,7 +48,7 @@ func TestSetPricesBelowCostRefused(t *testing.T) {
 	a, b := all[0], all[1]
 	e := tryCommand(s, "lin", draft, "set-prices", fields("lines", pricesJSON(a.Product, a.Price+1000, b.Product, b.Cost-1)))
 	p, ok := e.(*Problem)
-	if !ok || p.Status != 422 || !strings.HasPrefix(p.Fields["lines.2.price"], "Below cost") || len(p.Fields) != 1 {
+	if !ok || p.Status != 422 || !strings.HasPrefix(inLanguage(p.Fields["lines.2.price"], "en"), "Below cost") || len(p.Fields) != 1 {
 		t.Fatalf("%#v", e)
 	}
 	if n := len(linesOf(t, s, standardList, draft.ID, true)); n != 0 {

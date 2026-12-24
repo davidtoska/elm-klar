@@ -10,6 +10,7 @@ import Api.Finance exposing (Invoice, QueueItem)
 import Context exposing (Context)
 import Copy.Finance as F
 import Copy.Invoice as I
+import Date.Text
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
@@ -272,7 +273,7 @@ view ctx toMsg config model =
                 , ids = Ids.string
                 , id = .id
                 , title = .number
-                , summary = \item -> item.party ++ " · " ++ I.due locale ++ " " ++ item.due
+                , summary = \item -> item.party ++ " · " ++ I.due locale ++ " " ++ Date.Text.short locale item.due
                 , detail = \_ -> detail ctx config model
                 }
                 model.queue

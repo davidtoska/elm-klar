@@ -349,3 +349,10 @@ openOrder locale =
 openShipment : Locale -> String
 openShipment locale =
     pick locale "Open the shipment" "Åpne leveringen"
+
+
+{-| The reason kept in the history when a delivery is moved on the board.
+-}
+movedOnBoard : Locale -> String
+movedOnBoard locale =
+    pick locale "Moved on the delivery board" "Flyttet på leveringstavlen"

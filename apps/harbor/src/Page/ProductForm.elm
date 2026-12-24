@@ -115,7 +115,7 @@ form locale =
         |> Spec.with (Spec.choice Ids.string "Unit" |> Spec.label T.unit |> Spec.serverKey "unit" |> Spec.initial (Just "pcs") |> Spec.required)
         |> Spec.with (Spec.number "Pack size" |> Spec.label T.packSize |> Spec.serverKey "packSize" |> Spec.whole |> Spec.range 1 10000 |> Spec.initial (Just 1) |> Spec.required)
         |> Spec.with (Spec.choices Ids.string "Substitutes" |> Spec.label T.substitutes |> Spec.serverKey "substitutes" |> Spec.atMost 5)
-        |> Spec.with (Spec.rows { label = "Reorder points", item = T.warehouse locale } reorderForm |> Spec.serverKey "reorder")
+        |> Spec.with (Spec.rows { label = "Reorder points", item = T.warehouse locale } reorderForm |> Spec.label T.reorder |> Spec.serverKey "reorder")
         |> Spec.build
 
 
@@ -416,7 +416,7 @@ update ctx scope msg model =
                 Just request ->
                     let
                         ( state, cmd ) =
-                            Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError Api.toSubmission) (form ctx.locale) model.form
+                            Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError (Api.toSubmission ctx.locale)) (form ctx.locale) model.form
 
                         next =
                             { model | form = state, pending = Nothing }

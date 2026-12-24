@@ -14,7 +14,7 @@ import (
 
 func recoveryAction() Action {
 	return entry("review-recovery", text("Decide on the suggestions", "Ta stilling til forslagene"), text("Reject a suggestion with a reason. A suggestion that breaks a rule cannot be approved.", "Avvis et forslag med begrunnelse. Et forslag som bryter en regel kan ikke godkjennes."),
-		"sales planner manager", "confirmed|fulfilling", field("decisions", "Decisions (JSON)", "[{id,revision,approved,reason}]").is("json"))
+		"sales planner manager", "confirmed|fulfilling", field("decisions", say("Decisions (JSON)", "Avgjørelser (JSON)"), "[{id,revision,approved,reason}]").is("json"))
 }
 
 // recoveryOption is one way out. Extra and Margin are null for a role without margin.read.
@@ -52,14 +52,14 @@ type recoverySuggestion struct {
 // suggestions for one of them (the first when none is named).
 func (c *Ctx) recovery() (any, error) {
 	if external(c.a) {
-		return nil, fail(403, "forbidden", "The recovery plan is for the people of the organisation.")
+		return nil, fail(403, "forbidden", say("The recovery plan is for the people of the organisation.", "Gjenopprettingsplanen er for organisasjonens egne folk."))
 	}
 	order, e := authorized(c.db, c.a, c.params["id"])
 	if e != nil {
 		return nil, e
 	}
 	if order.Kind != "orders" {
-		return nil, fail(404, "notFound", "Record unavailable.")
+		return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	view, e := orderView(c.db, c.a.Org, order, clock())
 	if e != nil {
@@ -260,8 +260,8 @@ func recoverySuggestions(db DB, order Record, line orderLineView) ([]recoverySug
 }
 
 var suggestionRefusals = map[string]string{
-	"discontinued": "Discontinued products cannot be delivered. Reject this suggestion.",
-	"held":         "This batch is held by quality and cannot be used before it is released. Reject this suggestion.",
+	"discontinued": say("Discontinued products cannot be delivered. Reject this suggestion.", "Utgåtte produkter kan ikke leveres. Avslå dette forslaget."),
+	"held":         say("This batch is held by quality and cannot be used before it is released. Reject this suggestion.", "Partiet er sperret av kvalitet og kan ikke brukes før det er frigitt. Avslå dette forslaget."),
 }
 
 type recoveryDecision struct {
@@ -276,7 +276,7 @@ type recoveryDecision struct {
 func (o Operation) reviewRecovery(order Record) (Record, error) {
 	var decisions []recoveryDecision
 	if json.Unmarshal([]byte(o.command.Fields["decisions"]), &decisions) != nil || len(decisions) == 0 || len(decisions) > 20 {
-		return order, invalid("decisions", "Decide on at least one suggestion.")
+		return order, invalid("decisions", say("Decide on at least one suggestion.", "Avgjør minst ett forslag."))
 	}
 	view, e := orderView(o.db, order.Org, order, clock())
 	if e != nil {
@@ -298,11 +298,11 @@ func (o Operation) reviewRecovery(order Record) (Record, error) {
 		s, ok := current[d.ID]
 		switch {
 		case !ok || s.Revision != d.Revision:
-			return order, fail(409, "outdatedEvidence", "This suggestion is no longer current. Read the new ones and decide again.")
+			return order, fail(409, "outdatedEvidence", say("This suggestion is no longer current. Read the new ones and decide again.", "Forslaget er ikke lenger aktuelt. Les de nye og avgjør på nytt."))
 		case d.Approved:
 			return order, fail(409, "unsafeProposal", suggestionRefusals[s.Refusal])
 		case strings.TrimSpace(d.Reason) == "":
-			return order, invalid("decisions", "Give a reason for each rejection.")
+			return order, invalid("decisions", say("Give a reason for each rejection.", "Gi en begrunnelse for hvert avslag."))
 		}
 	}
 	var last Record

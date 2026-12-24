@@ -120,7 +120,7 @@ answered : Config fields values -> Submission.Ticket -> Result Failure Outcome -
 answered config ticket result model =
     let
         ( state, cmd ) =
-            Form.finish ticket (result |> Result.map (\_ -> config.done) |> Result.mapError Api.toSubmission) config.form model.form
+            Form.finish ticket (result |> Result.map (\_ -> config.done) |> Result.mapError (Api.toSubmission config.locale)) config.form model.form
 
         next =
             { model | form = state, pending = Nothing, sequence = model.sequence + 1 }

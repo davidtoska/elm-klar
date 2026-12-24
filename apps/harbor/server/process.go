@@ -7,33 +7,33 @@ import (
 
 func validateNodes(nodes []Object) error {
 	if len(nodes) < 2 || len(nodes) > 200 {
-		return invalid("nodes", "Use 2–200 ordered nodes.")
+		return invalid("nodes", say("Use 2–200 ordered nodes.", "Bruk 2–200 trinn i rekkefølge."))
 	}
 	seen := map[string]bool{}
 	for _, n := range nodes {
 		id := str(n, "id")
 		if id == "" || seen[id] {
-			return invalid("nodes", "Node IDs must be nonempty and unique.")
+			return invalid("nodes", say("Node IDs must be nonempty and unique.", "Id-ene til trinnene må være unike og ikke tomme."))
 		}
 		seen[id] = true
 		if !contains([]string{"input", "ai", "review", "action", "decision", "wait", "output"}, str(n, "kind")) {
-			return invalid("nodes", "Unknown node kind.")
+			return invalid("nodes", say("Unknown node kind.", "Ukjent type trinn."))
 		}
 		if str(n, "kind") == "action" && !contains([]string{"record-evidence", "reserve", "place", "send", "match"}, str(n, "action")) {
-			return invalid("nodes", "Supported bindings are record-evidence, reserve, place, send and match. Other actions require a manual step on the business record.")
+			return invalid("nodes", say("Supported bindings are record-evidence, reserve, place, send and match. Other actions require a manual step on the business record.", "Handlingene som støttes, er record-evidence, reserve, place, send og match. Andre handlinger krever et trinn som gjøres for hånd på posten."))
 		}
 		if str(n, "kind") == "review" && !contains([]string{"sales", "commercial", "procurement", "warehouse", "planner", "quality", "finance", "manager"}, str(n, "role")) {
-			return invalid("nodes", "A review node needs an eligible internal role.")
+			return invalid("nodes", say("A review node needs an eligible internal role.", "Et kontrolltrinn trenger en intern rolle som kan kontrollere."))
 		}
 		if _, exists := n["next"]; exists {
-			return invalid("nodes", "Connections belong in the definition's edges, not in a node's next field.")
+			return invalid("nodes", say("Connections belong in the definition's edges, not in a node's next field.", "Forbindelser hører hjemme i definisjonens edges, ikke i et trinns next-felt."))
 		}
 		if num(n, "waitSeconds") < 0 || num(n, "waitSeconds") > 86400 {
-			return invalid("nodes", "A wait must be between zero and 86400 seconds.")
+			return invalid("nodes", say("A wait must be between zero and 86400 seconds.", "En ventetid må være mellom null og 86400 sekunder."))
 		}
 	}
 	if str(nodes[0], "kind") != "input" || str(nodes[len(nodes)-1], "kind") != "output" {
-		return invalid("nodes", "The first node must be input and the last output.")
+		return invalid("nodes", say("The first node must be input and the last output.", "Det første trinnet må være input og det siste output."))
 	}
 	return nil
 }
@@ -44,16 +44,16 @@ func (o Operation) definition(r Record) (Record, error) {
 	case "edit":
 		var nodes []Object
 		if e := json.Unmarshal([]byte(f["nodes"]), &nodes); e != nil {
-			return r, invalid("nodes", "Enter a JSON array of nodes.")
+			return r, invalid("nodes", say("Enter a JSON array of nodes.", "Skriv en JSON-liste med trinn."))
 		}
 		if len(nodes) > 200 {
-			return r, invalid("nodes", "Maximum 200 nodes.")
+			return r, invalid("nodes", say("Maximum 200 nodes.", "Høyst 200 trinn."))
 		}
 		r.Data["nodes"] = nodes
 		var edges []Object
 		if f["edges"] != "" && f["edges"] != "null" {
 			if e := json.Unmarshal([]byte(f["edges"]), &edges); e != nil {
-				return r, invalid("edges", "Invalid workflow connections.")
+				return r, invalid("edges", say("Invalid workflow connections.", "Ugyldige forbindelser i prosessen."))
 			}
 		}
 		if edges == nil {
@@ -104,16 +104,16 @@ func (o Operation) run(r Record) (Record, error) {
 		nodes := objects(r.Data, "nodes")
 		index := int(num(r.Data, "index"))
 		if index < 0 || index >= len(nodes) {
-			return r, fail(409, "terminal", "This run has no active step.")
+			return r, fail(409, "terminal", say("This run has no active step.", "Kjøringen har ikke noe aktivt trinn."))
 		}
 		node := nodes[index]
 		if str(node, "kind") == "review" && str(node, "role") != o.actor.Role {
-			return r, fail(403, "reviewRole", "This step requires the published review role: "+str(node, "role"))
+			return r, fail(403, "reviewRole", say("This step requires the published review role: ", "Trinnet krever den publiserte kontrollrollen ")+str(node, "role"))
 		}
 		if str(node, "kind") == "wait" {
 			deadline, e := time.Parse(time.RFC3339Nano, str(r.Data, "readyAt"))
 			if e != nil || clock().Before(deadline) {
-				return r, fail(409, "waiting", "This wait has not reached its server-owned deadline.")
+				return r, fail(409, "waiting", say("This wait has not reached its server-owned deadline.", "Ventetiden er ikke ute ennå."))
 			}
 		}
 		if str(node, "kind") == "action" && str(node, "action") != "record-evidence" {
@@ -122,7 +122,7 @@ func (o Operation) run(r Record) (Record, error) {
 				return r, e
 			}
 			if int64(target.Revision) != num(r.Data, "targetRevision") {
-				return r, conflictWith(o.actor, target, "The workflow's target changed after its input snapshot. Start a new reviewed run.")
+				return r, conflictWith(o.actor, target, say("The workflow's target changed after its input snapshot. Start a new reviewed run.", "Posten er endret etter at kjøringen startet. Start en ny kjøring."))
 			}
 			var definition *Action
 			for _, candidate := range actionCatalog(target.Kind) {
@@ -133,7 +133,7 @@ func (o Operation) run(r Record) (Record, error) {
 				}
 			}
 			if definition == nil || !contains(definition.States, target.Status) {
-				return r, fail(409, "actionPrecondition", "The published action is unavailable for the target's current state.")
+				return r, fail(409, "actionPrecondition", say("The published action is unavailable for the target's current state.", "Den publiserte handlingen er ikke mulig med statusen posten har nå."))
 			}
 			if e = requireRole(o.actor, definition.Roles...); e != nil {
 				return r, e
@@ -155,7 +155,7 @@ func (o Operation) run(r Record) (Record, error) {
 		}
 		if len(edges) > 0 && str(node, "kind") != "output" {
 			if len(outgoing) == 0 {
-				return r, fail(409, "deadEnd", "This definition has no outgoing connection for the active step.")
+				return r, fail(409, "deadEnd", say("This definition has no outgoing connection for the active step.", "Definisjonen har ingen forbindelse ut av det aktive trinnet."))
 			}
 			chosen := outgoing[0]
 			if len(outgoing) > 1 {
@@ -167,7 +167,7 @@ func (o Operation) run(r Record) (Record, error) {
 					}
 				}
 				if !found {
-					return r, invalid("branch", "Select one of this step's published branches.")
+					return r, invalid("branch", say("Select one of this step's published branches.", "Velg en av trinnets publiserte grener."))
 				}
 			}
 			for i, n := range nodes {
@@ -187,7 +187,7 @@ func (o Operation) run(r Record) (Record, error) {
 				}
 				count := num(visits, key) + 1
 				if count > num(chosen, "maxVisits") {
-					return r, fail(409, "returnLimit", "The published clarification return limit has been reached.")
+					return r, fail(409, "returnLimit", say("The published clarification return limit has been reached.", "Grensen for hvor mange ganger trinnet kan gå tilbake, er nådd."))
 				}
 				visits[key] = count
 				r.Data["visits"] = visits
@@ -228,19 +228,19 @@ func validateEdges(nodes, edges []Object) error {
 		from, to := str(edge, "from"), str(edge, "to")
 		fi, ok := positions[from]
 		if !ok {
-			return invalid("nodes", "A connection starts at an unknown node.")
+			return invalid("nodes", say("A connection starts at an unknown node.", "En forbindelse starter i et ukjent trinn."))
 		}
 		ti, ok := positions[to]
 		if !ok {
-			return invalid("nodes", "A connection points to an unknown node.")
+			return invalid("nodes", say("A connection points to an unknown node.", "En forbindelse peker på et ukjent trinn."))
 		}
 		key := from + "->" + to
 		if seen[key] {
-			return invalid("nodes", "Duplicate connections are not allowed.")
+			return invalid("nodes", say("Duplicate connections are not allowed.", "Samme forbindelse kan ikke stå to ganger."))
 		}
 		seen[key] = true
 		if fi >= ti && (num(edge, "maxVisits") < 1 || num(edge, "maxVisits") > 100) {
-			return invalid("nodes", "Every backward connection needs a return limit from 1 to 100.")
+			return invalid("nodes", say("Every backward connection needs a return limit from 1 to 100.", "Hver forbindelse bakover må ha en grense fra 1 til 100."))
 		}
 		out[from] = append(out[from], to)
 	}
@@ -263,7 +263,7 @@ func validateEdges(nodes, edges []Object) error {
 	for _, n := range nodes {
 		id := str(n, "id")
 		if !reaches(str(nodes[0], "id"), id, map[string]bool{}) || !reaches(id, str(nodes[len(nodes)-1], "id"), map[string]bool{}) {
-			return invalid("nodes", "Every node must be reachable from input and have a path to the mandatory output.")
+			return invalid("nodes", say("Every node must be reachable from input and have a path to the mandatory output.", "Hvert trinn må kunne nås fra input og ha en vei til output."))
 		}
 	}
 	return nil

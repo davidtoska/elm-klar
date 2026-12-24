@@ -112,6 +112,7 @@ func movementsList(a Actor) *List {
 func scanMovement(rows *sql.Rows) (any, error) {
 	var r movementRow
 	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle)
+	r.Reason = movementText(r.Reason)
 	return r, e
 }
 
@@ -226,7 +227,7 @@ func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	v := r.URL.Query()
 	for name := range v {
 		if name != "q" && name != "ids" && !(name == "delivered" && kind == "orders" && v.Get(name) == "true") {
-			return nil, invalid(name, "Unsupported query parameter.")
+			return nil, invalid(name, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 	}
 	l := &List{Columns: `id,number,title,status`, From: "records", Sorts: map[string]string{"title": "title"}, Sort: "title", Key: "id"}
@@ -240,7 +241,7 @@ func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	if raw := v.Get("ids"); raw != "" {
 		ids := splitValues(raw)
 		if len(ids) > 200 {
-			return nil, invalid("ids", "At most 200 ids.")
+			return nil, invalid("ids", say("At most 200 ids.", "Høyst 200 id-er."))
 		}
 		l.In("id", ids)
 		limit = 200

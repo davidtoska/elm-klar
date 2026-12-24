@@ -331,7 +331,7 @@ saved ctx result model =
         Just request ->
             let
                 ( state, cmd ) =
-                    Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError (inRows request.sent >> Api.toSubmission)) (form ctx.locale) model.form
+                    Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError (inRows request.sent >> Api.toSubmission ctx.locale)) (form ctx.locale) model.form
             in
             case result of
                 Ok outcome ->

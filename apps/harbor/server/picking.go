@@ -101,7 +101,7 @@ func (o Operation) releaseOrder(r Record) error {
 		made++
 	}
 	if made == 0 {
-		return fail(409, "nothingToRelease", "No line is fully reserved and still without a delivery. Allocate stock first.")
+		return fail(409, "nothingToRelease", say("No line is fully reserved and still without a delivery. Allocate stock first.", "Ingen linje er fullt reservert og uten levering. Reserver varer først."))
 	}
 	r.Data["releasedAt"] = now()
 	return nil
@@ -165,7 +165,7 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 	f := o.command.Fields
 	var picks []pickInput
 	if e := json.Unmarshal([]byte(f["picks"]), &picks); e != nil || len(picks) == 0 {
-		return r, invalid("picks", "Send the picks as a JSON list of batch and quantity.")
+		return r, invalid("picks", say("Send the picks as a JSON list of batch and quantity.", "Send plukket som en JSON-liste med parti og antall."))
 	}
 	var sum int64
 	merged := []Object{}
@@ -174,17 +174,17 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 		var q int64
 		var status, product string
 		if e := o.db.QueryRow(`SELECT x.quantity,b.status,b.product FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=? AND x.batch=?`, r.Org, order.ID, p.Batch).Scan(&q, &status, &product); e != nil || product != str(r.Data, "product") {
-			return r, invalid("picks", "A picked batch is not reserved for this order.")
+			return r, invalid("picks", say("A picked batch is not reserved for this order.", "Et plukket parti er ikke reservert til denne ordren."))
 		}
 		if seen[p.Batch] || p.Quantity < 0 || p.Quantity > q {
-			return r, invalid("picks", "A pick is above what is reserved on its batch, or repeats a batch.")
+			return r, invalid("picks", say("A pick is above what is reserved on its batch, or repeats a batch.", "Et plukk er større enn det som er reservert på partiet, eller partiet er oppgitt to ganger."))
 		}
 		seen[p.Batch] = true
 		if p.Quantity == 0 {
 			continue
 		}
 		if status != "available" {
-			return r, fail(409, "heldBatch", "Batch "+p.Batch+" is on hold and cannot be picked. Resolve the hold first.")
+			return r, fail(409, "heldBatch", say("Batch ", "Partiet ")+p.Batch+say(" is on hold and cannot be picked. Resolve the hold first.", " er sperret og kan ikke plukkes. Avklar sperren først."))
 		}
 		sum += p.Quantity
 		merged = append(merged, Object{"batch": p.Batch, "quantity": p.Quantity})
@@ -192,11 +192,11 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 	q := num(r.Data, "quantity")
 	switch {
 	case sum > q:
-		return r, invalid("picks", "The picks are above the shipment quantity.")
+		return r, invalid("picks", say("The picks are above the shipment quantity.", "Plukket er større enn antallet i forsendelsen."))
 	case sum < q && f["short"] != "backorder":
-		return r, fail(409, "shortPick", fmt.Sprintf("%d of %d units picked. Choose to backorder the rest or wait for the goods.", sum, q))
+		return r, fail(409, "shortPick", sayf("%d of %d units picked. Choose to backorder the rest or wait for the goods.", "%d av %d enheter er plukket. Velg om resten skal bli en ny levering eller vente på varene.", sum, q))
 	case sum == 0:
-		return r, invalid("picks", "Nothing was picked.")
+		return r, invalid("picks", say("Nothing was picked.", "Ingenting ble plukket."))
 	}
 	if sum < q {
 		rest := clone(r.Data)
@@ -227,7 +227,7 @@ func (o Operation) shipmentPicks(r Record, order Record) ([]Object, int64, error
 		for _, p := range picks {
 			var id string
 			if e := o.db.QueryRow(`SELECT id FROM reservations WHERE org=? AND order_id=? AND batch=?`, r.Org, order.ID, str(p, "batch")).Scan(&id); e != nil {
-				return nil, 0, fail(409, "stockUnavailable", "A picked batch is no longer reserved for this order.")
+				return nil, 0, fail(409, "stockUnavailable", say("A picked batch is no longer reserved for this order.", "Et plukket parti er ikke lenger reservert til denne ordren."))
 			}
 			items = append(items, Object{"id": id, "batch": str(p, "batch"), "quantity": num(p, "quantity")})
 			total += num(p, "quantity")
@@ -247,7 +247,7 @@ func (s *Store) deliveryCommand(c *klar.Ctx[*Member]) (any, error) {
 		return nil, e
 	}
 	if cmd.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	if permission := "shipments." + cmd.Action; true {
 		if _, known := permissions[permission]; known {
@@ -271,7 +271,7 @@ func executeGroup(tx DB, a Actor, number string, c Command) (Outcome, error) {
 		return Outcome{}, e
 	}
 	if len(list) == 0 {
-		return Outcome{}, fail(404, "notFound", "No delivery has this number.")
+		return Outcome{}, fail(404, "notFound", say("No delivery has this number.", "Ingen levering har dette nummeret."))
 	}
 	var out Outcome
 	ids := []string{}
@@ -297,10 +297,10 @@ func executeGroup(tx DB, a Actor, number string, c Command) (Outcome, error) {
 		out = o
 	}
 	if len(ids) == 0 {
-		return out, fail(409, "transition", "Every shipment of this delivery is cancelled.")
+		return out, fail(409, "transition", say("Every shipment of this delivery is cancelled.", "Alle forsendelsene i denne leveringen er avbestilt."))
 	}
 	out.Command, out.Records = c.ID, &ids
-	out.Message = fmt.Sprintf("Delivery %s: %d shipments saved.", number, len(ids))
+	out.Message = sayf("Delivery %s: %d shipments saved.", "Levering %s: %d forsendelser lagret.", number, len(ids))
 	return out, nil
 }
 
@@ -383,7 +383,7 @@ func (c *Ctx) deliveryBoard() (any, error) {
 				var n int
 				_ = db.QueryRow(`SELECT count(*) FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=? AND b.product=? AND x.quantity>0 AND b.status!='available'`, s.Rec.Org, s.Rec.Parent, str(s.Rec.Data, "product")).Scan(&n)
 				if n > 0 {
-					held = "A batch of " + s.Rec.Title + " is on hold."
+					held = say("A batch of ", "Et parti av ") + s.Rec.Title + say(" is on hold.", " er sperret.")
 				}
 			}
 		}
@@ -456,7 +456,7 @@ func (c *Ctx) deliveryNote() (any, error) {
 		return nil, e
 	}
 	if len(list) == 0 {
-		return nil, fail(404, "notFound", "No delivery has this number.")
+		return nil, fail(404, "notFound", say("No delivery has this number.", "Ingen levering har dette nummeret."))
 	}
 	first := list[0]
 	if _, e = authorized(db, c.a, first.ID); e != nil {

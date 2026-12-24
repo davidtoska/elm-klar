@@ -5,17 +5,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 type AuditEntry struct {
-	ID       int    `json:"id"`
-	Actor    string `json:"actor"`
-	Action   string `json:"action"`
-	Record   string `json:"record"`
-	Revision int    `json:"revision"`
-	At       string `json:"at"`
-	Summary  string `json:"summary"`
-	Command  string `json:"command"`
+	ID     int    `json:"id"`
+	Actor  string `json:"actor"`
+	Action string `json:"action"`
+	// The action as the catalogue names it, in both languages.
+	ActionLabel string `json:"actionLabel"`
+	Record      string `json:"record"`
+	Revision    int    `json:"revision"`
+	At          string `json:"at"`
+	Summary     string `json:"summary"`
+	Command     string `json:"command"`
 	// H4: who, what kind of record, its number, and the fields that changed.
 	ActorName string          `json:"actorName"`
 	Kind      string          `json:"kind"`
@@ -98,6 +101,12 @@ func auditEntries(db DB, org, record string, limit int) ([]AuditEntry, error) {
 			return nil, e
 		}
 		entry.Detail = json.RawMessage(detail)
+		entry.ActionLabel = actionName(entry.Kind, entry.Action)
+		if title, found := strings.CutPrefix(entry.Summary, "Created "); found {
+			entry.Summary = say(entry.Summary, "Opprettet "+title)
+		} else if title, found := strings.CutPrefix(entry.Summary, "Submitted "); found {
+			entry.Summary = say(entry.Summary, "Sendte inn "+title)
+		}
 		out = append(out, entry)
 	}
 	return out, rows.Err()
@@ -179,6 +188,16 @@ func actionLabels(language string) func(kind, action string) string {
 	}
 }
 
+// catalogueNames are the labels of every action in both languages, read once.
+var catalogueNames = sync.OnceValue(func() [2]func(kind, action string) string {
+	return [2]func(kind, action string) string{actionLabels("en"), actionLabels("nb")}
+})
+
+func actionName(kind, action string) string {
+	names := catalogueNames()
+	return say(names[0](kind, action), names[1](kind, action))
+}
+
 func labelled(items any, language string) any {
 	rows, _ := items.([]any)
 	label := actionLabels(language)
@@ -205,7 +224,7 @@ func (c *Ctx) auditEntry() (any, error) {
 		return nil, e
 	}
 	if len(found) == 0 {
-		return nil, fail(404, "notFound", "The audit log has no such entry.")
+		return nil, fail(404, "notFound", say("The audit log has no such entry.", "Revisjonsloggen har ingen slik post."))
 	}
 	row := labelled(found, c.s.languageOf(c.r, c.a)).([]any)[0].(auditRow)
 	var detail string
@@ -222,7 +241,7 @@ func (c *Ctx) auditEntry() (any, error) {
 
 func (s *Server) auditList(r *http.Request, a Actor) (any, error) {
 	if a.Role == "customer" || a.Role == "supplier" {
-		return nil, fail(403, "forbidden", "Internal audit history is not shared with external contacts.")
+		return nil, fail(403, "forbidden", say("Internal audit history is not shared with external contacts.", "Intern revisjonshistorikk deles ikke med eksterne kontakter."))
 	}
 	items, e := auditEntries(s.store.db, a.Org, r.URL.Query().Get("record"), 100)
 	if e != nil {

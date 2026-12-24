@@ -72,7 +72,7 @@ func evalRule(rule Object, facts map[string]any, today time.Time) (bool, error) 
 func evalCondition(c Object, facts map[string]any) (bool, error) {
 	op := str(c, "operator")
 	if !contains(ruleOperators, op) {
-		return false, invalid("rule", "The operator "+op+" is not supported.")
+		return false, invalid("rule", say("The operator ", "Operatoren ")+op+say(" is not supported.", " støttes ikke."))
 	}
 	values := stringsIn(c, "values")
 	fact, present := facts[str(c, "field")]
@@ -91,7 +91,7 @@ func evalCondition(c Object, facts map[string]any) (bool, error) {
 		case "notEmpty":
 			return true, nil
 		}
-		return false, invalid("rule", "The operator "+op+" does not apply to a yes/no fact.")
+		return false, invalid("rule", say("The operator ", "Operatoren ")+op+say(" does not apply to a yes/no fact.", " kan ikke brukes på et ja/nei-felt."))
 	case float64:
 		return evalNumber(op, v, values)
 	case string:
@@ -111,13 +111,13 @@ func evalNumber(op string, v float64, values []string) (bool, error) {
 	for _, s := range values {
 		n, e := strconv.ParseFloat(strings.TrimSpace(s), 64)
 		if e != nil {
-			return false, invalid("rule", "The operand "+s+" is not a number.")
+			return false, invalid("rule", say("The operand ", "Verdien ")+s+say(" is not a number.", " er ikke et tall."))
 		}
 		nums = append(nums, n)
 	}
 	need := map[string]int{"is": 1, "isNot": 1, "lt": 1, "lte": 1, "gt": 1, "gte": 1, "between": 2, "notBetween": 2}
 	if n, ok := need[op]; ok && len(nums) < n {
-		return false, invalid("rule", "The operator "+op+" needs "+strconv.Itoa(n)+" operand(s).")
+		return false, invalid("rule", say("The operator ", "Operatoren ")+op+say(" needs ", " trenger ")+strconv.Itoa(n)+say(" operand(s).", " verdi(er)."))
 	}
 	switch op {
 	case "is":
@@ -151,7 +151,7 @@ func evalNumber(op string, v float64, values []string) (bool, error) {
 		}
 		return true, nil
 	}
-	return false, invalid("rule", "The operator "+op+" does not apply to a number.")
+	return false, invalid("rule", say("The operator ", "Operatoren ")+op+say(" does not apply to a number.", " kan ikke brukes på et tall."))
 }
 
 func evalText(op, v string, values []string) bool {
@@ -195,16 +195,16 @@ func validateRule(rule Object, target string) error {
 		return nil
 	case "condition":
 		if !contains(ruleOperators, str(rule, "operator")) {
-			return invalid("rule", "The operator "+str(rule, "operator")+" is not supported.")
+			return invalid("rule", say("The operator ", "Operatoren ")+str(rule, "operator")+say(" is not supported.", " støttes ikke."))
 		}
 		for _, f := range policyFacts {
 			if f.ID == str(rule, "field") && contains(f.Targets, target) {
 				return nil
 			}
 		}
-		return invalid("rule", "The field "+str(rule, "field")+" is not a fact of "+target+".")
+		return invalid("rule", say("The field ", "Feltet ")+str(rule, "field")+say(" is not a fact of ", " finnes ikke for ")+target+".")
 	}
-	return invalid("rule", "A rule holds groups and conditions.")
+	return invalid("rule", say("A rule holds groups and conditions.", "En regel består av grupper og betingelser."))
 }
 
 // majorNOK is an amount in minor units of a currency as NOK major units.
@@ -340,7 +340,7 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 func noSeat(steps []Object) error {
 	for _, s := range steps {
 		if len(objects(s, "seats")) == 0 {
-			return invalid("approval", "Nobody can approve this: the step \""+str(s, "title")+"\" has no "+str(s, "role")+" with a limit that covers the total, apart from the preparer.")
+			return invalid("approval", sayf("Nobody can approve this: the step \"%s\" has no %s with a limit that covers the total, apart from the preparer.", "Ingen kan godkjenne dette: trinnet «%s» har ingen %s med en grense som dekker summen, utenom den som laget det.", str(s, "title"), codeName(str(s, "role"))))
 		}
 	}
 	return nil
@@ -370,7 +370,7 @@ func (o Operation) decide(r *Record, today time.Time) error {
 	}
 	i := currentStep(steps)
 	if i < 0 {
-		return fail(409, "transition", "Every step is already approved.")
+		return fail(409, "transition", say("Every step is already approved.", "Alle trinn er alt godkjent."))
 	}
 	step := steps[i]
 	seat := false
@@ -378,7 +378,7 @@ func (o Operation) decide(r *Record, today time.Time) error {
 		seat = seat || str(s, "actor") == o.actor.ID
 	}
 	if !seat {
-		return fail(403, "notASeat", "You are not a seat of the step \""+str(step, "title")+"\": only the named people can decide it.")
+		return fail(403, "notASeat", sayf("You are not a seat of the step \"%s\": only the named people can decide it.", "Du er ikke med i trinnet «%s»: bare de navngitte personene kan avgjøre det.", str(step, "title")))
 	}
 	decisions := append(objects(step, "decisions"), Object{"actor": o.actor.ID, "name": o.actor.Name, "at": now(), "reason": o.command.Fields["reason"]})
 	step["decisions"] = decisions

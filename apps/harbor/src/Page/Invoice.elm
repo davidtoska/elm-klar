@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Finance as F
 import Copy.Invoice as I
+import Date.Text
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -114,8 +115,8 @@ body ctx config invoice =
             ([ DescriptionList.html (I.party locale invoice.supplier) (link partyKind invoice.party invoice.partyTitle)
              , DescriptionList.html (I.source locale invoice.supplier) (link sourceKind invoice.source invoice.sourceTitle)
              , DescriptionList.text (I.currency locale) invoice.currency
-             , DescriptionList.text (I.issued locale) invoice.issued
-             , DescriptionList.text (I.due locale) invoice.due
+             , DescriptionList.text (I.issued locale) (Date.Text.short locale invoice.issued)
+             , DescriptionList.text (I.due locale) (Date.Text.short locale invoice.due)
              , DescriptionList.text (I.net locale) (shown invoice.net)
              ]
                 ++ List.map (\group -> DescriptionList.text (I.vatAt locale group.rate) (shown group.vat)) invoice.vat
@@ -187,7 +188,7 @@ settlements ctx config invoice =
         , Table.rowId Ids.string (read .id)
         , Table.remote (Remote.Loaded (List.map (row "payments") invoice.payments ++ List.map (row "credits") (List.filter (\credit -> credit.status == "posted") invoice.credits)))
         , Table.columns
-            [ Table.text (Table.columnId "date") (I.date locale) (read .at >> String.left 10) [ Table.unsortable, Table.width 120 ]
+            [ Table.text (Table.columnId "date") (I.date locale) (read .at >> Date.Text.short locale) [ Table.unsortable, Table.width 120 ]
             , Table.text (Table.columnId "title") (F.direction locale) (Tuple.first >> Copy.kind locale) [ Table.unsortable, Table.minWidth 140 ]
             , Table.text (Table.columnId "reason") (I.remark locale) (read .reason) [ Table.unsortable, Table.minWidth 180 ]
             , Table.money (Table.columnId "amount") (I.amount locale) (read .amount >> money invoice.currency) [ Table.unsortable, Table.footerSum ]

@@ -23,30 +23,30 @@ var vatRates = []string{"0", "1200", "1500", "2500"}
 
 func productFields() []Field {
 	return []Field{
-		field("title", "Product name", "").is("text"),
-		field("sku", "SKU", "Unique within this organization.").is("text"),
-		field("category", "Category", "The id of a category at the lowest level.").is("text"),
-		field("price", "Price", "Standard price per unit; a changed price is valid from today.").money(""),
-		optional("cost", "Unit cost", "What the preferred supplier charges.").money(""),
-		field("currency", "Currency", "NOK or EUR").is("choice"),
-		optional("ean", "EAN-13", "Empty: made from the SKU.").is("text"),
-		optional("vatBp", "VAT rate (basis points)", strings.Join(vatRates, ", ")).is("integer"),
-		optional("unit", "Unit", "pcs, kit, box").is("text"),
-		optional("packSize", "Pack size", "Units in one package.").is("quantity"),
-		optional("supplier", "Preferred supplier", "").lookup("suppliers"),
-		optional("tags", "Tags (JSON)", "A list of words.").is("json"),
-		optional("substitutes", "Substitutes (JSON)", "A list of product ids, the best one first.").is("json"),
-		optional("reorder", "Reorder points (JSON)", "[{warehouse,point,quantity}]").is("json"),
+		field("title", say("Product name", "Produktnavn"), "").is("text"),
+		field("sku", "SKU", say("Unique within this organization.", "Unik i organisasjonen.")).is("text"),
+		field("category", say("Category", "Kategori"), say("The id of a category at the lowest level.", "Id for en kategori på det laveste nivået.")).is("text"),
+		field("price", say("Price", "Pris"), say("Standard price per unit; a changed price is valid from today.", "Standardpris per enhet; en endret pris gjelder fra i dag.")).money(""),
+		optional("cost", say("Unit cost", "Enhetskostnad"), say("What the preferred supplier charges.", "Det den foretrukne leverandøren tar.")).money(""),
+		field("currency", say("Currency", "Valuta"), say("NOK or EUR", "NOK eller EUR")).is("choice"),
+		optional("ean", "EAN-13", say("Empty: made from the SKU.", "Tomt: lages av SKU-en.")).is("text"),
+		optional("vatBp", say("VAT rate (basis points)", "Mva.-sats (basispunkter)"), say("One of "+strings.Join(vatRates, ", ")+".", "En av "+strings.Join(vatRates, ", ")+".")).is("integer"),
+		optional("unit", say("Unit", "Enhet"), say("pcs, kit, box", "pcs, kit eller box")).is("text"),
+		optional("packSize", say("Pack size", "Pakningsstørrelse"), say("Units in one package.", "Enheter i én pakning.")).is("quantity"),
+		optional("supplier", say("Preferred supplier", "Foretrukket leverandør"), "").lookup("suppliers"),
+		optional("tags", say("Tags (JSON)", "Stikkord (JSON)"), say("A list of words.", "En liste med ord.")).is("json"),
+		optional("substitutes", say("Substitutes (JSON)", "Erstatninger (JSON)"), say("A list of product ids, the best one first.", "En liste med produkt-id-er, den beste først.")).is("json"),
+		optional("reorder", say("Reorder points (JSON)", "Bestillingspunkter (JSON)"), "[{warehouse,point,quantity}]").is("json"),
 	}
 }
 
 func productActions() []Action {
 	const who = "procurement manager"
 	return []Action{
-		entry("edit", text("Edit product", "Rediger produkt"), text("Change the catalogue entry. Quotations and orders keep the price they were made with.", "Endre katalogoppføringen. Tilbud og ordrer beholder prisen de ble laget med."), who, "active|discontinued", productFields()...),
-		entry("discontinue", text("Discontinue", "Utgå produktet"), text("The product can no longer be offered, ordered or replenished. Stock and open orders stay as they are.", "Produktet kan ikke lenger tilbys, bestilles eller etterfylles. Lager og åpne ordrer blir som de er."), who, "active", optional("substitute", "Substitute", "What to offer instead.").lookup("products"), reasonField),
-		entry("set-substitutes", text("Set substitutes", "Velg erstatninger"), text("Up to five active products to offer instead, the best one first.", "Opptil fem aktive produkter som kan tilbys i stedet, det beste først."), who, "active|discontinued", field("substitutes", "Substitutes (JSON)", "A list of product ids; an empty list removes them.").is("json")),
-		entry("set-reorder", text("Set reorder points", "Sett bestillingspunkter"), text("Replace the reorder point and quantity per warehouse.", "Erstatt bestillingspunkt og antall per lager."), who, "active|discontinued", field("reorder", "Reorder points (JSON)", "[{warehouse,point,quantity}]").is("json")),
+		entry("edit", text("Edit product", "Rediger produkt"), text("Change the catalogue entry. Quotations and orders keep the price they were made with.", "Endre katalogposten. Tilbud og ordrer beholder prisen de ble laget med."), who, "active|discontinued", productFields()...),
+		entry("discontinue", text("Discontinue", "Utgå produktet"), text("The product can no longer be offered, ordered or replenished. Stock and open orders stay as they are.", "Produktet kan ikke lenger tilbys, bestilles eller etterfylles. Lager og åpne ordrer blir som de er."), who, "active", optional("substitute", say("Substitute", "Erstatning"), say("What to offer instead.", "Hva som skal tilbys i stedet.")).lookup("products"), reasonField),
+		entry("set-substitutes", text("Set substitutes", "Velg erstatninger"), text("Up to five active products to offer instead, the best one first.", "Opptil fem aktive produkter som kan tilbys i stedet, det beste først."), who, "active|discontinued", field("substitutes", say("Substitutes (JSON)", "Erstatninger (JSON)"), say("A list of product ids; an empty list removes them.", "En liste med produkt-id-er; en tom liste fjerner dem.")).is("json")),
+		entry("set-reorder", text("Set reorder points", "Sett bestillingspunkter"), text("Replace the reorder point and quantity per warehouse.", "Erstatt bestillingspunkt og antall per lager."), who, "active|discontinued", field("reorder", say("Reorder points (JSON)", "Bestillingspunkter (JSON)"), "[{warehouse,point,quantity}]").is("json")),
 		productTransferAction(),
 	}
 }
@@ -91,52 +91,52 @@ func (o Operation) productData(self string, data Object) error {
 	f := o.command.Fields
 	problems := map[string]string{}
 	if name := strings.TrimSpace(f["title"]); len([]rune(name)) > 160 {
-		problems["title"] = "Enter a name of at most 160 characters."
+		problems["title"] = say("Enter a name of at most 160 characters.", "Skriv et navn på høyst 160 tegn.")
 	}
 	sku := strings.ToUpper(strings.TrimSpace(f["sku"]))
 	if !skuFormat.MatchString(sku) {
-		problems["sku"] = "Use 2 to 30 letters, digits and hyphens."
+		problems["sku"] = say("Use 2 to 30 letters, digits and hyphens.", "Bruk 2 til 30 bokstaver, sifre og bindestreker.")
 	} else if taken, e := o.productWhere(self, `number=?`, sku); e != nil {
 		return e
 	} else if taken {
-		problems["sku"] = "This SKU already exists."
+		problems["sku"] = say("This SKU already exists.", "Denne SKU-en finnes fra før.")
 	}
 	path, e := o.leafCategory(f["category"])
 	if e != nil {
 		return e
 	}
 	if path == "" {
-		problems["category"] = "Choose a category at the lowest level."
+		problems["category"] = say("Choose a category at the lowest level.", "Velg en kategori på det laveste nivået.")
 	}
 	if price, _ := strconv.ParseInt(f["price"], 10, 64); price < 1 || price > 100_000_000 {
-		problems["price"] = "Enter a price above zero, at most 1 000 000."
+		problems["price"] = say("Enter a price above zero, at most 1 000 000.", "Skriv en pris over null, høyst 1 000 000.")
 	} else {
 		data["price"] = price
 	}
 	if v := f["cost"]; v != "" {
 		if cost, _ := strconv.ParseInt(v, 10, 64); cost < 0 || cost > 100_000_000 {
-			problems["cost"] = "Enter a cost from 0 to 1 000 000."
+			problems["cost"] = say("Enter a cost from 0 to 1 000 000.", "Skriv en kostnad fra 0 til 1 000 000.")
 		} else {
 			data["cost"] = cost
 		}
 	}
 	if !contains([]string{"NOK", "EUR"}, f["currency"]) {
-		problems["currency"] = "Choose NOK or EUR."
+		problems["currency"] = say("Choose NOK or EUR.", "Velg NOK eller EUR.")
 	}
 	ean := strings.TrimSpace(f["ean"])
 	if ean == "" {
 		ean = eanOf(sku)
 	}
 	if !validEAN(ean) {
-		problems["ean"] = "Enter the thirteen digits of a valid EAN-13."
+		problems["ean"] = say("Enter the thirteen digits of a valid EAN-13.", "Skriv de tretten sifrene i en gyldig EAN-13.")
 	} else if taken, e := o.productWhere(self, `json_extract(data,'$.ean')=?`, ean); e != nil {
 		return e
 	} else if taken {
-		problems["ean"] = "Another product already has this EAN."
+		problems["ean"] = say("Another product already has this EAN.", "Et annet produkt har alt denne EAN-koden.")
 	}
 	if v := f["vatBp"]; v != "" {
 		if !contains(vatRates, v) {
-			problems["vatBp"] = "Choose 0, 12, 15 or 25 %."
+			problems["vatBp"] = say("Choose 0, 12, 15 or 25 %.", "Velg 0, 12, 15 eller 25 %.")
 		} else {
 			data["vatBp"], _ = strconv.ParseInt(v, 10, 64)
 		}
@@ -145,21 +145,21 @@ func (o Operation) productData(self string, data Object) error {
 	}
 	if v := f["unit"]; v != "" {
 		if !contains([]string{"pcs", "kit", "box"}, v) {
-			problems["unit"] = "Choose pcs, kit or box."
+			problems["unit"] = say("Choose pcs, kit or box.", "Velg pcs, kit eller box.")
 		} else {
 			data["unit"] = v
 		}
 	}
 	if v := f["packSize"]; v != "" {
 		if size, _ := strconv.ParseInt(v, 10, 64); size < 1 || size > 10_000 {
-			problems["packSize"] = "Enter a whole number from 1 to 10 000."
+			problems["packSize"] = say("Enter a whole number from 1 to 10 000.", "Skriv et helt tall fra 1 til 10 000.")
 		} else {
 			data["packSize"] = size
 		}
 	}
 	if v := f["supplier"]; v != "" {
 		if s, e := o.sameKind(v, "suppliers"); e != nil || s.Status != "active" {
-			problems["supplier"] = "Choose an active supplier."
+			problems["supplier"] = say("Choose an active supplier.", "Velg en aktiv leverandør.")
 		} else {
 			data["preferredSupplier"] = v
 		}
@@ -179,7 +179,7 @@ func (o Operation) productData(self string, data Object) error {
 			return invalid(k, m)
 		}
 	default:
-		return &Problem{Status: 422, Code: "validation", Message: fmt.Sprintf("Correct the %d fields marked below.", len(problems)), Fields: problems}
+		return &Problem{Status: 422, Code: "validation", Message: sayf("Correct the %d fields marked below.", "Rett de %d feltene som er merket nedenfor.", len(problems)), Fields: problems}
 	}
 	data["sku"], data["category"], data["currency"], data["ean"] = sku, path, f["currency"], ean
 	return nil
@@ -188,20 +188,20 @@ func (o Operation) productData(self string, data Object) error {
 func productTags(raw string) ([]string, string) {
 	var typed []string
 	if json.Unmarshal([]byte(raw), &typed) != nil {
-		return nil, "Send the tags as a JSON list of words."
+		return nil, say("Send the tags as a JSON list of words.", "Send stikkordene som en JSON-liste med ord.")
 	}
 	tags := []string{}
 	for _, t := range typed {
 		t = strings.TrimSpace(t)
 		if len([]rune(t)) > 30 {
-			return nil, "A tag has at most 30 characters."
+			return nil, say("A tag has at most 30 characters.", "Et stikkord har høyst 30 tegn.")
 		}
 		if t != "" && !contains(tags, t) {
 			tags = append(tags, t)
 		}
 	}
 	if len(tags) > maxProductTags {
-		return nil, "Use at most ten tags."
+		return nil, say("Use at most ten tags.", "Bruk høyst ti stikkord.")
 	}
 	return tags, ""
 }
@@ -303,7 +303,7 @@ func (o Operation) changeProduct(r Record) (Record, error) {
 		}
 		return r, o.auditReorder(r, before, after)
 	default:
-		return r, fail(422, "action", "Unsupported action.")
+		return r, fail(422, "action", say("Unsupported action.", "Handlingen støttes ikke."))
 	}
 	return r, o.save(&r)
 }
@@ -320,7 +320,7 @@ func (o Operation) typedSubstitutes(r *Record) error {
 	}
 	var ids []string
 	if json.Unmarshal([]byte(raw), &ids) != nil {
-		return invalid("substitutes", "Send the substitutes as a JSON list of product ids.")
+		return invalid("substitutes", say("Send the substitutes as a JSON list of product ids.", "Send erstatningene som en JSON-liste med produkt-id-er."))
 	}
 	return o.substitutes(r, ids, "substitutes")
 }
@@ -328,22 +328,22 @@ func (o Operation) typedSubstitutes(r *Record) error {
 // substitutes stores what to offer instead: other active products, each once.
 func (o Operation) substitutes(r *Record, ids []string, key string) error {
 	if len(ids) > maxSubstitutes {
-		return invalid(key, "Choose at most five substitutes.")
+		return invalid(key, say("Choose at most five substitutes.", "Velg høyst fem erstatninger."))
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
 		if id == r.ID {
-			return invalid(key, "A product cannot replace itself.")
+			return invalid(key, say("A product cannot replace itself.", "Et produkt kan ikke erstatte seg selv."))
 		}
 		p, e := o.sameKind(id, "products")
 		if e != nil {
-			return invalid(key, "Choose a product of this organisation.")
+			return invalid(key, say("Choose a product of this organisation.", "Velg et av organisasjonens produkter."))
 		}
 		if p.Status != "active" {
-			return invalid(key, p.Title+" is discontinued.")
+			return invalid(key, p.Title+say(" is discontinued.", " er utgått."))
 		}
 		if seen[id] {
-			return invalid(key, p.Title+" is chosen twice.")
+			return invalid(key, p.Title+say(" is chosen twice.", " er valgt to ganger."))
 		}
 		seen[id] = true
 	}
@@ -380,27 +380,27 @@ type reorderRow struct {
 func (o Operation) writeReorder(r Record) (string, string, error) {
 	var rows []reorderRow
 	if json.Unmarshal([]byte(o.command.Fields["reorder"]), &rows) != nil {
-		return "", "", invalid("reorder", "Send the reorder points as a JSON list.")
+		return "", "", invalid("reorder", say("Send the reorder points as a JSON list.", "Send bestillingspunktene som en JSON-liste."))
 	}
 	problems := map[string]string{}
 	seen := map[string]bool{}
 	for i, row := range rows {
 		key := fmt.Sprintf("reorder.%d.", i)
 		if _, e := o.sameKind(row.Warehouse, "warehouses"); e != nil {
-			problems[key+"warehouse"] = "Choose a warehouse."
+			problems[key+"warehouse"] = say("Choose a warehouse.", "Velg et lager.")
 		} else if seen[row.Warehouse] {
-			problems[key+"warehouse"] = "This warehouse is already in the list."
+			problems[key+"warehouse"] = say("This warehouse is already in the list.", "Lageret står alt i listen.")
 		}
 		seen[row.Warehouse] = true
 		if row.Point < 0 || row.Point > 1_000_000 {
-			problems[key+"point"] = "Enter a whole number from 0 to 1 000 000."
+			problems[key+"point"] = say("Enter a whole number from 0 to 1 000 000.", "Skriv et helt tall fra 0 til 1 000 000.")
 		}
 		if row.Quantity < 1 || row.Quantity > 1_000_000 {
-			problems[key+"quantity"] = "Enter a whole number from 1 to 1 000 000."
+			problems[key+"quantity"] = say("Enter a whole number from 1 to 1 000 000.", "Skriv et helt tall fra 1 til 1 000 000.")
 		}
 	}
 	if len(problems) > 0 {
-		return "", "", &Problem{Status: 422, Code: "validation", Message: "Correct the reorder points marked below.", Fields: problems}
+		return "", "", &Problem{Status: 422, Code: "validation", Message: say("Correct the reorder points marked below.", "Rett bestillingspunktene som er merket nedenfor."), Fields: problems}
 	}
 	before, e := reorderText(o.db, o.actor.Org, r.ID)
 	if e != nil {
@@ -448,7 +448,7 @@ func reorderText(db DB, org, product string) (string, error) {
 func (o Operation) insteadOf(p Record) string {
 	for _, id := range substitutesOf(p.Data) {
 		if s, e := o.sameKind(id, "products"); e == nil && s.Status == "active" {
-			return " Offer " + str(s.Data, "sku") + " " + s.Title + " instead."
+			return say(" Offer ", " Tilby ") + str(s.Data, "sku") + " " + s.Title + say(" instead.", " i stedet.")
 		}
 	}
 	return ""

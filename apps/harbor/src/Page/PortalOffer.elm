@@ -12,6 +12,8 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -149,7 +151,7 @@ body ctx config offer =
             money ctx offer.currency
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone offer.status) (Copy.state locale ++ ": " ++ offer.status)
+        [ Badge.status (Ui.statusTone offer.status) (Copy.state locale ++ ": " ++ Status.name locale offer.status)
         , Text.caption (P.offerOf locale offer.revisionNumber)
         , Text.caption (P.paymentTerms locale offer.paymentTerms)
         ]
@@ -159,7 +161,7 @@ body ctx config offer =
       else
         Html.text ""
     , DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings ctx.settings ]
-        [ DescriptionList.text (P.validUntil locale) offer.validUntil
+        [ DescriptionList.text (P.validUntil locale) (Date.Text.short locale offer.validUntil)
         , DescriptionList.text (P.net locale) (cash offer.net)
         , DescriptionList.text (P.gross locale) (cash offer.gross)
         , DescriptionList.text (P.remark locale) offer.remark |> DescriptionList.fullWidth

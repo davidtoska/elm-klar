@@ -163,7 +163,7 @@ func flagFilter(column string) func(*List, []string) error {
 func switchFilter(condition func() (string, []any)) func(*List, []string) error {
 	return func(l *List, values []string) error {
 		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
-			return fail(422, "validation", "Use true or false.")
+			return fail(422, "validation", say("Use true or false.", "Bruk true eller false."))
 		}
 		if values[0] == "true" {
 			c, args := condition()
@@ -185,23 +185,23 @@ func (l *List) apply(v url.Values, q string) error {
 		}
 		f, ok := l.Filters[name]
 		if !ok {
-			return invalid(name, "Unsupported query parameter.")
+			return invalid(name, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 		var list []string
 		for _, one := range values {
 			list = append(list, splitValues(one)...)
 		}
 		if e := f(l, list); e != nil {
-			return invalid(name, "Unsupported filter value.")
+			return invalid(name, say("Unsupported filter value.", "Filterverdien støttes ikke."))
 		}
 	}
 	for _, name := range []string{"from", "to"} {
 		if raw := v.Get(name); raw != "" {
 			if _, e := time.Parse("2006-01-02", raw); e != nil {
-				return invalid(name, "Use a date as YYYY-MM-DD.")
+				return invalid(name, say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 			}
 			if l.Dates == "" {
-				return invalid(name, "This list has no date to filter on.")
+				return invalid(name, say("This list has no date to filter on.", "Denne listen har ingen dato å filtrere på."))
 			}
 			op := ">="
 			if name == "to" {
@@ -220,7 +220,7 @@ func (l *List) orderBy(v url.Values) (string, error) {
 	}
 	expression, ok := l.Sorts[key]
 	if !ok {
-		return "", invalid("sort", "Unsupported sort field.")
+		return "", invalid("sort", say("Unsupported sort field.", "Sorteringsfeltet støttes ikke."))
 	}
 	switch v.Get("dir") {
 	case "":
@@ -232,7 +232,7 @@ func (l *List) orderBy(v url.Values) (string, error) {
 	case "desc":
 		desc = true
 	default:
-		return "", invalid("dir", "Use asc or desc.")
+		return "", invalid("dir", say("Use asc or desc.", "Bruk asc eller desc."))
 	}
 	direction := " ASC"
 	if desc {
@@ -282,7 +282,7 @@ func intParam(v url.Values, name string, def, min, max int) (int, error) {
 	}
 	n, e := strconv.Atoi(raw)
 	if e != nil || n < min || n > max {
-		return 0, invalid(name, "Use a whole number from "+strconv.Itoa(min)+" to "+strconv.Itoa(max)+".")
+		return 0, invalid(name, say("Use a whole number from ", "Bruk et helt tall fra ")+strconv.Itoa(min)+say(" to ", " til ")+strconv.Itoa(max)+".")
 	}
 	return n, nil
 }
@@ -293,7 +293,7 @@ func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan fun
 	v := kc.R.URL.Query()
 	for _, name := range []string{"offset", "limit"} {
 		if v.Get(name) != "" {
-			return nil, invalid(name, "This list pages with page and pageSize.")
+			return nil, invalid(name, say("This list pages with page and pageSize.", "Denne listen blar med page og pageSize."))
 		}
 	}
 	if e := l.apply(v, v.Get("q")); e != nil {
@@ -310,7 +310,7 @@ func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf
 	v := kc.R.URL.Query()
 	for _, name := range []string{"page", "pageSize"} {
 		if v.Get(name) != "" {
-			return nil, invalid(name, "This list scrolls with "+scrollParams.Offset+" and "+scrollParams.Limit+".")
+			return nil, invalid(name, say("This list scrolls with ", "Denne listen ruller med ")+scrollParams.Offset+say(" and ", " og ")+scrollParams.Limit+".")
 		}
 	}
 	offset, e := intParam(v, scrollParams.Offset, 0, 0, 100000000)
@@ -539,6 +539,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "returns" {
 		if page.Items, e = returnRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "shipments" {
+		if page.Items, e = shipmentRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
 		}
 	}

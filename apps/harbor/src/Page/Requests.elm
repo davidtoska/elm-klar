@@ -12,6 +12,8 @@ import Context exposing (Context)
 import Copy
 import Copy.Portal as P
 import Copy.Sales as T
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -198,7 +200,7 @@ view ctx config model =
         , SegmentedControl.view
             [ SegmentedControl.id "requests-status"
             , SegmentedControl.label (P.status locale)
-            , SegmentedControl.options (SegmentedControl.option "" (Copy.kind locale "requests") :: List.map (\s -> SegmentedControl.option s s) statuses)
+            , SegmentedControl.options (SegmentedControl.option "" (Copy.kind locale "requests") :: List.map (\s -> SegmentedControl.option s (Status.name locale s)) statuses)
             , SegmentedControl.selected (statusOf (ServerList.params model.list))
             , SegmentedControl.onChange (SetStatus >> config.toMsg)
             , SegmentedControl.settings settings
@@ -210,8 +212,8 @@ view ctx config model =
                 [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
                 , Table.link (Table.columnId "title") (P.customerFact locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "requests" r.id)) } [ Table.minWidth 240 ]
                 , Table.money (Table.columnId "amount") (P.amount locale) .amount []
-                , Table.text (Table.columnId "date") (P.due locale) .date [ Table.width 120 ]
-                , Table.status (Table.columnId "status") (P.status locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 140 ]
+                , Table.text (Table.columnId "date") (P.due locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
+                , Table.status (Table.columnId "status") (P.status locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 140 ]
                 , Table.text (Table.columnId "owner") (P.owner locale) .owner [ Table.width 110 ]
                 ]
             , Table.rowId Ids.string .id

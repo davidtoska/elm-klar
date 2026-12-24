@@ -9,16 +9,21 @@ import Api.Records exposing (Event, Record)
 import Api.Supply exposing (Purchase)
 import Context exposing (Context)
 import Copy
+import Copy.Record
+import Copy.Status as Status
 import Copy.Supply as T
+import Date.Text
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Card as Card
+import Klar.Date as Date
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Route
@@ -55,8 +60,8 @@ records ctx noOp kind empty rows extra =
         , Table.columns
             ([ Table.link (Table.columnId "title") (T.number locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org kind r.id)) } [ Table.minWidth 200 ] ]
                 ++ extra
-                ++ [ Table.text (Table.columnId "status") (T.statusColumn locale) .status []
-                   , Table.text (Table.columnId "updated") (T.updated locale) (.updated >> String.left 10) [ Table.width 120 ]
+                ++ [ Table.text (Table.columnId "status") (T.statusColumn locale) (.status >> Status.name locale) []
+                   , Table.text (Table.columnId "updated") (T.updated locale) (.updated >> Date.Text.short locale) [ Table.width 120 ]
                    ]
             )
         , Table.unpaged
@@ -73,13 +78,13 @@ history ctx purchase =
 
     else
         Card.view [ Card.title (T.historyTab ctx.locale), Card.id "purchase-history" ]
-            (List.map event purchase.history)
+            (List.map (event ctx) purchase.history)
 
 
-event : Event -> Html msg
-event e =
+event : Context -> Event -> Html msg
+event ctx e =
     Layout.stack [ Layout.gap 1 ]
-        [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (e.actor ++ " · " ++ e.action), Text.caption ("revision " ++ String.fromInt e.revision ++ " · " ++ e.at) ]
+        [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (e.actor ++ " · " ++ e.action), Text.caption (Copy.Record.revisionOf ctx.locale e.revision ++ " · " ++ Date.Text.moment ctx.settings e.at) ]
         , Text.paragraph e.summary
         , Layout.divider
         ]

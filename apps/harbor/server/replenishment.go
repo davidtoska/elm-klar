@@ -158,13 +158,13 @@ func (o Operation) createPurchases() (Outcome, error) {
 	}
 	var input []replenishInput
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &input); e != nil {
-		return Outcome{}, invalid("lines", "Send the lines as a JSON list.")
+		return Outcome{}, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 {
-		return Outcome{}, invalid("lines", "Select at least one suggestion.")
+		return Outcome{}, invalid("lines", say("Select at least one suggestion.", "Velg minst ett forslag."))
 	}
 	if len(input) > maxSuggestions {
-		return Outcome{}, invalid("lines", "Too many suggestions in one command.")
+		return Outcome{}, invalid("lines", say("Too many suggestions in one command.", "For mange forslag i én kommando."))
 	}
 	type group struct {
 		supplier  Record
@@ -180,10 +180,10 @@ func (o Operation) createPurchases() (Outcome, error) {
 	for i, in := range input {
 		n := i + 1
 		if in.Quantity < 1 || in.Quantity > 1_000_000 {
-			problems[lineKey(n, "quantity")] = "Enter a whole number from 1 to 1000000."
+			problems[lineKey(n, "quantity")] = say("Enter a whole number from 1 to 1000000.", "Skriv et helt tall fra 1 til 1000000.")
 		}
 		if seen[in.Product+"|"+in.Warehouse] {
-			problems[lineKey(n, "product")] = "This product is already on a line for this warehouse."
+			problems[lineKey(n, "product")] = say("This product is already on a line for this warehouse.", "Produktet står alt på en linje for dette lageret.")
 			continue
 		}
 		seen[in.Product+"|"+in.Warehouse] = true
@@ -193,7 +193,7 @@ func (o Operation) createPurchases() (Outcome, error) {
 		e := o.db.QueryRow(`SELECT o.supplier, coalesce(json_extract(p.data,'$.cost'),0), coalesce(json_extract(sp.data,'$.currency'),'NOK'), coalesce(json_extract(sp.data,'$.leadDays'),0)
 FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.supplier WHERE o.org=? AND o.product=? AND o.warehouse=?`, o.actor.Org, in.Product, in.Warehouse).Scan(&supplier, &cost, &currency, &lead)
 		if e != nil || supplier == "" {
-			problems[lineKey(n, "product")] = "This product has no reorder rule with a supplier in this warehouse."
+			problems[lineKey(n, "product")] = say("This product has no reorder rule with a supplier in this warehouse.", "Produktet har ingen bestillingsregel med leverandør på dette lageret.")
 			continue
 		}
 		key := supplier + "|" + in.Warehouse + "|" + currency
@@ -210,7 +210,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 		g.lines = append(g.lines, Object{"id": fmt.Sprintf("line-%d", len(g.lines)+1), "product": in.Product, "quantity": in.Quantity, "received": 0, "invoiced": 0, "cost": cost, "due": today.AddDate(0, 0, int(lead)).Format("2006-01-02")})
 	}
 	if len(problems) > 0 {
-		return Outcome{}, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was created.", Fields: problems}
+		return Outcome{}, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was created.", "Rett linjene som er merket; ingenting er opprettet."), Fields: problems}
 	}
 	ids := []string{}
 	for _, key := range order {
@@ -224,7 +224,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 		}
 		ids = append(ids, r.ID)
 	}
-	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: fmt.Sprintf("Created %d draft purchases.", len(ids)), Command: o.command.ID}, nil
+	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: sayf("Created %d draft purchases.", "Opprettet %d innkjøpsutkast.", len(ids)), Command: o.command.ID}, nil
 }
 
 // purchaseData is the data of a draft purchase with these lines: totals, the latest line date and,
@@ -270,7 +270,7 @@ func (s *Store) replenishmentCommand(c *klar.Ctx[*Member]) (any, error) {
 		return nil, e
 	}
 	if cmd.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	if e := c.Require("purchases.create"); e != nil {
 		return nil, e

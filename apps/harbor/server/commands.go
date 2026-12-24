@@ -63,7 +63,7 @@ func (o Operation) get(id string) (Record, error) { return authorized(o.db, o.ac
 func (o Operation) sameKind(id, kind string) (Record, error) {
 	r, e := o.get(id)
 	if e == nil && r.Kind != kind {
-		e = invalid(kind, "Choose a record of the required type.")
+		e = invalid(kind, say("Choose a record of the required type.", "Velg en post av riktig type."))
 	}
 	return r, e
 }
@@ -87,7 +87,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	var out Outcome
 	if len(c.ID) < 8 || len(c.ID) > 160 {
-		return out, invalid("command", "A stable command ID of 8–160 characters is required.")
+		return out, invalid("command", say("A stable command ID of 8–160 characters is required.", "Kommandoen må ha en fast id på 8–160 tegn."))
 	}
 	if c.Fields == nil {
 		c.Fields = map[string]string{}
@@ -97,7 +97,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	var role, scope string
 	e = tx.QueryRow(`SELECT role,scope FROM memberships WHERE org=? AND actor=? AND active=1`, a.Org, a.ID).Scan(&role, &scope)
 	if e != nil {
-		return out, fail(403, "revoked", "Your workspace access has been revoked.")
+		return out, fail(403, "revoked", say("Your workspace access has been revoked.", "Tilgangen din til arbeidsområdet er trukket tilbake."))
 	}
 	a.Role = role
 	a.Scope = scope
@@ -106,7 +106,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	o := Operation{tx, a, c, map[pair]bool{}}
 	if kind == "replenishment" {
 		if c.Action != "create-purchases" {
-			return out, fail(422, "action", "Unknown replenishment action.")
+			return out, fail(422, "action", say("Unknown replenishment action.", "Ukjent handling for etterfylling."))
 		}
 		if out, e = o.createPurchases(); e != nil {
 			return out, e
@@ -117,7 +117,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	if c.Action == "create" {
 		definition, ok := createAction(kind)
 		if !ok {
-			return out, fail(422, "action", "This record type cannot be created here.")
+			return out, fail(422, "action", say("This record type cannot be created here.", "Denne typen post kan ikke opprettes her."))
 		}
 		if e = requireRole(a, definition.Roles...); e != nil {
 			return out, e
@@ -132,11 +132,11 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 			return out, e
 		}
 		if r.Kind != kind {
-			return out, fail(404, "notFound", "Record unavailable.")
+			return out, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 		}
 		if r.Revision != c.Revision {
 			current := projected(a, r)
-			return out, &Problem{Status: 409, Code: "conflict", Message: "This record changed since you opened the action. Your input is preserved; compare it with the current record and explicitly reopen the action.", Fields: map[string]string{}, Current: &current}
+			return out, &Problem{Status: 409, Code: "conflict", Message: say("This record changed since you opened the action. Your input is preserved; compare it with the current record and explicitly reopen the action.", "Posten er endret siden du åpnet handlingen. Det du skrev, er tatt vare på; sammenlign med slik den er nå, og åpne handlingen på nytt."), Fields: map[string]string{}, Current: &current}
 		}
 		var definition *Action
 		for _, d := range actionCatalog(kind) {
@@ -147,7 +147,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 			}
 		}
 		if definition == nil {
-			return out, fail(422, "action", "Unknown action for this record.")
+			return out, fail(422, "action", say("Unknown action for this record.", "Ukjent handling for denne posten."))
 		}
 		if e = requireRole(a, definition.Roles...); e != nil {
 			return out, e
@@ -156,7 +156,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 			return out, e
 		}
 		if !contains(definition.States, r.Status) {
-			return out, fail(409, "transition", "This action is no longer available in the current state.")
+			return out, fail(409, "transition", say("This action is no longer available in the current state.", "Handlingen er ikke lenger mulig med den statusen posten har nå."))
 		}
 		if e = checkFields(definition.Fields, c.Fields); e != nil {
 			return out, e
@@ -169,7 +169,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	if e = o.flushLevels(); e != nil {
 		return out, e
 	}
-	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: "Saved. The business effect and audit evidence are committed.", Command: c.ID}
+	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: say("Saved. The business effect and audit evidence are committed.", "Lagret. Endringen og revisjonssporet er bokført."), Command: c.ID}
 	identity := id
 	if c.Action == "create" {
 		identity = "new:" + kind
@@ -216,7 +216,7 @@ func (o Operation) create(kind string) (Record, error) {
 			return Record{}, e
 		}
 		if p.Status != "active" {
-			return Record{}, invalid("product", "This product is discontinued.")
+			return Record{}, invalid("product", say("This product is discontinued.", "Produktet er utgått."))
 		}
 		q, e := positive(f, "quantity", 1000000)
 		if e != nil {
@@ -265,7 +265,7 @@ func (o Operation) create(kind string) (Record, error) {
 	case "invoices":
 		return o.supplierInvoice()
 	default:
-		return Record{}, fail(422, "kind", "Unsupported record type.")
+		return Record{}, fail(422, "kind", say("Unsupported record type.", "Typen støttes ikke."))
 	}
 	return o.add(kind, title, status, parent, customer, supplier, data)
 }
@@ -274,7 +274,7 @@ func (o Operation) owner(id string) error {
 	var role string
 	e := o.db.QueryRow(`SELECT role FROM memberships WHERE org=? AND actor=? AND active=1`, o.actor.Org, id).Scan(&role)
 	if e != nil || contains([]string{"customer", "supplier", "auditor"}, role) {
-		return invalid("owner", "Choose an active internal operator.")
+		return invalid("owner", say("Choose an active internal operator.", "Velg en aktiv intern person."))
 	}
 	return nil
 }
@@ -319,11 +319,11 @@ func (o Operation) change(r Record) (Record, error) {
 			}
 			sites := objects(customer.Data, "sites")
 			if len(sites) == 0 {
-				return r, invalid("customer", "Add at least one delivery site.")
+				return r, invalid("customer", say("Add at least one delivery site.", "Legg til minst ett leveringssted."))
 			}
 			q := num(r.Data, "quantity")
 			if q%int64(len(sites)) != 0 {
-				return r, invalid("quantity", "The request quantity must divide evenly across its delivery sites before quotation. Adjust the request explicitly.")
+				return r, invalid("quantity", say("The request quantity must divide evenly across its delivery sites before quotation. Adjust the request explicitly.", "Antallet i forespørselen må kunne deles likt på leveringsstedene før det lages et tilbud. Rett forespørselen først."))
 			}
 			discount, e := nonnegative(f, "discount", 10000)
 			if e != nil {
@@ -398,7 +398,7 @@ func (o Operation) change(r Record) (Record, error) {
 		return o.importChange(r)
 	case "notifications":
 		if str(r.Data, "owner") != o.actor.ID {
-			return r, fail(403, "forbidden", "Only the recipient may mark this notification as read.")
+			return r, fail(403, "forbidden", say("Only the recipient may mark this notification as read.", "Bare mottakeren kan merke varselet som lest."))
 		}
 		r.Status = "read"
 	case "connectors":
@@ -408,7 +408,7 @@ func (o Operation) change(r Record) (Record, error) {
 		r.Data["acknowledgedAt"] = now()
 		r.Data["attempts"] = num(r.Data, "attempts") + 1
 	default:
-		return r, fail(422, "action", "Unsupported action.")
+		return r, fail(422, "action", say("Unsupported action.", "Handlingen støttes ikke."))
 	}
 	return r, o.save(&r)
 }

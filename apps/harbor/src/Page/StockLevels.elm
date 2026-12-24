@@ -264,7 +264,7 @@ view ctx config model =
 
         reorderNote level =
             if level.below then
-                Tooltip.wrap [ Tooltip.settings settings ] (S.belowReorder locale ++ ": " ++ String.fromInt level.point) (\attrs -> Html.span attrs [ Badge.status Theme.Warning (S.belowReorder locale) ])
+                Tooltip.wrap [ Tooltip.id ("reorder-point-" ++ level.product ++ "-" ++ level.warehouse), Tooltip.settings settings ] (S.belowReorder locale ++ ": " ++ String.fromInt level.point) (\attrs -> Html.span attrs [ Badge.status Theme.Warning (S.belowReorder locale) ])
 
             else
                 Html.text ""

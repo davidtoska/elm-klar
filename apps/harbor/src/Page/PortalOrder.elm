@@ -9,6 +9,8 @@ import Context exposing (Context)
 import Copy
 import Copy.Portal as P
 import Copy.Quality as Quality
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Badge as Badge
@@ -118,8 +120,8 @@ body ctx config order =
             ctx.locale
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone order.status) (Copy.state locale ++ ": " ++ order.status)
-        , Text.caption (P.due locale ++ ": " ++ order.due)
+        [ Badge.status (Ui.statusTone order.status) (Copy.state locale ++ ": " ++ Status.name locale order.status)
+        , Text.caption (P.due locale ++ ": " ++ Date.Text.short locale order.due)
         , Text.caption (P.total locale ++ ": " ++ money ctx order.currency order.total)
         ]
     , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
@@ -152,7 +154,7 @@ siteCard ctx config site =
                 , Table.remote (Remote.Loaded site.shipments)
                 , Table.columns
                     [ Table.text (Table.columnId "number") (P.shipmentNumber locale) .number [ Table.unsortable ]
-                    , Table.text (Table.columnId "due") (P.due locale) .due [ Table.unsortable ]
+                    , Table.text (Table.columnId "due") (P.due locale) (.due >> Date.Text.short locale) [ Table.unsortable ]
                     , Table.text (Table.columnId "quantity") (P.quantity locale) (.quantity >> String.fromInt) [ Table.unsortable ]
                     , Table.status (Table.columnId "status") (P.status locale) (\s -> ( Ui.statusTone s.status, s.status )) [ Table.unsortable ]
                     ]

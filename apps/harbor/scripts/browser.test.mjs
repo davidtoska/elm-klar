@@ -309,8 +309,8 @@ test('Switch demo user: choosing Noor keeps the address', { timeout: 60000 }, ()
   await page.wait('document.title === "Quotations - Harbor"');
   await page.click('button[aria-label="Account menu"]');
   await page.click('[role="menuitem"]', 'Switch demo user');
-  await page.click('[role="menuitemcheckbox"]', 'Noor · commercial');
-  await page.wait('document.body.innerText.includes("Noor · commercial")');
+  await page.click('[role="menuitemcheckbox"]', 'Noor · Commercial manager');
+  await page.wait('document.body.innerText.includes("Noor · Commercial manager")');
   // The quotation list (H13) writes its query into the address.
   assert.equal(await page.evaluate('location.hash.split("?")[0]'), '#/harbor/quotations');
   assert.equal(await page.evaluate('document.title'), 'Quotations - Harbor');

@@ -13,6 +13,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Sourcing as S
 import Copy.Supply as T
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -303,7 +304,7 @@ table config ctx model org rows =
             , Table.int (Table.columnId "quantity") (T.suggested locale) .quantity [ Table.width 100, Table.footerSum ]
             , Table.text (Table.columnId "currency") (T.currency locale) .currency [ Table.width 90 ]
             , Table.money (Table.columnId "amount") (T.amountNok locale) .amount [ Table.footerSum ]
-            , Table.text (Table.columnId "due") (T.due locale) .due [ Table.width 120 ]
+            , Table.text (Table.columnId "due") (T.due locale) (.due >> Date.Text.short locale) [ Table.width 120 ]
             , Table.link (Table.columnId "offers")
                 (S.offers locale)
                 { text =

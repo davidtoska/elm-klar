@@ -276,7 +276,7 @@ update env msg model =
                     Err failure ->
                         ( { model
                             | saving = Nothing
-                            , problem = Just failure.message
+                            , problem = Just (Api.message env.locale failure)
                             , sequence =
                                 -- A lost answer keeps the command id.
                                 if failure.status == 0 then
