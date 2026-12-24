@@ -37,10 +37,10 @@ func TestMigrateFreshAndTwice(t *testing.T) {
 	}
 }
 
-func TestPermissionMapHas27AndKnownRoles(t *testing.T) {
+func TestPermissionMapHas28AndKnownRoles(t *testing.T) {
 	t.Parallel()
-	if len(permissions) != 27 {
-		t.Fatalf("%d permissions, want 27", len(permissions))
+	if len(permissions) != 28 {
+		t.Fatalf("%d permissions, want 28", len(permissions))
 	}
 	roles := []string{"admin", "manager", "dispatcher", "mechanic", "driver", "viewer"}
 	for permission, holders := range permissions {
@@ -442,6 +442,12 @@ func TestEveryRouteIsHit(t *testing.T) {
 		}
 		if strings.HasSuffix(path, "/standing-orders") {
 			path += "?customer=1"
+		}
+		if strings.HasSuffix(path, "/api/notes") {
+			path += "?entity=order&id=1"
+		}
+		if strings.HasSuffix(path, "/maintenance/calendar") {
+			path += "?from=2026-12-01&to=2026-12-31"
 		}
 		who := c
 		if strings.Contains(path, "/my/route") {

@@ -38,6 +38,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
+import Notes
 import Page.Exceptions.Facts as Facts exposing (minutesLeft, rowMeta, rowSummary, rowTitle, severityTone)
 import Page.Exceptions.Forms as Forms
 import Page.Exceptions.Views as Views
@@ -74,6 +75,7 @@ type alias Model =
     , counter : Int
     , attempt : Ui.Attempt
     , views : Views.Model
+    , notes : Notes.Model
     }
 
 
@@ -93,6 +95,7 @@ type Msg
     | Reload
     | ToastMsg Toast.Msg
     | ViewsMsg Views.Msg
+    | NotesMsg Notes.Msg
 
 
 {-| The message of the page's Refresh button, for the live feed.
@@ -109,7 +112,7 @@ type alias Out =
 
 
 type alias Config =
-    { context : Context, canResolve : Bool, canExport : Bool }
+    { context : Context, canResolve : Bool, canNote : Bool, canExport : Bool }
 
 
 ids : Ids.Ids Int
@@ -136,6 +139,7 @@ init seed =
     , counter = 0
     , attempt = Nothing
     , views = Views.init
+    , notes = Notes.init "exception" seed
     }
 
 
@@ -204,6 +208,9 @@ failure msg =
 
         ViewsMsg inner ->
             Views.failure inner
+
+        NotesMsg inner ->
+            Notes.failure inner
 
         _ ->
             Nothing
@@ -311,6 +318,13 @@ update ctx msg model =
             in
             quiet next (loadRows next 1)
 
+        NotesMsg inner ->
+            let
+                ( notes, cmd ) =
+                    Notes.update inner model.notes
+            in
+            quiet { model | notes = notes } (Cmd.map NotesMsg cmd)
+
         ViewsMsg inner ->
             let
                 ( views, cmd, changed ) =
@@ -357,7 +371,11 @@ update ctx msg model =
             else
                 case result of
                     Ok detail ->
-                        quiet { model | detail = Remote.Loaded detail, form = Forms.reset ctx detail } Cmd.none
+                        let
+                            ( notes, ask ) =
+                                Notes.open id model.notes
+                        in
+                        quiet { model | detail = Remote.Loaded detail, form = Forms.reset ctx detail, notes = notes } (Cmd.map NotesMsg ask)
 
                     Err f ->
                         quiet { model | detail = Remote.settle model.detail (Err (Api.failureProblem f)) } Cmd.none
@@ -703,6 +721,7 @@ detailView config model row =
                         Nothing ->
                             []
                     , actions config model detail
+                    , [ Notes.view ctx config.canNote model.notes |> Html.map NotesMsg ]
                     ]
                 )
 

@@ -28,6 +28,7 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Lists
+import Page.Maintenance.Calendar as Calendar
 import Ui
 
 
@@ -40,6 +41,7 @@ type Filter
 type Tab
     = Due
     | Orders
+    | Days
 
 
 type alias Model =
@@ -49,6 +51,7 @@ type alias Model =
     , orders : ServerList.State Int WorkOrders.Row
     , orderFilter : String
     , tabs : Tabs.State Tab
+    , days : Calendar.Model
     , table : Table.State Int
     }
 
@@ -62,6 +65,7 @@ type Msg
     | Retry
     | Pick Filter
     | TabsMsg (Tabs.Msg Tab)
+    | DaysMsg Calendar.Msg
     | TableMsg Table.Msg
 
 
@@ -73,6 +77,7 @@ init =
     , orders = (ServerList.init "work-orders" []).state |> ServerList.setParamNames [ "filter" ]
     , orderFilter = "active"
     , tabs = Tabs.init "maintenance-tabs" Due
+    , days = Calendar.init
     , table = Table.init "maintenance-due"
     }
 
@@ -146,12 +151,15 @@ failure msg =
             else
                 Nothing
 
+        DaysMsg inner ->
+            Calendar.failure inner
+
         _ ->
             Nothing
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+update ctx msg model =
     case msg of
         GotTiles result ->
             ( { model | tiles = Remote.settle model.tiles (Result.mapError Api.failureProblem result) }, Cmd.none )
@@ -181,14 +189,31 @@ update msg model =
             let
                 ( orders, cmd ) =
                     ordersStep model.orderFilter model.orders
+
+                ( days, ask ) =
+                    Calendar.reload model.days
             in
-            ( { model | tiles = Remote.Loading, plans = Remote.Loading, orders = orders }, Cmd.batch [ cmd, load ] )
+            ( { model | tiles = Remote.Loading, plans = Remote.Loading, orders = orders, days = days }, Cmd.batch [ cmd, load, Cmd.map DaysMsg ask ] )
 
         Pick filter ->
             ( { model | filter = filter }, Cmd.none )
 
         TabsMsg inner ->
-            Tabs.update inner model.tabs |> Tuple.mapBoth (\t -> { model | tabs = t }) (Cmd.map TabsMsg)
+            let
+                ( tabs, cmd ) =
+                    Tabs.update inner model.tabs
+
+                ( days, ask ) =
+                    if Tabs.active tabs == Days then
+                        Calendar.open ctx model.days
+
+                    else
+                        ( model.days, Cmd.none )
+            in
+            ( { model | tabs = tabs, days = days }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map DaysMsg ask ] )
+
+        DaysMsg inner ->
+            Calendar.update inner model.days |> Tuple.mapBoth (\d -> { model | days = d }) (Cmd.map DaysMsg)
 
         TableMsg inner ->
             Table.update inner model.table |> Tuple.mapBoth (\t -> { model | table = t }) (Cmd.map TableMsg)
@@ -237,6 +262,7 @@ view ctx canWrite model =
             , Tabs.tabs
                 [ Tabs.tab Due (word "tabDue") |> Tabs.withPanel (\() -> dueTable ctx canWrite model)
                 , Tabs.tab Orders (OrderWords.word ctx.locale "tabWorkOrders") |> Tabs.withPanel (\() -> ordersTable ctx model)
+                , Tabs.tab Days (word "tabCalendar") |> Tabs.withPanel (\() -> Calendar.view ctx model.days |> Html.map DaysMsg)
                 ]
             ]
             model.tabs

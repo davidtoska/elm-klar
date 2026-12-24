@@ -31,12 +31,25 @@ title locale item =
         [ after "Work order due: " "Arbeidsordre forfaller: "
         , after "Plan runs out of dates: " "Plan går tom for datoer: "
         , after "Standing order runs out of dates: " "Fast ordre går tom for datoer: "
+        , after "Note on " "Notat på " |> Maybe.map (from locale)
         , after "Import " "Import " |> Maybe.map (ending locale " is committed" " er fullført")
         , after "Route " "Rute " |> Maybe.map (ending locale " is published" " er publisert" >> ending locale " needs a driver" " trenger sjåfør")
         ]
             |> List.filterMap identity
             |> List.head
             |> Maybe.withDefault item.title
+
+
+{-| "Note on E-1007 from Mats Manager": the number has no space, so the first " from " is the pattern's.
+-}
+from : Locale -> String -> String
+from locale text =
+    case ( locale == Locale.nb, String.split " from " text ) of
+        ( True, number :: name ) ->
+            number ++ " fra " ++ String.join " from " name
+
+        _ ->
+            text
 
 
 ending : Locale -> String -> String -> String -> String

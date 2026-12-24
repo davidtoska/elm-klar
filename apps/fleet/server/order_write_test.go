@@ -74,6 +74,7 @@ var f2WriteRoutes = map[string]bool{
 	// the run sheet of F13 is hit by stops_test.go
 	"POST /api/stops/{id}/arrive":             true,
 	"POST /api/shifts/copy-week":              true, // shift_week_test.go
+	"POST /api/notes":                         true, // notes_test.go
 	"POST /api/standing-orders":               true, // standing_test.go
 	"PUT /api/standing-orders/{id}":           true,
 	"POST /api/standing-orders/{id}/generate": true,

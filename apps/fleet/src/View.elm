@@ -252,7 +252,7 @@ pageView model user =
         exceptionPage =
             only (staff && List.member "exception.read" user.permissions)
                 (PageExceptions.view
-                    { context = ctx, canResolve = List.member "exception.resolve" user.permissions, canExport = List.member "export.csv" user.permissions }
+                    { context = ctx, canResolve = List.member "exception.resolve" user.permissions, canNote = List.member "note.write" user.permissions, canExport = List.member "export.csv" user.permissions }
                     model.exceptions
                     |> Html.map ExceptionsMsg
                 )

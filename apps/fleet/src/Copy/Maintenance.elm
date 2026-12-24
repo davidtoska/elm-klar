@@ -20,6 +20,39 @@ word locale key =
         "tabDue" ->
             pick locale "Forfaller" "Due"
 
+        "tabCalendar" ->
+            pick locale "Kalender" "Calendar"
+
+        "marksDue" ->
+            pick locale "Planer som forfaller" "Plans due"
+
+        "marksWorkshop" ->
+            pick locale "Kjøretøy på verksted" "Vehicles in the workshop"
+
+        "calendarLegend" ->
+            pick locale "Tallet er planer som forfaller den dagen. Prikken er dager med kjøretøy på verksted. Velg en dag for å se den alene." "The number is the plans that fall due that day. The dot marks days with a vehicle in the workshop. Choose a day to see it alone."
+
+        "allDays" ->
+            pick locale "Alle dager" "All days"
+
+        "days" ->
+            pick locale "Dager" "Days"
+
+        "what" ->
+            pick locale "Hva" "What"
+
+        "kind" ->
+            pick locale "Type" "Kind"
+
+        "status" ->
+            pick locale "Status" "Status"
+
+        "due" ->
+            pick locale "Forfaller" "Due"
+
+        "emptyDay" ->
+            pick locale "Ingenting på denne dagen" "Nothing on this day"
+
         "overdue" ->
             pick locale "Forfalt" "Overdue"
 

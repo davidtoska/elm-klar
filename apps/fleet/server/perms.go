@@ -24,6 +24,7 @@ var permissions = map[string][]string{
 	"stop.record":       {"admin", "manager", "driver"},
 	"pod.upload":        {"admin", "manager", "driver"},
 	"exception.resolve": {"admin", "manager", "dispatcher"},
+	"note.write":        {"admin", "manager", "dispatcher"},
 	"shift.read":        {"admin", "manager", "dispatcher", "mechanic", "viewer"},
 	"driver.read":       {"admin", "manager", "dispatcher", "mechanic", "viewer"},
 	"shift.write":       {"admin", "manager", "dispatcher"},

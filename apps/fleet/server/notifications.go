@@ -20,6 +20,7 @@ const (
 	notifyWorkOrder = "workOrder"
 	notifyPlan      = "plan"
 	notifyStanding  = "standing"
+	notifyNote      = "note"
 )
 
 // notifyUsers writes one notification for each user id, unless that user already has an unread

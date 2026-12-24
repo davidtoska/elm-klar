@@ -36,6 +36,7 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.TimePicker as TimePicker
 import Klar.Toast as Toast
+import Notes
 import Page.Order.Panels as Panels
 import Ui
 import Ui.Detail as Detail
@@ -74,6 +75,7 @@ type alias Model =
     , windowFrom : TimePicker.State
     , windowTo : TimePicker.State
     , fields : Dict String String
+    , notes : Notes.Model
     }
 
 
@@ -91,10 +93,15 @@ type Msg
     | DueOnMsg DatePicker.Msg
     | FromMsg TimePicker.Msg
     | ToMsg TimePicker.Msg
+    | NotesMsg Notes.Msg
 
 
 init : String -> Int -> ( Model, Cmd Msg )
 init seed id =
+    let
+        ( notes, ask ) =
+            Notes.open id (Notes.init "order" seed)
+    in
     ( { id = id
       , detail = Remote.Loading
       , tabs = Tabs.init "order-tabs" Overview
@@ -109,8 +116,9 @@ init seed id =
       , windowFrom = TimePicker.init "reattempt-from"
       , windowTo = TimePicker.init "reattempt-to"
       , fields = Dict.empty
+      , notes = notes
       }
-    , load id
+    , Cmd.batch [ load id, Cmd.map NotesMsg ask ]
     )
 
 
@@ -171,6 +179,9 @@ failure msg =
         Done _ (Err f) ->
             Just f
 
+        NotesMsg inner ->
+            Notes.failure inner
+
         _ ->
             Nothing
 
@@ -190,7 +201,14 @@ update ctx msg model =
                 ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
 
         Reload ->
-            ( { model | detail = Remote.refresh model.detail }, load model.id )
+            let
+                ( notes, ask ) =
+                    Notes.reload model.notes
+            in
+            ( { model | detail = Remote.refresh model.detail, notes = notes }, Cmd.batch [ load model.id, Cmd.map NotesMsg ask ] )
+
+        NotesMsg inner ->
+            Notes.update inner model.notes |> Tuple.mapBoth (\n -> { model | notes = n }) (Cmd.map NotesMsg)
 
         TabsMsg inner ->
             let
@@ -545,7 +563,7 @@ view ctx permissions model =
                     ]
                 , actions = actions ctx can detail
                 }
-                (tabsView ctx model detail)
+                (tabsView ctx (can "note.write") model detail)
 
         Nothing ->
             Detail.frame
@@ -612,8 +630,8 @@ actions ctx can detail =
         ]
 
 
-tabsView : Context -> Model -> Detail -> List (Html Msg)
-tabsView ctx model detail =
+tabsView : Context -> Bool -> Model -> Detail -> List (Html Msg)
+tabsView ctx canNote model detail =
     let
         locale =
             ctx.locale
@@ -634,7 +652,7 @@ tabsView ctx model detail =
         [ Tabs.ariaLabel (Copy.orders locale ++ " " ++ detail.number)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ panel Overview (Panels.overview ctx detail)
+            [ panel Overview (Layout.stack [ Layout.gap 6 ] [ Panels.overview ctx detail, Notes.view ctx canNote model.notes |> Html.map NotesMsg ])
             , panel Tracking (Panels.tracking ctx detail) |> count (List.length detail.tracking)
             , panel Attempts (Panels.attempts ctx AttemptsMsg model.attempts detail) |> count (List.length detail.attemptList)
             , panel Proof (Panels.proof ctx detail) |> count (List.length detail.files)

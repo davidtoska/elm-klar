@@ -174,6 +174,8 @@ phrases =
     , ( "Copied ", "Kopierte " )
     , ( " shifts from the week of ", " vakter fra uken som starter " )
     , ( " to the week of ", " til uken som starter " )
+    , ( "Added a note to order ", "La et notat på ordre " )
+    , ( "Added a note to exception ", "La et notat på avvik " )
     , ( "Created standing order for ", "Opprettet fast ordre for " )
     , ( "Changed standing order for ", "Endret fast ordre for " )
     , ( "Stopped standing order for ", "Stoppet fast ordre for " )

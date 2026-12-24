@@ -393,6 +393,9 @@ verbName locale verb =
         "acknowledge" ->
             Just (pick locale "bekreftet mottatt" "acknowledged")
 
+        "note" ->
+            Just (pick locale "fikk et notat" "given a note")
+
         "assign" ->
             Just (pick locale "tildelt" "assigned")
 

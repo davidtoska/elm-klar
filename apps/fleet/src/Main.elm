@@ -329,7 +329,7 @@ update msg model =
             ( next, Cmd.batch [ Cmd.map OrdersBulkMsg cmd, more ] )
 
         MaintenanceMsg inner ->
-            Maintenance.update inner model.maintenance
+            Maintenance.update (context model) inner model.maintenance
                 |> (\( page, cmd ) -> ( expireOnMaybe (Maintenance.failure inner) { model | maintenance = page }, Cmd.map MaintenanceMsg cmd ))
 
         WorkOrdersMsg inner ->

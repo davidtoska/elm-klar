@@ -2075,7 +2075,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   springs back with the rule (browser); the Week footer for a day equals the API's cover.
   Must not touch: `checkShift`.
 
-- [x] HASHD5 (Money end to end, footer equals headline in four groupings, same cost as the dashboard; 2 Go tests, browser-utilisation 2/2) **D5 Utilisation and cost report** (sonnet; needs: F28)
+- [x] 75905552 (Money end to end, footer equals headline in four groupings, same cost as the dashboard; 2 Go tests, browser-utilisation 2/2) **D5 Utilisation and cost report** (sonnet; needs: F28)
   Goal: screen 30: load factor per vehicle kind, stops per driving hour, kilometres per stop,
   cost per stop (`km_minor`, `day_minor`, driver hours), days used of days available per
   vehicle, driving + service minutes of shift minutes per driver.
@@ -2083,7 +2083,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   decoder; `Money.toFloat` only for the chart); the table footer equals the headline.
   Must not touch: the other reports.
 
-- [ ] **D6 Maintenance calendar and notes** (sonnet; needs: F27, F14)
+- [x] HASHD6 (notes with replies, the assignee is told; the calendar marks equal the API; 3 Go tests, browser-notes 3/3) **D6 Maintenance calendar and notes** (sonnet; needs: F27, F14)
   Goal: the Calendar tab of screen 23, and internal notes on exceptions and orders.
   Server: `GET /api/maintenance/calendar`; migration `notes`, `notes.go`, permission `note.write`.
   Client: the Calendar tab (`Calendar.setMonths 2`, `count` and `dot` markers, a day filters the

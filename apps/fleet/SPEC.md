@@ -75,6 +75,12 @@ The navigation is built from permissions: an entry shows only with its read perm
     An arrival or a result without a network is kept on the page with its Idempotency-Key and sent in order when the run sheet
     answers, every 15 seconds, or by "Send now"; a refused one says why. Closing the tab loses what is not sent.
 
+22. built (D6, 24 Dec 2026): Internal notes on an exception (under its actions) and on an order (its Overview): who may read the
+    record reads the notes, `note.write` (administrator, manager, dispatcher of the depot) adds one or answers one, and a note on
+    an exception tells the person it is assigned to. A note is never changed or removed. Maintenance has a Calendar tab: two
+    months, the number of plans due on a day, a dot on days with a vehicle in the workshop, and a table under it that a chosen
+    day narrows.
+
 21. built (D5, 24 Dec 2026): Utilisation and cost `/reports/utilisation` (plan screen 30, `report.read`): the period, the depot and
     a grouping by vehicle kind, vehicle, driver or depot, all in the address. Tiles: cost, cost per stop, load (the heaviest load
     of each route against its vehicle), stops per driving hour with kilometres per stop. A chart of the 20 highest costs per stop
@@ -199,7 +205,7 @@ Routes are created, edited, sequenced, published and moved through their states 
   body: a repeat replays the stored answer with `Idempotent-Replay: true`; the same key for
   another request is 422 `idempotencyKeyReused`; a failed request stores nothing.
 - Routes are registered only through `read`, `write`, `query` and `upload`, each with a
-  named permission (27 permissions, six roles, `server/perms.go`). A depot-bound
+  named permission (28 permissions, six roles, `server/perms.go`). A depot-bound
   dispatcher may change only records of the own depots (403 with the depot message); a
   driver reads only records of the own routes (404 for others).
 - Every write appends to the audit log in the same transaction (a generic row when the
@@ -229,7 +235,7 @@ The server's frame is the `klar-go` package (`klar.Open`, `App.Route`, `Ctx`, li
 
 - Tables kept by klar-go in the application's database: `schema_migrations`, `klar_sessions` (the SHA-256 of the session token, user, created and expiry), `klar_idempotency` (per user and key, with a hash of the body, the stored status and answer, 24 hours) and `klar_audit` (id, at, user, user name, action, entity, entity id, summary, detail, idempotency key). The application only reads `klar_audit` (the audit screen, the order and route histories) and never writes the klar tables except through `Ctx.Audit`.
 - Migration 6 `klar_tables` moves every row of the old `audit_log` into `klar_audit` (same ids) and drops `audit_log`, `sessions` and `idempotency`. Old sessions end (people sign in again); stored answers were at most 24 hours old.
-- Passwords, roles (`perms.go`: 27 permissions over six roles, `User.Can`), the planning engine, the seed, the domain tables and every domain handler stay in the application.
+- Passwords, roles (`perms.go`: 28 permissions over six roles, `User.Can`), the planning engine, the seed, the domain tables and every domain handler stay in the application.
 - Non-test Go lines in `server/`: 9 934 before, 9 372 after (-562).
 
 KLAR-GO GAP (what the application still carries because klar-go does not yet have it):

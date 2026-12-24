@@ -357,6 +357,15 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## D6 Notes and the maintenance calendar (24 Dec 2026)
+
+- `CommentThread` offers "Reply" on every comment as soon as `onSubmit` is given. A flat list of notes cannot turn it off, so
+  the notes got replies (`reply_to`), which the plan did not ask for.
+- `CommentThread` says "1 loaded comments" for one comment.
+- The words of the thread are fixed ("New comment", "Comment"): the heading above says "Internal notes", the field says "Comment".
+- `Calendar.count` reads out only its text, so the number has to be in the text too ("Plans due: 3"); the first version left a
+  screen reader with "Plans due".
+
 ## D5 Utilisation and cost (24 Dec 2026)
 
 - The server sends sums and the client works out every ratio from them, so a footer over the rows and the headline are one
