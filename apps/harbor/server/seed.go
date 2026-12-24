@@ -316,6 +316,17 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	}
 	defer conn.ExecContext(ctx, `PRAGMA threads=0`)
 	defer conn.ExecContext(ctx, `PRAGMA cache_size=-2000`)
+	// The full seed is written into 16 KB pages (rows of 600-900 bytes leave a third of a row free at
+	// the end of every 4 KB page) and without the log, which would write each of its 80 MB twice. Both
+	// are set on the still empty file: VACUUM applies the page size, and only outside WAL.
+	if size.Name == "full" {
+		for _, statement := range []string{`PRAGMA journal_mode=DELETE`, `PRAGMA page_size=16384`, `VACUUM`} {
+			if _, e = conn.ExecContext(ctx, statement); e != nil {
+				return e
+			}
+		}
+		defer conn.ExecContext(ctx, `PRAGMA journal_mode=WAL`)
+	}
 	tx, e := conn.BeginTx(ctx, nil)
 	if e != nil {
 		return e
@@ -358,6 +369,15 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 		}
 	}
 	started := time.Now()
+	// The keys of these tables arrive out of order and leave their unique index half empty. Packed
+	// first, the pages they give back are used by the index builds below.
+	if size.Name == "full" {
+		for _, table := range []string{"records", "order_lines", "prices", "purchase_lines"} {
+			if _, e = tx.Exec(`REINDEX ` + table); e != nil {
+				return e
+			}
+		}
+	}
 	names := make([]string, 0, len(indexes))
 	for name := range indexes {
 		names = append(names, name)
@@ -372,19 +392,6 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	started = time.Now()
 	e = tx.Commit()
 	seedPhases = append(seedPhases, "commit "+time.Since(started).Round(time.Millisecond).String())
-	if e != nil || size.Name != "full" {
-		return e
-	}
-	// Rows of 600-900 bytes in 4 KB pages leave a third of a row free at the end of every page
-	// (about 4,7 MB of the records table). One VACUUM into 16 KB pages, which needs the rollback
-	// journal (a WAL database keeps its page size), packs the full database before anyone uses it.
-	started = time.Now()
-	for _, statement := range []string{`PRAGMA journal_mode=DELETE`, `PRAGMA page_size=16384`, `VACUUM`, `PRAGMA journal_mode=WAL`} {
-		if _, e = conn.ExecContext(ctx, statement); e != nil {
-			return e
-		}
-	}
-	seedPhases = append(seedPhases, "vacuum "+time.Since(started).Round(time.Millisecond).String())
 	return e
 }
 
