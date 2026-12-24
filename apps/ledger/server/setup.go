@@ -142,16 +142,18 @@ func changedFields(all []fieldChange) []klar.Change {
 }
 
 type companyInput struct {
-	Name          string `json:"name"`
-	OrgNo         string `json:"orgNo"`
-	Address       string `json:"address"`
-	PostalCode    string `json:"postalCode"`
-	City          string `json:"city"`
-	BankAccountNo string `json:"bankAccountNo"`
-	Iban          string `json:"iban"`
-	TermsDays     int    `json:"invoiceTermsDays"`
-	Threshold     int64  `json:"billApprovalThreshold"`
-	Version       int    `json:"version"`
+	Name           string `json:"name"`
+	OrgNo          string `json:"orgNo"`
+	Address        string `json:"address"`
+	PostalCode     string `json:"postalCode"`
+	City           string `json:"city"`
+	BankAccountNo  string `json:"bankAccountNo"`
+	Iban           string `json:"iban"`
+	TermsDays      int    `json:"invoiceTermsDays"`
+	Threshold      int64  `json:"billApprovalThreshold"`
+	ReminderFee    int64  `json:"reminderFee"`
+	ReminderFeeMax int64  `json:"reminderFeeMax"`
+	Version        int    `json:"version"`
 }
 
 // PUT /api/company: what is printed on new invoices, the terms a new customer gets, and the gross
@@ -198,16 +200,21 @@ func updateCompany(c *Ctx) (any, error) {
 	if in.Threshold < 0 {
 		v.add("billApprovalThreshold", "Enter an amount of 0 or more.")
 	}
+	if in.ReminderFeeMax < 0 || in.ReminderFeeMax > maxAmount {
+		v.add("reminderFeeMax", "Enter an amount of 0 or more.")
+	} else if in.ReminderFee < 0 || in.ReminderFee > in.ReminderFeeMax {
+		v.add("reminderFee", "The fee can be at most "+minor(in.ReminderFeeMax)+" NOK.")
+	}
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	if _, err := c.db.Exec(`UPDATE company SET name=?,org_no=?,address=?,postal_code=?,city=?,bank_account_no=?,iban=?,invoice_terms_days=?,bill_approval_threshold=?,version=version+1 WHERE id=1`,
-		in.Name, in.OrgNo, in.Address, in.PostalCode, in.City, in.BankAccountNo, in.Iban, in.TermsDays, in.Threshold); err != nil {
+	if _, err := c.db.Exec(`UPDATE company SET name=?,org_no=?,address=?,postal_code=?,city=?,bank_account_no=?,iban=?,invoice_terms_days=?,bill_approval_threshold=?,reminder_fee=?,reminder_fee_max=?,version=version+1 WHERE id=1`,
+		in.Name, in.OrgNo, in.Address, in.PostalCode, in.City, in.BankAccountNo, in.Iban, in.TermsDays, in.Threshold, in.ReminderFee, in.ReminderFeeMax); err != nil {
 		return nil, err
 	}
 	changes := changedFields([]fieldChange{{"name", cur.Name, in.Name}, {"orgNo", cur.OrgNo, in.OrgNo}, {"address", cur.Address, in.Address}, {"postalCode", cur.PostalCode, in.PostalCode},
 		{"city", cur.City, in.City}, {"bankAccountNo", cur.BankAccountNo, in.BankAccountNo}, {"iban", cur.Iban, in.Iban}, {"invoiceTermsDays", cur.TermsDays, in.TermsDays},
-		{"billApprovalThreshold", cur.Threshold, in.Threshold}})
+		{"billApprovalThreshold", cur.Threshold, in.Threshold}, {"reminderFee", cur.ReminderFee, in.ReminderFee}, {"reminderFeeMax", cur.ReminderFeeMax, in.ReminderFeeMax}})
 	if err := c.Audit("company.update", "company", 1, in.Name, changes); err != nil {
 		return nil, err
 	}

@@ -64,7 +64,7 @@ func TestProductConflictHasCurrent(t *testing.T) {
 
 func companyBody() map[string]any {
 	return map[string]any{"name": "Fjordvik Handel AS", "orgNo": "923456783", "address": "Strandkaien 20", "postalCode": "5013", "city": "Bergen",
-		"bankAccountNo": "12345678903", "iban": "NO7112345678903", "invoiceTermsDays": 14, "billApprovalThreshold": 5000000, "version": 1}
+		"bankAccountNo": "12345678903", "iban": "NO7112345678903", "invoiceTermsDays": 14, "billApprovalThreshold": 5000000, "reminderFee": 3500, "reminderFeeMax": 7000, "version": 1}
 }
 
 func TestCompanyUpdate(t *testing.T) {

@@ -7,12 +7,14 @@ module Api.Invoices exposing
     , InvoiceLine
     , InvoiceRow
     , Payment
+    , Reminder
     , Summary
     , bankAccountsDecoder
     , bulkDecoder
     , companyDecoder
     , invoiceDecoder
     , invoiceRowDecoder
+    , reminderDecoder
     , summaryDecoder
     )
 
@@ -42,6 +44,10 @@ type alias InvoiceRow =
     , paid : Money
     , outstanding : Money
     , overdue : Bool
+    , fees : Money
+    , credited : Money
+    , holdUntil : String
+    , holdReason : String
     }
 
 
@@ -160,6 +166,8 @@ type alias Company =
     , bankAccountNo : String
     , iban : String
     , termsDays : Int
+    , reminderFee : Money
+    , reminderFeeMax : Money
     }
 
 
@@ -175,6 +183,8 @@ companyDecoder =
         |> req "bankAccountNo" Decode.string
         |> req "iban" Decode.string
         |> req "invoiceTermsDays" Decode.int
+        |> andMap (Api.Json.nokMoney "reminderFee")
+        |> andMap (Api.Json.nokMoney "reminderFeeMax")
 
 
 type alias Payment =
@@ -183,6 +193,37 @@ type alias Payment =
     , amount : Money
     , by : String
     }
+
+
+type alias Reminder =
+    { id : Int
+    , invoiceId : Int
+    , invoiceNumber : String
+    , customerName : String
+    , level : Int
+    , sentAt : String
+    , sentBy : String
+    , fee : Money
+    , newDueDate : String
+    , cancelled : Bool
+    , outstanding : Money
+    }
+
+
+reminderDecoder : Decoder Reminder
+reminderDecoder =
+    Decode.succeed Reminder
+        |> req "id" Decode.int
+        |> req "invoiceId" Decode.int
+        |> req "invoiceNumber" Decode.string
+        |> req "customerName" Decode.string
+        |> req "level" Decode.int
+        |> req "sentAt" (Decode.map (String.left 10) Decode.string)
+        |> req "sentBy" Decode.string
+        |> andMap (moneyIn "currency" "fee")
+        |> req "newDueDate" Decode.string
+        |> req "cancelled" Decode.bool
+        |> andMap (moneyIn "currency" "outstanding")
 
 
 type alias Invoice =
@@ -199,6 +240,7 @@ type alias Invoice =
     , creditOfNumber : String
     , lines : List InvoiceLine
     , payments : List Payment
+    , reminders : List Reminder
     , trail : List Audit
     , warnings : List String
     }
@@ -222,6 +264,10 @@ invoiceRowDecoder =
         |> andMap (moneyIn "currency" "paid")
         |> andMap (moneyIn "currency" "outstanding")
         |> req "overdue" Decode.bool
+        |> andMap (moneyIn "currency" "fees")
+        |> andMap (moneyIn "currency" "credited")
+        |> req "holdUntil" Decode.string
+        |> req "holdReason" Decode.string
 
 
 invoiceDecoder : Decoder Invoice
@@ -271,6 +317,7 @@ invoiceDecoder =
                     |> req "creditOfNumber" Decode.string
                     |> req "lines" (Decode.list lineDecoder)
                     |> req "payments" (Decode.list paymentDecoder)
+                    |> req "reminders" (Decode.list reminderDecoder)
                     |> req "trail" (Decode.list auditDecoder)
                     |> andMap (Decode.oneOf [ Decode.field "warnings" (Decode.list Decode.string), Decode.succeed [] ])
             )

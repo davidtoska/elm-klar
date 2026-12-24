@@ -33,6 +33,12 @@ isPrint route =
         Route.PrintInvoice _ ->
             True
 
+        Route.PrintReminder _ ->
+            True
+
+        Route.PrintStatement _ ->
+            True
+
         Route.PrintTrialBalance ->
             True
 

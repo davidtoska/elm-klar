@@ -29,6 +29,10 @@ row kind status gross paid =
     , gross = nok gross
     , paid = nok paid
     , outstanding = nok (gross - paid)
+    , fees = nok 0
+    , credited = nok 0
+    , holdUntil = ""
+    , holdReason = ""
     , overdue = False
     }
 

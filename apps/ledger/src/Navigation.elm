@@ -55,6 +55,9 @@ requiresSection section =
         Route.BalanceSheet ->
             Just "ledger.read"
 
+        Route.Aged ->
+            Just "ledger.read"
+
         Route.Dashboard ->
             Just "invoice.read"
 
@@ -68,6 +71,9 @@ requiresSection section =
             Just "customer.read"
 
         Route.Invoices ->
+            Just "invoice.read"
+
+        Route.Reminders ->
             Just "invoice.read"
 
         Route.Audit ->
@@ -118,7 +124,7 @@ entries settings permissions =
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
-        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ), ( Route.Rates, Icon.barChart ) ]
-        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ), ( Route.Bills, Icon.fileText ), ( Route.Products, Icon.table ) ]
+        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.Aged, Icon.clock ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ), ( Route.Rates, Icon.barChart ) ]
+        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ), ( Route.Reminders, Icon.send ), ( Route.Bills, Icon.fileText ), ( Route.Products, Icon.table ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Company, Business.landmark ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

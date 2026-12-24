@@ -13,6 +13,7 @@ import Copy.BankRules as BankRules
 import Copy.Bills as Bills
 import Copy.Budget as Budgets
 import Copy.Reconcile as Reconcile
+import Copy.Reminders as R
 import Copy.Setup as Setup
 import Copy.Shell as Shell
 import Copy.Statements as Statements
@@ -50,6 +51,10 @@ type Route
     | InvoiceDetail Int
     | InvoiceEdit Int
     | PrintInvoice Int
+    | Reminders
+    | PrintReminder Int
+    | PrintStatement Int
+    | Aged
     | TrialBalance
     | ProfitLoss
     | BalanceSheet
@@ -81,7 +86,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bills, Products, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Rates, Audit, Company, Users, Roles, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Reminders, Bills, Products, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Aged, Budget Nothing, Rates, Audit, Company, Users, Roles, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -142,6 +147,12 @@ section route =
 
         PrintInvoice _ ->
             Invoices
+
+        PrintReminder _ ->
+            Reminders
+
+        PrintStatement _ ->
+            Customers
 
         PeriodDetail _ ->
             Periods
@@ -253,6 +264,18 @@ toString route =
 
         PrintInvoice id ->
             "print/invoice/" ++ String.fromInt id
+
+        Reminders ->
+            "reminders"
+
+        PrintReminder id ->
+            "print/reminder/" ++ String.fromInt id
+
+        PrintStatement id ->
+            "print/statement/" ++ String.fromInt id
+
+        Aged ->
+            "reports/aged"
 
         TrialBalance ->
             "reports/trial-balance"
@@ -380,6 +403,10 @@ parser =
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
         , Parser.map InvoiceEdit (Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
+        , Parser.map Reminders (Parser.s "reminders")
+        , Parser.map PrintReminder (Parser.s "print" </> Parser.s "reminder" </> Parser.int)
+        , Parser.map PrintStatement (Parser.s "print" </> Parser.s "statement" </> Parser.int)
+        , Parser.map Aged (Parser.s "reports" </> Parser.s "aged")
         , Parser.map TrialBalance (Parser.s "reports" </> Parser.s "trial-balance")
         , Parser.map ProfitLoss (Parser.s "reports" </> Parser.s "profit-loss")
         , Parser.map BalanceSheet (Parser.s "reports" </> Parser.s "balance-sheet")
@@ -492,6 +519,18 @@ title locale route =
 
         PrintInvoice _ ->
             Copy.invoice locale
+
+        Reminders ->
+            R.title locale
+
+        PrintReminder _ ->
+            R.title locale
+
+        PrintStatement _ ->
+            R.statement locale
+
+        Aged ->
+            R.aged locale
 
         TrialBalance ->
             Statements.trialBalance locale

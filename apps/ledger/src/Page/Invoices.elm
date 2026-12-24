@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Invoices as T
 import Copy.Lists as Lists
+import Copy.Reminders as R
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
@@ -88,6 +89,7 @@ type Msg
     | GotSummary (Result Api.Failure Api.Invoices.Summary)
     | ReloadSummary
     | AskBulk
+    | Remind
     | ConfirmBulk
     | CancelBulk
     | ConfirmMsg ConfirmDialog.Msg
@@ -173,6 +175,22 @@ update settings msg model =
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
+
+        Remind ->
+            ( model
+            , Cmd.none
+            , GoTo
+                (Route.href Route.Reminders
+                    ++ Url.Builder.toQuery
+                        (case ServerList.target Ids.int model.list of
+                            Just (ServerList.Picked ids) ->
+                                [ Url.Builder.string "ids" (String.join "," (List.map String.fromInt ids)) ]
+
+                            _ ->
+                                []
+                        )
+                )
+            )
 
         CancelBulk ->
             if ConfirmDialog.isBusy model.confirm then
@@ -613,6 +631,11 @@ view context model =
                         , Button.settings settings
                         ]
                         (T.bulkIssue locale)
+                    , if Context.can context "reminder.send" then
+                        Button.view [ Button.small, Button.icon Icon.clock, Button.id "invoice-bulk-remind", Button.onClick Remind, Button.settings settings ] (R.send locale)
+
+                      else
+                        Html.text ""
                     ]
                 ]
                 model.list

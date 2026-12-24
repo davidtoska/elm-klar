@@ -287,9 +287,9 @@ func suggestForeign(db DB, ln *lineCtx) ([]Suggestion, error) {
 	if ln.Currency != "NOK" || ln.Amount <= 0 || ln.KID == "" {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT i.id,i.number,c.name,i.due_date,i.gross-i.paid_amount,i.currency
+	rows, err := db.Query(`SELECT i.id,i.number,c.name,i.due_date,i.outstanding,i.currency
  FROM invoices i JOIN customers c ON c.id=i.customer_id
- WHERE i.kind='invoice' AND i.status='issued' AND i.number IS NOT NULL AND i.gross-i.paid_amount>0 AND i.currency<>'NOK' AND i.kid=?`, ln.KID)
+ WHERE i.kind='invoice' AND i.status='issued' AND i.number IS NOT NULL AND i.outstanding>0 AND i.currency<>'NOK' AND i.kid=?`, ln.KID)
 	if err != nil {
 		return nil, err
 	}

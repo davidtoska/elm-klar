@@ -212,7 +212,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	if _, err := e.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
 		return err
 	}
-	if _, err := e.db.Exec(`UPDATE invoices SET status='credited',base_settled=base_claim WHERE id=?`, inv.ID); err != nil {
+	if _, err := e.db.Exec(`UPDATE invoices SET status='credited',credited_amount=gross,base_settled=base_claim WHERE id=?`, inv.ID); err != nil {
 		return err
 	}
 	return writeAudit(e.db, &User{ID: user, Name: nameOf(user, e.anna, e.ola)}, e.today, "invoice.credit", "invoice", inv.ID, number)

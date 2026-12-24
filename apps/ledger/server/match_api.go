@@ -279,7 +279,7 @@ func exactSummary(c *Ctx) (any, error) {
 	}
 	rows, err := c.db.Query(`SELECT MIN(b.amount) FROM bank_transactions b JOIN invoices i ON i.kid=b.kid
  WHERE b.bank_account_id=? AND b.status='open' AND b.amount>0 AND b.kid<>'' AND i.kind='invoice' AND i.status='issued' AND i.currency=b.currency
-   AND i.gross-i.paid_amount=b.amount GROUP BY i.id`, account)
+   AND i.outstanding=b.amount GROUP BY i.id`, account)
 	if err != nil {
 		return nil, err
 	}

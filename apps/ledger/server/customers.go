@@ -37,7 +37,7 @@ type Customer struct {
 	Invoices    int    `json:"invoices"`
 }
 
-const outstandingSQL = `SELECT COALESCE(SUM((i.gross-i.paid_amount)*i.rate_ppm/1000000),0) FROM invoices i WHERE i.customer_id=c.id AND i.kind='invoice' AND i.status='issued'`
+const outstandingSQL = `SELECT COALESCE(SUM(i.base_claim-i.base_settled),0) FROM invoices i WHERE i.customer_id=c.id AND i.kind='invoice'`
 
 // customerColumns is the select list; today is a date the server made (never from the
 // request), so it may sit in the text.

@@ -43,6 +43,7 @@ import Ledger.Actions as Actions
 import Page.InvoiceDelete
 import Page.InvoiceForms as Forms exposing (CreditFields, PayFields, creditFields, creditForm, payFields, payForm)
 import Page.InvoiceParts as Parts
+import Page.InvoiceReminders
 import Route
 import Ui exposing (Effect(..))
 
@@ -61,6 +62,7 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , delete : Page.InvoiceDelete.Model
     , payDialog : Modal.State
+    , reminders : Page.InvoiceReminders.Model
     , accounts : Remote (List Api.Invoices.BankAccount)
     , today : Maybe Date.Date
     , keys : Api.Keys
@@ -79,6 +81,7 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | Issued (Result Api.Failure Api.Invoices.Invoice)
     | DeleteMsg Page.InvoiceDelete.Msg
+    | RemindersMsg Page.InvoiceReminders.Msg
     | OpenPay
     | PayDialogMsg Modal.Msg
     | ClosePay
@@ -107,6 +110,7 @@ init seed settings id =
       , confirm = ConfirmDialog.init "invoice-issue-dialog"
       , delete = Page.InvoiceDelete.init seed
       , payDialog = Modal.init "invoice-pay-dialog"
+      , reminders = Page.InvoiceReminders.init seed
       , accounts = Remote.NotAsked |> Remote.refresh
       , today = today
       , keys = Api.initKeys seed
@@ -291,6 +295,21 @@ update settings msg model =
                     Page.InvoiceDelete.update settings model.id inner model.delete
             in
             ( { model | delete = state }, Cmd.map DeleteMsg cmd, effect )
+
+        RemindersMsg inner ->
+            let
+                ( state, cmd, outcome ) =
+                    Page.InvoiceReminders.update settings model.id inner model.reminders
+
+                next =
+                    { model | reminders = state }
+            in
+            case outcome of
+                Page.InvoiceReminders.Changed ->
+                    ( { next | invoice = Remote.refresh model.invoice }, Cmd.batch [ Cmd.map RemindersMsg cmd, load model.id ], NoEffect )
+
+                Page.InvoiceReminders.Unchanged effect ->
+                    ( next, Cmd.map RemindersMsg cmd, effect )
 
         OpenPay ->
             let
@@ -576,7 +595,7 @@ view settings permissions model =
             , badges =
                 case invoice of
                     Just i ->
-                        [ Parts.statusBadge settings i.row.kind, Parts.statusBadge settings i.row.status ]
+                        [ Parts.statusBadge settings i.row.kind, Parts.statusBadge settings i.row.status, Page.InvoiceReminders.badge settings i.row ]
 
                     Nothing ->
                         []
@@ -617,6 +636,12 @@ view settings permissions model =
                 ]
                 model.payments
             ]
+        , case invoice of
+            Just i ->
+                Html.map RemindersMsg (Page.InvoiceReminders.view settings permissions i model.reminders)
+
+            Nothing ->
+                Html.text ""
         , case invoice of
             Just i ->
                 if can i Actions.Credit == Actions.Available then
@@ -671,6 +696,8 @@ overlays settings model =
         model.confirm
         (C.confirmIssueTitle locale)
     , Overlay.map DeleteMsg (Page.InvoiceDelete.overlay settings model.delete)
+    , Overlay.map RemindersMsg (Page.InvoiceReminders.holdOverlay settings model.reminders)
+    , Overlay.map RemindersMsg (Page.InvoiceReminders.cancelOverlay settings model.reminders)
     , Modal.view PayDialogMsg
         [ Modal.medium, Modal.onRequestClose ClosePay, Modal.settings settings ]
         model.payDialog

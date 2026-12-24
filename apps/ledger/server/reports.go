@@ -65,7 +65,7 @@ WHERE a.kind IN ('revenue','expense') AND e.entry_date>=? GROUP BY 1,2`, first.F
 		return nil, err
 	}
 	var overdueCount, overdueTotal int64
-	if err := c.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM((gross-paid_amount)*rate_ppm/1000000),0) FROM invoices WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&overdueCount, &overdueTotal); err != nil {
+	if err := c.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(base_claim-base_settled),0) FROM invoices WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&overdueCount, &overdueTotal); err != nil {
 		return nil, err
 	}
 	counts := map[string]int{}
@@ -112,7 +112,7 @@ func computeAged(db DB, asOf string) (*Aged, error) {
  SUM(CASE WHEN d BETWEEN 31 AND 60 THEN v ELSE 0 END),
  SUM(CASE WHEN d BETWEEN 61 AND 90 THEN v ELSE 0 END),
  SUM(CASE WHEN d>90 THEN v ELSE 0 END), SUM(v)
-FROM (SELECT customer_id, CAST(julianday(?)-julianday(due_date) AS INTEGER) AS d, (gross-paid_amount)*rate_ppm/1000000 AS v
+FROM (SELECT customer_id, CAST(julianday(?)-julianday(due_date) AS INTEGER) AS d, base_claim-base_settled AS v
       FROM invoices WHERE kind='invoice' AND status='issued' AND issue_date<=?) x
 JOIN customers c ON c.id=x.customer_id GROUP BY c.id,c.name ORDER BY 8 DESC, c.name LIMIT 500`, asOf, asOf)
 	if err != nil {

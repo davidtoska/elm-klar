@@ -7,24 +7,26 @@ import (
 
 // Company is the seller printed on every invoice (plan 3.1, row 1 of `company`).
 type Company struct {
-	Name          string `json:"name"`
-	OrgNo         string `json:"orgNo"`
-	VatRegistered bool   `json:"vatRegistered"`
-	Address       string `json:"address"`
-	PostalCode    string `json:"postalCode"`
-	City          string `json:"city"`
-	BankAccountNo string `json:"bankAccountNo"`
-	Iban          string `json:"iban"`
-	TermsDays     int    `json:"invoiceTermsDays"`
-	Threshold     int64  `json:"billApprovalThreshold"` // gross, NOK minor units
-	Version       int    `json:"version"`
+	Name           string `json:"name"`
+	OrgNo          string `json:"orgNo"`
+	VatRegistered  bool   `json:"vatRegistered"`
+	Address        string `json:"address"`
+	PostalCode     string `json:"postalCode"`
+	City           string `json:"city"`
+	BankAccountNo  string `json:"bankAccountNo"`
+	Iban           string `json:"iban"`
+	TermsDays      int    `json:"invoiceTermsDays"`
+	Threshold      int64  `json:"billApprovalThreshold"` // gross, NOK minor units
+	ReminderFee    int64  `json:"reminderFee"`           // what a run suggests, NOK minor units
+	ReminderFeeMax int64  `json:"reminderFeeMax"`
+	Version        int    `json:"version"`
 }
 
 func loadCompany(db DB) (*Company, error) {
 	var co Company
 	var reg int
-	err := db.QueryRow(`SELECT name,org_no,vat_registered,address,postal_code,city,bank_account_no,iban,invoice_terms_days,bill_approval_threshold,version FROM company WHERE id=1`).
-		Scan(&co.Name, &co.OrgNo, &reg, &co.Address, &co.PostalCode, &co.City, &co.BankAccountNo, &co.Iban, &co.TermsDays, &co.Threshold, &co.Version)
+	err := db.QueryRow(`SELECT name,org_no,vat_registered,address,postal_code,city,bank_account_no,iban,invoice_terms_days,bill_approval_threshold,reminder_fee,reminder_fee_max,version FROM company WHERE id=1`).
+		Scan(&co.Name, &co.OrgNo, &reg, &co.Address, &co.PostalCode, &co.City, &co.BankAccountNo, &co.Iban, &co.TermsDays, &co.Threshold, &co.ReminderFee, &co.ReminderFeeMax, &co.Version)
 	co.VatRegistered = reg == 1
 	return &co, err
 }
@@ -39,7 +41,7 @@ type currencyAmount struct {
 // invoiceSummary is the four tiles above the invoice list (plan screen 12): outstanding per
 // currency and in NOK, overdue, drafts and what was issued this month.
 func invoiceSummary(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT currency,SUM(gross-paid_amount),SUM((gross-paid_amount)*rate_ppm/1000000),COUNT(*) FROM invoices
+	rows, err := c.db.Query(`SELECT currency,SUM(outstanding),SUM(base_claim-base_settled),COUNT(*) FROM invoices
 WHERE kind='invoice' AND status='issued' GROUP BY currency ORDER BY currency`)
 	if err != nil {
 		return nil, err
@@ -59,7 +61,7 @@ WHERE kind='invoice' AND status='issued' GROUP BY currency ORDER BY currency`)
 	}
 	rows.Close()
 	var overdueBase, overdueCount, drafts, issuedCount, issuedBase int64
-	if err := c.db.QueryRow(`SELECT COALESCE(SUM((gross-paid_amount)*rate_ppm/1000000),0),COUNT(*) FROM invoices
+	if err := c.db.QueryRow(`SELECT COALESCE(SUM(base_claim-base_settled),0),COUNT(*) FROM invoices
 WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&overdueBase, &overdueCount); err != nil {
 		return nil, err
 	}

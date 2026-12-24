@@ -34,7 +34,7 @@ func dashReceivables(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var count, overdue int64
-	if err := c.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM((gross-paid_amount)*rate_ppm/1000000),0) FROM invoices
+	if err := c.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(base_claim-base_settled),0) FROM invoices
 WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&count, &overdue); err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func cashForecast(db DB, today string) ([]ForecastWeek, error) {
 		}
 		return i
 	}
-	rows, err := db.Query(`SELECT i.due_date, COALESCE(late.days,0), (i.gross-i.paid_amount)*i.rate_ppm/1000000
+	rows, err := db.Query(`SELECT i.due_date, COALESCE(late.days,0), i.base_claim-i.base_settled
 FROM invoices i LEFT JOIN (SELECT i2.customer_id AS customer_id, CAST(AVG(julianday(p.pay_date)-julianday(i2.due_date)) AS INTEGER) AS days
   FROM payments p JOIN invoices i2 ON i2.id=p.invoice_id WHERE i2.status='paid' GROUP BY i2.customer_id) late ON late.customer_id=i.customer_id
 WHERE i.kind='invoice' AND i.status='issued'`)

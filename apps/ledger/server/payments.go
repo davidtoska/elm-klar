@@ -74,10 +74,10 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 	if err != nil {
 		return 0, err
 	}
-	before := inv.Paid
+	before := inv.Paid + inv.Credited
 	after := before + amount
 	release := toBase(after, inv.RatePpm) - toBase(before, inv.RatePpm)
-	if after == inv.Gross {
+	if after == inv.Gross+inv.Fees {
 		release = inv.BaseClaim - inv.BaseSettle
 	}
 	bankBase := toBase(amount, inv.RatePpm)
@@ -115,10 +115,7 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 	if _, err := db.Exec(`UPDATE payments SET entry_id=? WHERE id=?`, entryID, pid); err != nil {
 		return 0, err
 	}
-	status := "issued"
-	if after == inv.Gross {
-		status = "paid"
-	}
+	status := invoiceStatus(inv.Gross, inv.Fees, inv.Credited, inv.Paid+amount)
 	if _, err := db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,base_settled=base_settled+?,status=?,version=version+1,updated_at=? WHERE id=?`,
 		amount, release, status, at, inv.ID); err != nil {
 		return 0, err

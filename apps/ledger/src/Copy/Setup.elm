@@ -29,6 +29,9 @@ module Copy.Setup exposing
     , rates
     , ratesIntro
     , ratesNone
+    , reminderFee
+    , reminderFeeHint
+    , reminderFeeMax
     , saved
     , search
     , service
@@ -211,6 +214,21 @@ threshold =
 thresholdHint : Locale -> String
 thresholdHint =
     t "A bill of this amount or more, VAT included, needs two approvers" "En regning på dette beløpet eller mer, med mva, må godkjennes av to"
+
+
+reminderFee : Locale -> String
+reminderFee =
+    t "Reminder fee" "Purregebyr"
+
+
+reminderFeeHint : Locale -> String
+reminderFeeHint =
+    t "What a reminder run suggests per invoice" "Det en purrekjøring foreslår per faktura"
+
+
+reminderFeeMax : Locale -> String
+reminderFeeMax =
+    t "Highest reminder fee" "Høyeste purregebyr"
 
 
 companyConflict : Locale -> String

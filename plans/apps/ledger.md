@@ -52,10 +52,10 @@ Tail, in this order (taken only while the closing rule below allows):
 - [x] 222e71b8 + 185f836d + 3dfecfe6 (B30 L4: filter bar + saved views, default-account Select, ConflictResolver, supplier bills card + history timeline (bills only)) (B29 L6: migration 20 suppliers + journal_lines.supplier_id, suppliers.go with MOD11, seed, list/detail(partial)/form(partial); suppliers 3/3 alone for me; LEFT: filter bar + saved views, default-account Select, ConflictResolver (Alert with Reload stands in), supplier tabs and timeline, bills tab (S26)) S25 Suppliers. needs: S9
 - [x] S26 Bills: entry, one-step approval, posting. needs: S25, S10. 185f836d + 3dfecfe6 + 8d9fd637 (kroner only; an approved bill is corrected with Reverse, see FINDINGS)
 - [x] S27 Bills: threshold step, "Awaiting my approval" view, payments from the bank. needs: S26, S16. 8d9fd637 (migration 22; T1 and the three locked views in browser-bills)
-- [x] S28 Bank rules with RuleBuilder. needs: S16 HASH28 (migration 24; T2, order, operators, conflict and roles in browser-rules)
-- [ ] S29 Aged, reminder run, holds, customer statement print. needs: S12
+- [x] S28 Bank rules with RuleBuilder. needs: S16 c179d7a6 (migration 24; T2, order, operators, conflict and roles in browser-rules)
+- [x] S29 Aged, reminder run, holds, customer statement print. needs: S12 HASH29 (migration 25; T3, letters, aged drill-down and roles in browser-reminders; the new deadline is on the reminder, not the invoice)
 - [ ] S30 Credit note wizard, refunds, advances, write-off. needs: S13
-- [x] S31 Products, company settings, exchange rate table. needs: S13 021061a6 (T5, C6 and the roles in browser-setup; the reminder fee waits for S29)
+- [x] S31 Products, company settings, exchange rate table. needs: S13 021061a6 (T5, C6 and the roles in browser-setup; the reminder fee came with S29)
 - [x] S32 Corrected VAT return. needs: S20 c4e4ec97 (migration 23; T6 in browser-vat; the diff is per code, since the last filing while the term is open)
 
 Closing (always run, last):

@@ -245,7 +245,7 @@ func (c *Ctx) importBody(id int64) (*importOut, error) {
 		// Rows whose KID is an open invoice's and whose amount is exactly what it still owes.
 		if err = c.db.QueryRow(`SELECT COUNT(DISTINCT i.id) FROM bank_import_rows r JOIN invoices i ON i.kid=r.kid
  WHERE r.import_id=? AND r.problem='' AND r.duplicate=0 AND r.kid<>'' AND r.amount>0 AND i.kind='invoice' AND i.status='issued'
-   AND i.currency='NOK' AND i.gross-i.paid_amount=r.amount`, id).Scan(&o.ExactCount); err != nil {
+   AND i.currency='NOK' AND i.outstanding=r.amount`, id).Scan(&o.ExactCount); err != nil {
 			return nil, err
 		}
 	}

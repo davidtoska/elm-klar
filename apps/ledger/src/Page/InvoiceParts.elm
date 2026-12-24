@@ -6,11 +6,13 @@ description list. Split out of `Page.Invoice` so that module stays under the siz
 
 import Api.Invoices
 import Copy.Invoice as C
+import Copy.Reminders as R
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.DescriptionList as DescriptionList
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
@@ -87,6 +89,13 @@ details settings i =
         invoiceLink id label =
             Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) label
 
+        nonZero label value =
+            if Money.isZero value then
+                []
+
+            else
+                [ DescriptionList.text label (Ui.money settings value) ]
+
         optional label value =
             DescriptionList.maybe label
                 (if String.isEmpty value then
@@ -113,11 +122,14 @@ details settings i =
          , DescriptionList.text (C.net locale) (Ui.money settings row.net)
          , DescriptionList.text (C.vat locale) (Ui.money settings row.vat)
          , DescriptionList.text (C.gross locale) (Ui.money settings row.gross)
-         , DescriptionList.text (C.paid locale) (Ui.money settings row.paid)
-         , DescriptionList.text (C.outstanding locale) (Ui.money settings row.outstanding)
-         , optional (C.note locale) i.note
-         , DescriptionList.text (C.createdBy locale) i.createdBy
          ]
+            ++ nonZero (R.fees locale) row.fees
+            ++ nonZero (R.credited locale) row.credited
+            ++ [ DescriptionList.text (C.paid locale) (Ui.money settings row.paid)
+               , DescriptionList.text (C.outstanding locale) (Ui.money settings row.outstanding)
+               , optional (C.note locale) i.note
+               , DescriptionList.text (C.createdBy locale) i.createdBy
+               ]
             ++ (case i.creditOf of
                     Just id ->
                         [ DescriptionList.html (C.creditOf locale) (invoiceLink id (C.originalInvoice locale)) ]

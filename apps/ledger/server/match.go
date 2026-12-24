@@ -80,9 +80,9 @@ func loadLine(db DB, id int64) (*lineCtx, error) {
 	return &l, err
 }
 
-const openInvoiceSelect = `SELECT i.id,i.number,i.customer_id,c.name,i.due_date,i.gross-i.paid_amount
+const openInvoiceSelect = `SELECT i.id,i.number,i.customer_id,c.name,i.due_date,i.outstanding
  FROM invoices i JOIN customers c ON c.id=i.customer_id
- WHERE i.kind='invoice' AND i.status='issued' AND i.number IS NOT NULL AND i.gross-i.paid_amount>0 AND i.currency=? `
+ WHERE i.kind='invoice' AND i.status='issued' AND i.number IS NOT NULL AND i.outstanding>0 AND i.currency=? `
 
 func scanSugInvoices(rows *sql.Rows, err error) ([]SugInvoice, []int64, error) {
 	if err != nil {
@@ -145,7 +145,7 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 				}
 			}
 		}
-		invs, _, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.gross-i.paid_amount=? AND instr(lower(?),lower(i.number))>0`, ln.Currency, ln.Amount, text))
+		invs, _, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.outstanding=? AND instr(lower(?),lower(i.number))>0`, ln.Currency, ln.Amount, text))
 		if err != nil {
 			return nil, err
 		}
@@ -177,7 +177,7 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 				out = append(out, s)
 			}
 		}
-		invs, custIDs, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.gross-i.paid_amount=? ORDER BY i.id LIMIT 200`, ln.Currency, ln.Amount))
+		invs, custIDs, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.outstanding=? ORDER BY i.id LIMIT 200`, ln.Currency, ln.Amount))
 		if err != nil {
 			return nil, err
 		}

@@ -10,6 +10,17 @@ import "regexp"
 // forms, keyed by the English text; Server.handle applies it. New messages are written
 // with c.say where they are made.
 var nbMessages = map[string]string{
+	"Choose at least one invoice.":                                                                "Velg minst én faktura.",
+	"Remind at most 500 invoices at a time.":                                                      "Purr høyst 500 fakturaer om gangen.",
+	"None of these invoices can be reminded now.":                                                 "Ingen av disse fakturaene kan purres nå.",
+	"That reminder run does not exist.":                                                           "Purrekjøringen finnes ikke.",
+	"That reminder does not exist.":                                                               "Purringen finnes ikke.",
+	"This reminder is cancelled already.":                                                         "Purringen er allerede annullert.",
+	"Cancel the latest reminder first.":                                                           "Annuller den siste purringen først.",
+	"The fee is paid, so the reminder cannot be cancelled.":                                       "Gebyret er betalt, så purringen kan ikke annulleres.",
+	"Choose a date after today.":                                                                  "Velg en dato etter i dag.",
+	"Give a reason.":                                                                              "Oppgi en grunn.",
+	"Only an open invoice can be held.":                                                           "Bare en åpen faktura kan settes på vent.",
 	"Add at least one condition.":                                                                 "Legg til minst én betingelse.",
 	"A rule may have groups in two levels.":                                                       "En regel kan ha grupper i to nivåer.",
 	"A group cannot be negated.":                                                                  "En gruppe kan ikke negeres.",
@@ -239,6 +250,7 @@ var nbPatterns = []struct {
 	{regexp.MustCompile(`^The period (\S+) is waiting for close approval\.$`), "Perioden $1 venter på godkjenning av lukking."},
 	{regexp.MustCompile(`^The kind must match the parent account \((\w+)\)\.$`), "Typen må være den samme som for overordnet konto ($1)."},
 	{regexp.MustCompile(`^The invoice currency \((\w+)\) differs from the bank transaction \((\w+)\)\.$`), "Fakturavalutaen ($1) er en annen enn banktransaksjonens ($2)."},
+	{regexp.MustCompile(`^The fee can be at most (.+) NOK\.$`), "Gebyret kan være høyst $1 NOK."},
 	{regexp.MustCompile(`^The payment exceeds the outstanding (.+)\.$`), "Innbetalingen er større enn utestående $1."},
 	{regexp.MustCompile(`^The chart of accounts lacks account (\w+)\.$`), "Kontoplanen mangler konto $1."},
 }

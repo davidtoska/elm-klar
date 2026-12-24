@@ -282,6 +282,7 @@ DROP INDEX invoices_number;
 	{Version: 22, Name: "bills: two approval steps, payments, bank match kind", SQL: billPaymentsSQL},
 	{Version: 23, Name: "vat return revisions", SQL: vatVersionsSQL},
 	{Version: 24, Name: "bank rules", SQL: bankRulesSQL},
+	{Version: 25, Name: "reminders and what is owed", SQL: remindersSQL},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

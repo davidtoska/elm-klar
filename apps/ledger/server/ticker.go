@@ -156,7 +156,7 @@ func (s *simulation) payment() error {
 		return nil
 	}
 	cut := s.now.Add(-freshInvoices).UTC().Format(time.RFC3339)
-	const from = ` FROM invoices WHERE kind='invoice' AND status='issued' AND currency='NOK' AND issue_date<=? AND gross-paid_amount>0 AND updated_at<?`
+	const from = ` FROM invoices WHERE kind='invoice' AND status='issued' AND currency='NOK' AND issue_date<=? AND outstanding>0 AND updated_at<?`
 	var n int
 	if err := s.db.QueryRow(`SELECT COUNT(*)`+from, s.today, cut).Scan(&n); err != nil || n == 0 {
 		return err

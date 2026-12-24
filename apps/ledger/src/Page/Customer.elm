@@ -12,6 +12,7 @@ import Api.Json
 import Copy
 import Copy.Customers as Words
 import Copy.Lists as Lists
+import Copy.Reminders as R
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -171,15 +172,20 @@ loadInvoices id =
     Ui.get ("/api/invoices?pageSize=100&customerId=" ++ String.fromInt id) (Api.Json.itemsDecoder Api.Invoices.invoiceRowDecoder) GotInvoices
 
 
-loadStatement : Int -> DateRangePicker.State -> Cmd Msg
-loadStatement id range =
+rangeQuery : DateRangePicker.State -> List Url.Builder.QueryParameter
+rangeQuery range =
     let
         part name value =
             value |> Maybe.map (\day -> [ Url.Builder.string name (Date.toIso day) ]) |> Maybe.withDefault []
     in
+    part "from" (DateRangePicker.from range) ++ part "to" (DateRangePicker.to range)
+
+
+loadStatement : Int -> DateRangePicker.State -> Cmd Msg
+loadStatement id range =
     Ui.get
         (Url.Builder.absolute [ "api", "customers", String.fromInt id, "statement" ]
-            (part "from" (DateRangePicker.from range) ++ part "to" (DateRangePicker.to range))
+            (rangeQuery range)
         )
         Api.Customers.statementDecoder
         GotStatement
@@ -677,11 +683,21 @@ statementPanel settings model =
     in
     Card.view [ Card.title (Words.statementLabel locale), Card.headingLevel 2, Card.id "customer-statement-card" ]
         [ Layout.stack [ Layout.gap 3 ]
-            [ DateRangePicker.view RangeMsg
-                [ DateRangePicker.label (Lists.dateFrom locale ++ " - " ++ Lists.dateTo locale)
-                , DateRangePicker.settings settings
+            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+                [ DateRangePicker.view RangeMsg
+                    [ DateRangePicker.label (Lists.dateFrom locale ++ " - " ++ Lists.dateTo locale)
+                    , DateRangePicker.settings settings
+                    ]
+                    model.range
+                , Button.view
+                    [ Button.icon Icon.receipt
+                    , Button.id "customer-statement-print"
+                    , Button.href (Link.internal (Route.href (Route.PrintStatement model.id) ++ Url.Builder.toQuery (rangeQuery model.range)))
+                    , Button.newTab
+                    , Button.settings settings
+                    ]
+                    (R.printStatement locale)
                 ]
-                model.range
             , Table.view StatementTableMsg
                 [ Table.ariaLabel (Words.statementLabel locale)
                 , Table.settings settings

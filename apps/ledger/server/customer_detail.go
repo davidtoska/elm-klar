@@ -114,8 +114,8 @@ func customerStatement(c *Ctx) (any, error) {
 		where = " AND " + cond
 	}
 	args := append([]any{id}, bounds...)
-	rows, err := c.db.Query(`SELECT i.id,COALESCE(i.number,''),i.kind,i.issue_date,i.due_date,i.currency,i.gross,i.gross-i.paid_amount,
- (i.gross-i.paid_amount)*i.rate_ppm/1000000 FROM invoices i WHERE i.customer_id=? AND i.status='issued'`+where+` ORDER BY i.issue_date, i.id`, args...)
+	rows, err := c.db.Query(`SELECT i.id,COALESCE(i.number,''),i.kind,i.issue_date,i.due_date,i.currency,i.gross,i.outstanding,
+ i.base_claim-i.base_settled FROM invoices i WHERE i.customer_id=? AND i.kind='invoice' AND i.base_claim<>i.base_settled`+where+` ORDER BY i.issue_date, i.id`, args...)
 	if err != nil {
 		return nil, err
 	}

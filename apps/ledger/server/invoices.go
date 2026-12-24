@@ -53,21 +53,42 @@ type InvoiceRow struct {
 	Vat          int64  `json:"vat"`
 	Gross        int64  `json:"gross"`
 	Paid         int64  `json:"paid"`
+	Fees         int64  `json:"fees"`     // reminder fees
+	Credited     int64  `json:"credited"` // by credit notes
 	Outstanding  int64  `json:"outstanding"`
+	Level        int    `json:"reminderLevel"`
+	LastReminder string `json:"lastReminderAt"`
+	HoldUntil    string `json:"holdUntil"`
+	HoldReason   string `json:"holdReason"`
 	Overdue      bool   `json:"overdue"`
 }
 
-const invoiceColumns = `i.id,COALESCE(i.number,''),i.kind,i.customer_id,c.name,i.issue_date,i.due_date,i.currency,i.status,i.net,i.vat,i.gross,i.paid_amount`
+const invoiceColumns = `i.id,COALESCE(i.number,''),i.kind,i.customer_id,c.name,i.issue_date,i.due_date,i.currency,i.status,i.net,i.vat,i.gross,i.paid_amount,i.fees,i.credited_amount,i.outstanding,i.reminder_level,i.last_reminder_at,i.hold_until,i.hold_reason`
 const invoiceFrom = `invoices i JOIN customers c ON c.id=i.customer_id`
 
 func scanInvoiceRow(r interface{ Scan(...any) error }, today string) (InvoiceRow, error) {
 	var x InvoiceRow
-	err := r.Scan(&x.ID, &x.Number, &x.Kind, &x.CustomerID, &x.CustomerName, &x.IssueDate, &x.DueDate, &x.Currency, &x.Status, &x.Net, &x.Vat, &x.Gross, &x.Paid)
-	if x.Kind == "invoice" && x.Status == "issued" {
-		x.Outstanding = x.Gross - x.Paid
-		x.Overdue = x.DueDate < today
-	}
+	err := r.Scan(x.dest()...)
+	x.derive(today)
 	return x, err
+}
+
+// dest is where a row of invoiceColumns is read to.
+func (x *InvoiceRow) dest() []any {
+	return []any{&x.ID, &x.Number, &x.Kind, &x.CustomerID, &x.CustomerName, &x.IssueDate, &x.DueDate, &x.Currency, &x.Status, &x.Net, &x.Vat, &x.Gross, &x.Paid,
+		&x.Fees, &x.Credited, &x.Outstanding, &x.Level, &x.LastReminder, &x.HoldUntil, &x.HoldReason}
+}
+
+// derive leaves out what is not owed (a draft, a credit note) and what is over: a hold that has
+// run out. An outstanding below zero on a paid invoice is money to pay back.
+func (x *InvoiceRow) derive(today string) {
+	if x.Kind != "invoice" || (x.Status != "issued" && x.Status != "paid" && x.Status != "credited") {
+		x.Outstanding = 0
+	}
+	x.Overdue = x.Outstanding > 0 && x.DueDate < today
+	if x.HoldUntil < today {
+		x.HoldUntil, x.HoldReason = "", ""
+	}
 }
 
 func listInvoices(c *Ctx) (any, error) {
@@ -159,6 +180,7 @@ type Invoice struct {
 	Lines      []InvoiceLine `json:"lines"`
 	Payments   []Payment     `json:"payments"`
 	Trail      []AuditRow    `json:"trail"`
+	Reminders  []Reminder    `json:"reminders"`
 	Warnings   []string      `json:"warnings,omitempty"`
 }
 
@@ -499,7 +521,7 @@ func creditInvoice(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if inv.Kind != "invoice" || inv.Status != "issued" || inv.Paid != 0 {
+	if inv.Kind != "invoice" || inv.Status != "issued" || inv.Paid != 0 || inv.Fees != 0 {
 		return nil, fail(409, "notCreditable", "Only an issued invoice without payments can be credited in full.")
 	}
 	if in.Date == "" {
@@ -551,7 +573,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	if _, err := c.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',base_settled=base_claim,version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',credited_amount=gross,base_settled=base_claim,version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("invoice.credit", "invoice", id, inv.Number+" credited by "+number+": "+in.Reason); err != nil {

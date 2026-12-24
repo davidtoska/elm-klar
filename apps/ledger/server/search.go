@@ -38,7 +38,7 @@ func search(c *Ctx) (any, error) {
 	bankSQL := `SELECT id,description,counterparty,bank_account_id FROM bank_transactions WHERE (description LIKE ? ESCAPE '\' OR counterparty LIKE ? ESCAPE '\' OR reference LIKE ? ESCAPE '\' OR kid LIKE ? ESCAPE '\'`
 	bankArgs := []any{like, like, like, like}
 	if isAmount {
-		invoiceSQL += ` OR i.gross=? OR i.gross-i.paid_amount=?`
+		invoiceSQL += ` OR i.gross=? OR i.outstanding=?`
 		invoiceArgs = append(invoiceArgs, amount, amount)
 		journalSQL += ` OR total=?`
 		journalArgs = append(journalArgs, amount)

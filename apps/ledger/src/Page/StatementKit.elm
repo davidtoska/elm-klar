@@ -6,6 +6,7 @@ module Page.StatementKit exposing
     , ledgerHref
     , nameOf
     , noParams
+    , pairs
     , query
     , rangeValue
     , statusBadge
@@ -43,8 +44,8 @@ noParams =
 
 
 query : List ( String, String ) -> String
-query pairs =
-    Url.Builder.toQuery (List.filterMap (\( n, v ) -> ifPresent n v) pairs)
+query parameters =
+    Url.Builder.toQuery (List.filterMap (\( n, v ) -> ifPresent n v) parameters)
 
 
 ifPresent : String -> String -> Maybe Url.Builder.QueryParameter
@@ -56,24 +57,28 @@ ifPresent name value =
         Just (Url.Builder.string name value)
 
 
+{-| The name and value pairs of a query string.
+-}
+pairs : String -> List ( String, String )
+pairs text =
+    text
+        |> String.split "&"
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ name, value ] ->
+                        Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                    _ ->
+                        Nothing
+            )
+
+
 fromQuery : String -> Params
 fromQuery text =
     let
-        pairs =
-            text
-                |> String.split "&"
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ name, value ] ->
-                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
-
-                            _ ->
-                                Nothing
-                    )
-
         get name =
-            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+            pairs text |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
 
         day name =
             if Date.fromIso (get name) == Nothing then

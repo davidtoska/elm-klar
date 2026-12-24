@@ -32,8 +32,8 @@ func bankSample(c *Ctx) (any, error) {
 		return nil, c.refused()
 	}
 	today, _ := time.Parse("2006-01-02", c.today)
-	rows, err := c.db.Query(`SELECT i.number,i.kid,i.gross-i.paid_amount,cu.name FROM invoices i JOIN customers cu ON cu.id=i.customer_id
- WHERE i.kind='invoice' AND i.status='issued' AND i.currency='NOK' AND i.gross-i.paid_amount>0 ORDER BY i.id DESC LIMIT 5`)
+	rows, err := c.db.Query(`SELECT i.number,i.kid,i.outstanding,cu.name FROM invoices i JOIN customers cu ON cu.id=i.customer_id
+ WHERE i.kind='invoice' AND i.status='issued' AND i.currency='NOK' AND i.outstanding>0 ORDER BY i.id DESC LIMIT 5`)
 	if err != nil {
 		return nil, err
 	}

@@ -259,7 +259,12 @@ func mirrorEntry(db DB, userID int64, at string, entryID int64, date, memo, sour
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	rid, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: memo, Currency: currency, RatePpm: rate, Source: source, ReversesID: &entryID, UserID: userID, SupplierID: supplier}, lines)
+	var customer int64
+	if err := db.QueryRow(`SELECT COALESCE(MAX(customer_id),0) FROM journal_lines WHERE entry_id=?`, entryID).Scan(&customer); err != nil {
+		return 0, err
+	}
+	rid, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: memo, Currency: currency, RatePpm: rate, Source: source, ReversesID: &entryID, UserID: userID,
+		SupplierID: supplier, CustomerID: customer}, lines)
 	if err != nil {
 		return 0, err
 	}

@@ -301,6 +301,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err := env.seedBills(); err != nil {
 		return seedErr("bills", err)
 	}
+	if err := env.seedReminders(); err != nil {
+		return seedErr("reminders", err)
+	}
 	if err := env.seedRules(); err != nil {
 		return seedErr("bank rules", err)
 	}

@@ -250,7 +250,12 @@ func reversePayment(db DB, userID int64, at string, paymentID int64) error {
 	if _, err := db.Exec(`UPDATE payments SET reversed_entry_id=? WHERE id=?`, rid, paymentID); err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE invoices SET paid_amount=paid_amount-?,base_settled=base_settled-?,status='issued',version=version+1,updated_at=? WHERE id=?`, amount, release, at, invoiceID)
+	inv, err := loadInvoiceHead(db, invoiceID, "")
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE invoices SET paid_amount=paid_amount-?,base_settled=base_settled-?,status=?,version=version+1,updated_at=? WHERE id=?`,
+		amount, release, invoiceStatus(inv.Gross, inv.Fees, inv.Credited, inv.Paid-amount), at, invoiceID)
 	return err
 }
 

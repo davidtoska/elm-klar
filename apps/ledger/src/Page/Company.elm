@@ -47,6 +47,8 @@ type alias Fields =
     , iban : Form.Field String
     , terms : Form.Field (Maybe Float)
     , threshold : Form.Field (Maybe Money)
+    , fee : Form.Field (Maybe Money)
+    , feeMax : Form.Field (Maybe Money)
     }
 
 
@@ -60,6 +62,8 @@ type alias Values =
     , iban : Maybe String
     , terms : Float
     , threshold : Money
+    , fee : Money
+    , feeMax : Money
     }
 
 
@@ -83,6 +87,8 @@ form =
         |> Spec.with (Spec.text "IBAN" |> Spec.rules [ Validate.maxLength 40 ])
         |> Spec.with (Spec.number "Invoice terms" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "invoiceTermsDays" |> Spec.label S.terms)
         |> Spec.with (Spec.money Money.nok "Second approval from" |> Spec.required |> Spec.serverKey "billApprovalThreshold" |> Spec.label S.threshold)
+        |> Spec.with (Spec.money Money.nok "Reminder fee" |> Spec.required |> Spec.serverKey "reminderFee" |> Spec.label S.reminderFee)
+        |> Spec.with (Spec.money Money.nok "Highest reminder fee" |> Spec.required |> Spec.serverKey "reminderFeeMax" |> Spec.label S.reminderFeeMax)
         |> Spec.build
 
 
@@ -104,6 +110,8 @@ sample =
     , iban = Just "NO7112345678903"
     , terms = 30
     , threshold = Money.fromMinor Money.nok 10000000 |> Maybe.withDefault (Money.zero Money.nok)
+    , fee = Money.fromMinor Money.nok 3500 |> Maybe.withDefault (Money.zero Money.nok)
+    , feeMax = Money.fromMinor Money.nok 7000 |> Maybe.withDefault (Money.zero Money.nok)
     }
 
 
@@ -119,6 +127,8 @@ fill v state =
         |> Form.set fields.iban (Maybe.withDefault "" v.iban)
         |> Form.set fields.terms (Just v.terms)
         |> Form.set fields.threshold (Just v.threshold)
+        |> Form.set fields.fee (Just v.fee)
+        |> Form.set fields.feeMax (Just v.feeMax)
 
 
 decoder : Decoder Company
@@ -146,6 +156,8 @@ decoder =
             |> req "iban" optional
             |> req "invoiceTermsDays" Decode.float
             |> Api.Json.andMap (nokMoney "billApprovalThreshold")
+            |> Api.Json.andMap (nokMoney "reminderFee")
+            |> Api.Json.andMap (nokMoney "reminderFeeMax")
         )
         (Decode.field "version" Decode.int)
 
@@ -166,6 +178,8 @@ encode version v =
         , ( "iban", text v.iban )
         , ( "invoiceTermsDays", Encode.int (round v.terms) )
         , ( "billApprovalThreshold", Encode.int (Money.toMinor v.threshold) )
+        , ( "reminderFee", Encode.int (Money.toMinor v.fee) )
+        , ( "reminderFeeMax", Encode.int (Money.toMinor v.feeMax) )
         , ( "version", Encode.int version )
         ]
 
@@ -180,6 +194,8 @@ type Conflicting
     | CIban
     | CTerms
     | CThreshold
+    | CFee
+    | CFeeMax
 
 
 conflictIds : Ids Conflicting
@@ -213,8 +229,14 @@ conflictIds =
 
                 CThreshold ->
                     "threshold"
+
+                CFee ->
+                    "fee"
+
+                CFeeMax ->
+                    "feeMax"
         )
-        [ CName, COrgNo, CAddress, CPostalCode, CCity, CBank, CIban, CTerms, CThreshold ]
+        [ CName, COrgNo, CAddress, CPostalCode, CCity, CBank, CIban, CTerms, CThreshold, CFee, CFeeMax ]
 
 
 type alias Model =
@@ -402,9 +424,9 @@ termsVersions model base theirs =
     { base = Just base.terms, yours = Form.get fields.terms model.form, theirs = Just theirs.terms }
 
 
-thresholdVersions : Model -> Values -> Values -> Versions Money
-thresholdVersions model base theirs =
-    { base = Just base.threshold, yours = Form.get fields.threshold model.form, theirs = Just theirs.threshold }
+moneyVersions : Form.Field (Maybe Money) -> (Values -> Money) -> Model -> Values -> Values -> Versions Money
+moneyVersions field get model base theirs =
+    { base = Just (get base), yours = Form.get field model.form, theirs = Just (get theirs) }
 
 
 conflictFields : Locale -> Model -> Values -> Values -> List (ConflictResolver.Field Conflicting)
@@ -414,7 +436,9 @@ conflictFields locale model base theirs =
         (textVersions base theirs)
         ++ [ ConflictResolver.field COrgNo (S.orgNo locale) (orgNoVersions model base theirs)
            , ConflictResolver.fieldWith String.fromFloat CTerms (S.terms locale) (termsVersions model base theirs)
-           , ConflictResolver.fieldWith (Money.toString locale) CThreshold (S.threshold locale) (thresholdVersions model base theirs)
+           , ConflictResolver.fieldWith (Money.toString locale) CThreshold (S.threshold locale) (moneyVersions fields.threshold .threshold model base theirs)
+           , ConflictResolver.fieldWith (Money.toString locale) CFee (S.reminderFee locale) (moneyVersions fields.fee .fee model base theirs)
+           , ConflictResolver.fieldWith (Money.toString locale) CFeeMax (S.reminderFeeMax locale) (moneyVersions fields.feeMax .feeMax model base theirs)
            ]
 
 
@@ -437,7 +461,9 @@ merge locale model base theirs =
         (textVersions base theirs)
         |> take identity COrgNo (orgNoVersions model base theirs) (Form.set fields.orgNo)
         |> take String.fromFloat CTerms (termsVersions model base theirs) (Form.set fields.terms)
-        |> take (Money.toString locale) CThreshold (thresholdVersions model base theirs) (Form.set fields.threshold)
+        |> take (Money.toString locale) CThreshold (moneyVersions fields.threshold .threshold model base theirs) (Form.set fields.threshold)
+        |> take (Money.toString locale) CFee (moneyVersions fields.fee .fee model base theirs) (Form.set fields.fee)
+        |> take (Money.toString locale) CFeeMax (moneyVersions fields.feeMax .feeMax model base theirs) (Form.set fields.feeMax)
 
 
 
@@ -520,6 +546,8 @@ body settings bound f =
         [ FormLayout.grid 2
             [ Form.numberInput bound f.terms [ NumberInput.decimals 0, NumberInput.settings settings ]
             , Form.moneyInput bound f.threshold [ MoneyInput.hint (S.thresholdHint locale), MoneyInput.settings settings ]
+            , Form.moneyInput bound f.fee [ MoneyInput.hint (S.reminderFeeHint locale), MoneyInput.settings settings ]
+            , Form.moneyInput bound f.feeMax [ MoneyInput.settings settings ]
             ]
         ]
     ]

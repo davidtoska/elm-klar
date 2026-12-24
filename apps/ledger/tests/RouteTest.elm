@@ -32,6 +32,10 @@ everyRoute =
     , InvoiceDetail 1042
     , InvoiceEdit 1042
     , PrintInvoice 1042
+    , Reminders
+    , PrintReminder 4
+    , PrintStatement 3
+    , Aged
     , Bank
     , BankImport
     , Periods

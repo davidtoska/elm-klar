@@ -1,18 +1,22 @@
 module Page.Setup exposing (Model, Msg, enter, isDirty, overlays, update, view)
 
 {-| The screens that set the application up, as one page of `Pages`: the products, the company and
-the exchange rates (S31), the users and the roles (S22), and the bank rules (S28).
+the exchange rates (S31), the users and the roles (S22), and the bank rules (S28). The
+reminders, the aged balances and the two letters (S29) are held here too, so `Pages` stays small.
 -}
 
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings exposing (Settings)
+import Page.Aged
 import Page.BankRules
 import Page.Company
 import Page.Products
 import Page.Rates
+import Page.Reminders
 import Page.Roles
+import Page.SalesPrint
 import Page.Users
 import Route exposing (Route)
 import Ui exposing (Effect(..))
@@ -25,6 +29,9 @@ type Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
     | BankRules Page.BankRules.Model
+    | Aged Page.Aged.Model
+    | Reminders Page.Reminders.Model
+    | Letter Page.SalesPrint.Model
 
 
 type Msg
@@ -34,6 +41,9 @@ type Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
     | BankRulesMsg Page.BankRules.Msg
+    | AgedMsg Page.Aged.Msg
+    | RemindersMsg Page.Reminders.Msg
+    | LetterMsg Page.SalesPrint.Msg
 
 
 {-| Open the screen of a route. `before` is the page that was open: the products list writes its
@@ -56,6 +66,26 @@ enter seed query route before =
 
         Route.BankRules ->
             Page.BankRules.enter seed query |> (\( page, cmd ) -> ( BankRules page, Cmd.map BankRulesMsg cmd, NoEffect ))
+
+        Route.Aged ->
+            Page.Aged.init query |> (\( page, cmd ) -> ( Aged page, Cmd.map AgedMsg cmd, NoEffect ))
+
+        Route.Reminders ->
+            (case before of
+                Just (Reminders page) ->
+                    page
+
+                _ ->
+                    Page.Reminders.init seed
+            )
+                |> Page.Reminders.enter query
+                |> with Reminders RemindersMsg
+
+        Route.PrintReminder id ->
+            Page.SalesPrint.reminder id |> (\( page, cmd ) -> ( Letter page, Cmd.map LetterMsg cmd, NoEffect ))
+
+        Route.PrintStatement id ->
+            Page.SalesPrint.statement id query |> (\( page, cmd ) -> ( Letter page, Cmd.map LetterMsg cmd, NoEffect ))
 
         _ ->
             (case before of
@@ -95,6 +125,15 @@ update settings msg model =
         ( BankRulesMsg inner, BankRules page ) ->
             Page.BankRules.update settings inner page |> with BankRules BankRulesMsg
 
+        ( AgedMsg inner, Aged page ) ->
+            Page.Aged.update inner page |> with Aged AgedMsg
+
+        ( RemindersMsg inner, Reminders page ) ->
+            Page.Reminders.update settings inner page |> with Reminders RemindersMsg
+
+        ( LetterMsg inner, Letter page ) ->
+            Page.SalesPrint.update inner page |> with Letter LetterMsg
+
         _ ->
             ( model, Cmd.none, NoEffect )
 
@@ -127,6 +166,12 @@ overlays settings model =
         BankRules page ->
             List.map (Overlay.map BankRulesMsg) (Page.BankRules.overlays settings page)
 
+        Aged page ->
+            List.map (Overlay.map AgedMsg) (Page.Aged.overlays settings page)
+
+        Reminders page ->
+            List.map (Overlay.map RemindersMsg) (Page.Reminders.overlays settings page)
+
         _ ->
             []
 
@@ -151,3 +196,12 @@ view context model =
 
         BankRules page ->
             Html.map BankRulesMsg (Page.BankRules.view context page)
+
+        Aged page ->
+            Html.map AgedMsg (Page.Aged.view context.settings page)
+
+        Reminders page ->
+            Html.map RemindersMsg (Page.Reminders.view context page)
+
+        Letter page ->
+            Html.map LetterMsg (Page.SalesPrint.view context.settings page)

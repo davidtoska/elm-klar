@@ -182,19 +182,15 @@ func loadInvoiceHead(db DB, id int64, today string) (*Invoice, error) {
 	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
 FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=+?`, id)
 	x := &inv.InvoiceRow
-	err := row.Scan(&x.ID, &x.Number, &x.Kind, &x.CustomerID, &x.CustomerName, &x.IssueDate, &x.DueDate, &x.Currency, &x.Status, &x.Net, &x.Vat, &x.Gross, &x.Paid,
-		&inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt,
-		&inv.Kid, &inv.BaseClaim, &inv.BaseSettle, &inv.Reference, &inv.CreditOfNo)
+	err := row.Scan(append(x.dest(), &inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt,
+		&inv.Kid, &inv.BaseClaim, &inv.BaseSettle, &inv.Reference, &inv.CreditOfNo)...)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That invoice does not exist.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	if x.Kind == "invoice" && x.Status == "issued" {
-		x.Outstanding = x.Gross - x.Paid
-		x.Overdue = x.DueDate < today
-	}
+	x.derive(today)
 	if inv.Kid == "" && x.Kind == "invoice" && x.Number != "" {
 		inv.Kid = kidFor(inv.Reference, x.Number)
 	}
@@ -231,6 +227,9 @@ func loadInvoiceDetail(db DB, inv *Invoice) error {
 		inv.Payments = append(inv.Payments, p)
 	}
 	prows.Close()
+	if inv.Reminders, err = loadReminders(db, `WHERE r.invoice_id=? ORDER BY r.id`, id); err != nil {
+		return err
+	}
 	inv.Trail, err = trailOf(db, "invoice", id)
 	return err
 }
