@@ -82,6 +82,8 @@
 .klar-card-list__fields dt { color: var(--klar-text-secondary); }
 .klar-card-list__fields dd { margin: 0; overflow-wrap: anywhere; }
 .klar-card-list__card > .klar-workbench__actions { margin-block-start: auto; }
+/* The queue is a size container: below 640px of its own width it shows the list or the detail (the rules at the end of this file). A container has no width of its own, so it takes the whole of the space it is in. */
+.klar-work-queue { container: klar-work-queue / inline-size; inline-size: 100%; }
 .klar-work-queue__panes { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
 .klar-work-queue__list-pane { min-inline-size: 0; border-inline-end: 1px solid var(--klar-border); container-type: inline-size; }
 .klar-work-queue__list { list-style: none; margin: 0; padding: 0; }
@@ -123,12 +125,21 @@
 }
 .klar-work-queue__fact { color: var(--klar-text-secondary); font-variant-numeric: tabular-nums; }
 .klar-work-queue__assignee { display: inline-flex; flex: none; }
+/* The checkbox (WorkQueue.selectable) lies over the start of the row's button, which keeps its colour and its click over the whole row; its label fills the strip, so a tap beside the box still checks it. */
+.klar-work-queue__row--selectable { position: relative; }
+.klar-work-queue__row--selectable > .klar-work-queue__item { padding-inline-start: var(--klar-space-10); }
+.klar-work-queue__check { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--klar-space-10); }
+.klar-work-queue__check > .klar-check { inline-size: 100%; block-size: 100%; padding-block-start: var(--klar-space-3); padding-inline-start: var(--klar-space-4); }
 @container (max-width: 22rem) {
   .klar-work-queue__item--meta { grid-template-columns: minmax(0, 1fr); }
   .klar-work-queue__meta { grid-column: 1; grid-row: auto; justify-content: flex-start; }
 }
 .klar-work-queue__help { margin: 0; padding: var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
-.klar-work-queue__detail { min-inline-size: 0; padding: var(--klar-space-4); overflow-wrap: anywhere; }
+.klar-work-queue__narrow,
+.klar-work-queue__back { display: none; }
+.klar-work-queue__back { padding: var(--klar-space-2); border-block-end: 1px solid var(--klar-border); }
+.klar-work-queue__detail-pane { min-inline-size: 0; display: flex; flex-direction: column; }
+.klar-work-queue__detail { flex: 1 0 auto; min-inline-size: 0; padding: var(--klar-space-4); overflow-wrap: anywhere; }
 .klar-audit-log__list { list-style: none; padding: var(--klar-space-4); margin: 0; }
 .klar-audit-log__entry { display: flex; gap: var(--klar-space-3); }
 .klar-audit-log__rail { position: relative; flex: 0 0 var(--klar-space-3); border-inline-start: 1px solid var(--klar-border-strong); margin-inline-start: var(--klar-space-1); }
@@ -158,9 +169,18 @@
 .klar-conflict-resolver__value em { color: var(--klar-text-secondary); font-family: var(--klar-font); }
 .klar-conflict-resolver__result { display: flex; flex-direction: column; gap: var(--klar-space-2); margin-block-start: var(--klar-space-3); padding: var(--klar-space-3); background: var(--klar-surface-subtle); border-inline-start: var(--klar-space-1) solid var(--klar-primary); }
 .klar-conflict-resolver__pending { margin: var(--klar-space-3) 0 0; color: var(--klar-text-secondary); }
-@media (max-width: 640px) {
+@container klar-work-queue (max-width: 640px) {
   .klar-work-queue__panes { grid-template-columns: minmax(0, 1fr); }
-  .klar-work-queue__list-pane { border-inline-end: 0; border-block-end: 1px solid var(--klar-border); }
+  .klar-work-queue__list-pane { border-inline-end: 0; }
+  .klar-work-queue__detail-pane,
+  .klar-work-queue__bar--detail,
+  .klar-work-queue__panes--detail > .klar-work-queue__list-pane,
+  .klar-work-queue__wide { display: none; }
+  .klar-work-queue__panes--detail > .klar-work-queue__detail-pane { display: flex; }
+  .klar-work-queue__back { display: block; }
+  .klar-work-queue__narrow { display: inline; }
+}
+@media (max-width: 640px) {
   .klar-conflict-resolver__versions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (forced-colors: active) {

@@ -25,6 +25,8 @@ function serve() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+// An id as a CSS selector (row ids can hold a percent sign).
+const escapeId = id => id.replace(/[^\w-]/g, c => '\\' + c);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function frames(b) { await b.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150))))'); }
 
@@ -149,5 +151,45 @@ test('menus run the highlighted item on the keyboard, not the first one', { time
     await press(b, 'Escape');
     await b.wait('document.activeElement.id === "gallery-menubar-0-trigger"', 'Escape gives focus back to File');
     assert.equal(await b.evaluate('document.querySelectorAll("[role=menubar] [role=menu]").length'), 0, 'no menu open');
+  });
+
+  await t.test('WorkQueue on a phone: the list or the detail, and the focus is never lost', async () => {
+    const active = () => b.evaluate('document.activeElement.id');
+    const shown = id => b.evaluate(`document.getElementById(${JSON.stringify(id)}).getClientRects().length > 0`);
+    const row = n => b.evaluate(`document.querySelectorAll('#review-queue .klar-work-queue__item')[${n}].id`);
+    // the element with focus in every frame, so a focus that falls to the page for one is seen
+    const watch = () => b.evaluate('(() => { window.focusSeen = []; const look = () => { focusSeen.push(document.activeElement.id || document.activeElement.tagName); if (window.focusSeen) requestAnimationFrame(look); }; look(); })()');
+    const lost = () => b.evaluate('(() => { const seen = focusSeen; window.focusSeen = null; return seen.includes("BODY"); })()');
+    await b.setViewport(390, 844);
+    try {
+      await b.navigate('about:blank');
+      await b.navigate(base + '/#/components/workbench');
+      await b.wait('document.querySelectorAll("#review-queue .klar-work-queue__item").length > 1');
+      await frames(b);
+      const [first, second] = [await row(0), await row(1)];
+      assert.deepEqual([await shown(first), await shown('review-queue-detail')], [true, false], 'starts with the list');
+      await b.evaluate(`document.getElementById(${JSON.stringify(first)}).focus()`);
+      await press(b, 'ArrowDown');
+      assert.deepEqual([await active(), await shown('review-queue-detail')], [second, false], 'an arrow stays in the list');
+      await watch();
+      await space(b);
+      assert.deepEqual([await active(), await shown(second)], ['review-queue-detail', false], 'Space shows the detail');
+      assert.equal(await lost(), false);
+      await b.evaluate('document.getElementById("review-queue-back").focus()');
+      await watch();
+      await press(b, 'Enter');
+      assert.deepEqual([await active(), await shown('review-queue-detail')], [second, false], 'Back to the list returns to the row');
+      assert.equal(await lost(), false);
+      await watch();
+      await b.click('#' + escapeId(first));
+      await frames(b);
+      assert.equal(await active(), 'review-queue-detail', 'a click shows the detail');
+      await b.click('#review-queue-back');
+      await frames(b);
+      assert.equal(await active(), first, 'and a click goes back');
+      assert.equal(await lost(), false);
+    } finally {
+      await b.resetViewport();
+    }
   });
 });

@@ -252,7 +252,12 @@ gallery first used. If you built against a source checkout, change these before 
   tone) and `WorkQueue.onKey` binds the application's keys on the selected row; rows are
   named by their title alone. `WorkQueue.totalCount` adds the server's count, and Load more
   becomes an "All loaded" button that keeps the focus. `WorkQueue.loadingMore` keeps Load
-  more busy while a page is on its way. ApprovalFlow has `returned` decisions (Returned for
+  more busy while a page is on its way. `WorkQueue.selectable` puts a checkbox on every row
+  (`checkedIds`, `setCheckedIds`, `x`) and `focusSelected` and `focusDetail` move the focus
+  after a decision. A queue at most 640 pixels wide shows the list or the detail, with "Back
+  to the list". The last key of a `Shortcut.sequence` (`g d`) is no longer taken by an
+  `onKey` binding for that letter, and a held key sends its `onKey` message once.
+  `Shortcut.map` lifts a page's shortcuts into the application's messages. ApprovalFlow has `returned` decisions (Returned for
   changes, `onReturn`, `isReturned`) and deputies (`decidedBy`: "Bo Berg for Ada Lund", who
   may decide for a pending seat). `PermissionMatrix.refused` shows a change the application
   refused with its reason (marked cell, a note under the grid, announced).
