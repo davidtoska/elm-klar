@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -165,6 +166,9 @@ func (src *logSource) line(rng *rand.Rand, ts, minuteNo int64, rate int, s *logS
 	}
 	if tpl.http && tpl.count > 0 {
 		args[tpl.count-1] = 5 + rng.IntN(400)
+	}
+	if strings.Contains(tpl.format, "%d of 50") {
+		args[0] = args[0].(int)%50 + 1 // a pool of 50 has at most 50 in use
 	}
 	row.message = fmt.Sprintf(tpl.format, args...)
 	if tpl.http {

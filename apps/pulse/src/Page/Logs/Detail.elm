@@ -1,4 +1,4 @@
-module Page.Logs.Detail exposing (Ask(..), Model, Msg, init, open, refilter, selected, showContext, update, view)
+module Page.Logs.Detail exposing (Ask(..), Model, Msg, forTail, init, open, refilter, selected, showContext, update, view)
 
 {-| The pane beside the log lines (screen 7). `Values` counts the commonest values of the lines in the list (slice
 X6); the other tabs are about the line that is open: the event, its neighbours on the host, the lines of the same
@@ -54,6 +54,7 @@ type alias Model =
     , facets : Remote (List Logs.Facet)
     , facetsFor : String
     , filter : String
+    , counts : Bool
     }
 
 
@@ -89,7 +90,15 @@ init =
     , facets = Remote.Loading
     , facetsFor = ""
     , filter = ""
+    , counts = True
     }
+
+
+{-| The pane beside the live tail: the same without Values, since a stream has no range to count in.
+-}
+forTail : Model
+forTail =
+    { init | tabs = Tabs.init "log-tabs" Event, counts = False }
 
 
 selected : Model -> Maybe Line
@@ -302,12 +311,18 @@ view ctx rule model =
         , Tabs.small
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ tab Values (Copy.valuesTab l) (\_ -> facetsView ctx rule model)
-            , tab Event (LogCopy.eventTab l) (ofLine (\_ -> eventView ctx model))
-            , tab Around (LogCopy.contextTab l) (ofLine (\_ -> contextView ctx model))
-            , tab Trace (Copy.traceTab l) (ofLine (traceView ctx model))
-            , tab Fields (Copy.fieldsTab l) (ofLine (\_ -> fieldsView ctx rule model))
-            ]
+            ((if model.counts then
+                [ tab Values (Copy.valuesTab l) (\_ -> facetsView ctx rule model) ]
+
+              else
+                []
+             )
+                ++ [ tab Event (LogCopy.eventTab l) (ofLine (\_ -> eventView ctx model))
+                   , tab Around (LogCopy.contextTab l) (ofLine (\_ -> contextView ctx model))
+                   , tab Trace (Copy.traceTab l) (ofLine (traceView ctx model))
+                   , tab Fields (Copy.fieldsTab l) (ofLine (\_ -> fieldsView ctx rule model))
+                   ]
+            )
         ]
         model.tabs
 

@@ -61,6 +61,7 @@ async function coreRoutes() {
     ['/services/new', 'Ny tjeneste'],
     ['/services/orders-db/edit'],
     ['/logs', 'Loggutforsker'],
+    ['/logs/live', 'Direktevisning'],
     ['/alert-rules', 'Varselregler'],
     [`/alert-rules/${rule}`],
     [`/alert-rules/${rule}/edit`, 'Endre varselregel'],

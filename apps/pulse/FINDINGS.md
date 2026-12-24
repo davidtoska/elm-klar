@@ -193,3 +193,9 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - The plan has a third pane for the values and Alt+click to leave one out. The lines would be 500 px wide at 1280, so the values are the first tab of the pane, on screen until a line is opened. Alt+click cannot be found without being told and has no key, so each value has a minus button.
 - `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
 - `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.
+
+## X9 (24 Dec 2026)
+
+- The tail is a `VirtualList`, not the client `Table` the plan names: `reveal` scrolls to the last row, which is what following is, and the rows are one line of text with its source, not columns to sort. `reveal` also makes the row active, so a person who moves in the list with the arrow keys is taken to the bottom by new lines unless they pause; opening a line pauses for them.
+- The button into the tail is called "Live tail", not "Live": the top bar already has a "Live" for the connection, and two buttons of one name cannot be told apart by a screen reader.
+- A pattern is named by the program, so a chip `pattern is 3` from an address or a saved view has no words until the server is asked. The page asks for the patterns once when the filter names one.

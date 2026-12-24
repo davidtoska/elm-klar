@@ -2051,7 +2051,7 @@ the order in which the slice lists its work.
   screen 10 on `WorkQueue`, `g a`, Merge into on the incident menu.
   Done when: J12 and `TestInboxGroupsByIncident`, `TestAckAllForService` pass; the empty
   state shows when nothing fires; every action has its key in `ShortcutHelp`.
-- [x] (24 Dec: `GET /logs/facets`, tabs Values, Correlated and Fields, saved views; browser-facets 3/3) X6 Log work, second part. Needs S10. Server: `/logs/facets`. Client: the facets
+- [x] 78bb552e (24 Dec: `GET /logs/facets`, tabs Values, Correlated and Fields, saved views; browser-facets 3/3) X6 Log work, second part. Needs S10. Server: `/logs/facets`. Client: the facets
   pane, tabs Correlated and Fields, saved views on `/logs` (two locked shared views).
   Done when: J13 and `TestFacetsFromRollup` pass; the Correlated tab of a seeded trace
   lists lines of at least two services with delta ms.
@@ -2065,7 +2065,7 @@ the order in which the slice lists its work.
   `History`, preview, posts.
   Done when: J14 passes; undo after three changes restores the first order; the preview
   equals `/status` after Save.
-- [ ] X9 Live tail and patterns. Needs X6. Server: `/logs/patterns`. Client: screen 8,
+- [x] (24 Dec: `GET /logs/patterns`, `/logs/live`, Lines / Patterns; browser-tail 3/3) X9 Live tail and patterns. Needs X6. Server: `/logs/patterns`. Client: screen 8,
   the Lines / Patterns control, the Live button.
   Done when: J15 and `TestPatterns` pass; leaving the tail page stops its requests
   (counted).

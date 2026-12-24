@@ -39,6 +39,7 @@ func logFields(src *logSource) map[string]ruleField {
 		"status":   {kind: kindNumber, column: "l.status"},
 		"duration": {kind: kindNumber, column: "l.duration_ms"},
 		"trace":    {kind: kindNumber, column: "l.trace_id"},
+		"pattern":  patternField(),
 	}
 }
 

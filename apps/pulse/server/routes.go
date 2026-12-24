@@ -52,6 +52,7 @@ func (s *Server) routes() {
 	a.Route("POST /api/notifications/{id}/dismiss", signedIn, handle(s.dismissNotification))
 	a.Route("GET /api/overview/deploys", "service.read", handle(s.getOverviewDeploys))
 	a.Route("GET /api/logs", "logs.read", handle(s.listLogs))
+	a.Route("GET /api/logs/patterns", "logs.read", handle(s.logPatterns))
 	a.Route("GET /api/logs/facets", "logs.read", handle(s.logFacets))
 	a.Route("GET /api/logs/histogram", "logs.read", handle(s.logHistogram))
 	a.Route("GET /api/logs/export.csv", "logs.export", handle(s.exportLogs))

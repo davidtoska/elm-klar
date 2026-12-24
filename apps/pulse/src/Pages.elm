@@ -49,6 +49,7 @@ import Page.Simulator as Simulator
 import Page.Slo as Slo
 import Page.Slos as Slos
 import Page.StatusEditor as StatusEditor
+import Page.Tail as Tail
 import Page.Teams as Teams
 import Page.UserForm as UserForm
 import Page.Users as Users
@@ -63,6 +64,7 @@ type Page
     | FormPage ServiceForm.Model
     | SimulatorPage Simulator.Model
     | LogsPage Logs.Model
+    | TailPage Tail.Model
     | AlertRulesPage AlertRules.Model
     | AlertRulePage AlertRule.Model
     | RuleFormPage AlertRuleForm.Model
@@ -101,6 +103,7 @@ type Msg
     | FormMsg ServiceForm.Msg
     | SimulatorMsg Simulator.Msg
     | LogsMsg Logs.Msg
+    | TailMsg Tail.Msg
     | AlertRulesMsg AlertRules.Msg
     | AlertRuleMsg AlertRule.Msg
     | RuleFormMsg AlertRuleForm.Msg
@@ -164,6 +167,9 @@ open ctx route query =
 
         Route.Logs ->
             Logs.init ctx query |> step LogsPage LogsMsg
+
+        Route.Tail ->
+            Tail.init ctx query |> step TailPage TailMsg
 
         Route.AlertRules ->
             AlertRules.init ctx query |> step AlertRulesPage AlertRulesMsg
@@ -285,6 +291,9 @@ urlChanged ctx route query page =
         ( LogsPage model, Route.Logs ) ->
             Just (Logs.urlChanged ctx query model |> step LogsPage LogsMsg)
 
+        ( TailPage model, Route.Tail ) ->
+            Just (Tail.urlChanged ctx query model |> step TailPage TailMsg)
+
         ( AlertRulesPage model, Route.AlertRules ) ->
             Just (AlertRules.urlChanged ctx query model |> step AlertRulesPage AlertRulesMsg)
 
@@ -361,6 +370,9 @@ update ctx msg page =
 
         ( LogsMsg inner, LogsPage model ) ->
             Logs.update ctx inner model |> step LogsPage LogsMsg
+
+        ( TailMsg inner, TailPage model ) ->
+            Tail.update ctx inner model |> step TailPage TailMsg
 
         ( AlertRulesMsg inner, AlertRulesPage model ) ->
             AlertRules.update ctx inner model |> step AlertRulesPage AlertRulesMsg
@@ -566,6 +578,9 @@ subscriptions page =
         LogsPage model ->
             Sub.map LogsMsg (Logs.subscriptions model)
 
+        TailPage model ->
+            Sub.map TailMsg (Tail.subscriptions model)
+
         IncidentPage _ ->
             Sub.map IncidentMsg Incident.subscriptions
 
@@ -590,6 +605,9 @@ view ctx page =
 
         LogsPage model ->
             Just (mapParts LogsMsg (Logs.view ctx model))
+
+        TailPage model ->
+            Just (mapParts TailMsg (Tail.view ctx model))
 
         AlertRulesPage model ->
             Just (mapParts AlertRulesMsg (AlertRules.view ctx model))
@@ -750,6 +768,9 @@ shortcuts ctx wrap page =
 
         LogsPage _ ->
             Logs.shortcuts ctx (LogsMsg >> wrap)
+
+        TailPage _ ->
+            Tail.shortcuts ctx (TailMsg >> wrap)
 
         InboxPage _ ->
             Inbox.shortcuts ctx (InboxMsg >> wrap)

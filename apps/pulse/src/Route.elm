@@ -21,6 +21,7 @@ type Route
     | Simulator
     | Search
     | Logs
+    | Tail
     | AlertRules
     | AlertRule Int
     | AlertRuleNew
@@ -74,6 +75,7 @@ parser =
         , Parser.map Simulator (Parser.s "simulator")
         , Parser.map Search (Parser.s "search")
         , Parser.map Logs (Parser.s "logs")
+        , Parser.map Tail (Parser.s "logs" </> Parser.s "live")
         , Parser.map AlertRules (Parser.s "alert-rules")
         , Parser.map AlertRuleNew (Parser.s "alert-rules" </> Parser.s "new")
         , Parser.map AlertRuleEdit (Parser.s "alert-rules" </> Parser.int </> Parser.s "edit")
@@ -145,6 +147,9 @@ href route =
 
         Logs ->
             "/logs"
+
+        Tail ->
+            "/logs/live"
 
         AlertRules ->
             "/alert-rules"
@@ -258,6 +263,9 @@ permission route =
             Just "simulator.inject"
 
         Logs ->
+            Just "logs.read"
+
+        Tail ->
             Just "logs.read"
 
         AlertRules ->
@@ -401,6 +409,9 @@ key route =
         Logs ->
             "logs"
 
+        Tail ->
+            "logs"
+
         AlertRules ->
             "alert-rules"
 
@@ -507,6 +518,9 @@ title locale route =
 
         Logs ->
             pick "Logs" "Logger"
+
+        Tail ->
+            pick "Live tail" "Direktevisning"
 
         AlertRules ->
             pick "Alert rules" "Varselregler"

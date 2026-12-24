@@ -13,6 +13,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.LogDetail as DetailCopy
 import Copy.Logs as Copy
+import Copy.Tail as TailCopy
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
@@ -25,6 +26,7 @@ import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
@@ -33,6 +35,7 @@ import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
+import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
@@ -42,6 +45,8 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Logs.Detail as Detail
 import Page.Logs.Filter exposing (addCondition, fields, levelTone)
+import Page.Logs.Patterns as Patterns
+import Route
 import Task
 import Time
 import TimeRange exposing (Range)
@@ -64,6 +69,7 @@ type alias Model =
     , capped : Maybe Int
     , problem : Maybe String
     , detail : Detail.Model
+    , patterns : Patterns.Model
     , counter : Int
     , split : Splitter.State
     , help : Popover.State
@@ -85,6 +91,8 @@ type Msg
     | FilterService Line
     | ExcludeHost Line
     | DetailMsg Detail.Msg
+    | PatternsMsg Patterns.Msg
+    | ShowPatterns Bool
     | GotViews (Result Api.Failure (List SavedViews.SavedView))
     | ViewsSaved (Result Api.Failure ())
     | SplitMsg Splitter.Msg
@@ -147,6 +155,7 @@ init ctx query =
             , capped = Nothing
             , problem = Nothing
             , detail = Detail.init
+            , patterns = Patterns.init
             , counter = 0
             , split = Splitter.init "log-split" [ Splitter.percent 62, Splitter.percent 38 ]
             , help = Popover.init "query-help"
@@ -255,16 +264,25 @@ follow ctx model step =
         ( detail, detailCmd ) =
             Detail.refilter ctx (Logs.facetsPath counted.window (ServerList.query counted.list).search (ServerList.rule counted.list)) counted.detail
 
+        ( patterns, patternsCmd ) =
+            Patterns.refilter ctx
+                (String.contains "\"pattern\"" (E.encode 0 (Rule.encode (ServerList.rule counted.list))))
+                (Logs.patternsPath counted.window (ServerList.query counted.list).search (ServerList.rule counted.list))
+                counted.patterns
+
+        panes =
+            { counted | detail = detail, patterns = patterns }
+
         ( shown, saveCmd ) =
             case step.save of
                 Just views ->
-                    saveViews ctx views { counted | detail = detail }
+                    saveViews ctx views panes
 
                 Nothing ->
-                    ( { counted | detail = detail }, Cmd.none )
+                    ( panes, Cmd.none )
     in
     ( shown
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: Cmd.map DetailMsg detailCmd :: saveCmd :: List.map (fetchLines ctx moved.window) step.requests)
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: Cmd.map DetailMsg detailCmd :: Cmd.map PatternsMsg patternsCmd :: saveCmd :: List.map (fetchLines ctx moved.window) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -472,6 +490,28 @@ update ctx msg model =
                 [] ->
                     ( shown, Cmd.map DetailMsg cmd, [] )
 
+        ShowPatterns on ->
+            Patterns.show ctx on model.patterns |> (\( ps, c ) -> ( { model | patterns = ps }, Cmd.map PatternsMsg c, [] ))
+
+        PatternsMsg inner ->
+            let
+                ( patterns, cmd, ended ) =
+                    Patterns.update ctx inner model.patterns
+
+                shown =
+                    { model | patterns = patterns }
+            in
+            if ended then
+                ( shown, Cmd.none, [ SessionEnded ] )
+
+            else
+                case Patterns.picked inner of
+                    Just number ->
+                        follow ctx shown (ServerList.setRule (Rule.setConditionOn "pattern" (Just (Rule.is "pattern" number)) (ServerList.rule model.list)) model.list)
+
+                    Nothing ->
+                        ( shown, Cmd.map PatternsMsg cmd, [] )
+
         GotViews (Ok views) ->
             follow ctx model (ServerList.setViews views model.list)
 
@@ -502,6 +542,16 @@ update ctx msg model =
 
         GotViewport width ->
             ( { model | width = width }, Cmd.none, [] )
+
+
+{-| The query and the rule of the address, without the range: what the live tail takes over.
+-}
+filterOf : ServerList.State String Line -> String
+filterOf list =
+    ServerList.toQueryString list
+        |> String.split "&"
+        |> List.filter (\pair -> String.startsWith "search=" pair || String.startsWith "rule=" pair)
+        |> String.join "&"
 
 
 sessionOr : List Out -> Api.Failure -> List Out
@@ -629,6 +679,8 @@ view ctx model =
             , PageHeader.actions
                 (List.filterMap identity
                     [ Just
+                        (Button.view [ Button.id "go-live", Button.icon Icon.play, Button.href (Link.internal (Route.href Route.Tail ++ "?" ++ filterOf model.list)), Button.settings ctx.settings ] (TailCopy.group l))
+                    , Just
                         (Popover.view HelpMsg
                             [ Popover.title (Copy.queryHelpTitle l), Popover.closeButton, Popover.icon Icon.info, Popover.settings ctx.settings ]
                             model.help
@@ -661,9 +713,18 @@ view ctx model =
                     Html.text ""
             , histogramView ctx model
             , Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
-                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (DetailCopy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                [ SegmentedControl.view
+                    [ SegmentedControl.id "log-mode"
+                    , SegmentedControl.label (TailCopy.showAs l)
+                    , SegmentedControl.labelHidden
+                    , SegmentedControl.options [ SegmentedControl.option False (TailCopy.linesMode l), SegmentedControl.option True (TailCopy.patternsMode l) ]
+                    , SegmentedControl.selected (Patterns.shown model.patterns)
+                    , SegmentedControl.onChange ShowPatterns
+                    , SegmentedControl.settings ctx.settings
+                    ]
+                , ServerList.viewSavedViews ListMsg [ SavedViews.label (DetailCopy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
                 , ServerList.viewFilterBar ListMsg
-                    [ FilterBar.fields (fields l), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
+                    [ FilterBar.fields (fields l (Patterns.names model.patterns)), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
                     model.list
                 ]
             , Splitter.view SplitMsg
@@ -684,7 +745,14 @@ view ctx model =
                        )
                 )
                 model.split
-                [ Splitter.pane (Copy.logsAria l) table |> Splitter.minPixels 200
+                [ Splitter.pane (Copy.logsAria l)
+                    (if Patterns.shown model.patterns then
+                        Html.map PatternsMsg (Patterns.view ctx (narrow model) model.patterns)
+
+                     else
+                        table
+                    )
+                    |> Splitter.minPixels 200
                 , Splitter.pane (Copy.detailAria l) (Html.map DetailMsg (Detail.view ctx (ServerList.rule model.list) model.detail)) |> Splitter.minPixels 200
                 ]
             ]

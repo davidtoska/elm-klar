@@ -5,6 +5,7 @@ module Api.Logs exposing
     , Histogram
     , Line
     , Lines
+    , Pattern
     , Window
     , contextDecoder
     , contextPath
@@ -17,7 +18,11 @@ module Api.Logs exposing
     , lineDecoder
     , linesDecoder
     , linesPath
+    , patternsDecoder
+    , patternsPath
     , roundWindow
+    , tailDecoder
+    , tailPath
     )
 
 {-| The log routes (plan 5.2): the list in blocks (`offset`, `limit`), the histogram, one line and its context.
@@ -159,6 +164,61 @@ histogramPath window search rule =
 exportPath : Window -> ServerList.Request -> String
 exportPath window request =
     "/logs/export.csv" ++ Url.Builder.toQuery (filterParams window request.query.search request.rule)
+
+
+{-| Lines the same template wrote: its number (what the rule field `pattern` takes) and its text with `*` for numbers.
+-}
+type alias Pattern =
+    { pattern : String, text : String, level : String, count : Int, services : Int, first : Int, last : Int, sample : String }
+
+
+patternsDecoder : D.Decoder (List Pattern)
+patternsDecoder =
+    D.field "items"
+        (D.list
+            (D.map8 Pattern
+                (D.field "pattern" D.string)
+                (D.field "text" D.string)
+                (D.field "level" D.string)
+                (D.field "count" D.int)
+                (D.field "services" D.int)
+                (D.field "first" D.int)
+                (D.field "last" D.int)
+                (D.at [ "sample", "message" ] D.string)
+            )
+        )
+
+
+patternsPath : Window -> String -> Rule.Rule -> String
+patternsPath window search rule =
+    "/logs/patterns" ++ Url.Builder.toQuery (filterParams window search rule)
+
+
+{-| Lines newer than `after`, oldest first; without it the last few. `last` is the next `after`.
+-}
+tailPath : Maybe Int -> String -> Rule.Rule -> String
+tailPath after search rule =
+    "/logs/tail"
+        ++ Url.Builder.toQuery
+            (List.filterMap identity
+                [ Maybe.map (Url.Builder.int "after") after
+                , if String.isEmpty search then
+                    Nothing
+
+                  else
+                    Just (Url.Builder.string "q" search)
+                , if Rule.isEmpty rule then
+                    Nothing
+
+                  else
+                    Just (Url.Builder.string "rule" (E.encode 0 (Rule.encode rule)))
+                ]
+            )
+
+
+tailDecoder : D.Decoder { lines : List Line, last : Int }
+tailDecoder =
+    D.map2 (\lines last -> { lines = lines, last = last }) (D.field "items" (D.list lineDecoder)) (D.field "last" D.int)
 
 
 {-| The commonest values of one field among the lines of the list; `more` says how many are left out.

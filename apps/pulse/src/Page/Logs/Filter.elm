@@ -6,6 +6,7 @@ tone of a level badge, and "add one condition to what is there" for the row menu
 
 import Api.Logs exposing (Line)
 import Copy.Logs as Copy
+import Copy.Tail as Tail
 import Klar.Locale exposing (Locale)
 import Klar.Rule as Rule
 import Klar.Theme as Theme
@@ -66,8 +67,10 @@ has field value rule =
     not (Rule.isEmpty rule) && Rule.setConditionOn field (Just (Rule.is field value)) rule == rule
 
 
-fields : Locale -> List (Rule.Field Line)
-fields l =
+{-| The patterns are known when the server has named some: their numbers and texts.
+-}
+fields : Locale -> List ( String, String ) -> List (Rule.Field Line)
+fields l patterns =
     [ Rule.textField "service" (Copy.filterService l) .serviceKey |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
     , Rule.choiceField "level"
         (Copy.filterLevel l)
@@ -78,6 +81,8 @@ fields l =
     , Rule.numberField "status" (Copy.filterStatus l) (.status >> Maybe.map toFloat)
     , Rule.numberField "duration" (Copy.filterDuration l) (\_ -> Nothing)
     , Rule.numberField "trace" (Copy.filterTrace l) (.trace >> Maybe.map toFloat)
+    , Rule.choiceField "pattern" (Tail.columnPattern l) (List.map (\( value, label ) -> { value = value, label = label }) patterns) (\_ -> "")
+        |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
     ]
 
 
