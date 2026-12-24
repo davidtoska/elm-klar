@@ -265,6 +265,7 @@ with (Spec spec) (Builder b) =
             , serverKey = Maybe.withDefault local spec.serverKey
             , label = spec.label
             , shown = Maybe.withDefault (\_ -> spec.label) spec.shown
+            , seen = Maybe.withDefault (\_ -> spec.label) spec.shown
             , help = spec.hint
             , hint = Nothing
             , required = spec.required
@@ -3152,7 +3153,7 @@ textInput ((View view) as bound) field attributes =
                     ++ locking bound TextInput.readOnly
                     ++ [ TextInput.settings (Settings.withLocale view.locale Settings.default)
                        , TextInput.id def.key
-                       , TextInput.label def.label
+                       , TextInput.label (def.seen view.locale)
                        , TextInput.errorMaybe (problemOf bound def)
                        , TextInput.value value
                        , TextInput.onInput (\typed -> view.toMsg (Typed def.key typed))
@@ -3174,7 +3175,7 @@ textArea ((View view) as bound) field attributes =
                     ++ locking bound TextArea.readOnly
                     ++ [ TextArea.settings (Settings.withLocale view.locale Settings.default)
                        , TextArea.id def.key
-                       , TextArea.label def.label
+                       , TextArea.label (def.seen view.locale)
                        , TextArea.errorMaybe (problemOf bound def)
                        , TextArea.value value
                        , TextArea.onInput (\typed -> view.toMsg (Typed def.key typed))
@@ -3195,7 +3196,7 @@ numberInput ((View view) as bound) field attributes =
                     ++ declaredAttributes def NumberInput.hint NumberInput.required
                     ++ locking bound NumberInput.readOnly
                     ++ [ NumberInput.settings (Settings.default |> Settings.withLocale view.locale)
-                       , NumberInput.label def.label
+                       , NumberInput.label (def.seen view.locale)
                        , NumberInput.errorMaybe (problemOf bound def)
                        ]
                     ++ numberLimits def.limits
@@ -3216,7 +3217,7 @@ select ((View view) as bound) ((Field field) as handle) options attributes =
                     :: attributes
                     ++ declaredAttributes def Select.hint Select.required
                     ++ locking bound Select.readOnly
-                    ++ [ Select.label def.label
+                    ++ [ Select.label (def.seen view.locale)
                        , Select.errorMaybe (problemOf bound def)
                        , Select.remote (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << Just))) options)
                        ]
@@ -3238,7 +3239,7 @@ multiSelect ((View view) as bound) ((Field field) as handle) options attributes 
                     :: attributes
                     ++ declaredAttributes def MultiSelect.hint MultiSelect.required
                     ++ locking bound MultiSelect.readOnly
-                    ++ [ MultiSelect.label def.label
+                    ++ [ MultiSelect.label (def.seen view.locale)
                        , MultiSelect.errorMaybe (problemOf bound def)
                        , MultiSelect.remote (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << List.singleton))) options)
                        ]
@@ -3295,7 +3296,7 @@ autocomplete ((View view) as bound) ((Field field) as handle) options attributes
                                 :: attributes
                                 ++ declaredAttributes def Autocomplete.hint Autocomplete.required
                                 ++ locking bound Autocomplete.readOnly
-                                ++ [ Autocomplete.label def.label
+                                ++ [ Autocomplete.label (def.seen view.locale)
                                    , Autocomplete.errorMaybe (problemOf bound def)
                                    , Autocomplete.remote keyed
                                    ]
@@ -3348,7 +3349,7 @@ treeAttributes ((View view) as bound) def toKey nodes attributes =
         :: attributes
         ++ declaredAttributes def TreeSelect.hint TreeSelect.required
         ++ locking bound TreeSelect.readOnly
-        ++ [ TreeSelect.label def.label
+        ++ [ TreeSelect.label (def.seen view.locale)
            , TreeSelect.errorMaybe (problemOf bound def)
            , TreeSelect.remote (Remote.map (List.map (keyedNode toKey)) nodes)
            ]
@@ -3407,7 +3408,7 @@ transfer ((View view) as bound) ((Field field) as handle) options attributes =
                     :: attributes
                     ++ declaredAttributes def Transfer.hint Transfer.required
                     ++ locking bound Transfer.readOnly
-                    ++ [ Transfer.label def.label
+                    ++ [ Transfer.label (def.seen view.locale)
                        , Transfer.errorMaybe (problemOf bound def)
                        , Transfer.remote keyIds (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << List.singleton))) options)
                        ]
@@ -3471,7 +3472,7 @@ markdownEditor ((View view) as bound) field attributes =
                     ++ declaredAttributes def MarkdownEditor.hint MarkdownEditor.required
                     ++ locking bound MarkdownEditor.readOnly
                     ++ [ MarkdownEditor.settings (Settings.default |> Settings.withLocale view.locale)
-                       , MarkdownEditor.label def.label
+                       , MarkdownEditor.label (def.seen view.locale)
                        , MarkdownEditor.errorMaybe (problemOf bound def)
                        , MarkdownEditor.onBlur (view.toMsg (Left def.key))
                        ]
@@ -3526,7 +3527,7 @@ passwordInput ((View view) as bound) field attributes =
                     ++ declaredAttributes def PasswordInput.hint PasswordInput.required
                     ++ locking bound PasswordInput.readOnly
                     ++ [ PasswordInput.settings (Settings.default |> Settings.withLocale view.locale)
-                       , PasswordInput.label def.label
+                       , PasswordInput.label (def.seen view.locale)
                        , PasswordInput.errorMaybe (problemOf bound def)
                        , PasswordInput.onBlur (view.toMsg (Left def.key))
                        ]
@@ -3550,7 +3551,7 @@ tagInput ((View view) as bound) field attributes =
                     ++ declaredAttributes def TagInput.hint TagInput.required
                     ++ locking bound TagInput.readOnly
                     ++ [ TagInput.settings (Settings.withLocale view.locale Settings.default)
-                       , TagInput.label def.label
+                       , TagInput.label (def.seen view.locale)
                        , TagInput.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3569,7 +3570,7 @@ fileDrop ((View view) as bound) field attributes =
                     ++ declaredAttributes def FileDrop.hint FileDrop.required
                     ++ locking bound FileDrop.disabled
                     ++ [ FileDrop.settings (Settings.default |> Settings.withLocale view.locale)
-                       , FileDrop.label def.label
+                       , FileDrop.label (def.seen view.locale)
                        , FileDrop.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3594,7 +3595,7 @@ ruleBuilder ((View view) as bound) field fieldList attributes =
                     :: attributes
                     ++ declaredAttributes def RuleBuilder.hint RuleBuilder.required
                     ++ [ RuleBuilder.fields fieldList
-                       , RuleBuilder.label def.label
+                       , RuleBuilder.label (def.seen view.locale)
                        , RuleBuilder.errorMaybe
                             (if List.isEmpty (RuleBuilder.issues view.locale fieldList state) then
                                 problemOf bound def
@@ -3626,7 +3627,7 @@ switch ((View view) as bound) field attributes =
                         ]
                     ++ [ Switch.settings (Settings.withLocale view.locale Settings.default)
                        , Switch.id def.key
-                       , Switch.label def.label
+                       , Switch.label (def.seen view.locale)
                        , Switch.checked value
                        , Switch.onCheck (\on -> view.toMsg (Toggled def.key on))
                        ]
@@ -3652,7 +3653,7 @@ checkbox ((View view) as bound) field attributes =
                         , Maybe.map Checkbox.error (problemOf bound def)
                         ]
                     ++ [ Checkbox.id def.key
-                       , Checkbox.label def.label
+                       , Checkbox.label (def.seen view.locale)
                        , Checkbox.checked value
                        , Checkbox.onCheck (\on -> view.toMsg (Toggled def.key on))
                        ]
@@ -3677,7 +3678,7 @@ radio ((View view) as bound) ((Field field) as handle) options attributes =
                     ++ declaredAttributes def Radio.hint Radio.required
                     ++ locking bound Radio.readOnly
                     ++ [ Radio.id def.key
-                       , Radio.label def.label
+                       , Radio.label (def.seen view.locale)
                        , Radio.errorMaybe (problemOf bound def)
                        , Radio.options (List.map (radioOption field.toRaw) options)
                        , Radio.selected (Select.value state)
@@ -3698,7 +3699,7 @@ segmented ((View view) as bound) ((Field field) as handle) options attributes =
                     ++ declaredAttributes def SegmentedControl.hint SegmentedControl.required
                     ++ locking bound SegmentedControl.readOnly
                     ++ [ SegmentedControl.id def.key
-                       , SegmentedControl.label def.label
+                       , SegmentedControl.label (def.seen view.locale)
                        , SegmentedControl.errorMaybe (problemOf bound def)
                        , SegmentedControl.options (List.map (segmentOption field.toRaw) options)
 
@@ -3733,7 +3734,7 @@ slider ((View view) as bound) field attributes =
                     ++ locking bound Slider.readOnly
                     ++ [ Slider.id def.key
                        , Slider.settings (Settings.withLocale view.locale Settings.default)
-                       , Slider.label def.label
+                       , Slider.label (def.seen view.locale)
                        , Slider.errorMaybe (problemOf bound def)
                        , Slider.onInput (\value -> view.toMsg (Slid def.key value))
                        ]
@@ -3782,7 +3783,7 @@ datePicker ((View view) as bound) field attributes =
                     :: attributes
                     ++ declaredAttributes def DatePicker.hint DatePicker.required
                     ++ locking bound DatePicker.readOnly
-                    ++ [ DatePicker.label def.label
+                    ++ [ DatePicker.label (def.seen view.locale)
                        , DatePicker.errorMaybe (problemOf bound def)
                        ]
                     ++ dateLimits def.limits
@@ -3802,7 +3803,7 @@ timePicker ((View view) as bound) field attributes =
                     ++ declaredAttributes def TimePicker.hint TimePicker.required
                     ++ locking bound TimePicker.readOnly
                     ++ [ TimePicker.settings (Settings.withLocale view.locale Settings.default)
-                       , TimePicker.label def.label
+                       , TimePicker.label (def.seen view.locale)
                        , TimePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3821,7 +3822,7 @@ dateTimePicker ((View view) as bound) field attributes =
                     :: attributes
                     ++ declaredAttributes def DateTimePicker.hint DateTimePicker.required
                     ++ locking bound DateTimePicker.readOnly
-                    ++ [ DateTimePicker.label def.label
+                    ++ [ DateTimePicker.label (def.seen view.locale)
                        , DateTimePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3840,7 +3841,7 @@ dateRangePicker ((View view) as bound) field attributes =
                     :: attributes
                     ++ declaredAttributes def DateRangePicker.hint DateRangePicker.required
                     ++ locking bound DateRangePicker.readOnly
-                    ++ [ DateRangePicker.label def.label
+                    ++ [ DateRangePicker.label (def.seen view.locale)
                        , DateRangePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3873,7 +3874,7 @@ recurrencePicker ((View view) as bound) field start attributes =
                     :: attributes
                     ++ declaredAttributes def RecurrencePicker.hint RecurrencePicker.required
                     ++ locking bound RecurrencePicker.readOnly
-                    ++ [ RecurrencePicker.label def.label
+                    ++ [ RecurrencePicker.label (def.seen view.locale)
                        , RecurrencePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3897,7 +3898,7 @@ moneyInput ((View view) as bound) field attributes =
                     ++ declaredAttributes def MoneyInput.hint MoneyInput.required
                     ++ locking bound MoneyInput.readOnly
                     ++ [ MoneyInput.settings (Settings.default |> Settings.withLocale view.locale)
-                       , MoneyInput.label def.label
+                       , MoneyInput.label (def.seen view.locale)
                        , MoneyInput.errorMaybe (problemOf bound def)
                        ]
                     ++ moneyLimits (MoneyInput.currencyOf state) def.limits
@@ -3920,7 +3921,7 @@ maskedInput ((View view) as bound) field attributes =
                     ++ declaredAttributes def MaskedInput.hint MaskedInput.required
                     ++ locking bound MaskedInput.readOnly
                     ++ [ MaskedInput.settings (Settings.default |> Settings.withLocale view.locale)
-                       , MaskedInput.label def.label
+                       , MaskedInput.label (def.seen view.locale)
                        , MaskedInput.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -3948,7 +3949,7 @@ quantityInput ((View view) as bound) ((Field field) as handle) units attributes 
                     ++ declaredAttributes def QuantityInput.hint QuantityInput.required
                     ++ locking bound QuantityInput.readOnly
                     ++ [ QuantityInput.settings (Settings.withLocale view.locale Settings.default)
-                       , QuantityInput.label def.label
+                       , QuantityInput.label (def.seen view.locale)
                        , QuantityInput.errorMaybe (problemOf bound def)
                        ]
                 )

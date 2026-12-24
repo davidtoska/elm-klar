@@ -8,6 +8,7 @@ diagnosis.
 -}
 
 import Dict
+import Klar.Field.Config as FieldConfig
 import Klar.Form.Slots exposing (..)
 import Klar.Form.Submission as Submission
 import Klar.Form.Text as FormText exposing (requiredText, rowLabel, rowPrefix)
@@ -171,6 +172,7 @@ expandOne data def =
                                                 | step = def.step
                                                 , label = rowLabel (plan.item Locale.default) position sub.label
                                                 , shown = \locale -> rowLabel (plan.item locale) position (sub.shown locale)
+                                                , seen = \locale -> FieldConfig.inContext (rowLabel (plan.item locale) position "") (sub.shown locale)
                                             }
                                         )
                                     |> expand data

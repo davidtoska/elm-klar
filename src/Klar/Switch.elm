@@ -84,6 +84,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
@@ -100,6 +101,7 @@ type Attribute msg
 
 type alias Config msg =
     { label : Maybe String
+    , labelContext : String
     , hint : Maybe String
     , error : Maybe String
     , checked : Bool
@@ -119,6 +121,7 @@ configure : List (Attribute msg) -> Config msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { label = Nothing
+        , labelContext = ""
         , hint = Nothing
         , error = Nothing
         , checked = False
@@ -141,7 +144,11 @@ accessible name of the switch. Without a label the switch is bare: give it an
 -}
 label : String -> Attribute msg
 label text =
-    Attribute (\config -> { config | label = Just text })
+    let
+        read =
+            FieldConfig.readLabel text
+    in
+    Attribute (\config -> { config | label = Just read.label, labelContext = read.context })
 
 
 {-| A line of gray explanation under the label (beside the switch when there is
@@ -519,7 +526,7 @@ view attributes =
         , if hasText then
             Html.span [ Internal.cls [ "klar-switch__text" ] ]
                 [ Internal.viewMaybe
-                    (\text -> Html.span ([ Internal.cls [ "klar-switch__label" ] ] ++ labelIdAttr) [ Html.text text ])
+                    (\text -> Html.span ([ Internal.cls [ "klar-switch__label" ] ] ++ labelIdAttr) (FieldConfig.viewText { context = config.labelContext, label = text }))
                     config.label
                 , Internal.viewMaybe
                     (\text -> Html.span [ Internal.cls [ "klar-switch__description" ], Attr.id descriptionId ] [ Html.text text ])

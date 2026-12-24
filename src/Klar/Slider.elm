@@ -616,35 +616,35 @@ viewHead config field labelFor valueText =
                 ""
             ]
 
-        labelBody text =
-            [ Html.text text
-            , Internal.viewIf (FieldConfig.isRequired field)
-                (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-            , Internal.viewIf (FieldConfig.isRequired field) (RequiredWord.hidden config.locale)
-            , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-                ( False, Just optional ) ->
-                    Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+        labelBody =
+            FieldConfig.viewLabel field
+                ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                        (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                   , Internal.viewIf (FieldConfig.isRequired field) (RequiredWord.hidden config.locale)
+                   , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                        ( False, Just optional ) ->
+                            Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                _ ->
-                    Html.text ""
-            ]
+                        _ ->
+                            Html.text ""
+                   ]
 
         labelNode =
             case ( FieldConfig.label field, labelFor ) of
-                ( Just text, Just inputId ) ->
+                ( Just _, Just inputId ) ->
                     Html.label
                         [ Internal.cls labelClasses
                         , Attr.id (Field.labelId field)
                         , Attr.for inputId
                         ]
-                        (labelBody text)
+                        labelBody
 
-                ( Just text, Nothing ) ->
+                ( Just _, Nothing ) ->
                     Html.span
                         [ Internal.cls labelClasses
                         , Attr.id (Field.labelId field)
                         ]
-                        (labelBody text)
+                        labelBody
 
                 ( Nothing, _ ) ->
                     Html.text ""

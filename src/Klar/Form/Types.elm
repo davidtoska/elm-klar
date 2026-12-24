@@ -217,6 +217,8 @@ the label in a language (`Spec.label`, else always `label`). The view and the
 problems put `shown locale` in `label` (`localized`) before they read it. In the
 same way `help` is the declared hint in a language, and `hint` the text a view
 draws: `Nothing` until `Bind.bind` fills it.
+`seen` is the label for the control: `shown`, with the row of a field in a row as a
+context that is not seen (`Field.Config.inContext`).
 `empty` is the kind's empty value (it decides the slot's kind, and a hidden
 field reads as it); `start` is the value a new field starts with
 (`Spec.initial`, else the empty value).
@@ -226,6 +228,7 @@ type alias Def =
     , serverKey : String
     , label : String
     , shown : Locale -> String
+    , seen : Locale -> String
     , help : Maybe (Locale -> String)
     , hint : Maybe String
     , required : Bool

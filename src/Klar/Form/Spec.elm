@@ -258,7 +258,9 @@ What follows the language:
     name, in the summary, in `Form.problems` and in "Checking ..." notes; a
     field in a row is "Line 2, Debit" or "Linje 2, Debet": the `item` of
     `rows` and the field's label, both in the language (`label` on a `rows`
-    field gives the group's own label);
+    field gives the group's own label). On the screen the label over such a
+    control is only "Debit"; "Line 2, " is in it for screen readers. So draw a
+    heading or a number for each row: see [`Form.rowFields`](Klar-Form#rowFields);
   - the `item` of `rows` also in "Remove line 2", "Move line 2 up" and "Line 2
     added.";
   - `hint` under a field, and the labels of `step` in the stepper and in

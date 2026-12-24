@@ -487,7 +487,7 @@ view attributes =
 viewLegend : Locale -> Field.Config -> Html msg
 viewLegend locale field =
     case FieldConfig.label field of
-        Just text ->
+        Just _ ->
             Html.legend
                 [ Internal.cls
                     [ "klar-field__label"
@@ -500,21 +500,22 @@ viewLegend locale field =
                     ]
                 , Attr.id (FieldConfig.id field ++ "-legend")
                 ]
-                [ Html.text text
-                , Internal.viewIf (FieldConfig.isRequired field)
-                    (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                (FieldConfig.viewLabel field
+                    ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                            (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
 
-                -- ARIA has no required state for a group, so the legend (the
-                -- group's name) says it in words the screen reader reads.
-                , Internal.viewIf (FieldConfig.isRequired field)
-                    (RequiredWord.hidden locale)
-                , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-                    ( False, Just optional ) ->
-                        Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+                       -- ARIA has no required state for a group, so the legend (the
+                       -- group's name) says it in words the screen reader reads.
+                       , Internal.viewIf (FieldConfig.isRequired field)
+                            (RequiredWord.hidden locale)
+                       , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                            ( False, Just optional ) ->
+                                Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                    _ ->
-                        Html.text ""
-                ]
+                            _ ->
+                                Html.text ""
+                       ]
+                )
 
         Nothing ->
             Html.text ""

@@ -440,21 +440,22 @@ view attributes =
     Field.viewGroup field
         (Html.div [ Internal.cls [ "klar-segmented-field" ] ]
             [ case ( FieldConfig.label field, FieldConfig.isLabelHidden field ) of
-                ( Just text, False ) ->
+                ( Just _, False ) ->
                     Html.span
                         [ Internal.cls [ "klar-field__label" ]
                         , Attr.id labelId
                         ]
-                        [ Html.text text
-                        , Internal.viewIf (FieldConfig.isRequired field)
-                            (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                        , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-                            ( False, Just optional ) ->
-                                Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+                        (FieldConfig.viewLabel field
+                            ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                                    (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                               , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                                    ( False, Just optional ) ->
+                                        Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                            _ ->
-                                Html.text ""
-                        ]
+                                    _ ->
+                                        Html.text ""
+                               ]
+                        )
 
                 _ ->
                     Html.text ""

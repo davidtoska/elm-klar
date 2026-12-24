@@ -408,7 +408,7 @@ viewWrapped showLabel config aside control =
             else
                 Nothing
            of
-            Just label ->
+            Just _ ->
                 Html.label
                     [ Internal.cls
                         [ "klar-field__label"
@@ -421,16 +421,17 @@ viewWrapped showLabel config aside control =
                     , Attr.id (labelId config)
                     , Attr.for (Config.id config)
                     ]
-                    [ Html.text label
-                    , Internal.viewIf (Config.isRequired config)
-                        (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                    , case ( Config.isRequired config, Config.optionalText config ) of
-                        ( False, Just text ) ->
-                            Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text text ]
+                    (Config.viewLabel config
+                        ++ [ Internal.viewIf (Config.isRequired config)
+                                (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                           , case ( Config.isRequired config, Config.optionalText config ) of
+                                ( False, Just text ) ->
+                                    Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text text ]
 
-                        _ ->
-                            Html.text ""
-                    ]
+                                _ ->
+                                    Html.text ""
+                           ]
+                    )
 
             Nothing ->
                 Html.text ""

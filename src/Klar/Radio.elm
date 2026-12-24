@@ -430,7 +430,7 @@ view attributes =
 viewLegend : Field.Config -> Html msg
 viewLegend field =
     case FieldConfig.label field of
-        Just text ->
+        Just _ ->
             Html.legend
                 [ Internal.cls
                     [ "klar-field__label"
@@ -443,16 +443,17 @@ viewLegend field =
                     ]
                 , Attr.id (FieldConfig.id field ++ "-legend")
                 ]
-                [ Html.text text
-                , Internal.viewIf (FieldConfig.isRequired field)
-                    (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-                    ( False, Just optional ) ->
-                        Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+                (FieldConfig.viewLabel field
+                    ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                            (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                       , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                            ( False, Just optional ) ->
+                                Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                    _ ->
-                        Html.text ""
-                ]
+                            _ ->
+                                Html.text ""
+                       ]
+                )
 
         Nothing ->
             Html.text ""

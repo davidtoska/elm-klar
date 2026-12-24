@@ -1130,21 +1130,22 @@ view toMsg attributes (State s) =
     -- the label stands above the builder, as it does above any other field
     Field.viewGroup field
         (case FieldConfig.label field of
-            Just text ->
+            Just _ ->
                 Html.div []
                     [ Html.div [ Internal.cls [ "klar-field__label" ], Attr.id (Field.labelId field) ]
-                        [ Html.text text
-                        , if FieldConfig.isRequired field then
-                            Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ]
+                        (FieldConfig.viewLabel field
+                            ++ [ if FieldConfig.isRequired field then
+                                    Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ]
 
-                          else
-                            case FieldConfig.optionalText field of
-                                Just optional ->
-                                    Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+                                 else
+                                    case FieldConfig.optionalText field of
+                                        Just optional ->
+                                            Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                                Nothing ->
-                                    Html.text ""
-                        ]
+                                        Nothing ->
+                                            Html.text ""
+                               ]
+                        )
                     , builder
                     ]
 

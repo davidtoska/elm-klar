@@ -4,10 +4,12 @@ module Klar.Field.Config exposing
     , error
     , hint
     , id
+    , inContext
     , isLabelHidden
     , isRequired
     , label
     , optionalText
+    , readLabel
     , setError
     , setHint
     , setId
@@ -15,6 +17,8 @@ module Klar.Field.Config exposing
     , setLabelHidden
     , setOptionalText
     , setRequired
+    , viewLabel
+    , viewText
     , withoutHint
     )
 
@@ -23,7 +27,21 @@ keep one. Not exposed by the package: `Klar.Field` re-exports the type, `empty`
 and the setters with their documentation. The type is opaque, so a field that
 gains a property later is not a breaking change; controls read it with the
 accessors below.
+
+
+# A label in a context
+
+A field in a row of a form is named "Line 2, Debit", while people see "Debit" (the row
+has its own heading). `Klar.Form` gives every control one label, a `String`, through the
+control's public `label`. So the two parts travel in that string: `inContext` joins them
+with a character no label has, and `setLabel` (or `readLabel`, in a control that keeps
+its label itself) takes them apart. `label` is always the whole name, for `aria-label` and
+ids; a control draws its label with `viewLabel`, which hides the context visually.
+
 -}
+
+import Html exposing (Html)
+import Html.Attributes as Attr
 
 
 type Config
@@ -33,6 +51,9 @@ type Config
 type alias Data =
     { id : String
     , label : Maybe String
+
+    -- the start of `label` that only assistive technology reads ("Line 2, ")
+    , context : String
     , hint : Maybe String
     , error : Maybe String
     , required : Bool
@@ -46,6 +67,7 @@ empty =
     Config
         { id = ""
         , label = Nothing
+        , context = ""
         , hint = Nothing
         , error = Nothing
         , required = False
@@ -66,7 +88,60 @@ setId value =
 
 setLabel : String -> Config -> Config
 setLabel value =
-    update (\data -> { data | label = Just value })
+    let
+        read =
+            readLabel value
+    in
+    update (\data -> { data | label = Just read.label, context = read.context })
+
+
+{-| The label of a field inside something that has a name of its own.
+
+    inContext "Line 2, " "Debit"
+
+-}
+inContext : String -> String -> String
+inContext context value =
+    context ++ mark ++ value
+
+
+{-| The whole label, and the start of it that is not shown (`""` for most labels).
+-}
+readLabel : String -> { context : String, label : String }
+readLabel value =
+    case String.split mark value of
+        [ context, own ] ->
+            { context = context, label = context ++ own }
+
+        _ ->
+            { context = "", label = value }
+
+
+{-| The invisible separator of Unicode, which stands for nothing else here.
+-}
+mark : String
+mark =
+    "\u{2063}"
+
+
+{-| The text of the label, for the element that shows it.
+-}
+viewLabel : Config -> List (Html msg)
+viewLabel (Config data) =
+    viewText { context = data.context, label = Maybe.withDefault "" data.label }
+
+
+{-| `viewLabel` for a label that was read with `readLabel`.
+-}
+viewText : { context : String, label : String } -> List (Html msg)
+viewText read =
+    if read.context == "" then
+        [ Html.text read.label ]
+
+    else
+        [ Html.span [ Attr.class "klar-sr-only" ] [ Html.text read.context ]
+        , Html.text (String.dropLeft (String.length read.context) read.label)
+        ]
 
 
 setLabelHidden : Config -> Config

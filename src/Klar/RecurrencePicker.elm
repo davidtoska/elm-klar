@@ -1177,20 +1177,11 @@ view toMsg attributes (PickerState.State s) =
         built =
             build s
 
-        legendText =
-            case FieldConfig.label config.field of
-                Just given ->
-                    given
-
-                Nothing ->
-                    text.repeat
-
         field =
             Field.setId s.id config.field
-                |> Field.setLabel legendText
                 |> Field.setError (shownError config s built)
-                |> (if FieldConfig.label config.field == Nothing || FieldConfig.isLabelHidden config.field then
-                        Field.setLabelHidden
+                |> (if FieldConfig.label config.field == Nothing then
+                        Field.setLabel text.repeat >> Field.setLabelHidden
 
                     else
                         identity
@@ -1215,7 +1206,7 @@ view toMsg attributes (PickerState.State s) =
                         ]
                    ]
             )
-            [ viewLegend field legendText
+            [ viewLegend field
             , if config.readOnly then
                 viewReadOnly config built
 
@@ -1266,8 +1257,8 @@ visited s found =
             True
 
 
-viewLegend : Field.Config -> String -> Html msg
-viewLegend field legendText =
+viewLegend : Field.Config -> Html msg
+viewLegend field =
     Html.legend
         [ Internal.cls
             [ "klar-field__label"
@@ -1280,16 +1271,17 @@ viewLegend field legendText =
             ]
         , Attr.id (Field.labelId field)
         ]
-        [ Html.text legendText
-        , Internal.viewIf (FieldConfig.isRequired field)
-            (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-        , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-            ( False, Just optional ) ->
-                Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+        (FieldConfig.viewLabel field
+            ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                    (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+               , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                    ( False, Just optional ) ->
+                        Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-            _ ->
-                Html.text ""
-        ]
+                    _ ->
+                        Html.text ""
+               ]
+        )
 
 
 viewReadOnly : Config -> Built -> Html msg

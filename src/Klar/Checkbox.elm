@@ -118,6 +118,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Theme as Theme exposing (Size(..))
@@ -132,6 +133,7 @@ type Attribute msg
 
 type alias Config msg =
     { label : Maybe String
+    , labelContext : String
     , hint : Maybe String
     , error : Maybe String
     , checked : Bool
@@ -151,6 +153,7 @@ configure : List (Attribute msg) -> Config msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { label = Nothing
+        , labelContext = ""
         , hint = Nothing
         , error = Nothing
         , checked = False
@@ -172,7 +175,11 @@ label the checkbox is bare: give it an `ariaLabel`.
 -}
 label : String -> Attribute msg
 label text =
-    Attribute (\config -> { config | label = Just text })
+    let
+        read =
+            FieldConfig.readLabel text
+    in
+    Attribute (\config -> { config | label = Just read.label, labelContext = read.context })
 
 
 {-| A line of gray explanation under the label (beside the box when there is no
@@ -500,10 +507,11 @@ view attributes =
                              else
                                 [ Internal.cls [ "klar-check__label" ] ]
                             )
-                            [ Html.text text
-                            , Internal.viewIf config.required
-                                (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                            ]
+                            (FieldConfig.viewText { context = config.labelContext, label = text }
+                                ++ [ Internal.viewIf config.required
+                                        (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                                   ]
+                            )
                     )
                     config.label
                 , Internal.viewMaybe

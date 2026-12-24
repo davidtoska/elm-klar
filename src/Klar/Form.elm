@@ -360,7 +360,9 @@ lists the fields the state does not have.
 **Rows.** `Spec.rows` declares a repeating group once. Every row has a number
 that stays with it while it lives, so the DOM ids, the focus and the state of a
 select follow the row when another row is removed; "Contact 2" in the words is
-the position. A new row's fields start with the values declared with
+the position. The label over a field shows "Email" alone (its accessible name and
+the summary say "Contact 2, Email"), so give each row a heading, as in
+[`rowFields`](#rowFields). A new row's fields start with the values declared with
 `Spec.initial` in the row's form, the same values as in `init`. DOM ids count rows
 from 1 by that number (`customer-addresses-1-postal-code`), server paths from 0 by
 position now (`addresses.0.postalCode` is the row on top, whatever its number): see
@@ -941,8 +943,21 @@ for each; the position is for the words ("Contact 2"). A handle is the row's
 own: it stays right when other rows are added or removed, and stops working when
 its row is removed.
 
-    Form.rowFields f.contacts model.form
-        |> List.indexedMap (\i row -> contactCard v i row)
+The label over a control is the field's own ("Email"). Only screen readers, the
+summary and `Form.problems` say "Contact 2, Email", so the heading of the row is what
+tells the rows apart on the screen:
+
+    contacts : Form.View Msg -> Form.State () -> Html Msg
+    contacts v form =
+        Form.rowFields f.contacts form
+            |> List.indexedMap
+                (\i row ->
+                    Card.view [ Card.title ("Contact " ++ String.fromInt (i + 1)) ]
+                        [ Form.textInput v row.name []
+                        , Form.textInput v row.email []
+                        ]
+                )
+            |> Layout.stack []
 
 -}
 rowFields : Field (Rows rowFields) -> State step -> List rowFields

@@ -950,7 +950,7 @@ view toMsg attributes (State s) =
 
         labelNode =
             case FieldConfig.label field of
-                Just labelText ->
+                Just _ ->
                     [ Html.span
                         [ Internal.cls
                             [ "klar-field__label"
@@ -962,16 +962,17 @@ view toMsg attributes (State s) =
                             ]
                         , Attr.id (Field.labelId field)
                         ]
-                        [ Html.text labelText
-                        , Internal.viewIf (FieldConfig.isRequired field)
-                            (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                        , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
-                            ( False, Just optional ) ->
-                                Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
+                        (FieldConfig.viewLabel field
+                            ++ [ Internal.viewIf (FieldConfig.isRequired field)
+                                    (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                               , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
+                                    ( False, Just optional ) ->
+                                        Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
-                            _ ->
-                                Html.text ""
-                        ]
+                                    _ ->
+                                        Html.text ""
+                               ]
+                        )
                     ]
 
                 Nothing ->
