@@ -1676,7 +1676,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   browser J5, J6 repeated on the desk. Done when: those pass; after posting, focus is on the list
   and the next purchase is selected; at 390 px the desk has no sideways scroll outside the grid's
   own container. Run: `-run 'TestReceive|TestOverReceipt|TestDamaged|TestScan'`.
-- [x] (d5860f93 + 0986469b + the commit "Count a pick by scanning"; the pick quantities are a Table, not a DataGrid) **H19 Deliveries: list, board, picking, print.** Goal: signature F, the picking half. Needs:
+- [x] a7f8dd63 (after d5860f93 and 0986469b; the pick quantities are a Table, not a DataGrid) **H19 Deliveries: list, board, picking, print.** Goal: signature F, the picking half. Needs:
   H16, H12. Read first: the shipment functions in `server/delivery.go`. Server: order `release`
   and the bulk plan `release-to-warehouse`, the `delivery` group number, `start-pick`, `picks` and
   `short` on `pack`, `P/shipments/board`, `P/shipments/pick`, `P/deliveries/{number}/commands`.
@@ -1688,7 +1688,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   navigation and shows the batch numbers; a board move of a group with a held batch changes no
   shipment. Run: `-run 'TestRelease|TestPick|TestShortPick|TestDeliveryGroup|TestHeldBatch'`. Must
   not: rewrite the per-shipment actions.
-- [x] (0986469b + the commit "Match supplier invoices per line") **H20 Invoices and the three-way match.** Goal: signature E. Needs: H18. Server: supplier
+- [x] 94e738b3 (after 0986469b) **H20 Invoices and the three-way match.** Goal: signature E. Needs: H18. Server: supplier
   invoice lines and charges, the `matching` settings record and `GET P/settings/matching`, the
   per-line match with reason codes, `dispute`, `accept-variance`, `void-duplicate`, the invoice
   `view`, the bulk plan `create-invoices`, `P/invoices/export.csv`. Client: `Api/Finance.elm`,
@@ -1701,7 +1701,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Bar completion
 
-- [x] (the commit "Let Harbor's customers and suppliers act by themselves") **H21 Live company and notifications.** Needs: H20. Server: `ticker.go` and `simulateStep`,
+- [x] e88dbeec **H21 Live company and notifications.** Needs: H20. Server: `ticker.go` and `simulateStep`,
   the `system` member and role, the `pinned` rule, `P/changes`, notification rows. Client: polling
   in `Main` (visible tab only), the "Live" mark with pause, the bell with `Indicator.count`,
   `Popover` + `NotificationCenter`, refresh of the open page by kind with `Remote.refresh` /
