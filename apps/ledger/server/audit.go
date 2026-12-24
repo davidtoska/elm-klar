@@ -104,7 +104,8 @@ func auditList(c *Ctx) *klar.List {
 	}
 	l.Search(c.str("q"), "summary", "action", "user_name")
 	c.dateFilter(l, "substr(at,1,10)")
-	if c.oneOf("entity", "account", "customer", "invoice", "journal", "period", "system", "user") {
+	if c.oneOf("entity", "account", "bank_batch", "bank_import", "bank_rule", "bank_transaction", "bill", "budget", "company", "customer", "invoice", "journal",
+		"payment_run", "period", "product", "reminder_run", "supplier", "system", "user", "vat_return") {
 		l.Where("entity = ?", c.str("entity"))
 	}
 	if v := c.str("user"); v != "" {

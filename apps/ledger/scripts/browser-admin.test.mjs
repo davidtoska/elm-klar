@@ -137,3 +137,32 @@ test('the audit drawer shows the fields of a customer edit', { timeout: 240000 }
   assert.ok(await page.evaluate(`document.body.innerText.includes('Renamed For Audit AS')`), 'and the new one');
   assert.ok(await page.evaluate(`!!document.getElementById('audit-export')`), 'the CSV button is there');
 });
+
+test('the audit log is filtered by a kind of object, and cleared again', { timeout: 120000 }, async () => {
+  await signInAs(VERA);
+  await open('/audit', 'Audit log');
+  const objects = () => page.evaluate(`[...document.querySelectorAll('table tbody tr')].map(r => r.querySelectorAll('td')[3]?.textContent.trim()).filter(Boolean)`);
+  await page.wait(`document.querySelectorAll('table tbody tr').length > 3`, 'the rows');
+  assert.ok(new Set((await objects()).map(o => o.replace(/ #\d+$/, ''))).size > 1, 'more than one kind to begin with');
+  await press(`document.getElementById('audit-entity')`);
+  await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.trim() === 'Bill')`, 'the kinds');
+  await press(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Bill')`);
+  await page.wait(`(() => { const c = [...document.querySelectorAll('table tbody tr')].map(r => r.querySelectorAll('td')[3]?.textContent.trim()).filter(Boolean); return c.length > 0 && c.every(o => /^Bill #\\d+$/.test(o)); })()`, 'only bills');
+  assert.match(await page.evaluate(`document.getElementById('audit-export').getAttribute('href')`), /entity=bill/);
+  // The dates go with it: the last day of the test's clock has a sign-in and the seed, no more than that.
+  await press(`document.getElementById('audit-range-from')`);
+  await page.send('Input.insertText', { text: '2026-12-14' });
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await page.wait(`/from=2026-12-14/.test(document.getElementById('audit-export').getAttribute('href'))`, 'the first date in the filter');
+  await page.wait(`![...document.querySelectorAll('table tbody tr')].some(r => /^Bill #/.test(r.querySelectorAll('td')[3]?.textContent.trim() ?? ''))`, 'no bill after the last day');
+  await page.evaluate(`document.getElementById('audit-entity').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  await page.wait(`!/entity=/.test(document.getElementById('audit-export').getAttribute('href'))`, 'the kind cleared');
+  assert.deepEqual(problems(page, /401|403/), []);
+});
+
+// A real press in the middle of the element an expression finds.
+async function press(expression) {
+  const at = await page.evaluate(`(() => { const e = ${expression}; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+}

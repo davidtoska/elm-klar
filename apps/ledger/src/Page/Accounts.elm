@@ -304,7 +304,7 @@ view context model =
         , actions = ListKit.newButton context "account.manage" Route.AccountNew (Copy.newAccount locale)
         }
         (Splitter.view SplitMsg
-            [ Splitter.height 620, Splitter.settings settings ]
+            [ Splitter.height 620, Splitter.stackBelow 700, Splitter.settings settings ]
             model.split
             [ Splitter.pane (Words.chartPane locale) (viewTree settings model) |> Splitter.minPixels 260
             , Splitter.pane (Words.detailPane locale) (viewDetail context model) |> Splitter.minPixels 320

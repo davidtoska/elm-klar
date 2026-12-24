@@ -171,22 +171,22 @@ compareLabel =
 
 compareNone : Locale -> String
 compareNone =
-    t "Nothing" "Ingenting"
+    t "None" "Ingen"
 
 
 comparePrevious : Locale -> String
 comparePrevious =
-    t "Previous period" "Forrige periode"
+    t "Previous" "Forrige"
 
 
 compareLastYear : Locale -> String
 compareLastYear =
-    t "Same period last year" "Samme periode i fjor"
+    t "Last year" "I fjor"
 
 
 compareLastMonth : Locale -> String
 compareLastMonth =
-    t "Last month end" "Forrige månedsslutt"
+    t "Last month" "Forrige måned"
 
 
 exportCsv : Locale -> String

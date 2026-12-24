@@ -437,12 +437,11 @@ checklistCard settings model _ =
 
                   else
                     Badge.status Theme.Success (P.passes locale)
-                , Html.span [] [ Html.text (P.itemLabel locale item) ]
                 , if item.failing then
                     Link.view [ Link.settings settings ] (Link.internal item.href) (P.itemLabel locale item)
 
                   else
-                    Html.text ""
+                    Html.span [] [ Html.text (P.itemLabel locale item) ]
                 ]
     in
     Card.view [ Card.title (P.checklistTitle locale), Card.headingLevel 2, Card.id "period-checklist-card" ]

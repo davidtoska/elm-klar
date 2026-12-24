@@ -415,13 +415,13 @@ view settings model =
                     [ emptyCompany settings ]
 
                 else
-                    [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                    [ Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
                         [ card (Reports.dashRevenueExpenses locale) (revenueChart settings model)
                         , card (Reports.dashAged locale) (agedChart settings model)
                         , card (T.forecastTitle locale) (forecastChart settings model)
                         , card (T.costClassesTitle locale) (classesChart settings model)
                         ]
-                    , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                    , Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
                         [ forYouCard settings model
                         , closeCard settings model
                         ]

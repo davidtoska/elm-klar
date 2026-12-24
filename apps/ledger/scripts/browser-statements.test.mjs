@@ -85,9 +85,31 @@ test('S19 same period last year shows last year, not zeros; the comparison is a 
   const answer = (await api(app.url, cookie, 'GET', '/api/reports/profit-loss?from=2026-01-01&to=2026-12-13&compare=lastYear')).body;
   assert.ok(answer.compareTotals.revenue > 0, 'last year has revenue');
   assert.equal(answer.compareFrom, '2025-01-01');
-  await page.evaluate(`[...document.querySelectorAll('label,button,[role=radio]')].find(e => e.textContent.trim() === 'Nothing')?.click()`);
+  await page.evaluate(`[...document.querySelectorAll('label,button,[role=radio]')].find(e => e.textContent.trim() === 'None')?.click()`);
   await page.wait(`location.search.includes('compare=none')`, 'the comparison in the address');
   await page.wait(`!document.querySelector('main').innerText.includes('Comparison')`, 'no comparison column');
+});
+
+// The words of the tiles and cells that show less than they hold, and the tiles without an amount.
+const unreadable = () => page.evaluate(`(() => {
+  const out = [];
+  for (const id of ['pl-revenue', 'pl-gross', 'pl-operating', 'pl-result', 'bs-assets', 'bs-liabilities', 'bs-equity']) {
+    const tile = document.getElementById(id);
+    if (tile && !/kr\\s*[\\d,]+\\.\\d\\d/.test(tile.innerText)) out.push(id + ': ' + tile.innerText.replace(/\\s+/g, ' '));
+  }
+  for (const e of document.querySelectorAll('table *')) {
+    if (/\\d\\.\\d\\d/.test(e.textContent) && getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) out.push(e.textContent.trim().slice(0, 60));
+  }
+  return out;
+})()`);
+
+test('with a comparison every tile keeps its amount, and no sum is cut at 1280 px', { timeout: 120000 }, async () => {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const [path, heading, tiles] of [['/reports/profit-loss?from=2026-01-01&to=2026-12-13&compare=previous', 'Profit and loss', 4], ['/reports/balance-sheet?at=2026-12-13&compare=lastYear', 'Balance sheet', 3], ['/reports/trial-balance', 'Trial balance', 0]]) {
+    await open(path, heading);
+    assert.equal(await page.evaluate(`document.querySelectorAll('[id^="pl-"][id$="revenue"],#pl-gross,#pl-operating,#pl-result,#bs-assets,#bs-liabilities,#bs-equity').length`), tiles, `the tiles of ${heading}`);
+    assert.deepEqual(await unreadable(), [], heading);
+  }
 });
 
 test('S19 trial balance is Balanced, exports and prints; the balance sheet is Balanced in each seeded year', { timeout: 180000 }, async () => {

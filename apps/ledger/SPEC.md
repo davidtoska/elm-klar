@@ -79,7 +79,7 @@ State per screen: `built`, `partial: what is missing`, `planned (slice)`. Everyt
 | `/invoices/new`, `/invoices/:id/edit` | Invoice editor | built (2026-12-16, S13; B19 L21 finished it: the new-customer `Modal` from the customer select, Delete draft with a `ConfirmDialog` on the invoice page, the totals as `Ledger.InvoiceTotals` held to the server by six shared vectors, J11; quantity stays whole, 2026-12-16): customer `Select.serverSearch`, dates (due follows the customer's terms until typed), currency and rate from `/api/rates/on`, lines as `Spec.rows` with a product `Select.serverSearch` (hits kept by search text) that fills description, unit, price, account and VAT code; account and VAT code columns only with `ledger.read`; side card with totals per VAT rate (and in NOK when foreign); the server's `warnings` as an `Alert`; 409 shows an `Alert` with Reload; `LeaveGuard`; Edit and "Copy to new draft" on the invoice page, "New invoice" on the list and the customer page. Left: the new-customer `Modal`, whole quantities only (no `quantity_milli`), `Ledger.Vat` not used for the side totals, Delete draft |
 | `/print/invoice/:id` | Invoice print | built (2026-12-16, S12): no shell, light, in the customer's language, seller with `Org.nr. NO ... MVA` and Foretaksregisteret, KID, bank account, lines, VAT per code, total; `printPage` port, `public/print.css` |
 | `/periods` | Periods | built (S21): status filter, request/approve/reject in a dialog, the label links to the workspace |
-| `/audit` | Audit log | built (S22): needs `audit.read`; row drawer with the field diff (`Diff.fields`), CSV export; filters entity, dates, search over user, action and detail |
+| `/audit` | Audit log | built (S22): needs `audit.read`; row drawer with the field diff (`Diff.fields`), CSV export; filters kind of object (all 19 kinds, a `Select`), dates, search over user, action and detail |
 | `/settings` | Settings | built (language, mode, density, who is signed in; kept per user on the server and in localStorage) |
 | any other address | Not found, inside the shell | built |
 | a route the role may not open | No access, names the permission | built |
@@ -159,8 +159,8 @@ gross, the server posts the net on the line and the tax on the code's VAT accoun
 and a reverse-charge code adds the input/output pair. A VAT code must exist and fit the account kind (output on
 revenue, input and reverse on expense or asset). Accounts 1500 and 2400 (control accounts) are refused for manual
 posting, on the line (`lines.N.accountId`). A reversal is dated on or after the entry, needs a reason, is refused with
-403 `sameUser` for the entry's author unless the user is admin, and sets `reversed_by_id`. Not built: 409
-`vatTermFiled` (no VAT terms until S20). `exchange_rates` (currency, rate_date, rate_ppm, source) is filled by the seed
+403 `sameUser` for the entry's author unless the user is admin, and sets `reversed_by_id`. A line with a VAT code dated in a
+filed term is refused with 409 `vatTermFiled` (S20). `exchange_rates` (currency, rate_date, rate_ppm, source) is filled by the seed
 with one synthetic rate per currency and day; `GET /api/rates?currency=&from=&to=` and `GET /api/rates/on?currency=&date=`
 (latest on or before; NOK is 1; 404 `noRate`). `GET /api/journal` filters: `source` (manual, opening, invoice,
 credit_note, payment, bank, vat), `status`, `currency`, `accountId`, `author` (user id), `numberFrom`, `numberTo`

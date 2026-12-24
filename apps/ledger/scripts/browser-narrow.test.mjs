@@ -60,17 +60,20 @@ test('C14 narrow: 390 px, no route scrolls sideways outside a table and every pa
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const wide = [];
   const bad = [];
+  const cut = [];
   for (const path of await routes()) {
     await visit(path);
     const over = await page.evaluate(`document.documentElement.scrollWidth - window.innerWidth`);
     if (over > 1) wide.push(`${path} +${over}px`);
     const found = await checkPage(page);
     if (found.length) bad.push(`${path}: ${found.join('; ')}`);
+    for (const word of await page.evaluate(`[...document.querySelectorAll('[role=radiogroup] *')].filter(e => getComputedStyle(e).textOverflow === 'ellipsis' && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim())`)) cut.push(`${path}: ${word}`);
   }
   // Back to the size browser() starts with: clearing the override leaves a 500 px window in headless Chrome.
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
   await new Promise(done => setTimeout(done, 500)); // the page settles at its width before the next click
   assert.deepEqual(wide, [], 'nothing scrolls sideways');
+  assert.deepEqual(cut, [], 'every choice can be read');
   assert.deepEqual(bad, [], 'every route passes the page checks');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });

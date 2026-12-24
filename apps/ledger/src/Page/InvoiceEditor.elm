@@ -689,16 +689,18 @@ view settings allowed model =
         [ Ui.pageHeader settings { title = title, subtitle = "", back = Just ( cancel, Copy.invoices locale ), actions = [], badges = [] }
         , InvoiceSide.warnings settings model.id model.warnings
         , InvoiceSide.conflict settings Reload model.conflict
-        , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
-            [ Card.view [ Card.title title, Card.headingLevel 2, Card.id "invoice-editor-body" ]
-                (if model.loaded == Remote.NotAsked then
-                    frame ()
+        , Layout.grid [ Layout.columns 4, Layout.minColumn 300, Layout.gap 4 ]
+            [ Layout.stack [ Layout.columnSpan 3 ]
+                [ Card.view [ Card.title title, Card.headingLevel 2, Card.id "invoice-editor-body" ]
+                    (if model.loaded == Remote.NotAsked then
+                        frame ()
 
-                 else
-                    RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
-                        model.loaded
-                        frame
-                )
+                     else
+                        RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+                            model.loaded
+                            frame
+                    )
+                ]
             , InvoiceSide.view settings (Form.get fields.currency model.form |> Maybe.withDefault "NOK") (F.currentRate model.form) (InvoiceTotals.totals (InvoiceSide.totalLines { mayCode = mayCode, foreign = isForeign model, vatCodes = Remote.toMaybe model.editor |> Maybe.map .vatCodes |> Maybe.withDefault [], productBp = \id -> findProduct model id |> Maybe.map .vatBp } (Form.rowFields fields.lines model.form) model.form))
             ]
         ]

@@ -147,3 +147,28 @@ func TestAuditListFilters(t *testing.T) {
 	}
 	_ = strings.TrimSpace
 }
+
+// Every kind of object that stands in the log can be chosen in its filter; a report's export is
+// logged under the report's own name and is found by the search instead.
+func TestAuditFilterKnowsEveryKind(t *testing.T) {
+	h := newHarness(t, 10)
+	kinds := []string{"account", "bank_batch", "bank_import", "bank_rule", "bank_transaction", "bill", "budget", "company", "customer", "invoice", "journal",
+		"payment_run", "period", "product", "reminder_run", "supplier", "system", "user", "vat_return"}
+	for _, kind := range kinds {
+		r := h.get("auditor", "/api/audit?entity="+kind)
+		if r.status != 200 {
+			t.Errorf("%s: %d %v", kind, r.status, r.body)
+		}
+		for _, row := range r.items() {
+			if row["entity"] != kind {
+				t.Errorf("%s: a row of %v", kind, row["entity"])
+			}
+		}
+	}
+	if len(h.get("auditor", "/api/audit?entity=bill").items()) == 0 {
+		t.Fatal("the seeded bills are not found")
+	}
+	if r := h.get("sales", "/api/audit?entity=bill"); r.status != 403 {
+		t.Fatalf("sales: %d", r.status)
+	}
+}

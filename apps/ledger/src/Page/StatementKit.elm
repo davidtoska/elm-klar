@@ -10,6 +10,7 @@ module Page.StatementKit exposing
     , query
     , rangeValue
     , statusBadge
+    , sumOf
     )
 
 {-| What the three statements share (S19): the address (`?from=&to=&at=&compare=`), the link
@@ -24,6 +25,7 @@ import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Money as Money exposing (Money)
 import Klar.Settings exposing (Settings)
+import Klar.Table as Table
 import Klar.Theme as Theme
 import Ui
 import Url
@@ -126,6 +128,19 @@ statusBadge ok text =
             Theme.Danger
         )
         text
+
+
+{-| The sum of a column in NOK, on each group and in the totals row, written as the amounts above it.
+-}
+sumOf : Settings -> (row -> Money) -> Table.ColumnAttribute row msg
+sumOf settings get =
+    -- KLAR GAP: Table.footerSum writes "SUM NOK 6,952,620.35" and cuts it in a column that fits the amount
+    Table.footer
+        (\rows ->
+            Money.sum Money.nok (List.map get rows)
+                |> Result.map (Ui.amount settings)
+                |> Result.withDefault ""
+        )
 
 
 {-| Change in percent of the comparison, "-" when there is nothing to compare with.

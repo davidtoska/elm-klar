@@ -173,7 +173,7 @@ columns settings trial =
             Settings.locale settings
 
         amount name get id =
-            Table.money (Table.columnId id) name get [ Table.footerSum, Table.cell (\r -> Kit.amountLink settings (Kit.ledgerHref r.accountId trial.from trial.to) (get r)) ]
+            Table.money (Table.columnId id) name get [ Kit.sumOf settings get, Table.cell (\r -> Kit.amountLink settings (Kit.ledgerHref r.accountId trial.from trial.to) (get r)) ]
     in
     [ Table.text (Table.columnId "class") (S.colAccount locale) (\r -> classLabel settings (classKey r)) [ Table.hiddenByDefault ]
     , Table.text (Table.columnId "code") (S.colAccount locale) .code [ Table.width 100 ]

@@ -110,7 +110,7 @@ func (e *seedEnv) billPurchase(date time.Time, net int64, account, who string, a
 		kid += mod10(kid)
 	}
 	b, err := e.writeBill(seedBill{supplier: e.suppliers[who], name: who, ref: fmt.Sprintf("%d", 20_000+e.billNo), date: e.day(billed), due: e.day(date.AddDate(0, 0, e.billNo%3)),
-		text: "Goods for resale", account: e.ids[account], vat: "1", net: net, kid: kid, author: author, at: e.at, approve: true})
+		text: "Goods for resale", account: e.ids[account], vat: "1", net: net, kid: kid, author: author, at: billed.Add(10 * time.Hour).Format(time.RFC3339), approve: true})
 	if err != nil {
 		return err
 	}

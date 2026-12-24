@@ -326,8 +326,8 @@ rowColumns settings =
             )
         ]
     , Table.text (Table.columnId "name") (V.colName locale) (Kit.nameOf locale) [ Table.unsortable, Table.minWidth 220 ]
-    , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable, Table.footerSum, Table.width 180 ]
+    , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable, Kit.sumOf settings .basis, Table.cell (.basis >> Ui.amount settings >> Html.text) ]
+    , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable, Kit.sumOf settings .tax, Table.cell (.tax >> Ui.amount settings >> Html.text), Table.width 180 ]
     ]
 
 

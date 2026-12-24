@@ -23,7 +23,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
-import Klar.SegmentedControl as SegmentedControl
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
@@ -33,7 +33,7 @@ import Url.Builder
 
 type alias Model =
     { list : ServerList.State Int Api.Reports.AuditRow
-    , entity : String
+    , entity : Select.State String
     , range : DateRangePicker.State
     , drawer : Drawer.State
     , opened : Maybe Api.Reports.AuditRow
@@ -43,7 +43,7 @@ type alias Model =
 type Msg
     = ListMsg (ServerList.Msg Api.Reports.AuditRow)
     | Answer ServerList.Request (Result Api.Failure (ServerList.Answer Api.Reports.AuditRow))
-    | EntityChosen String
+    | EntityMsg (Select.Msg String)
     | RangeMsg DateRangePicker.Msg
     | Open Api.Reports.AuditRow
     | DrawerMsg Drawer.Msg
@@ -55,12 +55,13 @@ init =
         step =
             ServerList.init "audit" []
     in
-    follow { list = step.state, entity = "", range = DateRangePicker.init "audit-range", drawer = Drawer.init "audit-drawer", opened = Nothing } step
+    follow { list = step.state, entity = Select.init "audit-entity", range = DateRangePicker.init "audit-range", drawer = Drawer.init "audit-drawer", opened = Nothing }
+        { step | state = ServerList.setParamNames [ "entity", "from", "to" ] step.state }
 
 
 filters : Model -> List ( String, String )
 filters model =
-    [ ( "entity", model.entity )
+    [ ( "entity", Select.value model.entity |> Maybe.withDefault "" )
     , ( "from", DateRangePicker.from model.range |> Maybe.map Date.toIso |> Maybe.withDefault "" )
     , ( "to", DateRangePicker.to model.range |> Maybe.map Date.toIso |> Maybe.withDefault "" )
     ]
@@ -79,7 +80,7 @@ follow model step =
                 (\request ->
                     Api.request
                         { method = "GET"
-                        , path = Api.listUrlWith "audit" (filters next) request
+                        , path = Api.listUrlWith "audit" request.params request
                         , key = ""
                         , body = Nothing
                         , decoder = Api.Json.answer Api.Reports.auditRowDecoder
@@ -97,7 +98,7 @@ restart : Model -> ( Model, Cmd Msg, Effect )
 restart model =
     let
         ( next, cmd ) =
-            follow model (ServerList.mapTable (Table.setPage 1) model.list)
+            follow model (ServerList.setParams (filters model) model.list)
     in
     ( next, cmd, NoEffect )
 
@@ -132,29 +133,34 @@ update msg model =
             in
             ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
 
-        EntityChosen entity ->
-            restart { model | entity = entity }
+        EntityMsg inner ->
+            let
+                ( entity, cmd ) =
+                    Select.update inner model.entity
+            in
+            filtered model { model | entity = entity } (Cmd.map EntityMsg cmd)
 
         RangeMsg inner ->
             let
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
-
-                changed =
-                    filters { model | range = range } /= filters model
-
-                next =
-                    { model | range = range }
             in
-            if changed then
-                let
-                    ( restarted, restartCmd, effect ) =
-                        restart next
-                in
-                ( restarted, Cmd.batch [ Cmd.map RangeMsg cmd, restartCmd ], effect )
+            filtered model { model | range = range } (Cmd.map RangeMsg cmd)
 
-            else
-                ( next, Cmd.map RangeMsg cmd, NoEffect )
+
+{-| Asks again when the step of a filter control changed what the list is filtered by.
+-}
+filtered : Model -> Model -> Cmd Msg -> ( Model, Cmd Msg, Effect )
+filtered before next cmd =
+    if filters next == filters before then
+        ( next, cmd, NoEffect )
+
+    else
+        let
+            ( restarted, restartCmd, effect ) =
+                restart next
+        in
+        ( restarted, Cmd.batch [ cmd, restartCmd ], effect )
 
 
 plain : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Effect )
@@ -174,7 +180,7 @@ columns settings =
     , Table.text (Table.columnId "entity")
         (Reports.colEntity (Settings.locale settings))
         (\a ->
-            a.entity
+            Copy.Trail.entity (Settings.locale settings) a.entity
                 ++ (case a.entityId of
                         Just id ->
                             " #" ++ String.fromInt id
@@ -186,12 +192,6 @@ columns settings =
         [ Table.width 140 ]
     , Table.text (Table.columnId "detail") (Reports.colDetail (Settings.locale settings)) (.detail >> Copy.Trail.detail (Settings.locale settings)) [ Table.unsortable, Table.minWidth 260 ]
     ]
-
-
-entityOptions : Settings -> List (SegmentedControl.Option String)
-entityOptions settings =
-    SegmentedControl.option "" (Reports.filterAll (Settings.locale settings))
-        :: List.map (\name -> SegmentedControl.option name name) [ "journal", "invoice", "account", "customer", "period", "user", "system" ]
 
 
 view : Settings -> Model -> Html Msg
@@ -214,13 +214,15 @@ view settings model =
             , badges = []
             }
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-            [ SegmentedControl.view
-                [ SegmentedControl.settings settings
-                , SegmentedControl.label (Reports.filterEntity (Settings.locale settings))
-                , SegmentedControl.id "audit-entity"
-                , SegmentedControl.options (entityOptions settings)
-                , SegmentedControl.selected model.entity
-                , SegmentedControl.onChange EntityChosen
+            [ Layout.stack [ Layout.width 240 ]
+                [ Select.view EntityMsg
+                    [ Select.settings settings
+                    , Select.label (Reports.filterEntity (Settings.locale settings))
+                    , Select.placeholder (Reports.filterAll (Settings.locale settings))
+                    , Select.options (List.map (\code -> Select.option code (Copy.Trail.entity (Settings.locale settings) code)) Copy.Trail.entities)
+                    , Select.clearable
+                    ]
+                    model.entity
                 ]
             , DateRangePicker.view RangeMsg
                 [ DateRangePicker.label (Reports.dateFrom (Settings.locale settings) ++ " - " ++ Reports.dateTo (Settings.locale settings))

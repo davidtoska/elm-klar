@@ -1,4 +1,4 @@
-module Copy.Trail exposing (action, detail)
+module Copy.Trail exposing (action, detail, entities, entity)
 
 {-| What a line of a record's history says happened. The audit log itself keeps the codes, which is
 what its search and its filter use.
@@ -14,6 +14,46 @@ action locale code =
     Dict.get code names
         |> Maybe.map (Locale.pick locale)
         |> Maybe.withDefault code
+
+
+{-| The codes of the objects the audit log can be filtered by; the server knows the same list.
+-}
+entities : List String
+entities =
+    List.map Tuple.first objects
+
+
+entity : Locale -> String -> String
+entity locale code =
+    objects
+        |> List.filter (\( key, _ ) -> key == code)
+        |> List.head
+        |> Maybe.map (Tuple.second >> Locale.pick locale)
+        |> Maybe.withDefault code
+
+
+objects : List ( String, { en : String, nb : String } )
+objects =
+    [ ( "journal", { en = "Journal entry", nb = "Bilag" } )
+    , ( "invoice", { en = "Invoice", nb = "Faktura" } )
+    , ( "customer", { en = "Customer", nb = "Kunde" } )
+    , ( "reminder_run", { en = "Reminder run", nb = "Purrekjøring" } )
+    , ( "product", { en = "Product", nb = "Produkt" } )
+    , ( "bill", { en = "Bill", nb = "Regning" } )
+    , ( "payment_run", { en = "Payment run", nb = "Betalingskjøring" } )
+    , ( "supplier", { en = "Supplier", nb = "Leverandør" } )
+    , ( "account", { en = "Account", nb = "Konto" } )
+    , ( "bank_transaction", { en = "Bank line", nb = "Banklinje" } )
+    , ( "bank_batch", { en = "Bank batch", nb = "Bankbunke" } )
+    , ( "bank_import", { en = "Bank import", nb = "Bankimport" } )
+    , ( "bank_rule", { en = "Bank rule", nb = "Bankregel" } )
+    , ( "budget", { en = "Budget", nb = "Budsjett" } )
+    , ( "vat_return", { en = "VAT return", nb = "Mva-melding" } )
+    , ( "period", { en = "Period", nb = "Periode" } )
+    , ( "user", { en = "User", nb = "Bruker" } )
+    , ( "company", { en = "Company", nb = "Firma" } )
+    , ( "system", { en = "System", nb = "System" } )
+    ]
 
 
 {-| The text of a line as the log keeps it, with its amounts and its fixed words in the language.
