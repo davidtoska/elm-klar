@@ -1961,7 +1961,8 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] X1 (41be456e) Customer CSV import: `customer.import` for leads, migration 27, check and confirm, TestImport*, browser-import 3 cases. `FileDrop` instead of `UploadQueue`: one file at a time.
 - [x] X2 (fc87439e) Customer survey: link on the rating card, `/survey/<token>` without an account, migration 26, TestSurvey*, browser-survey 3 cases.
 - [x] X3 (4c5f6d59) Agent shift plan: `shift.write` for leads, migration 28, week, coverage, round robin puts those on shift first, TestShift*, TestRoundRobinReadsShifts, browser-shifts 3 cases.
-- [x] X4 (HASH4) A desk without demo data (not in the plan; found in round 4): `--create-admin`, `POST /api/queues`, `POST /api/organisations`, "New queue", `/organisations/new`; TestRealDeskFromNothing, TestCreateAdminRefusals, TestCreateOrganisation, TestCreateQueue, browser-desk 3 cases.
+- [x] X4 (0b9d8a02) A desk without demo data (not in the plan; found in round 4): `--create-admin`, `POST /api/queues`, `POST /api/organisations`, "New queue", `/organisations/new`; TestRealDeskFromNothing, TestCreateAdminRefusals, TestCreateOrganisation, TestCreateQueue, browser-desk 3 cases.
+- [x] X5 (HASH5) Passwords (not in the plan): `PUT /api/me/password` and the Password tab in Settings, `PUT /api/users/{id}/password` and the card on the user page; TestChangeOwnPassword, TestResetPassword, browser-desk 1 case.
 
 Discovered:
 

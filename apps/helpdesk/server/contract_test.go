@@ -142,6 +142,8 @@ var routeTests = map[string]string{
 	"GET /api/session":                             "TestSignInAndSession",
 	"DELETE /api/session":                          "TestSignInAndSession",
 	"PUT /api/preferences":                         "TestEveryWriteIsAudited",
+	"PUT /api/me/password":                         "TestChangeOwnPassword",
+	"PUT /api/users/{id}/password":                 "TestResetPassword",
 	"PUT /api/me":                                  "TestProfile",
 	"GET /api/roles":                               "TestRolesAndPermissionTable",
 	"GET /api/counts":                              "TestCounts",

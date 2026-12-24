@@ -5,7 +5,7 @@ SQLite. See [SPEC.md](SPEC.md) for the screens, roles and data model, and
 [FINDINGS.md](FINDINGS.md) for what the application found missing or awkward in Klar.
 
 All planned slices are built (S1 to S44; the plan is `plans/apps/helpdesk.md`). So are the optional extras
-X1 (import of customers from CSV), X2 (a public survey page), X3 (a shift plan) and X4 (a desk without demo data).
+X1 (import of customers from CSV), X2 (a public survey page), X3 (a shift plan), X4 (a desk without demo data) and X5 (changing and resetting passwords).
 
 ## The guided tour
 
@@ -75,7 +75,8 @@ One program holds everything, the client and its files included (`public/embed.g
     <folder>/helpdesk --db <folder>/helpdesk.sqlite
 
 The first of the two runs asks for a password, makes the administrator, one queue, the SLA plans and a few contact reasons, and
-stops. Sign in and add queues, users, organisations and customers in the app. The server listens on a loopback address only, so
+stops. Sign in and add queues, users, organisations and customers in the app. A colleague changes the password you gave them under
+Settings; one who has lost it gets a new one from you on their user page. The server listens on a loopback address only, so
 put a proxy that ends TLS in front of it on the same machine. Copy the database (with its `-wal` file) to back it
 up. Migrations run at start, each once; an older program refuses a newer database.
 
@@ -95,9 +96,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 219 functions, 80 % (measured before X1 to X4); `-short` takes 33 to 36 s with other builds running (it was 117 to 168 s before the tests shared one seeded database) and **was not measured alone** |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 221 functions, 80 % (measured before X1 to X4); `-short` takes 33 to 36 s with other builds running (it was 117 to 168 s before the tests shared one seeded database) and **was not measured alone** |
 | elm-test | 35 | 120 |
-| Browser | 43 cases | 130 cases in 28 files; the time of all files together was not measured |
+| Browser | 43 cases | 131 cases in 28 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |

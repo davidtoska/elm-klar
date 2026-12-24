@@ -461,7 +461,8 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 ## Slice X4 (a desk without demo data)
 
 - Nothing in the ten plans says how a real installation gets its first user, and klar-go has no word for it. The command, the password on standard input and the guard against `--demo` are 60 lines here (`server/desk_start.go`) that every application needs. A `klar.FirstUser` or a recipe in `doc.go` would give them to all.
-- `Chart.gauge` with `0 / 0` and `emptyText` is the right answer for "nothing measured", and the document says it well. `Stat` has no such thing: `Stat.decimal 1 (0 / 0)` is not described, so the dash is written by hand with `Stat.value "-"`.
+- `Chart.gauge` with `0 / 0` and `emptyText` is the right answer for "nothing measured", and the document says it well. `Stat.decimal` writes a dash for it too, but keeps the unit ("– %"), so the SLA report writes `Stat.value "-"` by hand.
 - The same form for new and existing took one `Maybe` less than feared: `Form.Spec` did not care where its first values came from.
 - At 390 px the bullet of `Form.summary` stands beside the second line when a message wraps.
+- A form that must be empty after a save (a password) has no word for it. `Form.finish` makes the saved values the baseline, `set ""` afterwards leaves the touched required field in error, and `revert` clears that together with the success text, which its document does not say. The page keeps its own `changed : Bool` and `Alert` (`Page/Password.elm`, X5).
 - SQLite plans a prepared statement again for each new value when a bare `?` meets a table with partial indexes or a join; `=+?` stops it. A walk over many rows with klar-go pays five times the price without knowing. Worth a line in `doc.go`; so is `PRAGMA cache_size` for bulk work (the default 2 MiB).

@@ -36,6 +36,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.Password as Password
 import Route
 
 
@@ -77,6 +78,7 @@ type alias State =
     , notice : Maybe String
     , key : Maybe String
     , writes : Int
+    , password : Password.State
     }
 
 
@@ -92,6 +94,7 @@ type Msg
     | CancelDeactivate
     | Reactivate
     | Changed (Result Api.Failure Admin.Saved)
+    | PasswordMsg Password.Msg
     | Retry
 
 
@@ -105,6 +108,7 @@ init l =
     , notice = Nothing
     , key = Nothing
     , writes = 0
+    , password = Password.init
     }
 
 
@@ -260,6 +264,13 @@ update l seed msg state =
 
         Changed (Err error) ->
             ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, Api.expired error )
+
+        PasswordMsg inner ->
+            let
+                ( password, cmd, expired ) =
+                    Password.update l seed (Password.Person state.id) inner state.password
+            in
+            ( { state | password = password }, Cmd.map PasswordMsg cmd, expired )
 
         Retry ->
             let
@@ -431,6 +442,11 @@ body settings selfId state person =
                     ]
                 ]
             ]
+        , if self || not person.active then
+            Html.text ""
+
+          else
+            Password.view settings (Password.Person person.id) state.password |> Html.map PasswordMsg
         , if self then
             Alert.view [ Alert.tone Theme.Info, Alert.settings settings ]
                 (Copy.p l "Du kan ikke endre din egen rolle eller deaktivere deg selv." "You cannot change your own role or deactivate yourself.")

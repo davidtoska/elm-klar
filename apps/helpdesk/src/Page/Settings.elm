@@ -1,7 +1,7 @@
 module Page.Settings exposing (Msg, Out(..), State, init, open, update, view)
 
 {-| The settings screen: tabs Profile (name, signature, availability, saved with
-`PUT /api/me`) and Appearance (language, colour mode, density, single-key shortcuts). The
+`PUT /api/me`), Password and Appearance (language, colour mode, density, single-key shortcuts). The
 appearance messages are Main's, handed in.
 -}
 
@@ -26,10 +26,12 @@ import Klar.Tabs as Tabs
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Password as Password
 
 
 type Tab
     = ProfileTab
+    | PasswordTab
     | AppearanceTab
     | NotificationsTab
 
@@ -49,6 +51,7 @@ type alias State =
     , saving : Bool
     , saved : Bool
     , writes : Int
+    , password : Password.State
     }
 
 
@@ -59,6 +62,7 @@ type Msg
     | SetAvailability String
     | Save
     | GotSaved (Result Api.Failure ())
+    | PasswordMsg Password.Msg
 
 
 init : State
@@ -71,6 +75,7 @@ init =
     , saving = False
     , saved = False
     , writes = 0
+    , password = Password.init
     }
 
 
@@ -78,7 +83,7 @@ init =
 -}
 open : Session.User -> State -> State
 open user state =
-    { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False }
+    { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False, password = Password.init }
 
 
 update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
@@ -114,6 +119,20 @@ update l seed msg state =
                 (D.succeed ())
                 GotSaved
             , Stay
+            )
+
+        PasswordMsg inner ->
+            let
+                ( password, cmd, expired ) =
+                    Password.update l seed Password.Own inner state.password
+            in
+            ( { state | password = password }
+            , Cmd.map PasswordMsg cmd
+            , if expired then
+                Expired
+
+              else
+                Stay
             )
 
         GotSaved (Ok ()) ->
@@ -152,6 +171,7 @@ view toMsg settings state notice msgs =
             , Tabs.settings settings
             , Tabs.tabs
                 [ Tabs.tab ProfileTab (Copy.p l "Profil" "Profile") |> Tabs.withPanel (\_ -> profile toMsg settings state)
+                , Tabs.tab PasswordTab (Copy.p l "Passord" "Password") |> Tabs.withPanel (\_ -> Password.view settings Password.Own state.password |> Html.map (PasswordMsg >> toMsg))
                 , Tabs.tab AppearanceTab (Copy.p l "Utseende" "Appearance") |> Tabs.withPanel (\_ -> appearance settings msgs)
                 , Tabs.tab NotificationsTab (Copy.p l "Varsler" "Notifications") |> Tabs.withPanel (\_ -> notificationTab settings msgs)
                 ]

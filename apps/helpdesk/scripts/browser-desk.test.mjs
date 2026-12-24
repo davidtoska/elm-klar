@@ -170,3 +170,42 @@ test('X4 An agent sees neither New queue nor New organisation, and the server re
   assert.equal((await api(server.url, cookie, 'POST', '/api/organisations', { name: 'Mine', plan: 'standard', mrrMinor: 0 })).status, 403);
   assert.equal((await api(server.url, cookie, 'POST', '/api/queues', { name: 'Mine' })).status, 403);
 });
+
+test('X5 Per changes his password and stays signed in; the administrator gives him a new one and he is signed out', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  await signIn(PER, '/settings');
+  await page.wait('Array.from(document.querySelectorAll("[role=tab]")).some(t => t.textContent.trim() === "Password")', 'the tabs');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim() === "Password").click()');
+  await page.wait('!!document.querySelector("#password-form")', 'the form');
+  await fill(page, 'Current password', 'not-his-password');
+  await fill(page, 'New password', 'pers-second-password');
+  await page.click('#password-save');
+  await see('This is not your current password.');
+  assert.deepEqual(await checkPage(page), []);
+  await shot('password');
+  await fill(page, 'Current password', PER.password);
+  await page.click('#password-save');
+  await see('Password changed.');
+  assert.equal(await page.evaluate('Array.from(document.querySelectorAll("#password-form input")).map(i => i.value).join("")'), '', 'nothing is left in the fields');
+  assert.equal(await page.evaluate('document.querySelectorAll("#password-form [aria-invalid=true]").length'), 0, 'the emptied fields are not in error');
+  await open('/tickets');
+  await see('Wrong amount on the invoice');
+
+  await signIn(KARI, '/admin/users');
+  await page.wait(`Array.from(document.querySelectorAll("tbody a")).some(a => a.textContent.includes(${JSON.stringify(PER.name)}))`, 'Per in the list');
+  await page.evaluate(`Array.from(document.querySelectorAll("tbody a")).find(a => a.textContent.includes(${JSON.stringify(PER.name)})).click()`);
+  await page.wait('!!document.querySelector("#password-form")', 'the card on the user page');
+  const cookie = await sessionCookie(server.url, PER.email, 'pers-second-password');
+  assert.equal(await page.evaluate('document.querySelectorAll("#password-form input").length'), 1, 'the administrator is not asked for his old one');
+  await fill(page, 'New password', 'short');
+  await page.click('#password-save');
+  await page.wait('document.querySelectorAll("#password-form [aria-invalid=true]").length === 1', 'too short');
+  await fill(page, 'New password', 'given-by-an-administrator');
+  await page.click('#password-save');
+  await see('Password changed.');
+  assert.equal(await page.evaluate('document.querySelectorAll("#password-form [aria-invalid=true]").length'), 0, 'the emptied field is not in error');
+  await shot('user');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/tickets')).status, 401, 'his session has ended');
+  await signIn({ ...PER, password: 'given-by-an-administrator' });
+  assert.deepEqual(problems(page, /status of 4(01|04|22)/), []);
+});

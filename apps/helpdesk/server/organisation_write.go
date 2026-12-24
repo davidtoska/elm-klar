@@ -203,11 +203,11 @@ type organisationInput struct {
 	// Name and Domain are left as they are by a change that does not carry them.
 	Name             *string `json:"name"`
 	Domain           *string `json:"domain"`
-	Plan             string `json:"plan"`
-	MrrMinor         int64  `json:"mrrMinor"`
-	AccountManagerID *int64 `json:"accountManagerId"`
-	Notes            string `json:"notes"`
-	Version          int    `json:"version"`
+	Plan             string  `json:"plan"`
+	MrrMinor         int64   `json:"mrrMinor"`
+	AccountManagerID *int64  `json:"accountManagerId"`
+	Notes            string  `json:"notes"`
+	Version          int     `json:"version"`
 }
 
 func (c *Ctx) validateOrganisation(in *organisationInput, cur OrganisationDetail) error {

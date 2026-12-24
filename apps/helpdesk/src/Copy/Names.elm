@@ -213,6 +213,8 @@ actionNames =
         , ( "ticket.takeNext", { nb = "Neste sak tatt", en = "Next ticket taken" } )
         , ( "ticket.update", { nb = "Sak endret", en = "Ticket changed" } )
         , ( "user.create", { nb = "Bruker opprettet", en = "User created" } )
+        , ( "user.password", { nb = "Passord endret", en = "Password changed" } )
+        , ( "user.passwordReset", { nb = "Nytt passord fra administrator", en = "Password set by an administrator" } )
         , ( "user.preferences", { nb = "Utseende endret", en = "Appearance changed" } )
         , ( "user.profile", { nb = "Profil endret", en = "Profile changed" } )
         , ( "user.update", { nb = "Bruker endret", en = "User changed" } )

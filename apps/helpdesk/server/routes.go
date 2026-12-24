@@ -10,6 +10,7 @@ func (s *Server) routes() {
 	a := s.app
 	a.Route("PUT /api/preferences", klar.SignedIn, handle(savePreferences))
 	a.Route("PUT /api/me", klar.SignedIn, handle(saveProfile))
+	a.Route("PUT /api/me/password", klar.SignedIn, handle(s.changeOwnPassword))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(demoUserList))
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSwitch))
@@ -75,6 +76,7 @@ func (s *Server) routes() {
 	a.Route("POST /api/users", "user.manage", handle(createUser))
 	a.Route("GET /api/users/{id}", "user.manage", handle(getUser))
 	a.Route("PUT /api/users/{id}", "user.manage", handle(updateUser))
+	a.Route("PUT /api/users/{id}/password", "user.manage", handle(s.resetPassword))
 	a.Route("GET /api/queues", "ticket.read", handle(listQueues))
 	a.Route("GET /api/shifts", "ticket.read", handle(listShifts))
 	a.Route("GET /api/shifts/coverage", "ticket.read", handle(shiftCoverage))
