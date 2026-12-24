@@ -9,7 +9,7 @@ import (
 
 // seedVersion is written to meta.seed_version. A database seeded by other code is never reset by
 // startup: with --demo the server prints the reset instruction and exits (checkSeedVersion).
-const seedVersion = "4"
+const seedVersion = "5"
 
 // seedConfig is the size of the demo company. Issues is the number of issues including the hand-written
 // core; the other numbers follow from it: the full size (30 000 issues) has 90 people, 12 projects,
@@ -185,6 +185,7 @@ WHERE i.sprint=(SELECT s.id FROM sprints s JOIN projects p ON p.id=s.project WHE
 GROUP BY i.assignee HAVING sum(i.estimate)>1 ORDER BY sum(i.estimate) DESC, i.assignee LIMIT 1`)
 	s.exec(`UPDATE sprints SET capacity=(SELECT sum(points) FROM sprint_capacity WHERE sprint=sprints.id) WHERE EXISTS(SELECT 1 FROM sprint_capacity WHERE sprint=sprints.id)`)
 	s.exec(seedCommentCounts)
+	s.attachments()
 	// The roadmap's epic that is ahead of its due date: issues closed in the last weeks are its children
 	// and it is due in eleven weeks.
 	var ahead int64

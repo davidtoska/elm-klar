@@ -149,6 +149,10 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 		t.Fatal(err)
 	}
 	release, _ := made.LastInsertId()
+	if made, err = a.store.db.Exec(`INSERT INTO attachments(issue,name,mime,size,bytes,created_by,created_at) VALUES(?,'LAB-plan.txt','text/plain',5,'LAB-1',1,'2026-12-01T00:00:00Z')`, issue); err != nil {
+		t.Fatal(err)
+	}
+	attachment, _ := made.LastInsertId()
 	replace := func(pattern string) (string, bool) {
 		id := func(name string, v int) string { return strings.Replace(pattern, "{"+name+"}", strconv.Itoa(v), 1) }
 		switch {
@@ -158,6 +162,8 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 			return id("id", sprint), true
 		case strings.Contains(pattern, "/releases/{id}"), strings.Contains(pattern, "/print/release/{id}"):
 			return id("id", int(release)), true
+		case strings.Contains(pattern, "/attachments/{id}"):
+			return id("id", int(attachment)), true
 		case strings.Contains(pattern, "/issues/{id}"):
 			return id("id", issue), true
 		case strings.Contains(pattern, "{tile}"):

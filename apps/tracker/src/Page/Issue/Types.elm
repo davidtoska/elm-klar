@@ -31,6 +31,7 @@ import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Toast as Toast
+import Page.Issue.Files as Files
 import Workflow
 
 
@@ -93,6 +94,7 @@ type alias Model =
     , conflictModal : Modal.State
     , toasts : Toast.State Msg
     , shortcuts : Shortcut.State
+    , files : Files.Model
     }
 
 
@@ -166,6 +168,7 @@ type Msg
     | UndoLast
     | Undone Int (Result Failure ( IssueDetail, List String ))
     | ToastMsg Toast.Msg
+    | FilesMsg Files.Msg
     | ShortcutMsg Shortcut.Msg
     | OpenStatus
     | OpenAssignee

@@ -48,6 +48,7 @@ module Api exposing
     , sprintPageDecoder
     , toProblem
     , toSubmission
+    , upload
     , usersDecoder
     )
 
@@ -56,6 +57,7 @@ failures become `Remote.Problem`s. Writes carry an `Idempotency-Key`.
 -}
 
 import Dict exposing (Dict)
+import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -572,37 +574,58 @@ sendIn language request decoder toMsg =
                 ( Nothing, _ ) ->
                     Http.emptyBody
         , expect =
-            Http.expectStringResponse toMsg
-                (\response ->
-                    case response of
-                        Http.GoodStatus_ _ raw ->
-                            -- A 204 has no body: read it as null.
-                            D.decodeString decoder
-                                (if String.trim raw == "" then
-                                    "null"
-
-                                 else
-                                    raw
-                                )
-                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [] E.null)
-
-                        Http.BadStatus_ metadata raw ->
-                            D.decodeString failureDecoder raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [] E.null)
-                                |> (\failure -> Err { failure | status = metadata.statusCode })
-
-                        Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty [] E.null)
-
-                        Http.NetworkError_ ->
-                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty [] E.null)
-
-                        Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "The request address was invalid." Dict.empty [] E.null)
-                )
+            expectAnswer decoder toMsg
         , timeout = Just 30000
         , tracker = Nothing
         }
+
+
+{-| One file as the part `file` of a multipart body, tracked for progress and cancel. A retry gives the
+same key, so the server stores the file once.
+-}
+upload : { path : String, file : File, key : String, tracker : String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+upload config decoder toMsg =
+    Http.request
+        { method = "POST"
+        , headers = [ Http.header "Idempotency-Key" config.key ]
+        , url = basePath ++ config.path
+        , body = Http.multipartBody [ Http.filePart "file" config.file ]
+        , expect = expectAnswer decoder toMsg
+        , timeout = Just 120000
+        , tracker = Just config.tracker
+        }
+
+
+expectAnswer : Decoder a -> (Result Failure a -> msg) -> Http.Expect msg
+expectAnswer decoder toMsg =
+    Http.expectStringResponse toMsg
+        (\response ->
+            case response of
+                Http.GoodStatus_ _ raw ->
+                    -- A 204 has no body: read it as null.
+                    D.decodeString decoder
+                        (if String.trim raw == "" then
+                            "null"
+
+                         else
+                            raw
+                        )
+                        |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [] E.null)
+
+                Http.BadStatus_ metadata raw ->
+                    D.decodeString failureDecoder raw
+                        |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [] E.null)
+                        |> (\failure -> Err { failure | status = metadata.statusCode })
+
+                Http.Timeout_ ->
+                    Err (Failure 0 "timeout" "The reply timed out." Dict.empty [] E.null)
+
+                Http.NetworkError_ ->
+                    Err (Failure 0 "network" "The connection was interrupted." Dict.empty [] E.null)
+
+                Http.BadUrl_ _ ->
+                    Err (Failure 0 "url" "The request address was invalid." Dict.empty [] E.null)
+        )
 
 
 failureDecoder : Decoder Failure

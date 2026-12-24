@@ -40,6 +40,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Page.Issue.Discuss as Discuss
+import Page.Issue.Files as Files
 import Page.Issue.Relations as Relations
 import Page.Issue.Types exposing (Model, Msg(..), Save(..), canEdit, canEditText, pageShortcuts, statusNameOf)
 import Ui
@@ -366,6 +367,7 @@ detailBody ctx model detail =
         ]
     , Relations.childrenCard ctx model detail
     , Relations.relationsCard ctx model detail
+    , Files.view ctx (ctx.can "issue.comment" && not detail.archived) model.files |> Html.map FilesMsg
     , Discuss.view ctx model detail
     , Card.view [ Card.title (Copy.history l) ]
         (RemoteView.view [ RemoteView.id "issue-history", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ]

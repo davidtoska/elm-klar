@@ -329,3 +329,11 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - `Chart.byDate` on a narrow chart (390 px, 92 days) draws the first two date labels into each other ("16 Sep6 Oct"). LIBRARY, minor.
 - `Format.plural` gives the word without the number; "Last 60 days, issues" was read in the screenshot, not by the compiler. The doc's example is right; a `Format.count` (number and word) would take the trap away. LIBRARY, minor.
 - `Chart.scatterRemote` has no date axis: x is `Date.toEpochDay` and `xValueFormat` writes it back. Works; worth a line in the doc of `scatter`. DOCS, low.
+
+## E5 Attachments (24 Dec 2026)
+
+- The plan asked for a JSON body with base64. klar-go caps every JSON body at 1 MiB, and `App.Upload` gives the same wrapper (session, permission, Idempotency-Key over the parts, one transaction) for multipart, so the route uses it: less code on both sides, and `UploadQueue` counts the real bytes. The doc of `Upload` was enough to get it right the first time.
+- Recipe 9 and `UploadQueue.addImmediately` fitted as written. The app adds one rule: an answer that arrives after a cancel reads the list again, since the server may have stored the file.
+- `TestPrivateProjectIsInvisible` walks every read route and failed until the new route had a fixture. That is the test doing its work: worth copying to the other apps.
+- `UploadQueue.addImmediately` always draws the queue: with nothing to send the card still says "0 files · 0 waiting · 0 transferring · 0 failed · 0 completed · 0 cancelled" and "No files in the queue" under the drop zone. On an issue page, where the files themselves are listed above, that is noise. KLAR GAP, minor: hide an empty queue (or an attribute for it).
+- Seen on the way, not new: a transition with a long name ("Request changes → In progress") runs out of its box in the state diagram of the issue page, and is cut off at 390 px. LIBRARY, bug: the text of a transition button should wrap.

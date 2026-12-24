@@ -61,7 +61,7 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    `ids` or `patch` is 422. At most 5 000 issues (422 `tooMany`). `POST /api/issues/bulk/preview`
    is the query form (writes nothing); `POST /api/bulk/{id}/undo` restores the issues whose changed
    fields nobody touched since. Delete is soft (`deleted_at`); `POST /api/issues/{id}/restore`.
-4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S12
+4. Issue detail: fields, parent epic and children, attachments (E5: at most 10 of 2 MB, `UploadQueue` and download links), comments (Markdown), activity history  [built, S12
    (16 Dec 2026): title, due date, status (machine and control), priority, assignee, estimate, sprint, epic
    and labels save at once through PATCH with merge, failed/Retry per field and the permission named when
    disabled; description editor with conflict view and diff, and `LeaveGuard` on an edited description (Main

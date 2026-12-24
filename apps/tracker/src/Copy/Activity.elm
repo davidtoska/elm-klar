@@ -42,6 +42,12 @@ line l statusName a =
         "commented" ->
             a.actor ++ pick " commented" " kommenterte"
 
+        "attached" ->
+            a.actor ++ pick " attached " " la ved " ++ a.new
+
+        "detached" ->
+            a.actor ++ pick " deleted the attachment " " slettet vedlegget " ++ a.old
+
         "reopened" ->
             a.actor ++ pick " reopened the issue" " gjenåpnet saken"
 

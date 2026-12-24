@@ -91,6 +91,11 @@ func (s *Server) routes() {
 	route("POST /api/issues/{id}/comments", "issue.comment", s.addComment)
 	route("PUT /api/comments/{id}", "issue.comment", s.editComment)
 	route("DELETE /api/comments/{id}", "issue.comment", s.deleteComment)
+	route("GET /api/issues/{id}/attachments", readIssues, s.listAttachments)
+	a.Upload("POST /api/issues/{id}/attachments", "issue.comment", attachmentBody, missing(s.addAttachment))
+	route("GET /api/attachments/{id}", readIssues, s.downloadAttachment)
+	// The author or a lead: the handler asks (mayDeleteAttachment).
+	route("DELETE /api/attachments/{id}", readIssues, s.deleteAttachment)
 	route("POST /api/issues/{id}/links", "issue.edit", s.addLink)
 	route("DELETE /api/links/{id}", "issue.edit", s.deleteLink)
 	route("POST /api/issues/{id}/triage", "issue.edit", s.triage)

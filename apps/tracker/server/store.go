@@ -156,6 +156,9 @@ DROP TABLE audit_log;
 DROP TABLE sessions;
 DROP TABLE idempotency;
 `},
+	// 12: files on an issue. The bytes lie here so that they follow the issue in one transaction.
+	{Version: 12, Name: "attachments", SQL: `CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX attachments_issue ON attachments(issue, id);`},
 }
 
 // derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.

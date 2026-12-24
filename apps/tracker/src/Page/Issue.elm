@@ -38,7 +38,7 @@ import Klar.InlineEdit as InlineEdit
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -48,6 +48,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import ListContext
 import Page.Issue.Discuss as Discuss
+import Page.Issue.Files as Files
 import Page.Issue.Override as Override
 import Page.Issue.Relations as Relations
 import Page.Issue.Scope as Scope
@@ -118,6 +119,7 @@ init _ issueKey =
       , conflictModal = Modal.init "issue-conflict"
       , toasts = Toast.init "issue-toasts"
       , shortcuts = Shortcut.init
+      , files = Files.init
       }
     , Cmd.batch
         [ Api.Issues.detailByKey issueKey (DetailReply 1)
@@ -171,7 +173,7 @@ moveMsg key =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Shortcut.subscription ShortcutMsg pageShortcuts model.shortcuts
+    Sub.batch [ Shortcut.subscription ShortcutMsg pageShortcuts model.shortcuts, Sub.map FilesMsg (Files.subscriptions model.files) ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -180,6 +182,7 @@ overlays ctx model =
     , View.conflictOverlay ctx model
     , Discuss.removeOverlay ctx model
     , Override.overlay ctx model
+    , Overlay.map FilesMsg (Files.overlay ctx model.files)
     ]
         ++ Relations.overlays ctx model
 
@@ -219,9 +222,14 @@ reload model =
 
 loadDiscussion : Int -> Model -> ( Model, Cmd Msg )
 loadDiscussion issueId model =
-    ( { model | comments = Remote.refresh model.comments, activity = Remote.refresh model.activity }
+    let
+        ( files, filesCmd ) =
+            Files.load issueId model.files
+    in
+    ( { model | comments = Remote.refresh model.comments, activity = Remote.refresh model.activity, files = files }
     , Cmd.batch
-        [ Api.get (Api.Issues.commentsPath issueId 1) Api.commentPageDecoder (CommentsReply model.generation)
+        [ Cmd.map FilesMsg filesCmd
+        , Api.get (Api.Issues.commentsPath issueId 1) Api.commentPageDecoder (CommentsReply model.generation)
         , Api.get (Api.Issues.activityPath issueId) Api.activityPageDecoder (ActivityReply model.generation)
         ]
     )
@@ -280,6 +288,13 @@ update ctx msg model =
 
             else
                 ( { model | activity = Remote.settle model.activity (problem result) }, Cmd.none, [] )
+
+        FilesMsg inner ->
+            let
+                ( files, cmd, outs ) =
+                    Files.update ctx inner model.files
+            in
+            ( { model | files = files }, Cmd.map FilesMsg cmd, outs )
 
         MoreComments ->
             Discuss.update ctx msg model

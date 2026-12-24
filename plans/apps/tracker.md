@@ -2026,13 +2026,13 @@ only when all eight others are ticked.
   and filter bar, `Page/PrintRelease.elm`. Tests: `TestReleaseNeedsOpenIssuesMoved`,
   `TestNotesDraftGroupsByType`, `TestReleaseNameUnique`. Browser: JE3.
   Done when: the three tests pass; JE3 passes; a released release is read-only.
-- [x] 24 Dec 2026, the commit "Add the flow report and the trash to Tracker (E4)" E4 Flow report and trash (sonnet). Needs: S23.
+- [x] 24 Dec 2026, 6a4873ae E4 Flow report and trash (sonnet). Needs: S23.
   Server: flow, cycle-time (400-point cap), aging; trash list and purge. Client:
   `Page/ReportFlow.elm`, `Page/Trash.elm` (screens 31, 32). Tests:
   `TestCycleTimePercentiles`, `TestFlowSumsEqualIssueCount`, `TestAgingWip`,
   `TestTrashListAndPurge`. Done when: the four tests pass; both routes are in C3; the
   flow chart's last day equals the project's open and done counts from the list.
-- [ ] E5 Attachments (sonnet). Needs: S13.
+- [x] 24 Dec 2026, the commit "Add attachments to Tracker's issues (E5)" (multipart through klar-go's `App.Upload` instead of base64 in JSON) E5 Attachments (sonnet). Needs: S13.
   Server: migration `attachments(id, issue, name, mime, size, bytes BLOB, created_by,
   created_at, deleted_at)` with cascade; upload as a JSON body with base64 content, so
   the write wrapper and Idempotency-Key apply unchanged (2 MiB decoded, 10 per issue,
