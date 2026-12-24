@@ -282,21 +282,7 @@ func TestThreeHundredSteps(t *testing.T) {
 	}
 	before := versions()
 	rng := rand.New(rand.NewPCG(7, 11))
-	now := testNow
-	for i := 0; i < 300; i++ {
-		now = now.Add(time.Minute)
-		tx, err := x.store.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = simulateStep(tx, now, rng); err != nil {
-			tx.Rollback()
-			t.Fatalf("step %d: %v", i, err)
-		}
-		if err = tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	x.walk(testNow, 300, rng, nil)
 	checkInvariants(t, x.store.db)
 	if after := versions(); after != before {
 		t.Errorf("the tick changed a version: %s, then %s", before, after)

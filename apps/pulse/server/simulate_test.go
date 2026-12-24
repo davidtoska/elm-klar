@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -306,24 +307,13 @@ func TestStepInvariants(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	deploys, episodes := x.count("deploys"), x.count("fault_episodes")
 	now := testNow
-	for i := 0; i < 300; i++ {
-		now = now.Add(time.Minute)
-		tx, err := x.store.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = simulateStep(tx, now, rng); err != nil {
-			t.Fatal(err)
-		}
+	now = x.walk(now, 300, rng, func(tx *sql.Tx, i int, now time.Time) {
 		var active int
 		tx.QueryRow(`SELECT COUNT(*) FROM fault_episodes WHERE ended_at IS NULL AND injected_by IS NULL AND planned_end>? AND started_at<=?`, stamp(now), stamp(now)).Scan(&active)
 		if active > 4 { // the two scripted ongoing faults may still run, plus two random ones
 			t.Fatalf("step %d: %d active faults", i, active)
 		}
-		if err = tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	if x.count("deploys") <= deploys {
 		t.Errorf("300 minutes of steps produced no deploy (%d to %d; faults %d to %d)", deploys, x.count("deploys"), episodes, x.count("fault_episodes"))
 	}

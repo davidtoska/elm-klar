@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math/rand/v2"
-	"strings"
 	"sync"
 	"time"
 )
@@ -39,35 +38,6 @@ func (c *simClock) set(t time.Time) {
 	c.mu.Lock()
 	c.t = t
 	c.mu.Unlock()
-}
-
-// pointBatch writes metric points 100 rows at a time as upserts, on a pool or a transaction.
-type pointBatch struct {
-	db      DB
-	pending []any
-	rows    int
-}
-
-const pointHead = `INSERT INTO metric_points(series_id,tier,ts,value,peak) VALUES `
-const pointTail = ` ON CONFLICT(series_id,tier,ts) DO UPDATE SET value=excluded.value, peak=excluded.peak`
-
-func (b *pointBatch) add(series, tier, ts int64, value, peak float64) error {
-	b.pending = append(b.pending, series, tier, ts, value, peak)
-	b.rows++
-	if b.rows == 100 {
-		return b.flush()
-	}
-	return nil
-}
-
-func (b *pointBatch) flush() error {
-	if b.rows == 0 {
-		return nil
-	}
-	q := pointHead + strings.TrimSuffix(strings.Repeat("(?,?,?,?,?),", b.rows), ",") + pointTail
-	_, err := b.db.Exec(q, b.pending...)
-	b.pending, b.rows = b.pending[:0], 0
-	return err
 }
 
 // newestMinute is the newest stored minute point (a Unix minute), 0 when there is none. Every series
@@ -118,7 +88,7 @@ func writePoints(db DB, now time.Time, from, hourFrom int64) error {
 		all = append(all, s)
 	}
 	rows.Close()
-	batch := &pointBatch{db: db}
+	batch := newPointInserter(db)
 	for _, s := range all {
 		ms := model.byID[s.service]
 		if ms == nil {

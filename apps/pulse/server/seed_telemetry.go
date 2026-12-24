@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -40,39 +39,6 @@ var scriptedEpisodes = []struct {
 	{"invoicing", "latency", "deploy", 3, 3 * time.Hour, 60 * time.Minute, false, 3*time.Hour + 8*time.Minute},
 	{"image-proxy", "latency", "deploy", 3, 40 * time.Minute, 90 * time.Minute, true, 52 * time.Minute},
 	{"shipping", "errors", "deploy", 4, 25 * time.Minute, 60 * time.Minute, true, 37 * time.Minute},
-}
-
-// rowInserter writes rows 100 at a time with one prepared statement per shape.
-type rowInserter struct {
-	tx      DB
-	head    string
-	tuple   string
-	perRow  int
-	pending []any
-	rows    int
-}
-
-func newRowInserter(tx DB, head string, columns int) *rowInserter {
-	return &rowInserter{tx: tx, head: head, tuple: "(" + placeholders(columns) + ")", perRow: columns}
-}
-
-func (r *rowInserter) add(values ...any) error {
-	r.pending = append(r.pending, values...)
-	r.rows++
-	if r.rows == 100 {
-		return r.flush()
-	}
-	return nil
-}
-
-func (r *rowInserter) flush() error {
-	if r.rows == 0 {
-		return nil
-	}
-	query := r.head + strings.TrimSuffix(strings.Repeat(r.tuple+",", r.rows), ",")
-	_, err := r.tx.Exec(query, r.pending...)
-	r.pending, r.rows = r.pending[:0], 0
-	return err
 }
 
 // seedTelemetry writes the series, the episodes and both tiers of points. Every point is valueAt of

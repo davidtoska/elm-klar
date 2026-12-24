@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -235,6 +237,32 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, status int) {
 	if w.Code != status {
 		t.Fatalf("status %d, want %d: %s", w.Code, status, w.Body.String())
 	}
+}
+
+// walk takes the simulation `steps` minutes on from now and answers the last minute. It commits every
+// tenth step: the commits are most of what a long walk costs. `after` (or nil) looks at each step.
+func (x *testServer) walk(now time.Time, steps int, rng *rand.Rand, after func(tx *sql.Tx, i int, now time.Time)) time.Time {
+	x.t.Helper()
+	for i := 0; i < steps; {
+		tx, err := x.store.db.Begin()
+		if err != nil {
+			x.t.Fatal(err)
+		}
+		defer tx.Rollback() // nothing to do after a commit
+		for n := 0; n < 10 && i < steps; n, i = n+1, i+1 {
+			now = now.Add(time.Minute)
+			if err = simulateStep(tx, now, rng); err != nil {
+				x.t.Fatalf("step %d: %v", i, err)
+			}
+			if after != nil {
+				after(tx, i, now)
+			}
+		}
+		if err = tx.Commit(); err != nil {
+			x.t.Fatal(err)
+		}
+	}
+	return now
 }
 
 func (x *testServer) count(table string) int {
