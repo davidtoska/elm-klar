@@ -138,14 +138,7 @@ func (g *gen) supply() {
 			invoiced = false
 		}
 		var billed int64
-		billedLines, charges := []Object{}, []Object{}
-		if shipping > 0 {
-			charges = append(charges, Object{"label": "Freight", "amount": shipping})
-		}
 		for k, pl := range plines {
-			if pl.in > 0 {
-				billedLines = append(billedLines, Object{"purchaseLine": fmt.Sprintf("line-%d", k+1), "quantity": pl.in, "price": pl.cost})
-			}
 			done += pl.in
 			var inv int64
 			if invoiced {
@@ -189,12 +182,14 @@ func (g *gen) supply() {
 				invoiceStatus, paid = "settled", billed+shipping
 			}
 			g.put(fmt.Sprintf("invoice-s%03d", invoices), "invoices", fmt.Sprintf("Supplier invoice · SINV-%d", 5000+invoices), invoiceStatus, g.id(local), "", supplier.id, Object{"reference": fmt.Sprintf("SINV-%d", 5000+invoices), "direction": "supplier", "purchase": g.id(local),
-				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed, "lines": billedLines, "charges": charges})
+				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed})
 			ref := fmt.Sprintf("SINV-%d", 5000+invoices)
 			g.event(issued, 14, "priya", "match", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Matched "+ref, "issued", "matched")
 			if invoiceStatus == "settled" {
 				g.event(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, "priya", "settle", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Settled "+ref, "matched", "settled")
-				g.put(fmt.Sprintf("payment-s%03d", invoices), "payments", "Settlement · Supplier invoice "+ref, "posted", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "", supplier.id, Object{"amount": paid, "currency": currency, "paidAt": g.at(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, 0), "reason": "Bank transfer"})
+				if paidOn := invoiceDay.AddDate(0, 0, 30); !paidOn.Before(g.today.AddDate(0, 0, -90)) {
+					g.put(fmt.Sprintf("payment-s%03d", invoices), "payments", "Settlement · Supplier invoice "+ref, "posted", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "", supplier.id, Object{"amount": paid, "currency": currency, "paidAt": g.at(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, 0), "reason": "Bank transfer"})
+				}
 			}
 		}
 	}

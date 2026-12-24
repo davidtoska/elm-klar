@@ -370,3 +370,10 @@ supplierInvoice locale =
 freightLine : Locale -> String -> String -> String
 freightLine locale invoiced agreed =
     pick locale "Freight on the invoice: " "Frakt på fakturaen: " ++ invoiced ++ pick locale ", in the purchase: " ", i innkjøpet: " ++ agreed ++ "."
+
+
+{-| The demo's history keeps the settlement documents of the last 90 days.
+-}
+oldSettlements : Locale -> String
+oldSettlements locale =
+    pick locale "This invoice was settled more than 90 days ago. Its settlement documents are not kept here." "Fakturaen ble gjort opp for mer enn 90 dager siden. Oppgjørsbilagene ligger ikke her."

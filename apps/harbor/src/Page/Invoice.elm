@@ -163,7 +163,15 @@ settlements ctx config invoice =
             , Table.money (Table.columnId "amount") (I.amount locale) (read .amount >> money invoice.currency) [ Table.unsortable, Table.footerSum ]
             ]
         , Table.unpaged
-        , Table.emptyState [ EmptyState.title (I.noSettlements locale) ]
+        , Table.emptyState
+            [ EmptyState.title
+                (if invoice.paid > 0 then
+                    I.oldSettlements locale
+
+                 else
+                    I.noSettlements locale
+                )
+            ]
         , Table.settings ctx.settings
         ]
         (Table.init "invoice-settlements-table")

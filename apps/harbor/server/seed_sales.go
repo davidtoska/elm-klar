@@ -254,8 +254,10 @@ func (g *gen) sales() {
 				}
 				g.event(paidOn, 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Settled "+ref, "issued", "settled")
 				g.event(paidOn, 13, "system", "close", g.id(local), "orders", number, "Closed "+number, "fulfilled", "closed")
-				payments++
-				g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
+				if paidOn >= g.date(-90) {
+					payments++
+					g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
+				}
 			}
 			g.event(lastDelivery, 15, "alex", "fulfil", g.id(local), "orders", number, "Fulfilled "+number, "fulfilling", "fulfilled")
 			if !toInvoice {
