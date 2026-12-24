@@ -1960,12 +1960,12 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 
 - [x] X1 (41be456e) Customer CSV import: `customer.import` for leads, migration 27, check and confirm, TestImport*, browser-import 3 cases. `FileDrop` instead of `UploadQueue`: one file at a time.
 - [x] X2 (fc87439e) Customer survey: link on the rating card, `/survey/<token>` without an account, migration 26, TestSurvey*, browser-survey 3 cases.
-- [x] X3 (this commit) Agent shift plan: `shift.write` for leads, migration 28, week, coverage, round robin puts those on shift first, TestShift*, TestRoundRobinReadsShifts, browser-shifts 3 cases.
+- [x] X3 (4c5f6d59) Agent shift plan: `shift.write` for leads, migration 28, week, coverage, round robin puts those on shift first, TestShift*, TestRoundRobinReadsShifts, browser-shifts 3 cases.
 
 Discovered:
 
-- The full seed takes 28 to 32 s on a busy machine (15 s target, 25 s accepted); 15.9 s was the last time it was measured alone.
-- `main.js` is 6.7 MB against the 3.5 MB of COMMON; all ten applications are over, so it is a matter for the library.
+- The full seed takes 28 to 42 s on a busy machine (15 s target, 25 s accepted); 15.9 s was the last time it was measured alone.
+- `main.js` is 7.2 MB against the 3.5 MB of COMMON; all ten applications are over, so it is a matter for the library.
 - `go test -short` was not timed on a machine at rest in this round (target 20 s; 117 to 168 s with other builds running).
 - Without `--demo` nothing makes the first administrator.
 
