@@ -1896,7 +1896,7 @@ Done:
   Done when: `TestAssistIntents`, `TestAssistChunks` pass; J22 passes.
   Check: `-run 'TestAssist'`; pattern `J22`.
 
-- [ ] S40 Pinned views as queues. Tier 2. Model: sonnet. Needs: S18, S13.
+- [x] S40 (1116b3b8) Pinned views as queues. Tier 2. Model: sonnet. Needs: S18, S13.
   Goal: a saved view can be worked by keyboard in the inbox.
   Server: `GET /inbox?view=<key>` through the list builder with the stored `params`;
   counts for pinned views in `/counts`.
