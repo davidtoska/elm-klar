@@ -76,7 +76,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 			}
 			r.Data["allocations"] = allocations
 			r.Status = "dispatched"
-			r.Data["dispatchEvidence"] = f["reason"]
+			r.Data["dispatchEvidence"], r.Data["dispatchedAt"] = f["reason"], now()
 			order.Status = "fulfilling"
 			if e = o.save(&order); e != nil {
 				return r, e

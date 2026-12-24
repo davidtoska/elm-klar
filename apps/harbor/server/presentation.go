@@ -32,6 +32,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		if kind == "memberships" {
 			break // the page People has typed forms for them (H25)
 		}
+		if action.ID == tourAction && !(s.demo && tourCustomer(record)) {
+			continue
+		}
 		if action.ID == "release-credit" && str(record.Data, "exception") != "credit" {
 			continue
 		}
@@ -237,7 +240,7 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		case "site":
 			for _, site := range objects(r.Data, "sites") {
-				f.Options = append(f.Options, Option{str(site, "id"), str(site, "name") + " · " + str(site, "contact")})
+				f.Options = append(f.Options, Option{str(site, "id"), str(site, "name") + " · " + firstNonEmpty(str(site, "contact"), say("no contact", "ingen kontakt"))})
 			}
 		case "line":
 			for _, line := range objects(r.Data, "lines") {

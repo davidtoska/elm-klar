@@ -27,6 +27,7 @@ import Narrowed
 import Page.ReportDelivery
 import Page.ReportReceivables
 import Page.ReportSales
+import Period
 
 
 type alias Model =
@@ -117,11 +118,7 @@ update scope msg model =
                         ( { model
                             | data = Remote.Loaded data
                             , period =
-                                if DateRangePicker.isOpen model.period then
-                                    model.period
-
-                                else
-                                    DateRangePicker.setValue (periodOf data) model.period
+                                Period.settle (periodOf data) model.period
                           }
                         , Cmd.none
                         , Stay

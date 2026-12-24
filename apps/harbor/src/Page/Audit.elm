@@ -35,6 +35,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Narrowed
+import Period
 import Route
 import Url.Builder
 
@@ -166,19 +167,18 @@ update scope msg model =
 
                 next =
                     { model | period = period }
-
-                now =
-                    DateRangePicker.value period
-
-                iso read =
-                    now |> Maybe.map (read >> Date.toIso) |> Maybe.withDefault ""
             in
-            if now == DateRangePicker.value model.period || (now == Nothing && DateRangePicker.isOpen period) then
-                ( next, Cmd.map PeriodMsg cmd, Stay )
+            case Period.changed model.period period of
+                Nothing ->
+                    ( next, Cmd.map PeriodMsg cmd, Stay )
 
-            else
-                follow scope next (set [ ( "from", iso Tuple.first ), ( "to", iso Tuple.second ) ] next.list)
-                    |> (\( m, c, out ) -> ( m, Cmd.batch [ c, Cmd.map PeriodMsg cmd ], out ))
+                Just value ->
+                    let
+                        iso read =
+                            value |> Maybe.map (read >> Date.toIso) |> Maybe.withDefault ""
+                    in
+                    follow scope next (set [ ( "from", iso Tuple.first ), ( "to", iso Tuple.second ) ] next.list)
+                        |> (\( m, c, out ) -> ( m, Cmd.batch [ c, Cmd.map PeriodMsg cmd ], out ))
 
         ClearFilters ->
             follow scope model (ServerList.fromQueryString "" model.list)
@@ -290,11 +290,7 @@ follow scope model step =
     in
     ( { shown
         | period =
-            if DateRangePicker.isOpen model.period then
-                model.period
-
-            else
-                DateRangePicker.setValue (Maybe.map2 Tuple.pair (param "from" params |> Maybe.andThen Date.fromIso) (param "to" params |> Maybe.andThen Date.fromIso)) model.period
+            Period.settle (Maybe.map2 Tuple.pair (param "from" params |> Maybe.andThen Date.fromIso) (param "to" params |> Maybe.andThen Date.fromIso)) model.period
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd

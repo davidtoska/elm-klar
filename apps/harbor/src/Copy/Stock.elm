@@ -30,6 +30,7 @@ module Copy.Stock exposing
     , number
     , onHand
     , openBatch
+    , period
     , product
     , quantity
     , quickFilter
@@ -307,3 +308,8 @@ affectedHold locale orders units shipments =
 notInScope : Locale -> String -> String
 notInScope locale name =
     pick locale ("Your warehouse list does not include " ++ name ++ ".") ("Lagerlisten din inkluderer ikke " ++ name ++ ".")
+
+
+period : Locale -> String
+period locale =
+    pick locale "Period" "Periode"

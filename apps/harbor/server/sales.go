@@ -251,7 +251,11 @@ func (o Operation) order(r Record) (Record, error) {
 				return r, invalid("order", say("This purchase action currently supports a single product per order. Split the purchase explicitly.", "Denne innkjøpshandlingen støtter ett produkt per ordre. Del opp innkjøpet selv."))
 			}
 		}
-		return o.add("purchases", "Purchase · "+r.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
+		warehouse, e := o.shortageWarehouse(r)
+		if e != nil {
+			return r, e
+		}
+		return o.add("purchases", "Purchase · "+r.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"warehouse": warehouse, "product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
 	case "shipment":
 		var line Object
 		for _, l := range objects(r.Data, "lines") {

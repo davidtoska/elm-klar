@@ -1,15 +1,101 @@
 # Harbor
 
-A local operations application built with Elm, Klar, Go and SQLite. Customer
-requests lead to independently approved offers, customer acceptance, stock
-allocation, supplier purchases, receipts, site-specific deliveries and settlement.
-Quality holds, revised commitments and rejected AI suggestions have persistent
-business consequences.
+The operations of a supplier of workplace goods, from the customer's request to the paid invoice:
+quotations with approval, orders with reservations, purchases, a receiving desk, picking and
+delivery, invoices with a three-way match, returns, price lists, cycle counts, scheduling, reports
+and portals for customers and suppliers. Elm and Klar in the browser, Go and SQLite on the server,
+Norwegian and English. Everything is invented; the company can act by itself (`--simulate`).
 
-The product specification uses **Harbor**. This is a working implementation of
-substantial connected paths, not a claim that every requirement in
-[SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
-[coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
+Screens: [SPEC.md](SPEC.md) section 0. Tests per slice: [COVERAGE.md](COVERAGE.md). What was learned:
+[FINDINGS.md](FINDINGS.md).
+
+## Start
+
+```sh
+npm start            # in apps/harbor: builds, then http://127.0.0.1:8084
+```
+
+"Run" below has the flags, and "Demo identities and data" the people. The password of a demo user is
+`harbor-<role>-1`: `morgan@harborsupply.example` with `harbor-sales-1`. After the first sign-in the
+menu at the top right has **Switch demo user**, so no more passwords are typed.
+
+## Guided tour (five minutes)
+
+`scripts/browser-tour.test.mjs` presses these steps on the small seed. Amounts are in kroner.
+
+1. Sign in as **Morgan** (sales). Home shows her open orders, the orders at risk and the quotations
+   that wait; each number opens the list it counts.
+2. Press Ctrl+K, type `beacon`, press Enter: **Beacon Offices**. Choose *Edit site*, *Location 12*,
+   and type a contact and an access time. (Leave it out, and step 4 refuses with "Add a site contact".)
+3. Open *Requests*, **REQ-1042 Twelve locations**, *Prepare quotation*, discount 5. The grid has ten
+   Dock Pro kits for each of twelve sites: net **228,000.00**, VAT 57,000.00, to pay **285,000.00**,
+   margin 30.0 %. Eight lines are in stock, four are short ten units each.
+4. *Request review*. Switch to **Noor** (commercial): *Approve*. Switch to **Morgan**: *Send*.
+5. Switch to **Riley** (the customer): the portal has the offer. *Accept*. There is one order now, with
+   80 of the 120 kits reserved.
+6. Switch to **Lin** (procurement), open the order, *Purchase shortage*: Supplier North, 40 units at
+   1400, a day about two weeks ahead. *Request review*; switch to **Taylor** (manager): *Approve*;
+   switch to **Lin**: *Place*.
+7. Switch to **Sam** (warehouse), *Receiving*: pick that purchase, type 40 received and 5 damaged, add a
+   file as evidence, *Post receipt*. The five go to quarantine. Open the order and *Allocate available
+   stock*: 115 are reserved and five are still short. *Delivery board* shows the day's deliveries.
+8. Switch to **Priya** (finance): *Invoice matching* has supplier invoices beside what was ordered and
+   received; *Receivables report* has what is overdue per customer.
+9. Switch to **Ellis** (auditor), *Audit log*, search for the order's number and then the purchase's:
+   who did each step, with the values before and after.
+10. Switch to **Morgan**, open Beacon Offices, *Start the tour again*: a new copy of the request. What
+    was done before stays, also the reservations.
+
+More to look at: Alex books an installation in *Schedule*, where the site's access hours are held;
+Jamie decides on a return line by line; an order with something missing has a *Recovery plan*.
+
+## Against the bar (COMMON 2.2), 24 Dec 2026, after H36
+
+| | Measured | Bar |
+|---|---|---|
+| Screens with an address of their own | 54 of the 55 in the plan | 24+ |
+| Elm | 50 390 lines in 171 modules | 8 000+ |
+| Go | 23 176 lines and 9 614 lines of tests | 6 000+ / 2 000+ |
+| Go tests | 217; 83 % of the statements with `-short`; every route is asked for | 60+, 70 % |
+| `go test -short` | 33 to 51 s while other builds ran | 20 s on an idle machine |
+| elm-test | 71 | 15+ |
+| Browser cases | 113 in 29 files | 22+ |
+| Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
+| Roles and demo users | 12 roles, 14 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
+| Forms on `Klar.Form` | 12, four of them with rows, a new return in three steps | 4, one with rows, one with steps |
+| Klar modules imported | 101 | no floor |
+| klar-lint | 0 errors, 0 warnings; no Elm module over 800 lines, no Go file over 600 | the same |
+| `main.js` | 8.0 MB optimized, not minified | 3.5 MB |
+
+What does not hold, and why:
+
+- `main.js` is over 3.5 MB. Most of it is Klar, of which the app imports 101 modules; no screen was
+  dropped for it.
+- `go test -short` was never timed on an idle machine; 20 s is not shown.
+- The seed has 198 000 rows against the plan's own guess of 240 000 (the bar is 120 000).
+- Price import with mapping (screen 55, H42) is not built.
+
+## Deploy
+
+The binary carries the client. Build the client first, then one file:
+
+```sh
+npm run build && go build -o harbor ./server
+./harbor --demo --db harbor-v2.sqlite --seed-size full
+```
+
+It needs nothing beside it but its database, which it makes and seeds when the file is new. It refuses
+any address but loopback and any start without `--demo`: the sign-in is a demo. Behind a proxy it would
+need a real sign-in first.
+
+## For the owner
+
+- The old learning database `data/harbor.sqlite` is left as it was and is no longer used; the app
+  writes `data/harbor-v2.sqlite`. Delete the old file when you like.
+- SPEC sections 23 to 25 (trials with independent builders, people and AI operators) are not part of
+  this build, and nothing here claims their results.
+
+# Notes per slice
 
 ## Speed and hardening (H35)
 
@@ -130,10 +216,6 @@ Server: `GET P/dashboard` (the row of the person's role), `GET P/dashboard/{tile
 Start the server with `--simulate` (and `--simulate-interval 10s`; 45 s by default) and customers and suppliers act by themselves: requests arrive, purchases are confirmed or delayed, deliveries arrive, invoices are paid, quotations are accepted or expire. `server/ticker.go` runs each event as one ordinary command of the member `system`, which holds exactly six actions and cannot sign in; it never touches a pinned record (the flagship chains and what grows out of them) or one that changed in the last ten minutes. `server/notifications.go` tells the owner of the record. The client's half is `Live.elm`.
 Lists were read once per address before this slice; they are now read again on every visit and after a change elsewhere.
 Tests: `-run 'TestSimulate|TestTicker|TestSystem|TestChanges|TestNotifications'` (5), `scripts/browser-live.test.mjs` (3: a dialog and its focus across two polls, the bell, a change from another session with pause and resume).
-
-### Against the bar (COMMON 2.2), after H21
-
-Go 19 500 lines (5 200 of them tests, 132 test functions), Elm 21 000 lines in 83 modules, 53 elm-test cases, 53 browser cases in 10 files, klar-lint 0 errors and 0 warnings.
 
 ## Status (H20, invoices and the three-way match)
 
@@ -279,17 +361,6 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
 - Browser: C4, C12, C5, C6, the tabs case and C8 in `scripts/browser.test.mjs`; form inputs are
   found by their label (`fieldId`), ids `customer-save`, `customer-edit`, `customer-conflict-card`.
 
-### Against the bar (COMMON 2.2), 17 Dec 2026, after H13
-
-| | Now | Bar |
-|---|---|---|
-| Go lines / test lines | 14 539 / 3 755 | 6 000+ / 2 000+ |
-| Go test functions | 91 | 60+ |
-| Elm lines | 9 147 in 38 modules (largest `Command.elm` 669, `Main.elm` 592) | 8 000+ |
-| Browser cases | 26 (`browser.test.mjs` 21, `browser-sales.test.mjs` 5) | 22+ |
-| elm-test cases | 37 | 15+ |
-| `go test ./server -short` | 19.8 s under load | 20 s |
-
 ## Status (K1, server on klar-go)
 
 The server runs on `klar-go` (`../../klar-go`, `go.mod` `replace`): `klar.Open` opens and migrates
@@ -358,18 +429,6 @@ Every `json_extract` on the listed keys (`product`, `warehouse`, `resource`, `re
 `line`) is gone from non-test Go. What remains reads other keys of `data` (`quantity`, `amount`,
 `direction`, `visibility`, `order`, `cost`, `due`, `received`) and the historic migration 2 to 3
 backfill; they get columns when the screen that needs them is built.
-
-### Against the bar (COMMON 2.2), 15 Dec 2026, after H4
-
-| | Now | Bar |
-|---|---|---|
-| Go lines / test lines | 7 724 / 1 854 | 6 000+ / 2 000+ |
-| Go test functions | 47 | 60+ |
-| Elm lines | 2 729 (H6 split: 14 modules, largest `Main.elm` 586) | 8 000+ |
-| Browser cases | 4 | 22+ |
-| elm-test cases | 0 | 15+ |
-| Seed | full seed (H8): 63 079 movements, 32 122 order lines, 16 130 audit rows, 5 702 stock levels, empty `checkInvariants`; lean record documents (B19): about 77.6 MB, under the 80 MB bar (records 29 MB, was 46); time on an idle machine not yet measured after B19 (5.7 s before it) | 50 000+ rows in the largest table |
-| `go test ./server -short` | about 8 s | 20 s |
 
 ## Status (H3, schema v2 A)
 
@@ -466,31 +525,6 @@ returns with credits, 60 tasks, 40 bookings and about 500 ledger movements; the 
 typed table is `movements`. `checkInvariants` (`invariants.go`) holds L1-L9 of the SPEC
 and is run by the seed test. Twelve personas plus Ingrid (Bergen) are demo users; Kai is
 deactivated. H8 adds the open pipeline in mid-states (quotations in review and sent, open orders with reservations, shortages, late, quality and credit holds, planned deliveries, purchases awaiting approval or placed, supplier invoices to match with variances, a freight line and duplicates, open returns, unscheduled installations; the small seed uses a twelfth of the full counts, at least one of each), the three pinned flagship requests (Beacon Offices, Fjordbyen kommune, Nordlys Eiendom AS) and these edge cases, by name: customer Ålesund Sjømat & Utstyr AS; customer O'Neill & Sønner AS; a product name of 120 characters; a customer with every optional field empty; a zero-amount sample order; an invoice overdue today; a request titled =SUM(A1) please quote; the deactivated user Kai; the long order (250 lines in the full seed, 60 in the small one). The history has a seasonal order intake (peak August to October, dip in July and after 20 December), the first thirtieth of the customers (the top 40 of 1 200 in the full seed) carry 55 % of the documents, 3 % of the customers have a credit limit below what they buy, reservations name their order line, and the planned deliveries are even over the five working days from today (35 a day in the full seed, 2 in the small one). Cove Equipment is drawn from its own random stream. The full size (`TestSeedFullSizeAndTime`: 15 s, 80 MB, row floors, empty `checkInvariants`) logs its phases and the largest tables: the history also holds buffer stock in a second (and for a third of the products a third) warehouse, 1 200 transfers to the home warehouses (a few still in transit), monthly cycle counts per warehouse with their count movements, and the audit of the last 90 days follows each document through its states. The seed writes in one transaction with prepared statements, computes the projection in Go (`projectedValues`, the same function `project` uses), drops the secondary indexes while it writes and builds them again before it commits, and rebuilds `stock_levels` with one set-based statement. Measured on 16 Dec 2026 with other work on the machine: 12.7 s and every floor met, but 116 MB (records 52 MB, its indexes about 30 MB, movements 19 MB with indexes); 80 MB needs a leaner record row, not fewer rows. B18 dropped unused indexes and vacuums into 16 KB pages (94 MB, 5.7 s). B19 stores the seed's record documents lean (`server/lean.go`): keys the row already holds (number, reference, SKU, category, price, warehouse, product, currency, total, due, owner, the parent as order/receipt/purchase, customer, supplier), the lines of orders and purchases (from `order_lines`, `purchase_lines`), and the lines and allocations of delivered shipments (from the order's lines and the dispatch movements) are left out of `data` and named in its key `~`; `getRecord` and `recordsWhere` put them back, so the API and every reader see the same document, and a record the app saves is written whole. Default ledger reasons are stored empty and read back with `movementReason`. `TestLeanSeedReadsAsWhole` reads every record of a lean small seed against a whole one. Full seed after B19 (shared machine): records 29 MB, database about 77.6 MB, every floor met, empty `checkInvariants`.
-
-## First complete business path
-
-1. Sign in as Morgan. Open Requests, then the twelve-location request, and prepare
-   the quotation with `500` basis points (5%). Its total is NOK 228,000.
-2. Attempt review: the missing contact at location 12 is reported. Open the related
-   Beacon Offices customer, update site 12's contact and access instructions, then
-   return to the quotation and request review.
-3. Sign in as Noor and approve that exact revision. Morgan shares it. Riley accepts
-   it in the customer portal, creating one order and reserving 80 eligible kits.
-4. Lin opens the order and creates a purchase for the 40-unit shortage. Choose
-   Supplier North, enter a unit cost in minor units and a delivery date, then request
-   review. Taylor approves; Lin places the purchase. One durable simulated outbound
-   message is created.
-5. Sam receives 40 units at Oslo central with evidence, then allocates stock from
-   the order. Alex can create the installation project and book its twelve tasks.
-6. Sam prepares ten units for each delivery line, confirms picking, dispatches and
-   records delivery evidence. Held batches are rejected at picking and dispatch.
-7. Priya issues the customer invoice, matches its evidence and records a simulated
-   settlement of `22800000` minor units. The order's financial state reconciles.
-
-The regression suite executes this business chain and a disruption variant with
-105 units on the original date, 15 on approved later site dates, five held units,
-alternative suppliers and a transfer. It does not substitute for the independent
-human/operator trials described in SPEC.
 
 ## Connected work
 

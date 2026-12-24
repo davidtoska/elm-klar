@@ -184,7 +184,8 @@ test('C11 The receiving desk with keys alone: choose the purchase, scan twice, t
   assert.ok(await page.evaluate(`document.activeElement.closest('[role=gridcell]')?.id.endsWith('_-_received')`), 'the arrows reach the received cell');
   await typed(page, '3');
   await page.key('Enter');
-  await page.wait(`document.querySelector('#receiving-purchase [role=gridcell][id$="_-_received"] input')?.value === '3'`, 'three in the cell');
+  // Enter may come before or after the grid has put its field in the cell; the three is there either way.
+  await page.wait(`(c => (c.querySelector('input')?.value ?? c.innerText.split('\\n')[0].trim()) === '3')(document.querySelector('#receiving-purchase [role=gridcell][id$="_-_received"]'))`, 'three in the cell');
   await tabTo(page, '#receiving-post');
   await page.key('Enter');
   await see(page, 'Receipt posted');

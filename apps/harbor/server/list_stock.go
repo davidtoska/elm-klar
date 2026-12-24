@@ -93,12 +93,13 @@ type movementRow struct {
 	Reason         string `json:"reason"`
 	Actor          string `json:"actor"`
 	WarehouseTitle string `json:"warehouseTitle"`
+	BatchNumber    string `json:"batchNumber"`
 }
 
 func movementsList(a Actor) *List {
 	l := &List{
-		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse)`,
-		From:    `movements m LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
+		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse),coalesce(nullif(b.number,''),m.batch)`,
+		From:    `movements m LEFT JOIN records b ON b.id=m.batch LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
 		Counted: `movements m`,
 		Find: func(l *List, pattern string) {
 			// The products first, so the ledger is read without its joins.
@@ -117,7 +118,7 @@ func movementsList(a Actor) *List {
 
 func scanMovement(rows *sql.Rows) (any, error) {
 	var r movementRow
-	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle)
+	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle, &r.BatchNumber)
 	r.Reason = movementText(r.Reason)
 	return r, e
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"net/url"
 	"sort"
 	"strconv"
@@ -320,6 +322,21 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 		"warehouse": warehouse, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
 		"net": net, "vat": vat, "gross": net + vat, "quotedCost": quotedCost, "currentCost": currentCost, "edit": edit,
 	}, nil
+}
+
+// shortageWarehouse is where the goods an order is short of are to arrive: the order's own warehouse,
+// else the one that holds the most for it, else the home warehouse. Without one the purchase never
+// reaches a receiving desk.
+func (o Operation) shortageWarehouse(order Record) (string, error) {
+	if w := str(order.Data, "warehouse"); w != "" {
+		return w, nil
+	}
+	var id string
+	e := o.db.QueryRow(`SELECT b.warehouse FROM reservations r JOIN records b ON b.id=r.batch WHERE r.org=? AND r.order_id=? AND b.warehouse!='' GROUP BY b.warehouse ORDER BY sum(r.quantity) DESC, b.warehouse LIMIT 1`, order.Org, order.ID).Scan(&id)
+	if errors.Is(e, sql.ErrNoRows) {
+		return o.homeWarehouse(order, nil)
+	}
+	return id, e
 }
 
 func firstNonEmpty(values ...string) string {

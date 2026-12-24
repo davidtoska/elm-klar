@@ -59,6 +59,7 @@ type alias Movement =
     { id : Int
     , at : String
     , batch : String
+    , batchNumber : String
     , number : String
     , title : String
     , warehouseTitle : String
@@ -75,6 +76,7 @@ movementDecoder =
         |> andMap (D.field "id" D.int)
         |> andMap (D.field "at" D.string)
         |> andMap (D.field "batch" D.string)
+        |> andMap (D.field "batchNumber" D.string)
         |> andMap (D.field "number" D.string)
         |> andMap (D.field "title" D.string)
         |> andMap (D.field "warehouseTitle" D.string)
@@ -125,6 +127,7 @@ batchDecoder =
                 (D.succeed Movement
                     |> andMap (D.field "id" D.int)
                     |> andMap (D.field "at" D.string)
+                    |> andMap (D.succeed "")
                     |> andMap (D.succeed "")
                     |> andMap (D.succeed "")
                     |> andMap (D.succeed "")

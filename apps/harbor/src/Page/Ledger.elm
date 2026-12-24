@@ -15,16 +15,19 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
+import Klar.Date as Date
+import Klar.DateRangePicker as DateRangePicker
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
-import Klar.SegmentedControl as SegmentedControl
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Stat as Stat
 import Klar.Table as Table
+import Period
 import Route
 import Url.Builder
 
@@ -32,13 +35,16 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Movement
     , asked : Bool
+    , period : DateRangePicker.State
+    , kind : Select.State String
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Movement)
     | Answered ServerList.Request (Result Failure ( ServerList.Answer Movement, Dict String String ))
-    | SetKind String
+    | KindMsg (Select.Msg String)
+    | PeriodMsg DateRangePicker.Msg
     | ClearFilters
 
 
@@ -51,8 +57,10 @@ init : Model
 init =
     { list =
         (ServerList.initScrolling "movements" []).state
-            |> ServerList.setParamNames [ "kind", "batch", "product", "warehouse" ]
+            |> ServerList.setParamNames [ "kind", "batch", "product", "warehouse", "from", "to" ]
     , asked = False
+    , period = DateRangePicker.init "ledger-period"
+    , kind = Select.init "ledger-kind"
     }
 
 
@@ -94,16 +102,76 @@ update scope msg model =
                 Ok ( answer, totals ) ->
                     follow scope model (ServerList.update (ServerList.got request (Ok answer)) (ServerList.setTotals request totals model.list))
 
-        SetKind value ->
-            follow scope model (ServerList.setParams [ ( "kind", value ) ] model.list)
+        KindMsg inner ->
+            let
+                ( kind, cmd ) =
+                    Select.update inner model.kind
+
+                next =
+                    { model | kind = kind }
+            in
+            if Select.value kind == Select.value model.kind then
+                ( next, Cmd.map KindMsg cmd, Ok Nothing )
+
+            else
+                follow scope next (set [ ( "kind", Maybe.withDefault "" (Select.value kind) ) ] next.list)
+                    |> (\( m, c, out ) -> ( m, Cmd.batch [ c, Cmd.map KindMsg cmd ], out ))
+
+        PeriodMsg inner ->
+            let
+                ( period, cmd ) =
+                    DateRangePicker.update inner model.period
+
+                next =
+                    { model | period = period }
+            in
+            case Period.changed model.period period of
+                Nothing ->
+                    ( next, Cmd.map PeriodMsg cmd, Ok Nothing )
+
+                Just value ->
+                    let
+                        iso read =
+                            value |> Maybe.map (read >> Date.toIso) |> Maybe.withDefault ""
+                    in
+                    follow scope next (set [ ( "from", iso Tuple.first ), ( "to", iso Tuple.second ) ] next.list)
+                        |> (\( m, c, out ) -> ( m, Cmd.batch [ c, Cmd.map PeriodMsg cmd ], out ))
 
         ClearFilters ->
             follow scope model (ServerList.fromQueryString "" model.list)
 
 
+{-| Changes these parameters and keeps the others.
+-}
+set : List ( String, String ) -> ServerList.State Int Movement -> ServerList.Step Int Movement
+set values list =
+    ServerList.setParams (values ++ List.filter (\( name, _ ) -> not (List.any (\( n, _ ) -> n == name) values)) (ServerList.params list)) list
+
+
 follow : (String -> String) -> Model -> ServerList.Step Int Movement -> ( Model, Cmd Msg, Out )
 follow scope model step =
-    ( { model | list = step.state, asked = model.asked || not (List.isEmpty step.requests) }
+    let
+        param name =
+            paramOf name (ServerList.params step.state)
+
+        day name =
+            param name |> Date.fromIso
+    in
+    ( { model
+        | list = step.state
+        , asked = model.asked || not (List.isEmpty step.requests)
+        , period =
+            Period.settle (Maybe.map2 Tuple.pair (day "from") (day "to")) model.period
+        , kind =
+            Select.setValue
+                (if param "kind" == "" then
+                    Nothing
+
+                 else
+                    Just (param "kind")
+                )
+                model.kind
+      }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: List.map (\request -> Api.get (scope (requestPath request)) answerDecoder (Answered request)) step.requests
@@ -181,13 +249,16 @@ view ctx config model =
             , PageHeader.subtitle (S.ledgerIntro locale)
             , PageHeader.actions exportButton
             ]
-        , SegmentedControl.view
-            [ SegmentedControl.id "ledger-kind"
-            , SegmentedControl.label (S.quickFilter locale)
-            , SegmentedControl.options (SegmentedControl.option "" (S.allKinds locale) :: List.map (\k -> SegmentedControl.option k (S.kindLabel locale k)) kinds)
-            , SegmentedControl.selected (paramOf "kind" (ServerList.params model.list))
-            , SegmentedControl.onChange (SetKind >> config.toMsg)
-            , SegmentedControl.settings settings
+        , Layout.grid [ Layout.minColumn 280, Layout.gap 4 ]
+            [ Select.view (KindMsg >> config.toMsg)
+                [ Select.label (S.kind locale)
+                , Select.placeholder (S.allKinds locale)
+                , Select.options (List.map (\k -> Select.option k (S.kindLabel locale k)) kinds)
+                , Select.clearable
+                , Select.settings settings
+                ]
+                model.kind
+            , DateRangePicker.view (PeriodMsg >> config.toMsg) [ DateRangePicker.label (S.period locale), DateRangePicker.settings settings ] model.period
             ]
         , Stat.view
             ([ Stat.id "ledger-sum", Stat.label (S.ledgerSum locale), Stat.settings settings ]
@@ -208,7 +279,7 @@ view ctx config model =
                 , Table.text (Table.columnId "title") (S.product locale) .title [ Table.minWidth 200, Table.unsortable ]
                 , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 120, Table.unsortable ]
                 , Table.text (Table.columnId "quantity") (S.quantity locale) (.quantity >> String.fromInt) [ Table.alignRight, Table.width 90, Table.unsortable ]
-                , Table.link (Table.columnId "batch") (S.batch locale) { text = \r -> String.right 12 r.batch, target = \r -> Link.internal (Route.href (Route.forRecord org "stock" r.batch)) } [ Table.width 130, Table.unsortable ]
+                , Table.link (Table.columnId "batch") (S.batch locale) { text = .batchNumber, target = \r -> Link.internal (Route.href (Route.forRecord org "stock" r.batch)) } [ Table.width 130, Table.unsortable ]
                 , Table.text (Table.columnId "reason") (S.reason locale) .reason [ Table.minWidth 200, Table.unsortable ]
                 , Table.text (Table.columnId "actor") (S.actor locale) .actor [ Table.width 90, Table.unsortable ]
                 ]

@@ -13,9 +13,10 @@ const authored = [...files(path.join(app, 'src')), ...files(path.join(app, 'serv
 const classified = authored.map(file => {
   const relative = path.relative(app,file).replaceAll('\\','/');
   let bucket = 'boundary adapters';
-  if (/server\/(commands|execution|commercial|preparation|administration)\.go/.test(relative)) bucket='domain logic';
-  if (relative==='src/Copy.elm') bucket='declarative UI';
-  if (/(_test\.go|\.test\.mjs|server\/seed\.go)/.test(relative)) bucket='tests and fixtures';
+  if (relative.startsWith('server/') && !/server\/(main|http|routes|klarapp|store|migrations|project|list|list_stock|lean|language|auth|export|files|contract|changes)\.go/.test(relative)) bucket='domain logic';
+  if (relative.startsWith('src/') && !/^src\/Api/.test(relative)) bucket='lifecycle glue and application types';
+  if (/^src\/(Copy|Ui|Page\/|View)/.test(relative)) bucket='declarative UI';
+  if (/(_test\.go|\.test\.mjs|server\/seed\w*\.go)/.test(relative)) bucket='tests and fixtures';
   if (relative.startsWith('scripts/') && !relative.endsWith('.test.mjs')) bucket='build and verification tooling';
   if (relative==='src/Main.elm') {
     const source=fs.readFileSync(file,'utf8');const split=source.indexOf('\nview :');

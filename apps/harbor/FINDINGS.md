@@ -100,6 +100,19 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H36 notes (the tour)
+
+Walking the whole chain in one browser found what each slice's own test had stepped around:
+
+- A purchase made from an order's shortage had no warehouse, so no receiving desk ever listed it. It now goes to the order's warehouse, else the one that holds most of the order.
+- Staff who opened a portal address, or switched from a customer on such a page, were signed out: the server's 403 ended the session. The client answers No access.
+- A `DateRangePicker` that also follows the address lost half a typed period when any answer came in between (audit log, reports). `src/Period.elm` leaves an unfinished period alone; `DateRangePicker.text` is empty for a date that was read, so `from` and `to` are needed too.
+- `ServerList.setParams` replaces all parameters: the ledger's type filter dropped the batch and product of a link. It now keeps the others.
+- Eight choices in a `SegmentedControl` are single letters on a phone; the ledger's type is a `Select`.
+- A shipment dispatched by a person kept no time; `dispatchedAt` is written now, as the seed did.
+
+`KLAR GAP` marks left in the source: `Dialog.elm` (a form in a dialog has no state machine), `Page/Count.elm` (no table column for a number that may be missing), `Page/InspectForm.elm`, `Page/ProductForm.elm` and `Page/ReturnForm.elm` (`item` of `Spec.rows` and `Spec.step` do not follow the language), `Page/PriceChange.elm` (no width on a `DataGrid` column), `Page/Work.elm` (no focus command and no checkbox on a `WorkQueue` row).
+
 ## H41 notes (recovery plan)
 
 - `Compare` marks every cell of an option that is not possible as different from the baseline, so options that cannot be done are written under the table with their reason instead. `Compare.html` with an empty text draws a dash and not the html (its text says whether there is a value); a row of buttons gives a fixed text.

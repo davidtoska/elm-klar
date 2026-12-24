@@ -96,9 +96,21 @@ test('Ledger: scrolling loads a second block and the filter sum equals the API; 
   assert.ok((await requests()).some(url => /offset=(?!0&)\d+/.test(url)), 'a block from a later offset');
   // The kind filter: the sum on the page is the API's sum for the same filter.
   const receipts = (await getApi(server.url, taylor, 'movements?limit=1&kind=receipt')).body;
-  await page.wait("(() => { const i = Array.from(document.querySelectorAll('[name=ledger-kind]')).find(i => ((i.labels && i.labels[0]) || i.closest('label') || i).textContent.trim() === 'Receipt'); if (i) i.click(); return !!i; })()", 'the Receipt segment');
+  await page.click('#ledger-kind');
+  await page.click('[role="option"]', 'Receipt');
   await page.wait("location.hash.includes('kind=receipt')", 'the kind in the address');
   await page.wait(`document.querySelector("#ledger-sum")?.innerText.replace(/[^0-9-]/g, "") === ${JSON.stringify(String(receipts.sum))}`, 'the receipt sum');
+  // The period, typed in its fields: the address, the sum and a reload follow it.
+  const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const period = (await getApi(server.url, taylor, `movements?limit=1&kind=receipt&from=${day(60)}&to=${day(10)}`)).body;
+  assert.ok(period.total > 0 && period.total < receipts.total, 'the period holds some of the receipts');
+  await page.text('#ledger-period-from', day(60));
+  await page.text('#ledger-period-to', day(10));
+  await page.wait(`location.hash.includes('from=${day(60)}') && location.hash.includes('to=${day(10)}')`, 'the period in the address');
+  const periodSum = `document.querySelector("#ledger-sum")?.innerText.replace(/[^0-9-]/g, "") === ${JSON.stringify(String(period.sum))}`;
+  await page.wait(periodSum, 'the sum of the period');
+  await page.send('Page.reload', {});
+  await page.wait(`${periodSum} && document.querySelector('#ledger-period-from')?.value === ${JSON.stringify(day(60))}`, 'the period after a reload');
   // C15, the CSV half: the levels export has a row for each level the list totals.
   const total = (await getApi(server.url, taylor, 'stock-levels?pageSize=25')).body.total;
   const csv = await fetch(`${server.url}/api/v1/scope/${taylor.org}/${taylor.actor}/stock-levels/export.csv`, { headers: { cookie: taylor.cookie } });

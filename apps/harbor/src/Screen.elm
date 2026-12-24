@@ -116,6 +116,14 @@ allowedScreen user route =
 
             else
                 page
+
+        -- The portal answers customers and suppliers only; staff who follow such a link keep their session.
+        portal page =
+            if List.member user.actor.role [ "customer", "supplier" ] then
+                page
+
+            else
+                ShowNoAccess "portal"
     in
     case route.page of
         Route.Home ->
@@ -129,13 +137,13 @@ allowedScreen user route =
             ShowWork
 
         Route.Portal ->
-            ShowPortal
+            portal ShowPortal
 
         Route.PortalOffer _ ->
-            ShowPortalOffer
+            portal ShowPortalOffer
 
         Route.PortalOrder _ ->
-            ShowPortalOrder
+            portal ShowPortalOrder
 
         Route.Recovery _ ->
             if List.member user.actor.role [ "customer", "supplier" ] then

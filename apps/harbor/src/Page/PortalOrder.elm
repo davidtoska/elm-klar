@@ -16,6 +16,7 @@ import Json.Decode as D exposing (Decoder)
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -25,8 +26,11 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Table as Table
 import Klar.Text as Text
+import Klar.Theme as Theme
+import Klar.Timeline as Timeline
 import Page.Portal exposing (andMap, money)
 import Route
+import Time
 import Ui
 import Url
 
@@ -56,7 +60,14 @@ type alias Order =
     , ordered : Int
     , delivered : Int
     , sites : List Site
+    , events : List Event
     }
+
+
+{-| What happened: the order placed, a shipment sent or delivered.
+-}
+type alias Event =
+    { at : String, code : String, number : String, quantity : Int }
 
 
 decoder : Decoder Order
@@ -72,6 +83,7 @@ decoder =
         |> andMap (D.field "ordered" D.int)
         |> andMap (D.field "delivered" D.int)
         |> andMap (D.field "sites" (D.list siteDecoder))
+        |> andMap (D.field "events" (D.list (D.map4 Event (D.field "at" D.string) (D.field "code" D.string) (D.field "number" D.string) (D.field "quantity" D.int))))
 
 
 siteDecoder : Decoder Site
@@ -125,10 +137,33 @@ body ctx config order =
         , Text.caption (P.total locale ++ ": " ++ money ctx order.currency order.total)
         ]
     , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
+    , history ctx order.events
     , Text.heading (P.sitesTitle locale)
     , Layout.stack [ Layout.gap 4 ] (List.map (siteCard ctx config) order.sites)
     , config.discussion
     ]
+
+
+history : Context -> List Event -> Html msg
+history ctx events =
+    Card.view [ Card.title (P.happened ctx.locale), Card.id "portal-events" ]
+        [ Timeline.view [ Timeline.settings ctx.settings, Timeline.compact, Timeline.maxHeight 420, Timeline.ariaLabel (P.happened ctx.locale) ]
+            (List.indexedMap
+                (\n event ->
+                    Timeline.event (String.fromInt n)
+                        (Date.posixFromIso event.at |> Maybe.withDefault (Time.millisToPosix 0))
+                        (P.event ctx.locale event.code event.number event.quantity)
+                        |> Timeline.withTone
+                            (if event.code == "delivered" then
+                                Theme.Success
+
+                             else
+                                Theme.Info
+                            )
+                )
+                events
+            )
+        ]
 
 
 siteCard : Context -> { a | noOp : msg } -> Site -> Html msg
@@ -156,7 +191,7 @@ siteCard ctx config site =
                     [ Table.text (Table.columnId "number") (P.shipmentNumber locale) .number [ Table.unsortable ]
                     , Table.text (Table.columnId "due") (P.due locale) (.due >> Date.Text.short locale) [ Table.unsortable ]
                     , Table.text (Table.columnId "quantity") (P.quantity locale) (.quantity >> String.fromInt) [ Table.unsortable ]
-                    , Table.status (Table.columnId "status") (P.status locale) (\s -> ( Ui.statusTone s.status, s.status )) [ Table.unsortable ]
+                    , Table.status (Table.columnId "status") (P.status locale) (\s -> ( Ui.statusTone s.status, Status.name locale s.status )) [ Table.unsortable ]
                     ]
                 , Table.ariaLabel (P.shipmentsTitle locale ++ " " ++ site.name)
                 , Table.unpaged

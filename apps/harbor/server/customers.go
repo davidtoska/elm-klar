@@ -41,6 +41,7 @@ func customerActions() []Action {
 		entry("edit-site", text("Update site contact", "Oppdater stedskontakt"), text("Repair the contact or access instructions before preparing the offer.", "Rett kontakten eller tilgangen før tilbudet lages."), "sales commercial", "active|on hold", field("site", say("Site", "Sted"), say("Choose a delivery location.", "Velg et leveringssted.")).is("choice"), field("contact", say("Site contact", "Stedskontakt"), say("Name of the receiving contact.", "Navnet på den som tar imot.")).is("text"), field("access", say("Access instructions", "Tilgang til stedet"), say("Permitted delivery window and restrictions.", "Når det kan leveres, og hva som er begrenset.")).is("text")),
 		entry("hold", text("Put on hold", "Sperr kunden"), text("New orders for this customer wait for finance until the hold is released.", "Nye ordrer for kunden venter på økonomi til sperren er opphevet."), "commercial finance manager", "active", reasonField),
 		entry("release", text("Release hold", "Opphev sperren"), text("Orders for this customer may be confirmed again.", "Ordrer for kunden kan bekreftes igjen."), "commercial finance manager", "on hold", reasonField),
+		entry(tourAction, text("Start the tour again", "Start omvisningen på nytt"), text("Demo only: makes a new copy of the request for twelve locations. Everything from earlier rounds stays, also what they reserved of the stock.", "Bare i demoen: lager en ny kopi av forespørselen om tolv steder. Alt fra tidligere runder blir stående, også det de reserverte av lageret."), "sales commercial", "active"),
 	}
 }
 
@@ -219,6 +220,8 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 			return r, invalid("site", say("Choose an existing site.", "Velg et sted som finnes."))
 		}
 		r.Data["sites"] = sites
+	case tourAction:
+		return o.startTour(r)
 	case "hold":
 		r.Status = "on hold"
 		r.Data["hold"] = true
