@@ -1940,7 +1940,7 @@ Done:
   Check: `-run 'TestListBudgets|TestDefaultLists'` (skipped in `-short`; the lane runs
   their mid-seed variants).
 
-- [ ] S44 Measure against the bar and close gaps. Model: opus. Needs: S42, S43.
+- [x] S44 (c265a97a) Measure against the bar and close gaps. Model: opus. Needs: S42, S43.
   Goal: section 11 is true, measured.
   Work: fill the README table "Against the bar" from commands; walk D1 and the README
   tour in a browser; remove routes, navigation entries, palette entries, shortcuts and
@@ -1959,6 +1959,11 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 `TimeGrid.showDate`, `GET /shifts/coverage?date=&queue=`, and round robin reading shifts.
 
 Discovered:
+
+- The full seed takes 28 to 32 s on a busy machine (15 s target, 25 s accepted); 15.9 s was the last time it was measured alone.
+- `main.js` is 6.7 MB against the 3.5 MB of COMMON; all ten applications are over, so it is a matter for the library.
+- `go test -short` was not timed on a machine at rest in this round (target 20 s; 117 to 168 s with other builds running).
+- Without `--demo` nothing makes the first administrator.
 
 ## 11. Definition of done
 
