@@ -13,27 +13,60 @@ ignored and the axis follows the data.
 -}
 axisFor : Int -> Bool -> Maybe Float -> Maybe Float -> List Float -> Axis
 axisFor wanted withZero givenMin givenMax values =
+    axisWithReference wanted withZero givenMin givenMax [] values
+
+
+{-| `axisFor` with the value of a reference line, which the axis reaches too. It is not data:
+a limit of 2.5 on a chart of counts keeps the whole steps of the counts.
+-}
+axisWithReference : Int -> Bool -> Maybe Float -> Maybe Float -> List Float -> List Float -> Axis
+axisWithReference wanted withZero givenMin givenMax reference values =
     let
-        axis =
-            buildAxis wanted withZero givenMin givenMax values
+        -- When every value is a whole number the steps are whole too: half an incident
+        -- does not exist. Fixed limits too close together for that keep the finer steps.
+        leastStep =
+            if not (List.isEmpty values) && List.all isWhole values then
+                1
+
+            else
+                0
+
+        build least low high =
+            buildAxis least wanted withZero low high (values ++ reference)
+
+        attempt low high =
+            let
+                axis =
+                    build leastStep low high
+            in
+            if leastStep > 0 && List.length axis.ticks < 2 then
+                build 0 low high
+
+            else
+                axis
+
+        axisGiven =
+            attempt givenMin givenMax
     in
-    if axis.hi > axis.lo then
-        axis
+    if axisGiven.hi > axisGiven.lo then
+        axisGiven
 
     else
-        buildAxis wanted withZero Nothing Nothing values
+        attempt Nothing Nothing
 
 
 {-| The second (right-hand) value axis of a combo chart: `axisFor` with the
 limits `secondaryYMin` and `secondaryYMax` of the configuration.
 -}
-secondaryAxisFor : Config msg -> Int -> Bool -> List Float -> Axis
-secondaryAxisFor config wanted withZero values =
-    axisFor wanted withZero config.secondaryYMin config.secondaryYMax values
+secondaryAxisFor : Config msg -> Int -> Bool -> List Float -> List Float -> Axis
+secondaryAxisFor config wanted withZero reference values =
+    axisWithReference wanted withZero config.secondaryYMin config.secondaryYMax reference values
 
 
-buildAxis : Int -> Bool -> Maybe Float -> Maybe Float -> List Float -> Axis
-buildAxis wanted withZero givenMin givenMax values =
+{-| The axis with ticks at least `leastStep` apart (0 for no least step).
+-}
+buildAxis : Float -> Int -> Bool -> Maybe Float -> Maybe Float -> List Float -> Axis
+buildAxis leastStep wanted withZero givenMin givenMax values =
     let
         ( fixedMin, fixedMax ) =
             case ( givenMin, givenMax ) of
@@ -73,7 +106,7 @@ buildAxis wanted withZero givenMin givenMax values =
             niceNum (high2 - low2) False
 
         step =
-            niceNum (range0 / toFloat (max 1 (wanted - 1))) True
+            max leastStep (niceNum (range0 / toFloat (max 1 (wanted - 1))) True)
 
         lo =
             case fixedMin of

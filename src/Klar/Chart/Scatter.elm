@@ -15,14 +15,15 @@ import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Klar.Chart.Axis exposing (axisFor, verticalTicks, xPos, yPos)
+import Klar.Chart.Axis exposing (axisFor, axisWithReference, verticalTicks, xPos, yPos)
 import Klar.Chart.Colors exposing (colorClass, shapeClass)
 import Klar.Chart.Config exposing (configure, heightOf, referenceValues, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
+import Klar.Chart.Labels as Labels
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
-import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, maskLayer, plotFrameWithTrend, referenceLegend, referenceTrend, referenceView, shell, trendNote, withState, xTick, yLabel)
+import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, maskLayer, plotFrameWithTrend, referenceLegend, referenceTrend, referenceView, shell, trendNote, valueAxis, withState, yLabel)
 import Klar.Chart.Texts exposing (correlation, joinedSentence, orderTip, relationSentence, summaryLine, texts, trendSentence)
 import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
@@ -79,7 +80,7 @@ scatterBody config seriesList =
             axisFor 5 False config.xMin config.xMax xs
 
         yAxis =
-            axisFor (verticalTicks height) config.includeZero config.yMin config.yMax (ys ++ referenceValues config)
+            axisWithReference (verticalTicks height) config.includeZero config.yMin config.yMax (referenceValues config) ys
 
         xConfig =
             { config | valueFormat = config.xValueFormat }
@@ -359,7 +360,10 @@ scatterBody config seriesList =
             List.map (\tick -> yLabel (yPos yAxis tick) (formatTick config yAxis tick)) yAxis.ticks
 
         xLabels =
-            List.map (\tick -> xTick (xPos xAxis tick) (formatTick xConfig xAxis tick)) xAxis.ticks
+            valueAxis endPx (xPos xAxis) (formatTick xConfig xAxis) xAxis.ticks
+
+        endPx =
+            Labels.endRoom (List.map (formatTick xConfig xAxis) xAxis.ticks)
 
         axisTitle modifier text =
             case text of
@@ -438,6 +442,7 @@ scatterBody config seriesList =
         , plotFrameWithTrend config
             keys
             trends
+            endPx
             height
             (tickGutter config yAxis)
             (summaryLine config t.scatter (List.length seriesList) (pointCount seriesList))

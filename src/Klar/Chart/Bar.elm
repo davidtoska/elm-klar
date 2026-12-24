@@ -8,12 +8,13 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Lazy as Lazy
 import Klar.Chart.Annotations as Annotations
-import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
+import Klar.Chart.Axis exposing (axisWithReference, verticalTicks, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, referenceValues, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
+import Klar.Chart.Labels as Labels
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, tickRoom, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, defaultEnd, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, timeAxis, trendNote, valueAxis, withState, withStateInside, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
@@ -63,7 +64,7 @@ barBody config seriesList prepared =
                     )
 
         axis =
-            axisFor
+            axisWithReference
                 (if config.horizontal then
                     5
 
@@ -73,7 +74,8 @@ barBody config seriesList prepared =
                 True
                 config.yMin
                 config.yMax
-                (extremes ++ referenceValues config)
+                (referenceValues config)
+                extremes
 
         slotSize =
             100 / toFloat n
@@ -111,7 +113,7 @@ barBody config seriesList prepared =
         categoryLabels =
             case placed of
                 Just p ->
-                    List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
+                    timeAxis p.ticks
 
                 Nothing ->
                     if config.horizontal then
@@ -130,15 +132,27 @@ barBody config seriesList prepared =
                         categoryAxis n every (categoryAt prepared) (shortAt prepared)
 
         tickLabels =
-            List.map
-                (\tick ->
-                    if config.horizontal then
-                        xTick (xPos axis tick) (formatTick config axis tick)
+            if config.horizontal then
+                valueAxis endPx (xPos axis) (formatTick config axis) axis.ticks
 
-                    else
-                        yLabel (yPos axis tick) (formatTick config axis tick)
-                )
-                axis.ticks
+            else
+                List.map (\tick -> yLabel (yPos axis tick) (formatTick config axis tick)) axis.ticks
+
+        -- A horizontal chart keeps room at the right for its last tick and for the value
+        -- written after its longest bar.
+        endPx =
+            if config.horizontal then
+                max
+                    (Labels.endRoom (List.map (formatTick config axis) axis.ticks))
+                    (if labelsShown config prepared then
+                        clamp 18 96 (ceiling (longestValueLabel config prepared) + 8)
+
+                     else
+                        18
+                    )
+
+            else
+                defaultEnd
 
         longestCategory =
             List.range 0 (n - 1)
@@ -181,6 +195,7 @@ barBody config seriesList prepared =
         , plotFrameWithTrend config
             keys
             trends
+            endPx
             heightPx
             gutter
             label
@@ -306,6 +321,59 @@ barTipWith config prepared placed =
         \i -> Annotations.withNotes notes i (barTip config prepared i)
 
 
+{-| Whether the bars have value labels: `valueLabels`, and few enough bars.
+-}
+labelsShown : Config msg -> Prepared -> Bool
+labelsShown config prepared =
+    let
+        bars =
+            if config.stacked then
+                prepared.n
+
+            else
+                prepared.n * max 1 (List.length prepared.series)
+    in
+    config.valueLabels
+        && bars
+        <= (if config.horizontal then
+                60
+
+            else
+                24
+           )
+
+
+{-| The widest a bar gets to make room for its value label.
+-}
+widestLane : Float
+widestLane =
+    72
+
+
+{-| The estimated width (px) of the longest value label: the values, or the totals of
+stacked bars.
+-}
+longestValueLabel : Config msg -> Prepared -> Float
+longestValueLabel config prepared =
+    let
+        shown i =
+            let
+                values =
+                    List.filterMap (valueAt i) prepared.series
+            in
+            if config.stacked then
+                [ List.sum values ]
+
+            else
+                values
+    in
+    List.range 0 (prepared.n - 1)
+        |> List.concatMap shown
+        |> List.map (\v -> Labels.textWidth (formatLabel config v))
+        |> List.maximum
+        |> Maybe.withDefault 0
+
+
 barPlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Html msg
 barPlot config keys axis prepared placed =
     let
@@ -332,25 +400,41 @@ barPlot config keys axis prepared placed =
         zero =
             clamp 0 100 (along 0)
 
-        barsInView =
-            n
-                * (if config.stacked then
-                    1
+        lanesPerSlot =
+            if config.stacked then
+                1
 
-                   else
-                    groupCount
-                  )
+            else
+                groupCount
 
-        -- Labels need room: skip them when the bars are many.
+        -- the width a value label needs, with its distance to the next one
+        labelPx =
+            longestValueLabel config prepared + 4
+
+        -- Side by side bars grow to the width of their labels (24px without), up to
+        -- `widestLane`; longer labels would always run into each other.
         roomForLabels =
-            config.valueLabels
-                && barsInView
-                <= (if horizontalBars then
-                        60
+            labelsShown config prepared && (horizontalBars || lanesPerSlot == 1 || labelPx <= widestLane)
 
-                    else
-                        24
-                   )
+        lanePx =
+            if lanesPerSlot == 1 then
+                24
+
+            else
+                clamp 24 widestLane labelPx
+
+        -- The label of an upright bar shows while the slot is wide enough: the stylesheet
+        -- compares this with the width of the lanes, which are 72% of the slot. A single
+        -- label may use the whole slot, labels side by side only their own lanes.
+        labelRoom =
+            if lanesPerSlot == 1 then
+                0.72 * labelPx
+
+            else
+                toFloat lanesPerSlot * (lanePx + 2)
+
+        measured =
+            roomForLabels && not horizontalBars
 
         drawBar piece =
             let
@@ -519,7 +603,18 @@ barPlot config keys axis prepared placed =
                     Nothing ->
                         []
                 )
-                [ Html.span [ Internal.cls [ "klar-chart__lanes" ] ] lanes ]
+                [ Html.span
+                    [ Internal.cls
+                        [ "klar-chart__lanes"
+                        , if measured then
+                            "klar-chart__lanes--measured"
+
+                          else
+                            ""
+                        ]
+                    ]
+                    lanes
+                ]
     in
     Html.div
         [ Internal.cls
@@ -534,7 +629,15 @@ barPlot config keys axis prepared placed =
         (List.map (\tick -> gridLine horizontalBars "klar-chart__grid" (along tick)) axis.ticks
             ++ [ Html.div
                     [ Internal.cls [ "klar-chart__slots", "klar-chart__bars" ]
-                    , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
+                    , Internal.styleVars
+                        (( "--klar-n", String.fromInt n )
+                            :: (if measured then
+                                    [ ( "--klar-lane", Internal.px (ceiling lanePx) ), ( "--klar-label-room", Internal.px (ceiling labelRoom) ) ]
+
+                                else
+                                    []
+                               )
+                        )
                     ]
                     (List.map slot
                         (case placed of

@@ -48,8 +48,9 @@ Quick path: `view` with `label` and a number (`int`, `decimal`, `abbreviated`, `
 
 Give the number as `int`, `decimal`, `abbreviated` or `money` and the tile writes it with the
 separators of the language of its `settings` (English by default: `1,284`, `4.2M`), or pass a
-string you have formatted yourself to `value`. A long number is set in a smaller
-type so that it is always written out in full.
+string you have formatted yourself to `value`. With `change` or `moneyChange` the tile already
+has its number (`current`) and needs no other. A long number is set in a smaller type so that
+it is always written out in full.
 
 The change is a percentage (`delta`: `4.2` is shown as "+4.2%"), a difference
 in the tile's own units (`deltaBy`: "+12") or, for a number that is itself a
@@ -136,6 +137,7 @@ type Number
     = Raw String
     | Whole Int
     | Fixed Int Float
+    | UpTo Int Float
     | Compact Float
     | Amount Money
 
@@ -165,6 +167,9 @@ type State
 type alias Config msg =
     { label : String
     , value : Maybe Number
+
+    -- the `current` of `change` or `moneyChange`, drawn when no number is given
+    , current : Maybe Number
     , unit : Maybe String
     , delta : Maybe Float
     , deltaKind : DeltaKind
@@ -194,6 +199,7 @@ configure attributes =
     List.foldl (\(Attribute apply) config -> apply config)
         { label = ""
         , value = Nothing
+        , current = Nothing
         , unit = Nothing
         , delta = Nothing
         , deltaKind = Relative
@@ -234,7 +240,8 @@ label text =
 
 {-| The number as text that you have formatted yourself: `"1,284"`, `"87%"`,
 `"14.5"`. To let the tile format it with the language of its `settings`, use `int`, `decimal`,
-`abbreviated` or `money` instead. Without any of them the tile shows a dash.
+`abbreviated` or `money` instead. Without any of them the tile shows the `current` of its
+`change` or `moneyChange`, and without that a dash.
 -}
 value : String -> Attribute msg
 value text =
@@ -259,12 +266,13 @@ decimal decimals n =
     Attribute (\config -> { config | value = Just (Fixed decimals n) })
 
 
-{-| An amount of money, written with the symbol of its currency in the conventions
-of the language of the tile's `settings` (`$1,234.50` in English, `1 234,50 kr` in Norwegian), exactly
-as `Money.toSymbolString` writes it. Use it instead of formatting the amount
-yourself, so that money stays `Klar.Money` all the way to the screen. A symbol can
-stand for several currencies (`kr`): where more than one is on the page, give the
-code with `value (Money.toString locale amount)`.
+{-| An amount of money, written with the code of its currency in the conventions of the
+language of the tile's `settings` (`NOK 1,234.50` in English, `1 234,50 NOK` in
+Norwegian), exactly as `Money.toString` and `Table.money` write it, so one amount reads the
+same in a tile and in the table below it. Use it instead of formatting the amount
+yourself, so that money stays `Klar.Money` all the way to the screen. For the symbol of the
+currency (`$1,234.50`), when the page has only one currency, use
+`value (Money.toSymbolString locale amount)`.
 -}
 money : Money -> Attribute msg
 money amount =
@@ -352,13 +360,33 @@ the previous value is 0 there is no percentage: two zeros are unchanged (a dash)
 and from 0 to anything else no change is shown (use `deltaText "new"` to say so),
 never `NaN` or infinity.
 
-    Stat.change { current = 3, previous = 0 } -- no change shown
+The tile shows `current` as its number when it is given no other (up to two decimals, in the
+separators of the language), so this is a whole tile. A number of your own (`int`,
+`decimal`, `abbreviated`, `money`, `value`) wins, whatever the order of the attributes.
 
-    Stat.change { current = 150, previous = 120 } -- +25%
+    -- "150", +25%
+    Stat.view [ Stat.label "Orders", Stat.change { current = 150, previous = 120 } ]
+
+    -- "4.2M", +5%
+    Stat.view
+        [ Stat.label "Visits"
+        , Stat.abbreviated 4200000
+        , Stat.change { current = 4200000, previous = 4000000 }
+        ]
+
+    -- "3" and no change
+    Stat.view [ Stat.label "Returns", Stat.change { current = 3, previous = 0 } ]
 
 -}
 change : { current : Float, previous : Float } -> Attribute msg
 change values =
+    withCurrent (UpTo 2 values.current) (percentBetween values)
+
+
+{-| The percentage of a change, or no change at all from 0.
+-}
+percentBetween : { current : Float, previous : Float } -> Attribute msg
+percentBetween values =
     if values.previous == 0 then
         if values.current == 0 then
             delta 0
@@ -370,24 +398,38 @@ change values =
         delta ((values.current - values.previous) / abs values.previous * 100)
 
 
+withCurrent : Number -> Attribute msg -> Attribute msg
+withCurrent number (Attribute apply) =
+    Attribute (\config -> apply { config | current = Just number })
+
+
 {-| The change between two amounts of money, as a percentage, worked out in minor
 units: the same as `change`, and nothing is shown when the two are in different
 currencies (a percentage of two currencies means nothing) or the previous amount
 is zero.
 
-    Stat.moneyChange { current = stockValueNow, previous = stockValueLastWeek }
+As with `change`, the tile shows `current` as its number, written as `money` writes it,
+unless it is given another, so no `money` is needed beside it:
+
+    Stat.view
+        [ Stat.label "Stock value"
+        , Stat.moneyChange { current = stockValueNow, previous = stockValueLastWeek }
+        , Stat.deltaLabel "vs. last week"
+        ]
 
 -}
 moneyChange : { current : Money, previous : Money } -> Attribute msg
 moneyChange values =
-    if Money.currencyOf values.current == Money.currencyOf values.previous then
-        change
-            { current = toFloat (Money.toMinor values.current)
-            , previous = toFloat (Money.toMinor values.previous)
-            }
+    withCurrent (Amount values.current)
+        (if Money.currencyOf values.current == Money.currencyOf values.previous then
+            percentBetween
+                { current = toFloat (Money.toMinor values.current)
+                , previous = toFloat (Money.toMinor values.previous)
+                }
 
-    else
-        Attribute identity
+         else
+            Attribute identity
+        )
 
 
 {-| The change as text of your own: "+12 orders". Pair it with `delta` to set
@@ -772,7 +814,7 @@ skeletonHeight value_ =
 
 viewValue : Config msg -> Html msg
 viewValue config =
-    case config.value of
+    case numberOf config of
         Nothing ->
             -- No number is a state of its own, never an empty tile.
             Html.span [ Internal.cls [ "klar-stat__figure" ] ]
@@ -803,6 +845,19 @@ viewValue config =
                 ]
 
 
+{-| The number of the tile: the one given, whatever the order of the attributes, or else the
+`current` of a change.
+-}
+numberOf : Config msg -> Maybe Number
+numberOf config =
+    case config.value of
+        Just number ->
+            Just number
+
+        Nothing ->
+            config.current
+
+
 numberText : Locale -> Number -> String
 numberText loc number =
     case number of
@@ -819,6 +874,13 @@ numberText loc number =
             else
                 missingNumber
 
+        UpTo decimals n ->
+            if isFinite n then
+                Format.decimalUpTo loc decimals n
+
+            else
+                missingNumber
+
         Compact n ->
             if isFinite n then
                 compactText loc n
@@ -827,7 +889,7 @@ numberText loc number =
                 missingNumber
 
         Amount amount ->
-            Money.toSymbolString loc amount
+            Money.toString loc amount
 
 
 {-| An en dash: what a number is shown as when it is not finite (NaN or
@@ -1157,7 +1219,8 @@ viewFailure config problem =
 
 
 {-| Tiles side by side in one bordered strip, divided by hairlines. Each tile is
-at least 200px wide, so they wrap onto new lines in narrow containers.
+at least 200px wide, so they wrap onto new lines in narrow containers. When one of the numbers
+is long enough to be set smaller, all numbers of the row take that size.
 
     Stat.row
         [ Stat.view [ Stat.label "Orders", Stat.int 1284 ]

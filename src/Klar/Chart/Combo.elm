@@ -20,13 +20,13 @@ import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Chart.Annotations as Annotations
-import Klar.Chart.Axis exposing (axisFor, secondaryAxisFor, verticalTicks, yPos)
+import Klar.Chart.Axis exposing (axisWithReference, secondaryAxisFor, verticalTicks, yPos)
 import Klar.Chart.Config exposing (configure, heightOf, referenceValues, selectable, showLegend)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
-import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, placement, prepare, runs, shortAt, spanAtIndex, tickRoom, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, trendNote, withState, xLabel, yLabel)
+import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, placement, prepare, runs, shortAt, spanAtIndex, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryAxis, categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, timeAxis, trendNote, withState, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -126,17 +126,17 @@ comboBody config roles prepared =
 
         leftAxis =
             if allSecondary then
-                secondaryAxisFor config wanted (anyBars leftEntries) (valuesOf leftEntries ++ referenceValues config)
+                secondaryAxisFor config wanted (anyBars leftEntries) (referenceValues config) (valuesOf leftEntries)
 
             else
-                axisFor wanted (config.includeZero || anyBars leftEntries) config.yMin config.yMax (valuesOf leftEntries ++ referenceValues config)
+                axisWithReference wanted (config.includeZero || anyBars leftEntries) config.yMin config.yMax (referenceValues config) (valuesOf leftEntries)
 
         rightAxis =
             if List.isEmpty rightEntries then
                 Nothing
 
             else
-                Just (secondaryAxisFor config wanted (anyBars rightEntries) (valuesOf rightEntries))
+                Just (secondaryAxisFor config wanted (anyBars rightEntries) [] (valuesOf rightEntries))
 
         axisOf e =
             if e.onRight then
@@ -209,7 +209,7 @@ comboBody config roles prepared =
         xLabels =
             case placed of
                 Just p ->
-                    List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
+                    timeAxis p.ticks
 
                 Nothing ->
                     categoryAxis n every (categoryAt prepared) (shortAt prepared)

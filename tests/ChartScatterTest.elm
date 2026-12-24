@@ -88,7 +88,7 @@ positionTests =
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.findAll [ Selector.class "klar-chart__tick" ] >> Query.count (Expect.atLeast 2)
-                        , Query.findAll [ Selector.class "klar-chart__xtick" ] >> Query.count (Expect.atLeast 2)
+                        , Query.findAll [ Selector.class "klar-chart__xlabel" ] >> Query.count (Expect.atLeast 2)
                         , Query.has [ Selector.text "Distance" ]
                         , Query.has [ Selector.text "Orders" ]
                         ]

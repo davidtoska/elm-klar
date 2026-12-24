@@ -8,6 +8,7 @@ and the charts from a `Remote`.
 import Expect
 import Html.Attributes as Attr
 import Klar.Chart as Chart
+import Klar.Chart.Labels as Labels
 import Klar.Chart.Shared as Shared
 import Klar.Locale as Locale
 import Klar.Remote as Remote
@@ -92,18 +93,9 @@ labelTests =
                     |> Query.count (Expect.equal 1)
         , test "a thinned axis keeps at most 12 labels and the last, at every plot width" <|
             \_ ->
-                Shared.axisSteps 40 4 12
-                    |> List.map (\k -> List.length (List.filter (Shared.labelShown 40 k) (List.range 0 39)))
-                    |> List.all (\count -> count <= 13)
+                Labels.categorySets 40 4 String.fromInt String.fromInt
+                    |> List.all (\set -> List.length set <= 12 && (List.reverse set |> List.head |> Maybe.map .text) == Just "39")
                     |> Expect.equal True
-        , test "a year of months names every month on a wide plot and every third or fewer under 360px" <|
-            \_ ->
-                -- 12 labels of 7 characters ("2026-01"): about 50px each
-                Shared.axisSteps 12 1 7
-                    |> Expect.all
-                        [ List.reverse >> List.head >> Expect.equal (Just 1)
-                        , List.drop 1 >> List.head >> Maybe.map (\k -> k >= 3) >> Expect.equal (Just True)
-                        ]
         , test "narrow-only labels are drawn but hidden on a wide plot, the last month always shows" <|
             \_ ->
                 let
@@ -115,9 +107,10 @@ labelTests =
                 in
                 Expect.all
                     [ Query.findAll [ Selector.class "klar-chart__xlabel" ] >> Query.count (Expect.equal 12)
-                    , label "2026-02" >> Query.has [ Selector.class "klar-chart__xlabel--off-1" ]
+                    , label "2026-02" >> Query.has [ Selector.class "klar-chart__xlabel--off-4" ]
+                    , label "2026-02" >> Query.hasNot [ Selector.class "klar-chart__xlabel--off-11" ]
                     , label "2026-12" >> Query.hasNot [ Selector.class "klar-chart__xlabel--off-0" ]
-                    , label "2026-12" >> Query.hasNot [ Selector.class "klar-chart__xlabel--off-5" ]
+                    , label "2026-12" >> Query.hasNot [ Selector.class "klar-chart__xlabel--off-11" ]
                     ]
                     (Chart.bar [ Chart.categories months ] [ Chart.series "MRR" (values 12) ] |> Query.fromHtml)
         , test "the labels of all plot widths together stay bounded (40 categories: at most 6 x 13 spans)" <|

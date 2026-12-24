@@ -105,6 +105,37 @@ test('a chart is one Tab stop that the arrow keys walk', { timeout: 120000 }, as
   await frames(b);
   now = await here(b);
   assert.equal(now.label, shape.labels[1], `Shift+Tab comes back to where the keyboard was: ${JSON.stringify(now)}`);
+
+  // The labels under every chart of the page, at desktop and phone widths: none cut, none
+  // closer than 7 px to the next, none past the chart, and the page does not scroll sideways.
+  for (const width of [1600, 1280, 390]) {
+    await b.setViewport(width, 900);
+    await frames(b);
+    const labels = await b.evaluate(`(() => {
+      const problems = [];
+      let count = 0;
+      for (const axis of document.querySelectorAll('.klar-chart__x')) {
+        const chart = axis.closest('.klar-chart').getBoundingClientRect();
+        if (chart.width === 0) continue;
+        const shown = Array.from(axis.querySelectorAll('.klar-chart__xlabel'))
+          .filter(e => getComputedStyle(e).display !== 'none')
+          .map(e => ({ text: e.textContent, box: e.getBoundingClientRect(), cut: e.scrollWidth > e.clientWidth + 1 }))
+          .sort((p, q) => p.box.left - q.box.left);
+        count += shown.length;
+        shown.forEach((l, i) => {
+          if (l.cut && l.box.width < 159) problems.push('cut: ' + l.text);
+          if (l.box.right > chart.right + 1 || l.box.left < chart.left - 1) problems.push('outside: ' + l.text);
+          if (i > 0 && l.box.left - shown[i - 1].box.right < 7) problems.push('close: ' + shown[i - 1].text + ' ' + l.text);
+        });
+      }
+      const page = document.documentElement;
+      if (page.scrollWidth > page.clientWidth) problems.push('the page scrolls sideways');
+      return { problems, count };
+    })()`);
+    assert.ok(labels.count > 20, `labels at ${width}: ${JSON.stringify(labels)}`);
+    assert.deepEqual(labels.problems, [], `the axis labels at ${width} px`);
+  }
+  await b.resetViewport();
   // The playground asks the local compiler, which a static server does not have.
   assert.deepEqual(b.errors.filter(e => !String(e.url || '').includes('/__playground/')), []);
 });

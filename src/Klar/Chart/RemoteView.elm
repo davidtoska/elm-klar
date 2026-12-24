@@ -10,7 +10,7 @@ import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, c
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Donut exposing (donut, donutBody)
 import Klar.Chart.Heatmap exposing (heatmap)
-import Klar.Chart.Line exposing (line, lineBody, linePlot)
+import Klar.Chart.Line exposing (line, lineBody)
 import Klar.Chart.Scalar exposing (gauge, meter)
 import Klar.Chart.Scatter exposing (scatter)
 import Klar.Chart.Sparkline exposing (sparkline)

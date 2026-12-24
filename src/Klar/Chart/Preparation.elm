@@ -6,6 +6,7 @@ module Klar.Chart.Preparation exposing (..)
 import Array exposing (Array)
 import Klar.Chart.Colors exposing (colorClass, shapeClass, toneClass, toneClassFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
+import Klar.Chart.Labels as Labels
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence, valueIn)
 import Klar.Chart.TimeAxis as TimeAxis
@@ -332,7 +333,8 @@ A chart with `times` is always placed, in seconds, with slots as wide as its typ
     around the point; for times it reaches halfway to each neighbour in time (and to the
     edge of the plot at the ends), so slots never overlap and never leave a hole.
   - `gaps`: pairs of input indices, neighbours in time, with a hole between them.
-  - `ticks`: the ticks of the axis: x position, full date, short label, major.
+  - `ticks`: sets of labels for the axis, the fullest first; `Klar.Chart.Labels` draws the
+    fullest one that has room at each width of the plot.
 
 The plot is as long as the span of the dates plus one step (the smallest for dates, the
 median for times), so that a point sits half a step from the edge, exactly as a slot does
@@ -346,15 +348,7 @@ type alias Placement =
     , width : Float
     , spans : Array ( Float, Float )
     , gaps : List ( Int, Int )
-    , ticks : List PlacedTick
-    }
-
-
-type alias PlacedTick =
-    { x : Float
-    , full : String
-    , label : String
-    , major : Bool
+    , ticks : List (List Labels.Label)
     }
 
 
@@ -392,8 +386,8 @@ placement config prepared =
                 Just
                     (placeOn layout
                         { margin = typical, bar = min typical (List.minimum steps |> Maybe.withDefault typical), midpoints = True }
-                        (TimeAxis.timeTicks config.locale (Settings.zone config.settings) wanted config.times
-                            |> List.map (\tick -> { at = tick.second, full = fullTime config tick.posix, label = tick.label, major = tick.major })
+                        (TimeAxis.timeTickSets config.locale (Settings.zone config.settings) wanted config.times
+                            |> List.map (List.map (\tick -> { at = tick.second, full = fullTime config tick.posix, label = tick.label }))
                         )
                     )
 
@@ -415,8 +409,8 @@ placement config prepared =
                 Just
                     (placeOn layout
                         { margin = step, bar = step, midpoints = False }
-                        (TimeAxis.ticks config.locale wanted config.dates
-                            |> List.map (\tick -> { at = tick.day, full = Format.date config.locale tick.date, label = tick.label, major = tick.major })
+                        (TimeAxis.tickSets config.locale wanted config.dates
+                            |> List.map (List.map (\tick -> { at = tick.day, full = Format.date config.locale tick.date, label = tick.label }))
                         )
                     )
 
@@ -424,12 +418,12 @@ placement config prepared =
                 Nothing
 
 
-{-| The placement of a layout (epoch days or seconds), with ticks at values on the same
+{-| The placement of a layout (epoch days or seconds), with sets of ticks at values on the same
 scale. `margin` is the step added to the span (half of it at each end), `bar` the width
 of a bar, and `midpoints` says whether the slots of a line reach halfway to their
 neighbours (times) or are `bar` wide around their point (dates).
 -}
-placeOn : TimeAxis.Layout -> { margin : Int, bar : Int, midpoints : Bool } -> List { at : Int, full : String, label : String, major : Bool } -> Placement
+placeOn : TimeAxis.Layout -> { margin : Int, bar : Int, midpoints : Bool } -> List (List { at : Int, full : String, label : String }) -> Placement
 placeOn layout steps ticks =
     let
         days =
@@ -493,15 +487,7 @@ placeOn layout steps ticks =
     , spans = Array.fromList (List.map spanAt layout.rank)
     , gaps = List.map (\( a, b ) -> ( inputAt a, inputAt b )) layout.gaps
     , ticks =
-        List.map
-            (\tick ->
-                { x = xOf tick.at
-                , full = tick.full
-                , label = tick.label
-                , major = tick.major
-                }
-            )
-            ticks
+        List.map (List.map (\tick -> Labels.make (xOf tick.at) tick.full tick.label)) ticks
     }
 
 
@@ -515,17 +501,6 @@ xAtIndex placed i =
 spanAtIndex : Placement -> Int -> ( Float, Float )
 spanAtIndex placed i =
     Array.get i placed.spans |> Maybe.withDefault ( 0, 0 )
-
-
-{-| The room each tick label may use: the distance to the nearest neighbouring tick.
--}
-tickRoom : List PlacedTick -> PlacedTick -> Float
-tickRoom ticks tick =
-    ticks
-        |> List.filter (\other -> other.x /= tick.x)
-        |> List.map (\other -> abs (other.x - tick.x))
-        |> List.minimum
-        |> Maybe.withDefault 100
 
 
 {-| Unbroken stretches of a series on a time axis: a missing value, or a hole in the dates

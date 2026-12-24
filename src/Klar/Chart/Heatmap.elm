@@ -7,6 +7,7 @@ Each cell has one of seven color steps; a gap is hatched and read as "No value".
 
 -}
 
+import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -15,7 +16,7 @@ import Klar.Chart.Config exposing (configure, heightOf, zoneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
-import Klar.Chart.Shared exposing (dataTable, header, legendView, plotFrameWithTrend, shell, trendNote, withState, xLabel)
+import Klar.Chart.Shared exposing (categoryAxis, dataTable, defaultEnd, header, legendView, plotFrameWithTrend, shell, trendNote, withState)
 import Klar.Chart.Texts exposing (gridSummaryLine, stateCountSentence, texts, trendSentence, valueIn)
 import Klar.Chart.Types exposing (Attribute, Config, Grid(..))
 import Klar.Internal as Internal
@@ -315,8 +316,12 @@ heatmapBody config (Grid value) =
         rowSize =
             100 / toFloat (max 1 rowCount)
 
-        columnSize =
-            100 / toFloat (max 1 columnCount)
+        columnAt =
+            let
+                names =
+                    Array.fromList value.columns
+            in
+            \i -> Array.get i names |> Maybe.withDefault ""
 
         everyRow =
             max 1 (ceiling (14 * toFloat rowCount / toFloat (heightOf config 220)))
@@ -343,14 +348,7 @@ heatmapBody config (Grid value) =
                     )
 
         columnLabels =
-            labelledIndexes columnCount everyColumn
-                |> List.filterMap
-                    (\i ->
-                        value.columns
-                            |> List.drop i
-                            |> List.head
-                            |> Maybe.map (\name -> xLabel ((toFloat i + 0.5) * columnSize) (columnSize * toFloat everyColumn) name name)
-                    )
+            categoryAxis columnCount everyColumn columnAt columnAt
 
         gutter =
             value.rows
@@ -398,6 +396,7 @@ heatmapBody config (Grid value) =
         , plotFrameWithTrend config
             keys
             trends
+            defaultEnd
             (heightOf config 220)
             gutter
             (gridSummaryLine config rowCount columnCount)

@@ -263,11 +263,11 @@ statMoney =
             Stat.view (Stat.label "Stock value" :: attributes) |> Query.fromHtml
     in
     describe "Stat.money"
-        [ test "an amount is written with the symbol of its currency in the language of the tile" <|
+        [ test "an amount is written with the code of its currency in the language of the tile" <|
             \_ ->
                 Expect.all
-                    [ \_ -> tile [ Stat.money dollars ] |> Query.has [ Selector.text "$1,234.50" ]
-                    , \_ -> tile [ Stat.money dollars, Stat.settings (Settings.withLocale Locale.nb Settings.default) ] |> Query.has [ Selector.text (Money.toSymbolString Locale.nb dollars) ]
+                    [ \_ -> tile [ Stat.money dollars ] |> Query.has [ Selector.text (Money.toString Locale.en dollars) ]
+                    , \_ -> tile [ Stat.money dollars, Stat.settings (Settings.withLocale Locale.nb Settings.default) ] |> Query.has [ Selector.text (Money.toString Locale.nb dollars) ]
                     ]
                     ()
         , test "the change between two amounts is a percentage" <|

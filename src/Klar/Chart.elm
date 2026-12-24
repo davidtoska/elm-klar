@@ -64,7 +64,7 @@ Here `months` and `warehouses` are lists of strings with one name per value.
         [ Chart.series "Requests" (List.map .count model.samples) ]
 
 Use `line` for a trend over categories, usually time, `bar` to compare categories
-(side by side, or `stacked` to show a total), `combo` for bars and lines in one
+(side by side, or `stacked` to show a total; `area` with `stacked` on a line chart stacks a trend), `combo` for bars and lines in one
 plot (revenue as bars and margin as a line on a second axis), `scatter` for the
 relation between two numbers (with `pointSize` it is a bubble chart), `heatmap`
 for a number in every cell of a grid of rows and columns, `donut` for the parts of one whole,
@@ -502,8 +502,9 @@ hour. It is the time axis of `dates` for anything finer than a day.
 Each value sits at its moment, so the axis is to scale: a missing sample leaves a hole
 of its true width, bridged by a dashed line (a step longer than 1.5 times the typical
 step), and moments in the wrong order are drawn in time order. The ticks fall on the
-clock, at the smallest step of 1, 5, 15 or 30 minutes or 1, 2, 3, 6 or 12 hours that
-keeps them within `maxLabels` (12 by default): `14:00`, `14:15`, `14:30`. A tick at
+clock, at the smallest step of 1, 5, 15 or 30 minutes or 1, 2, 3, 6 or 12 hours that has
+room in the width of the plot and stays within `maxLabels` (12 by default): `14:00`, `14:15`,
+`14:30`. A tick at
 midnight is written as its date (`15 Dec`), so a series over several days shows where
 each day starts; a span too long for 12-hour steps gets the ticks of `dates` (days,
 weeks, months ...). Vertical bars are placed the same way, each as wide as the smallest
@@ -574,9 +575,26 @@ pointsOnHover =
     fromCoreAttribute Config.pointsOnHover
 
 
-{-| Stacks the series of a bar chart on top of each other instead of side by side.
-Positive values stack upward from zero and negative values downward. The tooltip
-and the data table get the total of each category.
+{-| Stacks the series on top of each other. The tooltip and the data table have each series'
+own value and the total of the category.
+
+On a **bar chart** positive values stack upward from zero and negative values downward.
+
+On a **line chart** it stacks the areas, together with `area`: a cumulative flow diagram, or
+requests by status code. The first series lies at the bottom, and the value axis reaches the
+totals.
+
+    Chart.line [ Chart.area, Chart.stacked, Chart.categories weeks ]
+        [ Chart.series "Done" [ 2, 5, 9 ]
+        , Chart.series "In progress" [ 4, 4, 3 ]
+        , Chart.series "To do" [ 9, 6, 3 ]
+        ]
+
+A missing value counts as 0 in the stack (it is left out of the tooltip and is a dash in the
+table); where no series has a value there is a gap. A negative value is subtracted, so its
+area covers the ones under it: show such data as stacked bars. Without `area` a line chart
+draws its lines as they are, and `combo` ignores `stacked`.
+
 -}
 stacked : Attribute msg
 stacked =
@@ -591,9 +609,12 @@ horizontal =
     fromCoreAttribute Config.horizontal
 
 
-{-| Prints the value at the end of each bar (the total, for stacked bars). It is
-only shown when there is room: up to 24 bars in a vertical chart and up to 60 in
-a horizontal one.
+{-| Prints the value at the end of each bar (the total, for stacked bars), and in the cells
+of a heat map. It is only shown when there is room: up to 24 bars in a vertical chart and up
+to 60 in a horizontal one. On a vertical chart too narrow for the longest value to fit over
+its bar, all of them are left out, so that they never overlap; the tooltips and the data table
+keep the numbers. Use `horizontal` for long amounts ("NOK 57,939.93"): its labels stand
+after the bars and always show.
 -}
 valueLabels : Attribute msg
 valueLabels =
@@ -794,7 +815,14 @@ percentages and other units. When it is set, `unit` is not added.
 
 The default writes numbers with the separators of the language of `settings` and a real
 minus sign (U+2212), with as many decimals as the number needs, and shortens large axis
-values ("2.5M"): the ticks of an axis read "−10,000" and "30,000" in English. A
+values ("2.5M"): the ticks of an axis read "−10,000" and "30,000" in English.
+
+When every value on an axis is a whole number, its ticks are whole numbers too: a chart of 0
+and 1 incidents has the ticks 0 and 1, never 0.5, so a format without decimals never writes
+the same number twice. One value with a fraction gives the axis the steps it needs; then
+write the decimals (a rate, an average). A `referenceLine` does not count as a value.
+
+A
 `valueFormat` replaces that on the axis too, so give it a grouping format such as
 `Format.int` from [Klar.Format](Klar-Format) for large numbers rather than a bare `String.fromFloat`.
 
@@ -946,7 +974,7 @@ Here values up to 70 are normal, up to 90 high, and above that critical.
 
   - **gauge and meter**: the zone the value is in colors the gauge and the value of
     the meter, and screen readers hear its name after the value ("84 %, High"). A
-    meter draws every zone on its track, a gauge a tick at each limit. Let the last
+    meter draws every zone on its track, a gauge a short tick across its ring at each limit. Let the last
     limit be the top of the `range`: a meter leaves the part of its track after the
     last limit uncolored. Without thresholds the whole scale has the `tone` of the
     chart.
@@ -971,18 +999,20 @@ thresholds arg1 =
     fromCoreAttribute (Config.thresholds arg1)
 
 
-{-| At most this many category labels on the axis of a line or bar chart. The
-rest are left out evenly (every second, third ... label is shown), and the label
-of the last category is always there. The default is 12 for a line chart and a
-vertical bar chart; a horizontal bar chart names every bar that has a row of at
-least 14 pixels. The value is kept between 2 and 60.
+{-| At most this many labels on the horizontal axis of a line, vertical bar or combo chart or
+a heat map, and on the category axis of a horizontal bar chart. The rest are left out evenly
+(every second, third ... category is named), and the last category always has its label. The
+default is 12; a horizontal bar chart names every bar that has a row of at least 14 pixels.
+The value is kept between 2 and 60.
 
-On a narrow plot the categories of a line, vertical bar or combo chart thin out
-further by themselves, so that labels never run into each other or get cut short:
-twelve months ("2026-01") are all named on a wide plot and every third one under a
-240 px plot (a phone). The chart does this with container queries on the width of
-its plot, from the length of the longest label, so it needs no state. The data
-table and the tooltips keep every category.
+There is no need to set it for a narrow chart. Every axis under a plot thins out by itself
+with the width of the plot, so that labels never touch, are never cut and stay under their own
+place: twelve months ("2026-01") are all named on a wide plot and about every third one on a
+phone. An axis of `dates` or `times` takes the next coarser step instead (every hour in
+place of every half hour, every second month). Eight categories or fewer go on two lines
+before any is left out. Only a name wider than 160 pixels (about 25 letters) ends in "...";
+use `horizontal` for names that long. The chart does this with container queries, so it needs
+no state. The data table and the tooltips keep every category.
 
 -}
 maxLabels : Int -> Attribute msg
@@ -1606,6 +1636,27 @@ numbers relate. Add `pointSize` to the points for a bubble chart.
             , Chart.point 80 120 |> Chart.pointLabel "Bergen"
             ]
         ]
+
+**Days on the x axis.** `x` is a number: give the day as `Date.toEpochDay` and write it back
+with `xValueFormat`. Cycle time per closed issue:
+
+    Chart.scatter
+        [ Chart.title "Cycle time per closed issue"
+        , Chart.xAxisLabel "Closed"
+        , Chart.xValueFormat (\day -> Format.dateShort Locale.en (Date.fromEpochDay (round day)))
+        , Chart.yAxisLabel "Days"
+        ]
+        [ Chart.pointSeries "Issues"
+            (List.map
+                (\issue ->
+                    Chart.point (toFloat (Date.toEpochDay issue.closed)) issue.days
+                        |> Chart.pointLabel issue.title
+                )
+                model.issues
+            )
+        ]
+
+The ticks are then whole days at even steps (every 10 or 20 days), not the first of each month.
 
 Both axes follow the data; `xMin`, `xMax`, `yMin` and `yMax` fix them. Points are
 drawn a little transparent, so overlapping points can be told apart, but crowded
