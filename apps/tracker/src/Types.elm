@@ -176,6 +176,13 @@ shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
 shortcutsOf model =
     Shortcuts.all (localeOf model)
         { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }
+        ++ (case ( model.route, model.pages.workspace ) of
+                ( WorkspaceRoute _, Just page ) ->
+                    Workspace.shortcuts WorkspaceMsg (localeOf model) page
+
+                _ ->
+                    []
+           )
 
 
 {-| The draft a lost session kept, when it belongs to the address now entered.

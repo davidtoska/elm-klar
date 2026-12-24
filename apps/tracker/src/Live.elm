@@ -45,6 +45,7 @@ import Time
 type alias Model =
     { since : Maybe Int
     , unread : Int
+    , untriaged : Int
     , paused : Bool
     , visible : Bool
     , asking : Bool
@@ -89,6 +90,7 @@ blank : String -> Model
 blank seed =
     { since = Nothing
     , unread = 0
+    , untriaged = 0
     , paused = False
     , visible = True
     , asking = False
@@ -193,7 +195,7 @@ update l msg model =
         Polled (Ok changes) ->
             let
                 moved =
-                    { model | asking = False, since = Just changes.latest, unread = changes.unread }
+                    { model | asking = False, since = Just changes.latest, unread = changes.unread, untriaged = changes.untriaged }
 
                 news =
                     changes.unread > model.unread && model.since /= Nothing

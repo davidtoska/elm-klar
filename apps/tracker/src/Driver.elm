@@ -111,7 +111,7 @@ withNav : Model -> Model
 withNav model =
     case sessionOf model of
         Just session ->
-            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views 0) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
+            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views { unread = 0, untriaged = 0 }) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
 
         Nothing ->
             model
@@ -363,6 +363,9 @@ addressOfTarget model target =
 
         Calendar ->
             Route.href (WorkspaceRoute Route.WorkspaceCalendar)
+
+        Triage ->
+            Route.href (WorkspaceRoute Route.WorkspaceTriage)
 
         Trash ->
             Route.href (WorkspaceRoute Route.WorkspaceTrash)

@@ -18,8 +18,8 @@ suite =
     describe "Live"
         [ test "the change poll answer decodes" <|
             \_ ->
-                D.decodeString Live.changesDecoder "{\"latest\":42,\"entities\":[\"issue\",\"comment\"],\"unread\":3}"
-                    |> Expect.equal (Ok { latest = 42, entities = [ "issue", "comment" ], unread = 3 })
+                D.decodeString Live.changesDecoder "{\"latest\":42,\"entities\":[\"issue\",\"comment\"],\"unread\":3,\"untriaged\":5}"
+                    |> Expect.equal (Ok { latest = 42, entities = [ "issue", "comment" ], unread = 3, untriaged = 5 })
         , test "an inbox decodes with its unread count" <|
             \_ ->
                 D.decodeString Live.inboxDecoder ("{\"items\":[" ++ itemJson "12" ++ "],\"unread\":1}")

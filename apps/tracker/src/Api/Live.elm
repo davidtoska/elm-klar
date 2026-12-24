@@ -26,7 +26,7 @@ import Time
 asked id, and the caller's unread items (one per issue).
 -}
 type alias Changes =
-    { latest : Int, entities : List String, unread : Int }
+    { latest : Int, entities : List String, unread : Int, untriaged : Int }
 
 
 {-| One issue's notifications. `id` is the newest row; `issue` is missing for a notification
@@ -55,7 +55,7 @@ type alias Profile =
 
 changesDecoder : Decoder Changes
 changesDecoder =
-    D.map3 Changes (D.field "latest" D.int) (D.field "entities" (D.list D.string)) (D.field "unread" D.int)
+    D.map4 Changes (D.field "latest" D.int) (D.field "entities" (D.list D.string)) (D.field "unread" D.int) (D.field "untriaged" D.int)
 
 
 itemDecoder : Decoder Item

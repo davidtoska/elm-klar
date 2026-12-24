@@ -29,6 +29,7 @@ import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
 import Copy.Releases as CopyReleases
 import Copy.Roadmap as CopyRoadmap
+import Copy.Triage as CopyTriage
 import Copy.Views as CopyViews
 import CopyReports
 import Json.Encode as E
@@ -51,6 +52,7 @@ type WorkspaceTarget
     = WorkspaceFlow
     | WorkspaceCalendar
     | WorkspaceTrash
+    | WorkspaceTriage
 
 
 {-| Projects are addressed by key (`/projects/WEB`); a number is not a key and is not found.
@@ -148,6 +150,7 @@ parser =
         , Parser.map DashboardRoute (Parser.s "dashboard")
         , Parser.map (WorkspaceRoute WorkspaceFlow) (Parser.s "reports" </> Parser.s "flow")
         , Parser.map (WorkspaceRoute WorkspaceCalendar) (Parser.s "calendar")
+        , Parser.map (WorkspaceRoute WorkspaceTriage) (Parser.s "triage")
         , Parser.map (WorkspaceRoute WorkspaceTrash) (Parser.s "trash")
         , Parser.map VelocityRoute (Parser.s "reports" </> Parser.s "velocity")
         , Parser.map BoardRoute (Parser.s "board")
@@ -236,6 +239,9 @@ href route =
 
         WorkspaceRoute WorkspaceTrash ->
             "/trash"
+
+        WorkspaceRoute WorkspaceTriage ->
+            "/triage"
 
         BoardRoute ->
             "/board"
@@ -432,6 +438,9 @@ title l route =
         WorkspaceRoute WorkspaceTrash ->
             CopyFlow.trash l
 
+        WorkspaceRoute WorkspaceTriage ->
+            CopyTriage.title l
+
         BoardRoute ->
             CopyReports.boardTitle l
 
@@ -473,3 +482,6 @@ workspacePermission target =
 
         WorkspaceTrash ->
             "trash.restore"
+
+        WorkspaceTriage ->
+            "issue.edit"

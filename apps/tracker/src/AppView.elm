@@ -98,7 +98,7 @@ appView ctx model session =
         , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = Route.href (Navigation.home session), logo = Just (Icon.sized Icon.Large Icon.list) })
         , AppShell.userName session.user.name
         , AppShell.userRole session.user.role
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views model.live.unread), SideNav.settings model.settings ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views { unread = model.live.unread, untriaged = model.live.untriaged }), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
         , AppShell.overlays (overlaysOf ctx model)

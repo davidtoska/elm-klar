@@ -2014,7 +2014,7 @@ only when all eight others are ticked.
   screen 28. Tests: `TestRoadmapProjectionAndRisk`, `TestRoadmapCaps`. Browser: JE1.
   Done when: both tests pass; JE1 passes; the seed's three fixture epics of WEB read "At
   risk", "Stalled" and done early; `g r` works.
-- [ ] E2 Triage queue (sonnet). Needs: S13. Order: eighth, after E9.
+- [x] 24 Dec 2026, the commit "Add the triage queue to Tracker (E2)" E2 Triage queue (sonnet). Needs: S13. Order: eighth, after E9.
   Server: duplicates suggestion (5.6), queue scope. Client: `Page/Triage.elm` (screen
   29), `g t`, the navigation entry with its count. Tests:
   `TestTriageSuggestionFindsSeededDuplicates`, `TestTriageQueueScope`. Browser: JE2.
@@ -2049,7 +2049,7 @@ only when all eight others are ticked.
   `TestImportExportRoundTrip`. Browser: JE4. Done when: the three tests pass; JE4
   passes; an export of 20 issues imports into another project with the same titles,
   types, priorities and estimates.
-- [x] 24 Dec 2026, the commit "Add full-text search over issues and comments to Tracker (E7)" E7 Full-text search (sonnet). Needs: S15.
+- [x] 24 Dec 2026, 788dfa1a E7 Full-text search (sonnet). Needs: S15.
   First step: `TestFtsProbe` creates an FTS5 table through modernc.org/sqlite. If it
   passes: a migration adds `issue_fts(title, description)` and `comment_fts(body)` kept
   in step by the write functions and the seed; `q` and `/api/search` use them with a

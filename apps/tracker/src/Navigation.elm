@@ -12,6 +12,7 @@ import Copy.IssueForm as CopyForm
 import Copy.Live as CopyLive
 import Copy.Releases as CopyReleases
 import Copy.Roadmap as CopyRoadmap
+import Copy.Triage as CopyTriage
 import Copy.Views as CopyViews
 import CopyReports
 import Klar.Icon as Icon
@@ -31,6 +32,7 @@ type Entry
     | EntryVelocity
     | EntryFlow
     | EntryTrash
+    | EntryTriage
     | EntryCalendar
     | EntryAudit
     | EntryUsers
@@ -74,6 +76,9 @@ entryOf route =
 
         WorkspaceRoute WorkspaceCalendar ->
             Just EntryCalendar
+
+        WorkspaceRoute WorkspaceTriage ->
+            Just EntryTriage
 
         WorkspaceRoute WorkspaceTrash ->
             Just EntryTrash
@@ -143,7 +148,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTrash, EntryCalendar, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTriage, EntryTrash, EntryCalendar, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -188,6 +193,9 @@ keyOf entry =
         EntryFlow ->
             "flow"
 
+        EntryTriage ->
+            "triage"
+
         EntryTrash ->
             "trash"
 
@@ -224,12 +232,12 @@ keyOf entry =
 
 {-| The entries of the side menu. An entry the person's role cannot use is not built.
 -}
-entries : Locale -> Session -> List Api.Views.Record -> Int -> List (SideNav.Entry Entry msg)
-entries l session views unread =
+entries : Locale -> Session -> List Api.Views.Record -> { unread : Int, untriaged : Int } -> List (SideNav.Entry Entry msg)
+entries l session views counts =
     [ SideNav.section "Tracker"
         (List.filterMap identity
             [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/" Icon.home)
-            , Just (counted unread (item EntryInbox (CopyLive.inbox l) "/inbox" Icon.inbox))
+            , Just (counted counts.unread (item EntryInbox (CopyLive.inbox l) "/inbox" Icon.inbox))
             , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.checkSquare)
             , Just
                 (item EntryBacklog
@@ -242,6 +250,7 @@ entries l session views unread =
                     "/issues"
                     Icon.list
                 )
+            , whenCan "issue.edit" session (counted counts.untriaged (item EntryTriage (CopyTriage.title l) "/triage" Icon.filter))
             , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.folder)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.activity)
             , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.trendUp)
@@ -297,7 +306,7 @@ adminSection l session =
             [ SideNav.section (CopyAdmin.adminSection l) found ]
 
 
-{-| The unread items on an entry; at zero the entry shows no number.
+{-| The number of items that wait on an entry; at zero the entry shows no number.
 -}
 counted : Int -> SideNav.Entry Entry msg -> SideNav.Entry Entry msg
 counted n entry =

@@ -9,6 +9,7 @@ for its own keys; none of them starts with `g`.
 import Copy.Flow as Flow
 import Copy.Frame as F
 import Copy.Roadmap as R
+import Copy.Triage as Triage
 import Klar.Locale exposing (Locale)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Route exposing (Route(..), SprintsTarget(..))
@@ -27,6 +28,7 @@ type Target
     | Audit
     | Flow
     | Trash
+    | Triage
     | Calendar
 
 
@@ -56,6 +58,7 @@ all l a =
     , go l a Activity 'a' (F.goActivity l)
     , go l a Audit 'u' (F.goAudit l)
     , go l a Flow 'f' (Flow.goFlow l)
+    , go l a Triage 't' (Triage.goTriage l)
     , go l a Trash 'x' (Flow.goTrash l)
     , go l a Calendar 'k' (R.goCalendar l)
     ]

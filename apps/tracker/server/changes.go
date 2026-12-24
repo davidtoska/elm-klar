@@ -3,7 +3,7 @@ package main
 import "strconv"
 
 // GET /api/changes?since=<audit id> (COMMON 1.17): the newest audit id, the entities written since
-// that id (the caller's own writes left out: the client knows them), and the caller's unread count (one per issue). One indexed query on klar_audit(at, id)'s
+// that id (the caller's own writes left out: the client knows them), the caller's unread count (one per issue) and how many issues wait for triage in their projects. One indexed query on klar_audit(at, id)'s
 // primary key, so the client can ask every ten seconds.
 func (s *Server) changes(c *Ctx) (any, error) {
 	since := int64(0)
@@ -36,5 +36,9 @@ func (s *Server) changes(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"latest": latest, "entities": entities, "unread": unreadItems(c.DB, c.User.ID)}, nil
+	untriaged, err := untriagedCount(c)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"untriaged": untriaged, "latest": latest, "entities": entities, "unread": unreadItems(c.DB, c.User.ID)}, nil
 }

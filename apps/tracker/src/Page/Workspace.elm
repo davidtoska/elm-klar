@@ -3,12 +3,13 @@ module Page.Workspace exposing
     , Msg
     , init
     , overlays
+    , shortcuts
     , update
     , view
     )
 
 {-| The screens that reach over the projects and have no page family of their own: the flow report,
-the calendar and the trash. One page model for them all, as `Page.Admin` is for the administration. A person
+the calendar, the triage queue and the trash. One page model for them all, as `Page.Admin` is for the administration. A person
 without the permission of the screen sees the forbidden page, and nothing is asked of the server.
 -}
 
@@ -16,13 +17,16 @@ import Context exposing (Context, Out)
 import Copy.Admin as Admin
 import Html exposing (Html)
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.StatusPage as StatusPage
 import Page.Calendar as Calendar
 import Page.ReportFlow as Flow
 import Page.Trash as Trash
+import Page.Triage as Triage
 import Route exposing (WorkspaceTarget(..))
 
 
@@ -30,6 +34,7 @@ type Model
     = FlowPage Flow.Model
     | CalendarPage Calendar.Model
     | TrashPage Trash.Model
+    | TriagePage Triage.Model
     | Forbidden
 
 
@@ -37,6 +42,7 @@ type Msg
     = FlowMsg Flow.Msg
     | CalendarMsg Calendar.Msg
     | TrashMsg Trash.Msg
+    | TriageMsg Triage.Msg
 
 
 init : Context -> WorkspaceTarget -> ( Model, Cmd Msg )
@@ -55,6 +61,9 @@ init ctx target =
             WorkspaceTrash ->
                 Trash.init ctx |> Tuple.mapBoth TrashPage (Cmd.map TrashMsg)
 
+            WorkspaceTriage ->
+                Triage.init ctx |> Tuple.mapBoth TriagePage (Cmd.map TriageMsg)
+
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
@@ -68,6 +77,9 @@ update ctx msg model =
         ( TrashMsg inner, TrashPage page ) ->
             lift TrashPage TrashMsg (Trash.update ctx inner page)
 
+        ( TriageMsg inner, TriagePage page ) ->
+            lift TriagePage TriageMsg (Triage.update ctx inner page)
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -75,6 +87,18 @@ update ctx msg model =
 lift : (a -> Model) -> (am -> Msg) -> ( a, Cmd am, List Out ) -> ( Model, Cmd Msg, List Out )
 lift wrap toMsg ( page, cmd, outs ) =
     ( wrap page, Cmd.map toMsg cmd, outs )
+
+
+{-| The keys of the page itself.
+-}
+shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut.Shortcut msg)
+shortcuts toMsg l model =
+    case model of
+        TriagePage page ->
+            Triage.shortcuts (TriageMsg >> toMsg) l page
+
+        _ ->
+            []
 
 
 view : Context -> WorkspaceTarget -> Model -> Html Msg
@@ -88,6 +112,9 @@ view ctx target model =
 
         TrashPage page ->
             Trash.view ctx page |> Html.map TrashMsg
+
+        TriagePage page ->
+            Triage.view ctx page |> Html.map TriageMsg
 
         Forbidden ->
             let
@@ -117,6 +144,9 @@ overlays ctx model =
 
         TrashPage page ->
             List.map (Overlay.map TrashMsg) (Trash.overlays ctx page)
+
+        TriagePage page ->
+            List.map (Overlay.map TriageMsg) (Triage.overlays ctx page)
 
         _ ->
             []

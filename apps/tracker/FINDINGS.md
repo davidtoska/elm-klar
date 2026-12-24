@@ -354,3 +354,10 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - FTS5 works in `modernc.org/sqlite`. External-content tables with triggers need no change in any write function, and the seed fills them by itself; `integrity-check` in the test proves that they are in step.
 - FTS5 has its own query language. `ftsQuery` quotes every word, so `OR`, `NEAR`, `title:` and quotes in the box are plain words; words joined by signs ("sign-in") become a phrase. Without that, "WEB-12" would find every text with "web" and "12".
 - The palette's groups (issues, projects, people) are unchanged: a comment is found on the search page only.
+
+## E2 Triage queue (24 Dec 2026)
+
+- KLAR GAP: a letter in `WorkQueue.onKey` also takes the last key of an application shortcut sequence. With `d` bound to "close as duplicate", pressing `g d` (go to the dashboard) in the list closed the issue instead. The letters of the page are therefore application shortcuts (`Page.Triage.shortcuts`, given to `Shortcut.update` with the others), where a sequence under way wins; Enter and the digits stay in `onKey`. The browser case presses `g d` in the list and checks that nothing left the queue.
+- On a phone `WorkQueue` puts the pane under the whole list, so 40 issues pushed the shown one 4 000 px down. The page draws eight at a time with `onLoadMore`.
+- Triaged issues only are suggested as duplicates: an issue that itself waits is no place to send people. Equal scores put the title with the fewest other words first, then the newest.
+- `Shortcut` has no `map`: a nested page takes the parent's message constructor as an argument.

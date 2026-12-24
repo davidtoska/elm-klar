@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy.Flow as Flow
 import Copy.Frame as F
 import Copy.Roadmap as R
+import Copy.Triage as Triage
 import Klar.CommandPalette as CommandPalette exposing (Item)
 import Klar.Icon as Icon
 import Klar.Locale as Locale
@@ -203,6 +204,9 @@ overlay ctx input model =
                 Flow ->
                     'f'
 
+                Triage ->
+                    't'
+
                 Trash ->
                     'x'
 
@@ -228,6 +232,7 @@ overlay ctx input model =
                 , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)
                 , go Flow (WorkspaceRoute Route.WorkspaceFlow) (Flow.goFlow l)
                 , go Calendar (WorkspaceRoute Route.WorkspaceCalendar) (R.goCalendar l)
+                , go Triage (WorkspaceRoute Route.WorkspaceTriage) (Triage.goTriage l)
                 , go Trash (WorkspaceRoute Route.WorkspaceTrash) (Flow.goTrash l)
                 ]
 
