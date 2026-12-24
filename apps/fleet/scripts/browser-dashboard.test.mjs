@@ -72,7 +72,8 @@ test('D2 each part fails alone: one blocked endpoint shows one retry, the rest s
   }
   await page.click('button', 'Try again');
   await page.wait(`!!document.getElementById('chart-hourly')`, 'the hourly chart after the retry');
-  assert.ok(!(await page.evaluate('document.body.innerText.includes("Try again")')), 'the retry worked');
+  // The chart keeps its element while it asks again, so the failure is what has to go.
+  await page.wait('!document.body.innerText.includes("Try again")', 'the retry worked');
 });
 
 test('D3 a slice of the donut opens the orders list filtered by status and day', { timeout: 120000 }, async () => {

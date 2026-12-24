@@ -402,13 +402,24 @@ overlays ctx model =
 
                 canRollBack =
                     ctx.can "service.edit" && row.status == "succeeded"
+
+                -- the server's rule (403 notYourTeam): an administrator, or a member of the owning team
+                owns =
+                    ctx.user.role == "admin" || List.any (\t -> t.key == row.teamKey) ctx.user.teams
+
+                owner =
+                    if owns then
+                        []
+
+                    else
+                        ctx.teams |> List.filter (\t -> t.key == row.teamKey) |> List.map (\t -> Text.muted (CatalogueCopy.ownedBy l t.name))
             in
             [ Drawer.view DrawerMsg
                 [ Drawer.subtitle (Ui.timeText ctx.settings row.at)
                 , Drawer.large
                 , Drawer.footer
                     (if canRollBack then
-                        [ Button.view [ Button.danger, Button.id "deploy-rollback", Button.onClick AskRollback, Button.settings ctx.settings ] (Copy.rollbackLabel l) ]
+                        owner ++ [ Button.view [ Button.danger, Button.id "deploy-rollback", Button.disabled (not owns), Button.onClick AskRollback, Button.settings ctx.settings ] (Copy.rollbackLabel l) ]
 
                      else
                         []

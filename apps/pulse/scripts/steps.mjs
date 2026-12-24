@@ -6,10 +6,11 @@ const people = {
   admin: 'ingrid.solberg', lead: 'marcus.lindqvist', engineer: 'aisha.rahman', comms: 'emma.nygard', viewer: 'thomas.berg',
 };
 
-// The accessible name of an element, near enough for these pages: its label, or its text.
+// The accessible name of an element, near enough for these pages: its label, or its text. The name of a form
+// row ("# 1, ") is hidden text in the label, so a label is read by its textContent.
 const nameOf = `(e => (e.getAttribute('aria-label')
-  || (e.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.innerText || '').join(' ').trim()
-  || (e.labels && e.labels.length ? e.labels[0].innerText : '')
+  || (e.getAttribute('aria-labelledby') || '').split(' ').map(i => (document.getElementById(i)?.textContent || '').replace(/\\s+/g, ' ')).join(' ').trim()
+  || (e.labels && e.labels.length ? e.labels[0].textContent.replace(/\\s+/g, ' ') : '')
   || e.innerText || e.textContent || '').trim())`;
 const roles = {
   button: 'button, a[role=button]', link: 'a[href]', option: '[role=option]', menuitem: '[role=menuitem]', tab: '[role=tab]',

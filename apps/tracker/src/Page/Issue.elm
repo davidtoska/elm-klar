@@ -58,7 +58,6 @@ import Page.Issue.Settle as Settle
 import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
-import Reveal
 import Route
 import Task
 import Workflow
@@ -735,21 +734,21 @@ update ctx msg model =
                 ( s, cmd ) =
                     Select.open model.status
             in
-            ( { model | status = s }, Cmd.batch [ Cmd.map StatusMsg cmd, Reveal.control NoFocus "issue-status" ], [] )
+            ( { model | status = s }, Cmd.map StatusMsg cmd, [] )
 
         OpenAssignee ->
             let
                 ( s, cmd ) =
                     Select.open model.assignee
             in
-            ( { model | assignee = s }, Cmd.batch [ Cmd.map AssigneeMsg cmd, Reveal.control NoFocus "issue-assignee" ], [] )
+            ( { model | assignee = s }, Cmd.map AssigneeMsg cmd, [] )
 
         OpenPriority ->
             let
                 ( s, cmd ) =
                     Select.open model.priority
             in
-            ( { model | priority = s }, Cmd.batch [ Cmd.map PriorityMsg cmd, Reveal.control NoFocus "issue-priority" ], [] )
+            ( { model | priority = s }, Cmd.map PriorityMsg cmd, [] )
 
         FocusComment ->
             ( model, Task.attempt (\_ -> NoFocus) (Dom.focus Discuss.composerId), [] )

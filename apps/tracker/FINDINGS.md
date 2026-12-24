@@ -388,7 +388,7 @@ Before this slice the list of all issues took 0.9 s for the first page and 1.9 s
 
 What the demo script found, and fixed:
 
-- KLAR GAP: `Select.open` and `MultiSelect.open` do not bring the control into sight. On a window 768 px high, `s` on an issue opened the list of statuses below the visible part: nothing was seen, and a click on an option missed. `Reveal.elm` scrolls the shell's content first. Wanted: `open` scrolls the control and its list into the nearest scrolling ancestor.
+- FIXED (24 Dec, library: `Select.open` and `MultiSelect.open` scroll their field into view). On a window 768 px high, `s` on an issue opened the list of statuses below the visible part: nothing was seen, and a click on an option missed. The page's own scrolling (`Reveal.elm`) worked against the library's and is gone.
 - The keys of the issue page were in English only in the help sheet.
 - `/` did nothing in the backlog and the users.
 - `g` sequences on the issue page go where they say, although `s` alone opens the status (`g s` is a step of J17).

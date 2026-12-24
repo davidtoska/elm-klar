@@ -242,7 +242,10 @@ test('C14 Narrow: 390 x 844, no sideways scroll on five routes, the navigation o
     await page.wait(`Array.from(document.querySelectorAll('a[href="/customers"]')).some(a => a.getBoundingClientRect().width > 0)`, 'the navigation open');
     const target = (await inbox(cookie, 'mine')).items[0];
     await open(`/inbox/mine?t=${target.id}`);
-    await page.wait('!!document.getElementById("reply-body")', 'the reply box at 390 px');
+    // At this width the queue shows the list or the ticket: the row opens the ticket.
+    await page.wait(`!!document.getElementById('inbox-queue-item-${target.id}')`, 'the row of the ticket');
+    await page.click(`#inbox-queue-item-${target.id}`);
+    await page.wait('document.getElementById("reply-body")?.getClientRects().length > 0', 'the reply box at 390 px');
     const text = `C14 narrow ${Date.now()}`;
     await fill(page, 'Message', text);
     await type('Enter', 2);

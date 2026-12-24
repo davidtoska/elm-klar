@@ -174,7 +174,8 @@ test('H39: the product page in Norwegian for the warehouse, and the roles that m
   await shots(page, 'transfer-nb');
   await page.click('button', 'Avbryt');
   await page.wait('!document.querySelector("#transfer-quantity")', 'closed');
-  assert.equal(await page.evaluate('document.activeElement.id'), 'product-transfer-open');
+  // The dialog gives the focus back two frames after it closed.
+  await page.wait('document.activeElement.id === "product-transfer-open"', 'the focus back on the opener');
   await page.click('[role=tab]', 'Behov og tilgang');
   await see(page, 'Hvem får varene');
   assert.equal(await page.evaluate('!!document.querySelector(`button[id^="claim-"]`)'), false, 'the warehouse does not hand out goods');

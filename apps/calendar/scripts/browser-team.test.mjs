@@ -62,7 +62,7 @@ async function still(title) {
 }
 const lines = () => page.evaluate(`(() => { const at = t => [...document.querySelectorAll('#team-grid *')].find(e => !e.children.length && e.textContent.trim() === t).getBoundingClientRect(); return { hour: at('11:00').y - at('10:00').y }; })()`);
 // The middle of a person's column, by the head of it.
-const column = name => page.evaluate(`(() => { const r = [...document.querySelectorAll('#team-grid *')].find(e => !e.children.length && e.textContent.trim().startsWith(${JSON.stringify(name)})).getBoundingClientRect(); return r.x + r.width / 2; })()`);
+const column = name => page.evaluate(`(() => { const r = [...document.querySelectorAll('#team-grid [role=columnheader]')].find(e => e.textContent.includes(${JSON.stringify(name)})).getBoundingClientRect(); return r.x + r.width / 2; })()`);
 const two = `team/${day}?people=ada@example.com,bob@example.com`;
 const both = grid(['Ada Lovelace (you)', 'Bob Hansen']);
 

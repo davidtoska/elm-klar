@@ -138,7 +138,7 @@ test('the fee report has the same sums in the chart, the table and the file', { 
   const file = await api(server.url, henrik, 'GET', '/api/reports/fees.csv?currency=NOK');
   assert.ok(String(file.body).includes((report.aged[0].totalMinor / 100).toFixed(2)), 'the same sum in the file');
   await page.click('button, [role=radio], label', 'EUR');
-  await says('#fees-open', '€');
+  await says('#fees-open', 'EUR');
   assert.deepEqual(problems(page, expected), []);
 });
 

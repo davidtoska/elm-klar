@@ -143,7 +143,7 @@ test('J19 an invoice in euro is in no krone total, and the list filters in the a
   const before = await invoices(henrik, '');
   await signIn(page, server.url, people.henrik, '/fees/invoices/new');
   await draft('Daniel Farah', { item: 'Activity fee' });
-  await says('#invoice-total', '€155.00');
+  await says('#invoice-total', 'EUR 155.00');
   const after = await invoices(henrik, '');
   assert.deepEqual(sum(after, 'NOK'), sum(before, 'NOK'));
   assert.equal(sum(after, 'EUR').totalMinor - sum(before, 'EUR').totalMinor, 15500);

@@ -187,7 +187,8 @@ test('S30 in Norwegian', { timeout: 240000 }, async () => {
   await page.send('Emulation.setLocaleOverride', { locale: 'nb-NO' });
   await open(`/invoices/${paid.id}/credit`, 'Ny kreditnota');
   await see(page, '3 av 5 gjenstår');
-  await see(page, 'Linje 1, Antall å kreditere');
+  // The row's name is hidden text in the label.
+  await page.wait(`[...document.querySelectorAll('label')].some(l => l.getClientRects().length && l.textContent.trim().startsWith('Linje 1, Antall å kreditere'))`, 'the field of line 1');
   await see(page, 'Se over');
   await put('#credit-lines-1-quantity', '4');
   await page.click('#credit-next');

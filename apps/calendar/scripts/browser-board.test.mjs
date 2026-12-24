@@ -186,7 +186,11 @@ test('both pages in Norwegian and on a phone', { timeout: 120000 }, async () => 
   await page.wait(`${text}.includes('Plasser, minst')`, 'the board in Norwegian');
   await checkPage(page, 'rooms board at 390');
   await as(gro, 'room-requests');
-  await page.wait(`${text}.includes('Godkjenn i et annet rom')`, 'the requests in Norwegian');
+  // On a phone the queue is the list first; the request opens over it when it is chosen.
+  await page.wait(`${text}.includes('Romforespørsler') && !!document.querySelector('[id^="room-queue-item-"]')`, 'the requests in Norwegian');
+  await checkPage(page, 'the list of room requests at 390');
+  await page.click('[id^="room-queue-item-"]');
+  await page.wait(`${text}.includes('Godkjenn i et annet rom')`, 'the request in Norwegian');
   await checkPage(page, 'room requests at 390');
   await page.setViewport(1280, 900);
   assert.deepEqual(problems(), []);

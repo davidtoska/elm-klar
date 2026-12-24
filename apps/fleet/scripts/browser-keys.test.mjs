@@ -267,10 +267,11 @@ test('C14 narrow: no sideways scroll at 390 px, the navigation opens from its bu
     const wide = /^\/(plan|dispatch|schedule)/.test(path);
     assert.equal(await page.evaluate('!!document.querySelector("#narrow-notice")'), wide, `${path}: the notice about a wider window`);
   }
-  // no control of the top bar lies outside the window or over another
-  const bar = await page.evaluate(`Array.from(document.querySelectorAll('header button, header a')).map(e => e.getBoundingClientRect()).filter(r => r.width > 0).map(r => [r.left, r.right])`);
+  // no control of the top bar lies outside the window or over another; the actions have a row of their own here
+  const bar = await page.evaluate(`Array.from(document.querySelectorAll('header button, header a')).map(e => e.getBoundingClientRect()).filter(r => r.width > 0).map(r => [r.left, r.right, r.top, r.bottom])`);
   for (const [left, right] of bar) assert.ok(left >= 0 && right <= 391, `a control of the top bar from ${left} to ${right}`);
-  bar.sort((a, b) => a[0] - b[0]).forEach(([left], i) => assert.ok(i === 0 || left >= bar[i - 1][1] - 1, `two controls of the top bar overlap at ${left}`));
+  const over = (a, b) => a[0] < b[1] - 1 && b[0] < a[1] - 1 && a[2] < b[3] - 1 && b[2] < a[3] - 1;
+  bar.forEach((a, i) => bar.slice(i + 1).forEach(b => assert.ok(!over(a, b), `two controls of the top bar overlap: ${a} and ${b}`)));
   await press(page, 'header button', /menu|navigation/i);
   await page.wait(`Array.from(document.querySelectorAll('nav a')).some(a => /Customers/.test(a.textContent) && a.getBoundingClientRect().width > 0 && a.getBoundingClientRect().left >= 0)`, 'the navigation');
   await press(page, 'nav a', /^Customers/);

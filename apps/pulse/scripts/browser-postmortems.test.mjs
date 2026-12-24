@@ -203,10 +203,11 @@ async function choose(selector, name) {
   await page.click('[data-x7-option="1"]');
 }
 
-// The control whose label starts with the text, marked so that the mouse can press it.
+// The control whose label starts with the text, marked so that the mouse can press it. The name of a form row
+// ("# 1, ") is hidden text in the label.
 async function field(label, mark) {
-  await page.wait(`Array.from(document.querySelectorAll('label')).some(e => e.innerText.trim().startsWith(${JSON.stringify(label)}))`, `the field ${label}`);
-  await page.evaluate(`(() => { const all = Array.from(document.querySelectorAll('label')).filter(e => e.innerText.trim().startsWith(${JSON.stringify(label)})); const l = all[all.length - 1]; document.getElementById(l.htmlFor).setAttribute('data-x7', ${JSON.stringify(mark)}); })()`);
+  await page.wait(`Array.from(document.querySelectorAll('label')).some(e => e.textContent.trim().startsWith(${JSON.stringify(label)}))`, `the field ${label}`);
+  await page.evaluate(`(() => { const all = Array.from(document.querySelectorAll('label')).filter(e => e.textContent.trim().startsWith(${JSON.stringify(label)})); const l = all[all.length - 1]; document.getElementById(l.htmlFor).setAttribute('data-x7', ${JSON.stringify(mark)}); })()`);
   return `[data-x7="${mark}"]`;
 }
 
@@ -339,6 +340,10 @@ test('X7 the tiles filter the action items, a reason is demanded, and marking do
   await page.wait('!!document.getElementById("item-apply")', 'the person dialog');
   await page.click('#item-apply');
   await see('Choose a person.');
+  // In this low window the notice of the undo lies over the dialog: closed as a person closes it.
+  await page.evaluate(`document.querySelectorAll('.klar-toast').forEach(t => t.querySelector('button:last-of-type')?.setAttribute('data-x7-toast', '1'))`);
+  if (await page.evaluate(`!!document.querySelector('[data-x7-toast]')`)) await page.click('[data-x7-toast]');
+  await page.wait(`!document.querySelector('.klar-toast')`, 'the notice closed');
   await choose('#item-owner', 'Marcus Lindqvist');
   await page.click('#item-apply');
   await see('Gave 1 action item to a new owner.');

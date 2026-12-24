@@ -44,10 +44,19 @@ async function clickWhere(query, test) {
 const drawerRows = () => page.evaluate('Array.from(document.querySelectorAll("[role=dialog] table")).map(t => t.querySelectorAll("tbody tr").length).sort((a, b) => b - a)[0] || 0');
 
 test('J16 deploy: the drawer shows two columns and only differences shows fewer rows; roll back marks the row', { timeout: 120000 }, async () => {
+  const shipping = async () => {
+    await open('/deploys');
+    await see('Followed by fault');
+    await clickWhere('tbody tr td:nth-child(3)', 'td => td.parentElement.textContent.includes("Followed by fault") && td.parentElement.textContent.includes("Shipping")');
+    await page.wait('!!document.querySelector("#deploy-rollback")', 'the drawer with its button');
+  };
+  // Shipping belongs to Fulfilment: an engineer of another team reads that and cannot roll it back.
   await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
-  await open('/deploys');
-  await see('Followed by fault');
-  await clickWhere('tbody tr td:nth-child(3)', 'td => td.parentElement.textContent.includes("Followed by fault") && td.parentElement.textContent.includes("Shipping")');
+  await shipping();
+  await see('Owned by team Fulfilment');
+  assert.ok(await page.evaluate('(b => b.disabled || b.getAttribute("aria-disabled") === "true")(document.querySelector("#deploy-rollback"))'), 'the button is off');
+  await signInAs('ingrid.solberg@brygga.example', 'pulse-admin-1');
+  await shipping();
   await see('30 minutes before');
   await see('30 minutes after');
   await page.wait('document.querySelectorAll("[role=dialog] table tbody tr").length > 3', 'the compare rows');
@@ -57,8 +66,11 @@ test('J16 deploy: the drawer shows two columns and only differences shows fewer 
   assert.ok((await drawerRows()) < all);
   await page.click('#deploy-rollback');
   await see('The previous version is deployed again');
-  await page.click('button', 'Roll back');
-  await see('Rolled back');
+  const stored = () => page.evaluate('fetch("/api/deploys?q=Shipping&pageSize=100").then(r => r.json()).then(d => d.items.filter(i => i.status === "rolled_back").length)');
+  const before = await stored();
+  await page.click('[role=alertdialog] button', 'Roll back');
+  await page.wait('!document.querySelector("[role=alertdialog]") && document.body.innerText.includes("Rolled back.")', 'the notice that it is rolled back');
+  assert.equal(await stored(), before + 1, 'the row is rolled back on the server');
   assert.equal(page.errors.filter(e => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
 });
 
