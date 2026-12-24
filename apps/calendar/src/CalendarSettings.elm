@@ -1,7 +1,10 @@
-module CalendarSettings exposing (Model, Msg(..), close, init, isOpen, openNew, openSettings, update, view)
+module CalendarSettings exposing (Model, Msg(..), close, init, initPage, isOpen, openNew, openPage, openSettings, shows, update, view, viewPage)
 
 {-| The calendar dialog: a new calendar, or the settings of one (name, color, export)
 and, for its owner, who it is shared with.
+
+The page of a calendar (N19b) has the same form, with the time zone as well; its ids start with
+"calendar-page", because the dialog can be opened on top of it.
 
 The dialog keeps its own form. What it cannot do alone (ask for a confirmation to
 delete, reload the lists, replace a list entry) it hands to `Main` as an `Out`.
@@ -9,8 +12,10 @@ delete, reload the lists, replace a list entry) it hands to `Main` as an `Out`.
 -}
 
 import Api exposing (AclRule)
+import Api.EventEdit
 import Context exposing (Context, Out(..))
 import Copy.Calendars as Copy
+import Copy.Settings
 import Gcal exposing (AccessRole(..), CalendarEntry, Event)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -45,13 +50,17 @@ import WriteKey
 
 
 type alias Form =
-    { entry : Maybe CalendarEntry
+    { ids : String
+    , entry : Maybe CalendarEntry
     , name : String
     , description : String
     , color : Select.State String
+    , zone : Select.State String
+    , zones : List String
     , acl : Remote (List AclRule)
     , shareWith : Select.State String
     , shareRole : String
+    , invited : Maybe String
     , problem : Maybe String
     , busy : Bool
     , export : Maybe String
@@ -72,6 +81,8 @@ type Msg
     | Name String
     | Description String
     | ColorMsg (Select.Msg String)
+    | ZoneMsg (Select.Msg String)
+    | GotZones (Result Api.Failure (List String))
     | GotColorSaved (Result Problem CalendarEntry)
     | Save
     | GotCreated (Result Problem String)
@@ -89,15 +100,26 @@ type Msg
     | GotExport CalendarEntry (Result Problem (List Event))
 
 
-emptyForm : Form
-emptyForm =
-    { entry = Nothing
+emptyForm : String -> Form
+emptyForm ids =
+    { ids = ids
+    , entry = Nothing
     , name = ""
     , description = ""
-    , color = Select.init "calendar-color"
+    , color = Select.init (ids ++ "-color")
+    , zone = Select.init (ids ++ "-zone")
+    , zones = []
     , acl = NotAsked
-    , shareWith = Select.init "share-with"
+    , shareWith =
+        Select.init
+            (if ids == dialogIds then
+                "share-with"
+
+             else
+                ids ++ "-share-with"
+            )
     , shareRole = "reader"
+    , invited = Nothing
     , problem = Nothing
     , busy = False
     , export = Nothing
@@ -107,9 +129,45 @@ emptyForm =
 init : Model
 init =
     { modal = Modal.init "calendar-settings"
-    , form = emptyForm
+    , form = emptyForm dialogIds
     , writeKey = WriteKey.init "calendar-settings"
     }
+
+
+{-| The form on the page of a calendar.
+-}
+initPage : Model
+initPage =
+    { modal = Modal.init "calendar-page-dialog"
+    , form = emptyForm pageIds
+    , writeKey = WriteKey.init "calendar-page"
+    }
+
+
+dialogIds : String
+dialogIds =
+    "calendar"
+
+
+pageIds : String
+pageIds =
+    "calendar-page"
+
+
+{-| Does the page's form hold this calendar?
+-}
+shows : String -> Model -> Bool
+shows id model =
+    Maybe.map .id model.form.entry == Just id
+
+
+openPage : CalendarEntry -> Model -> ( Model, Cmd Msg )
+openPage entry model =
+    let
+        ( form, cmd ) =
+            formOf pageIds entry
+    in
+    ( { model | form = { form | zone = Select.setValue (Just entry.timeZone) form.zone } }, Cmd.batch [ cmd, Api.EventEdit.zones GotZones ] )
 
 
 isOpen : Model -> Bool
@@ -128,9 +186,13 @@ close model =
     ( { model | modal = modal }, Cmd.map ModalMsg cmd )
 
 
-openNew : Model -> ( Model, Cmd Msg )
-openNew model =
-    update_ OpenNew model
+openNew : String -> Model -> ( Model, Cmd Msg )
+openNew opener model =
+    let
+        ( modal, cmd ) =
+            Modal.open opener (Modal.setInitialFocus [ "calendar-name" ] model.modal)
+    in
+    ( { model | modal = modal, form = emptyForm dialogIds }, Cmd.map ModalMsg cmd )
 
 
 openSettings : CalendarEntry -> Model -> ( Model, Cmd Msg )
@@ -144,52 +206,58 @@ update_ : Msg -> Model -> ( Model, Cmd Msg )
 update_ msg model =
     case msg of
         OpenNew ->
-            let
-                ( modal, cmd ) =
-                    Modal.open "new-calendar" (Modal.setInitialFocus [ "calendar-name" ] model.modal)
-            in
-            ( { model | modal = modal, form = emptyForm }, Cmd.map ModalMsg cmd )
+            openNew "new-calendar" model
 
         OpenSettings entry ->
             let
                 ( modal, cmd ) =
                     Modal.open ("calendar-settings-" ++ Ui.domId entry.id) model.modal
 
-                colorId =
-                    Gcal.calendarColors
-                        |> List.filter (\( _, hex, _ ) -> hex == entry.backgroundColor)
-                        |> List.head
-                        |> Maybe.map (\( id, _, _ ) -> id)
-                        |> Maybe.withDefault ""
+                ( form, more ) =
+                    formOf dialogIds entry
             in
-            ( { model
-                | modal = modal
-                , form =
-                    { emptyForm
-                        | entry = Just entry
-                        , name = entry.summary
-                        , description = entry.description
-                        , color = Select.init "calendar-color" |> Select.setValue (Just colorId)
-                        , acl =
-                            if entry.accessRole == Owner then
-                                Loading
-
-                            else
-                                NotAsked
-                    }
-              }
-            , Cmd.batch
-                [ Cmd.map ModalMsg cmd
-                , if entry.accessRole == Owner then
-                    Api.aclList entry.id GotAcl
-
-                  else
-                    Cmd.none
-                ]
-            )
+            ( { model | modal = modal, form = form }, Cmd.batch [ Cmd.map ModalMsg cmd, more ] )
 
         _ ->
             ( model, Cmd.none )
+
+
+{-| The form filled from a calendar; the owner's asks who has access.
+-}
+formOf : String -> CalendarEntry -> ( Form, Cmd Msg )
+formOf ids entry =
+    let
+        empty =
+            emptyForm ids
+
+        colorId =
+            Gcal.calendarColors
+                |> List.filter (\( _, hex, _ ) -> hex == entry.backgroundColor)
+                |> List.head
+                |> Maybe.map (\( id, _, _ ) -> id)
+                |> Maybe.withDefault ""
+
+        owner =
+            entry.accessRole == Owner
+    in
+    ( { empty
+        | entry = Just entry
+        , name = entry.summary
+        , description = entry.description
+        , color = Select.setValue (Just colorId) empty.color
+        , acl =
+            if owner then
+                Loading
+
+            else
+                NotAsked
+      }
+    , if owner then
+        Api.aclList entry.id GotAcl
+
+      else
+        Cmd.none
+    )
 
 
 updateForm : (Form -> Form) -> Model -> ( Model, Cmd Msg, List Out )
@@ -212,6 +280,13 @@ update ctx msg model =
 
         OpenSettings _ ->
             update_ msg model |> withNoOut
+
+        ZoneMsg m ->
+            Select.update m form.zone
+                |> (\( zone, cmd ) -> ( { model | form = { form | zone = zone } }, Cmd.map ZoneMsg cmd, [] ))
+
+        GotZones result ->
+            updateForm (\f -> { f | zones = Result.withDefault f.zones result }) model
 
         ModalMsg m ->
             let
@@ -264,7 +339,7 @@ update ctx msg model =
                 in
                 case form.entry of
                     Just entry ->
-                        ( next, Api.patchCalendar entry.id { summary = String.trim form.name, description = form.description } GotSaved, [] )
+                        ( next, Api.patchCalendar entry.id { summary = String.trim form.name, description = form.description, timeZone = Select.value form.zone |> Maybe.withDefault "" } GotSaved, [] )
 
                     Nothing ->
                         let
@@ -281,7 +356,7 @@ update ctx msg model =
                 ( modal, cmd ) =
                     Modal.close model.modal
             in
-            ( { model | modal = modal, form = emptyForm, writeKey = WriteKey.confirm model.writeKey }
+            ( { model | modal = modal, form = emptyForm form.ids, writeKey = WriteKey.confirm model.writeKey }
             , Cmd.map ModalMsg cmd
             , [ Notify Theme.Success (Copy.created l (String.trim form.name)), Reload ]
             )
@@ -306,7 +381,7 @@ update ctx msg model =
                 ( shareWith, cmd ) =
                     Select.update m form.shareWith
             in
-            ( { model | form = { form | shareWith = shareWith, problem = Nothing } }, Cmd.map ShareWithMsg cmd, [] )
+            ( { model | form = { form | shareWith = shareWith, invited = Nothing, problem = Nothing } }, Cmd.map ShareWithMsg cmd, [] )
 
         ShareRole role ->
             updateForm (\f -> { f | shareRole = role }) model
@@ -321,7 +396,7 @@ update ctx msg model =
                         ( writeKey, key ) =
                             WriteKey.for "collaboration/share" body (started ctx model.writeKey)
                     in
-                    ( { model | form = { form | busy = True }, writeKey = writeKey }
+                    ( { model | form = { form | busy = True, invited = Just email, problem = Nothing }, writeKey = writeKey }
                     , Api.connectionWrite key "collaboration/share" body (Decode.succeed ()) GotAclChange
                     , []
                     )
@@ -360,10 +435,10 @@ update ctx msg model =
             updateForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
 
         AskDelete entry ->
-            ( model, Cmd.none, [ AskDeleteCalendar entry ] )
+            ( model, Cmd.none, [ AskDeleteCalendar entry (form.ids ++ "-delete") ] )
 
         AskRemove entry ->
-            ( model, Cmd.none, [ AskUnsubscribe entry ] )
+            ( model, Cmd.none, [ AskUnsubscribe entry (form.ids ++ "-unsubscribe") ] )
 
         PrepareExport entry ->
             ( model
@@ -430,83 +505,142 @@ view ctx model =
                 ]
 
         Just entry ->
-            let
-                owner =
-                    entry.accessRole == Owner
-            in
             Modal.view ModalMsg
                 [ Modal.subtitle (Copy.roleText l entry.accessRole)
                 , Modal.large
-                , Modal.footerStart
-                    (if owner && not entry.primary then
-                        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDelete entry), Button.id "calendar-delete" ] (Copy.deleteCalendar l) ]
-
-                     else if not owner then
-                        [ Button.view [ Button.ghost, Button.onClick (AskRemove entry), Button.id "calendar-unsubscribe" ] (Copy.removeFromList l) ]
-
-                     else
-                        []
-                    )
-                , Modal.footer
-                    [ case form.export of
-                        Just content ->
-                            Button.view [ Button.href (Link.download { fileName = Ui.domId entry.summary ++ ".ics", mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadIcs l)
-
-                        Nothing ->
-                            if entry.accessRole == FreeBusyReader then
-                                Html.text ""
-
-                            else
-                                Button.view [ Button.icon Icon.download, Button.onClick (PrepareExport entry) ] (Copy.export l)
-                    ]
+                , Modal.footerStart (leaving l form entry)
+                , Modal.footer (exporting l form entry)
                 ]
                 model.modal
                 entry.summary
-                [ Layout.stack [ Layout.gap 5 ]
-                    [ Layout.stack [ Layout.gap 3 ]
-                        (if owner then
-                            [ TextInput.view [ TextInput.label (Copy.name l), TextInput.id "calendar-name", TextInput.value form.name, TextInput.onInput Name, TextInput.errorMaybe form.problem ]
-                            , TextArea.view [ TextArea.label (Copy.description l), TextArea.id "calendar-description", TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
-                            , Layout.row [ Layout.justifyEnd ] [ Button.view [ Button.onClick Save, Button.loading form.busy ] (Copy.saveNameAndDescription l) ]
-                            ]
+                [ settingsForm ctx model entry ]
 
-                         else
-                            [ Text.paragraph
-                                (if entry.description == "" then
-                                    Copy.sharedWithYou l
 
-                                 else
-                                    entry.description
-                                )
-                            ]
-                        )
-                    , Select.view ColorMsg
-                        [ Select.label (Copy.color l)
-                        , Select.hint (Copy.colorHint l)
-                        , Select.options
-                            (List.map
-                                (\( id, hex, name ) ->
-                                    Select.option id name
-                                        |> (case Color.hex hex of
-                                                Just color ->
-                                                    Select.withColor color
-
-                                                Nothing ->
-                                                    identity
-                                           )
-                                )
-                                Gcal.calendarColors
-                            )
-                        ]
-                        form.color
-                    , if owner then
-                        viewSharing ctx model entry
-
-                      else
-                        Html.text ""
-                    , Text.caption (Copy.calendarId l entry.id)
-                    ]
+{-| The page of a calendar: the same form in a card, with what the dialog has in its footer under it.
+-}
+viewPage : Context -> Model -> Html Msg
+viewPage ctx model =
+    case model.form.entry of
+        Just entry ->
+            let
+                l =
+                    Context.locale ctx
+            in
+            Layout.stack [ Layout.gap 5 ]
+                [ settingsForm ctx model entry
+                , Layout.row [ Layout.justifyBetween, Layout.wrap, Layout.gap 3 ]
+                    [ Layout.row [ Layout.gap 2 ] (exporting l model.form entry), Layout.row [ Layout.gap 2 ] (leaving l model.form entry) ]
                 ]
+
+        Nothing ->
+            Html.text ""
+
+
+{-| Deleting an own calendar, or taking somebody else's off the list.
+-}
+leaving : Locale -> Form -> CalendarEntry -> List (Html Msg)
+leaving l form entry =
+    if entry.accessRole == Owner && not entry.primary then
+        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDelete entry), Button.id (form.ids ++ "-delete") ] (Copy.deleteCalendar l) ]
+
+    else if entry.accessRole /= Owner then
+        [ Button.view [ Button.ghost, Button.onClick (AskRemove entry), Button.id (form.ids ++ "-unsubscribe") ] (Copy.removeFromList l) ]
+
+    else
+        []
+
+
+exporting : Locale -> Form -> CalendarEntry -> List (Html Msg)
+exporting l form entry =
+    case form.export of
+        Just content ->
+            [ Button.view [ Button.href (Link.download { fileName = Ui.domId entry.summary ++ ".ics", mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadIcs l) ]
+
+        Nothing ->
+            if entry.accessRole == FreeBusyReader then
+                []
+
+            else
+                [ Button.view [ Button.icon Icon.download, Button.onClick (PrepareExport entry), Button.id (form.ids ++ "-export") ] (Copy.export l) ]
+
+
+{-| The zone the calendar has, also while the list of zones is on its way.
+-}
+withOwn : String -> List String -> List String
+withOwn own zones =
+    if own == "" || List.member own zones then
+        zones
+
+    else
+        own :: zones
+
+
+settingsForm : Context -> Model -> CalendarEntry -> Html Msg
+settingsForm ctx model entry =
+    let
+        l =
+            Context.locale ctx
+
+        form =
+            model.form
+
+        owner =
+            entry.accessRole == Owner
+    in
+    Layout.stack [ Layout.gap 5 ]
+        [ Layout.stack [ Layout.gap 3 ]
+            (if owner then
+                [ TextInput.view [ TextInput.label (Copy.name l), TextInput.id (form.ids ++ "-name"), TextInput.value form.name, TextInput.onInput Name, TextInput.errorMaybe form.problem ]
+                , TextArea.view [ TextArea.label (Copy.description l), TextArea.id (form.ids ++ "-description"), TextArea.value form.description, TextArea.onInput Description, TextArea.rows 2 ]
+                , if form.ids == pageIds then
+                    Select.view ZoneMsg
+                        [ Select.label (Copy.Settings.zone l)
+                        , Select.options (List.map (\name -> Select.option name name) (withOwn entry.timeZone form.zones))
+                        , Select.settings ctx.settings
+                        ]
+                        form.zone
+
+                  else
+                    Html.text ""
+                , Layout.row [ Layout.justifyEnd ] [ Button.view [ Button.onClick Save, Button.loading form.busy ] (Copy.saveNameAndDescription l) ]
+                ]
+
+             else
+                [ Text.paragraph
+                    (if entry.description == "" then
+                        Copy.sharedWithYou l
+
+                     else
+                        entry.description
+                    )
+                ]
+            )
+        , Select.view ColorMsg
+            [ Select.label (Copy.color l)
+            , Select.hint (Copy.colorHint l)
+            , Select.options
+                (List.map
+                    (\( id, hex, name ) ->
+                        Select.option id name
+                            |> (case Color.hex hex of
+                                    Just color ->
+                                        Select.withColor color
+
+                                    Nothing ->
+                                        identity
+                               )
+                    )
+                    Gcal.calendarColors
+                )
+            ]
+            form.color
+        , if owner then
+            viewSharing ctx model entry
+
+          else
+            Html.text ""
+        , Text.caption (Copy.calendarId l entry.id)
+        ]
 
 
 roleOptions : Locale -> List (SegmentedControl.Option String)
@@ -540,7 +674,7 @@ viewSharing ctx model entry =
     in
     Card.view [ Card.title (Copy.shareWithPeople l), Card.subtitle (Copy.shareHelp l) ]
         [ Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.onRetry (OpenSettings entry) ]
+            (RemoteView.view [ RemoteView.onRetry (GotAclChange (Ok ())) ]
                 form.acl
                 (\rules ->
                     [ ListItem.list [ ListItem.ariaLabel (Copy.peopleWithAccess l), ListItem.bordered ]
@@ -597,11 +731,14 @@ viewSharing ctx model entry =
                             ]
                         , Button.view [ Button.primary, Button.icon Icon.share, Button.onClick Share, Button.loading form.busy ] (Copy.share l)
                         ]
-                   , case form.problem of
-                        Just problem ->
-                            Alert.view [ Alert.tone Theme.Danger ] problem
+                   , case ( form.problem, form.invited, form.busy ) of
+                        ( Just problem, _, _ ) ->
+                            Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] problem
 
-                        Nothing ->
+                        ( Nothing, Just email, False ) ->
+                            Alert.view [ Alert.tone Theme.Success, Alert.compact, Alert.polite, Alert.id "share-sent", Alert.settings ctx.settings ] (Copy.invited l email)
+
+                        _ ->
                             Html.text ""
                    ]
             )

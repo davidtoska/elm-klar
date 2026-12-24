@@ -30,6 +30,9 @@ type Page
     | DashboardPage
     | PeoplePage
     | PersonPage
+    | SettingsPage
+    | OrganizationPage
+    | CalendarsPage
     | NotFoundPage
 
 
@@ -59,6 +62,9 @@ type Route
     | Dashboard
     | People
     | Person String
+    | Settings
+    | Organization
+    | Calendars (Maybe String)
     | NotFound
 
 
@@ -91,6 +97,27 @@ parse url =
 
                     else
                         Person email
+
+                Nothing ->
+                    NotFound
+
+        [ "", "settings" ] ->
+            Settings
+
+        [ "", "admin", "organization" ] ->
+            Organization
+
+        [ "", "calendars" ] ->
+            Calendars Nothing
+
+        [ "", "calendars", encoded ] ->
+            case Url.percentDecode encoded of
+                Just id ->
+                    if String.isEmpty id then
+                        Calendars Nothing
+
+                    else
+                        Calendars (Just id)
 
                 Nothing ->
                     NotFound
@@ -249,6 +276,18 @@ href route =
         Person email ->
             "#/people/" ++ Url.percentEncode email
 
+        Settings ->
+            "#/settings"
+
+        Organization ->
+            "#/admin/organization"
+
+        Calendars Nothing ->
+            "#/calendars"
+
+        Calendars (Just id) ->
+            "#/calendars/" ++ Url.percentEncode id
+
         NotFound ->
             "#/not-found"
 
@@ -300,6 +339,15 @@ page route =
 
         Person _ ->
             PersonPage
+
+        Settings ->
+            SettingsPage
+
+        Organization ->
+            OrganizationPage
+
+        Calendars _ ->
+            CalendarsPage
 
         NotFound ->
             NotFoundPage
@@ -390,6 +438,18 @@ title locale route =
 
         Person _ ->
             pick "Person · Calendar" "Person · Kalender"
+
+        Settings ->
+            pick "Settings · Calendar" "Innstillinger · Kalender"
+
+        Organization ->
+            pick "Organisation · Calendar" "Organisasjon · Kalender"
+
+        Calendars Nothing ->
+            pick "Calendars · Calendar" "Kalendere · Kalender"
+
+        Calendars (Just _) ->
+            pick "One calendar · Calendar" "En kalender · Kalender"
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"

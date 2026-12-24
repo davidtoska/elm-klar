@@ -50,6 +50,7 @@ type Ctx struct {
 	body    []byte
 	status  int // success status; 0 means 200
 	audited bool
+	week    map[string][][2]int // companyWeek, once it is read
 }
 
 type handler func(c *Ctx) (any, error)

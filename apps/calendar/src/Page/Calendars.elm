@@ -1,0 +1,327 @@
+module Page.Calendars exposing (Model, Msg, enter, init, quietly, update, view)
+
+{-| The person's calendars (screen 26, N19b): their own and those shared with them, on or off the
+list in the side bar; and the page of one calendar, with the form the dialog of the side bar has.
+-}
+
+import Api exposing (Failure)
+import Api.Calendars as Calendars exposing (Item)
+import Api.Write as Write
+import CalendarSettings
+import Context exposing (Context, Out(..))
+import Copy.Calendars
+import Copy.Settings as Copy
+import Gcal exposing (AccessRole(..))
+import Html exposing (Html)
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.ListItem as ListItem
+import Klar.Locale exposing (Locale)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Tabs as Tabs
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Route
+import Ui
+import WriteKey
+
+
+type Tab
+    = Mine
+    | Subscribed
+
+
+type alias Model =
+    { items : Remote (List Item)
+    , open : Maybe String
+    , tabs : Tabs.State Tab
+    , form : CalendarSettings.Model
+    , busy : Maybe String
+    , keys : WriteKey.State
+    }
+
+
+type Msg
+    = Got (Result Failure (List Item))
+    | TabsMsg (Tabs.Msg Tab)
+    | FormMsg CalendarSettings.Msg
+    | Subscribe Item Bool
+    | Subscribed_ Bool (Result Failure Item)
+    | New
+    | Retry
+
+
+init : Model
+init =
+    { items = Remote.NotAsked
+    , open = Nothing
+    , tabs = Tabs.init "calendars-tabs" Mine
+    , form = CalendarSettings.initPage
+    , busy = Nothing
+    , keys = WriteKey.init "calendars"
+    }
+
+
+enter : Maybe String -> Model -> ( Model, Cmd Msg )
+enter open model =
+    ( { model | open = open, form = CalendarSettings.initPage, items = Remote.refresh model.items }, Calendars.fetch Got )
+
+
+{-| The lists are read again after a change made elsewhere on the page; an open form keeps its text.
+-}
+quietly : Model -> ( Model, Cmd Msg )
+quietly model =
+    ( model, Calendars.fetch Got )
+
+
+opened : Model -> Maybe Item
+opened model =
+    Remote.toMaybe model.items
+        |> Maybe.withDefault []
+        |> List.filter (\item -> Just item.id == model.open)
+        |> List.head
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    let
+        l =
+            Context.locale ctx
+    in
+    case msg of
+        Got result ->
+            let
+                next =
+                    { model | items = Remote.settle model.items (Result.mapError Api.toProblem result) }
+            in
+            case ( result, opened next ) of
+                ( Ok _, Just item ) ->
+                    if CalendarSettings.shows item.id model.form then
+                        ( next, Cmd.none, [] )
+
+                    else
+                        CalendarSettings.openPage (Calendars.entry item) model.form
+                            |> (\( form, cmd ) -> ( { next | form = form }, Cmd.map FormMsg cmd, [] ))
+
+                ( Err failure, _ ) ->
+                    ( next
+                    , Cmd.none
+                    , if failure.status == 401 then
+                        [ SessionLost ]
+
+                      else
+                        []
+                    )
+
+                _ ->
+                    ( next, Cmd.none, [] )
+
+        TabsMsg inner ->
+            Tabs.update inner model.tabs |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, [] ))
+
+        FormMsg inner ->
+            CalendarSettings.update ctx inner model.form |> (\( form, cmd, outs ) -> ( { model | form = form }, Cmd.map FormMsg cmd, outs ))
+
+        Subscribe item listed ->
+            let
+                ( keys, cmd ) =
+                    Write.send ctx.now (Subscribed_ listed) (Calendars.subscribe item.id listed) model.keys
+            in
+            ( { model | busy = Just item.id, keys = keys }, cmd, [] )
+
+        Subscribed_ listed (Ok item) ->
+            ( { model
+                | busy = Nothing
+                , keys = WriteKey.confirm model.keys
+                , items =
+                    Remote.map
+                        (List.map
+                            (\old ->
+                                if old.id == item.id then
+                                    item
+
+                                else
+                                    old
+                            )
+                        )
+                        model.items
+              }
+            , Cmd.none
+            , [ Notify Theme.Success
+                    (if listed then
+                        Copy.added l item.name
+
+                     else
+                        Copy.removed l item.name
+                    )
+              , Reload
+              ]
+            )
+
+        Subscribed_ _ (Err failure) ->
+            ( { model | busy = Nothing, keys = WriteKey.confirm model.keys }, Cmd.none, [ Notify Theme.Danger (Api.message (Api.toProblem failure)) ] )
+
+        New ->
+            ( model, Cmd.none, [ NewCalendar "calendars-new" ] )
+
+        Retry ->
+            ( { model | items = Remote.refresh model.items }, Calendars.fetch Got, [] )
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    case model.open of
+        Nothing ->
+            Layout.stack [ Layout.gap 5 ]
+                [ PageHeader.view
+                    [ PageHeader.title (Copy.calendars l)
+                    , PageHeader.subtitle (Copy.calendarsSubtitle l)
+                    , PageHeader.actions
+                        (if mayWrite ctx then
+                            [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "calendars-new", Button.onClick New, Button.settings ctx.settings ] (Copy.Calendars.newCalendar l) ]
+
+                         else
+                            []
+                        )
+                    ]
+                , Layout.stack [ Layout.gap 3 ]
+                    (RemoteView.view (remote ctx) model.items (\items -> [ lists ctx l model items ]))
+                ]
+
+        Just _ ->
+            Layout.stack [ Layout.gap 5 ]
+                (PageHeader.view
+                    ([ PageHeader.backLink { href = Route.href (Route.Calendars Nothing), label = Copy.calendarFrom l } ]
+                        ++ (case opened model of
+                                Just item ->
+                                    [ PageHeader.title item.name, PageHeader.subtitle (facts l item) ]
+
+                                Nothing ->
+                                    [ PageHeader.title (Copy.calendars l) ]
+                           )
+                    )
+                    :: RemoteView.view (remote ctx)
+                        model.items
+                        (\_ ->
+                            case opened model of
+                                Just _ ->
+                                    [ CalendarSettings.viewPage ctx model.form |> Html.map FormMsg ]
+
+                                Nothing ->
+                                    [ EmptyState.view
+                                        [ EmptyState.title (Copy.calendarGone l)
+                                        , EmptyState.description (Copy.calendarGoneHelp l)
+                                        , EmptyState.actions [ Button.view [ Button.href (Link.internal (Route.href (Route.Calendars Nothing))), Button.settings ctx.settings ] (Copy.calendarFrom l) ]
+                                        ]
+                                    ]
+                        )
+                )
+
+
+remote : Context -> List (RemoteView.Attribute Msg)
+remote ctx =
+    [ RemoteView.onRetry Retry, RemoteView.settings ctx.settings, RemoteView.id "calendars-read" ]
+
+
+mayWrite : Context -> Bool
+mayWrite ctx =
+    List.member "calendar.write" ctx.permissions
+
+
+facts : Locale -> Item -> String
+facts l item =
+    if item.role == Owner then
+        Copy.people l item.people ++ " · " ++ item.zone
+
+    else
+        Copy.ownerIs l item.owner ++ " · " ++ Copy.Calendars.roleText l item.role ++ " · " ++ item.zone
+
+
+lists : Context -> Locale -> Model -> List Item -> Html Msg
+lists ctx l model items =
+    let
+        ( mine, others ) =
+            List.partition (\item -> item.role == Owner) items
+
+        ( listed, available ) =
+            List.partition .listed others
+
+        list name rows =
+            ListItem.list [ ListItem.ariaLabel name, ListItem.bordered, ListItem.settings ctx.settings ] (List.map (row ctx l model) rows)
+    in
+    Tabs.view TabsMsg
+        [ Tabs.ariaLabel (Copy.calendars l)
+        , Tabs.settings ctx.settings
+        , Tabs.tabs
+            [ Tabs.tab Mine (Copy.mine l) |> Tabs.withCount (List.length mine) |> Tabs.withPanel (\_ -> list (Copy.mine l) mine)
+            , Tabs.tab Subscribed (Copy.subscribed l)
+                |> Tabs.withCount (List.length listed)
+                |> Tabs.withPanel
+                    (\_ ->
+                        if List.isEmpty others then
+                            EmptyState.view [ EmptyState.title (Copy.noShared l), EmptyState.description (Copy.noSharedHelp l), EmptyState.icon Icon.calendar ]
+
+                        else
+                            Layout.stack [ Layout.gap 4 ]
+                                ((if List.isEmpty listed then
+                                    []
+
+                                  else
+                                    [ list (Copy.subscribed l) listed ]
+                                 )
+                                    ++ (if List.isEmpty available then
+                                            []
+
+                                        else
+                                            [ Text.heading (Copy.available l), list (Copy.available l) available ]
+                                       )
+                                )
+                    )
+            ]
+        ]
+        model.tabs
+
+
+row : Context -> Locale -> Model -> Item -> Html Msg
+row ctx l model item =
+    ListItem.view
+        [ ListItem.leading (Ui.swatch item.color)
+        , ListItem.secondary (facts l item)
+        , ListItem.id ("calendar-row-" ++ Ui.domId item.id)
+        , ListItem.href (Route.href (Route.Calendars (Just item.id)))
+        , ListItem.trailing
+            (if item.role == Owner || not (mayWrite ctx) then
+                if item.primary then
+                    [ Badge.view [] (Copy.Calendars.ownerYou l) ]
+
+                else
+                    []
+
+             else
+                [ Button.view
+                    [ Button.small
+                    , Button.id ("calendar-list-" ++ Ui.domId item.id)
+                    , Button.onClick (Subscribe item (not item.listed))
+                    , Button.loading (model.busy == Just item.id)
+                    , Button.settings ctx.settings
+                    ]
+                    (if item.listed then
+                        Copy.remove l
+
+                     else
+                        Copy.addToList l
+                    )
+                ]
+            )
+        ]
+        item.name

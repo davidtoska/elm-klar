@@ -18,6 +18,7 @@ module Gcal exposing
     , eventDecoder
     , eventTimeDecoder
     , parseDateTime
+    , replaceEntry
     , responseFromString
     , responseToString
     , selfAttendee
@@ -553,3 +554,17 @@ eventColors =
     , { id = "10", name = "Basil", hex = "#51b749" }
     , { id = "11", name = "Tomato", hex = "#dc2127" }
     ]
+
+
+{-| The list with this calendar in place of the one with the same id.
+-}
+replaceEntry : CalendarEntry -> List CalendarEntry -> List CalendarEntry
+replaceEntry entry =
+    List.map
+        (\c ->
+            if c.id == entry.id then
+                entry
+
+            else
+                c
+        )

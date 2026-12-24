@@ -36,6 +36,7 @@ import Page.Calendar as Page exposing (Model, Msg(..))
 import Page.Calendar.Choices as Choices
 import Page.Calendar.Menu as RowMenu
 import Page.Calendar.Range as Range
+import Page.Calendar.WorkingHours as WorkingHours
 import Route exposing (Mode(..), modeKey)
 import Time
 import Ui exposing (domId)
@@ -157,17 +158,8 @@ calendarSection config title action list =
 
 calendarRow : { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> CalendarEntry -> Html msg
 calendarRow config entry =
-    -- KLAR GAP: a checkbox has no color of its own, so a swatch stands beside it
     Layout.row [ Layout.alignCenter, Layout.gap 2 ]
-        [ Html.span
-            [ Attr.style "flex" "none"
-            , Attr.style "width" "12px"
-            , Attr.style "height" "12px"
-            , Attr.style "border-radius" "3px"
-            , Attr.style "background" entry.backgroundColor
-            , Attr.attribute "aria-hidden" "true"
-            ]
-            []
+        [ Ui.swatch entry.backgroundColor
         , Html.div [ Attr.style "flex" "1", Attr.style "min-width" "0" ]
             [ Checkbox.view
                 [ Checkbox.checked entry.selected
@@ -264,7 +256,7 @@ periodTitle model =
              else
                 String.fromInt (Date.day from) ++ " " ++ monthYear from ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
             )
-                ++ weekText from
+                ++ weekText (Date.addDays 3 from)
 
 
 weekText : Date -> String
@@ -406,13 +398,13 @@ view ctx model =
                              , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
                              , TimeGrid.slotMinutes model.choices.value.slotMinutes
                              , TimeGrid.maxHeight 640
-                             , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = Choices.workFrom * 60, to = Choices.workTo * 60 } ]
+                             , TimeGrid.workingHours (WorkingHours.shades model.hours)
                              , TimeGrid.onOpen OpenGridEvent
                              , TimeGrid.onOpenDay GoDay
                              , TimeGrid.onRetry Retry
                              ]
                                 ++ (if model.choices.value.workingHoursOnly then
-                                        [ TimeGrid.hours { from = Choices.workFrom, to = Choices.workTo } ]
+                                        [ TimeGrid.hours (WorkingHours.bounds model.hours) ]
 
                                     else
                                         []
@@ -431,6 +423,9 @@ outsideHoursLine ctx model occurrences =
         range =
             TimeGrid.visibleRange model.grid
 
+        work =
+            WorkingHours.bounds model.hours
+
         minuteOf wall =
             modBy 1440 wall
 
@@ -439,7 +434,7 @@ outsideHoursLine ctx model occurrences =
                 && (occ.end - occ.start < 1440)
                 && (Date.compare occ.date range.from /= LT)
                 && (Date.compare occ.date range.to /= GT)
-                && (minuteOf occ.start >= Choices.workTo * 60 || (occ.start // 1440 == occ.end // 1440 && minuteOf occ.end <= Choices.workFrom * 60))
+                && (minuteOf occ.start >= work.to * 60 || (occ.start // 1440 == occ.end // 1440 && minuteOf occ.end <= work.from * 60))
 
         hidden =
             List.length (List.filter outside occurrences)

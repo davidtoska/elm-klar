@@ -163,11 +163,15 @@ applyOne out model =
         AskDeleteEvent occ ->
             ask (DeleteEvent occ) "details-delete" model
 
-        AskDeleteCalendar entry ->
-            ask (DeleteCalendar entry) "calendar-delete" model
+        AskDeleteCalendar entry opener ->
+            ask (DeleteCalendar entry) opener model
 
-        AskUnsubscribe entry ->
-            ask (Unsubscribe entry) "calendar-unsubscribe" model
+        AskUnsubscribe entry opener ->
+            ask (Unsubscribe entry) opener model
+
+        NewCalendar opener ->
+            CalendarSettings.openNew opener model.settings
+                |> (\( s, cmd ) -> ( { model | settings = s }, Cmd.map SettingsMsg cmd, [] ))
 
         Deleted ->
             let

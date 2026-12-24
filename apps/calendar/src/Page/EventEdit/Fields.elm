@@ -126,11 +126,15 @@ prefill query state =
 
 newForm : Context -> Form.State ()
 newForm ctx =
+    let
+        end =
+            min (9 * 60 + ctx.eventMinutes) (23 * 60 + 55)
+    in
     Form.init form
         |> Form.set fields.startDate (Just ctx.today)
         |> Form.set fields.startTime (Just { hour = 9, minute = 0 })
         |> Form.set fields.endDate (Just ctx.today)
-        |> Form.set fields.endTime (Just { hour = 10, minute = 0 })
+        |> Form.set fields.endTime (Just { hour = end // 60, minute = modBy 60 end })
         |> Form.set fields.zone (Just ctx.zoneName)
         |> Form.set fields.visibility (Just "default")
         |> Form.markClean

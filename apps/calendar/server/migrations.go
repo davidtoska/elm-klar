@@ -189,6 +189,12 @@ ALTER TABLE notifications ADD COLUMN cause TEXT NOT NULL DEFAULT '';
 CREATE INDEX notification_cause ON notifications(cause);`},
 	{name: "reminders", sql: `
 CREATE UNIQUE INDEX notification_reminder ON notifications(recipient,code,entity_id,occurrence_start) WHERE code='event.reminder';`},
+	{name: "organisation", sql: `
+CREATE TABLE organisation(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ working_hours TEXT NOT NULL DEFAULT '{}',
+ speedy INTEGER NOT NULL DEFAULT 0,
+ version INTEGER NOT NULL DEFAULT 1);`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

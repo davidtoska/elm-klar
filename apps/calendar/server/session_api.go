@@ -75,7 +75,8 @@ func oneOf(value string, allowed []string) bool {
 // userSettings is user_settings.json plus its version.
 type userSettings struct {
 	Zone             string   `json:"zone"`
-	WeekStart        int      `json:"weekStart"` // 0 Sunday .. 6 Saturday
+	ZoneChosen       bool     `json:"zoneChosen"` // false: the page follows the clock of the device
+	WeekStart        int      `json:"weekStart"`  // 0 Sunday .. 6 Saturday
 	DefaultMinutes   int      `json:"defaultMinutes"`
 	DefaultView      string   `json:"defaultView"`
 	SecondZone       string   `json:"secondZone"`
@@ -149,6 +150,14 @@ func sessionRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	org, err := readOrganisation(c.tx)
+	if err != nil {
+		return nil, err
+	}
+	me, err := loadPerson(c, c.user.Email)
+	if err != nil {
+		return nil, err
+	}
 	names := append([]string{s.Zone, s.SecondZone}, siteZones...)
 	siteList := []object{}
 	for _, st := range sites {
@@ -174,6 +183,9 @@ func sessionRoute(c *Ctx) (any, error) {
 		"demoWeek":    demoWeek,
 		"company":     companyNameOf(c.tx),
 		"sites":       siteList,
+		"org":         object{"speedyMeetings": org.Speedy},
+		// The hours the grid shades: the person's own, or the organisation's.
+		"workingHours": hourRows(me.week()),
 	}, nil
 }
 
@@ -274,11 +286,13 @@ func putSettings(c *Ctx) (any, error) {
 		return nil, p
 	}
 	bad := map[string]string{}
-	if in.Zone != nil {
+	if in.Zone != nil && *in.Zone == "" {
+		s.Zone, s.ZoneChosen = defaultSettings(accountZone(c)).Zone, false
+	} else if in.Zone != nil {
 		if !knownZone(*in.Zone) {
 			bad["zone"] = c.say("unknownZone")
 		} else {
-			s.Zone = *in.Zone
+			s.Zone, s.ZoneChosen = *in.Zone, true
 		}
 	}
 	if in.SecondZone != nil {

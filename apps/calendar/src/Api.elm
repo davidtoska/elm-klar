@@ -384,11 +384,22 @@ calendarBody r =
         ]
 
 
-patchCalendar : String -> { summary : String, description : String } -> (Result Problem () -> msg) -> Cmd msg
+{-| `timeZone` is left alone when it is empty.
+-}
+patchCalendar : String -> { summary : String, description : String, timeZone : String } -> (Result Problem () -> msg) -> Cmd msg
 patchCalendar id r toMsg =
     send "PATCH"
         (calendarUrl id [] [])
-        (Encode.object [ ( "summary", Encode.string r.summary ), ( "description", Encode.string r.description ) ])
+        (Encode.object
+            ([ ( "summary", Encode.string r.summary ), ( "description", Encode.string r.description ) ]
+                ++ (if r.timeZone == "" then
+                        []
+
+                    else
+                        [ ( "timeZone", Encode.string r.timeZone ) ]
+                   )
+            )
+        )
         toMsg
         (Decode.succeed ())
 
@@ -729,19 +740,21 @@ type alias Session =
     , demoWeek : Maybe String
     , secondZone : String
     , settings : Decode.Value
+    , personal : Decode.Value
     }
 
 
 session : (Result Failure Session -> msg) -> Cmd msg
 session toMsg =
     call { method = "GET", path = "api/session", key = Nothing, body = Nothing }
-        (Decode.map6 Session
+        (Decode.map7 Session
             (Decode.field "role" Decode.string)
             (Decode.field "permissions" (Decode.list Decode.string))
             (Decode.field "preferences" Decode.value)
             (Decode.oneOf [ Decode.field "demoWeek" (Decode.nullable Decode.string), Decode.succeed Nothing ])
             (Decode.oneOf [ Decode.at [ "settings", "secondZone" ] (Decode.nullable Decode.string) |> Decode.map (Maybe.withDefault ""), Decode.succeed "" ])
             (Decode.oneOf [ Decode.field "settings" Decode.value, Decode.succeed Encode.null ])
+            Decode.value
         )
         toMsg
 

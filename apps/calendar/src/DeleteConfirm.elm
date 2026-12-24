@@ -135,6 +135,16 @@ update ctx msg model =
             ( { model | dialog = dialog, pending = Nothing }
             , Cmd.map DialogMsg cmd
             , [ Notify Theme.Success text, Deleted, Reload, ModalClosed ]
+                ++ (case model.pending of
+                        Just (DeleteCalendar entry) ->
+                            [ CalendarGone entry.id ]
+
+                        Just (Unsubscribe entry) ->
+                            [ CalendarGone entry.id ]
+
+                        _ ->
+                            []
+                   )
             )
 
         Done (Err problem) ->

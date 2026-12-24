@@ -8,10 +8,12 @@ module Occurrence exposing
     , fromServed
     , ids
     , isHoliday
+    , isInvitation
     , isLocked
     , isUnsupported
     , monthName
     , movedFrom
+    , needsWhole
     , pageAddress
     , rule
     , ruleFrom
@@ -671,3 +673,21 @@ toGridEvent zone occ =
                     []
                )
         )
+
+
+{-| Does the details dialog need the whole event first? Not for a holiday or an
+event the server has masked.
+-}
+needsWhole : Occurrence -> Bool
+needsWhole occ =
+    case occ.served of
+        Just item ->
+            item.masked == Served.Unmasked && not (isHoliday occ)
+
+        Nothing ->
+            False
+
+
+isInvitation : Occurrence -> Bool
+isInvitation occ =
+    occ.served |> Maybe.map .invited |> Maybe.withDefault False

@@ -35,14 +35,16 @@ type alias Editor =
     }
 
 
-newEditor : Date -> Int -> String -> Editor
-newEditor date minute calendarId =
+{-| A new event of so many minutes on a date, from a minute of the day.
+-}
+newEditor : Int -> Date -> Int -> String -> Editor
+newEditor length date minute calendarId =
     let
         toTime m =
             { hour = modBy 1440 m // 60, minute = modBy 60 m }
 
         endMinute =
-            min (minute + 60) (23 * 60 + 45)
+            min (minute + length) (23 * 60 + 45)
     in
     { original = Nothing
     , summary = ""
@@ -89,7 +91,7 @@ editorFor occ =
             occ.event
 
         base =
-            newEditor occ.date 540 occ.calendar.id
+            newEditor 60 occ.date 540 occ.calendar.id
     in
     { base
         | original = Just occ

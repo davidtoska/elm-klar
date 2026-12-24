@@ -95,6 +95,7 @@ var catalog = map[string][2]string{
 	"tooFarAhead":         {"Rooms can be booked only as far ahead as the calendar reaches.", "Rom kan bare bookes så langt frem som kalenderen rekker."},
 	"searchLength":        {"Search for at least %d characters.", "Søk etter minst %d tegn."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
+	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 
 // langOf reads the first language of Accept-Language: nb, no and nn give Norwegian.

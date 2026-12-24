@@ -100,6 +100,11 @@ FROM work_employees e LEFT JOIN sites s ON s.id=e.site_id WHERE e.email=? AND e.
 	p.Zone = first(p.Zone, siteZone, "UTC")
 	p.Loc = location(p.Zone)
 	_ = json.Unmarshal([]byte(hours), &p.Hours)
+	if len(p.Hours) == 0 {
+		if p.Hours, err = c.companyWeek(); err != nil {
+			return p, err
+		}
+	}
 	return p, nil
 }
 

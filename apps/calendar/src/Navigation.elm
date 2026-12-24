@@ -5,6 +5,7 @@ the invitations page. The room requests are only listed for those who decide the
 -}
 
 import Klar.Icon as Icon
+import Klar.Icon.Calendar as CalendarIcon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.SideNav as SideNav
@@ -56,10 +57,19 @@ keys =
                 PersonPage ->
                     "person"
 
+                SettingsPage ->
+                    "settings"
+
+                OrganizationPage ->
+                    "organization"
+
+                CalendarsPage ->
+                    "calendars"
+
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -93,7 +103,10 @@ places config =
           , place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
           , place InvitationsPage "Invitations" "Invitasjoner" "#/invitations" Icon.mail (Just 'i')
           , place ImportPage "Connections and import" "Tilkoblinger og import" "#/import" Icon.upload Nothing
+          , place CalendarsPage "Calendars" "Kalendere" "#/calendars" CalendarIcon.calendarDays (Just 'k')
+          , place SettingsPage "Settings" "Innstillinger" "#/settings" Icon.settings (Just 's')
           ]
+        , may "org.manage" (place OrganizationPage "Organisation" "Organisasjon" "#/admin/organization" Icon.sliders (Just 'o'))
         ]
 
 

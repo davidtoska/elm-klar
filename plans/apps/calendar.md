@@ -1390,7 +1390,7 @@ migrations at the end; uses no insert without a column list.
   Done when: the people list passes the C4 checks at the small seed; `TestWorkingHoursOnlySelf` passes; changing one's own working hours changes what `api/freebusy` returns; the week shows "Busy" without titles for a person whose calendar the viewer cannot read.
   Verify: V.
 
-- [ ] **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
+- [x] HASH (24 Dec 2026: org_api.go, calendars_api.go, Page/Settings.elm, Page/Admin/Organization.elm, Page/Calendars.elm, browser-settings.test.mjs 7/7; Go tests, frozen files green) **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
   Goal: screens 24-26.
   Server: `PATCH api/sites/<id>`, `GET`/`PUT api/org`; `GET api/calendars`, `subscribe`.
   Client: `Page/Settings.elm` (preferences to server and `localStorage`; calendar settings; working hours), `Page/Admin/Organization.elm`, `Page/Calendars.elm` and a calendar's page (the modal stays).

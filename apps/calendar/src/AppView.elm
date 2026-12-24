@@ -33,8 +33,10 @@ import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Toast as Toast
 import Notices
+import Page.Admin.Organization as OrganizationPage
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -47,6 +49,7 @@ import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Page.Status as Status
 import Palette
@@ -112,7 +115,7 @@ viewShell user model =
         , AppShell.onSearch (OpenPalette "")
         , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = Calendar.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = Calendar.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -160,6 +163,15 @@ viewShell user model =
             ( Nothing, PersonPage ) ->
                 PersonPage.view ctx model.person |> Html.map PersonMsg
 
+            ( Nothing, SettingsPage ) ->
+                SettingsPage.view ctx model.settingsPage |> Html.map SettingsMsg
+
+            ( Nothing, OrganizationPage ) ->
+                OrganizationPage.view ctx model.organization |> Html.map OrganizationMsg
+
+            ( Nothing, CalendarsPage ) ->
+                CalendarsPage.view ctx model.calendarsPage |> Html.map CalendarsMsg
+
             ( Nothing, RoomRequestsPage ) ->
                 RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg
 
@@ -206,7 +218,7 @@ demoItems user model =
 
 viewSidebar : Model -> Html Msg
 viewSidebar model =
-    Layout.stack [ Layout.gap 4, Layout.padding 3 ]
+    Layout.stack [ Layout.gap 4, Layout.padding 1 ]
         (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel "Pages" ] model.shell
             :: CalendarView.viewSidebar
                 { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf, mayCreate = List.member "calendar.write" model.permissions }

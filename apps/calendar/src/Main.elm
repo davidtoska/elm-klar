@@ -11,6 +11,7 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
+import Api.Settings
 import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, contextOf, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
 import AppView
 import Away
@@ -35,8 +36,10 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
 import Notices
+import Page.Admin.Organization as OrganizationPage
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -48,6 +51,7 @@ import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Palette
 import Preferences
@@ -133,6 +137,10 @@ init flags url key =
       , dashboard = DashboardPage.init
       , peopleList = PeopleList.init
       , person = PersonPage.init
+      , eventMinutes = 30
+      , settingsPage = SettingsPage.init
+      , organization = OrganizationPage.init
+      , calendarsPage = CalendarsPage.init
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
@@ -202,7 +210,7 @@ update msg model =
             case decision of
                 Just answer ->
                     -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init }
+                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init, settingsPage = SettingsPage.init, organization = OrganizationPage.init }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 
@@ -236,6 +244,20 @@ update msg model =
                     , Cmd.map ClockMsg cmd
                     )
 
+                Just (Clock.ZoneChosen before) ->
+                    -- Another zone from Settings: the events are asked for again in its days.
+                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = Calendar.clockMoved { before = before, today = clock.today } model.calendar }
+                    , Cmd.map ClockMsg cmd
+                    )
+                        |> andThen
+                            (\m ->
+                                if isSignedIn m then
+                                    Enter.everything m |> andThen Enter.newEvent
+
+                                else
+                                    ( m, Cmd.none )
+                            )
+
                 Nothing ->
                     ( next, Cmd.map ClockMsg cmd )
 
@@ -255,7 +277,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( signIn, cmd, outs ) =
-                    SignIn.update { zoneName = model.clock.zoneName } inner model.signIn
+                    SignIn.update { zoneName = model.clock.device.name } inner model.signIn
             in
             ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
                 |> andThen (applyOuts outs)
@@ -313,6 +335,15 @@ update msg model =
         PersonMsg inner ->
             withContext model (\ctx -> PersonPage.update ctx inner model.person |> lift (\s -> Enter.withPerson s model) PersonMsg)
 
+        SettingsMsg inner ->
+            withContext model (\ctx -> SettingsPage.update ctx inner model.settingsPage |> lift (\s -> Enter.withSettings s model) SettingsMsg)
+
+        OrganizationMsg inner ->
+            withContext model (\ctx -> OrganizationPage.update ctx inner model.organization |> lift (\s -> Enter.withOrganization s model) OrganizationMsg)
+
+        CalendarsMsg inner ->
+            withContext model (\ctx -> CalendarsPage.update ctx inner model.calendarsPage |> lift (\s -> { model | calendarsPage = s }) CalendarsMsg)
+
         GotSession (Ok session) ->
             let
                 ( settings, cmd ) =
@@ -336,9 +367,10 @@ update msg model =
             ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
             )
+                |> andThen (adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if next.page == RoomRequestsPage || next.route == Route.RoomsBoard Nothing then
+                        if next.page == RoomRequestsPage || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -434,6 +466,36 @@ update msg model =
 -- UPDATE HELPERS
 
 
+{-| The person's own settings: the length of a new event, the calendar's view and week, and the
+clock of the zone they chose.
+-}
+adoptPersonal : Decode.Value -> Model -> ( Model, Cmd Msg )
+adoptPersonal value model =
+    case Decode.decodeValue Api.Settings.personal value of
+        Ok personal ->
+            let
+                ( calendar, calendarCmd ) =
+                    Calendar.adopt model.clock.zoneName personal model.calendar
+
+                ( clock, clockCmd ) =
+                    Clock.choose personal.settings.zone model.clock
+            in
+            ( { model | eventMinutes = Api.Settings.eventMinutes personal personal.settings.minutes, calendar = calendar, clock = clock }
+            , Cmd.batch [ Cmd.map CalendarMsg calendarCmd, Cmd.map ClockMsg clockCmd ]
+            )
+                |> andThen
+                    (\next ->
+                        if next.eventMinutes == model.eventMinutes then
+                            ( next, Cmd.none )
+
+                        else
+                            Enter.newEvent next
+                    )
+
+        Err _ ->
+            ( model, Cmd.none )
+
+
 {-| Nothing of the person who left stays on the page.
 -}
 forget : Model -> Model
@@ -460,6 +522,9 @@ forget model =
         , dashboard = DashboardPage.init
         , peopleList = PeopleList.init
         , person = PersonPage.init
+        , settingsPage = SettingsPage.init
+        , organization = OrganizationPage.init
+        , calendarsPage = CalendarsPage.init
     }
 
 
@@ -579,6 +644,19 @@ applyOut out model =
 
         Go address ->
             ( model, Nav.pushUrl model.key address )
+
+        SettingsChanged ->
+            ( model, Api.session GotSession )
+
+        Context.Display settings ->
+            choosePreference settings model
+
+        CalendarGone id ->
+            if model.route == Route.Calendars (Just id) then
+                ( model, Nav.replaceUrl model.key (Route.href (Route.Calendars Nothing)) )
+
+            else
+                ( model, Cmd.none )
 
         SessionLost ->
             -- The sign-in page replaces the view; the page, its address and the draft stay.

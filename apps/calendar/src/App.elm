@@ -33,7 +33,9 @@ import Klar.SideNav as SideNav
 import Klar.Toast as Toast
 import Navigation
 import Notices
+import Page.Admin.Organization as OrganizationPage
 import Page.Calendar as Calendar
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -45,6 +47,7 @@ import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Palette
 import Preferences
@@ -98,16 +101,23 @@ type alias Model =
     , dashboard : DashboardPage.Model
     , peopleList : PeopleList.Model
     , person : PersonPage.Model
+    , eventMinutes : Int
+    , settingsPage : SettingsPage.Model
+    , organization : OrganizationPage.Model
+    , calendarsPage : CalendarsPage.Model
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
     }
 
 
-{-| What can hold unsaved work: the event editor.
+{-| What can hold unsaved work: the event editor, the working hours of a person, the settings
+and the defaults of the organisation.
 -}
 type Source
     = EditorSource
     | HoursSource
+    | SettingsSource
+    | OrganizationSource
 
 
 
@@ -157,6 +167,9 @@ type Msg
     | DashboardMsg DashboardPage.Msg
     | PeopleMsg PeopleList.Msg
     | PersonMsg PersonPage.Msg
+    | SettingsMsg SettingsPage.Msg
+    | OrganizationMsg OrganizationPage.Msg
+    | CalendarsMsg CalendarsPage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
 
@@ -188,6 +201,7 @@ contextFor user model =
     , calendars = Calendar.entries model.calendar
     , people = model.people
     , permissions = model.permissions
+    , eventMinutes = model.eventMinutes
     }
 
 
@@ -230,6 +244,12 @@ missingPermission model =
 
         PersonPage ->
             lacking "directory.read" model
+
+        CalendarsPage ->
+            lacking "calendar.read" model
+
+        OrganizationPage ->
+            lacking "org.manage" model
 
         RoomsPage ->
             lacking "room.read" model

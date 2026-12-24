@@ -81,27 +81,35 @@ restored ctx occ =
 
 
 {-| The editor of a new event at a time chosen on the grid. `focus` is the date the page
-shows and `calendarId` the calendar a new event goes to.
+shows and `calendarId` the calendar a new event goes to. One slot of the grid is a press, not a
+length: the event gets the length a new event has.
 -}
-editorAt : Context -> { focus : Date, calendarId : String } -> TimeGrid.When -> Editor
-editorAt ctx { focus, calendarId } when =
+editorAt : Context -> { focus : Date, calendarId : String, slot : Int } -> TimeGrid.When -> Editor
+editorAt ctx { focus, calendarId, slot } when =
     case eventTimes ctx when of
         ( Timed s, Timed e ) ->
             let
                 base =
-                    newEditor s.date s.minute calendarId
+                    newEditor ctx.eventMinutes s.date s.minute calendarId
+
+                drawn =
+                    (Date.toEpochDay e.date - Date.toEpochDay s.date) * 1440 + e.minute - s.minute
             in
-            { base
-                | end = DateTimePicker.setValue (Just (fromWall (Date.toEpochDay e.date * 1440 + e.minute))) base.end
-                , endDay = DatePicker.setValue (Just e.date) base.endDay
-            }
+            if drawn == slot then
+                base
+
+            else
+                { base
+                    | end = DateTimePicker.setValue (Just (fromWall (Date.toEpochDay e.date * 1440 + e.minute))) base.end
+                    , endDay = DatePicker.setValue (Just e.date) base.endDay
+                }
 
         ( AllDay s, AllDay e ) ->
             let
                 base =
-                    newEditor s 540 calendarId
+                    newEditor ctx.eventMinutes s 540 calendarId
             in
             { base | allDay = True, endDay = DatePicker.setValue (Just (Date.addDays -1 e)) base.endDay }
 
         _ ->
-            newEditor focus (nextHour ctx) calendarId
+            newEditor ctx.eventMinutes focus (nextHour ctx) calendarId

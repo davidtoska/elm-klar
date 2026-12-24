@@ -294,3 +294,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `TimeGrid.reveal 420` puts 07:00 behind the sticky header: the first hour in view is 08:00. The page asks for 06:00.
 - A toast after "Save" lay on top of the Save button at the end of the page; the form's own "saved" is enough, and the toast is gone.
 - "Find a time" moved down when the availability answer came, just as it was pressed; it stands above that list now.
+
+## N19b, Settings, organisation and calendars (24 Dec 2026)
+
+- The toasts of three writes in a row lie over the lower right corner for some seconds, and with them the primary button of a card at the end of the page (Share). A press there hits the toast and nothing is said. Asked for: toasts that make room, or a place for them that the page chooses.
+- One form in a dialog and on a page needs two sets of ids, because the dialog can open on top of the page; `emptyForm ids` takes the prefix.
+- `Page/Calendar.elm` passed 800 lines; `needsWhole` and `isInvitation` moved to `Occurrence.elm`, `replaceEntry` to `Gcal.elm`.

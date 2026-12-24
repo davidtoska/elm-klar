@@ -1,11 +1,13 @@
-module Enter exposing (changed, everything, inbox, route, withEditor, withPerson)
+module Enter exposing (changed, everything, inbox, newEvent, route, withEditor, withOrganization, withPerson, withSettings)
 
 {-| What is read when a page is opened, when others changed something, and when everything is read again.
 -}
 
 import App exposing (Model, Msg(..), Source(..), andThen, contextOf, withContext)
 import Klar.LeaveGuard as LeaveGuard
+import Page.Admin.Organization as OrganizationPage
 import Page.Calendar as Calendar
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as Dashboard
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -16,6 +18,7 @@ import Page.People.List as PeopleList
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Route exposing (Page(..))
 
 
@@ -86,6 +89,20 @@ route alreadyThere model =
         ( PersonPage, Route.Person email ) ->
             withContext model (\ctx -> PersonPage.enter ctx email model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg))
 
+        ( SettingsPage, _ ) ->
+            withContext model (\ctx -> SettingsPage.enter ctx model.settingsPage |> Tuple.mapBoth (\s -> withSettings s model) (Cmd.map SettingsMsg))
+
+        ( OrganizationPage, _ ) ->
+            if List.member "org.manage" model.permissions then
+                OrganizationPage.enter model.organization |> Tuple.mapBoth (\s -> withOrganization s model) (Cmd.map OrganizationMsg)
+
+            else
+                -- Not known yet, or not allowed: `GotSession` asks again.
+                ( model, Cmd.none )
+
+        ( CalendarsPage, Route.Calendars id ) ->
+            CalendarsPage.enter id model.calendarsPage |> Tuple.mapBoth (\s -> { model | calendarsPage = s }) (Cmd.map CalendarsMsg)
+
         ( EventEditPage, Route.EventEdit target ) ->
             enterEditor alreadyThere False target model
 
@@ -136,6 +153,22 @@ enterEditor alreadyThere finding target model =
         )
 
 
+{-| The settings or the zone arrived after the editor of a new event was opened by its address: an
+untouched form starts again with them.
+-}
+newEvent : Model -> ( Model, Cmd Msg )
+newEvent model =
+    case model.route of
+        Route.EventEdit Nothing ->
+            enterEditor False False Nothing model
+
+        Route.EventFind Nothing ->
+            enterEditor False True Nothing model
+
+        _ ->
+            ( model, Cmd.none )
+
+
 {-| The events list was opened by an address, or by signing in on it.
 -}
 enterEvents : Bool -> Model -> ( Model, Cmd Msg )
@@ -168,6 +201,9 @@ everything model =
                 if next.page == PersonPage then
                     withContext next (\ctx -> PersonPage.quietly ctx next.person |> Tuple.mapBoth (\s -> withPerson s next) (Cmd.map PersonMsg))
 
+                else if next.page == CalendarsPage then
+                    CalendarsPage.quietly next.calendarsPage |> Tuple.mapBoth (\s -> { next | calendarsPage = s }) (Cmd.map CalendarsMsg)
+
                 else
                     ( next, Cmd.none )
             )
@@ -183,6 +219,18 @@ inbox model =
 withPerson : PersonPage.Model -> Model -> Model
 withPerson person model =
     { model | person = person, guard = LeaveGuard.setDirty HoursSource (PersonPage.isDirty person) model.guard }
+
+
+{-| The settings, and whether leaving them loses something typed.
+-}
+withSettings : SettingsPage.Model -> Model -> Model
+withSettings page model =
+    { model | settingsPage = page, guard = LeaveGuard.setDirty SettingsSource (SettingsPage.isDirty page) model.guard }
+
+
+withOrganization : OrganizationPage.Model -> Model -> Model
+withOrganization page model =
+    { model | organization = page, guard = LeaveGuard.setDirty OrganizationSource (OrganizationPage.isDirty page) model.guard }
 
 
 {-| The editor's state, and whether leaving the page must ask first.

@@ -64,7 +64,7 @@ type Msg
 init : Model
 init =
     { modal = Modal.init "event-editor"
-    , editor = newEditor (Date.fromEpochDay 0) 540 ""
+    , editor = newEditor 60 (Date.fromEpochDay 0) 540 ""
     , writeKey = WriteKey.init "calendar"
     }
 

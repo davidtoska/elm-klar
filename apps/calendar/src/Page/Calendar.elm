@@ -1,6 +1,6 @@
 module Page.Calendar exposing
     ( Model, Msg(..), init, update, overlays
-    , enter, openRoute, openDemoWeek, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
+    , enter, openRoute, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
     , entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
     )
 
@@ -12,7 +12,7 @@ The dialogs that start here (the event editor, the details, the confirmation) ar
 modules; this one asks for them through `Out`.
 
 @docs Model, Msg, init, update, overlays
-@docs enter, openRoute, openDemoWeek, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
+@docs enter, openRoute, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
 @docs entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
 
 -}
@@ -20,6 +20,8 @@ modules; this one asks for them through `Out`.
 import Agenda
 import Api
 import Api.Occurrences as Served
+import Api.People exposing (Hour)
+import Api.Settings exposing (Personal)
 import Context exposing (Context, Out(..), Undoable)
 import Dict exposing (Dict)
 import Editor exposing (Editor, fromWall, newEditor)
@@ -79,6 +81,9 @@ type alias Model =
     , context : ContextMenu.State String
     , move : Move.Model
     , choices : Choices.Model
+    , weekStart : Int
+    , hours : List Hour
+    , opened : Bool
     }
 
 
@@ -142,7 +147,7 @@ init route =
     , ticket = 0
     , mode = mode
     , focus = focus
-    , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf True mode) |> TimeGrid.showDate focus
+    , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf { weekends = True, weekStart = 1 } mode) |> TimeGrid.showDate focus
     , moving = Nothing
     , returnTo = Nothing
     , mini = Calendar.init "mini-calendar"
@@ -152,6 +157,9 @@ init route =
     , context = ContextMenu.init "agenda-context"
     , move = Move.init
     , choices = Choices.init
+    , weekStart = 1
+    , hours = []
+    , opened = False
     }
 
 
@@ -159,7 +167,7 @@ init route =
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init }
+    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init, opened = False }
 
 
 entries : Model -> List CalendarEntry
@@ -225,6 +233,33 @@ openDemoWeek zoneName date model =
             next =
                 showFocus { model | focus = date, demoOpened = True, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
         in
+        ( next, loadEvents zoneName next ) |> withTicket True
+
+
+{-| The person's settings: the first day of the week, the hours the grid shades, and once per
+sign-in the view the calendar opens in, unless the address named one.
+-}
+adopt : String -> Personal -> Model -> ( Model, Cmd Msg )
+adopt zoneName personal model =
+    let
+        next =
+            showFocus
+                { model
+                    | weekStart = personal.settings.weekStart
+                    , hours = personal.hours
+                    , opened = True
+                    , mode =
+                        if model.routed || model.opened then
+                            model.mode
+
+                        else
+                            modeFromKey (String.toLower personal.settings.view)
+                }
+    in
+    if fetchRange next == fetchRange model then
+        ( next, Cmd.none )
+
+    else
         ( next, loadEvents zoneName next ) |> withTicket True
 
 
@@ -364,7 +399,7 @@ update ctx msg model =
 
         GotFull occ opener (Err problem) ->
             -- What the list holds is enough to read; a person who may change it needs the whole event.
-            if Gcal.canEdit occ.calendar && not (isInvitation occ) then
+            if Gcal.canEdit occ.calendar && not (Occurrence.isInvitation occ) then
                 ( model, Cmd.none, [ Notify Theme.Danger ("The event could not be opened: " ++ Api.message problem) ] )
 
             else
@@ -510,7 +545,7 @@ update ctx msg model =
                     else
                         ( "", Just occ.key )
             in
-            if needsWhole occ then
+            if Occurrence.needsWhole occ then
                 ( { model | returnTo = returnTo }, Api.eventById occ.calendar.id occ.event.id ctx.zoneName (GotFull occ opener), [] )
 
             else
@@ -558,7 +593,7 @@ update ctx msg model =
         OpenNew ->
             ( { model | returnTo = Nothing }
             , Cmd.none
-            , [ OpenEditor (newEditor model.focus (Draft.nextHour ctx) (primaryId model)) "create-event" ]
+            , [ OpenEditor (newEditor ctx.eventMinutes model.focus (Draft.nextHour ctx) (primaryId model)) "create-event" ]
             )
 
 
@@ -631,20 +666,7 @@ withTicketOut ( model, cmd, outs ) =
 
 replaceEntry : CalendarEntry -> Model -> Model
 replaceEntry entry model =
-    { model
-        | calendars =
-            Remote.map
-                (List.map
-                    (\c ->
-                        if c.id == entry.id then
-                            entry
-
-                        else
-                            c
-                    )
-                )
-                model.calendars
-    }
+    { model | calendars = Remote.map (Gcal.replaceEntry entry) model.calendars }
 
 
 tags : Load.Tags Msg
@@ -672,24 +694,6 @@ occurrences zone model =
         |> List.map (Occurrence.fromServed zone (entries model))
 
 
-{-| Does the details dialog need the whole event first? Not for a holiday or an
-event the server has masked.
--}
-needsWhole : Occurrence -> Bool
-needsWhole occ =
-    case occ.served of
-        Just item ->
-            item.masked == Served.Unmasked && not (Occurrence.isHoliday occ)
-
-        Nothing ->
-            False
-
-
-isInvitation : Occurrence -> Bool
-isInvitation occ =
-    occ.served |> Maybe.map .invited |> Maybe.withDefault False
-
-
 goTo : String -> Date -> Model -> ( Model, Cmd Msg )
 goTo zoneName date model =
     let
@@ -715,7 +719,7 @@ scrollToMorning =
 -}
 showFocus : Model -> Model
 showFocus model =
-    { model | grid = model.grid |> TimeGrid.setSpan (spanOf model.choices.value.weekends model.mode) |> TimeGrid.showDate model.focus }
+    { model | grid = model.grid |> TimeGrid.setSpan (spanOf { weekends = model.choices.value.weekends, weekStart = model.weekStart } model.mode) |> TimeGrid.showDate model.focus }
 
 
 primaryId : Model -> String
@@ -772,7 +776,7 @@ applyChange ctx change model =
     in
     case TimeGrid.changeEvent change of
         Nothing ->
-            ( { model | returnTo = Just "" }, Cmd.none, [ OpenEditor (Draft.editorAt ctx { focus = model.focus, calendarId = primaryId model } when) "" ] )
+            ( { model | returnTo = Just "" }, Cmd.none, [ OpenEditor (Draft.editorAt ctx { focus = model.focus, calendarId = primaryId model, slot = model.choices.value.slotMinutes } when) "" ] )
 
         Just key ->
             case ( findOccurrence ctx key model, model.moving ) of

@@ -5,7 +5,7 @@ they were read at goes with the save, so that hours changed in another window ar
 -}
 
 import Api exposing (Failure)
-import Api.People as People exposing (Detail, Hour)
+import Api.People as People exposing (Detail)
 import Api.Write as Write
 import Context exposing (Context)
 import Copy.People as Copy
@@ -16,52 +16,25 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Icon as Icon
-import Klar.Ids as Ids
-import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Remote as Remote
-import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
-import Klar.TimePicker as TimePicker
+import Page.People.HourRows as HourRows
 import WriteKey
 
 
-type alias RowFields =
-    { day : Form.Field (Maybe Int), from : Form.Field (Maybe TimePicker.Time), to : Form.Field (Maybe TimePicker.Time) }
-
-
-type alias RowValues =
-    { day : Int, from : TimePicker.Time, to : TimePicker.Time }
-
-
 type alias Fields =
-    { hours : Form.Field (Form.Rows RowFields) }
+    { hours : Form.Field (Form.Rows HourRows.Fields) }
 
 
 type alias Values =
-    { hours : List RowValues }
+    { hours : List HourRows.Values }
 
 
-{-| The keys of the fields are the English words, whatever the language is.
-KLAR GAP: `Spec.rows` takes its `item` as plain text, not as a `Locale -> String`.
--}
 form : Locale -> Form.Form () Fields Values
 form l =
     Spec.define "hours" Fields Values
-        |> Spec.with
-            (Spec.rows { label = "Working hours", item = Copy.hourRow l }
-                (Spec.define "hour" RowFields RowValues
-                    |> Spec.with (Spec.choice Ids.int "Day" |> Spec.label Copy.day |> Spec.required |> Spec.initial (Just 1) |> Spec.serverKey "weekday")
-                    |> Spec.with (Spec.time "From" |> Spec.label Copy.from |> Spec.required |> Spec.serverKey "from")
-                    |> Spec.with (Spec.time "To" |> Spec.label Copy.to |> Spec.required |> Spec.serverKey "to")
-                    |> Spec.build
-                )
-                |> Spec.label Copy.hours
-                |> Spec.atMost 21
-                |> Spec.serverKey "hours"
-            )
+        |> Spec.with (HourRows.spec l "hours")
         |> Spec.build
 
 
@@ -112,41 +85,10 @@ fill detail model =
 
 load : Detail -> Model -> Model
 load detail model =
-    let
-        put hour row =
-            Form.set row.day (Just hour.weekday)
-                >> Form.set row.from (timeOf hour.from)
-                >> Form.set row.to (timeOf hour.to)
-    in
     { model
-        | form = Form.fillRows (Form.fields (form Locale.default)).hours put detail.hours model.form |> Form.markClean
+        | form = Form.fillRows (Form.fields (form Locale.default)).hours HourRows.put detail.hours model.form |> Form.markClean
         , version = detail.version
         , elsewhere = False
-    }
-
-
-{-| "24:00" is the 00:00 that ends the day.
--}
-timeOf : String -> Maybe TimePicker.Time
-timeOf text =
-    case String.split ":" text |> List.map String.toInt of
-        [ Just hour, Just minute ] ->
-            Just { hour = modBy 24 hour, minute = minute }
-
-        _ ->
-            Nothing
-
-
-hourOf : RowValues -> Hour
-hourOf row =
-    { weekday = row.day
-    , from = TimePicker.toString row.from
-    , to =
-        if row.to == { hour = 0, minute = 0 } then
-            "24:00"
-
-        else
-            TimePicker.toString row.to
     }
 
 
@@ -183,7 +125,7 @@ update ctx saved msg model =
                 Just request ->
                     let
                         ( keys, cmd ) =
-                            Write.send ctx.now (Saved request.ticket) (People.saveHours ctx.user.email model.version (List.map hourOf request.values.hours)) model.keys
+                            Write.send ctx.now (Saved request.ticket) (People.saveHours ctx.user.email model.version (List.map HourRows.hourOf request.values.hours)) model.keys
                     in
                     ( { next | keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], Quiet )
 
@@ -231,36 +173,26 @@ view ctx model =
 
         v =
             Form.bind l FormMsg (form l) model.form
-
-        days =
-            Remote.Loaded (List.map (\n -> Select.option n (Locale.weekdayLong l n)) (List.range 1 7))
-
-        row position fields =
-            Layout.row [ Layout.gap 2, Layout.alignEnd, Layout.wrap ]
-                [ Form.select v fields.day days []
-                , Form.timePicker v fields.from [ TimePicker.settings ctx.settings ]
-                , Form.timePicker v fields.to [ TimePicker.settings ctx.settings ]
-                , Form.removeRow v f.hours position []
-                ]
     in
     FormLayout.view [ FormLayout.id "hours-form", FormLayout.onSubmit Save, FormLayout.settings ctx.settings ]
-        [ Text.muted (Copy.hoursHelp l)
-        , if model.elsewhere then
-            Alert.view
-                [ Alert.tone Theme.Warning
-                , Alert.id "hours-elsewhere"
-                , Alert.settings ctx.settings
-                , Alert.actions [ Button.view [ Button.id "hours-show-saved", Button.onClick ShowSaved, Button.settings ctx.settings ] (Copy.showSaved l) ]
-                ]
-                (Copy.changedElsewhere l)
+        (Text.muted (Copy.hoursHelp l)
+            :: (if model.elsewhere then
+                    Alert.view
+                        [ Alert.tone Theme.Warning
+                        , Alert.id "hours-elsewhere"
+                        , Alert.settings ctx.settings
+                        , Alert.actions [ Button.view [ Button.id "hours-show-saved", Button.onClick ShowSaved, Button.settings ctx.settings ] (Copy.showSaved l) ]
+                        ]
+                        (Copy.changedElsewhere l)
 
-          else
-            Html.text ""
-        , Form.summary v
-        , Layout.stack [ Layout.gap 3 ] (List.indexedMap row (Form.rowFields f.hours model.form))
-        , Form.addRow v f.hours [ Button.icon Icon.plus ] (Copy.addHours l)
-        , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
-            , Button.view [ Button.primary, Button.submit, Button.id "hours-save", Button.settings ctx.settings ] (Copy.save l)
-            ]
-        ]
+                else
+                    Html.text ""
+               )
+            :: Form.summary v
+            :: HourRows.view ctx v f.hours model.form
+            ++ [ FormLayout.actions
+                    [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
+                    , Button.view [ Button.primary, Button.submit, Button.id "hours-save", Button.settings ctx.settings ] (Copy.save l)
+                    ]
+               ]
+        )

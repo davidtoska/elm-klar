@@ -221,7 +221,7 @@ update ctx msg model =
                 Hours.Changed detail ->
                     -- The form says that it is saved; a toast would lie on top of its button.
                     askWeek ctx { next | detail = Remote.Loaded detail }
-                        |> (\( done, more ) -> ( done, Cmd.batch [ wrapped, more ], [] ))
+                        |> (\( done, more ) -> ( done, Cmd.batch [ wrapped, more ], [ SettingsChanged ] ))
 
                 Hours.Lost ->
                     ( next, wrapped, [ SessionLost ] )

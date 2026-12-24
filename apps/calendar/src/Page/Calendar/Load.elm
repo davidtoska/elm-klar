@@ -33,6 +33,7 @@ type alias Shown a =
         , mini : Calendar.State
         , ticket : Int
         , more : Int
+        , weekStart : Int
     }
 
 

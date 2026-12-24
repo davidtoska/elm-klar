@@ -13,6 +13,7 @@ module Copy.Calendars exposing
     , downloadIcs
     , export
     , giveName
+    , invited
     , name
     , nameOrEmail
     , newCalendar
@@ -183,6 +184,13 @@ roleOwner l =
 shareWithPeople : Locale -> String
 shareWithPeople l =
     t l "Share with people" "Del med personer"
+
+
+{-| What the page says when the invitation is on its way.
+-}
+invited : Locale -> String -> String
+invited l email =
+    t l (email ++ " is invited and gets access when the invitation is accepted.") (email ++ " er invitert og får tilgang når invitasjonen er godtatt.")
 
 
 shareHelp : Locale -> String
