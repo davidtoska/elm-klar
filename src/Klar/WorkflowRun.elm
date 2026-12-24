@@ -128,6 +128,22 @@ statusText language status =
         )
 
 
+{-| The engine writes "completed" and "failed" itself; every other outcome is the label of the
+connection that was chosen, which is the application's own text.
+-}
+outcomeText : Locale -> String -> String
+outcomeText language outcome =
+    case outcome of
+        "completed" ->
+            statusText language Succeeded
+
+        "failed" ->
+            statusText language Failed
+
+        _ ->
+            outcome
+
+
 {-| Draw the actual snapshot, attempts and named context. Revisited nodes retain
 all their outputs and the active node is marked with `aria-current`.
 -}
@@ -232,7 +248,7 @@ render c run =
                     Html.p [] [ Html.text (tr "No result yet. Results appear after a server acknowledgement." "Ingen resultater ennå. Resultater vises når serveren har bekreftet dem.") ]
 
                   else
-                    Html.div [] (List.map (\a -> Html.details [] [ Html.summary [] [ Html.text (tr "Attempt " "Forsøk " ++ String.fromInt a.number ++ (Internal.nonEmpty a.outcome |> Maybe.map ((++) " · ") |> Maybe.withDefault "") ++ (a.actor |> Maybe.map ((++) " · ") |> Maybe.withDefault "")) ], json a.result ]) history)
+                    Html.div [] (List.map (\a -> Html.details [] [ Html.summary [] [ Html.text (tr "Attempt " "Forsøk " ++ String.fromInt a.number ++ (Internal.nonEmpty a.outcome |> Maybe.map (outcomeText (Settings.locale c.settings) >> (++) " · ") |> Maybe.withDefault "") ++ (a.actor |> Maybe.map ((++) " · ") |> Maybe.withDefault "")) ], json a.result ]) history)
                 , Html.h3 [] [ Html.text (tr "Node state" "Stegets tilstand") ]
                 , Html.div [] (run.nodeStates |> List.filter (\s -> target == Just s.node) |> List.map (\s -> json (Encode.object [ ( "initial", s.config ), ( "output", s.output |> Maybe.withDefault Encode.null ) ])))
                 , Html.h3 [] [ Html.text (tr "Process context" "Prosessens kontekst") ]

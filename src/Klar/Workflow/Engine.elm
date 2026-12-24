@@ -256,7 +256,7 @@ complete result run =
 
 {-| Choose an available branch by its label, attaching feedback to the context. The only way
 out of a step may have no label (see `Workflow.edge`): choose `""`, and the attempt is
-recorded as "completed".
+recorded as "completed" (`Klar.WorkflowRun` shows it in the reader's language).
 Invalid labels, exhausted loops and decisions outside a review phase are ignored.
 -}
 choose : String -> String -> Run id -> Run id

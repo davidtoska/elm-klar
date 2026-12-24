@@ -6,9 +6,11 @@ module WorkflowLabelTest exposing (suite)
 import Dict
 import Expect
 import Html
+import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Workflow as W
 import Klar.Workflow.Engine as Engine
 import Klar.WorkflowBuilder as Builder
@@ -98,6 +100,60 @@ suite =
                                 , Query.index 2 >> Query.find [ Selector.tag "button" ] >> Query.has [ Selector.exactText "Approve → Done" ]
                                 ]
                         ]
+        , test "a screen reader hears that a button without a label is a connection" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> plain |> edgeButton [] 0 (Query.has [ ariaLabel "Goes to Pack" ])
+                    , \_ -> plain |> edgeButton [ Builder.settings norwegian ] 0 (Query.has [ ariaLabel "Går til Pack" ])
+                    , \_ -> plain |> edgeButton [] 2 (Query.hasNot [ Selector.attribute (Attr.attribute "aria-label" "Goes to Done") ])
+                    ]
+                    ()
+        , test "a destination whose title is being edited is named by its key" <|
+            \_ ->
+                { plain
+                    | nodes =
+                        List.map
+                            (\n ->
+                                if n.id == "pack" then
+                                    { n | title = " " }
+
+                                else
+                                    n
+                            )
+                            plain.nodes
+                }
+                    |> Expect.all
+                        [ edgeButton [] 0 (Query.has [ Selector.exactText "pack", ariaLabel "Goes to pack" ])
+                        , edgeButton [] 3 (Query.has [ Selector.exactText "Again → pack" ])
+                        , Builder.view Ids.string [ Builder.selected (Just "ask") ]
+                            >> H.inside [ Selector.class "klar-workflow-builder__connection" ] [ Selector.exactText "pack" ]
+                        ]
+        , test "the runner says the engine's own outcomes in the reader's language, and the application's as they are" <|
+            \_ ->
+                case Engine.start "r" plain Dict.empty of
+                    Ok run ->
+                        let
+                            reviewed =
+                                run |> Engine.complete Encode.null |> Engine.choose "" ""
+
+                            again =
+                                reviewed |> Engine.choose "Again" ""
+
+                            summary settings wanted =
+                                Runner.view [ Runner.settings settings ]
+                                    >> Query.fromHtml
+                                    >> Query.findAll [ Selector.tag "summary" ]
+                                    >> Expect.all (List.indexedMap (\index text -> Query.index index >> Query.has [ Selector.exactText text ]) wanted)
+                        in
+                        Expect.all
+                            [ \_ -> summary norwegian [ "Forsøk 1 · Fullført", "Forsøk 1 · Fullført", "Forsøk 1 · Again" ] { again | active = Nothing }
+                            , \_ -> summary Settings.default [ "Attempt 1 · Completed", "Attempt 1 · Completed", "Attempt 1 · Again" ] { again | active = Nothing }
+                            , \_ -> summary norwegian [ "Forsøk 1 · Feilet" ] (Engine.fail "Down" run)
+                            ]
+                            ()
+
+                    Err _ ->
+                        Expect.fail "the definition is valid"
         , test "a builder that only shows says where the connection goes, never an empty box" <|
             \_ ->
                 Builder.view Ids.string [ Builder.selected (Just "ask") ] plain
@@ -117,6 +173,26 @@ suite =
                     Err _ ->
                         Expect.fail "the definition is valid"
         ]
+
+
+norwegian : Settings.Settings
+norwegian =
+    Settings.default |> Settings.withLocale Locale.nb
+
+
+ariaLabel : String -> Selector.Selector
+ariaLabel text =
+    Selector.attribute (Attr.attribute "aria-label" text)
+
+
+edgeButton : List (Builder.Attribute String String) -> Int -> (Query.Single String -> Expect.Expectation) -> W.Definition String -> Expect.Expectation
+edgeButton attributes index check definition =
+    Builder.view Ids.string (Builder.onSelect identity :: attributes) definition
+        |> Query.fromHtml
+        |> Query.findAll [ Selector.class "klar-workflow-builder__edge" ]
+        |> Query.index index
+        |> Query.find [ Selector.tag "button" ]
+        |> check
 
 
 keepUnless : List String -> W.Node String -> W.Node String -> W.Node String

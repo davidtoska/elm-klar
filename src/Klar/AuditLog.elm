@@ -173,13 +173,21 @@ the last page has come. The button is then gone, and the focus with it, so give 
 `id` and move the focus there in the same `update`:
 
     GotPage (Ok page) ->
-        ( { model | events = Remote.map (\loaded -> loaded ++ page.rows) model.events, next = page.next }
-        , if page.next == Nothing then
+        ( { model
+            | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.rows))
+            , next = page.next
+          }
+        , if model.onButton && page.next == Nothing then
             Klar.focus "order-history" NoOp
 
           else
             Cmd.none
         )
+
+`onButton` is yours: true while a button of the log has the focus. `Klar.focus` does not ask
+where the focus is, so without it somebody who has gone on to type in a field while the page
+loads would lose their place. Recipe 25 in `website/RECIPES.md` keeps it with `focusin` and
+`focusout` around the log, and shows the request, "Try again" and late answers.
 
 -}
 onLoadMore : msg -> Attribute msg

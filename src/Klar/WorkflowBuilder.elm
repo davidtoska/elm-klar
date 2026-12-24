@@ -125,9 +125,6 @@ view ids attributes definition =
                 Nothing ->
                     []
 
-        titleOf key =
-            Workflow.find key definition |> Maybe.map .title |> Maybe.withDefault (Ids.toKey ids key)
-
         position key =
             definition.nodes |> List.indexedMap Tuple.pair |> List.filter (Tuple.second >> .id >> (==) key) |> List.head |> Maybe.map (Tuple.first >> (+) 1) |> Maybe.withDefault 1
 
@@ -159,8 +156,15 @@ view ids attributes definition =
                                                 Nothing ->
                                                     [ Button.disabled True ]
                                            )
+                                        ++ (if Internal.nonEmpty e.label == Nothing then
+                                                -- The arrow is hidden from screen readers, so the name says what it shows.
+                                                [ Button.ariaLabel (tr "Goes to " "Går til " ++ titleOf ids definition e.to) ]
+
+                                            else
+                                                []
+                                           )
                                     )
-                                    (routeText (titleOf e.to) e)
+                                    (routeText (titleOf ids definition e.to) e)
                                 , Html.small [] [ Html.text (e.maxVisits |> Maybe.map (\limit -> tr "max " "maks " ++ String.fromInt limit) |> Maybe.withDefault "") ]
                                 ]
                         )
@@ -430,6 +434,13 @@ inspector ids c editable definition n =
     ]
 
 
+{-| The title of a step, or its key while the title is blank or the step is missing.
+-}
+titleOf : Ids id -> Definition id -> id -> String
+titleOf ids definition key =
+    Workflow.find key definition |> Maybe.andThen (.title >> Internal.nonEmpty) |> Maybe.withDefault (Ids.toKey ids key)
+
+
 {-| "Approve → Package", or the destination alone for a connection without a label.
 -}
 routeText : String -> Workflow.Edge id -> String
@@ -480,4 +491,4 @@ connectionEditor ids c editable definition index e =
             , Button.view [ Button.ghost, Button.small, Button.disabled (not editable), Button.onClick (send { definition | edges = List.indexedMap Tuple.pair definition.edges |> List.filter (Tuple.first >> (/=) index) |> List.map Tuple.second }) ] (tr "Remove connection" "Fjern forbindelse")
             ]
     in
-    Html.div [ Attr.class "klar-workflow-builder__connection" ] (c.onChange |> Maybe.map editor |> Maybe.withDefault [ Html.text (routeText (Workflow.find e.to definition |> Maybe.map .title |> Maybe.withDefault (Ids.toKey ids e.to)) e) ])
+    Html.div [ Attr.class "klar-workflow-builder__connection" ] (c.onChange |> Maybe.map editor |> Maybe.withDefault [ Html.text (routeText (titleOf ids definition e.to) e) ])
