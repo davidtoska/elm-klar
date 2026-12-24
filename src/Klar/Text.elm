@@ -11,7 +11,7 @@ everywhere.
 
 Use when: the page needs titles, paragraphs, small print or code that look the same everywhere.
 Do not use when: the text is a link (use `Klar.Link`, which is inline by default and goes into `paragraphWith`), an action (use `Klar.Button`) or key caps (use `Klar.Kbd`).
-Quick path: `heading`, `paragraph`, `paragraphWith`, `muted`, `truncated`
+Quick path: `heading`, `paragraph` for a text on a line of its own, `paragraphWith` for text with links or codes in it (`text` is only a piece of such a line), `muted`, `truncated`
 
     import Klar.Kbd as Kbd
     import Klar.Link as Link
@@ -93,8 +93,15 @@ import Html.Attributes as Attr
 import Klar.Internal as Internal
 
 
-{-| A plain text node, the same as `Html.text`. Handy in the list of
-`paragraphWith` when you do not import `Html`.
+{-| A plain text node, the same as `Html.text`: a piece of a line for the list of
+`paragraphWith`, when you do not import `Html`. It is not a line of its own. Two of them
+in a `Layout.stack` run together on one line, with no gap: use `paragraph` for each.
+
+    Layout.stack []
+        [ Text.paragraph "Packed by Kari."
+        , Text.paragraph "Sent on Monday."
+        ]
+
 -}
 text : String -> Html msg
 text =

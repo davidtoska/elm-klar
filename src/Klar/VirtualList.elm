@@ -192,6 +192,26 @@ found. Like `scrollTo`, it needs the list on the page by the time the command ru
         in
         ( { model | list = list }, Cmd.map ListMsg cmd )
 
+**Following the end.** In a list that grows at the end (a log), do not call `reveal` for
+every new row: it makes the last row the active one, and the user who was reading further
+up with the arrow keys is taken to the bottom. `scrollTo` moves only the view. Give it an
+offset past the end, which the list stops at: 56 pixels for every row, the height of the
+tallest `density`, is always enough.
+
+    LinesCame new ->
+        let
+            lines =
+                Array.append model.lines (Array.fromList new)
+
+            ( list, cmd ) =
+                if model.follow then
+                    VirtualList.scrollTo (toFloat (Array.length lines * 56)) model.list
+
+                else
+                    ( model.list, Cmd.none )
+        in
+        ( { model | lines = lines, list = list }, Cmd.map ListMsg cmd )
+
 -}
 reveal : List (Attribute msg) -> { row : Int, count : Int } -> State -> ( State, Cmd Msg )
 reveal attributes target (State state) =
@@ -279,9 +299,10 @@ reset (State state) =
     State { state | top = 0 }
 
 
-{-| Scrolls to an offset in pixels (a negative offset counts as 0). The offset is
-stored at once, and the command scrolls the element, which has to be on the page
-by then.
+{-| Scrolls to an offset in pixels (a negative offset counts as 0, and one past the end
+is the end). The offset is stored at once, and the command scrolls the element, which
+has to be on the page by then. The active row stays the row it was: to follow the end of
+a growing `list`, see `reveal`.
 -}
 scrollTo : Float -> State -> ( State, Cmd Msg )
 scrollTo top (State state) =
@@ -290,8 +311,28 @@ scrollTo top (State state) =
             max 0 top
     in
     ( State { state | top = target }
-    , Dom.setViewportOf state.id 0 target |> Task.attempt (\_ -> NoOp)
+    , Dom.setViewportOf state.id 0 target
+        |> Task.andThen (\_ -> Dom.getViewportOf state.id)
+        |> Task.attempt (settled target)
     )
+
+
+{-| The browser stops at the end of the list. When it stood there already nothing scrolls,
+so no scroll event says where it stands, and an offset past the end would count as real
+once more rows come: the list would draw rows that are not in view.
+-}
+settled : Float -> Result Dom.Error Dom.Viewport -> Msg
+settled target result =
+    case result of
+        Ok { viewport } ->
+            if viewport.y == target then
+                NoOp
+
+            else
+                Scrolled viewport.y
+
+        Err _ ->
+            NoOp
 
 
 {-| What the scroll helpers need to know about a list, the same numbers you give

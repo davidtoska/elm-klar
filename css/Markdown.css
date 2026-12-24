@@ -22,6 +22,7 @@
   color: var(--klar-text);
   font-weight: var(--klar-weight-bold);
   line-height: var(--klar-leading-tight);
+  scroll-margin-top: calc(var(--klar-space-12) * 2);/* focused from a table of contents: clear of a sticky page header */
 }/* A heading looks like its level in the text: headingOffset moves only the element. */
 .klar-md .klar-md__h1 { font-size: var(--klar-text-2xl); }
 .klar-md .klar-md__h2 { font-size: var(--klar-text-xl); }

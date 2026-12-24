@@ -72,6 +72,10 @@ img,
 svg {
   display: block;
   max-width: 100%;
+}/* A picture with both sizes given keeps its shape when it is made narrower. No specificity:
+   a class with a height of its own wins. */
+:where(img[width][height]) {
+  height: auto;
 }
 table {
   border-collapse: collapse;

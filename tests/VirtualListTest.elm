@@ -85,6 +85,39 @@ suite =
         [ drawing
         , keyboard
         , picking_
+        , followingTheEnd
+        ]
+
+
+{-| `scrollTo` with an offset past the end, as the documentation of `reveal` shows it for
+a list that grows. The browser part (the offset is corrected when nothing scrolls) is
+not visible here: the command asks the page.
+-}
+followingTheEnd : Test
+followingTheEnd =
+    let
+        atRowThree =
+            List.foldl moved start [ "ArrowDown", "ArrowDown", "ArrowDown" ]
+
+        followed =
+            VirtualList.scrollTo (toFloat (Array.length names * 56)) atRowThree |> Tuple.first
+    in
+    describe "scrollTo past the end"
+        [ test "draws the last row" <|
+            \_ ->
+                view picking followed
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.text "Item 999" ]
+        , test "leaves the active row where it was" <|
+            \_ ->
+                VirtualList.active followed
+                    |> Expect.equal (Just 3)
+        , test "reveal makes the row the active one" <|
+            \_ ->
+                VirtualList.reveal picking { row = 999, count = 1000 } atRowThree
+                    |> Tuple.first
+                    |> VirtualList.active
+                    |> Expect.equal (Just 999)
         ]
 
 
