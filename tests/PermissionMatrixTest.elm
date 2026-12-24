@@ -1335,7 +1335,8 @@ lockedTests =
             \_ ->
                 viewIt editable
                     |> H.inside [ Selector.class "klar-permissions__locked-list" ]
-                        [ Selector.text "Administrator: Administrator always has every permission"
+                        [ Selector.text "Administrator: "
+                        , Selector.text "Administrator always has every permission"
                         , Selector.containing [ Selector.class "klar-icon--lock" ]
                         ]
         , test "a role column is wide enough for the word Administrator with its lock" <|
@@ -1353,12 +1354,18 @@ lockedTests =
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "klar-permissions__th--locked" ]
                     |> Query.has [ H.attr "aria-label" "Administrator" ]
-        , test "roles locked for the same reason share one line, and one id, with their names" <|
+        , test "roles locked for the same reason share one line, and one id, with their names before it" <|
             \_ ->
                 Expect.all
                     [ Query.findAll [ Selector.tag "li" ] >> Query.count (Expect.equal 2)
-                    , Query.has [ Selector.id "same/reason/a", Selector.text "A, C: Set by the head office" ]
-                    , Query.has [ Selector.id "same/reason/b", Selector.text "B: Not in use" ]
+                    , Query.has [ Selector.text "A, C: " ]
+                    , Query.has [ Selector.text "B: " ]
+
+                    -- what the headers and cells are described by: the reason, without the names
+                    , Query.find [ Selector.id "same/reason/a" ] >> Query.has [ Selector.exactText "Set by the head office" ]
+                    , Query.find [ Selector.id "same/reason/a" ] >> Query.hasNot [ Selector.text "A, C: " ]
+                    , Query.find [ Selector.id "same/reason/b" ] >> Query.has [ Selector.exactText "Not in use" ]
+                    , Query.find [ Selector.id "same/reason/b" ] >> Query.hasNot [ Selector.text "B: " ]
                     , Query.findAll [ Selector.tag "th", H.attr "aria-describedby" "same/reason/a" ] >> Query.count (Expect.equal 2)
                     ]
                     (lockedMatrix [ ( "a", Just "Set by the head office" ), ( "b", Just "Not in use" ), ( "c", Just "Set by the head office" ), ( "d", Nothing ) ])
@@ -1366,7 +1373,8 @@ lockedTests =
             \_ ->
                 Expect.all
                     [ Query.findAll [ Selector.tag "li" ] >> Query.count (Expect.equal 1)
-                    , Query.find [ Selector.tag "li" ] >> Query.has [ Selector.id "same/reason/a", Selector.exactText "Set by the head office" ]
+                    , Query.find [ Selector.id "same/reason/a" ] >> Query.has [ Selector.exactText "Set by the head office" ]
+                    , Query.hasNot [ Selector.text "A, B, C: " ]
                     , Query.findAll [ Selector.tag "th", H.attr "aria-describedby" "same/reason/a" ] >> Query.count (Expect.equal 3)
                     ]
                     (lockedMatrix (List.map (\key -> ( key, Just "Set by the head office" )) [ "a", "b", "c" ]))
@@ -1400,7 +1408,7 @@ lockedTests =
                         , cell = \_ _ -> PermissionMatrix.direct PermissionMatrix.denied
                         }
                     )
-                    |> H.has [ Selector.text "Picker: This role cannot be changed" ]
+                    |> H.has [ Selector.text "Picker: ", Selector.text "This role cannot be changed" ]
         , test "no role is locked: no list" <|
             \_ ->
                 PermissionMatrix.view MatrixMsg

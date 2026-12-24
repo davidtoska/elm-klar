@@ -3,7 +3,7 @@ module RuleBuilderEmptyTextTest exposing (suite)
 {-| `RuleBuilder.emptyText` names what an empty rule lets through: it replaces the
 whole line of the empty builder and "All rows" in the summary, in both languages; a
 rule with only incomplete conditions shows it in the summary, and a rule with a
-complete condition keeps its sentence.
+complete condition, or a filled in one the fields do not know, keeps its sentence.
 -}
 
 import Expect
@@ -95,5 +95,13 @@ suite =
                     |> Expect.all
                         [ Query.fromHtml >> Query.findAll [ Selector.class "klar-rules__empty" ] >> Query.count (Expect.equal 0)
                         , summary >> Query.has [ Selector.text "Every service is watched" ]
+                        ]
+        , test "a filled in condition the fields do not know is written and marked, not the text" <|
+            \_ ->
+                builder Locale.en [ RuleBuilder.emptyText "Every service is watched" ] (Rule.allOf [ Rule.when "region" Rule.Is [ "north" ] ])
+                    |> summary
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.text "Every service is watched" ]
+                        , Query.has [ Selector.text "(unknown condition, not applied)" ]
                         ]
         ]

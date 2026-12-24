@@ -988,12 +988,14 @@ ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
-{-| The text of the empty state: what a rule with no complete condition lets
-through, in the words of your domain. It replaces the whole line of an empty
-builder, and the summary sentence shows the same text until a condition is
-complete (in place of "All rows"), so choose words that read well in both
-places, in the language of your `settings`. The default is "No conditions yet.
-Every row is included." in the builder and "All rows" in the summary.
+{-| The text of the empty state: what a rule with no conditions lets through, in
+the words of your domain. It replaces the whole line of an empty builder, and "All
+rows" in the summary sentence until there is a condition to describe, so choose
+words that read well in both places, in the language of your `settings`. A
+condition still being filled in is not described; a filled in one that the `fields`
+do not know is, marked as not applied (see [`Rule.describe`](Klar-Rule#describe)).
+The default is "No conditions yet. Every row is included." in the builder and "All
+rows" in the summary.
 
     RuleBuilder.view RulesMsg
         [ RuleBuilder.fields serviceFields

@@ -46,7 +46,7 @@ type alias Texts =
     , announceCell : String -> String -> Bool -> Maybe String -> String
     , announceRole : String -> Int -> Int -> String
     , announcePermission : String -> Int -> Int -> String
-    , lockedNote : String -> String -> String
+    , lockedNote : String -> String
     , howToChange : String
     , howToInheritAgain : String
     }
@@ -180,7 +180,7 @@ textsIn loc =
                     pick (permissionName ++ ": nektet for " ++ roleName ++ inheritance) (permissionName ++ " denied to " ++ roleName ++ inheritance)
     , announceRole = \roleName yes total -> pick (roleName ++ ": " ++ number yes ++ " av " ++ number total ++ " tilganger tillatt") (roleName ++ ": " ++ number yes ++ " of " ++ number total ++ " permissions granted")
     , announcePermission = \permissionName yes total -> pick (permissionName ++ ": tillatt for " ++ number yes ++ " av " ++ number total ++ " roller") (permissionName ++ ": granted to " ++ number yes ++ " of " ++ number total ++ " roles")
-    , lockedNote = \roleName reason -> roleName ++ ": " ++ reason
+    , lockedNote = \names -> names ++ ": "
     , howToChange = pick "Mellomrom eller Enter endrer en celle." "Space or Enter changes a cell."
     , howToInheritAgain = pick "Delete eller Backspace lar en overstyrt celle arve igjen." "Delete or Backspace makes an overriding cell inherit again."
     }

@@ -2336,15 +2336,17 @@ viewNotes env =
                 (Html.ul [ Internal.cls [ "klar-permissions__locked-list" ], Attr.attribute "role" "list" ]
                     (List.map
                         (\line ->
-                            Html.li [ Attr.id line.id ]
+                            -- the id is on the reason alone: it describes headers and cells that already say their role
+                            Html.li []
                                 [ Icon.sized Icon.ExtraSmall Icon.lock
-                                , Html.text
-                                    (if List.length line.names > 1 && List.length line.names == Array.length env.roles then
-                                        line.reason
+                                , Html.span []
+                                    [ if List.length line.names > 1 && List.length line.names == Array.length env.roles then
+                                        Html.text ""
 
-                                     else
-                                        t.lockedNote (String.join ", " (List.reverse line.names)) line.reason
-                                    )
+                                      else
+                                        Html.text (t.lockedNote (String.join ", " (List.reverse line.names)))
+                                    , Html.span [ Attr.id line.id ] [ Html.text line.reason ]
+                                    ]
                                 ]
                         )
                         lockedLines
