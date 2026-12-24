@@ -213,12 +213,12 @@ fillOf env repeat { source, box } =
 
             else if down then
                 List.range source.start source.end
-                    |> List.filterMap (\c -> env.seriesAt c (List.map (\r -> shownAt env r c) (List.range source.top source.bottom)) |> Maybe.map (Tuple.pair c))
+                    |> List.filterMap (\c -> env.seriesAt c (List.map (\r -> ( r, shownAt env r c )) (List.range source.top source.bottom)) |> Maybe.map (Tuple.pair c))
                     |> Dict.fromList
 
             else
                 List.range source.top source.bottom
-                    |> List.filterMap (\r -> env.seriesAt source.start (List.map (\c -> shownAt env r c) (List.range source.start source.end)) |> Maybe.map (Tuple.pair r))
+                    |> List.filterMap (\r -> env.seriesAt source.start (List.map (\c -> ( r, shownAt env r c )) (List.range source.start source.end)) |> Maybe.map (Tuple.pair r))
                     |> Dict.fromList
 
         repeated r c =

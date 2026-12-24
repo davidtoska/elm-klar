@@ -1,4 +1,4 @@
-module Klar.DataGrid.Types exposing (Action(..), Arrival(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, KeyPress, Kind(..), Known, Outcome(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Search, StateData, Step, Stroke(..), Target, Total(..), Write(..), Writes)
+module Klar.DataGrid.Types exposing (Action(..), Amounts(..), Arrival(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, KeyPress, Kind(..), Known, Outcome(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Search, StateData, Step, Stroke(..), Target, Total(..), Write(..), Writes)
 
 {-| What the parts of the data grid share: what the state keeps, the settings, the messages and the view's environment.
 -}
@@ -377,7 +377,7 @@ type alias ColumnData row =
     -- list of options makes the column's kind (`Klar.DataGrid.searching`)
     , search : Maybe (Search row)
 
-    -- a `computed` column: drawn from the row with its valid typed values written in
+    -- a `computed` or `computedMoney` column: drawn from the row with its valid typed values written in
     , live : Bool
 
     -- the grid's own last column of Remove buttons (`onRemove`): read-only, never copied
@@ -409,9 +409,19 @@ type Total
 type Kind row
     = TextKind { get : row -> String, set : String -> row -> row }
     | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
-    | MoneyKind { currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row }
+    | MoneyKind { amounts : Amounts row, get : row -> Maybe Money, set : Maybe Money -> row -> row }
     | DateKind { get : row -> Maybe Date, set : Maybe Date -> row -> row }
     | ChoiceKind { labels : List String, label : row -> String, pick : String -> { exact : List (Maybe (row -> row)), starting : List (row -> row) }, clear : row -> row }
+
+
+{-| The currency of a money column: one for the column, one read from each row (as it is
+being edited: `Klar.DataGrid.Values.seenIn`), or only that of each amount (`computedMoney`,
+where nothing is typed).
+-}
+type Amounts row
+    = InOne Currency
+    | InRow (row -> Currency)
+    | Carried
 
 
 {-| A typed cell that differs from its row: the column, the typed text and what it
@@ -472,9 +482,10 @@ type alias Env msg =
     -- which leave nothing typed where the text is the row's own)
     , ownAt : Int -> Int -> String
 
-    -- the series a fill drag extends: the source texts of one line read by the column at
-    -- this index (`seriesOf`); called only when a fill is let go, never by the view itself
-    , seriesAt : Int -> List String -> Maybe (Int -> Maybe String)
+    -- the series a fill drag extends: the source texts of one line, each with the index of
+    -- its row, read by the column at this index (`seriesOf`); called only when a fill is let
+    -- go, never by the view itself
+    , seriesAt : Int -> List ( Int, String ) -> Maybe (Int -> Maybe String)
 
     -- a range as tab-separated text, for the clipboard: called only by the decoder of a
     -- copy or cut (never by the view itself), so a large range costs nothing per view

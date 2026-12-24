@@ -32,14 +32,14 @@ anyRowFrom j last ok =
 {-| A cell of a row: a cell of data, or the cell of the row's Remove button (`onRemove`,
 with its message and name).
 -}
-viewCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Maybe { msg : msg, label : String } -> Int -> ColumnData row -> Html msg
-viewCell env ri key row draft shownRowSave remove ci column =
+viewCell : Env msg -> Int -> String -> row -> (ColumnData row -> row) -> Maybe RowSave -> Maybe { msg : msg, label : String } -> Int -> ColumnData row -> Html msg
+viewCell env ri key row seenBy shownRowSave remove ci column =
     case ( column.removes, remove ) of
         ( True, Just removing ) ->
             viewRemoveCell env ri key removing ci column
 
         _ ->
-            viewDataCell env ri key row draft shownRowSave ci column
+            viewDataCell env ri key row seenBy shownRowSave ci column
 
 
 {-| The cell of a row's Remove button (`onRemove`): a read-only gridcell in the arrow path
@@ -208,8 +208,8 @@ modifierHeld field =
     Decode.oneOf [ Decode.field field Decode.bool, Decode.succeed False ]
 
 
-viewDataCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
-viewDataCell env ri key row draft shownRowSave ci column =
+viewDataCell : Env msg -> Int -> String -> row -> (ColumnData row -> row) -> Maybe RowSave -> Int -> ColumnData row -> Html msg
+viewDataCell env ri key row seenBy shownRowSave ci column =
     let
         -- a cell of a row that `readOnlyWhen` locks is drawn as a cell of a read-only column
         c =
@@ -221,13 +221,13 @@ viewDataCell env ri key row draft shownRowSave ci column =
         here =
             env.stop == Just ( key, c.id )
 
-        -- a `computed` column shows the row as it is being edited
-        own =
-            if c.live then
-                shownOf env.locale c draft
+        -- a `computed` column shows the row as it is being edited, and `moneyIn` reads its
+        -- currency there
+        seen =
+            seenBy column
 
-            else
-                shownOf env.locale c row
+        own =
+            shownOf env.locale c seen
 
         -- none in a cell `readOnlyWhen` locks: it shows the row's own value
         typed =
@@ -273,7 +273,7 @@ viewDataCell env ri key row draft shownRowSave ci column =
             case typed of
                 Just value ->
                     if changed then
-                        case verdictAt env key c value of
+                        case verdictAt env key c seen value of
                             Err text_ ->
                                 -- a text being searched for is not called wrong before
                                 -- its answer comes
@@ -284,13 +284,13 @@ viewDataCell env ri key row draft shownRowSave ci column =
                                     Just text_
 
                             Ok _ ->
-                                serverProblem env s key row c
+                                serverProblem env s key row seen c
 
                     else
-                        serverProblem env s key row c
+                        serverProblem env s key row seen c
 
                 Nothing ->
-                    serverProblem env s key row c
+                    serverProblem env s key row seen c
 
         problemId =
             domId ++ "_-_problem"

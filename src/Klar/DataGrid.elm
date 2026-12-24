@@ -3,7 +3,7 @@ module Klar.DataGrid exposing
     , State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
     , undo, redo, canUndo, canRedo
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
-    , Column, ColumnId, columnId, columnName, text, number, money, date, choice, computed, readOnly, readOnlyWhen, required, range, whole
+    , Column, ColumnId, columnId, columnName, text, number, money, moneyIn, date, choice, computed, computedMoney, readOnly, readOnlyWhen, required, range, whole
     , width
     , pinned
     , serverChoice, query
@@ -127,15 +127,15 @@ focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
 
 # Columns
 
-`text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
-[Klar.Select](Klar-Select) options) read and write a cell as a typed value. The rules
+`text`, `number`, `money` (exact, one currency), `moneyIn` (each row its own currency),
+`date` and `choice` (one of a few [Klar.Select](Klar-Select) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
 not editable and `readOnlyWhen` its cells in some rows; `computed` is a read-only column
-worked out from the row as it is being edited. Every column is named by a `ColumnId`, made once with `columnId` and kept
+worked out from the row as it is being edited, and `computedMoney` the same for an amount. Every column is named by a `ColumnId`, made once with `columnId` and kept
 as a value, as in [Klar.Table](Klar-Table): the same value names the column in
 `focusedCell`, `changes`, `problems` and `cellId`.
 
-@docs Column, ColumnId, columnId, columnName, text, number, money, date, choice, computed, readOnly, readOnlyWhen, required, range, whole
+@docs Column, ColumnId, columnId, columnName, text, number, money, moneyIn, date, choice, computed, computedMoney, readOnly, readOnlyWhen, required, range, whole
 
 
 ## Widths
@@ -540,9 +540,9 @@ import Klar.DataGrid.Fill exposing (fillPlan)
 import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, indexOf, pageSize, pinOffsets, rowPx)
 import Klar.DataGrid.Selection exposing (farCorner, selectedRange, targetAt)
 import Klar.DataGrid.Series as Series
-import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Kind(..), Known, Outcome(..), RowSave(..), Scope(..), Search, StateData, Total(..), Write(..))
+import Klar.DataGrid.Types exposing (Action(..), Amounts(..), ColumnData, Config, Editing, Env, Kind(..), Known, Outcome(..), RowSave(..), Scope(..), Search, StateData, Total(..), Write(..))
 import Klar.DataGrid.Update as Update
-import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, removeColumnId, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
+import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, editedCells, isErr, isSearched, keyed, pinCount, removeColumnId, rowProblems, seenIn, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 import Klar.Date as Date exposing (Date)
@@ -1276,7 +1276,8 @@ NOK is 12.50 EUR once the column is EUR; for JPY, which has no decimals, it beco
 problem on the cell, never rounded). A row's own
 amount in another currency shows with its currency (as `Money.toString` writes it) and is no change until
 the user edits it, so map the application's rows to the new currency when the amounts
-are to move with it.
+are to move with it. For rows that each have their own currency, use `moneyIn`; for an
+amount worked out from the other cells (a line total), `computedMoney`.
 
     -- model.currency : Currency, picked on the page
     Grid.money model.currency amount { header = "Amount (" ++ Money.currencyCode model.currency ++ ")", get = .amount, set = \value line -> { line | amount = value } }
@@ -1284,7 +1285,49 @@ are to move with it.
 -}
 money : Currency -> ColumnId -> { header : String, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
 money currency id spec =
-    plain id spec.header (MoneyKind { currency = currency, get = spec.get, set = spec.set })
+    moneyColumn (InOne currency) id spec
+
+
+moneyColumn : Amounts row -> ColumnId -> { header : String, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
+moneyColumn amounts id spec =
+    plain id spec.header (MoneyKind { amounts = amounts, get = spec.get, set = spec.set })
+
+
+{-| An amount of money in the currency of its row: a pay sheet, the lines of a purchase
+from several countries. The currency is read from the row as it is being edited, so it
+follows a currency column of the same grid; otherwise the column is as `money`.
+
+    [ Grid.choice currencyIds
+        currency
+        { header = "Currency"
+        , options = [ Select.option Money.nok "NOK", Select.option Money.eur "EUR" ]
+        , get = .currency >> Just
+        , set = \value line -> { line | currency = Maybe.withDefault line.currency value }
+        }
+        |> Grid.required
+    , Grid.moneyIn .currency price { header = "Price", get = .price, set = \value line -> { line | price = value } }
+        |> Grid.footerSum
+    ]
+
+A cell shows its amount with the code (`EUR 1,234.50`, as `Money.toString`), and a typed text
+as typed. The text is read in the row's currency, with that currency's decimals: the code
+can be left out, and another currency's code is a problem on the cell.
+
+**A changed currency never converts or rewrites an amount.** A typed text stays and is read
+again (`12.50` typed for EUR is NOK 12.50 once the row is in NOK, and a problem in JPY,
+which has no decimals). An amount of the row itself is what the row holds: it keeps
+its own currency, and says so, until it is typed again. If your rows cannot hold an amount
+of another currency than their own, let the `set` of the currency column decide what
+becomes of it (empty it, say); the grid shows that at once.
+
+A paste and a fill are texts too: one without a code is read in the currency of the row it
+lands in, and one with a code of another currency is a problem there, never an amount of the
+wrong currency. The footer has one total for each currency (see `footerSum`).
+
+-}
+moneyIn : (row -> Currency) -> ColumnId -> { header : String, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
+moneyIn currencyOf id spec =
+    moneyColumn (InRow currencyOf) id spec
 
 
 {-| A date. The cell shows it in the short form of the language (`20.10.2026` in
@@ -1512,8 +1555,8 @@ cell shows `get` of the row with the valid typed values of the other cells writt
 "12" is typed it shows the total for "1" first); a text the rules refuse counts with
 the row's own value. It is `readOnly` (`aria-readonly`, a lock on its header) and never
 in `changes`. It is a text column: format the text yourself, in the language of the
-page; it is drawn at the start of the cell and has no footer total (for a sum, give a
-`number` or `money` column `footerSum`).
+page; it is drawn at the start of the cell and has no footer total. For an amount of money
+use `computedMoney`, which has one.
 
     Grid.computed lineTotal
         { header = "Total"
@@ -1526,6 +1569,39 @@ computed id spec =
     let
         (Column c) =
             plain id spec.header (TextKind { get = spec.get, set = \_ row -> row })
+    in
+    Column { c | editable = False, live = True }
+
+
+{-| `computed` for an amount of money: a line total that follows the typed quantity and
+price, exact, with the sum of the lines in the footer. It is drawn, aligned and copied as an
+amount, with its currency code (`NOK 1,234.50`): the `Money` carries the currency, so the
+lines may differ. `Nothing` is an empty cell. `footerSum` and `footerAverage` add the
+amounts as they are worked out now, one total for each currency.
+
+    import Klar.DataGrid as Grid
+    import Klar.Money as Money exposing (Money)
+
+    type alias Line =
+        { id : String, quantity : Maybe Int, price : Maybe Money }
+
+    lineTotal : Grid.Column Line
+    lineTotal =
+        Grid.computedMoney (Grid.columnId "total")
+            { header = "Total"
+            , get = \line -> Maybe.map2 Money.multiply line.quantity line.price |> Maybe.andThen Result.toMaybe
+            }
+            |> Grid.footerSum
+
+A `money` column with `readOnly` shows the saved amount instead, whatever is typed in the
+other cells: use it for an amount the server works out, or to show the old beside the new.
+
+-}
+computedMoney : ColumnId -> { header : String, get : row -> Maybe Money } -> Column row
+computedMoney id spec =
+    let
+        (Column c) =
+            moneyColumn Carried id { header = spec.header, get = spec.get, set = \_ row -> row }
     in
     Column { c | editable = False, live = True }
 
@@ -1611,7 +1687,11 @@ of `Klar.Table.footerSum`): the numbers of a `number` column, the amounts of a `
 column (exact, in the column's currency), written with the most decimals of the values
 added (0.1 + 0.2 is 0.3). It adds the values as they stand now, edits included: a valid
 typed text counts with its value, a text the rules refuse with the row's own value
-(what `changes` would save). Empty cells add nothing. A `text`, `date` or `choice`
+(what `changes` would save). Empty cells add nothing. A `moneyIn` or `computedMoney` column has
+one exact sum for each currency, in the order of their codes
+(`EUR 300.00 · NOK 1,250.00`), never one across them; give such a column a `width` with
+room for them. A read-only `money` column adds the saved amounts: for a total that follows
+the typing use `computedMoney`. A `text`, `date` or `choice`
 column ignores it. A column has one footer value: the last of `footerSum`,
 `footerAverage` and `footerCount` wins.
 
@@ -1628,7 +1708,7 @@ footerSum (Column c) =
 `Klar.Table.footerAverage`), over the cells that are not empty. It is written with the
 decimals of the column (the most the values have, one at least, so an average of whole
 numbers is not rounded to a whole number); an amount is rounded to the currency's
-smallest unit. With no values it shows a dash.
+smallest unit, and amounts of several currencies have one average each, as in `footerSum`. With no values it shows a dash.
 -}
 footerAverage : Column row -> Column row
 footerAverage (Column c) =
@@ -1808,11 +1888,15 @@ acceptRows : Config id row msg -> StateData -> State id
 acceptRows config s =
     let
         held key row c typed =
+            let
+                seen =
+                    seenIn config s key row c
+            in
             typed
-                == shownOf config.locale c row
-                || (case verdictAt config key c typed of
+                == shownOf config.locale c seen
+                || (case verdictAt config key c seen typed of
                         Ok write ->
-                            write row == row
+                            write seen == seen
 
                         Err _ ->
                             False
@@ -2078,7 +2162,7 @@ setCells attributes cells (State s) =
                 (\w ->
                     let
                         next =
-                            if w.text == shownOf config.locale w.column w.row then
+                            if w.text == shownOf config.locale w.column (seenIn config s w.key w.row w.column) then
                                 Nothing
 
                             else
@@ -2555,7 +2639,7 @@ view toMsg_ attributes (State s) =
             , today = config.today
             , range = selected
             , ownAt = ownAt
-            , seriesAt = \c texts -> Array.get c columnArray |> Maybe.andThen (\col -> seriesOf config col texts)
+            , seriesAt = seriesAt
             , rangeText = rangeTsv config s
             , fill = Nothing
             }
@@ -2610,16 +2694,15 @@ view toMsg_ attributes (State s) =
                     ""
 
         ownAt r c =
-            case ( Array.get r rowArray, Array.get c columnArray ) of
-                ( Just row, Just col ) ->
-                    if col.live then
-                        shownOf config.locale col (draftOf config s (Maybe.withDefault "" (Array.get r keyArray)) row)
+            Maybe.map2 (\seen col -> shownOf config.locale col (seen col)) (seenAt r) (Array.get c columnArray)
+                |> Maybe.withDefault ""
 
-                    else
-                        shownOf config.locale col row
+        seenAt r =
+            Maybe.map2 (seenIn config s) (Array.get r keyArray) (Array.get r rowArray)
 
-                _ ->
-                    ""
+        seriesAt c sources =
+            Array.get c columnArray
+                |> Maybe.andThen (\col -> seriesOf config col (List.filterMap (\( r, source ) -> seenAt r |> Maybe.map (\seen -> ( seen col, source ))) sources))
 
         -- one pass over every row: the cells that need attention and the rows' saves
         -- (counted for the status lines, and the failed ones listed under the grid)

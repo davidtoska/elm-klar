@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, removeColumnId, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
+module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, removeColumnId, rowProblems, rowSaveOf, seenIn, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -6,12 +6,12 @@ module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, d
 import Dict exposing (Dict)
 import Klar.Calendar.Parse as Parse
 import Klar.DataGrid.Series as Series
-import Klar.DataGrid.Types exposing (ColumnData, Config, Edited, Kind(..), RowSave(..), StateData, Total(..))
+import Klar.DataGrid.Types exposing (Amounts(..), ColumnData, Config, Edited, Kind(..), RowSave(..), StateData, Total(..))
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Money as Money
+import Klar.Money as Money exposing (Currency)
 import Klar.Remote as Remote exposing (Remote)
 
 
@@ -93,6 +93,11 @@ removeColumnId =
 -}
 draftOf : Config id row msg -> StateData -> String -> row -> row
 draftOf config s key row =
+    written row (editedCells config s key row)
+
+
+written : row -> List (Edited row) -> row
+written =
     List.foldl
         (\e r ->
             case e.verdict of
@@ -102,8 +107,83 @@ draftOf config s key row =
                 Err _ ->
                     r
         )
+
+
+{-| The row as a cell of this column reads it: a `computed` column the row as it is being
+edited (`draftOf`), a `moneyIn` column the row with the edits of the other columns written
+in (its currency may be one of them), every other column the row as it is. Give it a row
+once and ask for each column.
+-}
+seenIn : Config id row msg -> StateData -> String -> row -> (ColumnData row -> row)
+seenIn config s key row =
+    if Dict.member key s.typed then
+        let
+            draft =
+                if List.any .live config.columns then
+                    draftOf config s key row
+
+                else
+                    row
+
+            base =
+                baseOf config s key row
+        in
+        \c ->
+            if c.live then
+                draft
+
+            else if readsCurrency c then
+                base
+
+            else
+                row
+
+    else
+        always row
+
+
+{-| Whether the column reads its currency from the row (`moneyIn`).
+-}
+readsCurrency : ColumnData row -> Bool
+readsCurrency c =
+    case c.kind of
+        MoneyKind k ->
+            case k.amounts of
+                InRow _ ->
+                    True
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+{-| The row with the valid typed values of every column but the `moneyIn` columns, whose
+currency is read from it.
+-}
+baseOf : Config id row msg -> StateData -> String -> row -> row
+baseOf config s key row =
+    if List.any readsCurrency config.columns then
+        written row (List.filterMap (editedCell config s key row (always row)) (List.filter (\c -> not (readsCurrency c)) config.columns))
+
+    else
         row
-        (editedCells config s key row)
+
+
+{-| The currency a text in this row is read in: `Nothing` where nothing is typed.
+-}
+currencyFor : Amounts row -> row -> Maybe Currency
+currencyFor amounts row =
+    case amounts of
+        InOne currency ->
+            Just currency
+
+        InRow currencyOf ->
+            Just (currencyOf row)
+
+        Carried ->
+            Nothing
 
 
 {-| The option of a server's answer a typed text names, as a `choice` reads it: the one
@@ -161,11 +241,12 @@ isSearched c =
             False
 
 
-{-| `verdict` of the cell of the row with this key (`atRow`).
+{-| `verdict` of the cell of the row with this key (`atRow`); the row is the one the column
+reads (`seenIn`).
 -}
-verdictAt : { a | locale : Locale, today : Maybe Date } -> String -> ColumnData row -> String -> Result String (row -> row)
-verdictAt reading key c typed =
-    verdict reading (atRow key c) typed
+verdictAt : { a | locale : Locale, today : Maybe Date } -> String -> ColumnData row -> row -> String -> Result String (row -> row)
+verdictAt reading key c seen typed =
+    verdict reading (atRow key c) seen typed
 
 
 {-| The rows there are to read: those of `Loaded` and of `Kept`, none otherwise.
@@ -216,7 +297,7 @@ isNumeric c =
             False
 
 
-{-| The text of a cell from the row, as the language writes it.
+{-| The text of a cell from the row the column reads (`seenIn`), as the language writes it.
 -}
 shownOf : Locale -> ColumnData row -> row -> String
 shownOf locale c row =
@@ -235,12 +316,17 @@ shownOf locale c row =
         MoneyKind k ->
             case k.get row of
                 Just amount ->
-                    if Money.currencyOf amount == k.currency then
-                        Money.toAmountString locale amount
+                    case k.amounts of
+                        InOne currency ->
+                            if Money.currencyOf amount == currency then
+                                Money.toAmountString locale amount
 
-                    else
-                        -- an amount of another currency says so: an edit reads the column's
-                        Money.toString locale amount
+                            else
+                                -- an amount of another currency says so: an edit reads the column's
+                                Money.toString locale amount
+
+                        _ ->
+                            Money.toString locale amount
 
                 Nothing ->
                     ""
@@ -259,12 +345,18 @@ the column shows it. Numbers, amounts and dates make a series; text and choices 
 read with the column's own reading but without its rules: a value of the series that
 breaks `range` or `whole` is written all the same and shows its problem, as if typed.
 An amount the currency cannot hold is `Nothing` at its place (the cell repeats its source).
+Each text comes with the row its column reads (`seenIn`): amounts of a `moneyIn` column are a
+series when they are of one currency, which the series writes, so none lands in a row of
+another currency as an amount of that one.
 -}
-seriesOf : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> List String -> Maybe (Int -> Maybe String)
-seriesOf reading c texts =
+seriesOf : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> List ( row, String ) -> Maybe (Int -> Maybe String)
+seriesOf reading c sources =
     let
         locale =
             reading.locale
+
+        texts =
+            List.map Tuple.second sources
 
         all read =
             List.foldr (\t acc -> Maybe.map2 (::) (read t) acc) (Just []) texts
@@ -276,9 +368,30 @@ seriesOf reading c texts =
                 |> Maybe.map (\at i -> Just (formatNumber locale (at i)))
 
         MoneyKind k ->
-            all (\t -> Result.toMaybe (Money.parse locale k.currency t) |> Maybe.map Money.toMinor)
-                |> Maybe.andThen Series.whole
-                |> Maybe.map (\at i -> Money.fromMinor k.currency (at i) |> Maybe.map (Money.toAmountString locale))
+            let
+                amountsOf currency write =
+                    all (\t -> Result.toMaybe (Money.parse locale currency t) |> Maybe.map Money.toMinor)
+                        |> Maybe.andThen Series.whole
+                        |> Maybe.map (\at i -> Money.fromMinor currency (at i) |> Maybe.map write)
+            in
+            case k.amounts of
+                InOne currency ->
+                    amountsOf currency (Money.toAmountString locale)
+
+                InRow currencyOf ->
+                    case List.map (Tuple.first >> currencyOf) sources of
+                        currency :: rest ->
+                            if List.all ((==) currency) rest then
+                                amountsOf currency (Money.toString locale)
+
+                            else
+                                Nothing
+
+                        [] ->
+                            Nothing
+
+                Carried ->
+                    Nothing
 
         DateKind _ ->
             all
@@ -325,10 +438,10 @@ firstFrom n ok =
         firstFrom (n + 1) ok
 
 
-{-| What a typed text means for the row: how to write it in, or the problem.
+{-| What a typed text means for the row (`seenIn`): how to write it in, or the problem.
 -}
-verdict : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> String -> Result String (row -> row)
-verdict reading c typed =
+verdict : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> row -> String -> Result String (row -> row)
+verdict reading c seen typed =
     let
         locale =
             reading.locale
@@ -348,29 +461,30 @@ verdict reading c typed =
                 Ok (k.set typed)
 
             MoneyKind k ->
-                if blank then
-                    Ok (k.set Nothing)
+                case ( blank, currencyFor k.amounts seen ) of
+                    ( False, Just currency ) ->
+                        Money.parse locale currency typed
+                            |> Result.mapError (Money.problemText locale)
+                            |> Result.andThen
+                                (\amount ->
+                                    if c.whole && modBy (10 ^ Money.decimals currency) (Money.toMinor amount) /= 0 then
+                                        Err (Locale.pick locale { nb = "Må være et helt beløp", en = "Must be a whole amount" })
 
-                else
-                    Money.parse locale k.currency typed
-                        |> Result.mapError (Money.problemText locale)
-                        |> Result.andThen
-                            (\amount ->
-                                if c.whole && modBy (10 ^ Money.decimals k.currency) (Money.toMinor amount) /= 0 then
-                                    Err (Locale.pick locale { nb = "Må være et helt beløp", en = "Must be a whole amount" })
+                                    else
+                                        case c.range of
+                                            Just ( low, high ) ->
+                                                if Money.toFloat amount < low || Money.toFloat amount > high then
+                                                    Err (outsideRange locale low high)
 
-                                else
-                                    case c.range of
-                                        Just ( low, high ) ->
-                                            if Money.toFloat amount < low || Money.toFloat amount > high then
-                                                Err (outsideRange locale low high)
+                                                else
+                                                    Ok (k.set (Just amount))
 
-                                            else
+                                            Nothing ->
                                                 Ok (k.set (Just amount))
+                                )
 
-                                        Nothing ->
-                                            Ok (k.set (Just amount))
-                            )
+                    _ ->
+                        Ok (k.set Nothing)
 
             DateKind k ->
                 case Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } typed of
@@ -447,20 +561,38 @@ outsideRange locale low high =
 
 editedCells : Config id row msg -> StateData -> String -> row -> List (Edited row)
 editedCells config s key row =
-    List.filterMap
-        (\c ->
-            case typedText key c.id s.typed of
-                Just value ->
-                    if cellEditable c row && value /= shownOf config.locale c row then
-                        Just { column = c, typed = value, verdict = verdictAt config key c value }
+    if Dict.member key s.typed then
+        let
+            base =
+                baseOf config s key row
 
-                    else
-                        Nothing
+            seen c =
+                if readsCurrency c then
+                    base
 
-                Nothing ->
-                    Nothing
-        )
-        config.columns
+                else
+                    row
+        in
+        List.filterMap (editedCell config s key row seen) config.columns
+
+    else
+        []
+
+
+{-| The cell of this column, when its typed text differs from the text of the row it reads.
+-}
+editedCell : Config id row msg -> StateData -> String -> row -> (ColumnData row -> row) -> ColumnData row -> Maybe (Edited row)
+editedCell config s key row seen c =
+    case typedText key c.id s.typed of
+        Just value ->
+            if cellEditable c row && value /= shownOf config.locale c (seen c) then
+                Just { column = c, typed = value, verdict = verdictAt config key c (seen c) value }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 
@@ -472,7 +604,8 @@ its value over every row as it stands now, a valid typed text written in (an inv
 one counts with the row's own value, what `changes` would save). Numbers are added as
 floats and shown at the most decimals of the values added (so 0.1 + 0.2 shows 0.3), an
 average at those, one at least (as `Klar.Table.footerAverage`); amounts are added
-exactly in minor units, those of another currency left out.
+exactly in minor units: in a column of one currency those of another are left out, else
+each currency has its own total, in the order of their codes (as `Klar.Table`).
 -}
 totalOf : Config id row msg -> StateData -> List ( String, row ) -> ColumnData row -> Maybe { label : String, value : String }
 totalOf config s rows c =
@@ -488,17 +621,21 @@ totalOf config s rows c =
                     row
 
                 Just _ ->
+                    let
+                        seen =
+                            seenIn config s key row c
+                    in
                     case typedFor c key row s.typed of
                         Just value ->
-                            case verdictAt config key c value of
+                            case verdictAt config key c seen value of
                                 Ok write ->
-                                    write row
+                                    write seen
 
                                 Err _ ->
-                                    row
+                                    seen
 
                         Nothing ->
-                            row
+                            seen
 
         now =
             if Dict.isEmpty s.typed then
@@ -555,13 +692,13 @@ totalOf config s rows c =
                 Count ->
                     Nothing
 
-        amounts currency values total =
+        amounts write currency values total =
             let
                 minor =
                     List.filter (\m -> Money.currencyOf m == currency) values |> List.map Money.toMinor
 
                 shown n =
-                    Money.fromMinor currency n |> Maybe.map (Money.toAmountString locale)
+                    Money.fromMinor currency n |> Maybe.map write
             in
             case total of
                 Sum ->
@@ -576,6 +713,20 @@ totalOf config s rows c =
 
                 Count ->
                     Nothing
+
+        amountsByCurrency values total =
+            let
+                currencies =
+                    List.foldl (\m -> Dict.insert (Money.currencyCode (Money.currencyOf m)) (Money.currencyOf m)) Dict.empty values
+                        |> Dict.values
+            in
+            if List.isEmpty currencies then
+                Just dash
+
+            else
+                -- none of them left out without a word: a total out of range hides them all
+                List.foldr (\currency -> Maybe.map2 (::) (amounts (Money.toString locale) currency values total)) (Just []) currencies
+                    |> Maybe.map (String.join " · ")
     in
     c.total
         |> Maybe.andThen
@@ -607,7 +758,12 @@ totalOf config s rows c =
                         numbers (List.filterMap k.get now) total
 
                     ( _, MoneyKind k ) ->
-                        amounts k.currency (List.filterMap k.get now) total
+                        case k.amounts of
+                            InOne currency ->
+                                amounts (Money.toAmountString locale) currency (List.filterMap k.get now) total
+
+                            _ ->
+                                amountsByCurrency (List.filterMap k.get now) total
 
                     _ ->
                         Nothing
@@ -707,8 +863,8 @@ it (so "1000" typed matches "1,000" sent), or the row's own text. Editing the ce
 it; a step back to the refused value shows it again. Only a row with server problems
 reads anything more than one `Dict.get`.
 -}
-serverProblem : { a | locale : Locale, today : Maybe Date } -> StateData -> String -> row -> ColumnData row -> Maybe String
-serverProblem reading s key row c =
+serverProblem : { a | locale : Locale, today : Maybe Date } -> StateData -> String -> row -> row -> ColumnData row -> Maybe String
+serverProblem reading s key row seen c =
     Dict.get key s.server
         |> Maybe.andThen (Dict.get c.id)
         |> Maybe.andThen
@@ -717,15 +873,15 @@ serverProblem reading s key row c =
                     now =
                         case ( cellEditable c row, typedText key c.id s.typed ) of
                             ( True, Just value ) ->
-                                case verdictAt reading key c value of
+                                case verdictAt reading key c seen value of
                                     Ok write ->
-                                        shownOf reading.locale c (write row)
+                                        shownOf reading.locale c (write seen)
 
                                     Err _ ->
                                         value
 
                             _ ->
-                                shownOf reading.locale c row
+                                shownOf reading.locale c seen
                 in
                 if now == found.shown then
                     Just found.problem
@@ -755,11 +911,18 @@ rowProblems config s key row =
                     )
 
         Just _ ->
+            let
+                seenBy =
+                    seenIn config s key row
+            in
             List.filterMap
                 (\c ->
                     let
+                        seen =
+                            seenBy c
+
                         own =
-                            shownOf config.locale c row
+                            shownOf config.locale c seen
 
                         typed =
                             typedText key c.id s.typed
@@ -769,7 +932,7 @@ rowProblems config s key row =
 
                         rule =
                             if cellEditable c row && typed /= Nothing && shown /= own then
-                                case verdictAt config key c shown of
+                                case verdictAt config key c seen shown of
                                     Err problem ->
                                         Just problem
 
@@ -784,7 +947,7 @@ rowProblems config s key row =
                             Just { column = c, typed = shown, problem = problem }
 
                         Nothing ->
-                            serverProblem config s key row c
+                            serverProblem config s key row seen c
                                 |> Maybe.map (\problem -> { column = c, typed = shown, problem = problem })
                 )
                 config.columns

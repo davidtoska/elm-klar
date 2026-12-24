@@ -7,7 +7,7 @@ import Array
 import Json.Decode as Decode exposing (Decoder)
 import Klar.DataGrid.Selection exposing (columnAt, rangeSize, targetCells)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, Range, StateData, Write(..), Writes)
-import Klar.DataGrid.Values exposing (draftOf, keyed, shownOf, typedFor)
+import Klar.DataGrid.Values exposing (keyed, seenIn, shownOf, typedFor)
 import Klar.Internal.Tsv as Tsv
 
 
@@ -26,16 +26,11 @@ rangeTsv config s r =
         |> List.take (r.bottom - r.top + 1)
         |> List.map
             (\( key, row ) ->
-                List.map
-                    (\c ->
-                        if c.live then
-                            -- a `computed` column: the row as it is being edited
-                            shownOf config.locale c (draftOf config s key row)
-
-                        else
-                            typedFor c key row s.typed |> Maybe.withDefault (shownOf config.locale c row)
-                    )
-                    cols
+                let
+                    seen =
+                        seenIn config s key row
+                in
+                List.map (\c -> typedFor c key row s.typed |> Maybe.withDefault (shownOf config.locale c (seen c))) cols
             )
         |> Tsv.toTsv
 

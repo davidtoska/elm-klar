@@ -14,7 +14,7 @@ import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (columnTracks, pinsWidth, room, rowPx, spacer)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
-import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownOf, shownSave, totalOf)
+import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, seenIn, shownOf, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (pinClasses, pinEndClass, pinOffset, viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -45,10 +45,6 @@ viewTable env config rows layout rowCount colCount =
 
         footed =
             hasFooter config
-
-        -- a `computed` column draws the row as it is being edited
-        live =
-            List.any .live config.columns
 
         pins =
             pinCount config
@@ -285,12 +281,7 @@ viewTable env config rows layout rowCount colCount =
                                             ri
                                             key
                                             row
-                                            (if live then
-                                                draftOf config env.state key row
-
-                                             else
-                                                row
-                                            )
+                                            (seenIn config env.state key row)
                                             (shownSave config (not (List.isEmpty (editedCells config env.state key row))) row |> Maybe.map Tuple.second)
                                             (removing ri key row)
                                         )
