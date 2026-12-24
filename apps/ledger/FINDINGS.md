@@ -252,6 +252,8 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 - S34: (1) `main.js` is 6.7 MB of the 3.5 the plan allows: 4.4 MB is Klar (0.5 MB of it `Klar.Internal.Css`), so no application of this size can meet the bar by its own work; gzip makes it 1.07 MB. (2) `database/sql` starts a goroutine for each query of a `*sql.Tx`, a third of the time of the full seed on a busy machine; the seed runs `BEGIN` on a `*sql.Conn` instead. (3) `klar.List` with a window function in its `From` cost 0.9 s on the busiest account; the running balance is now one sum and an addition per line. (4) One reminder route had no test until `TestEveryRouteIsHitByATest` said so. The routes come from `App.Routes()` and the hits from `http.Request.Pattern`; klar-go could offer that as a test helper.
 
+- S34, second part (24 December): the seed is inside its 15 s when the machine is not full, and every report inside 150 ms. No library gap. SQLite builds an automatic index for a join against a CTE at every call; reading both sides and joining in a Go map was twice as fast for the 31 000 entries of the aged report.
+
 - S35: Norwegian labels wrote both "MVA-kode" and "Mva-kode"; they are now "Mva-kode" (the suffix of an organisation number stays "MVA"). The demo found no other fault.
 
 ## The gaps of plan section 8, at the end (24 December 2026)

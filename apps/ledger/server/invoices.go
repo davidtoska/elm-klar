@@ -21,12 +21,13 @@ const (
 // accountIDByKey finds a system account by its system_key (plan section 3.1): handlers never
 // look the accounts they post to up by code.
 func accountIDByKey(db DB, key string) (int64, error) {
-	var id int64
-	err := db.QueryRow(`SELECT id FROM accounts WHERE system_key=?`, key).Scan(&id)
-	if err == sql.ErrNoRows {
-		return 0, fail(500, "chartIncomplete", "The chart of accounts lacks the system account "+key+".")
-	}
-	return id, err
+	return remember(db, "account "+key, func() (id int64, err error) {
+		err = db.QueryRow(`SELECT id FROM accounts WHERE system_key=?`, key).Scan(&id)
+		if err == sql.ErrNoRows {
+			return 0, fail(500, "chartIncomplete", "The chart of accounts lacks the system account "+key+".")
+		}
+		return id, err
+	})
 }
 
 func accountIDByCode(db DB, code string) (int64, error) {
@@ -348,18 +349,21 @@ func saveLines(db DB, id int64, lines []InvoiceLine) error {
 	if _, err := db.Exec(`DELETE FROM invoice_lines WHERE invoice_id=?`, id); err != nil {
 		return err
 	}
+	if len(lines) == 0 {
+		return nil
+	}
+	args := make([]any, 0, len(lines)*15) // at most 100 lines (checkInvoice), so one statement holds them
 	for i, l := range lines {
 		code := l.VatCode
 		if code == "" {
 			code = vatCodeForBp(l.VatBp)
 		}
-		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id,credits_line_id)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT id FROM accounts WHERE code=?)),NULLIF(?,0))`,
-			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, l.Unit, l.DiscountBp, l.ProductID, l.AccountID, codeRevenue, l.creditsLine); err != nil {
-			return err
-		}
+		args = append(args, id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, l.Unit, l.DiscountBp, l.ProductID, l.AccountID, codeRevenue, l.creditsLine)
 	}
-	return nil
+	const row = ",(?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT id FROM accounts WHERE code=?)),NULLIF(?,0))"
+	_, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id,credits_line_id)
+VALUES`+strings.Repeat(row, len(lines))[1:], args...)
+	return err
 }
 
 func createInvoice(c *Ctx) (any, error) {

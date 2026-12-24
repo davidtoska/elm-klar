@@ -295,12 +295,14 @@ GROUP BY l.account_id HAVING SUM(l.base_credit-l.base_debit)<>0 ORDER BY l.accou
 
 // vatTermFiledOn refuses a coded line dated inside a filed term (invariant 7).
 func vatTermFiledOn(db DB, date string) error {
-	var label string
-	err := db.QueryRow(`SELECT term FROM vat_returns WHERE status='filed' AND from_date<=? AND to_date>=?`, date, date).Scan(&label)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
+	label, err := remember(db, "filed "+date, func() (label string, err error) {
+		err = db.QueryRow(`SELECT term FROM vat_returns WHERE status='filed' AND from_date<=? AND to_date>=?`, date, date).Scan(&label)
+		if err == sql.ErrNoRows {
+			return "", nil
+		}
+		return label, err
+	})
+	if err != nil || label == "" {
 		return err
 	}
 	return fail(409, "vatTermFiled", "The VAT term "+label+" is filed, so nothing with a VAT code can be posted on "+date+".")
@@ -334,9 +336,13 @@ func markVatPaid(db DB, account, amount, entryID int64) error {
 	if amount >= 0 {
 		return nil
 	}
+	settlement, err := accountIDByKey(db, "vat_settlement")
+	if err != nil || account != settlement {
+		return err
+	}
 	var id int64
-	err := db.QueryRow(`SELECT r.id FROM vat_returns r JOIN vat_return_versions v ON v.return_id=r.id WHERE r.status='filed' AND v.paid_entry_id IS NULL
-  AND +?=(SELECT id FROM accounts WHERE system_key='vat_settlement') GROUP BY r.id HAVING SUM(v.amount)=+? ORDER BY r.from_date LIMIT 1`, account, -amount).Scan(&id)
+	err = db.QueryRow(`SELECT r.id FROM vat_returns r JOIN vat_return_versions v ON v.return_id=r.id WHERE r.status='filed' AND v.paid_entry_id IS NULL
+  GROUP BY r.id HAVING SUM(v.amount)=? ORDER BY r.from_date LIMIT 1`, -amount).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil
 	}

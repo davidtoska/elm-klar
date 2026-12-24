@@ -41,12 +41,19 @@ func rateOnOrBefore(db DB, currency, date string) (rate int64, rateDate string, 
 	if currency == "NOK" {
 		return ppm, date, true, nil
 	}
-	err = db.QueryRow(`SELECT rate_ppm,rate_date FROM exchange_rates WHERE currency=+? AND rate_date<=+? ORDER BY rate_date DESC LIMIT 1`,
-		currency, date).Scan(&rate, &rateDate)
-	if err == sql.ErrNoRows {
-		return 0, "", false, nil
+	type dated struct {
+		ppm  int64
+		date string
 	}
-	return rate, rateDate, err == nil, err
+	r, err := remember(db, "rate "+currency+" "+date, func() (r dated, err error) {
+		err = db.QueryRow(`SELECT rate_ppm,rate_date FROM exchange_rates WHERE currency=+? AND rate_date<=+? ORDER BY rate_date DESC LIMIT 1`,
+			currency, date).Scan(&r.ppm, &r.date)
+		if err == sql.ErrNoRows {
+			return dated{}, nil
+		}
+		return r, err
+	})
+	return r.ppm, r.date, r.date != "", err
 }
 
 // RateRow is one rate of the table.

@@ -28,11 +28,23 @@ func grossOf(net int64) (int64, int64) {
 	return net, net + net/4
 }
 
-// monthRevenue is the invoiced net of a month in NOK.
-func (e *seedEnv) monthRevenue(label string) (int64, error) {
-	var r int64
-	err := e.db.QueryRow(`SELECT COALESCE(SUM((net*rate_ppm+500000)/1000000),0) FROM invoices WHERE kind='invoice' AND status<>'draft' AND substr(issue_date,1,7)=?`, label).Scan(&r)
-	return r, err
+// monthRevenue is the invoiced net in NOK by month (2026-11).
+func (e *seedEnv) monthRevenue() (map[string]int64, error) {
+	rows, err := e.db.Query(`SELECT substr(issue_date,1,7),SUM((net*rate_ppm+500000)/1000000) FROM invoices WHERE kind='invoice' AND status<>'draft' GROUP BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var label string
+		var sum int64
+		if err := rows.Scan(&label, &sum); err != nil {
+			return nil, err
+		}
+		out[label] = sum
+	}
+	return out, rows.Err()
 }
 
 // seedCosts opens the bank with the opening balance and posts purchases, rent, salaries and
@@ -56,6 +68,10 @@ func (e *seedEnv) seedCosts(first time.Time) error {
 	if e.size.scale == 1 {
 		perMonth = 600
 	}
+	revenue, err := e.monthRevenue()
+	if err != nil {
+		return err
+	}
 	var prevTax int64
 	var prevTaxParts []matchPart
 	for m := 0; m < 24; m++ {
@@ -64,10 +80,7 @@ func (e *seedEnv) seedCosts(first time.Time) error {
 		if start.After(e.today) {
 			break
 		}
-		rev, err := e.monthRevenue(label)
-		if err != nil {
-			return err
-		}
+		rev := revenue[label]
 		date := func(d int) time.Time {
 			t := e.weekday(time.Date(start.Year(), start.Month(), d, 0, 0, 0, 0, time.UTC))
 			return t

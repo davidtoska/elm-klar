@@ -116,16 +116,61 @@ func (e *seedEnv) closePeriods() error {
 		ids = append(ids, id)
 	}
 	rows.Close()
+	snaps, err := e.snapshots()
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		p, err := loadPeriod(e.db, id)
 		if err != nil {
 			return err
 		}
-		if err := closeCore(e.db, p, e.ids["_anna"], e.ids["_kari"], e.at, true); err != nil {
+		if err := closeCore(e.db, p, snaps[p.Label], e.ids["_anna"], e.ids["_kari"], e.at, true); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// snapshots is totalsThrough for the end of every month, from one reading of the journal.
+func (e *seedEnv) snapshots() (map[string]closeSnapshot, error) {
+	out := map[string]closeSnapshot{}
+	entries := map[string]int64{}
+	months, err := e.db.Query(`SELECT substr(entry_date,1,7),COUNT(*) FROM journal_entries GROUP BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer months.Close()
+	for months.Next() {
+		var month string
+		var n int64
+		if err := months.Scan(&month, &n); err != nil {
+			return nil, err
+		}
+		entries[month] = n
+	}
+	rows, err := e.db.Query(`SELECT substr(entry_date,1,7),account_id,SUM(base_debit),SUM(base_credit) FROM journal_lines GROUP BY 1,2 ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sum closeSnapshot
+	last, accounts := "", map[int64]bool{}
+	for rows.Next() {
+		var month string
+		var account, debit, credit int64
+		if err := rows.Scan(&month, &account, &debit, &credit); err != nil {
+			return nil, err
+		}
+		if month != last {
+			sum.Entries += entries[month]
+			last = month
+		}
+		accounts[account] = true
+		sum.Debit, sum.Credit, sum.Accounts = sum.Debit+debit, sum.Credit+credit, int64(len(accounts))
+		out[month] = sum
+	}
+	return out, rows.Err()
 }
 
 // seedDrafts adds the unissued drafts: three by demo users in the last 30 days, the rest older

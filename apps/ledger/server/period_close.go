@@ -44,7 +44,8 @@ type closeSnapshot struct {
 
 func totalsThrough(db DB, end string) (closeSnapshot, error) {
 	var s closeSnapshot
-	err := db.QueryRow(`SELECT COALESCE(SUM(base_debit),0),COALESCE(SUM(base_credit),0),COUNT(DISTINCT account_id),COUNT(DISTINCT entry_id) FROM journal_lines WHERE entry_date<=?`, end).
+	err := db.QueryRow(`SELECT COALESCE(SUM(base_debit),0),COALESCE(SUM(base_credit),0),COUNT(DISTINCT account_id),
+ (SELECT COUNT(*) FROM journal_entries WHERE entry_date<=?1) FROM journal_lines WHERE entry_date<=?1`, end).
 		Scan(&s.Debit, &s.Credit, &s.Accounts, &s.Entries)
 	return s, err
 }
@@ -174,11 +175,7 @@ func nextRound(db DB, period int64) (int64, error) {
 // closeCore closes a period: the status, who and when, the stored totals, and the approvals
 // (the approver's seat is approved; with seed set the whole record is written, the flow of a
 // request that was never made through the screen).
-func closeCore(db DB, p *Period, requester, approver int64, at string, seed bool) error {
-	snap, err := totalsThrough(db, p.End)
-	if err != nil {
-		return err
-	}
+func closeCore(db DB, p *Period, snap closeSnapshot, requester, approver int64, at string, seed bool) error {
 	raw, _ := json.Marshal(snap)
 	if seed {
 		round, err := nextRound(db, p.ID)
@@ -200,7 +197,7 @@ func closeCore(db DB, p *Period, requester, approver int64, at string, seed bool
   AND round=(SELECT MAX(round) FROM period_approvals WHERE period_id=?)`, at, p.ID, approver, p.ID); err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE periods SET status='closed',closed_by=?,closed_at=?,close_snapshot=?,version=version+1 WHERE id=?`, approver, at, string(raw), p.ID)
+	_, err := db.Exec(`UPDATE periods SET status='closed',closed_by=?,closed_at=?,close_snapshot=?,version=version+1 WHERE id=?`, approver, at, string(raw), p.ID)
 	return err
 }
 
@@ -374,7 +371,11 @@ func approveClose(c *Ctx) (any, error) {
 	} else if !ok {
 		return nil, fail(403, "notASeat", "You do not hold a seat in this approval.")
 	}
-	if err := closeCore(c.db, p, requester, c.user.ID, c.stamp(), false); err != nil {
+	snap, err := totalsThrough(c.db, p.End)
+	if err != nil {
+		return nil, err
+	}
+	if err := closeCore(c.db, p, snap, requester, c.user.ID, c.stamp(), false); err != nil {
 		return nil, err
 	}
 	if err := c.audit("period.close", "period", id, p.Label); err != nil {

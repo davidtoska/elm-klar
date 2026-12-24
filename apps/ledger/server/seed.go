@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -95,6 +96,8 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	// a table with a UNIQUE column wrote one to a temporary file). S17 speed. Foreign keys are not
 	// looked up row by row: the ids come from the rows just written, and TestSeedForeignKeys runs
 	// SQLite's own check over a finished seed.
+	// The Go heap of a seed is a few megabytes, so at the default setting it was collected all the time.
+	defer debug.SetGCPercent(debug.SetGCPercent(400))
 	ctx := context.Background()
 	conn, err := store.db.Conn(ctx)
 	if err != nil {
@@ -110,8 +113,11 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		return err
 	}
-	db := newStmtTx(conn)
+	db := newSeedTx(conn)
 	err = seedAll(db, today, size)
+	if err == nil {
+		err = db.saveFacts()
+	}
 	db.close()
 	end := `COMMIT`
 	if err != nil {
@@ -123,7 +129,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	return err
 }
 
-func seedAll(db DB, today time.Time, size seedSize) error {
+func seedAll(db *stmtTx, today time.Time, size seedSize) error {
 	scale := size.scale
 	rng := rand.New(rand.NewSource(20260101))
 	day := func(t time.Time) string { return t.Format("2006-01-02") }
@@ -269,23 +275,25 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 
 	var reserve []*Invoice
 	err = withoutIndexes(db, func() (err error) {
-		reserve, err = env.seedInvoices(customers, catalogue)
-		return err
+		if reserve, err = env.seedInvoices(customers, catalogue); err != nil {
+			return seedErr("invoices", err)
+		}
+		if err := env.seedDrafts(customers, catalogue); err != nil {
+			return seedErr("drafts", err)
+		}
+		if err := env.seedSuppliers(); err != nil {
+			return seedErr("suppliers", err)
+		}
+		if err := env.loadBillFacts(); err != nil {
+			return seedErr("bill facts", err)
+		}
+		if err := env.seedCosts(first); err != nil {
+			return seedErr("costs", err)
+		}
+		return nil
 	})
 	if err != nil {
-		return seedErr("invoices", err)
-	}
-	if err := env.seedDrafts(customers, catalogue); err != nil {
-		return seedErr("drafts", err)
-	}
-	if err := env.seedSuppliers(); err != nil {
-		return seedErr("suppliers", err)
-	}
-	if err := env.loadBillFacts(); err != nil {
-		return seedErr("bill facts", err)
-	}
-	if err := withoutIndexes(db, func() error { return env.seedCosts(first) }); err != nil {
-		return seedErr("costs", err)
+		return err
 	}
 	if err := env.seedDemoState(reserve, customers); err != nil {
 		return seedErr("state", err)

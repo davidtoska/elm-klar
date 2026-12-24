@@ -80,10 +80,8 @@ func bankAccountFor(db DB, id int64, v fieldErrors) (int64, error) {
 	if id == 0 {
 		return accountIDByKey(db, "bank")
 	}
-	var kind, code string
-	var postable, active int
-	err := db.QueryRow(`SELECT kind,code,postable,active FROM accounts WHERE id=?`, id).Scan(&kind, &code, &postable, &active)
-	if err != nil || kind != "asset" || postable != 1 || active != 1 || !strings.HasPrefix(code, "19") {
+	a, err := postingAccount(db, id)
+	if err != nil || a.kind != "asset" || !a.postable || !a.active || !strings.HasPrefix(a.code, "19") {
 		v.add("bankAccountId", "Choose an active bank account (19xx).")
 	}
 	return id, nil

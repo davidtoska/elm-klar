@@ -16,8 +16,8 @@ func (e *seedEnv) tick(date string, ahead int) error {
 	if e.allocated {
 		return nil
 	}
-	var cur int
-	if err := e.db.QueryRow(`SELECT COALESCE((SELECT value FROM counters WHERE name='journal'),0)`).Scan(&cur); err != nil {
+	cur, err := lastNumber(e.db, "journal")
+	if err != nil {
 		return err
 	}
 	switch {

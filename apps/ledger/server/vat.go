@@ -39,22 +39,15 @@ type vatInfo struct {
 
 // loadVat reads an active VAT code; found is false when it does not exist.
 func loadVat(db DB, code string) (v vatInfo, found bool, err error) {
-	var acc, rev *int64
-	err = db.QueryRow(`SELECT code,rate_bp,direction,account_id,reverse_account_id FROM vat_codes WHERE code=? AND active=1`, code).
-		Scan(&v.Code, &v.RateBp, &v.Direction, &acc, &rev)
-	if err != nil {
+	v, err = remember(db, "vat "+code, func() (v vatInfo, err error) {
+		err = db.QueryRow(`SELECT code,rate_bp,direction,COALESCE(account_id,0),COALESCE(reverse_account_id,0) FROM vat_codes WHERE code=? AND active=1`, code).
+			Scan(&v.Code, &v.RateBp, &v.Direction, &v.Account, &v.Reverse)
 		if err == sql.ErrNoRows {
-			return v, false, nil
+			return vatInfo{}, nil
 		}
-		return v, false, err
-	}
-	if acc != nil {
-		v.Account = *acc
-	}
-	if rev != nil {
-		v.Reverse = *rev
-	}
-	return v, true, nil
+		return v, err
+	})
+	return v, v.Code != "", err
 }
 
 // fitsAccount says whether a VAT code may be put on an account of the kind: output VAT on

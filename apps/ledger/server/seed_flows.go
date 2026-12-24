@@ -57,7 +57,12 @@ func (e *seedEnv) addLine(account int64, date string, amount int64, desc, ref, k
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return loadLine(e.db, id)
+	ledger, err := remember(e.db, fmt.Sprint("bank ", account), func() (id int64, err error) {
+		err = e.db.QueryRow(`SELECT account_id FROM bank_accounts WHERE id=?`, account).Scan(&id)
+		return id, err
+	})
+	return &lineCtx{ID: id, Amount: amount, BankAccountID: account, LedgerAccountID: ledger, Version: 1, Date: date, Description: desc,
+		Reference: ref, KID: kid, Counterparty: who, Currency: "NOK", Status: "open"}, err
 }
 
 // bankEntry is a purchase, a salary, a fee: a bank line matched at once with kind entry.

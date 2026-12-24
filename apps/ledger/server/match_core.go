@@ -91,10 +91,7 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 				return err
 			}
 			var entryID int64
-			if _, err := db.Exec(`UPDATE payments SET bank_txn_id=? WHERE id=?`, ln.ID, pid); err != nil {
-				return err
-			}
-			if err := db.QueryRow(`SELECT entry_id FROM payments WHERE id=?`, pid).Scan(&entryID); err != nil {
+			if err := db.QueryRow(`UPDATE payments SET bank_txn_id=? WHERE id=? RETURNING entry_id`, ln.ID, pid).Scan(&entryID); err != nil {
 				return err
 			}
 			if _, err := db.Exec(`INSERT INTO bank_matches(bank_txn_id,batch_id,kind,payment_id,entry_id,amount,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,

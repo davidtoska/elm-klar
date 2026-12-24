@@ -57,6 +57,27 @@ WHERE entry_date>=? AND entry_date<=? GROUP BY account_id`, from, to)
 	return out, rows.Err()
 }
 
+// movementsFrom is the movements before a day and those from it to the end of another, by one pass over
+// the journal: two readings of 136 000 lines were most of a statement's time (S34).
+func movementsFrom(db DB, from, to string) (before, within map[int64]movement, err error) {
+	rows, err := db.Query(`SELECT account_id,SUM(base_debit),SUM(base_credit),SUM(CASE WHEN entry_date<?1 THEN base_debit ELSE 0 END),
+ SUM(CASE WHEN entry_date<?1 THEN base_credit ELSE 0 END) FROM journal_lines WHERE entry_date<=?2 GROUP BY account_id`, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	before, within = map[int64]movement{}, map[int64]movement{}
+	for rows.Next() {
+		var id int64
+		var all, b movement
+		if err := rows.Scan(&id, &all.debit, &all.credit, &b.debit, &b.credit); err != nil {
+			return nil, nil, err
+		}
+		before[id], within[id] = b, movement{all.debit - b.debit, all.credit - b.credit}
+	}
+	return before, within, rows.Err()
+}
+
 type stmtAccount struct {
 	ID                 int64
 	Code, Name, NameNb string
@@ -132,11 +153,7 @@ func trialBalance(c *Ctx) (any, error) {
 }
 
 func trialRows(db DB, chart []stmtAccount, from, to string) ([]TrialRow, error) {
-	before, err := movements(db, "0000-01-01", dayBefore(from))
-	if err != nil {
-		return nil, err
-	}
-	within, err := movements(db, from, to)
+	before, within, err := movementsFrom(db, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +168,6 @@ func trialRows(db DB, chart []stmtAccount, from, to string) ([]TrialRow, error) 
 	}
 	return rows, nil
 }
-
-func dayBefore(day string) string { return parseDay(day).AddDate(0, 0, -1).Format(dayFormat) }
 
 // ---- profit and loss ----
 
@@ -299,26 +314,13 @@ type balanceAt struct {
 }
 
 func balancesAt(db DB, chart []stmtAccount, at string) (*balanceAt, error) {
-	rows, err := db.Query(`SELECT account_id, SUM(base_debit-base_credit) FROM journal_lines WHERE entry_date<=? GROUP BY account_id`, at)
+	before, within, err := movementsFrom(db, strconv.Itoa(parseDay(at).Year())+"-01-01", at)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	b := &balanceAt{balance: map[int64]int64{}}
-	for rows.Next() {
-		var id, v int64
-		if err := rows.Scan(&id, &v); err != nil {
-			return nil, err
-		}
-		b.balance[id] = v
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	start := strconv.Itoa(parseDay(at).Year()) + "-01-01"
-	before, err := movements(db, "0000-01-01", dayBefore(start))
-	if err != nil {
-		return nil, err
+	for id, m := range within {
+		b.balance[id] = before[id].debit - before[id].credit + m.debit - m.credit
 	}
 	for _, a := range chart {
 		if a.Kind != "revenue" && a.Kind != "expense" {

@@ -117,13 +117,32 @@ func baseLines(lines []lineInput, rate int64) []postLine {
 
 // periodFor finds the period that holds a date, and its status.
 func periodFor(db DB, date string) (int64, string, error) {
-	var id int64
-	var status string
-	err := db.QueryRow(`SELECT id,status FROM periods WHERE start_date<=? AND end_date>=?`, date, date).Scan(&id, &status)
-	if err == sql.ErrNoRows {
-		return 0, "", nil
+	type found struct {
+		id     int64
+		status string
 	}
-	return id, status, err
+	p, err := remember(db, "period "+date, func() (p found, err error) {
+		err = db.QueryRow(`SELECT id,status FROM periods WHERE start_date<=? AND end_date>=?`, date, date).Scan(&p.id, &p.status)
+		if err == sql.ErrNoRows {
+			return found{}, nil
+		}
+		return p, err
+	})
+	return p.id, p.status, err
+}
+
+// accountRules is what decides whether a line may be posted to an account.
+type accountRules struct {
+	code, kind, systemKey string
+	postable, active      bool
+}
+
+// postingAccount reads the rules of an account; an unknown one gives sql.ErrNoRows.
+func postingAccount(db DB, id int64) (accountRules, error) {
+	return remember(db, "rules "+strconv.FormatInt(id, 10), func() (a accountRules, err error) {
+		err = db.QueryRow(`SELECT code,kind,system_key,postable,active FROM accounts WHERE id=?`, id).Scan(&a.code, &a.kind, &a.systemKey, &a.postable, &a.active)
+		return a, err
+	})
 }
 
 // checkPostingDate adds a "date" error when no open period holds the date.
@@ -193,19 +212,17 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 	var debit, credit int64
 	for i, l := range in.Lines {
 		key := func(f string) string { return "lines." + strconv.Itoa(i) + "." + f }
-		var postable, active int
-		var kind, systemKey string
-		err := db.QueryRow(`SELECT postable,active,kind,system_key FROM accounts WHERE id=?`, l.AccountID).Scan(&postable, &active, &kind, &systemKey)
+		a, err := postingAccount(db, l.AccountID)
 		switch {
 		case err == sql.ErrNoRows:
 			v.add(key("accountId"), "Choose an account.")
 		case err != nil:
 			return 0, nil, nil, err
-		case postable == 0:
+		case !a.postable:
 			v.add(key("accountId"), "This is a header account; choose an account that can be posted to.")
-		case active == 0:
+		case !a.active:
 			v.add(key("accountId"), "This account is inactive.")
-		case systemKey == "ar" || systemKey == "ap":
+		case a.systemKey == "ar" || a.systemKey == "ap":
 			v.add(key("accountId"), "Receivables and payables are posted by invoices and bills, not by hand.")
 		}
 		if l.VatCode != "" && err == nil {
@@ -215,7 +232,7 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 				return 0, nil, nil, verr
 			case !found:
 				v.add(key("vatCode"), "Choose a VAT code from the list.")
-			case !info.fitsAccount(kind):
+			case !info.fitsAccount(a.kind):
 				v.add(key("vatCode"), "This VAT code does not fit this kind of account.")
 			}
 		}
@@ -348,9 +365,11 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Curr
 }
 
 // insertLines writes the lines of an entry and adds them to the balances of the period, up to 40
-// lines in a statement: the full seed writes 136 000 lines, and a statement a line was a sixth of
-// its time. The receivables and advance lines name the customer, the payables lines the supplier.
+// lines in a statement. The receivables and advance lines name the customer, the payables lines the supplier.
 func insertLines(db DB, id int64, h entryHeader, lines []postLine) error {
+	if s, ok := db.(*stmtTx); ok && s.facts != nil {
+		return s.addLines(id, h, lines)
+	}
 	const most = 40
 	for from := 0; from < len(lines); from += most {
 		part := lines[from:min(from+most, len(lines))]

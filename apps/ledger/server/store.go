@@ -20,6 +20,7 @@ import (
 type stmtTx struct {
 	tx    preparer
 	cache map[string]*sql.Stmt
+	facts *seedFacts // only the seed's
 }
 
 // preparer is a *sql.Tx, or the *sql.Conn the seed runs BEGIN on: database/sql starts a goroutine for
@@ -51,6 +52,9 @@ func (s *stmtTx) close() {
 }
 
 func (s *stmtTx) Exec(query string, args ...any) (sql.Result, error) {
+	if s.facts != nil && len(s.facts.known) > 0 && s.facts.changes(query) {
+		clear(s.facts.known)
+	}
 	st, err := s.stmt(query)
 	if err != nil {
 		return nil, err
@@ -340,6 +344,14 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 // nextNumber returns the next value of a named sequence, formatted with a prefix.
 func nextNumber(db DB, name, prefix string, width int) (string, error) {
+	if f := factsOf(db); f != nil {
+		last, err := lastNumber(db, name)
+		if err != nil {
+			return "", err
+		}
+		f.numbers[name] = last + 1
+		return fmt.Sprintf("%s-%0*d", prefix, width, last+1), nil
+	}
 	var v int
 	if err := db.QueryRow(`INSERT INTO counters(name,value) VALUES(?,1) ON CONFLICT(name) DO UPDATE SET value=value+1 RETURNING value`, name).Scan(&v); err != nil {
 		return "", err

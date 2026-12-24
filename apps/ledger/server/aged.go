@@ -1,35 +1,83 @@
 package main
 
-import "strconv"
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+)
 
 // Aged receivables and payables at a date (plan S29), read from the journal: every line on the
 // control account belongs to a document, so the total is the balance of the account on that day,
 // to the ore, also for a day long past.
 
-// arDocs and apDocs name the invoice or bill behind each entry on the control account, reversals
-// included.
-const arDocs = `WITH own(entry_id,doc) AS MATERIALIZED (
- SELECT entry_id,id FROM invoices WHERE kind='invoice' AND entry_id IS NOT NULL
- UNION ALL SELECT entry_id,credit_of FROM invoices WHERE kind='credit_note' AND entry_id IS NOT NULL
+// agedSource is where one side reads its documents. owners name the invoice or bill behind each entry on
+// the control account; rows are the documents of the ids in a JSON list, by party and due date.
+type agedSource struct {
+	key          string
+	sign         int64
+	owners, rows string
+}
+
+var agedSources = map[string]agedSource{
+	"receivables": {key: "ar", sign: 1, owners: `SELECT entry_id,COALESCE(credit_of,id) FROM invoices WHERE entry_id IS NOT NULL
  UNION ALL SELECT entry_id,invoice_id FROM payments WHERE entry_id IS NOT NULL
  UNION ALL SELECT entry_id,invoice_id FROM reminders WHERE entry_id IS NOT NULL
- UNION ALL SELECT id,source_id FROM journal_entries WHERE source='writeoff' AND reverses_id IS NULL),
- docs(entry_id,doc) AS (SELECT entry_id,doc FROM own UNION ALL SELECT e.id,o.doc FROM own o JOIN journal_entries e ON e.reverses_id=o.entry_id)
- SELECT i.id,i.number,c.id,c.name,i.issue_date,i.due_date,CAST(julianday(?1)-julianday(i.due_date) AS INTEGER),x.amount
- FROM (SELECT d.doc AS doc,SUM(l.base_debit-l.base_credit) AS amount FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
-  GROUP BY d.doc HAVING SUM(l.base_debit-l.base_credit)<>0) x
- JOIN invoices i ON i.id=x.doc JOIN customers c ON c.id=i.customer_id
- ORDER BY c.name COLLATE NOCASE,c.id,i.due_date,i.id`
+ UNION ALL SELECT id,source_id FROM journal_entries WHERE source='writeoff' AND reverses_id IS NULL`,
+		rows: `SELECT i.id,i.number,c.id,c.name,i.issue_date,i.due_date,CAST(julianday(?1)-julianday(i.due_date) AS INTEGER)
+ FROM json_each(?2) x JOIN invoices i ON i.id=x.value JOIN customers c ON c.id=i.customer_id
+ ORDER BY c.name COLLATE NOCASE,c.id,i.due_date,i.id`},
+	"payables": {key: "ap", sign: -1, owners: `SELECT entry_id,id FROM bills WHERE entry_id IS NOT NULL
+ UNION ALL SELECT entry_id,bill_id FROM bill_payments WHERE entry_id IS NOT NULL`,
+		rows: `SELECT b.id,b.number,s.id,s.name,b.bill_date,b.due_date,CAST(julianday(?1)-julianday(b.due_date) AS INTEGER)
+ FROM json_each(?2) x JOIN bills b ON b.id=x.value JOIN suppliers s ON s.id=b.supplier_id
+ ORDER BY s.name COLLATE NOCASE,s.id,b.due_date,b.id`},
+}
 
-const apDocs = `WITH own(entry_id,doc) AS MATERIALIZED (
- SELECT entry_id,id FROM bills WHERE entry_id IS NOT NULL
- UNION ALL SELECT entry_id,bill_id FROM bill_payments WHERE entry_id IS NOT NULL),
- docs(entry_id,doc) AS (SELECT entry_id,doc FROM own UNION ALL SELECT e.id,o.doc FROM own o JOIN journal_entries e ON e.reverses_id=o.entry_id)
- SELECT b.id,b.number,s.id,s.name,b.bill_date,b.due_date,CAST(julianday(?1)-julianday(b.due_date) AS INTEGER),x.amount
- FROM (SELECT d.doc AS doc,SUM(l.base_credit-l.base_debit) AS amount FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
-  GROUP BY d.doc HAVING SUM(l.base_credit-l.base_debit)<>0) x
- JOIN bills b ON b.id=x.doc JOIN suppliers s ON s.id=b.supplier_id
- ORDER BY s.name COLLATE NOCASE,s.id,b.due_date,b.id`
+// eachPair calls f with the two numbers of every row.
+func eachPair(db DB, f func(a, b int64), query string, args ...any) error {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var a, b int64
+	for rows.Next() {
+		if err := rows.Scan(&a, &b); err != nil {
+			return err
+		}
+		f(a, b)
+	}
+	return rows.Err()
+}
+
+// openDocs is the balance of the control account at the end of the day, and what each document has left
+// on it, without those that come to zero. The lines and the documents are put together here and not in SQL: SQLite built an
+// index of 31 000 entries for the join at every call, which was half the time of the report (S34).
+func openDocs(db DB, src agedSource, account int64, at string) (balance int64, open map[int64]int64, err error) {
+	moved := map[int64]int64{} // by entry
+	if err := eachPair(db, func(entry, amount int64) { moved[entry] += src.sign * amount; balance += src.sign * amount },
+		`SELECT entry_id,base_debit-base_credit FROM journal_lines WHERE account_id=? AND entry_date<=?`, account, at); err != nil {
+		return 0, nil, err
+	}
+	reversal := map[int64]int64{} // the entry that reverses an entry
+	if err := eachPair(db, func(entry, original int64) { reversal[original] = entry },
+		`SELECT id,reverses_id FROM journal_entries WHERE reverses_id IS NOT NULL`); err != nil {
+		return 0, nil, err
+	}
+	open = map[int64]int64{}
+	err = eachPair(db, func(entry, doc int64) {
+		amount := moved[entry]
+		if back, ok := reversal[entry]; ok {
+			amount += moved[back]
+		}
+		if amount != 0 {
+			open[doc] += amount
+		}
+	}, src.owners)
+	maps.DeleteFunc(open, func(_, amount int64) bool { return amount == 0 })
+	return balance, open, err
+}
 
 // agedDoc is an invoice or a bill with something open on the day. Bucket is 0 (not due), 1 (1-30
 // days late), 2 (31-60), 3 (61-90) or 4.
@@ -56,30 +104,35 @@ type agedReport struct {
 }
 
 func agedAt(db DB, side, at string) (*agedReport, error) {
-	key, query, sign := "ar", arDocs, int64(1)
-	if side == "payables" {
-		key, query, sign = "ap", apDocs, -1
-	}
-	account, err := accountIDByKey(db, key)
+	src := agedSources[side]
+	account, err := accountIDByKey(db, src.key)
 	if err != nil {
 		return nil, err
 	}
 	out := &agedReport{Side: side, At: at, Items: []agedDoc{}}
-	if err := db.QueryRow(`SELECT a.code,(SELECT COALESCE(SUM(base_debit-base_credit),0) FROM journal_lines WHERE account_id=a.id AND entry_date<=?) FROM accounts a WHERE a.id=?`,
-		at, account).Scan(&out.Account, &out.Balance); err != nil {
+	if err := db.QueryRow(`SELECT code FROM accounts WHERE id=?`, account).Scan(&out.Account); err != nil {
 		return nil, err
 	}
-	out.Balance *= sign
-	rows, err := db.Query(query, at, account)
+	balance, open, err := openDocs(db, src, account, at)
+	if err != nil {
+		return nil, err
+	}
+	out.Balance = balance
+	ids, _ := json.Marshal(slices.Collect(maps.Keys(open)))
+	if len(open) == 0 {
+		return out, nil
+	}
+	rows, err := db.Query(src.rows, at, string(ids))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var d agedDoc
-		if err := rows.Scan(&d.ID, &d.Number, &d.PartyID, &d.PartyName, &d.Date, &d.DueDate, &d.DaysLate, &d.Amount); err != nil {
+		if err := rows.Scan(&d.ID, &d.Number, &d.PartyID, &d.PartyName, &d.Date, &d.DueDate, &d.DaysLate); err != nil {
 			return nil, err
 		}
+		d.Amount = open[d.ID]
 		switch {
 		case d.DaysLate > 90:
 			d.Bucket = 4

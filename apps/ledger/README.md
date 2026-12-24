@@ -210,22 +210,25 @@ upper bounds. `node scripts/perf.mjs` prints the whole table.
 
 | Measure | Bar | Now |
 | --- | --- | --- |
-| Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 207; 78.6 %; 21 to 37 s |
+| Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 209; 78.6 %; 21 to 37 s |
 | Every API route called by a test | all | 159 of 159 (`TestEveryRouteIsHitByATest`) |
 | elm-test; browser cases | 35; 37 | 186; 118 in 24 files |
 | Lines of code | 30 000 | Elm 45 700, Go 24 500 of which 7 400 tests |
-| Full seed | 15 s, 80 MB | **29 to 46 s**, 51.6 MB |
+| Full seed | 15 s, 80 MB | 11 to 13 s with the machine half busy, up to 25 s when other builds fill it; 51.1 MB |
 | Start on an existing database | 2 s | 0.15 s |
 | Page 1 of any list; last page and search | 100 ms; 250 ms | 2 to 11 ms; 1 to 58 ms |
 | Bank account ledger, page 1; suggestions for a line | 100 ms | 13 ms; 45 to 78 ms |
 | Dashboard tiles | 300 ms | 3 to 135 ms, the close tile 230 to 300 ms |
-| Reports | 150 ms | budget, VAT terms, profit and loss 2 to 82 ms; trial balance 115 to 133 ms; **balance sheet 134 to 187 ms; aged balances 199 to 238 ms** |
+| Reports | 150 ms | budget, VAT terms, profit and loss 2 to 82 ms; trial balance and balance sheet 98 to 111 ms; aged balances 118 ms, 167 ms when other builds fill the machine |
 | `main.js` | 3.5 MB | **6.7 MB** (1.07 MB with gzip); 4.4 MB of it is Klar |
 | klar-lint; Elm module; Go file | 0; 800; 600 lines | 0 (2 checked by hand); 797; under 600 |
 
-The seed was 107 to 124 s on the same busy machine before migration 27 and `withoutIndexes`; it runs in the
-connection's own transaction, reads less back, and builds the indexes of the three largest tables after the bulk.
-Migration 27 lets the reports read their amounts from an index alone.
+The seed took 107 to 124 s before S34 and 22 to 32 s after its first part, side by side with the 11 to 13 s of today. It
+runs in the connection's own transaction (`seed_speed.go`): settings, sequences and period balances are remembered
+in memory and written once, journal lines go in a hundred at a time, and the plain indexes of the seven largest
+tables are built after the bulk. 1.17 million statements became 0.4 million. The cores are the ones the handlers call.
+Migration 27 lets the reports read their amounts from an index alone; a statement reads the journal once and not
+once per column, and the aged report joins lines and documents in Go (it is half the time of the SQL join).
 
 ## API shape
 
