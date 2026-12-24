@@ -368,11 +368,12 @@ func customerRows(db DB, org string, page any) (any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		row := customerRow{Row: item.(Row)}
+		// INDEXED BY: SQLite would read every order and invoice of the organisation for each row.
 		var city sql.NullString
 		e := db.QueryRow(`SELECT json_extract(data,'$.address.city'),
-			(SELECT count(*) FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
-			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','credited','cancelled','draft','rejected','paid')),
-			(SELECT COALESCE(MAX(o.date),'') FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
+			(SELECT count(*) FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
+			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i INDEXED BY records_customer WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','credited','cancelled','draft','rejected','paid')),
+			(SELECT COALESCE(MAX(o.date),'') FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
 			FROM records c WHERE c.org=? AND c.id=?`, org, row.ID).Scan(&city, &row.OpenOrders, &row.BalanceDue, &row.LastOrder)
 		if e != nil {
 			return nil, e

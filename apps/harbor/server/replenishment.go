@@ -52,14 +52,15 @@ func suggestionQuantity(reorder, point, projected, minimum int64) int64 {
 // product, warehouse and supplier narrow the list; a warehouse member sees only their warehouses.
 func suggestions(db DB, a Actor, product, warehouse, supplier string) ([]Suggestion, error) {
 	today := clock().UTC()
-	// Open demand not reserved yet, by pair and date.
+	// Open demand not reserved yet, by pair and date. CROSS JOIN: the few open orders first, then
+	// their lines (SQLite would read every line of the organisation).
 	type demandRow struct {
 		due string
 		q   int64
 	}
 	demand := map[pair][]demandRow{}
-	rows, e := db.Query(`SELECT ol.product, o.warehouse, ol.due, sum(ol.quantity-ol.delivered-ol.reserved) FROM order_lines ol JOIN records o ON o.id=ol.order_id
-WHERE ol.org=? AND o.status IN ('confirmed','fulfilling') AND ol.quantity-ol.delivered-ol.reserved>0 GROUP BY ol.product, o.warehouse, ol.due`, a.Org)
+	rows, e := db.Query(`SELECT ol.product, o.warehouse, ol.due, sum(ol.quantity-ol.delivered-ol.reserved) FROM records o CROSS JOIN order_lines ol ON ol.order_id=o.id
+WHERE o.org=? AND o.kind='orders' AND o.status IN ('confirmed','fulfilling') AND ol.quantity-ol.delivered-ol.reserved>0 GROUP BY ol.product, o.warehouse, ol.due`, a.Org)
 	if e != nil {
 		return nil, e
 	}
@@ -94,6 +95,7 @@ WHERE o.org=? AND p.status!='discontinued'`
 	}
 	defer rows.Close()
 	own := memberWarehouses(db, a)
+	month, rates := today.Format("2006-01"), map[string]int64{}
 	out := []Suggestion{}
 	for rows.Next() {
 		var s Suggestion
@@ -118,7 +120,10 @@ WHERE o.org=? AND p.status!='discontinued'`
 		s.Due = today.AddDate(0, 0, int(s.LeadDays)).Format("2006-01-02")
 		s.ID = s.Product + "|" + s.Warehouse
 		s.Amount = s.Quantity * s.Cost
-		s.AmountNOK = toNOK(db, a.Org, s.Currency, today.Format("2006-01"), s.Amount)
+		if _, known := rates[s.Currency]; !known {
+			rates[s.Currency] = toNOK(db, a.Org, s.Currency, month, 1_000_000)
+		}
+		s.AmountNOK = convertPPM(s.Amount, rates[s.Currency])
 		out = append(out, s)
 	}
 	if e = rows.Err(); e != nil {

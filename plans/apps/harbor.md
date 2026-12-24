@@ -1816,11 +1816,12 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   used). Run: `-run 'TestNorwegian|TestCatalogue'`.
   Built with one string that carries both languages through the domain code (`server/language.go`) and is
   resolved in the answer. What the grep still finds in `Page/` are state codes, CSS lengths and field ids.
-- [ ] **H34 Dark, density, keyboard, accessibility.** Needs: H33. Work: C10 on ten routes, C11
+- [x] **H34 77c558ee Dark, density, keyboard, accessibility.** Needs: H33. Work: C10 on ten routes, C11
   extended to the grid, receiving and the board; `checkPage` clean on all built routes in dark
   and compact; 200 % zoom and 390 px sweep; focus after every route change and after every dialog;
   fix what the sweep finds. Done when: C3 passes in four combinations (light/dark x
   normal/compact); the lane lists every fix and every Klar finding in FINDINGS.md.
+  The sweep is `scripts/browser-quality.test.mjs`; the fixes and findings are under "H34 notes" in FINDINGS.md.
 - [ ] **H35 Performance and hardening.** Needs: H34. Work: `scripts/perf.mjs` (COMMON 2.6 plus the
   budgets of section 6), `TestDefaultListsUseIndexes`, `TestListBudgets`,
   `TestCommandBudgetOnFullSeed`, `TestEveryRouteIsHitByATest`, embedded static files (COMMON 1.16),

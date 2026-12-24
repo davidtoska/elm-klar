@@ -164,7 +164,8 @@ func purchaseRows(db DB, a Actor, page any) (any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		row := purchaseRow{Row: item.(Row)}
-		if e := db.QueryRow(`SELECT count(*) FROM purchase_lines WHERE org=? AND purchase_id=?`, a.Org, row.ID).Scan(&row.Lines); e != nil {
+		// +org: the primary key finds the lines; an index on org alone would read every line.
+		if e := db.QueryRow(`SELECT count(*) FROM purchase_lines WHERE +org=? AND purchase_id=?`, a.Org, row.ID).Scan(&row.Lines); e != nil {
 			return nil, e
 		}
 		row.Late = row.Date != "" && row.Date < today && contains([]string{"placed", "acknowledged", "delayed", "partially received"}, row.Status)

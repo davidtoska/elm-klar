@@ -259,7 +259,7 @@ func (o Operation) issueInvoice(r *Record) (Record, error) {
 
 // orderInvoiceLines are the order's lines as an invoice shows them, from `order_lines`.
 func orderInvoiceLines(db DB, order Record) ([]Object, error) {
-	rows, e := db.Query(`SELECT l.line,l.product,COALESCE(p.title,l.product),COALESCE(p.number,''),l.site,l.quantity,l.price,l.discount_bp,l.net,l.vat_bp FROM order_lines l LEFT JOIN records p ON p.id=l.product WHERE l.org=? AND l.order_id=? ORDER BY l.position`, order.Org, order.ID)
+	rows, e := db.Query(`SELECT l.line,l.product,COALESCE(p.title,l.product),COALESCE(p.number,''),l.site,l.quantity,l.price,l.discount_bp,l.net,l.vat_bp FROM order_lines l LEFT JOIN records p ON p.id=l.product WHERE +l.org=? AND l.order_id=? ORDER BY l.position`, order.Org, order.ID)
 	if e != nil {
 		return nil, e
 	}

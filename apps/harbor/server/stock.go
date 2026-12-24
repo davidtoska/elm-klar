@@ -24,7 +24,7 @@ func stockBalance(db DB, org, batch string) (onHand, reserved int64, err error) 
 	if err != nil {
 		return
 	}
-	err = db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE org=? AND batch=?`, org, batch).Scan(&reserved)
+	err = db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE +org=? AND batch=?`, org, batch).Scan(&reserved)
 	return
 }
 
@@ -75,24 +75,47 @@ func (o Operation) allocate(r *Record) error {
 	if e != nil {
 		return e
 	}
-	batches, e := recordsWhere(o.db, `org=? AND kind='stock' AND status='available' ORDER BY id`, r.Org)
+	// The batches of the products still needed, with what is free in each.
+	products := []string{}
+	for product, q := range needed {
+		if q > 0 {
+			products = append(products, product)
+		}
+	}
+	type supply struct {
+		id, product string
+		free        int64
+	}
+	batches := []supply{}
+	rows, e = o.db.Query(`SELECT b.id,b.product,
+  (SELECT COALESCE(sum(m.quantity),0) FROM movements m WHERE m.org=b.org AND m.batch=b.id)-(SELECT COALESCE(sum(x.quantity),0) FROM reservations x WHERE x.batch=b.id)
+FROM records b WHERE b.org=? AND b.kind='stock' AND b.status='available' AND b.product IN (SELECT value FROM json_each(?)) ORDER BY b.id`, r.Org, encoded(products))
+	if e != nil {
+		return e
+	}
+	for rows.Next() {
+		var b supply
+		if e = rows.Scan(&b.id, &b.product, &b.free); e != nil {
+			rows.Close()
+			return e
+		}
+		batches = append(batches, b)
+	}
+	e = rows.Err()
+	rows.Close()
 	if e != nil {
 		return e
 	}
 	for _, batch := range batches {
-		product := str(batch.Data, "product")
+		product := batch.product
 		if needed[product] <= 0 {
 			continue
 		}
-		balance, reserved, e := stockBalance(o.db, r.Org, batch.ID)
-		if e != nil {
-			return e
-		}
-		q := min(needed[product], balance-reserved)
+		q := min(needed[product], batch.free)
 		if q <= 0 {
 			continue
 		}
-		_, e = o.db.Exec(`INSERT INTO reservations(id,org,batch,order_id,quantity) VALUES(?,?,?,?,?) ON CONFLICT(batch,order_id) DO UPDATE SET quantity=quantity+excluded.quantity`, newID("reservation"), r.Org, batch.ID, r.ID, q)
+		_, e = o.db.Exec(`INSERT INTO reservations(id,org,batch,order_id,quantity) VALUES(?,?,?,?,?) ON CONFLICT(batch,order_id) DO UPDATE SET quantity=quantity+excluded.quantity`, newID("reservation"), r.Org, batch.id, r.ID, q)
 		if e != nil {
 			return e
 		}

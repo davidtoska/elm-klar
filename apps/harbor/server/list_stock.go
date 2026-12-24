@@ -99,8 +99,14 @@ func movementsList(a Actor) *List {
 	l := &List{
 		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse)`,
 		From:    `movements m LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
-		Sorts:   map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
-		Sort:    "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
+		Counted: `movements m`,
+		Find: func(l *List, pattern string) {
+			// The products first, so the ledger is read without its joins.
+			l.Counted = `movements m NOT INDEXED` // every row is read: in order, not one by one through an index
+			l.Where(`(m.product IN (SELECT f.id FROM records f WHERE f.org=? AND f.kind='products' AND (f.title LIKE ? ESCAPE '\' OR f.number LIKE ? ESCAPE '\')) OR m.reason LIKE ? ESCAPE '\' OR m.record LIKE ? ESCAPE '\' OR m.batch LIKE ? ESCAPE '\')`, a.Org, pattern, pattern, pattern, pattern, pattern)
+		},
+		Sorts: map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
+		Sort:  "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
 		Filters: map[string]func(*List, []string) error{
 			"product": equalsFilter("m.product"), "warehouse": equalsFilter("m.warehouse"), "kind": equalsFilter("m.kind"),
 			"batch": equalsFilter("m.batch"), "record": equalsFilter("m.record"),

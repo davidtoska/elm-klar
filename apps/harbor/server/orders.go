@@ -251,7 +251,7 @@ type orderLineView struct {
 func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	warehouse := str(r.Data, "warehouse")
 	rows, e := db.Query(`SELECT ol.line, ol.position, ol.product, COALESCE(p.title,ol.product), ol.site, ol.quantity, ol.reserved, ol.delivered, ol.net, ol.vat_bp, ol.cost,
-		COALESCE(json_extract(p.data,'$.cost'),ol.cost), ol.due FROM order_lines ol LEFT JOIN records p ON p.id=ol.product WHERE ol.org=? AND ol.order_id=? ORDER BY ol.position`, org, r.ID)
+		COALESCE(json_extract(p.data,'$.cost'),ol.cost), ol.due FROM order_lines ol LEFT JOIN records p ON p.id=ol.product WHERE +ol.org=? AND ol.order_id=? ORDER BY ol.position`, org, r.ID)
 	if e != nil {
 		return nil, e
 	}

@@ -1,5 +1,10 @@
 package main
 
+import (
+	"database/sql"
+	"errors"
+)
+
 // stock_levels is a table that can always be rebuilt from the ledger (`movements`), the batches,
 // the reservations and the open purchases and transfers. Every command collects the (product,
 // warehouse) pairs it touched in `o.touched` and rebuilds exactly those rows before it commits.
@@ -62,47 +67,73 @@ func purchaseLinesOf(r Record) []Object {
 }
 
 func (o Operation) flushLevels() error {
+	if len(o.touched) == 0 {
+		return nil
+	}
+	pairs := make([]pair, 0, len(o.touched))
 	for p := range o.touched {
-		if e := recomputeLevels(o.db, o.actor.Org, p[0], p[1]); e != nil {
+		pairs = append(pairs, p)
+	}
+	return recomputeLevels(o.db, o.actor.Org, pairs)
+}
+
+const openPurchaseStates = `'placed','acknowledged','delayed','partially received'`
+
+// recomputeLevels rebuilds the rows of the pairs, with statements prepared once (an order of 250
+// lines touches as many pairs). on_hand is every ledger unit of the pair, held the part of it in
+// batches that are not available, reserved what reservations hold (their batches come from the
+// ledger lines: a batch that holds a reservation has some), incoming what open purchases still
+// owe plus transfers in transit toward the warehouse, value the ledger quantity at each
+// movement's unit cost. A pair with nothing in it has no row.
+func recomputeLevels(db DB, org string, pairs []pair) error {
+	// KLAR-GO GAP: klar.DB has no Prepare; both values behind it (*sql.DB and *sql.Tx) do.
+	ready, ok := db.(interface {
+		Prepare(string) (*sql.Stmt, error)
+	})
+	if !ok {
+		return errors.New("recomputeLevels: this database value cannot prepare a statement")
+	}
+	read := make([]*sql.Stmt, len(levelQueries))
+	for i, q := range levelQueries {
+		statement, e := ready.Prepare(q)
+		if e != nil {
+			return e
+		}
+		defer statement.Close()
+		read[i] = statement
+	}
+	write, e := ready.Prepare(`INSERT INTO stock_levels(org,product,warehouse,on_hand,held,reserved,incoming,value) VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(org,product,warehouse) DO UPDATE SET on_hand=excluded.on_hand,held=excluded.held,reserved=excluded.reserved,incoming=excluded.incoming,value=excluded.value`)
+	if e != nil {
+		return e
+	}
+	defer write.Close()
+	for _, p := range pairs {
+		var onHand, value, held, reserved, transit, owed int64
+		for i, into := range [][]any{{&onHand, &value, &held}, {&reserved}, {&transit}, {&owed}} {
+			if e := read[i].QueryRow(org, p[0], p[1]).Scan(into...); e != nil {
+				return e
+			}
+		}
+		if onHand == 0 && held == 0 && reserved == 0 && transit+owed == 0 && value == 0 {
+			_, e = db.Exec(`DELETE FROM stock_levels WHERE org=? AND product=? AND warehouse=?`, org, p[0], p[1])
+		} else {
+			_, e = write.Exec(org, p[0], p[1], onHand, held, reserved, transit+owed, value)
+		}
+		if e != nil {
 			return e
 		}
 	}
 	return nil
 }
 
-const openPurchaseStates = `'placed','acknowledged','delayed','partially received'`
-
-// recomputeLevels rebuilds the row of one pair. on_hand is every ledger unit of the pair, held the
-// part of it in batches that are not available, reserved what reservations hold, incoming what
-// open purchases still owe plus transfers in transit toward the warehouse, value the ledger
-// quantity at each movement's unit cost. A pair with nothing in it has no row.
-func recomputeLevels(db DB, org, product, warehouse string) error {
-	var onHand, value, held, reserved, transit, owed int64
-	if e := db.QueryRow(`SELECT COALESCE(sum(quantity),0), COALESCE(sum(quantity*unit_cost),0) FROM movements WHERE org=? AND product=? AND warehouse=?`, org, product, warehouse).Scan(&onHand, &value); e != nil {
-		return e
-	}
-	if e := db.QueryRow(`SELECT COALESCE(sum(m.quantity),0) FROM movements m JOIN records b ON b.id=m.batch WHERE m.org=? AND m.product=? AND m.warehouse=? AND b.status!='available'`, org, product, warehouse).Scan(&held); e != nil {
-		return e
-	}
-	if e := db.QueryRow(`SELECT COALESCE(sum(x.quantity),0) FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND b.product=? AND b.warehouse=? AND b.status='available'`, org, product, warehouse).Scan(&reserved); e != nil {
-		return e
-	}
-	// `$.quantity` of a transfer has no column (a transfer has no lines).
-	if e := db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='transfers' AND status='in transit' AND product=? AND warehouse=?`, org, product, warehouse).Scan(&transit); e != nil {
-		return e
-	}
-	if e := db.QueryRow(`SELECT COALESCE(sum(max(l.quantity-l.received,0)),0) FROM purchase_lines l JOIN records p ON p.id=l.purchase_id WHERE l.org=? AND l.product=? AND p.warehouse=? AND p.status IN (`+openPurchaseStates+`)`, org, product, warehouse).Scan(&owed); e != nil {
-		return e
-	}
-	incoming := transit + owed
-	if onHand == 0 && held == 0 && reserved == 0 && incoming == 0 && value == 0 {
-		_, e := db.Exec(`DELETE FROM stock_levels WHERE org=? AND product=? AND warehouse=?`, org, product, warehouse)
-		return e
-	}
-	_, e := db.Exec(`INSERT INTO stock_levels(org,product,warehouse,on_hand,held,reserved,incoming,value) VALUES(?,?,?,?,?,?,?,?)
-ON CONFLICT(org,product,warehouse) DO UPDATE SET on_hand=excluded.on_hand,held=excluded.held,reserved=excluded.reserved,incoming=excluded.incoming,value=excluded.value`,
-		org, product, warehouse, onHand, held, reserved, incoming, value)
-	return e
+// levelQueries take the organisation, the product and the warehouse: the ledger with what is held, what
+// reservations hold, transfers in transit (`$.quantity` of a transfer has no column) and open purchases.
+var levelQueries = []string{
+	`SELECT COALESCE(sum(m.quantity),0), COALESCE(sum(m.quantity*m.unit_cost),0), COALESCE(sum(CASE WHEN b.status!='available' THEN m.quantity ELSE 0 END),0) FROM movements m LEFT JOIN records b ON b.id=m.batch WHERE m.org=? AND m.product=? AND m.warehouse=?`,
+	`SELECT COALESCE(sum(x.quantity),0) FROM reservations x JOIN records b ON b.id=x.batch WHERE x.batch IN (SELECT batch FROM movements WHERE org=? AND product=? AND warehouse=?) AND b.status='available'`,
+	`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records INDEXED BY records_transfers WHERE org=? AND kind='transfers' AND status='in transit' AND product=? AND warehouse=?`,
+	`SELECT COALESCE(sum(max(l.quantity-l.received,0)),0) FROM purchase_lines l JOIN records p ON p.id=l.purchase_id WHERE l.org=? AND l.product=? AND p.warehouse=? AND p.status IN (` + openPurchaseStates + `)`,
 }
 
 // recomputeAllLevels rebuilds every row of an organisation (the seed, the backfill, tests).

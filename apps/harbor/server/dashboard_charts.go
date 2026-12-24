@@ -100,10 +100,13 @@ func (s *Server) intakeShipped(a Actor) (*chart, error) {
 }
 
 // shippedSQL is the net value in NOK of the goods that left, per day: the ledger's shipments at the
-// price per unit of the order's lines of that product.
-const shippedSQL = `SELECT substr(m.at,1,10) d, sum(-m.quantity*p.unit) FROM movements m JOIN records s ON s.id=m.record
-JOIN (SELECT l.order_id, l.product, 1.0*sum(l.net)/sum(l.quantity)*o.amount_nok/nullif(o.amount,0) unit FROM order_lines l JOIN records o ON o.id=l.order_id WHERE l.quantity>0 GROUP BY l.order_id,l.product) p ON p.order_id=s.parent AND p.product=m.product
-WHERE m.org=? AND m.at>=? AND m.kind='shipment' GROUP BY d`
+// price per unit of the order's lines of that product. Only the orders with a shipment since the
+// day are priced.
+const shippedSQL = `WITH moved AS MATERIALIZED (SELECT substr(m.at,1,10) d, -m.quantity q, m.product, s.parent FROM movements m JOIN records s ON s.id=m.record
+WHERE m.org=? AND m.at>=? AND m.kind='shipment')
+SELECT moved.d, sum(moved.q*p.unit) FROM moved
+JOIN (SELECT l.order_id, l.product, 1.0*sum(l.net)/sum(l.quantity)*o.amount_nok/nullif(o.amount,0) unit FROM order_lines l JOIN records o ON o.id=l.order_id WHERE l.order_id IN (SELECT parent FROM moved) AND l.quantity>0 GROUP BY l.order_id,l.product) p ON p.order_id=moved.parent AND p.product=moved.product
+GROUP BY moved.d`
 
 func (s *Server) onTimeGauge(a Actor) (*chart, error) {
 	t, e := s.tileValue(a, "on-time", tiles["on-time"])

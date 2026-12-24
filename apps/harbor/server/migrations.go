@@ -180,6 +180,15 @@ CREATE TABLE price_change_lines(org TEXT NOT NULL, change TEXT NOT NULL, product
 	{10, "count lines", `
 CREATE TABLE count_lines(org TEXT NOT NULL, count TEXT NOT NULL, batch TEXT NOT NULL, product TEXT NOT NULL, bin TEXT NOT NULL, expected INTEGER NOT NULL, counted INTEGER, seen INTEGER NOT NULL, counted_by TEXT NOT NULL DEFAULT '', variance INTEGER, over INTEGER NOT NULL DEFAULT 0, unit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,count,batch)) WITHOUT ROWID;
 CREATE INDEX count_lines_batch ON count_lines(org,batch);`},
+	// Measured at the full seed (budget_test.go): the transfers toward a pair, for every pair a
+	// command touches (levels.go); the sums of the ledger, for all of it and for one batch, are read
+	// from the index alone.
+	{11, "speed indexes", `
+CREATE INDEX records_transfers ON records(org,product,warehouse) WHERE kind='transfers';
+DROP INDEX movements_pair;
+CREATE INDEX movements_pair ON movements(org,product,warehouse,quantity);
+DROP INDEX movements_batch;
+CREATE INDEX movements_batch ON movements(org,batch,id,quantity);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

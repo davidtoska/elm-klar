@@ -445,7 +445,7 @@ func firstString2(a, b string) string {
 // projectOrderLines rebuilds the lines of one order. `reserved` is the order's reservations per
 // product handed out to the lines in their order (reservations carry no line before H12).
 func projectOrderLines(db DB, r Record) error {
-	if _, e := db.Exec(`DELETE FROM order_lines WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
+	if _, e := db.Exec(`DELETE FROM order_lines WHERE +org=? AND order_id=?`, r.Org, r.ID); e != nil {
 		return e
 	}
 	pool := map[string]int64{}
@@ -481,7 +481,7 @@ func refreshOrderReserved(db DB, org, orderID string) error {
 }
 
 func projectPurchaseLines(db DB, r Record) error {
-	if _, e := db.Exec(`DELETE FROM purchase_lines WHERE org=? AND purchase_id=?`, r.Org, r.ID); e != nil {
+	if _, e := db.Exec(`DELETE FROM purchase_lines WHERE +org=? AND purchase_id=?`, r.Org, r.ID); e != nil {
 		return e
 	}
 	for _, values := range purchaseLineValues(r) {

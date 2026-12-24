@@ -11,6 +11,28 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Speed and hardening (H35)
+
+`node scripts/perf.mjs` starts Harbor on a full-seed database of its own, asks for every list, tile, chart and report over HTTP and measures pages in a headless browser (`--small` only shows that the script works, `--no-fail` prints and exits 0). Measured 24 Dec 2026, full seed, median of seven, on a developer machine that also ran other builds:
+
+| What | Budget | Slowest measured |
+|---|---|---|
+| Server start on an existing database | 2 s | 0.12 s |
+| A list, page 1 | 100 ms | 56 ms (invoices, 10 884 rows) |
+| A list, last page | 250 ms | 197 ms (batches) |
+| A list, with a search | 250 ms | 83 ms (batches) |
+| Stock ledger, a block of 200 rows | 100 ms | 20 ms |
+| Dashboard tiles, charts and reports | 300 ms | 116 ms (sales report, one year) |
+| Replenishment suggestions | 300 ms | 68 ms |
+| "What changed" of the live updates | 10 ms | 2 ms |
+| Sign in pressed to dashboard drawn | 1.5 s | 0.65 s |
+| Route change to a list with its rows drawn | 500 ms | 179 ms (orders) |
+| Quotation workspace with 250 lines drawn | 800 ms | 381 ms |
+
+Go tests at the full seed, skipped by `-short` (`server/budget_test.go`): `TestListBudgets` (each list 500 ms), `TestDefaultListsUseIndexes` (`EXPLAIN QUERY PLAN` of every list's default page), `TestCommandBudgetOnFullSeed` (journey J01 and a quotation of 250 lines through to the reserved order: each command 400 ms, the availability of 250 lines 150 ms). They want an idle machine: accepting the 250 lines takes about 300 ms and passed 400 ms when other builds ran.
+
+`TestEveryRouteIsHitByATest` runs last in the package and names every registered route no test asked for over HTTP; `TestReadRoutesByRoleOverHTTP` holds the reads for a role that may, one that may not and a caller who is not signed in. The binary carries the client (`public/embed.go`): built with `go build -o harbor ./server`, it runs from any folder with only its database beside it. Bodies are at most 1 MiB, files 25 MiB; every answer has the security headers.
+
 ## Status (H34, dark, density, keyboard, accessibility)
 
 `scripts/browser-quality.test.mjs` (10) sweeps the app: every page of the manager's menu in light and dark, normal and compact, with a record of each kind and the forms; the administrator, a customer, a supplier and a buyer; all of it on a phone (390 px) and at 200 % zoom (640 px wide). On each page `checkClean` (one `h1`, one `main`, names, no double id, no sideways scroll) and `lowContrast` (WCAG AA, measured on what is painted) must find nothing. It also follows the focus over page changes, forms and overlays, and uses the receiving desk and the delivery board with keys alone. What the sweep found and what was changed is in [FINDINGS.md](FINDINGS.md).

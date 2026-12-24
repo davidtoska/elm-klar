@@ -170,6 +170,18 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
 - The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).
 
+## H35 notes (speed)
+
+The tests of the full seed found these; each is fixed.
+
+- SQLite has no statistics here, so of two indexes that match one column it may take the one on `org` alone and read every row of the organisation. Found in the line counts of the purchase list (748 ms for a page), the lines of an order and what a batch has reserved. `+org=?` keeps the term as a filter and leaves the index of the id; `INDEXED BY` names it where the plan matters (a customer's orders and invoices).
+- Accepting an order read the documents of all available batches, and rebuilt the stock level of each product with five statements prepared each time: 3.1 s for 250 lines. Now one query gives what is free in the batches of the needed products, and the statements are prepared once: 0.3 s.
+- The replenishment list started from all order lines (1.3 s) and starts now from the open orders (0.07 s). The chart of shipped value priced every order ever placed and prices only those that shipped in the period.
+- The sum under the stock ledger read each movement through the index of the organisation, one by one (0.8 s). The index of the pair now holds the quantity, and a search reads the table in order.
+- **KLAR-GO GAP**: `klar.DB` has `Exec`, `Query` and `QueryRow`, but not `Prepare`. A command that runs the same statement some hundred times pays for parsing each time. Workaround: a type assertion in `recomputeLevels` (`server/levels.go`); both values behind the interface have the method.
+- **KLAR-GO GAP**: nothing tells which routes the tests reached. Workaround: `routeSeen` in `server/http.go`, set by `zz_routes_test.go`.
+- **KLAR-GO GAP**: a test cannot see the query a `List` runs, so every application writes its own way to `EXPLAIN` it. Workaround: `listSeen` in `server/list.go`.
+
 ## H34 notes (dark, density, keyboard, accessibility)
 
 Changed after the sweep:

@@ -26,8 +26,10 @@ type List struct {
 	Columns  string
 	From     string
 	FromArgs []any
-	Sorts    map[string]string // sort key -> SQL expression, written by the programmer
-	Sort     string            // the key used when the request names none
+	Counted  string                        // From without the joins that change no count, for a scrolling list
+	Find     func(l *List, pattern string) // the search of a list whose columns stand in joined tables; nil: LIKE on each column
+	Sorts    map[string]string             // sort key -> SQL expression, written by the programmer
+	Sort     string                        // the key used when the request names none
 	Desc     bool
 	Key      string // the primary key; every order ends with it
 	// Filters names the filter parameters this list takes; each adds its conditions to the list.
@@ -42,9 +44,15 @@ type List struct {
 // Page is one answer of a paged list.
 type Page = klar.Page
 
+// listSeen is set by TestDefaultListsUseIndexes only: it explains each list a route runs.
+var listSeen func(*List)
+
 // toKlar is the list as klar-go runs it (Ctx.Page, Ctx.All): Harbor's filters, dates and search
 // are already conditions of the list (apply, Search).
 func (l *List) toKlar() *klar.List {
+	if listSeen != nil {
+		listSeen(l)
+	}
 	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key, PageSize: 50, MaxPageSize: 100}
 	if len(l.where) > 0 {
 		k.Where(strings.Join(l.where, " AND "), l.args...)
@@ -112,6 +120,10 @@ func (l *List) Search(text string, columns ...string) {
 		return
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	if l.Find != nil {
+		l.Find(l, pattern)
+		return
+	}
 	parts := make([]string, len(columns))
 	args := make([]any, len(columns))
 	for i, col := range columns {
@@ -344,7 +356,11 @@ func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf
 	defer tx.Rollback()
 	var total int
 	var sum sql.NullInt64
-	if e = tx.QueryRow(`SELECT count(*), sum(`+sumOf+`) FROM `+l.From+cond, args...).Scan(&total, &sum); e != nil {
+	counted := l.From
+	if l.Counted != "" {
+		counted = l.Counted
+	}
+	if e = tx.QueryRow(`SELECT count(*), sum(`+sumOf+`) FROM `+counted+cond, args...).Scan(&total, &sum); e != nil {
 		return nil, e
 	}
 	rows, e := tx.Query(`SELECT `+l.Columns+` FROM `+l.From+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)

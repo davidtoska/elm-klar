@@ -12,6 +12,12 @@ import (
 
 func TestJ01CommercialThroughSettlement(t *testing.T) {
 	s, _ := testStore(t)
+	commercialThroughSettlement(t, s)
+}
+
+// commercialThroughSettlement is journey J01; TestCommandBudgetOnFullSeed times it as well.
+func commercialThroughSettlement(t *testing.T, s *Store) {
+	t.Helper()
 	order := approvedOrder(t, s)
 	if num(order.Data, "unallocated") != 40 {
 		t.Fatal("initial reservation must be 80")
