@@ -210,6 +210,8 @@ func (o Operation) order(r Record) (Record, error) {
 		return o.chooseOffer(r)
 	case "change":
 		return o.prepareChange(r)
+	case "review-recovery":
+		return o.reviewRecovery(r)
 	case "release":
 		if e := o.releaseOrder(r); e != nil {
 			return r, e

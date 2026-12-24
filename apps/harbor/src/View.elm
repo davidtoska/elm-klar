@@ -275,6 +275,9 @@ screenView model ctx =
         ShowPortalPurchase ->
             deskView model ctx
 
+        ShowRecovery ->
+            deskView model ctx
+
         ShowRfqForm ->
             deskView model ctx
 

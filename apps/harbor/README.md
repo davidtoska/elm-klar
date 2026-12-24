@@ -11,6 +11,12 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H41, recovery plan)
+
+Server: `server/recovery.go`. `P/orders/{id}/recovery?line=` (`sales.read`, not for customers and suppliers) works out for one line with something missing: wait (the day of what is bought for the order, else the next supply), another supplier (the newest valid offers, lead time and landed cost over the cost price), a transfer (a warehouse with enough free units, days of the lane) and a split delivery. Each has its day, units in time and late, extra cost and margin after in NOK; the amounts are null without `margin.read`. Two suggestions are wrong on purpose (a discontinued substitute, a held batch): `orders.review-recovery` (sales, planner, manager) keeps a rejection with its reason as a `proposals` record and refuses every approval; one approval among rejections stops them all. No model is called. A later day goes through the existing `orders.change` and its approvals.
+Client: `src/Page/Recovery.elm` at `#/{org}/orders/{id}/recovery`, opened from an order with something missing.
+Tests: `-run 'TestRecoveryOptions|TestWrongProposalCannotBeApplied'`, `scripts/browser-recovery.test.mjs` (2: J27, the warehouse in Norwegian on a phone).
+
 ## Status (H40, supplier portal)
 
 Server: `server/supplierportal.go`. `P/portal` answers a supplier too (requests to answer, purchases to confirm, purchases to deliver, offers given), `P/portal-request/{id}` and `P/portal-purchase/{id}` are written field by field: only the supplier's own offers, no name of another supplier, nothing about the order or the approval. A request that is over says "closed", not who won. `purchases.report-delay` (supplier) wants a day after the promised one and a reason; the order it serves gets the exception `supplier delay` (an order on hold keeps its own reason), the buyer gets one task per purchase and a notification. `purchases.delay` stays for the buyer and the simulator. The staff route of a purchase no longer gives a supplier the approval, the order or the requester.

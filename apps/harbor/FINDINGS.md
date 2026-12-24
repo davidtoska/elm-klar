@@ -100,6 +100,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H41 notes (recovery plan)
+
+- `Compare` marks every cell of an option that is not possible as different from the baseline, so options that cannot be done are written under the table with their reason instead. `Compare.html` with an empty text draws a dash and not the html (its text says whether there is a value); a row of buttons gives a fixed text.
+- `AiReview` has no way to say that a suggestion breaks a rule before the person approves it; the reason stands in the rationale and the server refuses. Its line "AI proposal" is fixed, also for suggestions made by rules. Library request (minor).
+- The Beacon order of the first seed has no warehouse of its own; the plan uses the one that holds most of its reservations (`shipsFrom`).
+
 ## H40 notes (supplier portal)
 
 - KLAR GAP: `src/Dialog.elm` (170 lines) is a state machine for one form in one `Modal`: open with a start state, submit, keep the command id when the answer is lost, close and give the focus back. The three forms of this slice are 60 lines each on top of it. A `Klar.Form.Dialog` with a ticket and a key would remove it from every app. Library request (gap).

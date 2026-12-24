@@ -32,7 +32,6 @@ var legacyEntries = map[string]bool{
 	"order-changes/planning-review":    true,
 	"order-changes/reject":             true,
 	"orders/cancel-remainder":          true,
-	"orders/change":                    true,
 	"orders/choose-offer":              true,
 	"orders/invoice":                   true,
 	"orders/project":                   true,

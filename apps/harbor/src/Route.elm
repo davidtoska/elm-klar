@@ -29,6 +29,7 @@ module Route exposing
     #/harbor/audit                 Audit        (needs audit.read, H25)
     #/harbor/orders                Kind "orders"
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
+    #/harbor/orders/o-1/recovery   Recovery "o-1"  (the recovery plan, H41)
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
     #/harbor/products/new          Item "products" "new"      (the product form, H28)
@@ -66,6 +67,7 @@ type Page
     | Print String String
     | PortalOffer String
     | PortalOrder String
+    | Recovery String
     | Kind String
     | Item String String
     | Edit String String
@@ -260,6 +262,9 @@ pageOf segments =
             else
                 NotFound (name ++ "/" ++ id)
 
+        [ "orders", id, "recovery" ] ->
+            Recovery id
+
         [ "customers", id, "edit" ] ->
             Edit "customers" id
 
@@ -307,6 +312,9 @@ href route =
 
                 PortalOrder id ->
                     "/portal/orders/" ++ id
+
+                Recovery id ->
+                    "/orders/" ++ id ++ "/recovery"
 
                 Kind name ->
                     "/" ++ name
@@ -375,6 +383,9 @@ kind route =
         PortalOrder _ ->
             "orders"
 
+        Recovery _ ->
+            "orders"
+
         Kind name ->
             name
 
@@ -421,6 +432,9 @@ record route =
             id
 
         PortalOrder id ->
+            id
+
+        Recovery id ->
             id
 
         Print _ id ->
@@ -476,6 +490,9 @@ title locale route =
 
         PortalOrder _ ->
             Copy.kind locale "portal"
+
+        Recovery _ ->
+            Copy.kind locale "orders"
 
         Kind name ->
             Copy.kind locale name

@@ -65,6 +65,7 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"price-changes/{id}/prices", "margin.read", s.h(pricesOf("price-changes")))
 		app.Route("GET "+p+"products/{id}/transfer-options", "stock.read", s.h((*Ctx).transferOptions))
 		app.Route("GET "+p+"products/{id}/offers", "supply.read", s.h((*Ctx).productOffers))
+		app.Route("GET "+p+"orders/{id}/recovery", "sales.read", s.h((*Ctx).recovery))
 		app.Route("GET "+p+"orders/{id}/returnable", "quality.read", s.h((*Ctx).returnable))
 		app.Route("GET "+p+"schedule", "delivery.read", s.h((*Ctx).schedule))
 		app.Route("GET "+p+"schedule/backlog", "delivery.read", s.h((*Ctx).backlog))

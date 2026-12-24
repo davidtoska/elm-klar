@@ -60,7 +60,7 @@ func deliverTo(db DB, purchase Record) string {
 	id := str(purchase.Data, "warehouse")
 	if id == "" {
 		if order, e := recordByID(db, purchase.Org, firstNonEmpty(purchase.Parent, str(purchase.Data, "order"))); e == nil {
-			id = str(order.Data, "warehouse")
+			id = shipsFrom(db, order)
 		}
 	}
 	return titleOf(db, purchase.Org, id, "")

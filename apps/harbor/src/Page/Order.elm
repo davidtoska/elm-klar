@@ -20,6 +20,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Order as O
 import Copy.Quotation as Q
+import Copy.Recovery
 import Copy.Sales as T
 import Copy.Sourcing as S
 import Copy.Work as W
@@ -318,11 +319,29 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "orders"), label = Copy.kind ctx.locale "orders" }
-            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq", "release-reservation", "move-reservation" ])) detail.actions)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> recoveryLink ctx detail order ++ requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq", "release-reservation", "move-reservation", "review-recovery" ])) detail.actions)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config model))
         ]
+
+
+{-| An open order with something missing has a recovery plan (H41).
+-}
+recoveryLink : Context -> Detail -> OrderView -> List (Html msg)
+recoveryLink ctx detail order =
+    if order.short > 0 && List.member detail.record.status [ "confirmed", "fulfilling", "on hold" ] then
+        [ Button.view
+            [ Button.secondary
+            , Button.id "order-recovery"
+            , Button.href (Link.internal (Route.href (Route.Route ctx.user.actor.org (Route.Recovery detail.record.id))))
+            , Button.settings ctx.settings
+            ]
+            (Copy.Recovery.title ctx.locale)
+        ]
+
+    else
+        []
 
 
 {-| The first line that is short leads to a request for offers with what is missing.

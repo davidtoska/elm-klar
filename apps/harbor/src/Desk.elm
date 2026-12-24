@@ -21,6 +21,7 @@ import Page.InvoiceParts as Parts
 import Page.Matching
 import Page.People
 import Page.Policies
+import Page.Recovery
 import Page.Reports
 import Page.Schedule
 import Page.Search
@@ -50,6 +51,7 @@ type alias Model =
     , pricing : Pricing.Model
     , sourcing : Sourcing.Model
     , vendor : Page.Vendor.Model
+    , recovery : Page.Recovery.Model
     , work : Page.Work.Model
     }
 
@@ -71,6 +73,7 @@ type Msg
     | PricingMsg Pricing.Msg
     | SourcingMsg Sourcing.Msg
     | VendorMsg Page.Vendor.Msg
+    | RecoveryMsg Page.Recovery.Msg
     | WorkMsg Page.Work.Msg
 
 
@@ -95,7 +98,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, catalogue = Catalogue.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, vendor = Page.Vendor.init, quality = Quality.init, pricing = Pricing.init }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, catalogue = Catalogue.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, vendor = Page.Vendor.init, recovery = Page.Recovery.init, quality = Quality.init, pricing = Pricing.init }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -122,6 +125,12 @@ discuss env screen model =
                     | discussion = d
                     , sourcing = Sourcing.leave screen model.sourcing
                     , vendor = Page.Vendor.leave screen model.vendor
+                    , recovery =
+                        if screen == ShowRecovery then
+                            model.recovery
+
+                        else
+                            Page.Recovery.leave model.recovery
                     , quality = Quality.leave screen model.quality
                     , pricing = Pricing.leave screen model.pricing
                     , catalogue = Catalogue.leave screen model.catalogue
@@ -151,7 +160,7 @@ created screen model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue || Page.Vendor.isDirty model.vendor
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue || Page.Vendor.isDirty model.vendor || Page.Recovery.isDirty model.recovery
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -223,6 +232,9 @@ enterOther env screen model =
         Nothing ->
             if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
                 Page.Vendor.enter (vendorEnv env) screen model.vendor |> Maybe.map (vendorDid model)
+
+            else if screen == ShowRecovery then
+                Page.Recovery.enter (vendorEnv env) model.recovery |> recoveryDid model |> Just
 
             else
                 Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
@@ -304,6 +316,19 @@ vendorDid model ( vendor, cmd, out ) =
             Stay
 
         Page.Vendor.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+recoveryDid : Model -> ( Page.Recovery.Model, Cmd Page.Recovery.Msg, Page.Recovery.Out ) -> ( Model, Cmd Msg, Out )
+recoveryDid model ( recovery, cmd, out ) =
+    ( { model | recovery = recovery }
+    , Cmd.map RecoveryMsg cmd
+    , case out of
+        Page.Recovery.Stay ->
+            Stay
+
+        Page.Recovery.SignedOut failure ->
             SignedOut failure
     )
 
@@ -558,6 +583,9 @@ update env msg model =
         VendorMsg inner ->
             Page.Vendor.update (vendorEnv env) inner model.vendor |> vendorDid model
 
+        RecoveryMsg inner ->
+            Page.Recovery.update (vendorEnv env) inner model.recovery |> recoveryDid model
+
         CatalogueMsg inner ->
             Catalogue.update env inner model.catalogue |> catalogueDid model
 
@@ -692,6 +720,9 @@ overlays ctx screen model =
             else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
                 Page.Vendor.overlays ctx screen model.vendor |> List.map (Overlay.map VendorMsg)
 
+            else if screen == ShowRecovery then
+                Page.Recovery.overlays ctx model.recovery |> List.map (Overlay.map RecoveryMsg)
+
             else
                 []
 
@@ -744,6 +775,9 @@ view ctx toMsg config scope screen model =
 
             else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
                 Page.Vendor.view ctx screen model.vendor |> Html.map (VendorMsg >> toMsg)
+
+            else if screen == ShowRecovery then
+                Page.Recovery.view ctx model.recovery |> Html.map (RecoveryMsg >> toMsg)
 
             else
                 Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing

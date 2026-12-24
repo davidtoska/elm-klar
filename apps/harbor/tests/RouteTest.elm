@@ -19,7 +19,7 @@ routes =
         , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
         , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
         , [ Route "harbor" (Item "customers" "new"), Route "harbor" (Edit "customers" "harbor-customer-beacon") ]
-        , [ Route "harbor" Portal, Route "harbor" (PortalOffer "harbor-quotation-1"), Route "cove" (PortalOrder "cove-order-1") ]
+        , [ Route "harbor" Portal, Route "harbor" (PortalOffer "harbor-quotation-1"), Route "cove" (PortalOrder "cove-order-1"), Route "harbor" (Recovery "harbor-order-1") ]
         , [ Route "harbor" (NotFound "nowhere"), Route "harbor" (NotFound "orders/a/b"), Route "harbor" (NotFound "work/extra") ]
         ]
 

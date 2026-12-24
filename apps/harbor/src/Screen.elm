@@ -5,6 +5,7 @@ module Screen exposing (Screen(..), isNoAccess, screenOf, title)
 
 import Api exposing (User)
 import Copy
+import Copy.Recovery
 import Copy.Shell as Shell
 import Klar.Locale exposing (Locale)
 import Route exposing (Route)
@@ -37,6 +38,7 @@ type Screen
     | ShowPortalOrder
     | ShowPortalRequest
     | ShowPortalPurchase
+    | ShowRecovery
     | ShowStockLevels
     | ShowBatch
     | ShowLedger
@@ -134,6 +136,13 @@ allowedScreen user route =
 
         Route.PortalOrder _ ->
             ShowPortalOrder
+
+        Route.Recovery _ ->
+            if List.member user.actor.role [ "customer", "supplier" ] then
+                ShowNoAccess "sales.read"
+
+            else
+                ShowRecovery
 
         Route.Report "receivables" ->
             if List.member "finance.read" user.permissions then
@@ -340,6 +349,9 @@ title locale screen route recordTitle =
 
         ( ShowNoAccess _, _ ) ->
             Shell.noAccessTitle locale
+
+        ( ShowRecovery, _ ) ->
+            Copy.Recovery.title locale
 
         ( _, Just name ) ->
             if Route.record route /= "" then

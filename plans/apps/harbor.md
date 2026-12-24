@@ -1861,7 +1861,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   `checkInvariants` is empty after a move.
   Built as `products.transfer`, `orders.release-reservation` and `orders.move-reservation` (the last
   two planner and manager), with one dialog "Release or move" on the product.
-- [x] **H40 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
+- [x] **H40 14e2e1c1 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
   `report-delay` with a new date (raises the order exception `supplier delay` and a work item for
   the buyer). Client: the supplier's portal home, answer a request for offers (money and date
   form), acknowledge a purchase, report a delay. Tests: the two H40 tests; browser J26. Done when:
@@ -1871,9 +1871,11 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   the buyer (asserted through the API).
   Built on the addresses staff use (`/rfqs/{id}`, `/purchases/{id}`): a supplier gets its own page there.
   `delay` stays for the buyer and the simulator, `report-delay` is the supplier's.
-- [ ] **H41 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
+- [x] **H41 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
   wrong proposals. Client: `Page/Recovery.elm`. Tests: the two H41 tests and the existing AI
   tests; browser J27. Done when: those pass; the banner "no model is called" is on the screen.
+  Built with one plan per order line; the suggestions are worked out on reading, and a rejection is kept as
+  a `proposals` record. Options that cannot be done are listed under the comparison with the reason.
 - [ ] **H42 Price import.** Last of the plan: Fleet F30 is the main CSV import among the ten apps,
   so this one adds least. Needs: H37, and H38-H41 `[x]`. Server: mapping, number format, `exclude-rows`, a
   20 000-row test. Client: `Page/ImportPrices.elm` (five `Form` steps). Tests:
