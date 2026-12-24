@@ -67,7 +67,8 @@ func openStoreWith(driverName, filename string) (*store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open(driverName, filename+"?_txlock=immediate&_pragma=busy_timeout(5000)")
+	// 64 MB of pages: a year of the full company is read by the reports, and 2 MB would read it twice.
+	db, err := sql.Open(driverName, filename+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=cache_size(-65536)&_pragma=temp_store(2)")
 	if err != nil {
 		return nil, err
 	}

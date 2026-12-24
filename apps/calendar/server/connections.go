@@ -35,13 +35,13 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 		return
 	}
 	defer tx.Rollback()
-	cookie, e := q.r.Cookie("calendar_session")
+	cookie, e := q.r.Cookie(sessionCookie)
 	var email string
 	if e != nil {
 		sendError(w, q.r, apiError(401, "authError", "Sign in first."))
 		return
 	}
-	if err = tx.QueryRow("SELECT email FROM sessions WHERE token=?", cookie.Value).Scan(&email); err != nil {
+	if email, err = sessionUser(tx, cookie.Value, a.sessionSince()); err != nil || email == "" {
 		sendError(w, q.r, apiError(401, "authError", "Sign in first."))
 		return
 	}

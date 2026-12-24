@@ -383,23 +383,3 @@ func backfillAggregateTables(tx *sql.Tx) error {
 	}
 	return nil
 }
-
-// sessionUser is the address a session token belongs to, or "" for an unknown token.
-func sessionUser(tx *sql.Tx, token string) (string, error) {
-	var email string
-	err := tx.QueryRow("SELECT email FROM sessions WHERE token=?", token).Scan(&email)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	return email, err
-}
-
-func insertSession(tx *sql.Tx, token, email string, createdUtc int64) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO sessions(token,email,created_utc) VALUES(?,?,?)", token, email, createdUtc)
-	return err
-}
-
-func deleteSession(tx *sql.Tx, token string) error {
-	_, err := tx.Exec("DELETE FROM sessions WHERE token=?", token)
-	return err
-}

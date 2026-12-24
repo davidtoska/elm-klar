@@ -80,13 +80,13 @@ func (a *application) serveWorkplace(w http.ResponseWriter, q *request) {
 		return
 	}
 	defer tx.Rollback()
-	cookie, e := q.r.Cookie("calendar_session")
+	cookie, e := q.r.Cookie(sessionCookie)
 	if e != nil {
 		sendError(w, q.r, workError(401, "Sign in first."))
 		return
 	}
 	var raw string
-	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=?", cookie.Value).Scan(&raw); err != nil {
+	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=? AND sessions.created_utc>?", sessionKey(cookie.Value), a.sessionSince()).Scan(&raw); err != nil {
 		sendError(w, q.r, workError(401, "Sign in first."))
 		return
 	}

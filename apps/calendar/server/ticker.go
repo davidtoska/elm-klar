@@ -331,6 +331,9 @@ func (a *application) maintain() error {
 	if _, err := a.store.extendHorizon(a.clock()); err != nil {
 		return err
 	}
+	if _, err := a.store.db.Exec("DELETE FROM sessions WHERE created_utc<=?", a.sessionSince()); err != nil {
+		return err
+	}
 	_, err := a.store.db.Exec("DELETE FROM api_idempotency WHERE at<?", a.clock().Add(-idempotencyAge).UnixMilli())
 	return err
 }

@@ -84,7 +84,7 @@ func eventDetailRoute(c *Ctx) (any, error) {
 		calID = c.user.Email
 	}
 	missing := newProblem(404, "notFound", c.say("notFound"))
-	cals, err := readCalendars(c.tx)
+	cals, err := readCalendars(c.tx, c.user.Email, calID)
 	if err != nil {
 		return nil, err
 	}

@@ -74,7 +74,7 @@ func writeTarget(c *Ctx, calID string) (*calendar, string, error) {
 	if calID == "" || calID == "primary" {
 		calID = c.user.Email
 	}
-	cals, err := readCalendars(c.tx)
+	cals, err := readCalendars(c.tx, c.user.Email, calID)
 	if err != nil {
 		return nil, "", err
 	}

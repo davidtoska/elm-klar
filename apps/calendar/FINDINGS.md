@@ -333,3 +333,12 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `TimeGrid` does not know its own width, so every application that has a week view must listen to the window and choose the span; a span "as many days as fit" would save the subscription, the message and the rule.
 - The grid's keyboard help is five lines above the grid on a phone, where nobody has the keys.
 - An exposed type with constructors cannot be passed on from another module, so splitting a page's module moves its state and functions, not its `Msg`.
+
+## N22, Speed and sessions (24 Dec 2026)
+
+- The full size had never been asked for a week: it took 2.6 s, because the range had an end but no beginning, so every past occurrence of a calendar was read. "Nothing is longer than 32 days, and what is has its own index" gives the range a beginning; the week now takes about 10 ms.
+- Small seeds hide this completely: every address was under 10 ms at `--seed-size small`. Measure at the full size before a slice is called done.
+- SQLite's default page cache of 2 MB is far below a year of the company; 64 MB halved the reports.
+- An index on `fold(name)` works because the function is registered as deterministic; the SQLite command line cannot write to that table any more, because it does not have the function.
+- `SameSite=Strict` and a sign-in at another site do not go together without a page in between.
+- Tests that move the server's clock by months must move the sessions too (`setClock`), now that a session has an end.

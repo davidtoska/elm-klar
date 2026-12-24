@@ -11,7 +11,7 @@ import (
 func roomOffice(t *testing.T) viewPeople {
 	t.Helper()
 	p := roomHost(t)
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 8, 7, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 8, 7, 0, 0, 0, time.UTC))
 	db := p.h.app.store.db
 	if _, err := db.Exec("INSERT INTO sites(id,name,city,zone,country) VALUES('bergen','Bergen','Bergen','Europe/Oslo','NO')"); err != nil {
 		t.Fatal(err)

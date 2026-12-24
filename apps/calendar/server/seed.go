@@ -129,7 +129,7 @@ func (s *store) initSeedHorizon() error {
 // recreates a missing one (a seed that stopped half way). Same definitions as the migrations.
 var deferredIndexes = []struct{ name, sql string }{
 	{"occurrences_calendar_start", "CREATE INDEX IF NOT EXISTS occurrences_calendar_start ON occurrences(calendar_id,start_utc)"},
-	{"occurrences_start", "CREATE INDEX IF NOT EXISTS occurrences_start ON occurrences(start_utc)"},
+	{"occurrences_window", "CREATE INDEX IF NOT EXISTS occurrences_window ON occurrences(start_utc,calendar_id,event_id,end_utc,busy,all_day,local_date)"},
 	{"occurrences_calendar_end", "CREATE INDEX IF NOT EXISTS occurrences_calendar_end ON occurrences(calendar_id,end_utc)"},
 	{"event_attendees_response", "CREATE INDEX IF NOT EXISTS event_attendees_response ON event_attendees(email,response)"},
 }

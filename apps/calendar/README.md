@@ -273,6 +273,53 @@ The editor also copies these: `LeaveGuard` in `Main` (`LinkClicked`, `GuardMsg`,
 
 `events_write.go` answers `POST api/events`, `PATCH` and `DELETE api/events/<cal>/<id>` and `GET api/events/<cal>/<id>/edit` in the editor's own shape (wall clock plus zone, inclusive all-day dates, guests with `team:`/`department:` groups); the record it stores stays Google-shaped, so the legacy routes and the quick dialog read the same events. Field errors are 422 with `fields` keyed by the body's names (the `serverKey`s the `Form.Spec` will use), a stale `version` is 409 `conflict` with `current` in the same shape the edit read gives (what `ConflictResolver` needs), and every write is idempotent through the route table. `people_api.go` answers `GET api/people?q=&groups=1` for the guest picker. Go tests: `events_test.go` (seven tests of the plan).
 
+### Speed at the full size (N22)
+
+`node scripts/perf.mjs` seeds the full company in a temporary folder, starts the server on it and asks each address seven times over HTTP; `--small` tries the script and `--no-fail` always ends with 0. Measured 24 December 2026 at all within budget, on a development machine that ran other builds at the same time:
+
+| Request | Median (slowest), ms | Budget, ms |
+| --- | --- | --- |
+| server start on an existing database (first start with seeding: 43.7 s) | 106 | 2000 |
+| sign-in request | 137 | 1000 |
+| events, page 1 (1123 rows) | 69 (76) | 100 |
+| events, last page | 59 (67) | 250 |
+| events, with q=plan | 56 (69) | 250 |
+| people, page 1 (5006 rows) | 4 (5) | 100 |
+| people, last page | 8 (10) | 250 |
+| people, with q=an | 10 (13) | 250 |
+| rooms, page 1 (80 rows) | 14 (17) | 100 |
+| rooms, last page | 16 (17) | 250 |
+| rooms, with q=oslo | 3 (3) | 250 |
+| invitations, page 1 (6 rows) | 12 (13) | 100 |
+| invitations, last page | 10 (13) | 250 |
+| invitations, with q=plan | 5 (7) | 250 |
+| room requests, page 1 (12 rows) | 17 (18) | 100 |
+| room requests, last page | 16 (20) | 250 |
+| room requests, with q=plan | 3 (4) | 250 |
+| notifications, page 1 (0 rows) | 2 (2) | 100 |
+| notifications, last page | 2 (2) | 250 |
+| notifications, with q=plan | 2 (2) | 250 |
+| audit log, page 1 (20000 rows) | 11 (14) | 100 |
+| audit log, last page | 12 (15) | 250 |
+| audit log, with q=ada | 65 (67) | 250 |
+| calendar, a week of 40 calendars (11 of them listed) | 19 (21) | 100 |
+| calendar, a month of them | 61 (66) | 200 |
+| free/busy, 8 people for 14 days | 19 (25) | 150 |
+| suggested times for 8 people | 10 (13) | 300 |
+| rooms board, one day | 12 (14) | 100 |
+| Google-shaped range, one week | 14 (36) | 150 |
+| search "plan" | 64 (73) | 250 |
+| meeting report, 366 days | 441 (713) | 500 |
+| room report, 12 weeks | 139 (387) | 300 |
+| workplace | 41 (42) | 300 |
+| changes poll | 4 (6) | 100 |
+| Google-shaped write | 24 (37) | 150 |
+| write of a weekday series | 53 (297) | 150 |
+
+The report on 366 days joins every meeting of a year. Its query alone took 290 ms when the machine was quiet and up to 700 ms when it was not, so measure it on an idle machine before you judge it.
+
+`server/perf_test.go` holds wider limits at the same size (`go test ./server -run 'TestListBudgets|TestOccurrenceRangeBudget|TestLegacyWriteBudget|TestDefaultListsUseIndexes'`, about a minute; skipped with `-short`). `TestDefaultListsUseIndexes` asks SQLite for the plan of the first page of every list and refuses one that reads a table of more than 1 000 rows without an index. Set `CALENDAR_PERF_DB=<file>` to seed once and use the file again while you work on a query.
+
 ### Against the bar
 
 Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):

@@ -111,7 +111,13 @@ func readableEvents(c *Ctx, items []any) (map[string]bool, error) {
 	if len(ids) == 0 {
 		return readable, nil
 	}
-	cals, err := readCalendars(c.tx)
+	owners := []string{}
+	for _, id := range ids {
+		if cut := strings.LastIndex(id, "/"); cut > 0 {
+			owners = append(owners, id[:cut])
+		}
+	}
+	cals, err := readCalendars(c.tx, c.user.Email, owners...)
 	if err != nil {
 		return nil, err
 	}

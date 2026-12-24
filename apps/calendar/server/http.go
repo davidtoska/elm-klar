@@ -163,8 +163,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.d, q.tx = d, tx
-	if cookie, err := r.Cookie("calendar_session"); err == nil {
-		email, err := sessionUser(tx, cookie.Value)
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		email, err := sessionUser(tx, cookie.Value, a.sessionSince())
 		if err != nil {
 			sendError(w, r, err)
 			return
@@ -234,7 +234,7 @@ func (a *application) session(q *request, u *user) error {
 		return err
 	}
 	q.changed = true
-	q.cookie = &http.Cookie{Name: "calendar_session", Value: token, Path: a.prefix + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 2592000}
+	q.cookie = a.cookieOf(token, int(sessionAge.Seconds()))
 	return nil
 }
 func requireRole(c *calendar, u *user, minimum string) (string, error) {

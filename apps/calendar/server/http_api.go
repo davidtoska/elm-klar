@@ -178,13 +178,13 @@ func (a *application) serveAPI(w http.ResponseWriter, r *http.Request, path stri
 }
 
 // authenticate resolves the session cookie to a principal inside the transaction.
-func authenticate(tx *sql.Tx, r *http.Request) (*principal, error) {
-	cookie, err := r.Cookie("calendar_session")
+func authenticate(tx *sql.Tx, r *http.Request, since int64) (*principal, error) {
+	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
 		return nil, sql.ErrNoRows
 	}
 	var raw string
-	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=?", cookie.Value).Scan(&raw); err != nil {
+	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=? AND sessions.created_utc>?", sessionKey(cookie.Value), since).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var u user
@@ -229,7 +229,7 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 	defer tx.Rollback()
 	c.tx = tx
 	if rt.permission != permNone {
-		user, err := authenticate(tx, c.r)
+		user, err := authenticate(tx, c.r, a.sessionSince())
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return fail(newProblem(401, "unauthenticated", c.say("unauthenticated")))

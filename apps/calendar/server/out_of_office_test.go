@@ -69,7 +69,7 @@ func TestOutOfOfficeAutoDeclines(t *testing.T) {
 
 func TestOutOfOfficeRules(t *testing.T) {
 	p := viewHost(t)
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))
 	for _, bad := range [][3]string{{"", "2027-03-10", "from"}, {"2027-03-10", "x", "to"}, {"2027-03-10", "2027-03-09", "to"}, {"2027-02-28", "2027-03-02", "from"}, {"2027-03-10", "2028-03-10", "to"}} {
 		fields := obj(p.away(p.gus, bad[0], bad[1], "", 422)["fields"])
 		check(t, fields[bad[2]] != nil, "the field is named: "+bad[0]+" "+bad[1])
@@ -118,7 +118,8 @@ func TestReminderFiresOnce(t *testing.T) {
 	p := viewHost(t)
 	start := time.Date(2027, 3, 10, 9, 0, 0, 0, time.UTC) // 10:00 in Oslo
 	at := start.Add(-11 * time.Minute)
-	p.h.app.now = func() time.Time { return at }
+	p.h.setClock(at)
+	p.h.app.now = func() time.Time { return at } // and it follows at from here
 	id := str(invite(p, "Budget", nil)["id"])
 	remind := func(want int, about string) {
 		t.Helper()

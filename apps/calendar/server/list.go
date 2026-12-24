@@ -29,6 +29,9 @@ type listSpec struct {
 	args                    []any
 }
 
+// listQuery, when a test sets it, is told the query of every page (perf_test.go asks for its plan).
+var listQuery func(text string, args []any)
+
 // Page is the answer of every paged list.
 type Page struct {
 	Items    []any `json:"items"`
@@ -164,8 +167,12 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 		return nil, err
 	}
 	order := l.sorts[sortKey] + " " + dir + ", " + l.pk + " " + dir
-	rows, err := c.tx.Query("SELECT "+l.columns+" FROM "+l.from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",
-		append(append([]any{}, l.args...), pageSize, (page-1)*pageSize)...)
+	text := "SELECT " + l.columns + " FROM " + l.from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
+	args := append(append([]any{}, l.args...), pageSize, (page-1)*pageSize)
+	if listQuery != nil {
+		listQuery(text, args)
+	}
+	rows, err := c.tx.Query(text, args...)
 	if err != nil {
 		return nil, err
 	}

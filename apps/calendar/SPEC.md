@@ -102,7 +102,7 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
   `metadata.state_version`, a random value that triggers on `users`, `calendars` and
   `preferences` renew on every row change by any writer or process. `store.cachedState` reuses
   the rows read before while the version is unchanged. Sessions are not in the aggregate:
-  `sessionUser`, `insertSession`, `deleteSession` by SQL; `--import-json` still reads the old
+  `sessionUser`, `insertSession`, `deleteSession` by SQL (`sessions.go`; the table holds the SHA-256 of the token since N22); `--import-json` still reads the old
   `sessions` field (`legacyStore`).
 - Limits: length 5 minutes to 31 days, title 300 characters, 500 attendees, `COUNT` at most 730,
   start at most 18 months ahead.
@@ -280,7 +280,7 @@ See plan section 0.1; `server/contract_test.go` asserts its HTTP items in second
 (`TestFrozenLaunchContract`, `TestLegacyRoutesStillAnswer`). Launch flags `--addr --assets --db
 --prefix --import-json --google-client-id --demo`; stdout `Calendar on http://<addr><prefix>/` then
 `Northstar ready at http://<addr>`; every request URL in Elm is relative; the cookie
-`calendar_session` has `Path=<prefix>/` and `HttpOnly`; `config.json` `demo` has exactly six
+`calendar_session` has `Path=<prefix>/`, `HttpOnly` and, since N22, `SameSite=Strict`; `config.json` `demo` has exactly six
 entries; `employee0001@example.test` is a directory row only; `api/workplace` reports 5 006
 employees and 30 000 tasks, 25 per page.
 
@@ -315,3 +315,5 @@ Added in N21 (24 Dec 2026), on the client only: a window under 700 pixels shows 
 Added in N20 (24 Dec 2026): a request is answered in the language the signed-in person has chosen (`preferences.locale`), otherwise by `Accept-Language`. The sentences of the older routes stay English in the code; `server/messages_legacy.go` holds the Norwegian for each, and `TestLegacyMessagesAreTranslated` reads the source and fails for a sentence without one. A holiday of `api/occurrences` has `holiday`, its code, and the client writes its name. An item of `api/collaboration` has `code` and `data` as in `api/notifications`.
 
 Added in N11b (24 Dec 2026), in `server/rooms_admin.go`: GET `api/rooms` and `api/rooms/export.csv` (`room.read`; list contract, filters `site`, `policy`, `active`, `minSeats`, `features`), GET `api/rooms/<id>?date=` (the accepted bookings of a day of the site, each with `localStart`, `localEnd` and `private`; `history` only for `room.manage` or `audit.read`), POST `api/rooms`, PATCH `api/rooms/<id>` with `version` and POST `api/rooms/deactivate` with `{ids}` or `{query, except}` (`room.manage`, audited). A name is unique per site without regard to case. A room out of use is not offered in the picker or on the board and keeps its bookings. `api/sites` names the `floors` of each site. Literal paths are matched before paths with a parameter.
+
+Added in N22 (24 Dec 2026): the table `sessions` holds only the hash of a token (migration "hashed sessions" hashes the ones that exist, so nobody is signed out), a session is refused 30 days after it began, and the timer deletes the old ones. The cookie is `SameSite=Strict`; Google's answer therefore arrives without it, and `auth/google/callback` first sends a small page that asks for the same address once more from the site itself. Migration "range indexes": a range of the calendar reads only the occurrences that begin at most 32 days before it, and the few longer ones through an index of their own (`occurrences_long`); invitations are found from the person; a search begins with the words. A request reads only the calendars that are shared with the person, that invite them or that the request names.

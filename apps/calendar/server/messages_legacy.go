@@ -18,9 +18,9 @@ type languageKey struct{}
 // connection.
 func (a *application) withLanguage(r *http.Request) *http.Request {
 	lang := langOf(r)
-	if cookie, err := r.Cookie("calendar_session"); err == nil {
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		var chosen string
-		err = a.store.db.QueryRow(`SELECT COALESCE(json_extract(u.preferences,'$.locale'),'') FROM sessions s JOIN user_settings u ON u.email=s.email WHERE s.token=?`, cookie.Value).Scan(&chosen)
+		err = a.store.db.QueryRow(`SELECT COALESCE(json_extract(u.preferences,'$.locale'),'') FROM sessions s JOIN user_settings u ON u.email=s.email WHERE s.token=? AND s.created_utc>?`, sessionKey(cookie.Value), a.sessionSince()).Scan(&chosen)
 		if err == nil && (chosen == "nb" || chosen == "en") {
 			lang = chosen
 		}

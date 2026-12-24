@@ -191,7 +191,7 @@ func eventRows(c *Ctx, l *eventList) (rows []object, truncated bool, err error) 
 	if err != nil {
 		return nil, false, err
 	}
-	cals, err := readCalendars(c.tx)
+	cals, err := readCalendars(c.tx, c.user.Email, l.occ.calendars...)
 	if err != nil {
 		return nil, false, err
 	}

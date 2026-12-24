@@ -195,6 +195,17 @@ CREATE TABLE organisation(
  working_hours TEXT NOT NULL DEFAULT '{}',
  speedy INTEGER NOT NULL DEFAULT 0,
  version INTEGER NOT NULL DEFAULT 1);`},
+	{name: "hashed sessions", after: hashSessions, sql: `
+DELETE FROM google_oauth;
+CREATE INDEX sessions_created ON sessions(created_utc);`},
+	{name: "range indexes", sql: `
+CREATE INDEX occurrences_long ON occurrences(start_utc) WHERE end_utc-start_utc>2764800;
+DROP INDEX IF EXISTS occurrences_start;
+CREATE INDEX occurrences_window ON occurrences(start_utc,calendar_id,event_id,end_utc,busy,all_day,local_date);
+CREATE INDEX event_attendees_waiting ON event_attendees(email,calendar_id,event_id) WHERE is_resource=1 AND response='needsAction';
+CREATE INDEX event_attendees_people ON event_attendees(calendar_id,event_id,email) WHERE is_resource=0;
+CREATE INDEX work_employee_name ON work_employees(fold(name),email);
+CREATE INDEX work_task_project_status ON work_tasks(project,status);`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

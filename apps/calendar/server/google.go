@@ -79,16 +79,15 @@ func (a *application) unseal(email, raw string) (googleCredentials, error) {
 	return c, err
 }
 func (a *application) googleEmail(r *http.Request) (string, string, error) {
-	c, err := r.Cookie("calendar_session")
+	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return "", "", apiError(401, "authError", "Sign in first.")
 	}
-	var email string
-	err = a.store.db.QueryRow("SELECT email FROM sessions WHERE token=?", c.Value).Scan(&email)
-	if err != nil {
+	email, err := sessionUser(a.store.db, c.Value, a.sessionSince())
+	if err != nil || email == "" {
 		return "", "", apiError(401, "authError", "Sign in first.")
 	}
-	return email, c.Value, nil
+	return email, sessionKey(c.Value), nil
 }
 func jsonReply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -97,6 +96,10 @@ func jsonReply(w http.ResponseWriter, v any) {
 }
 func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 	email, session, err := a.googleEmail(q.r)
+	if err != nil && len(q.parts) == 4 && q.parts[3] == "callback" && q.r.Method == "GET" && q.r.URL.Query().Get("again") == "" {
+		comeBack(w, q.r)
+		return
+	}
 	if err != nil {
 		sendError(w, q.r, err)
 		return
