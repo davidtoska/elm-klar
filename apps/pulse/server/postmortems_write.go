@@ -125,8 +125,11 @@ func (s *Server) updatePostmortem(c *Ctx) (any, error) {
 	kept := map[int64]bool{}
 	for i := range b.ActionItems {
 		row, prefix := &b.ActionItems[i], "actionItems."+strconv.Itoa(i)+"."
-		if row.Status == "" {
+		if row.Status == "" { // the editor has no status: a new item is open, another keeps what it has
 			row.Status = "open"
+			if old := was[row.ID]; old != nil {
+				row.Status, row.Reason = old.Status, old.Reason
+			}
 		}
 		if row.ID != 0 && (was[row.ID] == nil || kept[row.ID]) {
 			f[prefix+"title"] = c.Say("This action item is not in the postmortem any more.", "Dette tiltaket finnes ikke lenger i etteranalysen.")

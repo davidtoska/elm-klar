@@ -19,6 +19,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Live
 import Page.PublicStatus as PublicStatus
@@ -500,6 +501,13 @@ carryOut out ( model, cmd ) =
             let
                 ( toasts, toastCmd ) =
                     Toast.push [ Toast.tone tone, Toast.message text, Toast.settings model.settings ] model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+
+        Undoable text undo ->
+            let
+                ( toasts, toastCmd ) =
+                    Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action (Copy.undo (Settings.locale model.settings)) (PageMsg (Pages.undo undo)), Toast.settings model.settings ] model.toasts
             in
             ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
 

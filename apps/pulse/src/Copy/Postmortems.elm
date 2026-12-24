@@ -1,30 +1,53 @@
 module Copy.Postmortems exposing
-    ( approved
+    ( addItem
+    , approved
     , aria
     , authorColumn
     , back
+    , backToOne
+    , bodyLabel
+    , bulkConfirm
+    , bulkQuestion
+    , bulkResult
     , cancel
     , causeColumn
     , causeName
+    , changed
+    , choosePerson
+    , closedColumn
     , comments
+    , confirmTitle
+    , conflictBody
     , contents
     , document
     , dueColumn
     , duration
+    , edit
+    , editTitle
+    , exportCsv
     , incidentColumn
+    , insertTimeline
     , itemColumn
     , itemStatusName
     , items
+    , itemsHint
+    , itemsLead
+    , itemsSearch
+    , itemsTitle
     , lead
+    , markDone
     , mtta
+    , newOwner
     , noChoice
     , noItems
     , noReview
     , none
+    , notDraft
     , open
     , openItemsColumn
     , openThreads
     , overdue
+    , overdueBy
     , ownerColumn
     , pick
     , print
@@ -34,16 +57,23 @@ module Copy.Postmortems exposing
     , publishWaits
     , published
     , publishedColumn
+    , quickMine
+    , reasonLabel
     , reasonNeeded
+    , reassign
     , reject
     , rejectHint
     , rejectReason
     , rejected
+    , reopen
     , requestReview
     , review
     , reviewStep
     , reviewers
     , reviewersHint
+    , save
+    , saved
+    , saving
     , searchPlaceholder
     , send
     , sent
@@ -56,9 +86,16 @@ module Copy.Postmortems exposing
     , statusColumn
     , statusName
     , teamColumn
+    , tileClosed
+    , tileOpen
+    , tileOverdue
     , title
     , titleColumn
     , ttm
+    , useTheirs
+    , whatLabel
+    , wontfix
+    , wontfixTitle
     )
 
 {-| The words of the postmortem screens (plan X4, X7).
@@ -412,3 +449,213 @@ openThreads l n =
 
     else
         pick l ("Resolve the " ++ String.fromInt n ++ " open comments before it is published.") ("Løs de " ++ String.fromInt n ++ " åpne kommentarene før den publiseres.")
+
+
+edit : Locale -> String
+edit l =
+    pick l "Edit" "Endre"
+
+
+editTitle : Locale -> String
+editTitle l =
+    pick l "Edit postmortem" "Endre etteranalyse"
+
+
+save : Locale -> String
+save l =
+    pick l "Save" "Lagre"
+
+
+saved : Locale -> String
+saved l =
+    pick l "Postmortem saved." "Etteranalysen er lagret."
+
+
+saving : Locale -> String
+saving l =
+    pick l "Saved." "Lagret."
+
+
+bodyLabel : Locale -> String
+bodyLabel l =
+    pick l "Document" "Dokument"
+
+
+insertTimeline : Locale -> String
+insertTimeline l =
+    pick l "Insert timeline" "Sett inn tidslinje"
+
+
+addItem : Locale -> String
+addItem l =
+    pick l "Add action item" "Legg til tiltak"
+
+
+itemsHint : Locale -> String
+itemsHint l =
+    pick l "What must be done so it does not happen again, by whom and when." "Hva som må gjøres så det ikke skjer igjen, av hvem og når."
+
+
+notDraft : Locale -> String
+notDraft l =
+    pick l "Only a draft can be edited. This one is in review or published." "Bare et utkast kan endres. Denne er til gjennomgang eller publisert."
+
+
+conflictBody : Locale -> String
+conflictBody l =
+    pick l "Someone else saved this postmortem while you were writing. Your text is still here. Use their version, or copy what you need first." "Noen andre lagret etteranalysen mens du skrev. Teksten din er fortsatt her. Bruk deres versjon, eller kopier det du trenger først."
+
+
+useTheirs : Locale -> String
+useTheirs l =
+    pick l "Use their version" "Bruk deres versjon"
+
+
+backToOne : Locale -> String
+backToOne l =
+    pick l "Back to the postmortem" "Tilbake til etteranalysen"
+
+
+itemsTitle : Locale -> String
+itemsTitle l =
+    pick l "Action items" "Tiltak"
+
+
+itemsLead : Locale -> String
+itemsLead l =
+    pick l "What the postmortems asked for: the open ones first, by due date." "Det etteranalysene ba om: de åpne først, etter frist."
+
+
+itemsSearch : Locale -> String
+itemsSearch l =
+    pick l "Search action items" "Søk i tiltak"
+
+
+tileOpen : Locale -> String
+tileOpen l =
+    pick l "Open" "Åpne"
+
+
+tileOverdue : Locale -> String
+tileOverdue l =
+    pick l "Overdue" "Forfalt"
+
+
+tileClosed : Locale -> String
+tileClosed l =
+    pick l "Closed in 30 days" "Lukket på 30 dager"
+
+
+quickMine : Locale -> String
+quickMine l =
+    pick l "Mine" "Mine"
+
+
+closedColumn : Locale -> String
+closedColumn l =
+    pick l "Closed" "Lukket"
+
+
+markDone : Locale -> String
+markDone l =
+    pick l "Mark done" "Merk som ferdig"
+
+
+reopen : Locale -> String
+reopen l =
+    pick l "Reopen" "Åpne igjen"
+
+
+whatLabel : Locale -> String
+whatLabel l =
+    pick l "What should be done" "Hva som skal gjøres"
+
+
+wontfix : Locale -> String
+wontfix l =
+    pick l "Won't fix" "Gjøres ikke"
+
+
+reassign : Locale -> String
+reassign l =
+    pick l "Reassign" "Gi til en annen"
+
+
+wontfixTitle : Locale -> String
+wontfixTitle l =
+    pick l "Why will it not be done?" "Hvorfor blir det ikke gjort?"
+
+
+reasonLabel : Locale -> String
+reasonLabel l =
+    pick l "Reason" "Begrunnelse"
+
+
+newOwner : Locale -> String
+newOwner l =
+    pick l "New owner" "Ny eier"
+
+
+choosePerson : Locale -> String
+choosePerson l =
+    pick l "Choose a person." "Velg en person."
+
+
+exportCsv : Locale -> String
+exportCsv l =
+    pick l "Export CSV" "Eksporter CSV"
+
+
+bulkConfirm : Locale -> String
+bulkConfirm l =
+    pick l "Change them all" "Endre alle"
+
+
+changed : Locale -> String
+changed l =
+    pick l "Action item changed." "Tiltaket er endret."
+
+
+confirmTitle : Locale -> String
+confirmTitle l =
+    pick l "Change every match?" "Endre alle treff?"
+
+
+overdueBy : Locale -> Int -> String
+overdueBy l days =
+    if days == 1 then
+        pick l "1 day overdue" "1 dag over fristen"
+
+    else
+        pick l (String.fromInt days ++ " days overdue") (String.fromInt days ++ " dager over fristen")
+
+
+{-| What a bulk action did: how many items it changed, by action (`done`, `open`, `assign`).
+-}
+bulkResult : Locale -> String -> Int -> String
+bulkResult l action n =
+    let
+        count =
+            String.fromInt n
+
+        counted =
+            if n == 1 then
+                pick l "1 action item" "1 tiltak"
+
+            else
+                pick l (count ++ " action items") (count ++ " tiltak")
+    in
+    case action of
+        "done" ->
+            pick l ("Marked " ++ counted ++ " done.") ("Merket " ++ counted ++ " som ferdig.")
+
+        "open" ->
+            pick l ("Reopened " ++ counted ++ ".") ("Åpnet " ++ counted ++ " igjen.")
+
+        _ ->
+            pick l ("Gave " ++ counted ++ " to a new owner.") ("Ga " ++ counted ++ " til en ny eier.")
+
+
+bulkQuestion : Locale -> Int -> String
+bulkQuestion l n =
+    pick l ("This changes the " ++ String.fromInt n ++ " action items that match the filter.") ("Dette endrer de " ++ String.fromInt n ++ " tiltakene som passer filteret.")

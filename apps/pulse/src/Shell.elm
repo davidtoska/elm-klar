@@ -67,6 +67,7 @@ shortcuts settings messages pageKeys =
     , goTo 'l' Route.Logs (Logs.navLogs l)
     , goTo 'r' Route.AlertRules (Alerts.navRules l)
     , goTo 'm' Route.Postmortems (Route.title l Route.Postmortems)
+    , goTo 't' Route.ActionItems (Route.title l Route.ActionItems)
     , goTo 'o' Route.OnCall (Route.title l Route.OnCall)
     , goTo 'f' Route.Search (Find.goToSearch l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
@@ -98,7 +99,7 @@ navigation ctx =
               else
                 []
             , if ctx.can "incident.read" then
-                [ item Route.Incidents (Incidents.navIncidents l) Icon.alertOctagon, item Route.Postmortems (Route.title l Route.Postmortems) Icon.fileText ]
+                [ item Route.Incidents (Incidents.navIncidents l) Icon.alertOctagon, item Route.Postmortems (Route.title l Route.Postmortems) Icon.fileText, item Route.ActionItems (Route.title l Route.ActionItems) Icon.checkSquare ]
 
               else
                 []

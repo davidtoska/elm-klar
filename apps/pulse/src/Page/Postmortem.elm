@@ -420,6 +420,11 @@ actions ctx model d =
         [ Just (Link.view [ Link.id "print-postmortem", Link.settings ctx.settings ] (Link.internal (Route.href (Route.PrintPostmortem model.id))) (Copy.print l))
         , Just (Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Incident d.row.number))) (Incidents.label d.row.number))
         , if d.row.status == "draft" && ctx.can "postmortem.edit" then
+            Just (Button.view [ Button.id "edit-postmortem", Button.href (Link.internal (Route.href (Route.PostmortemEdit model.id))), Button.settings ctx.settings ] (Copy.edit l))
+
+          else
+            Nothing
+        , if d.row.status == "draft" && ctx.can "postmortem.edit" then
             Just (Button.view [ Button.primary, Button.id "request-review", Button.onClick (Open "request-review" Reviewers), Button.settings ctx.settings ] (Copy.requestReview l))
 
           else

@@ -1,17 +1,21 @@
-module Pages exposing (Msg, Page, carryDraft, fixed, isDirty, none, open, printView, shortcuts, styleSettings, subscriptions, update, urlChanged, view)
+module Pages exposing (Msg, Page, carryDraft, fixed, isDirty, none, open, printView, shortcuts, styleSettings, subscriptions, undo, update, urlChanged, view)
 
 {-| The pages that keep a model: which one is shown, its messages, and the step from a route to a
 page. Main keeps the session, the shell and the guard; this module keeps it under its size limit
 (plan S4: Main under 600 lines).
 -}
 
-import Context exposing (Context, Out)
+import Api
+import Context exposing (Context, Out(..), Undo)
+import Copy
 import Html exposing (Html)
+import Json.Decode as D
 import Klar.Form as Form
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Page.ActionItems as ActionItems
 import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
@@ -27,6 +31,7 @@ import Page.NotFound as NotFound
 import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
 import Page.Postmortem as Postmortem
+import Page.PostmortemForm as PostmortemForm
 import Page.Postmortems as Postmortems
 import Page.PrintIncident as PrintIncident
 import Page.PrintPostmortem as PrintPostmortem
@@ -69,6 +74,8 @@ type Page
     | PrintIncidentPage PrintIncident.Model
     | PostmortemsPage Postmortems.Model
     | PostmortemPage Postmortem.Model
+    | PostmortemFormPage PostmortemForm.Model
+    | ActionItemsPage ActionItems.Model
     | PrintPostmortemPage PrintPostmortem.Model
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
@@ -103,6 +110,10 @@ type Msg
     | PrintIncidentMsg PrintIncident.Msg
     | PostmortemsMsg Postmortems.Msg
     | PostmortemMsg Postmortem.Msg
+    | PostmortemFormMsg PostmortemForm.Msg
+    | ActionItemsMsg ActionItems.Msg
+    | UndoMsg Undo
+    | Undone (Result Api.Failure ())
     | PrintPostmortemMsg PrintPostmortem.Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
@@ -189,6 +200,12 @@ open ctx route query =
 
         Route.Postmortem id ->
             Postmortem.init ctx id |> step PostmortemPage PostmortemMsg
+
+        Route.PostmortemEdit id ->
+            PostmortemForm.init ctx id |> step PostmortemFormPage PostmortemFormMsg
+
+        Route.ActionItems ->
+            ActionItems.init ctx query |> step ActionItemsPage ActionItemsMsg
 
         Route.PrintPostmortem id ->
             PrintPostmortem.init ctx id |> step PrintPostmortemPage PrintPostmortemMsg
@@ -288,6 +305,9 @@ urlChanged ctx route query page =
         ( PostmortemsPage model, Route.Postmortems ) ->
             Just (Postmortems.urlChanged ctx query model |> step PostmortemsPage PostmortemsMsg)
 
+        ( ActionItemsPage model, Route.ActionItems ) ->
+            Just (ActionItems.urlChanged ctx query model |> step ActionItemsPage ActionItemsMsg)
+
         ( PostmortemPage model, Route.Postmortem id ) ->
             if id == model.id then
                 Just ( page, Cmd.none, [] )
@@ -369,6 +389,36 @@ update ctx msg page =
         ( PostmortemMsg inner, PostmortemPage model ) ->
             Postmortem.update ctx inner model |> step PostmortemPage PostmortemMsg
 
+        ( PostmortemFormMsg inner, PostmortemFormPage model ) ->
+            PostmortemForm.update ctx inner model |> step PostmortemFormPage PostmortemFormMsg
+
+        ( ActionItemsMsg inner, ActionItemsPage model ) ->
+            ActionItems.update ctx inner model |> step ActionItemsPage ActionItemsMsg
+
+        ( UndoMsg undoing, _ ) ->
+            ( page
+            , Api.send (Settings.locale ctx.settings) "POST" undoing.path undoing.key (Just undoing.body) (D.succeed ()) Undone
+            , []
+            )
+
+        ( Undone (Ok ()), _ ) ->
+            case page of
+                ActionItemsPage model ->
+                    ActionItems.reload ctx model |> step ActionItemsPage ActionItemsMsg |> (\( p, cmd, outs ) -> ( p, cmd, undone ctx :: outs ))
+
+                _ ->
+                    ( page, Cmd.none, [ undone ctx ] )
+
+        ( Undone (Err failure), _ ) ->
+            ( page
+            , Cmd.none
+            , if Api.endsSession failure then
+                [ SessionEnded ]
+
+              else
+                [ Notify Theme.Danger failure.message ]
+            )
+
         ( PrintPostmortemMsg inner, PrintPostmortemPage model ) ->
             PrintPostmortem.update ctx inner model |> step PrintPostmortemPage PrintPostmortemMsg
 
@@ -415,6 +465,18 @@ update ctx msg page =
             ( page, Cmd.none, [] )
 
 
+undone : Context -> Out
+undone ctx =
+    Notify Theme.Success (Copy.undone (Settings.locale ctx.settings))
+
+
+{-| The message of an Undo button in a toast.
+-}
+undo : Undo -> Msg
+undo =
+    UndoMsg
+
+
 {-| After a session ended and the person signed in again (C13): the draft note of the incident that was open
 comes back into the page opened for the same address.
 -}
@@ -450,6 +512,9 @@ isDirty page =
 
         PostmortemPage model ->
             Postmortem.isDirty model
+
+        PostmortemFormPage model ->
+            PostmortemForm.isDirty model
 
         _ ->
             False
@@ -564,6 +629,12 @@ view ctx page =
 
         PostmortemPage model ->
             Just (mapParts PostmortemMsg (Postmortem.view ctx model))
+
+        PostmortemFormPage model ->
+            Just (mapParts PostmortemFormMsg (PostmortemForm.view ctx model))
+
+        ActionItemsPage model ->
+            Just (mapParts ActionItemsMsg (ActionItems.view ctx model))
 
         OnCallPage model ->
             Just (mapParts OnCallMsg (OnCallNow.view ctx model))

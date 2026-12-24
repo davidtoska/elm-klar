@@ -36,6 +36,8 @@ type Route
     | PrintIncident Int
     | Postmortems
     | Postmortem Int
+    | PostmortemEdit Int
+    | ActionItems
     | PrintPostmortem Int
     | OnCall
     | Schedule Int
@@ -85,6 +87,8 @@ parser =
         , Parser.map IncidentNew (Parser.s "incidents" </> Parser.s "new")
         , Parser.map Postmortems (Parser.s "postmortems")
         , Parser.map Postmortem (Parser.s "postmortems" </> Parser.int)
+        , Parser.map PostmortemEdit (Parser.s "postmortems" </> Parser.int </> Parser.s "edit")
+        , Parser.map ActionItems (Parser.s "action-items")
         , Parser.map PrintPostmortem (Parser.s "print" </> Parser.s "postmortem" </> Parser.int)
         , Parser.map Status (Parser.s "status")
         , Parser.map OnCall (Parser.s "oncall")
@@ -182,6 +186,12 @@ href route =
 
         Postmortem id ->
             "/postmortems/" ++ String.fromInt id
+
+        PostmortemEdit id ->
+            "/postmortems/" ++ String.fromInt id ++ "/edit"
+
+        ActionItems ->
+            "/action-items"
 
         PrintPostmortem id ->
             "/print/postmortem/" ++ String.fromInt id
@@ -295,6 +305,12 @@ permission route =
             Just "incident.read"
 
         Postmortem _ ->
+            Just "incident.read"
+
+        PostmortemEdit _ ->
+            Just "postmortem.edit"
+
+        ActionItems ->
             Just "incident.read"
 
         PrintPostmortem _ ->
@@ -411,6 +427,12 @@ key route =
         Postmortem _ ->
             "postmortems"
 
+        PostmortemEdit _ ->
+            "postmortems"
+
+        ActionItems ->
+            "action-items"
+
         OnCall ->
             "oncall"
 
@@ -508,6 +530,12 @@ title locale route =
 
         Postmortem _ ->
             pick "Postmortem" "Etteranalyse"
+
+        PostmortemEdit _ ->
+            pick "Edit postmortem" "Endre etteranalyse"
+
+        ActionItems ->
+            pick "Action items" "Tiltak"
 
         PrintPostmortem _ ->
             pick "Postmortem" "Etteranalyse"

@@ -263,3 +263,52 @@ func TestSeedPostmortems(t *testing.T) {
 		t.Error("a document has a formatting slip")
 	}
 }
+
+// The editor sends rows without a status, the bulk action leaves what will not be done alone, and the tiles
+// count what their filters list.
+func TestActionItemEditorAndTiles(t *testing.T) {
+	x := newTestServer(t)
+	pm := x.scalar(`SELECT p.id FROM postmortems p JOIN action_items a ON a.postmortem_id=p.id WHERE p.status='draft' LIMIT 1`)
+	if pm == 0 {
+		pm = x.scalar(`SELECT postmortem_id FROM action_items LIMIT 1`)
+		x.mustExec(`UPDATE postmortems SET status='draft' WHERE id=?`, pm)
+	}
+	id := x.scalar(fmt.Sprintf(`SELECT id FROM action_items WHERE postmortem_id=%d LIMIT 1`, pm))
+	x.mustExec(`UPDATE action_items SET status='wontfix',reason='Replaced',done_at='2026-12-01T00:00:00Z' WHERE id=?`, id)
+	at := fmt.Sprintf("/api/postmortems/%d", pm)
+	version := asMap(t, x.get("engineer", at))["version"]
+	body := map[string]any{"body": "Text", "rootCause": "config", "version": version, "actionItems": []any{
+		map[string]any{"id": id, "title": "Kept title", "ownerId": x.idOf("Aisha Rahman"), "due": "2026-12-20", "priority": "high"},
+		map[string]any{"id": 0, "title": "A new one", "ownerId": x.idOf("Aisha Rahman"), "due": "2026-12-20", "priority": "low"},
+	}}
+	expect(t, x.send("viewer", "PUT", at, body), 403)
+	expect(t, x.send("comms", "PUT", at, body), 403)
+	expect(t, x.send("engineer", "PUT", at, body), 200)
+	if x.scalar(fmt.Sprintf(`SELECT COUNT(*) FROM action_items WHERE id=%d AND status='wontfix' AND reason='Replaced' AND done_at IS NOT NULL`, id)) != 1 {
+		t.Error("the editor lost the state of an item")
+	}
+	if x.scalar(`SELECT COUNT(*) FROM action_items WHERE title='A new one' AND status='open'`) != 1 {
+		t.Error("the new item is not open")
+	}
+	w := x.send("engineer", "POST", "/api/action-items/bulk", map[string]any{"action": "done", "ids": []int64{id}})
+	expect(t, w, 200)
+	if m := asMap(t, w); m["unchanged"] != 1.0 {
+		t.Errorf("an item that will not be done was marked done: %v", m)
+	}
+
+	sum := asMap(t, x.get("viewer", "/api/action-items/summary"))
+	cond := func(field, op, value string) string {
+		return `{"type":"condition","field":"` + field + `","operator":"` + op + `","values":["` + value + `"]}`
+	}
+	for tile, conds := range map[string]string{
+		"open":         cond("status", "is", "open"),
+		"overdue":      cond("status", "is", "open") + "," + cond("due", "before", "2026-12-13"),
+		"closedLast30": cond("closed", "inLastDays", "30"),
+	} {
+		rule := `{"type":"group","combinator":"all","not":false,"children":[` + conds + `]}`
+		page := asMap(t, x.get("viewer", "/api/action-items?rule="+urlEscape(rule)))
+		if page["total"] != sum[tile] || sum[tile] == 0.0 {
+			t.Errorf("%s: tile %v, list %v", tile, sum[tile], page["total"])
+		}
+	}
+}

@@ -5,6 +5,10 @@ module Api.Postmortems exposing
     , Person
     , Review
     , Row
+    , Summary
+    , activePeople
+    , bulk
+    , changeItem
     , comment
     , decoder
     , detailDecoder
@@ -14,7 +18,9 @@ module Api.Postmortems exposing
     , requestReview
     , resolveComment
     , review
+    , save
     , start
+    , summary
     )
 
 {-| Postmortems as the server sends them (plan X3): the list row, the whole document with its reviews,
@@ -25,6 +31,7 @@ import Api
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
+import Klar.Select as Select
 import Time
 
 
@@ -216,3 +223,90 @@ comment locale key id parent body =
 resolveComment : Locale -> String -> Int -> Bool -> (Result Api.Failure Detail -> msg) -> Cmd msg
 resolveComment locale key id resolved =
     post locale key ("/postmortem-comments/" ++ String.fromInt id ++ "/resolve") [ ( "resolved", E.bool resolved ) ]
+
+
+{-| Saves the draft with its action items as rows; a row without an id is a new item.
+-}
+save :
+    Locale
+    -> String
+    -> { id : Int, version : Int }
+    -> { body : String, rootCause : String, items : List { id : Maybe Int, title : String, owner : Int, due : String, priority : String } }
+    -> (Result Api.Failure Detail -> msg)
+    -> Cmd msg
+save locale key at values toMsg =
+    let
+        item i =
+            E.object
+                [ ( "id", E.int (Maybe.withDefault 0 i.id) )
+                , ( "title", E.string i.title )
+                , ( "ownerId", E.int i.owner )
+                , ( "due", E.string i.due )
+                , ( "priority", E.string i.priority )
+                ]
+    in
+    Api.send locale
+        "PUT"
+        (path at.id)
+        key
+        (Just
+            (E.object
+                [ ( "body", E.string values.body )
+                , ( "rootCause", E.string values.rootCause )
+                , ( "actionItems", E.list item values.items )
+                , ( "version", E.int at.version )
+                ]
+            )
+        )
+        detailDecoder
+        toMsg
+
+
+type alias Summary =
+    { open : Int, overdue : Int, closed : Int }
+
+
+summary : Locale -> (Result Api.Failure Summary -> msg) -> Cmd msg
+summary locale toMsg =
+    Api.get locale
+        "/action-items/summary"
+        (D.map3 Summary (D.field "open" D.int) (D.field "overdue" D.int) (D.field "closedLast30" D.int))
+        toMsg
+
+
+{-| Changes some fields of one item; the version is the one the person saw.
+-}
+changeItem : Locale -> String -> ActionItem -> List ( String, E.Value ) -> (Result Api.Failure ActionItem -> msg) -> Cmd msg
+changeItem locale key item changes toMsg =
+    Api.send locale
+        "PATCH"
+        ("/action-items/" ++ String.fromInt item.id)
+        key
+        (Just (E.object (( "version", E.int item.version ) :: changes)))
+        itemDecoder
+        toMsg
+
+
+{-| The answer is the ids that changed.
+-}
+bulk : Locale -> String -> List ( String, E.Value ) -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
+bulk locale key body toMsg =
+    Api.send locale "POST" "/action-items/bulk" key (Just (E.object body)) (D.field "done" (D.list D.int)) toMsg
+
+
+{-| Who may own an action item: everyone active who works with incidents. The company has 64 people, so the
+list is whole and the select searches it on the page.
+-}
+activePeople : Locale -> (Result Api.Failure (List (Select.Option Int)) -> msg) -> Cmd msg
+activePeople locale toMsg =
+    let
+        option =
+            D.map3 (\id name role -> ( Select.option id name, role /= "viewer" ))
+                (D.field "id" D.int)
+                (D.field "name" D.string)
+                (D.field "role" D.string)
+    in
+    Api.get locale
+        "/users?active=1&pageSize=200&sort=name&dir=asc"
+        (D.field "items" (D.list option) |> D.map (List.filter Tuple.second >> List.map Tuple.first))
+        toMsg

@@ -75,6 +75,7 @@ var itemFields = map[string]ruleField{
 	"owner":    {kind: kindText, column: "u.name"},
 	"team":     {kind: kindText, column: "t.key"},
 	"due":      {kind: kindDate, column: "CAST(strftime('%s',x.due) AS INTEGER)"},
+	"closed":   {kind: kindDate, column: "CAST(strftime('%s',x.done_at) AS INTEGER)"},
 }
 
 func (c *Ctx) itemsList() (*klar.List, error) {
@@ -83,9 +84,10 @@ func (c *Ctx) itemsList() (*klar.List, error) {
 		Sorts: map[string]string{
 			"title": "x.title COLLATE NOCASE", "incident": "i.number", "owner": "u.name COLLATE NOCASE", "due": "x.due",
 			"priority": "CASE x.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END",
+			"next":     "CASE x.status WHEN 'open' THEN 0 ELSE 1 END, x.due", // the default: open first, by due date
 			"status":   "CASE x.status WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END",
 		},
-		Sort: "due",
+		Sort: "next",
 	}
 	l.Search(c.Param("q"), "x.title", "u.name", "i.title", "('INC-'||i.number)")
 	return l, c.ruleList(l, itemFields)
@@ -258,8 +260,8 @@ type itemBulkBody struct {
 const bulkItemLimit = 500
 
 // bulkActionItems is POST /action-items/bulk: mark done, reopen or give to another person. The answer
-// lists the changed ids; an item that already is so is left alone and not listed, so an Undo touches
-// only what the action touched.
+// lists the changed ids. An item that already is so, and an item that will not be done, is left alone by
+// "done" and not listed, so an Undo brings back exactly what was.
 func (s *Server) bulkActionItems(c *Ctx) (any, error) {
 	var b itemBulkBody
 	if err := c.Decode(&b); err != nil {
@@ -312,7 +314,7 @@ func (s *Server) bulkActionItems(c *Ctx) (any, error) {
 		} else {
 			b2.Status, b2.Reason = b.Action, ""
 		}
-		if b2.OwnerID == old.Owner.ID && b2.Status == old.Status {
+		if b2.OwnerID == old.Owner.ID && b2.Status == old.Status || b.Action == "done" && old.Status != "open" {
 			continue
 		}
 		if err = c.saveItem(&old, &b2); err != nil {

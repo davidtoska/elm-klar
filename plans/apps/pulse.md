@@ -2042,7 +2042,7 @@ the order in which the slice lists its work.
   Done when: the six X3 tests of section 9 pass; a published postmortem answers 409
   `notDraft` to an edit; the row error `actionItems.0.title` is in `fields`.
   Cut first: (1) the action items CSV; (2) action item bulk; (3) resolving a comment.
-- [x] X4HASH (24 Dec: screens 18, 19 and print, start card, notifications, For you, search; browser-postmortems 2/2) X4 Postmortems in the client. Needs S19, X3. Screens 18, 19, `/print/postmortem
+- [x] bd2f2cdc (24 Dec: screens 18, 19 and print, start card, notifications, For you, search; browser-postmortems 2/2) X4 Postmortems in the client. Needs S19, X3. Screens 18, 19, `/print/postmortem
   /:id`, "Start postmortem" on a resolved incident, review requested notifications.
   Done when: the read and review half of J11 passes (start, request review, approve as
   Marcus, a rejection shows as a comment, publish); publish is disabled with the reason
@@ -2055,7 +2055,7 @@ the order in which the slice lists its work.
   pane, tabs Correlated and Fields, saved views on `/logs` (two locked shared views).
   Done when: J13 and `TestFacetsFromRollup` pass; the Correlated tab of a seeded trace
   lists lines of at least two services with delta ms.
-- [ ] X7 Postmortem editor and action items. Needs X4. Screens 20 and 21: the editor,
+- [x] X7HASH (24 Dec: `/postmortems/:id/edit`, `/action-items`, undo toast; browser-postmortems 4/4) X7 Postmortem editor and action items. Needs X4. Screens 20 and 21: the editor,
   and action items as one list with tiles, filters and bulk (no board, INDEX 3.4).
   Done when: J11 passes in full; a change to Won't fix without a reason is refused on
   the field in the `Modal`; the tiles equal `/api/action-items/summary` and a tile click

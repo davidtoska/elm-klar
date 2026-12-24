@@ -1,9 +1,10 @@
-module Context exposing (Context, Out(..))
+module Context exposing (Context, Out(..), Undo)
 
 {-| What every page gets, and what a page may ask Main to do (COMMON 1.15).
 -}
 
 import Api
+import Json.Encode as E
 import Klar.Settings exposing (Settings)
 import Klar.Theme as Theme
 import Route exposing (Route)
@@ -18,9 +19,17 @@ type alias Context =
     }
 
 
+{-| What takes back an action: the request the Undo button of its toast sends. It is data, so it works after the
+person has gone to another page.
+-}
+type alias Undo =
+    { key : String, path : String, body : E.Value }
+
+
 type Out
     = Notify Theme.Tone String
     | Replace String
     | Go Route
     | SessionEnded
     | PrintPage
+    | Undoable String Undo

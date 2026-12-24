@@ -97,6 +97,10 @@ itemColumns ctx =
         id =
             Table.columnId
 
+        overdueText item =
+            Maybe.map2 (\day due -> Copy.overdueBy l (Date.diffDays due day)) (Settings.today ctx.settings) (Date.fromIso item.due)
+                |> Maybe.withDefault (Copy.overdue l)
+
         dueText item =
             Date.fromIso item.due |> Maybe.map (Format.date l) |> Maybe.withDefault item.due
     in
@@ -109,7 +113,7 @@ itemColumns ctx =
             else
                 Layout.stack [ Layout.gap 0 ] [ Html.text item.title, Text.muted item.reason ]
         )
-        [ Table.minWidth 160 ]
+        [ Table.minWidth 160, Table.sortText .title ]
     , Table.text (id "owner") (Copy.ownerColumn l) (.owner >> .name) [ Table.width 125 ]
     , Table.custom (id "due")
         (Copy.dueColumn l)
@@ -117,14 +121,23 @@ itemColumns ctx =
             Layout.row [ Layout.gap 2, Layout.alignCenter ]
                 (Html.text (dueText item)
                     :: (if item.overdue then
-                            [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (Copy.overdue l) ]
+                            [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (overdueText item) ]
 
                         else
                             []
                        )
                 )
         )
-        [ Table.width 165 ]
-    , Table.custom (id "priority") (Copy.priorityColumn l) (.priority >> priorityBadge ctx) [ Table.width 85 ]
-    , Table.custom (id "status") (Copy.statusColumn l) (.status >> statusBadge ctx) [ Table.width 90 ]
+        [ Table.width 215, Table.sortText .due ]
+    , Table.custom (id "priority") (Copy.priorityColumn l) (.priority >> priorityBadge ctx) [ Table.width 95, Table.sortNumber (.priority >> rank [ "high", "medium", "low" ]) ]
+    , Table.custom (id "status") (Copy.statusColumn l) (.status >> statusBadge ctx) [ Table.width 95, Table.sortNumber (.status >> rank [ "open", "done", "wontfix" ]) ]
     ]
+
+
+rank : List String -> String -> Float
+rank order value =
+    List.indexedMap Tuple.pair order
+        |> List.filter (Tuple.second >> (==) value)
+        |> List.head
+        |> Maybe.map (Tuple.first >> toFloat)
+        |> Maybe.withDefault 9

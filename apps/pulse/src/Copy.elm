@@ -38,6 +38,8 @@ module Copy exposing
     , skipHelp
     , statusName
     , tierName
+    , undo
+    , undone
     , userMenuLabel
     )
 
@@ -311,3 +313,13 @@ failureText l failure =
 
     else
         pick l "Something went wrong on the server." "Noe gikk galt på tjeneren."
+
+
+undo : Locale -> String
+undo l =
+    pick l "Undo" "Angre"
+
+
+undone : Locale -> String
+undone l =
+    pick l "Undone." "Angret."

@@ -433,6 +433,7 @@ const sweepRoutes = (orders) => [
   ['/services/orders-db/edit', 'Edit orders-db', 'Endre orders-db'],
   ['/alert-rules/new', 'New alert rule', 'Ny varselregel'],
   ['/postmortems', 'Postmortems', 'Etteranalyser'],
+  ['/action-items', 'Action items', 'Tiltak'],
   ['/audit', 'Audit log', 'Revisjonslogg'],
   ['/admin/users', 'Users', 'Brukere'],
   ['/admin/users/new', 'New user', 'Ny bruker'],

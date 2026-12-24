@@ -7,6 +7,10 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
+## Slice X7 (24 Dec 2026)
+
+The postmortem editor and the action items: `Page/PostmortemForm.elm`, `Page/ActionItems.elm`; `Context.Undoable` is a toast with an Undo button whose request is data (`Pages.undo` sends it), so it works after the person has gone to another page. Browser cases in `scripts/browser-postmortems.test.mjs`, form round trip in `tests/PostmortemFormTest.elm`.
+
 ## Slice X4 (24 Dec 2026)
 
 Postmortems in the client: `Page/Postmortems.elm`, `Page/Postmortem.elm`, `Page/PostmortemParts.elm`, `Page/PrintPostmortem.elm`, `Api/Postmortems.elm`, `Copy/Postmortems.elm`; browser file `scripts/browser-postmortems.test.mjs` (J11 from start to publish with three roles, the viewer, print, Bokmål at 390 px).

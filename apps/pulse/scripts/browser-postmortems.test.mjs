@@ -194,3 +194,165 @@ test('X4 the list filters by address, a viewer only reads, the print route has t
   }
   assert.deepEqual(page.errors.filter((e) => !/favicon|40[1-9]|422/.test(JSON.stringify(e))), []);
 });
+
+// Picks an option of a select by its visible text.
+async function choose(selector, name) {
+  await page.click(selector);
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.innerText.includes(${JSON.stringify(name)}))`, `the option ${name}`);
+  await page.evaluate(`(() => { document.querySelectorAll('[data-x7-option]').forEach(e => e.removeAttribute('data-x7-option')); Array.from(document.querySelectorAll('[role=option]')).find(o => o.innerText.includes(${JSON.stringify(name)})).setAttribute('data-x7-option', '1'); })()`);
+  await page.click('[data-x7-option="1"]');
+}
+
+// The control whose label starts with the text, marked so that the mouse can press it.
+async function field(label, mark) {
+  await page.wait(`Array.from(document.querySelectorAll('label')).some(e => e.innerText.trim().startsWith(${JSON.stringify(label)}))`, `the field ${label}`);
+  await page.evaluate(`(() => { const all = Array.from(document.querySelectorAll('label')).filter(e => e.innerText.trim().startsWith(${JSON.stringify(label)})); const l = all[all.length - 1]; document.getElementById(l.htmlFor).setAttribute('data-x7', ${JSON.stringify(mark)}); })()`);
+  return `[data-x7="${mark}"]`;
+}
+
+// Presses an item of a row's menu.
+async function rowMenu(row, item) {
+  await page.wait(`!!document.getElementById('action-items-rowmenu-${row}-trigger')`, `the row ${row}`);
+  await page.click(`#action-items-rowmenu-${row}-trigger`);
+  await page.wait(`Array.from(document.querySelectorAll('[role=menuitem]')).some(o => o.innerText.trim() === ${JSON.stringify(item)})`, `the item ${item}`);
+  await page.evaluate(`(() => { document.querySelectorAll('[data-x7-item]').forEach(e => e.removeAttribute('data-x7-item')); Array.from(document.querySelectorAll('[role=menuitem]')).find(o => o.innerText.trim() === ${JSON.stringify(item)}).setAttribute('data-x7-item', '1'); })()`);
+  await page.click('[data-x7-item="1"]');
+}
+
+test('J11 the editor inserts the timeline and saves an action item, warns before a dirty draft is left, and the document is published', { timeout: 240000 }, async () => {
+  await aisha();
+  const made = await call('POST', '/incidents', { title: 'J11 edited in full', severity: 'sev2', serviceKey: 'payments' });
+  const number = made.body.number;
+  assert.equal((await call('POST', `/incidents/${number}/resolve`, {})).status, 200);
+  const started = await call('POST', `/incidents/${number}/postmortem`, {});
+  assert.equal(started.status, 201);
+  const own = started.body.id;
+  await open(`/postmortems/${own}`);
+  await page.click('#edit-postmortem');
+  await page.wait(`location.pathname === "/postmortems/${own}/edit"`, 'the editor');
+  await page.wait('!!document.querySelector("#postmortem-form textarea")', 'the document field');
+  assert.equal(await page.evaluate('Array.from(document.querySelectorAll("#postmortem-form button")).some(b => b.type === "submit")'), true);
+
+  const before = await page.evaluate('document.querySelector("#postmortem-form textarea").value');
+  await page.evaluate('document.querySelector(\'#postmortem-form button[aria-label="Insert timeline"], #postmortem-form button[title="Insert timeline"]\').setAttribute("data-x7", "timeline")');
+  await page.click('[data-x7="timeline"]');
+  await page.wait(`document.querySelector("#postmortem-form textarea").value.length > ${before.length}`, 'the timeline in the text');
+  const after = await page.evaluate('document.querySelector("#postmortem-form textarea").value');
+  assert.ok(after.split('|').length > before.split('|').length + 5, 'a Markdown table went in');
+
+  // Leaving asks first.
+  await page.click(`a[href="/postmortems/${own}"]`);
+  await page.wait('!!document.querySelector("dialog[open], [role=alertdialog], [role=dialog]")', 'the question about unsaved changes');
+  assert.equal(await page.evaluate('location.pathname'), `/postmortems/${own}/edit`);
+  await page.key('Escape');
+  await page.wait('!document.querySelector("dialog[open]")', 'the question to go');
+
+  // A row without its values is refused on the fields; filled in, it is saved.
+  await press('Add action item', '#postmortem-form');
+  await page.click('#postmortem-save');
+  await page.wait('document.querySelectorAll("#postmortem-form [aria-invalid=true]").length > 0', 'the fields to be refused');
+  assert.equal(await page.evaluate('location.pathname'), `/postmortems/${own}/edit`);
+  await page.text(await field('# 1, What should be done', 'title'), 'Alert when a refund waits');
+  await choose(await field('# 1, Owner', 'owner'), 'Aisha Rahman');
+  await page.text(await field('# 1, Due', 'due'), '2027-01-15');
+  await page.key('Tab');
+  await choose(await field('Root cause', 'cause'), 'Configuration');
+  await page.click('#postmortem-save');
+  await see('Postmortem saved.');
+  await page.wait(`location.pathname === "/postmortems/${own}"`, 'the document');
+  const saved = (await call('GET', `/postmortems/${own}`)).body;
+  assert.equal(saved.rootCause, 'config');
+  const added = saved.actionItems.find((i) => i.title === 'Alert when a refund waits');
+  assert.ok(added && added.status === 'open' && /^2027-/.test(added.due) && added.owner.name === 'Aisha Rahman', JSON.stringify(added));
+
+  // Marcus saves while Aisha writes: her save gets the conflict, and his version can be taken.
+  await open(`/postmortems/${own}/edit`);
+  await page.wait('!!document.querySelector("#postmortem-form textarea")', 'the editor again');
+  assert.equal((await call('PUT', `/postmortems/${own}`, { body: 'Saved from the other window.', rootCause: 'config', actionItems: saved.actionItems.map((i) => ({ id: i.id, title: i.title, ownerId: i.owner.id, due: i.due, priority: i.priority })), version: saved.version })).status, 200);
+  await page.click('#postmortem-save');
+  await page.wait('!!document.getElementById("postmortem-use-theirs")', 'the conflict');
+  await page.click('#postmortem-use-theirs');
+  await page.wait('document.querySelector("#postmortem-form textarea").value === "Saved from the other window."', 'their text');
+  await page.click('#postmortem-save');
+  await see('Postmortem saved.');
+
+  await page.wait('!!document.getElementById("request-review")', 'the review button');
+  await page.click('#request-review');
+  await chooseReviewer('Marcus Lindqvist');
+  await page.click('#postmortem-send');
+  await see('Review requested.');
+  await open(`/postmortems/${own}/edit`);
+  await page.wait('!!document.getElementById("postmortem-not-draft")', 'the notice that it is no draft');
+  await marcus();
+  await open(`/postmortems/${own}`);
+  await press('Approve', '#postmortem-approval');
+  await see('You approved it.');
+  await page.wait('document.getElementById("publish")?.disabled === false', 'the publish button');
+  await page.click('#publish');
+  await see('Published.');
+  await open(`/print/postmortem/${own}`);
+  await page.wait('(document.querySelector("h1")?.innerText ?? "").includes("J11 edited in full")', 'the title on paper');
+  await see('Alert when a refund waits');
+});
+
+test('X7 the tiles filter the action items, a reason is demanded, and marking done can be undone', { timeout: 240000 }, async () => {
+  await aisha();
+  const sum = (await call('GET', '/action-items/summary')).body;
+  await open('/action-items');
+  for (const [tile, n, words] of [['tile-open', sum.open, 'status'], ['tile-overdue', sum.overdue, 'due'], ['tile-closed', sum.closedLast30, 'closed']]) {
+    await page.wait(`(document.getElementById("${tile}")?.innerText ?? "").includes("${n}")`, `${tile} to say ${n}`);
+    await page.evaluate(`(document.querySelector('#${tile} a') ?? document.getElementById('${tile}')).setAttribute('data-x7-tile', '${tile}')`);
+    await page.click(`[data-x7-tile="${tile}"]`);
+    await page.wait(`decodeURIComponent(location.search).includes('"field":"${words}"')`, `the filter of ${tile} in the address`);
+    await page.wait(`document.querySelectorAll('tbody tr').length === ${Math.min(n, 25)} || document.querySelectorAll('tbody tr').length === ${n}`, `${n} rows`);
+  }
+  const rule = encodeURIComponent(JSON.stringify({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'status', operator: 'is', values: ['open'] }] }));
+  const over = (await call('GET', '/action-items?rule=' + rule)).body.items[0];
+  const now = async () => (await call('GET', '/action-items?pageSize=200&q=' + encodeURIComponent(over.title))).body.items.find((i) => i.id === over.id);
+  await open('/action-items?rule=' + rule);
+  assert.equal(over.overdue, true);
+  await page.wait('/\\d+ days? overdue/.test(document.querySelector("tbody")?.innerText ?? "")', 'the overdue words');
+
+  await rowMenu(over.id, "Won't fix");
+  await page.wait('!!document.getElementById("item-reason")', 'the reason field');
+  await page.click('#item-apply');
+  await page.wait('document.getElementById("item-reason").getAttribute("aria-invalid") === "true"', 'the refusal on the field');
+  await page.key('Escape');
+  await page.wait('!document.getElementById("item-reason")', 'the dialog to close');
+  await page.wait(`document.activeElement.id === 'action-items-rowmenu-${over.id}-trigger'`, 'the focus back on the row');
+  assert.equal((await now()).status, 'open');
+
+  await rowMenu(over.id, 'Mark done');
+  await see('Marked 1 action item done.');
+  assert.equal((await now()).status, 'done');
+  await press('Undo');
+  await see('Undone.');
+  const back = await now();
+  for (const key of ['status', 'due', 'priority', 'doneAt', 'reason', 'overdue']) assert.deepEqual(back[key], over[key], key);
+  assert.equal(back.owner.id, over.owner.id);
+
+  // Many at once: reassign needs a person, and the chosen one gets them.
+  await page.wait('document.querySelectorAll("tbody input[type=checkbox]").length > 0', 'the row boxes');
+  await page.wait(`document.querySelector('tbody tr [id^="action-items-rowmenu-"]')?.id === 'action-items-rowmenu-${over.id}-trigger'`, 'the item first again');
+  await page.click('tbody tr input[type=checkbox]');
+  await page.click('#items-assign');
+  await page.wait('!!document.getElementById("item-apply")', 'the person dialog');
+  await page.click('#item-apply');
+  await see('Choose a person.');
+  await choose('#item-owner', 'Marcus Lindqvist');
+  await page.click('#item-apply');
+  await see('Gave 1 action item to a new owner.');
+  assert.equal((await now()).owner.name, 'Marcus Lindqvist');
+
+  // Thomas and Emma read: no menu, no boxes, no editor; Thomas has no export either.
+  for (const [who, name] of [[thomas, 'viewer'], [emma, 'comms']]) {
+    await who();
+    await open('/action-items');
+    await page.wait('document.querySelectorAll("tbody tr").length > 0', 'the rows');
+    assert.equal(await page.evaluate('document.querySelectorAll("tbody input[type=checkbox], tbody button[aria-haspopup]").length'), 0, name);
+    await open(`/postmortems/${over.postmortemId}/edit`);
+    await page.wait('!!document.querySelector("h1") || document.body.innerText.length > 50', 'the refusal page');
+    assert.equal(await has('#postmortem-form'), false, name + ' has no editor');
+  }
+  assert.deepEqual(page.errors.filter((e) => !/favicon|40[1-9]|422/.test(JSON.stringify(e))), []);
+});

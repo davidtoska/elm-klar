@@ -74,6 +74,7 @@ async function coreRoutes() {
     ['/simulator', 'Simulator'],
     ['/postmortems', 'Etteranalyser'],
     ['/postmortems/1'],
+    ['/action-items', 'Tiltak'],
     ['/audit', 'Revisjonslogg'],
     ['/admin/users', 'Brukere'],
     ['/admin/users/new', 'Ny bruker'],

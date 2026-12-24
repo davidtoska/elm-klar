@@ -50,6 +50,8 @@ suite =
                 , Postmortems
                 , Postmortem 7
                 , PrintPostmortem 7
+                , PostmortemEdit 7
+                , ActionItems
                 ]
             )
         , test "a query does not change the route" <|
