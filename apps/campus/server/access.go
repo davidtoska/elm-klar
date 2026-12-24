@@ -47,6 +47,9 @@ var permissions = map[string][]string{
 	"school.settings":      {roleAdministrator},
 	"message.read":         {roleAdministrator, roleRegistrar, roleTeacher},
 	"message.send":         {roleAdministrator, roleRegistrar, roleTeacher},
+	"admissions.read":      {roleAdministrator, roleRegistrar},
+	"admissions.write":     {roleAdministrator, roleRegistrar},
+	"admissions.decide":    {roleAdministrator},
 	"portal.read":          {roleGuardian},
 	"portal.reportAbsence": {roleGuardian},
 }

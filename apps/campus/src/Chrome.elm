@@ -116,6 +116,11 @@ places env =
 
           else
             Nothing
+        , if List.member "admissions.read" env.permissions then
+            Just { route = Route.Admissions, title = Route.title locale Route.Admissions, icon = Icon.userPlus, keys = sequence 'a' }
+
+          else
+            Nothing
         , if List.member "course.read" env.permissions then
             Just { route = Route.Courses, title = Route.title locale Route.Courses, icon = Icon.book, keys = sequence 'c' }
 
@@ -198,6 +203,12 @@ formShortcuts env =
             [ saveShortcut locale ]
 
         Route.StudentNew ->
+            [ saveShortcut locale ]
+
+        Route.ApplicationNew ->
+            [ saveShortcut locale ]
+
+        Route.ApplicationEdit _ ->
             [ saveShortcut locale ]
 
         Route.StudentEdit _ ->

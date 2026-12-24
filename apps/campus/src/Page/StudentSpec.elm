@@ -12,7 +12,7 @@ module Page.StudentSpec exposing
     , fromStudent
     , guardianForm
     , guardianRowFields
-    , statuses
+    , statusesFor
     )
 
 {-| The declaration of the student form (screen 5): fields, labels in both languages, the client
@@ -101,9 +101,18 @@ type alias Values =
     }
 
 
-statuses : List String
-statuses =
+{-| The statuses to choose from. Only admissions makes a student admitted, so it is offered only to one
+who already is.
+-}
+statusesFor : Maybe String -> List String
+statusesFor current =
     [ "active", "leave", "graduated", "withdrawn" ]
+        ++ (if current == Just "admitted" then
+                [ "admitted" ]
+
+            else
+                []
+           )
 
 
 say : String -> String -> Locale -> String

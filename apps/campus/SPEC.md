@@ -61,7 +61,9 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 31 | Messages to guardians (S25, 17 Dec; `/messages`, `/messages/new`, `/messages/:id`, `/portal/messages`): the list (subject, audience, sent, read share; a teacher sees their own), the composer (subject, `MarkdownEditor` with preview, optional Norwegian version, audience as a `TreeSelect.multiple`: school > year > group for the office, own homeroom and own sections for a teacher; the server's live count split by language; `ConfirmDialog` before sending; a draft is saved and opens in the composer again), the sent message with a read `Progress` and the recipients, the guardian's inbox (the guardian's language version, a New badge, opening marks it read once), a Messages tab on a student and on a guardian, and "Message guardians" on the selected rows of the students list (`/messages/new?students=1,2`; audience kind `student`, not for "all matching"). Server: migration 10 (`messages`, `message_recipients`), permissions `message.read` and `message.send` (administrator, registrar, teacher), `GET`, `POST /api/messages`, `GET`, `PUT /api/messages/{id}`, `/recipients`, `/send` (409 `alreadySent`), `GET /api/messages/audiences`, `POST /api/messages/audience-count` (query), `GET /api/students/{id}/messages`, `/api/guardians/{id}/messages`, `GET /api/portal/messages`, `/{id}`, `POST /{id}/read`. Messages stay in the database; nothing is sent outside. | built (S25, 17 Dec) |
 | 32 | Absence follow-up (S26, 17 Dec; `/attendance/follow-up`): a `WorkQueue` of open follow-ups (limit exceeded first), the office sees all, a homeroom teacher the own group; detail with the 30-day sparkline, absence per course against the limit, absences as a `Timeline`, guardian contacts, a note, Contacted, Resolved (note required), Record absence notice, Send warning to guardians (draft message). Each action writes a contact note to the Notes tab of the student (office and homeroom teacher; restricted notes office only). Server: migration 11, `GET /api/followups`, `/{id}`, `POST /{id}/action`, `/{id}/warning`, `GET`, `POST /api/students/{id}/notes`. | built (S26, 17 Dec) |
 | 33 | Cover (S27, 17 Dec; `/timetable/cover`, `timetable.write`): a `Calendar` for the day, tiles (teachers away, lessons without cover), the teachers away, a `Table` of their lessons with the ranked free teachers in a `Select` (same department first, lowest weekly load, never a teacher with a lesson at that time or who is away) and Assign (lesson PATCH with `substituteId`, the substitute gets a bell row and the lesson on My day), a `Drawer` to record an absence. Server: migration 12 `staff_absences`, `GET /api/cover`, `GET, POST, PUT, DELETE /api/staff-absences`. Start tile `lessonsWithoutCover` | built (S27, 17 Dec); delete and edit of an absence only by API |
-| 34-39 | Extensions: admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
+| 34 | Admissions board (S28; `/admissions?intake&yearLevel`, `admissions.read`): places left, taken, in interview and lapsed offers; a `Kanban` of ten stages (Interview holds at most 12; Declined and Withdrawn start folded); a move is applied at once, saved behind, and goes back when the server refuses; a stage that does not follow and a decision without `admissions.decide` are refused on the board with the reason (`validateMove`); a stage that needs more (contact, five documents, interview time, score and reason) opens the application's `Drawer` with those fields. The drawer has the data, the checklist of documents (saved per box), the history, "Withdraw offer" on a lapsed one and the link to the student. "Change places" needs `school.settings`. `/admissions/new` and `/admissions/:id/edit` (`admissions.write`): sibling by server search, 409 with `ConflictResolver`, `LeaveGuard`, Ctrl+S. Start tiles `applicationsToReview`, `offersLapsed` | built |
+| 35 | Applicant ranking (S29; `/admissions/ranking`, same query): open applications by score with stage, documents, sibling and source; an administrator selects and offers places together (all or nothing) | built; the interviewers' separate scores of a panel are one number |
+| 36, 37, 39 | Extensions: invoices, billing run, import applicants | planned |
 
 ## Data model (migrations 1 to 3)
 
@@ -87,6 +89,14 @@ Editable tables carry `version` (409 `conflict` with `current`). Moments are RFC
 the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school zone is
 `Europe/Oslo`. Student sort order is `sort_name` (lower-case "last first").
 
+- Admissions (migration 13): `intakes` (year, level, places), `applications` (number `A-<year>-nnnn`,
+  stage, position, contact, interview, score, offer), `application_events`, `application_documents`.
+  Stages go inquiry, applied, reviewing, interview or waitlisted, offered, accepted, enrolled; any open
+  one may be declined or withdrawn, and a declined one reviewed again. Offered, accepted and enrolled
+  hold a place. Enrolled creates or finds the guardian and creates a student with status `admitted`,
+  who is in no active count, register, roster, message audience or eligible list. The year rollover that
+  makes an admitted student active is not part of the application.
+
 ## HTTP API (`/api`)
 
 Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`
@@ -102,6 +112,10 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET | `/api/health`, `/api/demo-users` (demo), `/api/changes?since` | - / demo / signed in |
 | POST | `/api/demo-session` (demo switch) | signed in, demo |
 | GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
+| GET | `/api/intakes`, `/api/applications?intake&yearLevel` (the board, at most 200 cards), `/api/applications/{id}` | admissions.read |
+| PUT | `/api/intakes` (places, never under those taken) | school.settings |
+| POST, PUT | `/api/applications`, `/api/applications/{id}`, `/{id}/move`, `/{id}/documents` (409 `invalidTransition`, `columnFull`, `noPlaces`; offers and refusals also need admissions.decide) | admissions.write |
+| POST | `/api/applications/offer` (all or nothing), `/api/applications/{id}/lapse` | admissions.decide |
 | GET | `/api/portal/children` (the guardian's own children with portal access, with today's lessons, absence counts of the term, new cards) | portal.read |
 | GET | `/api/portal/children/{id}/timetable?week`, `/grades`, `/attendance`, `/report-cards`, `/api/portal/report-cards/{id}` (S20; published assessments and published cards only; the running percent only with `portal_shows_running_average`; another child is 404) | portal.read |
 | POST | `/api/portal/children/{id}/absence` (S20; from today, the first day at most 5 days ahead, at most 5 days; becomes a notice with source `guardian`) | portal.reportAbsence |

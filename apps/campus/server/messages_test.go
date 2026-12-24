@@ -26,6 +26,7 @@ func TestMessagesAreNorwegian(t *testing.T) {
 		{"staff", "POST", "/api/staff", map[string]string{}, admin, 422},
 		{"courses", "POST", "/api/courses", map[string]string{}, admin, 422},
 		{"administration", "POST", "/api/users", map[string]string{}, admin, 422},
+		{"admissions", "POST", "/api/applications", map[string]string{}, admin, 422},
 		{"timetable", "GET", "/api/timetable?date=nonsense", nil, admin, 422},
 		{"attendance", "GET", "/api/attendance/log?from=nonsense", nil, admin, 422},
 		{"gradebook", "PUT", "/api/sections/1/scores", map[string]string{}, ingrid, 0},

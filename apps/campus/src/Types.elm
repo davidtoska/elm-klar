@@ -16,6 +16,8 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Page.AbsenceLog
 import Page.Admin
+import Page.Admissions
+import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -91,6 +93,8 @@ type Page
     | ApprovalsPage Page.Approvals.Model
     | FollowupsPage Page.Followups.Model
     | CoverPage Page.Cover.Model
+    | AdmissionsPage Page.Admissions.Model
+    | ApplicationFormPage Page.ApplicationForm.Model
     | CloseTermPage Page.CloseTerm.Model
     | ReportCardsPage Page.ReportCards.Model
     | ReportCardPage Page.ReportCard.Model
@@ -167,6 +171,8 @@ type Msg
     | ApprovalsMsg Page.Approvals.Msg
     | FollowupsMsg Page.Followups.Msg
     | CoverMsg Page.Cover.Msg
+    | AdmissionsMsg Page.Admissions.Msg
+    | ApplicationFormMsg Page.ApplicationForm.Msg
     | CloseTermMsg Page.CloseTerm.Msg
     | ReportCardsMsg Page.ReportCards.Msg
     | ReportCardMsg Page.ReportCard.Msg

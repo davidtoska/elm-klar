@@ -20,6 +20,8 @@ import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Page.AbsenceLog
 import Page.Admin
+import Page.Admissions
+import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Checking
@@ -186,6 +188,9 @@ viewShell model session =
                         CoverPage page ->
                             List.map (Overlay.map CoverMsg) (Page.Cover.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        AdmissionsPage page ->
+                            List.map (Overlay.map AdmissionsMsg) (Page.Admissions.overlays (Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow) page)
+
                         NoticesPage page ->
                             List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -277,6 +282,12 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, AdmissionsPage page ) ->
+            Html.map AdmissionsMsg (Page.Admissions.view context page)
+
+        ( _, ApplicationFormPage page ) ->
+            Html.map ApplicationFormMsg (Page.ApplicationForm.view context page)
 
         ( _, CoverPage page ) ->
             Html.map CoverMsg (Page.Cover.view context page)

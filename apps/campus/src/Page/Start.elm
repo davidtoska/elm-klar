@@ -41,6 +41,8 @@ type alias Model =
     , unexplained : Remote Int
     , toApprove : Remote Int
     , noCover : Remote Int
+    , toReview : Remote Int
+    , lapsed : Remote Int
     , myDay : Remote MyDay
     , charts : Charts.Model
     }
@@ -55,6 +57,8 @@ type Tile
     | Unexplained
     | ToApprove
     | NoCover
+    | ToReview
+    | Lapsed
 
 
 type Msg
@@ -84,6 +88,8 @@ init context =
       , unexplained = tileStart context "attendance.amend"
       , toApprove = tileStart context "grades.approve"
       , noCover = tileStart context "timetable.write"
+      , toReview = tileStart context "admissions.read"
+      , lapsed = tileStart context "admissions.read"
       , myDay = teacherStart context
       , charts = charts
       }
@@ -104,6 +110,8 @@ loadAll context =
         , permittedTile context Unexplained
         , permittedTile context ToApprove
         , permittedTile context NoCover
+        , permittedTile context ToReview
+        , permittedTile context Lapsed
         ]
 
 
@@ -217,6 +225,12 @@ tileName tile =
         NoCover ->
             "lessonsWithoutCover"
 
+        ToReview ->
+            "applicationsToReview"
+
+        Lapsed ->
+            "offersLapsed"
+
 
 tileCmd : Context -> Tile -> Cmd Msg
 tileCmd context tile =
@@ -297,6 +311,20 @@ update context msg model =
                     in
                     ( { model | noCover = remote }, Cmd.none, effect )
 
+                ToReview ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.toReview result
+                    in
+                    ( { model | toReview = remote }, Cmd.none, effect )
+
+                Lapsed ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.lapsed result
+                    in
+                    ( { model | lapsed = remote }, Cmd.none, effect )
+
         GotMyDay result ->
             let
                 ( remote, effect ) =
@@ -340,6 +368,12 @@ update context msg model =
                 NoCover ->
                     ( { model | noCover = Remote.refresh model.noCover }, tileCmd context tile, NoEffect )
 
+                ToReview ->
+                    ( { model | toReview = Remote.refresh model.toReview }, tileCmd context tile, NoEffect )
+
+                Lapsed ->
+                    ( { model | lapsed = Remote.refresh model.lapsed }, tileCmd context tile, NoEffect )
+
         ChartsMsg inner ->
             let
                 ( charts, cmd, effect ) =
@@ -363,6 +397,8 @@ update context msg model =
                 , unexplained = again model.unexplained
                 , toApprove = again model.toApprove
                 , noCover = again model.noCover
+                , toReview = again model.toReview
+                , lapsed = again model.lapsed
                 , myDay = again model.myDay
               }
             , Cmd.batch [ loadAll context, Cmd.map ChartsMsg chartsCmd ]
@@ -440,6 +476,14 @@ view context model =
                        )
                     ++ (if Context.can context "timetable.write" then
                             [ tile (text locale "Timer uten vikar" "Lessons without cover") NoCover model.noCover "tile-lessons-without-cover" (Just (Route.href Route.Cover)) ]
+
+                        else
+                            []
+                       )
+                    ++ (if Context.can context "admissions.read" then
+                            [ tile (text locale "Søknader til vurdering" "Applications to review") ToReview model.toReview "tile-applications-to-review" (Just (Route.href Route.Admissions))
+                            , tile (text locale "Utløpte tilbud" "Offers lapsed") Lapsed model.lapsed "tile-offers-lapsed" (Just (Route.href Route.Admissions))
+                            ]
 
                         else
                             []

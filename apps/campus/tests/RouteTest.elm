@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Settings, NotFound ]
 
 
 suite : Test
@@ -61,6 +61,10 @@ suite =
             \_ ->
                 Expect.equal ( [ Just "attendance.read", Just "report.read" ], [ AbsenceLog, AttendanceReport ] )
                     ( List.map Route.permission [ AbsenceLog, AttendanceReport ], List.map parse [ "/attendance/log?from=2026-12-01&to=2026-12-14", "/reports/attendance" ] )
+        , test "admissions: reading needs admissions.read, the forms admissions.write, all are one entry" <|
+            \_ ->
+                Expect.equal ( [ Just "admissions.read", Just "admissions.read", Just "admissions.write", Just "admissions.write" ], [ Admissions, Admissions, Admissions ], AdmissionsRanking )
+                    ( List.map Route.permission [ Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 1 ], List.map Route.section [ AdmissionsRanking, ApplicationNew, ApplicationEdit 1 ], parse "/admissions/ranking?intake=3&yearLevel=8" )
         , test "a notice address is not a register address" <|
             \_ -> Expect.equal [ Notices, Register 5, Registers ] (List.map parse [ "/attendance/notices", "/attendance/lessons/5", "/attendance" ])
         , test "the portal pages need portal permissions; a child page belongs to the portal home" <|

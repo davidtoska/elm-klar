@@ -76,7 +76,7 @@ years =
 
 statuses : List String
 statuses =
-    [ "active", "leave", "graduated", "withdrawn" ]
+    [ "active", "leave", "admitted", "graduated", "withdrawn" ]
 
 
 params : Filters -> List ( String, String )
@@ -170,6 +170,8 @@ seededViews locale =
         |> SavedViews.withKey "year-10"
     , SavedViews.savedView (Locale.pick locale { nb = "I permisjon", en = "On leave" }) (ruleOf { noFilters | status = "leave" })
         |> SavedViews.withKey "on-leave"
+    , SavedViews.savedView (Locale.pick locale { nb = "Tatt opp til 2027/28", en = "Admitted for 2027/28" }) (ruleOf { noFilters | status = "admitted" })
+        |> SavedViews.withKey "admitted-next-year"
     , SavedViews.savedView (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" }) (ruleOf { noFilters | chronic = "true" })
         |> SavedViews.withKey "chronic-absence"
     ]

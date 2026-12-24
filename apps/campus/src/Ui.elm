@@ -141,6 +141,9 @@ statusTone status =
         "leave" ->
             Theme.Warning
 
+        "admitted" ->
+            Theme.Info
+
         "graduated" ->
             Theme.Info
 

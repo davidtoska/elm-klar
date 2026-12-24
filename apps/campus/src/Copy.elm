@@ -137,6 +137,9 @@ statusName locale status =
         "leave" ->
             Locale.pick locale { nb = "Permisjon", en = "On leave" }
 
+        "admitted" ->
+            Locale.pick locale { nb = "Tatt opp", en = "Admitted" }
+
         "graduated" ->
             Locale.pick locale { nb = "Ferdig", en = "Graduated" }
 

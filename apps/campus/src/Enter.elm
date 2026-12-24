@@ -18,6 +18,8 @@ import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
 import Page.Admin
+import Page.Admissions
+import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -190,7 +192,7 @@ switched session model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "gradebook-setup" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "application-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "gradebook-setup" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -383,6 +385,18 @@ enter model =
                     Route.Cover ->
                         Page.Cover.init context nonce |> openWith CoverPage CoverMsg open
 
+                    Route.Admissions ->
+                        admissions context nonce False model |> openWith AdmissionsPage AdmissionsMsg open
+
+                    Route.AdmissionsRanking ->
+                        admissions context nonce True model |> openWith AdmissionsPage AdmissionsMsg open
+
+                    Route.ApplicationNew ->
+                        Page.ApplicationForm.init context nonce Nothing |> openWith ApplicationFormPage ApplicationFormMsg open
+
+                    Route.ApplicationEdit id ->
+                        Page.ApplicationForm.init context nonce (Just id) |> openWith ApplicationFormPage ApplicationFormMsg open
+
                     Route.Followups ->
                         Page.Followups.init context nonce |> openWith FollowupsPage FollowupsMsg open
 
@@ -510,3 +524,19 @@ enter model =
 openWith : (pageModel -> Page) -> (pageMsg -> Msg) -> (Page -> Cmd Msg -> ( Model, Cmd Msg )) -> ( pageModel, Cmd pageMsg ) -> ( Model, Cmd Msg )
 openWith toPage toMsg open ( page, cmd ) =
     open (toPage page) (Cmd.map toMsg cmd)
+
+
+{-| The board and the ranking are one page: going from one to the other keeps what is read.
+-}
+admissions : Context.Context -> String -> Bool -> Model -> ( Page.Admissions.Model, Cmd Page.Admissions.Msg )
+admissions context nonce ranking model =
+    Page.Admissions.enter context
+        ranking
+        model.query
+        (case model.page of
+            AdmissionsPage page ->
+                page
+
+            _ ->
+                Page.Admissions.init nonce
+        )

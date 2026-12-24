@@ -250,3 +250,12 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The plan composes to "group 10B" in J15; the browser case writes to 10A because Kari Haugen (the demo guardian) has Emma in 10A.
 - `TreeSelect.multiple` collapses a fully checked branch to its parent id (`year:10`, `school`); the composer maps the teacher's two branches (`homeroom`, `sections`) back to their leaves and sends only `school`, `year`, `group`, `section` and `student` nodes. Labels of an audience are written by the server in the sender's language when the draft is saved.
 - Not built: `LeaveGuard` on the composer (a draft is saved with Save draft; Main has no room for another dirty flag), "Send warning to guardians" (S26), a message from "all matching" students (only the selected rows), a Messages tab with the guardians' read time. Dates of the list and the inbox are the UTC day of the moment.
+
+## S28, S29 notes (admissions)
+
+- Both slices share migration 13 and were built together. `students.status` has a CHECK, so `admitted` is added by rewriting the table's text through `PRAGMA writable_schema`; the same way works for `users.role` when S30 adds the bursar.
+- The plan let the server answer an illegal move. `Kanban.validateMove` is newer than the plan and its documentation says to refuse what is always illegal on the board, with the reason; the server's 409 stays and is tested in Go.
+- A move that needs fields is not applied: `AdmissionsBoard.needsMore` opens the drawer with the target. The first field of the stage gets the focus when the application has loaded (`Klar.focus`), because `Drawer.setInitialFocus` runs while the body is still a skeleton.
+- The board, the ranking and their addresses are one page (`Enter.admissions` keeps the model), so the switch reads nothing again. Every read and write of the board has a round number; an older answer is dropped.
+- In a browser test a card's move button is pressed by the keyboard: a toast can lie over the last card of a column for a few seconds.
+- Documents are dates of receipt only; there is no upload.

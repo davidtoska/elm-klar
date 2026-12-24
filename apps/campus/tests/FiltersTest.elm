@@ -31,15 +31,15 @@ suite =
                 Expect.equal f (Filters.fromRule Locale.en groups (Filters.ruleOf f))
         , test "the empty filters make an empty rule and come back empty" <|
             \_ -> Expect.equal noFilters (Filters.fromRule Locale.en groups (Filters.ruleOf noFilters))
-        , test "the seeded views are Year 10, On leave and Chronic absence" <|
+        , test "the seeded views are Year 10, On leave, Admitted for 2027/28 and Chronic absence" <|
             \_ ->
-                Expect.equal [ "Year 10", "On leave", "Chronic absence" ]
+                Expect.equal [ "Year 10", "On leave", "Admitted for 2027/28", "Chronic absence" ]
                     (Filters.seededViews Locale.en |> List.map .name)
         , test "a seeded view applies as its filter" <|
             \_ ->
                 Filters.seededViews Locale.en
                     |> List.map (\v -> Filters.fromRule Locale.en groups v.rule)
-                    |> Expect.equal [ { noFilters | year = "10" }, { noFilters | status = "leave" }, { noFilters | chronic = "true" } ]
+                    |> Expect.equal [ { noFilters | year = "10" }, { noFilters | status = "leave" }, { noFilters | status = "admitted" }, { noFilters | chronic = "true" } ]
         , test "everything that is set is in the address" <|
             \_ -> Expect.equal [ ( "yearLevel", "10" ), ( "status", "leave" ) ] (Filters.params { noFilters | year = "10", status = "leave" })
         , test "chronic absence is in the address only when it is on, and only as true" <|

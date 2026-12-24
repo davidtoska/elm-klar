@@ -110,6 +110,13 @@ func (c *Ctx) validateStudent(in *studentIn, id int64) error {
 	}
 	if !contains(studentStatuses, in.Status) {
 		v.Add("status", "Choose a status.", "Velg en status.")
+	} else if in.Status == "admitted" {
+		// only an accepted application makes a student admitted
+		var now string
+		_ = c.DB.QueryRow(`SELECT status FROM students WHERE id=?`, id).Scan(&now)
+		if now != "admitted" {
+			v.Add("status", "A student becomes admitted through an application.", "En elev blir tatt opp gjennom en søknad.")
+		}
 	}
 	birth, errBirth := time.Parse("2006-01-02", in.DateOfBirth)
 	enrolled, errEnrolled := time.Parse("2006-01-02", in.EnrolledOn)
@@ -286,9 +293,10 @@ func (s *Server) studentCreate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Number == "" {
-		var max int64
-		_ = c.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(number,3) AS INTEGER)),20000) FROM students WHERE number LIKE 'S-%'`).Scan(&max)
-		in.Number = fmt.Sprintf("S-%d", max+1)
+		var err error
+		if in.Number, err = freeStudentNumber(c.DB); err != nil {
+			return nil, err
+		}
 	}
 	res, err := c.DB.Exec(`INSERT INTO students(number,first_name,last_name,sort_name,date_of_birth,year_level,group_id,status,enrolled_on,left_on,email,phone,address,postal_code,city,notes,medical_note,billing_currency)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

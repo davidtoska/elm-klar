@@ -23,6 +23,8 @@ import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
 import Page.Admin
+import Page.Admissions
+import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
@@ -298,6 +300,9 @@ update msg model =
                         CourseFormPage _ ->
                             update (CourseFormMsg Page.CourseForm.save) next
 
+                        ApplicationFormPage _ ->
+                            update (ApplicationFormMsg Page.ApplicationForm.save) next
+
                         GradebookPage _ ->
                             update (GradebookMsg Page.Gradebook.save) next
 
@@ -389,6 +394,22 @@ update msg model =
 
         ( CoverMsg inner, CoverPage page ) ->
             withContext model (\context -> embed CoverPage CoverMsg (Page.Cover.update context inner page) model)
+
+        ( AdmissionsMsg inner, AdmissionsPage page ) ->
+            withContext model (\context -> embed AdmissionsPage AdmissionsMsg (Page.Admissions.update context inner page) model)
+
+        ( ApplicationFormMsg inner, ApplicationFormPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.ApplicationForm.update context inner page
+                    in
+                    embed ApplicationFormPage
+                        ApplicationFormMsg
+                        ( next, cmd, effect )
+                        { model | guard = LeaveGuard.setDirty "application-form" (Page.ApplicationForm.isDirty next) model.guard }
+                )
 
         ( FollowupsMsg inner, FollowupsPage page ) ->
             withContext model (\context -> embed FollowupsPage FollowupsMsg (Page.Followups.update context inner page) model)

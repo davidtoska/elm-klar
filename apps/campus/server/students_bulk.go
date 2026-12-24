@@ -224,7 +224,7 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 		if in.Action == "setGroup" && st["yearLevel"].(int) != groupYear {
 			bad++
 		}
-		if in.Action == "setStatus" && (st["status"] == "graduated" || st["status"] == "withdrawn") {
+		if in.Action == "setStatus" && (st["status"] == "graduated" || st["status"] == "withdrawn" || st["status"] == "admitted") {
 			bad++
 		}
 		todo = append(todo, pending{id, st})
@@ -234,7 +234,7 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 		en, nb := fmt.Sprintf("%d selected students are in another year than the group.", bad), fmt.Sprintf("%d valgte elever går på et annet trinn enn klassen.", bad)
 		if in.Action == "setStatus" {
 			field = "status"
-			en, nb = fmt.Sprintf("%d selected students have graduated or withdrawn.", bad), fmt.Sprintf("%d valgte elever er ferdige eller utmeldt.", bad)
+			en, nb = fmt.Sprintf("%d selected students have graduated, withdrawn or not started.", bad), fmt.Sprintf("%d valgte elever er ferdige, utmeldt eller ikke begynt.", bad)
 		}
 		return nil, c.Invalid(field, en, nb)
 	}

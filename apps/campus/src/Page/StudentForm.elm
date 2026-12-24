@@ -628,7 +628,7 @@ viewForm context model back =
             [ grid
                 [ Form.select bound f.yearLevel (Remote.Loaded (List.map (\y -> Select.option y (People.yearShort locale y)) (List.range 8 13))) [ Select.settings settings ]
                 , Form.select bound f.group groups [ Select.settings settings ]
-                , Form.select bound f.status (Remote.Loaded (List.map (\s -> Select.option s (Copy.statusName locale s)) Spec.statuses)) [ Select.settings settings ]
+                , Form.select bound f.status (Remote.Loaded (List.map (\s -> Select.option s (Copy.statusName locale s)) (Spec.statusesFor (Form.get f.status model.form)))) [ Select.settings settings ]
                 , Form.datePicker bound f.enrolledOn [ DatePicker.settings settings ]
                 , Form.datePicker bound f.leftOn [ DatePicker.settings settings ]
                 ]

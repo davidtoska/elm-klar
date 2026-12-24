@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var studentStatuses = []string{"active", "leave", "graduated", "withdrawn"}
+var studentStatuses = []string{"active", "leave", "graduated", "withdrawn", "admitted"}
 
 type studentRow struct {
 	ID        int64   `json:"id"`
@@ -295,6 +295,11 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		n, err = uncoveredLessons(c.DB, today)
+	case "applicationsToReview", "offersLapsed":
+		if err = c.Require("admissions.read"); err != nil {
+			return nil, err
+		}
+		n, err = admissionTiles(c.DB, tile, today)
 	default:
 		return nil, c.NotFound()
 	}

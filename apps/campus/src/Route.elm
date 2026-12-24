@@ -50,6 +50,10 @@ type Route
     | PrintReportCard Int
     | GradesReport
     | Search
+    | Admissions
+    | AdmissionsRanking
+    | ApplicationNew
+    | ApplicationEdit Int
     | Portal
     | PortalChild Int
     | PortalAbsence
@@ -69,7 +73,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Cover, Registers, Notices, AbsenceLog, Followups, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Admissions, Search, Portal, PortalAbsence, PortalMessages, Messages, AdminUsers, AdminRoles, AuditLog, AdminSchool, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -199,6 +203,18 @@ permission route =
         Search ->
             Just "student.read"
 
+        Admissions ->
+            Just "admissions.read"
+
+        AdmissionsRanking ->
+            Just "admissions.read"
+
+        ApplicationNew ->
+            Just "admissions.write"
+
+        ApplicationEdit _ ->
+            Just "admissions.write"
+
         Portal ->
             Just "portal.read"
 
@@ -271,6 +287,15 @@ section route =
         GuardianDetail _ ->
             Guardians
 
+        AdmissionsRanking ->
+            Admissions
+
+        ApplicationNew ->
+            Admissions
+
+        ApplicationEdit _ ->
+            Admissions
+
         CourseNew ->
             Courses
 
@@ -333,6 +358,18 @@ toString route =
     case route of
         Start ->
             ""
+
+        Admissions ->
+            "admissions"
+
+        AdmissionsRanking ->
+            "admissions/ranking"
+
+        ApplicationNew ->
+            "admissions/new"
+
+        ApplicationEdit id ->
+            "admissions/" ++ String.fromInt id ++ "/edit"
 
         Students ->
             "students"
@@ -511,6 +548,10 @@ parser =
         , Parser.map StudentEdit (Parser.s "students" </> Parser.int </> Parser.s "edit")
         , Parser.map Guardians (Parser.s "guardians")
         , Parser.map GuardianDetail (Parser.s "guardians" </> Parser.int)
+        , Parser.map Admissions (Parser.s "admissions")
+        , Parser.map AdmissionsRanking (Parser.s "admissions" </> Parser.s "ranking")
+        , Parser.map ApplicationNew (Parser.s "admissions" </> Parser.s "new")
+        , Parser.map ApplicationEdit (Parser.s "admissions" </> Parser.int </> Parser.s "edit")
         , Parser.map Courses (Parser.s "courses")
         , Parser.map CourseNew (Parser.s "courses" </> Parser.s "new")
         , Parser.map CourseDetail (Parser.s "courses" </> Parser.int)
@@ -647,6 +688,18 @@ title locale route =
 
         Followups ->
             Locale.pick locale { nb = "Fraværsoppfølging", en = "Absence follow-up" }
+
+        Admissions ->
+            Locale.pick locale { nb = "Opptak", en = "Admissions" }
+
+        AdmissionsRanking ->
+            Locale.pick locale { nb = "Rangering", en = "Applicant ranking" }
+
+        ApplicationNew ->
+            Locale.pick locale { nb = "Ny søknad", en = "New application" }
+
+        ApplicationEdit _ ->
+            Locale.pick locale { nb = "Rediger søknaden", en = "Edit application" }
 
         Cover ->
             Locale.pick locale { nb = "Vikarplan", en = "Cover" }
