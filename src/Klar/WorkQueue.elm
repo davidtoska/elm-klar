@@ -180,7 +180,6 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
-import Json.Decode as Decode exposing (Decoder)
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -203,14 +202,14 @@ import Klar.Theme exposing (Size(..), Tone)
 {-| Queue-local selection and search text; no application records are kept here.
 -}
 type State
-    = State { id : String, selected : Maybe String, query : String }
+    = State { id : String, selected : Maybe String, query : String, recentKeys : KeyBindings.Recent }
 
 
 {-| Creates an unselected queue. The string is a DOM id unique on the page.
 -}
 init : String -> State
 init id =
-    State { id = id, selected = Nothing, query = "" }
+    State { id = id, selected = Nothing, query = "", recentKeys = KeyBindings.nothingRecent }
 
 
 {-| Internal queue interactions. Route them through `update`.
@@ -218,6 +217,7 @@ init id =
 type Msg
     = Choose String String
     | Search String
+    | KeysHeard KeyBindings.Recent
     | NoOp
 
 
@@ -227,10 +227,13 @@ update : Msg -> State -> ( State, Cmd Msg )
 update msg (State state) =
     case msg of
         Choose key focusId ->
-            ( State { state | selected = Just key }, Internal.focus focusId NoOp )
+            ( State { state | selected = Just key, recentKeys = KeyBindings.nothingRecent }, Internal.focus focusId NoOp )
 
         Search value ->
             ( State { state | query = value }, Cmd.none )
+
+        KeysHeard recent ->
+            ( State { state | recentKeys = recent }, Cmd.none )
 
         NoOp ->
             ( State state, Cmd.none )
@@ -349,7 +352,15 @@ Escape (left to a dialog or drawer around the queue, which closes on it). A
 `Shortcut.sequence` of two or more keys is ignored too, and of two bindings for the
 same keys the first wins. A bound key no longer does what the browser does with it,
 so leave the browser's own keys alone (`mod (char 'c')` copies, `mod (char 'f')`
-finds).
+finds). Holding a key down sends its message once, as a `Shortcut` does.
+
+**Shortcuts of two keys** (`Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'd' ]`)
+go before a binding for their last key. When a character that the queue does not use (`g`)
+was pressed on the row, a bound character (`d`, and `j` or `k`) within 1.2 seconds after
+it is left to the page: `g d` runs the shortcut and not the row's `d`. After a pause, or on
+its own, `d` is the row's key again. Bindings with Ctrl, Alt or Cmd and named keys (Enter)
+always work. So a letter can be both a row's key and the end of a sequence, but not the
+start of one: with `g` bound here the row takes it.
 
 These keys are not in [`Klar.ShortcutHelp`](Klar-ShortcutHelp) by themselves: give
 them to `ShortcutHelp.extra` to list them there. For keys that act wherever the focus
@@ -437,15 +448,6 @@ settings value =
 reservedSteps : List String
 reservedSteps =
     [ "up", "down", "j", "k", "home", "end", "tab", "shift+tab", "space", "esc" ]
-
-
-{-| A `keydown` matched against steps like `Klar.Shortcut` matches it
-(`Klar.Internal.KeyBindings`); a key of an input method composition matches nothing.
--}
-onSteps : List ( String, msg ) -> Html.Attribute msg
-onSteps bindings =
-    Event.preventDefaultOn "keydown"
-        (KeyBindings.match bindings |> Decode.map (\msg -> ( msg, True )))
 
 
 {-| Draws a named queue of uniquely identified records and the selected record's
@@ -649,7 +651,11 @@ view toMsg attributes data (State state) =
                                 )
                             , Internal.attrIf (isSelected && keyShortcuts /= "") (Attr.attribute "aria-keyshortcuts" keyShortcuts)
                             , Events.onClick (choose record)
-                            , onSteps (bindings ++ ownKeys)
+                            , Event.preventDefaultOn "keydown"
+                                (KeyBindings.hear
+                                    { recent = state.recentKeys, remember = KeysHeard >> toMsg, ignore = toMsg NoOp }
+                                    { own = bindings, app = ownKeys }
+                                )
                             ]
                             [ Html.strong [ Attr.id (partId "title" record), Internal.cls [ "klar-work-queue__title" ] ] [ Html.text (data.title record) ]
                             , Html.span [ Attr.id (partId "summary" record), Internal.cls [ "klar-work-queue__summary" ] ] [ Html.text (data.summary record) ]

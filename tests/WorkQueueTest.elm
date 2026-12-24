@@ -115,6 +115,22 @@ pressOn itemId p attributes =
         |> Event.toResult
 
 
+{-| No message of the application: nothing, or one of the queue's own (it remembers a
+character it does not use, which can start a shortcut of two keys).
+-}
+notOfTheApplication : Result String Msg -> Expect.Expectation
+notOfTheApplication result =
+    case result of
+        Ok (QueueMsg _) ->
+            Expect.pass
+
+        Ok msg ->
+            Expect.fail ("sent " ++ Debug.toString msg)
+
+        Err _ ->
+            Expect.pass
+
+
 aria : String -> String -> S.Selector
 aria name value =
     S.attribute (Html.Attributes.attribute name value)
@@ -212,7 +228,7 @@ suite =
                         |> Expect.equal (Ok (Moved "1"))
             , test "a row that is not selected does not take the application's keys" <|
                 \_ ->
-                    pressOn "q-item-2" (plain "a") [ Queue.onKey keys ] |> Expect.err
+                    pressOn "q-item-2" (plain "a") [ Queue.onKey keys ] |> notOfTheApplication
             , test "Escape and Space are reserved" <|
                 \_ ->
                     Expect.all
@@ -303,7 +319,7 @@ suite =
                                 [ \_ -> html |> Query.find [ S.class "klar-work-queue__help" ] |> Query.hasNot [ S.containing [ S.text "Assign to me" ] ]
                                 , \_ -> html |> Query.findAll [ aria "aria-keyshortcuts" "Enter A Shift+A Control+Shift+M" ] |> Query.count (Expect.equal 0)
                                 , \_ -> html |> Query.findAll [ S.class "klar-work-queue__item" ] |> Query.count (Expect.equal 1)
-                                , \_ -> html |> Query.find [ S.id "q-item-2" ] |> Event.simulate (Event.custom "keydown" (event (plain "a"))) |> Event.toResult |> Expect.err
+                                , \_ -> html |> Query.find [ S.id "q-item-2" ] |> Event.simulate (Event.custom "keydown" (event (plain "a"))) |> Event.toResult |> notOfTheApplication
                                 ]
                                 ()
             , test "the built-in help stays in Norwegian with keys" <|
