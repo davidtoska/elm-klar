@@ -6,6 +6,7 @@ sees. Screens the plan declares but no slice has built are in no entry.
 
 import Copy
 import Klar.Icon as Icon
+import Klar.Icon.Business
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.SideNav as SideNav
@@ -27,6 +28,7 @@ type NavPage
     | Audit
     | Workforce
     | Absence
+    | Equality
     | Pay
     | Documents
     | Users
@@ -75,6 +77,9 @@ pageOf route =
 
         Route.ReportAbsence ->
             Absence
+
+        Route.ReportEquality ->
+            Equality
 
         Route.Pay ->
             Pay
@@ -173,6 +178,9 @@ keyOf page =
         Absence ->
             "report-absence"
 
+        Equality ->
+            "report-equality"
+
         Pay ->
             "pay"
 
@@ -195,7 +203,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, Inbox, Checklists, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Pay, Documents, Users, Roles, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, Checklists, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Policies, Balances, Reviews, Audit, Workforce, Absence, Equality, Pay, Documents, Users, Roles, Settings ] |> List.head
         }
 
 
@@ -236,6 +244,7 @@ entries lang permissions inbox =
             [ item Workforce (pick "Ansatte og turnover" "Headcount and turnover") Route.ReportWorkforce Icon.barChart
             , item Absence (pick "Fravær (rapport)" "Absence report") Route.ReportAbsence Icon.pieChart
             ]
+        ++ only "reports.compensation" [ item Equality (pick "Likestilling" "Equality statement") Route.ReportEquality Klar.Icon.Business.scale ]
         ++ only "compensation.viewAll" [ item Pay (pick "Lønn og bånd" "Pay and bands") Route.Pay Icon.dollarSign ]
         ++ only "documents.manage" [ item Documents (pick "Dokumenter" "Documents") Route.Documents Icon.fileText ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]

@@ -33,7 +33,7 @@ async function choose(id, index) {
 }
 
 // The routes of the C9 and C14 sweeps: every screen built so far (the list grows with the slices).
-const routes = ['/', '/people', '/people/5', '/people/5/job', '/people/5/activity', '/people/5/history', '/people/5/leave', '/people/5/documents', '/documents', '/leave', '/leave/new', '/leave/requests', '/leave/calendar',
+const routes = ['/', '/people', '/people/5', '/people/5/job', '/people/5/activity', '/people/5/history', '/people/5/leave', '/people/5/documents', '/documents', '/reports/equality', '/leave', '/leave/new', '/leave/requests', '/leave/calendar',
   '/inbox', '/org', '/reviews', '/audit', '/admin/users', '/admin/roles', '/settings', '/search', '/not-found'];
 const five = ['/', '/people', '/leave', '/org', '/audit'];
 

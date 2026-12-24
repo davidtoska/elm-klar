@@ -51,6 +51,8 @@ type Route
     | Audit
     | ReportWorkforce
     | ReportAbsence
+    | ReportEquality
+    | PrintEquality Int
     | Pay
     | PayBands
     | Documents
@@ -102,6 +104,8 @@ parser =
         , Parser.map Audit (s "audit")
         , Parser.map ReportWorkforce (s "reports" </> s "workforce")
         , Parser.map ReportAbsence (s "reports" </> s "absence")
+        , Parser.map ReportEquality (s "reports" </> s "equality")
+        , Parser.map PrintEquality (s "print" </> s "equality" </> Parser.int)
         , Parser.map PayBands (s "pay" </> s "bands")
         , Parser.map Pay (s "pay")
         , Parser.map AdminUsers (s "admin" </> s "users")
@@ -126,6 +130,9 @@ isPrint : Route -> Bool
 isPrint route =
     case route of
         PrintConfirmation _ ->
+            True
+
+        PrintEquality _ ->
             True
 
         _ ->
@@ -247,6 +254,12 @@ href route =
 
         ReportAbsence ->
             "/reports/absence"
+
+        ReportEquality ->
+            "/reports/equality"
+
+        PrintEquality year ->
+            "/print/equality/" ++ String.fromInt year
 
         Pay ->
             "/pay"
@@ -413,6 +426,12 @@ title locale route =
 
                 ReportAbsence ->
                     pick "Fravær" "Absence"
+
+                ReportEquality ->
+                    pick "Likestillingsredegjørelse" "Equality statement"
+
+                PrintEquality year ->
+                    pick "Likestillingsredegjørelse " "Equality statement " ++ String.fromInt year
 
                 Pay ->
                     pick "Lønn og bånd" "Pay and bands"

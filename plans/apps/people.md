@@ -2077,7 +2077,7 @@ Optional (in this order):
   `manager` gets No access; (5) the record's chart is absent, not empty, without the
   compensation group.
 
-- [ ] S18b Documents (sonnet). needs: S10.
+- [x] c7d32c12 (J15, 6 MiB refused before sending and by the server, access_log, contract text; browser-documents 6/6, go -short ok; also fixed: idempotency keys per page visit, top bar at 390 px) S18b Documents (sonnet). needs: S10.
   Server: migration "documents", `documents.go`, seed documents generated from records;
   `document` tasks complete on upload (if S17 is ticked); a `medical` document clears
   `needs_certificate`. Client: `Page/Documents.elm` (26, `UploadQueue` per RECIPES recipe

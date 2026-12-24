@@ -122,8 +122,8 @@ document ctx detail =
     in
     Html.article [ Attributes.class "print-row" ]
         [ Layout.stack [ Layout.gap 6 ]
-            [ Text.heading "Nordvik Group AS"
-            , Text.subheading (words "Bekreftelse på ansettelse" "Employment confirmation" lang)
+            [ Text.title "Nordvik Group AS"
+            , Text.heading (words "Bekreftelse på ansettelse" "Employment confirmation" lang)
             , Text.paragraph
                 (words "Vi bekrefter at personen under er ansatt i Nordvik Group AS på vilkårene nedenfor."
                     "We confirm that the person below is employed by Nordvik Group AS on the terms below."

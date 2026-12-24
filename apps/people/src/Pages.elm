@@ -33,7 +33,9 @@ import Page.Org.State
 import Page.Pay
 import Page.PayBands
 import Page.PrintConfirmation
+import Page.PrintEquality
 import Page.ReportAbsence
+import Page.ReportEquality
 import Page.ReportWorkforce
 import Page.Review
 import Page.Roles
@@ -69,6 +71,7 @@ type Page
     | Audit Page.Audit.Model
     | ReportWorkforce Page.ReportWorkforce.Model
     | ReportAbsence Page.ReportAbsence.Model
+    | Equality Page.ReportEquality.Model
     | Pay Page.Pay.Model
     | PayBands Page.PayBands.Model
     | Search Page.Search.Model
@@ -102,6 +105,7 @@ type Msg
     | AuditMsg Page.Audit.Msg
     | ReportWorkforceMsg Page.ReportWorkforce.Msg
     | ReportAbsenceMsg Page.ReportAbsence.Msg
+    | EqualityMsg Page.ReportEquality.Msg
     | PayMsg Page.Pay.Msg
     | PayBandsMsg Page.PayBands.Msg
     | SearchMsg Page.Search.Msg
@@ -246,6 +250,12 @@ init ctx route query current =
 
             Route.ReportAbsence ->
                 wrap ReportAbsence ReportAbsenceMsg (Page.ReportAbsence.init ctx)
+
+            Route.ReportEquality ->
+                wrap Equality EqualityMsg (Page.ReportEquality.init ctx Nothing)
+
+            Route.PrintEquality year ->
+                wrap Equality EqualityMsg (Page.ReportEquality.init ctx (Just year))
 
             Route.Pay ->
                 wrap Pay PayMsg (Page.Pay.init ctx query)
@@ -444,6 +454,9 @@ update ctx msg page =
         ( ReportAbsenceMsg inner, ReportAbsence pm ) ->
             step ReportAbsence ReportAbsenceMsg (Page.ReportAbsence.update ctx inner pm)
 
+        ( EqualityMsg inner, Equality pm ) ->
+            step Equality EqualityMsg (Page.ReportEquality.update ctx inner pm)
+
         ( SearchMsg inner, Search pm ) ->
             let
                 ( next, cmd, outs ) =
@@ -479,17 +492,17 @@ view ctx route page =
     case ( requires route, page ) of
         ( Just permission, _ ) ->
             if ctx.can permission then
-                draw ctx page
+                draw ctx route page
 
             else
                 Page.NoAccess.view ctx.settings permission
 
         _ ->
-            draw ctx page
+            draw ctx route page
 
 
-draw : Context -> Page -> Html Msg
-draw ctx page =
+draw : Context -> Route -> Page -> Html Msg
+draw ctx route page =
     case page of
         None ->
             Page.NotFound.view ctx.settings
@@ -577,6 +590,15 @@ draw ctx page =
 
         ReportAbsence pm ->
             Html.map ReportAbsenceMsg (Page.ReportAbsence.view ctx pm)
+
+        Equality pm ->
+            Html.map EqualityMsg
+                (if Route.isPrint route then
+                    Page.PrintEquality.view ctx pm
+
+                 else
+                    Page.ReportEquality.view ctx pm
+                )
 
         Search pm ->
             Html.map SearchMsg (Page.Search.view ctx pm)

@@ -21,6 +21,12 @@ requires route =
         Route.ReportAbsence ->
             Just "reports.view"
 
+        Route.ReportEquality ->
+            Just "reports.compensation"
+
+        Route.PrintEquality _ ->
+            Just "reports.compensation"
+
         Route.Documents ->
             Just "documents.manage"
 
