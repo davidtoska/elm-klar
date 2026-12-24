@@ -34,6 +34,7 @@ import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.Release as Release
 import Page.ReportVelocity as ReportVelocity
 import Page.Search as Search
 import Page.Settings as PageSettings
@@ -389,6 +390,9 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+        ProjectsMsg (Projects.ReleaseMsg Release.PrintNow) ->
+            ( model, printPage () )
 
         ProjectsMsg inner ->
             step .projects (\p s -> { s | projects = Just p }) ProjectsMsg (\ctx i p -> Events.outs Projects.update ctx i p Events.projectsOuts) inner model

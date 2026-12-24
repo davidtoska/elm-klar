@@ -7,6 +7,7 @@ for its own keys; none of them starts with `g`.
 -}
 
 import Copy.Frame as F
+import Copy.Roadmap as R
 import Klar.Locale exposing (Locale)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Route exposing (Route(..), SprintsTarget(..))
@@ -19,6 +20,7 @@ type Target
     | Backlog
     | Board
     | Sprints
+    | Roadmap
     | Projects
     | Activity
     | Audit
@@ -45,6 +47,7 @@ all l a =
     , go l a Backlog 'l' (F.goBacklog l)
     , go l a Board 'b' (F.goBoard l)
     , go l a Sprints 's' (F.goSprints l)
+    , go l a Roadmap 'r' (R.goRoadmap l)
     , go l a Projects 'p' (F.goProjects l)
     , go l a Activity 'a' (F.goActivity l)
     , go l a Audit 'u' (F.goAudit l)

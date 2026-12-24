@@ -168,7 +168,7 @@ uniqueCount names =
 
 choiceFields : List String
 choiceFields =
-    [ "project", "type", "priority", "assignee", "status", "sprint", "label" ]
+    [ "project", "type", "priority", "assignee", "status", "sprint", "release", "label" ]
 
 
 {-| The server's parameters for a rule. Choice fields read with `Rule.valuesOf` ("is" and "is any
@@ -236,6 +236,7 @@ ruleParams today fields rule =
     List.concatMap (\id -> positive id ++ negative id) choiceFields
         ++ emptyOn "assignee"
         ++ emptyOn "sprint"
+        ++ emptyOn "release"
         ++ flag "blocked"
         ++ flag "overdue"
         ++ flag "triaged"

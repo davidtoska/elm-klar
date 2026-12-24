@@ -39,6 +39,7 @@ type issuePatch struct {
 	Assignee    Opt[int64]    `json:"assigneeId"`
 	Sprint      Opt[int64]    `json:"sprintId"`
 	Parent      Opt[int64]    `json:"parentId"`
+	Release     Opt[int64]    `json:"releaseId"`
 	Labels      Opt[[]string] `json:"labels"`
 	StartDate   Opt[string]   `json:"startDate"`
 	DueDate     Opt[string]   `json:"dueDate"`
@@ -50,7 +51,7 @@ type issuePatch struct {
 // touchesMoreThanText reports whether the patch sets anything besides title, description and version.
 func (p issuePatch) touchesMoreThanText() bool {
 	return p.Project.Set || p.Type.Set || p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set ||
-		p.Sprint.Set || p.Parent.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set
+		p.Sprint.Set || p.Parent.Set || p.Release.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set
 }
 
 type issueRec struct {
@@ -60,6 +61,7 @@ type issueRec struct {
 	Status                  string
 	Priority, Estimate      int
 	Assignee, Sprint, Par   sql.NullInt64
+	Release                 sql.NullInt64
 	Reporter                int64
 	Start, Due              string
 	Version                 int
@@ -72,8 +74,8 @@ type issueRec struct {
 
 func loadIssue(db DB, id int64) (*issueRec, error) {
 	var r issueRec
-	err := db.QueryRow(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, id).
-		Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt)
+	err := db.QueryRow(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.release,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, id).
+		Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Release, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errMissing
 	}
@@ -215,6 +217,25 @@ func applyPatch(c *Ctx, rec *issueRec, p issuePatch, creating bool) map[string]s
 			}
 		}
 	}
+	if p.Release.Set {
+		if p.Release.Null {
+			rec.Release = sql.NullInt64{}
+		} else {
+			var project int64
+			var state string
+			err := db.QueryRow(`SELECT project,state FROM releases WHERE id=?`, p.Release.Value).Scan(&project, &state)
+			switch {
+			case err != nil:
+				bad["releaseId"] = c.Say("That release does not exist.", "Den utgivelsen finnes ikke.")
+			case project != rec.Project:
+				bad["releaseId"] = c.Say("That release belongs to another project.", "Den utgivelsen hører til et annet prosjekt.")
+			case state != "planned" && !(rec.Release.Valid && rec.Release.Int64 == p.Release.Value):
+				bad["releaseId"] = c.Say("That release is out. It cannot take issues.", "Den utgivelsen er ute. Den kan ikke ta imot saker.")
+			default:
+				rec.Release = sql.NullInt64{Int64: p.Release.Value, Valid: true}
+			}
+		}
+	}
 	if rec.Type == "epic" && rec.Par.Valid {
 		bad["parentId"] = c.Say("An epic cannot have a parent.", "En epic kan ikke ha en overordnet.")
 	}
@@ -325,6 +346,7 @@ func changes(db DB, before, after *issueRec) [][3]string {
 	add("assignee", label(db, `SELECT name FROM users WHERE id=?`, before.Assignee), label(db, `SELECT name FROM users WHERE id=?`, after.Assignee))
 	add("sprint", label(db, `SELECT name FROM sprints WHERE id=?`, before.Sprint), label(db, `SELECT name FROM sprints WHERE id=?`, after.Sprint))
 	add("parent", label(db, `SELECT p.key||'-'||i.number FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, before.Par), label(db, `SELECT p.key||'-'||i.number FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, after.Par))
+	add("release", label(db, `SELECT name FROM releases WHERE id=?`, before.Release), label(db, `SELECT name FROM releases WHERE id=?`, after.Release))
 	add("startDate", before.Start, after.Start)
 	add("dueDate", before.Due, after.Due)
 	add("labels", strings.Join(before.Labels, ", "), strings.Join(after.Labels, ", "))
@@ -365,8 +387,8 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	}
 	rec.Version = before.Version + 1
 	rec.Updated = stamp
-	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,estimate=?,assignee=?,sprint=?,parent=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=?`,
-		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
+	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,has_estimate=CASE WHEN estimate<>? THEN ?>0 ELSE has_estimate END,estimate=?,assignee=?,sprint=?,parent=?,release=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=?`,
+		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, rec.Estimate, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
 	if err != nil {
 		return err
 	}
@@ -403,7 +425,7 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 	if p.Version.Set {
 		return nil, c.Invalid("version", "A new issue has no version.", "En ny sak har ingen versjon.")
 	}
-	if c.User.Role == roleGuest && (p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set || p.Sprint.Set || p.Parent.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set) {
+	if c.User.Role == roleGuest && (p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set || p.Sprint.Set || p.Parent.Set || p.Release.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set) {
 		// A customer writes a request: project, type, title and description. Planning is the team's.
 		return nil, c.Require("issue.edit")
 	}
@@ -426,8 +448,8 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 		return nil, invalid(c, bad)
 	}
 	stamp := stamp(c.Now())
-	res, err := c.DB.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,assignee,reporter,sprint,parent,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
-		rec.Project, n, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), rec.Start, rec.Due, stamp, stamp)
+	res, err := c.DB.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,assignee,reporter,sprint,parent,release,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+		rec.Project, n, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, stamp, stamp)
 	if err != nil {
 		return nil, err
 	}
@@ -534,6 +556,10 @@ UPDATE issues SET triaged_at=created_at WHERE triaged_at='';
 UPDATE issues SET resolution='done', closed_at=updated_at WHERE closed_at='' AND EXISTS(SELECT 1 FROM workflow_statuses w WHERE w.project=issues.project AND w.key=issues.status AND w.category='done');
 UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id) WHERE comment_count<>(SELECT count(*) FROM comments WHERE comments.issue=issues.id);
 `
+
+// seedPlannedRelease puts the running sprint in the project's next planned release.
+const seedPlannedRelease = `UPDATE issues SET release=(SELECT r.id FROM releases r WHERE r.project=issues.project AND r.state='planned' ORDER BY r.target_date LIMIT 1)
+ WHERE type<>'epic' AND sprint IN (SELECT id FROM sprints WHERE state='active')`
 
 const seedReleaseLinks = `UPDATE issues SET release=(SELECT r.id FROM releases r WHERE r.project=issues.project AND r.target_date>=substr(issues.closed_at,1,10) ORDER BY r.target_date LIMIT 1) WHERE closed_at<>'' AND type<>'epic' AND id%2=0`
 

@@ -244,8 +244,8 @@ func TestMomentsAreUnixMs(t *testing.T) {
 		"/api/session", "/api/users", "/api/projects", "/api/projects/1", "/api/labels?project=1",
 		"/api/issues?pageSize=50", "/api/issues/summary", fmt.Sprintf("/api/issues/%d", d.ID), "/api/issue-keys/" + d.Key,
 		fmt.Sprintf("/api/issues/%d/comments", d.ID), fmt.Sprintf("/api/issues/%d/activity", d.ID),
-		"/api/activity", "/api/sprints", "/api/sprints/1", "/api/sprints/1/burndown",
-		"/api/views", "/api/dashboard", "/api/board?project=1", "/api/roadmap?project=1", "/api/search?q=moments", "/api/audit",
+		"/api/activity", "/api/releases?project=1", "/api/releases/1", "/api/sprints", "/api/sprints/1", "/api/sprints/1/burndown",
+		"/api/views", "/api/dashboard", "/api/board?project=1", "/api/projects/1/roadmap", "/api/search?q=moments", "/api/audit",
 	}
 	for _, p := range paths {
 		r := a.get(admin, p)

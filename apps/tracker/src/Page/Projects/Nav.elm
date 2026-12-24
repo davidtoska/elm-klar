@@ -13,6 +13,8 @@ so a tab is a real link and the route alone says which one is current.
 import Api exposing (ProjectDetail)
 import Context exposing (Context)
 import Copy.ProjectPages as T
+import Copy.Releases as CopyReleases
+import Copy.Roadmap as R
 import Copy.Workflow as W
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -32,6 +34,8 @@ type Tab
     | Members
     | Labels
     | WorkflowTab
+    | Roadmap
+    | Releases
 
 
 tabOf : ProjectsTarget -> Tab
@@ -48,6 +52,15 @@ tabOf target =
 
         ProjectsWorkflow _ ->
             WorkflowTab
+
+        ProjectsRoadmap _ ->
+            Roadmap
+
+        ProjectsSchedule _ ->
+            Roadmap
+
+        ProjectsReleases _ ->
+            Releases
 
         _ ->
             Overview
@@ -73,6 +86,12 @@ hrefOf key tab =
 
                     WorkflowTab ->
                         "/workflow"
+
+                    Roadmap ->
+                        "/roadmap"
+
+                    Releases ->
+                        "/releases"
                )
         )
 
@@ -106,7 +125,7 @@ view settings { canManage, canWorkflow } key detail current body =
                     []
 
         tabs =
-            [ Tabs.tab Overview (T.overview l) ]
+            [ Tabs.tab Overview (T.overview l), Tabs.tab Roadmap (R.roadmap l), Tabs.tab Releases (CopyReleases.releases l) ]
                 ++ (if canManage then
                         [ Tabs.tab General (T.general l), Tabs.tab Members (T.members l), Tabs.tab Labels (T.labels l) ]
 

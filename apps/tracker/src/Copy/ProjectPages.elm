@@ -157,12 +157,12 @@ flowTitle l =
 
 offTrackWhy : Locale -> String
 offTrackWhy l =
-    Copy.pick l "Off track: the sprint is well behind its ideal line with few working days left, or an epic is overdue." "Av kurs: sprinten ligger langt bak idéllinjen med få arbeidsdager igjen, eller et epos har gått ut på dato."
+    Copy.pick l "Off track: the sprint is well behind its ideal line with few working days left, or an epic is overdue." "Av kurs: sprinten ligger langt bak idéllinjen med få arbeidsdager igjen, eller en epic har passert fristen."
 
 
 atRiskWhy : Locale -> String
 atRiskWhy l =
-    Copy.pick l "At risk: the active sprint has more points left than the ideal line allows." "I fare: den aktive sprinten har flere poeng igjen enn idéllinjen tillater."
+    Copy.pick l "At risk: the active sprint has more points left than the ideal line allows, or an epic is projected to finish after its due date." "I fare: den aktive sprinten har flere poeng igjen enn idéllinjen tillater, eller en epic er ventet ferdig etter fristen."
 
 
 deactivated : Locale -> String

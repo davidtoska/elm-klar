@@ -30,6 +30,8 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
+- **E3 (24 Dec 2026)**: releases (`server/releases.go`, `Page/Releases.elm`, `Page/Release.elm`, `scripts/browser-releases.test.mjs`). The release field is on the issue page, not yet on the create and edit form.
+- **E1 (24 Dec 2026)**: the roadmap of a project (`server/roadmap.go`, `Page/Roadmap.elm`, `Page/Schedule.elm`, `scripts/browser-roadmap.test.mjs`). Horizontal bars over quarters are a Klar gap: the roadmap is a grouped table, and the schedule draws the spans in a month (`TimeGrid.month`).
 - **S26 (24 Dec 2026)**: the quality pass is finished: failed loads and offline writes on every form (`scripts/browser-offline.test.mjs`), a suggested next sprint, the navigation in groups (Tracker, the current project, Administration, Views).
 - **S24 (17 Dec 2026)**: the live parts. `--simulate` (the demo of `npm start` gives it) and `--simulate-interval` make the company move; `GET /api/changes` is polled every 10 s with a Live mark that pauses it; the bell, `/inbox` (one item for each issue), Settings tabs Profile, Notifications and Shortcuts; `scripts/browser-live.test.mjs` (J13, C16).
 - **S25 (17 Dec 2026)**: Administration at `/admin/users`, `/admin/roles` and `/admin/audit` (the old `/audit` address is gone): users with create, role change and deactivation with an offer to unassign open issues (never the last administrator or yourself), the roles matrix, and the audit log with a drawer of field changes (`detail.changes`) and a CSV; `scripts/browser-admin.test.mjs` (C8b, A1-A3), Go tests `TestLastAdminCannotBeDemoted`, `TestDeactivateOffersUnassign`, `TestAuditListFilters`, `TestAuditDetailHasChanges`, `TestRolesAnswer`.
@@ -58,7 +60,7 @@ shows sign-in on the same address so signing in returns there.
 | Elm lines (src) | 8 000+ | 29 189 |
 | Go lines, with tests and seed | 6 000+ | 18 017 |
 | Go test functions | 60+ | 149 |
-| elm-test cases | 15+ | 181 |
+| elm-test cases | 15+ | 197 |
 | Browser cases | 22+ | 67 in ten files (`browser.test.mjs` 16, `browser-journeys` 17, admin 4, board 4, bulk 5, home 4, live 4, projects 6, sprints 4, views 3) |
 | Screens | 24+ | built through S25: backlog, issue, issue form, projects, sprints and planning, board, Home, reports, inbox, users, roles, audit, settings, sign-in |
 | Largest Elm module | 800 | `Page/IssueForm.elm` 787, `Page/ProjectSettings.elm` 771, `Page/WorkflowEdit.elm` 758 (`Page/Issues.elm` 733 after BUF3 moved its table to `Page/Issues/Grid.elm`) |
@@ -67,7 +69,7 @@ shows sign-in on the same address so signing in returns there.
 | `main.js` (`--optimize`) | 3.5 MB or less | 5.66 MB, over the bar (library code, see FINDINGS) |
 | Go coverage | 70 %+ | not measured in S12 |
 
-Not built yet: the extension slices (roadmap timeline, triage queue, import, lanes) and the
+Not built yet: the extension slices (triage queue, import, lanes) and the
 quality pass (S26 onwards).
 
 ## Run
@@ -152,12 +154,16 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |
 | `GET/POST /api/views`, `PUT /api/views/{id}`, `PUT /api/views/order`, `DELETE /api/views/{id}` | Saved views (scope `issues` or `my`), own and shared; the stored `json` is `SavedViews.encode` (seeded views hold flat list parameters) |
 | `GET /dashboard/{tile}` (Home: `mine`, `due`, `blocked`, `untriaged`, `burndown`, `created-closed`, `by-status`, `my-projects`), `GET /reports/velocity` and `/reports/velocity/export.csv` (`report.read`; `project`, `from`, `to`, at most 24 months) | each count tile answers `total` and the `conditions` of the list it opens |
-| `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/roadmap`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
+| `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
 | `POST /board/move` | `board.move`; `override` with a reason needs `board.override` (a lead: own projects); 409 `wipLimitReached` |
 | `POST /issues/{id}/rank` | `issue.rank`; `{ before }` or `{ after }` an issue of the same project |
 | `GET /projects/{key or id}` , `/overview`, `/activity` (S21) | `issue.read` (activity: `report.read`). Project routes take the key or the number. The row has `visibility`, `health` (`onTrack`, `atRisk`, `offTrack`), `healthWhy` and `people` (first five names). The overview answers `{project, numbers{open,done,overdue,unassigned,openPoints}, sprint, series[30 days of created and closed]}`. `PUT /projects/{key}` takes `visibility` and `archived` (409 `sprintActive`, 409 `projectArchived` for anything else on an archived project); `PUT /projects/{key}/members` takes `unassign`; `PATCH /labels/{id}` renames or recolours; `DELETE /labels/{id}` needs `?force=1` when the label is in use |
 | `GET /workflow-templates`, `GET /projects/key-free?key=`, `GET /projects/{key}/workflow`, `PUT /projects/{id}/workflow` (S22) | templates: `issue.read`, names in the request's language; key-free: `project.create`, `{free, valid}`; the editor reads `{mode, statuses[{key,name,category,wipLimit,resolution,initial}], transitions, version, template, counts}` and PUTs the same with `version` and `remap {removedKey: targetKey}` (`workflow.manage`, own projects for a lead; 422 per rule of plan 5.2 with `statuses.N`, `transitions.N`, `remap.KEY` fields; 409 `conflict` with `current`). `POST /projects` takes `template` and `members` |
 | `GET /projects/{id}/backlog` (S20; the client draws it at `/backlog` and in the plan page) | `issue.read`. Triaged open issues of the project by rank, at most 2 000, with `total`, `points`, `truncated` and `velocity`. Numeric project id, like the other project routes |
+| `GET /projects/{key}/roadmap` | `report.read` + see the project (a guest has neither). `{items, truncated, today, median}`: at most 60 epics (open, and closed in the last 90 days) with sums, `projected`, `slip`, `risk` (`atRisk`, `stalled`) |
+| `GET /projects/{key}/schedule?from=&to=` | same. Spans `{kind: epic|sprint, id, key, title, startDate, endDate, state}`; at most 62 days and 300 spans, `truncated` |
+| `GET /releases?project=KEY`, `GET /releases/{id}`, `GET /print/release/{id}`, `GET /releases/{id}/notes-draft` | `report.read` + see the project. At most 200 releases of one project; the detail has at most 500 issues, `truncated`; the draft is `{markdown}` of the finished issues by type, without duplicates and declined ones |
+| `POST /releases`, `PUT /releases/{id}`, `POST /releases/{id}/release` `{version, moveOpenTo}` | `release.manage` (a lead: own projects). Name unique in the project, any case (422); 409 `releaseReleased` when it is out, `conflict` on a stale version, `openIssues` until `moveOpenTo` names another planned release, or 0 for none |
 | `GET /projects/{key}/next-sprint` | `sprint.manage` (a lead: own projects). `{projectId, name, startDate, endDate, capacity}`: what "New sprint" suggests; nothing is stored |
 | `PUT /sprints/{id}/capacity` (S20, server half) | `sprint.manage` (a lead: own projects). `{members:[{user, points 0-200}]}`; members of the project only; closed sprint 409; answers the report |
 | `GET /sprints/{id}/report`, `GET /print/sprint/{id}` | The report: tiles (committed, completed, added after start, removed, remaining, days left), every day of the sprint with `remaining` (null after today) and `weekend`, the issues with their group 1-4 and frozen points, capacity per person, velocity (mean of the last three closed sprints), `canManage`. The print route answers the same body |
@@ -174,7 +180,7 @@ Projects are `workspace` or `private`; a private project (LAB in the seed) and i
 
 `seedDemo(store, today, size)` fills an empty database relative to `today` (the Oslo date; `main` passes it from the
 server clock, tests use 2026-12-16). It is deterministic (`rand.NewPCG(20260101, 7)`), one transaction, written to
-`meta.seed_version` (`3`). Seed text is English. Each issue gets a life (created, status moves along its
+`meta.seed_version` (`4`). Seed text is English. Each issue gets a life (created, status moves along its
 project's transitions, a priority change, comments) and a plan of which sprint it joins and when; every sprint has a
 start (first morning, 08:30) and a close (last afternoon, 17:30:30). `seed_history.go` puts all of it in one queue
 ordered by time and replays it: activity with `version_after`, `sprint_issues` (commitment frozen at the start,

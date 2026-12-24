@@ -21,6 +21,7 @@ one-parameter-per-field filters (`Api.Issues.ruleParams`).
 import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Bulk as Bulk
 import Api.Issues exposing (Summary)
+import Api.Releases
 import Api.Views as Views
 import Context exposing (Context, Out(..))
 import Copy
@@ -101,6 +102,7 @@ initFor kind ctx =
             , users = []
             , details = Dict.empty
             , sprints = Dict.empty
+            , releases = Dict.empty
             , asked = []
             , summary = Remote.NotAsked
             , summaryGeneration = 0
@@ -199,7 +201,7 @@ followRequests ctx model0 step =
                     step.requests
 
             ( model3, scopedCmd ) =
-                ensureScoped model2
+                ensureScoped ctx model2
         in
         ( model3
         , Cmd.batch (Cmd.map ListMsg step.cmd :: scopedCmd :: fetches)
@@ -213,8 +215,8 @@ followRequests ctx model0 step =
 
 {-| Ask for the statuses, labels and sprints of the one project the filters name, once.
 -}
-ensureScoped : Model -> ( Model, Cmd Msg )
-ensureScoped model =
+ensureScoped : Context -> Model -> ( Model, Cmd Msg )
+ensureScoped ctx model =
     let
         projects =
             Remote.toMaybe model.projects |> Maybe.withDefault []
@@ -230,6 +232,11 @@ ensureScoped model =
                     , Cmd.batch
                         [ Api.get ("projects/" ++ String.fromInt project.id) Api.projectDetailDecoder (DetailReply key)
                         , Api.get ("sprints?project=" ++ key ++ "&pageSize=100") Api.sprintPageDecoder (SprintsReply key)
+                        , if ctx.can "report.read" then
+                            Api.get ("releases?project=" ++ key) Api.Releases.listDecoder (ReleasesReply key)
+
+                          else
+                            Cmd.none
                         ]
                     )
 
@@ -279,7 +286,7 @@ update ctx msg model =
         ProjectsReply result ->
             let
                 ( next, cmd ) =
-                    ensureScoped { model | projects = Remote.settle model.projects (Result.mapError Api.toProblem result) }
+                    ensureScoped ctx { model | projects = Remote.settle model.projects (Result.mapError Api.toProblem result) }
             in
             ( next, cmd, endedBy result )
 
@@ -298,6 +305,14 @@ update ctx msg model =
             case result of
                 Ok page ->
                     scopedArrived ctx { model | sprints = Dict.insert key page.items model.sprints }
+
+                Err failure ->
+                    ( model, Cmd.none, endedBy (Err failure) )
+
+        ReleasesReply key result ->
+            case result of
+                Ok releases ->
+                    scopedArrived ctx { model | releases = Dict.insert key releases model.releases }
 
                 Err failure ->
                     ( model, Cmd.none, endedBy (Err failure) )

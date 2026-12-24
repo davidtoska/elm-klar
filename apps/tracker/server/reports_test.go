@@ -23,15 +23,6 @@ func TestReports(t *testing.T) {
 		t.Fatalf("%d columns", len(board.Columns))
 	}
 	expect(t, a.get(token, "/api/board"), 422)
-	r = a.get(token, "/api/roadmap?project=API")
-	expect(t, r, 200)
-	var road struct {
-		Items []EpicRow
-	}
-	r.into(t, &road)
-	if len(road.Items) == 0 || road.Items[0].StartDate == "" {
-		t.Fatalf("roadmap: %s", r.Raw)
-	}
 	var first IssueRow
 	var list issueList
 	a.get(token, "/api/issues?pageSize=1").into(t, &list)

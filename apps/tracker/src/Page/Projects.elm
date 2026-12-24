@@ -1,6 +1,6 @@
 module Page.Projects exposing
     ( Model
-    , Msg
+    , Msg(..)
     , init
     , isDirty
     , overlays
@@ -39,6 +39,10 @@ import Page.ProjectNew as ProjectNew
 import Page.ProjectSettings as ProjectSettings
 import Page.Projects.Event as Event exposing (Event)
 import Page.Projects.Nav as Nav
+import Page.Release as Release
+import Page.Releases as Releases
+import Page.Roadmap as Roadmap
+import Page.Schedule as Schedule
 import Page.WorkflowEdit as WorkflowEdit
 import Route exposing (ProjectsTarget(..))
 
@@ -61,6 +65,11 @@ type Model
     | Overview Project.Model
     | Settings ProjectSettings.Model
     | Workflow WorkflowEdit.Model
+    | Roadmap Roadmap.Model
+    | Schedule Schedule.Model
+    | Releases Releases.Model
+    | Release Release.Model
+    | ReleasePrint Release.Model
 
 
 type Msg
@@ -72,6 +81,10 @@ type Msg
     | OverviewMsg Project.Msg
     | SettingsMsg ProjectSettings.Msg
     | WorkflowMsg WorkflowEdit.Msg
+    | RoadmapMsg Roadmap.Msg
+    | ScheduleMsg Schedule.Msg
+    | ReleasesMsg Releases.Msg
+    | ReleaseMsg Release.Msg
 
 
 init : Context -> ProjectsTarget -> Maybe E.Value -> ( Model, Cmd Msg )
@@ -91,6 +104,21 @@ init ctx target draft =
 
         ProjectsWorkflow key ->
             wrap Workflow WorkflowMsg (WorkflowEdit.init ctx key)
+
+        ProjectsRoadmap key ->
+            wrap Roadmap RoadmapMsg (Roadmap.init ctx key)
+
+        ProjectsSchedule key ->
+            wrap Schedule ScheduleMsg (Schedule.init ctx key)
+
+        ProjectsReleases key ->
+            wrap Releases ReleasesMsg (Releases.init ctx key)
+
+        ProjectsRelease id ->
+            wrap Release ReleaseMsg (Release.init ctx id)
+
+        ProjectsReleasePrint id ->
+            wrap ReleasePrint ReleaseMsg (Release.init ctx id)
 
 
 wrap : (a -> Model) -> (b -> Msg) -> ( a, Cmd b ) -> ( Model, Cmd Msg )
@@ -119,6 +147,21 @@ update ctx msg model =
 
         ( WorkflowMsg inner, Workflow page ) ->
             lift Workflow WorkflowMsg (WorkflowEdit.update ctx inner page)
+
+        ( RoadmapMsg inner, Roadmap page ) ->
+            lift Roadmap RoadmapMsg (Roadmap.update ctx inner page)
+
+        ( ScheduleMsg inner, Schedule page ) ->
+            lift Schedule ScheduleMsg (Schedule.update ctx inner page)
+
+        ( ReleasesMsg inner, Releases page ) ->
+            lift Releases ReleasesMsg (Releases.update ctx inner page)
+
+        ( ReleaseMsg inner, Release page ) ->
+            lift Release ReleaseMsg (Release.update ctx inner page)
+
+        ( ReleaseMsg inner, ReleasePrint page ) ->
+            lift ReleasePrint ReleaseMsg (Release.update ctx inner page)
 
         ( _, Listing list ) ->
             updateList msg list
@@ -180,6 +223,15 @@ overlays ctx model =
         Workflow page ->
             List.map (Overlay.map WorkflowMsg) (WorkflowEdit.overlays ctx page)
 
+        Schedule page ->
+            List.map (Overlay.map ScheduleMsg) (Schedule.overlays ctx page)
+
+        Releases page ->
+            List.map (Overlay.map ReleasesMsg) (Releases.overlays ctx page)
+
+        Release page ->
+            List.map (Overlay.map ReleaseMsg) (Release.overlays ctx page)
+
         _ ->
             []
 
@@ -217,6 +269,21 @@ view ctx model =
 
         Workflow page ->
             Html.map WorkflowMsg (WorkflowEdit.view ctx page)
+
+        Roadmap page ->
+            Html.map RoadmapMsg (Roadmap.view ctx page)
+
+        Schedule page ->
+            Html.map ScheduleMsg (Schedule.view ctx page)
+
+        Releases page ->
+            Html.map ReleasesMsg (Releases.view ctx page)
+
+        Release page ->
+            Html.map ReleaseMsg (Release.view ctx page)
+
+        ReleasePrint page ->
+            Html.map ReleaseMsg (Release.printView ctx page)
 
 
 matches : String -> Api.Project -> Bool

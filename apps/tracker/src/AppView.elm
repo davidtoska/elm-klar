@@ -64,10 +64,10 @@ view model =
         SignedIn session ->
             case model.route of
                 SprintsRoute (Route.SprintsPrint _) ->
-                    -- The print document has no shell and is always light (COMMON 1.19).
-                    { title = Route.title l model.route ++ " - " ++ Copy.appName
-                    , body = [ Klar.stylesheetFor (Settings.withMode Theme.Light model.settings), pageView { ctx | settings = Settings.withMode Theme.Light ctx.settings } model ]
-                    }
+                    printed ctx model
+
+                ProjectsRoute (Route.ProjectsReleasePrint _) ->
+                    printed ctx model
 
                 _ ->
                     { title = Route.title l model.route ++ " - " ++ Copy.appName
@@ -333,3 +333,12 @@ issueKeys model =
 
         _ ->
             []
+
+
+{-| A print document has no shell and is always light (COMMON 1.19).
+-}
+printed : Context -> Model -> Browser.Document Msg
+printed ctx model =
+    { title = Route.title (localeOf model) model.route ++ " - " ++ Copy.appName
+    , body = [ Klar.stylesheetFor (Settings.withMode Theme.Light model.settings), pageView { ctx | settings = Settings.withMode Theme.Light ctx.settings } model ]
+    }

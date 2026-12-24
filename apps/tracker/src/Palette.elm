@@ -8,6 +8,7 @@ first. The palette owns its state and its requests; what a pick means is Main's 
 import Api exposing (Failure, Hits)
 import Context exposing (Context)
 import Copy.Frame as F
+import Copy.Roadmap as R
 import Klar.CommandPalette as CommandPalette exposing (Item)
 import Klar.Icon as Icon
 import Klar.Locale as Locale
@@ -186,6 +187,9 @@ overlay ctx input model =
                 Sprints ->
                     's'
 
+                Roadmap ->
+                    'r'
+
                 Projects ->
                     'p'
 
@@ -208,6 +212,7 @@ overlay ctx input model =
                 , go Backlog BacklogRoute (F.goBacklog l)
                 , go Board BoardRoute (F.goBoard l)
                 , go Sprints (SprintsRoute Route.SprintsListing) (F.goSprints l)
+                , go Roadmap (ProjectsRoute (Route.ProjectsRoadmap "")) (R.goRoadmap l)
                 , go Projects (ProjectsRoute Route.ProjectsListing) (F.goProjects l)
                 , go Activity ActivityRoute (F.goActivity l)
                 , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)

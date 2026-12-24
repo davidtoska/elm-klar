@@ -26,6 +26,7 @@ issues), shared by `Page.Issues` (state) and the screens that read it.
 import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Bulk as Bulk
 import Api.Issues exposing (Summary)
+import Api.Releases exposing (Release)
 import Api.Views as Views
 import Context exposing (Context)
 import Copy
@@ -64,6 +65,7 @@ type alias Model =
     , users : List User
     , details : Dict String ProjectDetail
     , sprints : Dict String (List Sprint)
+    , releases : Dict String (List Release)
     , asked : List String
     , summary : Remote Summary
     , summaryGeneration : Int
@@ -91,6 +93,7 @@ type Msg
     | UsersReply (Result Failure (List User))
     | DetailReply String (Result Failure ProjectDetail)
     | SprintsReply String (Result Failure (Page Sprint))
+    | ReleasesReply String (Result Failure (List Release))
     | AddressChanged String
     | OpenBulk String
     | BulkMsg BulkEdit.Msg
@@ -165,6 +168,7 @@ fieldsFor ctx model =
         , users = model.users
         , details = model.details
         , sprints = model.sprints
+        , releases = model.releases
         , hidden = hiddenFields model.kind
         , rule = ServerList.rule model.list
         }

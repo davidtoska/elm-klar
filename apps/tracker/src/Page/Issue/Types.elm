@@ -16,6 +16,7 @@ and `Page.Issue.View` (screen).
 -}
 
 import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Label, Page, ProjectDetail, Sprint, User)
+import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Dict exposing (Dict)
 import Json.Encode as E
@@ -76,6 +77,8 @@ type alias Model =
     , assignee : Select.State Int
     , estimate : Select.State Int
     , sprint : Select.State Int
+    , release : Select.State Int
+    , releases : List Release
     , parent : Select.State Int
     , labels : MultiSelect.State String
     , scopeFor : Maybe Int
@@ -139,6 +142,8 @@ type Msg
     | AssigneeMsg (Select.Msg Int)
     | EstimateMsg (Select.Msg Int)
     | SprintMsg (Select.Msg Int)
+    | ReleaseMsg (Select.Msg Int)
+    | ReleasesReply Int (Result Failure (List Release))
     | ParentMsg (Select.Msg Int)
     | LabelsMsg (MultiSelect.Msg String)
     | SprintsReply Int (Result Failure (Page Sprint))
@@ -239,6 +244,9 @@ theirsText d field =
 
         "sprintId" ->
             d.issue.sprintName
+
+        "releaseId" ->
+            d.releaseName
 
         "parentId" ->
             d.issue.parentKey

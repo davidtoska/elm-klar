@@ -24,6 +24,8 @@ import Copy
 import Copy.Admin as CopyAdmin
 import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
+import Copy.Releases as CopyReleases
+import Copy.Roadmap as CopyRoadmap
 import Copy.Views as CopyViews
 import CopyReports
 import Json.Encode as E
@@ -48,6 +50,11 @@ type ProjectsTarget
     | ProjectsOverview String
     | ProjectsSettings String ProjectTab
     | ProjectsWorkflow String
+    | ProjectsRoadmap String
+    | ProjectsSchedule String
+    | ProjectsReleases String
+    | ProjectsRelease Int
+    | ProjectsReleasePrint Int
 
 
 type SprintsTarget
@@ -140,6 +147,11 @@ parser =
         , Parser.map (ProjectsRoute ProjectsCreate) (Parser.s "projects" </> Parser.s "new")
         , Parser.map (\k -> ProjectsRoute (ProjectsOverview k)) (Parser.s "projects" </> projectKey)
         , Parser.map (\k -> ProjectsRoute (ProjectsWorkflow k)) (Parser.s "projects" </> projectKey </> Parser.s "workflow")
+        , Parser.map (\k -> ProjectsRoute (ProjectsReleases k)) (Parser.s "projects" </> projectKey </> Parser.s "releases")
+        , Parser.map (\id -> ProjectsRoute (ProjectsRelease id)) (Parser.s "releases" </> Parser.int)
+        , Parser.map (\id -> ProjectsRoute (ProjectsReleasePrint id)) (Parser.s "print" </> Parser.s "release" </> Parser.int)
+        , Parser.map (\k -> ProjectsRoute (ProjectsRoadmap k)) (Parser.s "projects" </> projectKey </> Parser.s "roadmap")
+        , Parser.map (\k -> ProjectsRoute (ProjectsSchedule k)) (Parser.s "projects" </> projectKey </> Parser.s "roadmap" </> Parser.s "schedule")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabGeneral)) (Parser.s "projects" </> projectKey </> Parser.s "settings")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabMembers)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "members")
         , Parser.map (\k -> ProjectsRoute (ProjectsSettings k TabLabels)) (Parser.s "projects" </> projectKey </> Parser.s "settings" </> Parser.s "labels")
@@ -236,6 +248,21 @@ href route =
 
         ProjectsRoute (ProjectsWorkflow k) ->
             "/projects/" ++ k ++ "/workflow"
+
+        ProjectsRoute (ProjectsReleases k) ->
+            "/projects/" ++ k ++ "/releases"
+
+        ProjectsRoute (ProjectsRelease id) ->
+            "/releases/" ++ String.fromInt id
+
+        ProjectsRoute (ProjectsReleasePrint id) ->
+            "/print/release/" ++ String.fromInt id
+
+        ProjectsRoute (ProjectsRoadmap k) ->
+            "/projects/" ++ k ++ "/roadmap"
+
+        ProjectsRoute (ProjectsSchedule k) ->
+            "/projects/" ++ k ++ "/roadmap/schedule"
 
         ProjectsRoute (ProjectsSettings k TabGeneral) ->
             "/projects/" ++ k ++ "/settings"
@@ -344,6 +371,21 @@ title l route =
 
         EditIssueRoute issueKey ->
             Copy.editIssue l ++ " " ++ issueKey
+
+        ProjectsRoute (ProjectsRoadmap _) ->
+            CopyRoadmap.roadmap l
+
+        ProjectsRoute (ProjectsSchedule _) ->
+            CopyRoadmap.roadmap l
+
+        ProjectsRoute (ProjectsReleases _) ->
+            CopyReleases.releases l
+
+        ProjectsRoute (ProjectsRelease _) ->
+            CopyReleases.releases l
+
+        ProjectsRoute (ProjectsReleasePrint _) ->
+            CopyReleases.notes l
 
         ProjectsRoute _ ->
             Copy.projects l

@@ -342,6 +342,9 @@ addressOfTarget model target =
         Sprints ->
             withProject (\_ -> Route.href (SprintsRoute SprintsListing))
 
+        Roadmap ->
+            withProject (\key -> Route.href (ProjectsRoute (ProjectsRoadmap key)))
+
         Projects ->
             Route.href (ProjectsRoute ProjectsListing)
 

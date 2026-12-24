@@ -307,3 +307,17 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - Opening `/projects/API` did not make API the current project (only an issue did). `Navigation.currentProject` now follows the project pages, and a key the server refuses (422) puts the earlier project back.
 - The palette opened Search, not the issue, when Enter came before the search answer: the only item that held the typed key was "See all results". A typed issue key is now an item of its own at once. This was the flake of C11.
 - A failed bulk Apply goes back to the choices (kept) and asks for the counts again; that is on purpose, since the matching issues may have changed.
+
+## E1 Roadmap (24 Dec 2026)
+
+- KLAR GAP (known, plan section 7): no horizontal timeline component. The roadmap is a grouped `Table` with `expandedRow`, and `TimeGrid.month` read-only draws the spans; both worked from the docs without a surprise, and the month was right at 390 px.
+- KLAR GAP, low: the title of a shown month ("December 2026") has no function in `Klar.Format` (only `date`, `dateShort`, `dateLong`), so every page around `TimeGrid` or `Calendar` writes its own month names in two languages (`Copy/Roadmap.elm` `monthTitle`). Wanted: `Format.month : Locale -> Date -> String`.
+- `Table.maybeDate` writes 2026-12-06 and `InlineEdit.date` writes 6 December 2026: side by side in one table they looked like two kinds of value. The projected column uses `Table.cell` with `Format.dateLong`. DOCS, low: say it at `InlineEdit.date`.
+- `report.read` guards both routes in the code (`reports` in routes.go); it is every role but the guest.
+
+## E3 Releases (24 Dec 2026)
+
+- Fixed on the way: an estimate set after an issue was made never marked it as estimated (`has_estimate` followed only the create), so "not estimated" counted it for ever. `writeIssueFields` sets both now.
+- The form's field ids come from `Spec.define "release"` ("release-notes"), and a `Card.id "release-notes"` on the page behind the modal gave two elements with one id. The page check found it; klar-lint cannot, since one id is built at run time. DOCS, low: say at `Spec.define` that its name is a prefix of DOM ids shared with the page.
+- C11 of the journeys was red one time in three: a key pressed at once after `g l` put the focus in the search box, and the shell's move of the focus to the new page's content took it away again. The case waits for the page's focus first. A person is not that fast.
+- An `h1` inside `RemoteView` was caught by klar-lint in the print view, but not in the same file where the `PageHeader` stood in a helper function. Both stand outside now.

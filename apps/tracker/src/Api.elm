@@ -138,6 +138,8 @@ type alias IssueDetail =
     , links : List Link
     , untriaged : Bool
     , deleted : Bool
+    , releaseId : Maybe Int
+    , releaseName : String
     }
 
 
@@ -374,6 +376,8 @@ issueDetailDecoder =
         |> andMap (D.field "links" (D.list linkDecoder))
         |> andMap (D.field "untriaged" D.bool)
         |> andMap (D.oneOf [ D.field "deleted" D.bool, D.succeed False ])
+        |> andMap (D.oneOf [ D.field "releaseId" (D.nullable D.int), D.succeed Nothing ])
+        |> andMap (D.oneOf [ D.field "releaseName" D.string, D.succeed "" ])
 
 
 transitionDecoder : Decoder Transition

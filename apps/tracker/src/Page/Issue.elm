@@ -102,6 +102,8 @@ init _ issueKey =
       , assignee = Select.init "issue-assignee"
       , estimate = Select.init "issue-estimate"
       , sprint = Select.init "issue-sprint"
+      , release = Select.init "issue-release"
+      , releases = []
       , parent = Select.init "issue-parent"
       , labels = MultiSelect.init "issue-labels"
       , scopeFor = Nothing
@@ -249,7 +251,7 @@ update ctx msg model =
                     Ok detail ->
                         let
                             ( scoped, scopeCmd ) =
-                                Scope.load detail (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                                Scope.load ctx detail (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
                         in
                         loadDiscussion detail.issue.id scoped
                             |> addCmd (Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page"))
@@ -517,6 +519,12 @@ update ctx msg model =
                         model
                 )
                 |> withNone
+
+        ReleaseMsg _ ->
+            Scope.update ctx msg model |> withNone
+
+        ReleasesReply _ _ ->
+            Scope.update ctx msg model |> withNone
 
         SprintMsg _ ->
             Scope.update ctx msg model |> withNone

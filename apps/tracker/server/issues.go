@@ -159,6 +159,8 @@ func (s *Server) listIssues(c *Ctx) (any, error) {
 type IssueDetail struct {
 	IssueRow
 	Description  string       `json:"description"`
+	ReleaseID    *int64       `json:"releaseId"`
+	ReleaseName  string       `json:"releaseName"`
 	ReporterID   int64        `json:"reporterId"`
 	ReporterName string       `json:"reporterName"`
 	Children     []IssueRow   `json:"children"`
@@ -185,7 +187,7 @@ func issueDetail(db DB, id int64) (*IssueDetail, error) {
 		return nil, err
 	}
 	d := &IssueDetail{IssueRow: *row, Children: []IssueRow{}, Links: []LinkInfo{}}
-	if err = db.QueryRow(`SELECT i.description,i.reporter,u.name,(SELECT count(*) FROM comments WHERE issue=i.id AND deleted_at='') FROM issues i JOIN users u ON u.id=i.reporter WHERE i.id=?`, id).Scan(&d.Description, &d.ReporterID, &d.ReporterName, &d.Comments); err != nil {
+	if err = db.QueryRow(`SELECT i.description,i.reporter,u.name,(SELECT count(*) FROM comments WHERE issue=i.id AND deleted_at=''),i.release,COALESCE(r.name,'') FROM issues i JOIN users u ON u.id=i.reporter LEFT JOIN releases r ON r.id=i.release WHERE i.id=?`, id).Scan(&d.Description, &d.ReporterID, &d.ReporterName, &d.Comments, &d.ReleaseID, &d.ReleaseName); err != nil {
 		return nil, err
 	}
 	rows, err := db.Query(issueSelect+issueFrom+`WHERE i.parent=? AND i.deleted_at = '' ORDER BY i.number LIMIT 300`, id)

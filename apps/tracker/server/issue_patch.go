@@ -24,7 +24,7 @@ type patchBody struct {
 // patchFieldOf maps a JSON key of `set` to the field name the activity rows use.
 var patchFieldOf = map[string]string{
 	"type": "type", "title": "title", "description": "description", "status": "status", "priority": "priority",
-	"estimate": "estimate", "assigneeId": "assignee", "sprintId": "sprint", "parentId": "parent",
+	"estimate": "estimate", "assigneeId": "assignee", "sprintId": "sprint", "parentId": "parent", "releaseId": "release",
 	"labels": "labels", "startDate": "startDate", "dueDate": "dueDate",
 }
 
@@ -44,6 +44,7 @@ func (p issuePatch) keys() []string {
 	add(p.Assignee.Set, "assigneeId")
 	add(p.Sprint.Set, "sprintId")
 	add(p.Parent.Set, "parentId")
+	add(p.Release.Set, "releaseId")
 	add(p.Labels.Set, "labels")
 	add(p.StartDate.Set, "startDate")
 	add(p.DueDate.Set, "dueDate")
@@ -266,6 +267,11 @@ func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (any, er
 	case "sprint":
 		p.Sprint = Opt[int64]{Set: true, Null: old == ""}
 		if old != "" && c.DB.QueryRow(`SELECT id FROM sprints WHERE name=? AND project=?`, old, before.Project).Scan(&p.Sprint.Value) != nil {
+			return nil, expired
+		}
+	case "release":
+		p.Release = Opt[int64]{Set: true, Null: old == ""}
+		if old != "" && c.DB.QueryRow(`SELECT id FROM releases WHERE name=? AND project=? AND state='planned'`, old, before.Project).Scan(&p.Release.Value) != nil {
 			return nil, expired
 		}
 	default:

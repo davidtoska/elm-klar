@@ -549,6 +549,9 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
   await pressUntil([['g', 71], ['l', 76]], 'location.pathname === "/issues"', 'g l opens the list');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
+  // A new page takes the focus to its content a moment after the address changes; a key faster than that
+  // (the machine's, never a person's) would lose the search box to it again.
+  await page.wait('document.activeElement && document.activeElement.id === "tracker-shell-content"', 'the new page to have the focus');
   await pressUntil([['/', 191]], 'document.activeElement && document.activeElement.id === "issues-search"', '/ focuses the search');
   await page.key('Escape');
   await pressUntil([['k', 75, 2]], '!!document.querySelector("#palette-input")', 'the palette');

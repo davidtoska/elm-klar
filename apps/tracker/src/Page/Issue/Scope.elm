@@ -6,6 +6,7 @@ saves at once through the same PATCH as the other fields.
 -}
 
 import Api exposing (IssueDetail)
+import Api.Releases
 import Context exposing (Context)
 import Dict
 import Json.Encode as E
@@ -16,8 +17,8 @@ import Page.Issue.Types exposing (Model, Msg(..))
 
 {-| Ask for the project's sprints, epics and labels, once per project.
 -}
-load : IssueDetail -> Model -> ( Model, Cmd Msg )
-load d model =
+load : Context -> IssueDetail -> Model -> ( Model, Cmd Msg )
+load ctx d model =
     let
         project =
             d.issue.projectId
@@ -29,11 +30,16 @@ load d model =
         ( model, Cmd.none )
 
     else
-        ( { model | scopeFor = Just project, sprints = [], epics = [], projectLabels = [] }
+        ( { model | scopeFor = Just project, sprints = [], releases = [], epics = [], projectLabels = [] }
         , Cmd.batch
             [ Api.get ("sprints?project=" ++ key ++ "&pageSize=100") Api.sprintPageDecoder (SprintsReply project)
             , Api.get ("issues?project=" ++ key ++ "&type=epic&pageSize=100") Api.issuePageDecoder (EpicsReply project)
             , Api.get ("projects/" ++ String.fromInt project) Api.projectDetailDecoder (LabelsReply project)
+            , if ctx.can "report.read" then
+                Api.get ("releases?project=" ++ key) Api.Releases.listDecoder (ReleasesReply project)
+
+              else
+                Cmd.none
             ]
         )
 
@@ -67,6 +73,35 @@ update ctx msg model =
                         ctx
                         model
                 )
+
+        ReleaseMsg inner ->
+            withDetail model
+                (\d ->
+                    selectStep ReleaseMsg
+                        inner
+                        model.release
+                        (\s -> { model | release = s })
+                        (\chosen ->
+                            if chosen == d.releaseId then
+                                Nothing
+
+                            else
+                                Just
+                                    { field = "releaseId"
+                                    , value = optionalId chosen
+                                    , text = chosen |> Maybe.andThen (\id -> List.filter (\r -> r.id == id) model.releases |> List.head) |> Maybe.map .name |> Maybe.withDefault ""
+                                    }
+                        )
+                        ctx
+                        model
+                )
+
+        ReleasesReply project (Ok releases) ->
+            if model.scopeFor == Just project then
+                ( { model | releases = releases }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
 
         ParentMsg inner ->
             withDetail model

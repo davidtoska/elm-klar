@@ -83,6 +83,12 @@ syncControls d model =
 
             else
                 model.sprint
+        , release =
+            if free "releaseId" then
+                Select.setValue d.releaseId model.release
+
+            else
+                model.release
         , parent =
             if free "parentId" then
                 Select.setValue issue.parentId model.parent

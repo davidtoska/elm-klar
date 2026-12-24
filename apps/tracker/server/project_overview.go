@@ -48,7 +48,16 @@ func workingDays(a, b time.Time) int {
 // projectHealth is the rule of plan 5.6: off track when the active sprint's remaining points are more
 // than 25 % above the ideal line with under 3 working days left, or an open epic is overdue; at risk when
 // they are 10 to 25 % above; else on track. The second answer says why, in a code the client translates.
+// An epic that is projected to finish after its due date makes a project that is on track at risk (E1).
 func projectHealth(db DB, project int64, today string) (string, string) {
+	health, why := sprintHealth(db, project, today)
+	if health == "onTrack" && anyEpicAtRisk(db, project, today) {
+		return "atRisk", "epicLate"
+	}
+	return health, why
+}
+
+func sprintHealth(db DB, project int64, today string) (string, string) {
 	var overdue int
 	_ = db.QueryRow(`SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status
  WHERE i.project=? AND i.type='epic' AND i.deleted_at='' AND w.category<>'done' AND i.due_date<>'' AND i.due_date<?`, project, today).Scan(&overdue)

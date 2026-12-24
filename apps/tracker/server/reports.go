@@ -167,60 +167,6 @@ func weeklyCounts(c *Ctx, w *where, asOf string) ([]Week, error) {
 	return weeks, nil
 }
 
-type EpicRow struct {
-	IssueRow
-	Children     int `json:"childCount"`
-	DoneChildren int `json:"doneChildren"`
-	Points       int `json:"points"`
-	DonePoints   int `json:"donePoints"`
-}
-
-// roadmap lists the epics of a project with their progress. An epic without dates uses the
-// day it was created as its start and the end of its last child's sprint or due date as its end.
-func (s *Server) roadmap(c *Ctx) (any, error) {
-	w := &where{}
-	w.add("i.type='epic'")
-	w.scopeIssues(c, "i")
-	if v, ok := projectID(c.DB, c.Param("project")); ok {
-		w.add("i.project=?", v)
-	}
-	if c.Param("open") == "1" {
-		w.add("COALESCE(ws.category,'todo')<>'done'")
-	}
-	rows, err := c.DB.Query(issueSelect+issueFrom+w.sql()+` ORDER BY COALESCE(NULLIF(i.start_date,''),substr(i.created_at,1,10)), i.id LIMIT 300`, w.args...)
-	if err != nil {
-		return nil, err
-	}
-	epics, err := scanIssues(rows)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]EpicRow, 0, len(epics))
-	for _, e := range epics {
-		er := EpicRow{IssueRow: e}
-		var due, start sql.NullString
-		err = c.DB.QueryRow(`SELECT count(*),
- COALESCE(sum(CASE WHEN w.category='done' THEN 1 ELSE 0 END),0),COALESCE(sum(i.estimate),0),COALESCE(sum(CASE WHEN w.category='done' THEN i.estimate ELSE 0 END),0),
- MAX(NULLIF(i.due_date,'')),MIN(NULLIF(i.start_date,''))
- FROM issues i LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.parent=? AND i.deleted_at = ''`, e.ID).
-			Scan(&er.Children, &er.DoneChildren, &er.Points, &er.DonePoints, &due, &start)
-		if err != nil {
-			return nil, err
-		}
-		if er.StartDate == "" {
-			er.StartDate = string(e.CreatedAt[:10])
-			if start.Valid && start.String < er.StartDate {
-				er.StartDate = start.String
-			}
-		}
-		if er.DueDate == "" && due.Valid {
-			er.DueDate = due.String
-		}
-		out = append(out, er)
-	}
-	return map[string]any{"items": out, "total": len(out)}, nil
-}
-
 // asOf is the data clock: the date of the newest issue change. Demo data is anchored in time,
 // so charts and "overdue" are measured from there and not from the wall clock.
 func asOf(c *Ctx) string {

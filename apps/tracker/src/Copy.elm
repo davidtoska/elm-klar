@@ -495,6 +495,9 @@ fieldName l field =
         "sprint" ->
             sprint l
 
+        "release" ->
+            pick l "Release" "Utgivelse"
+
         "estimate" ->
             estimate l
 

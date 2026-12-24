@@ -37,7 +37,7 @@ var issueRule = &listRule{
 	filters: map[string][]string{
 		"project": nil, "status": nil, "category": {"todo", "doing", "done", "open"},
 		"type": issueTypes, "priority": priorityValues, "assignee": nil, "reporter": nil,
-		"sprint": nil, "label": nil, "parent": nil,
+		"sprint": nil, "label": nil, "parent": nil, "release": nil,
 		"blocked": boolValues, "overdue": boolValues, "triaged": boolValues, "watching": boolValues, "archived": boolValues,
 		"dueFrom": nil, "dueTo": nil, "createdFrom": nil, "createdTo": nil,
 		"statusNot": nil, "typeNot": issueTypes, "priorityNot": priorityValues,
@@ -50,6 +50,7 @@ var issueRule = &listRule{
 		"reporter":    personValue(false),
 		"sprint":      sprintValue,
 		"sprintNot":   sprintValue,
+		"release":     func(v string) bool { return v == "none" || isWholeNumber(v) },
 		"parent":      func(v string) bool { return v == "none" || isWholeNumber(v) || keyPattern(v) },
 	},
 	dates: []string{"from", "to", "dueFrom", "dueTo", "createdFrom", "createdTo"},
@@ -174,6 +175,10 @@ func issueFilters(c *Ctx) (*where, error) {
 	}
 	if v := csv(c, "sprint"); len(v) > 0 {
 		cond, args := idCondition(c, "i.sprint", v, false)
+		w.add(cond, args...)
+	}
+	if v := csv(c, "release"); len(v) > 0 {
+		cond, args := idCondition(c, "i.release", v, false)
 		w.add(cond, args...)
 	}
 	if v := csv(c, "sprintNot"); len(v) > 0 {

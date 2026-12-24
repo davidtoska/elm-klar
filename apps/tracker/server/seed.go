@@ -9,7 +9,7 @@ import (
 
 // seedVersion is written to meta.seed_version. A database seeded by other code is never reset by
 // startup: with --demo the server prints the reset instruction and exits (checkSeedVersion).
-const seedVersion = "3"
+const seedVersion = "4"
 
 // seedConfig is the size of the demo company. Issues is the number of issues including the hand-written
 // core; the other numbers follow from it: the full size (30 000 issues) has 90 people, 12 projects,
@@ -172,6 +172,7 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 // next numbers, saved views, the audit trail of the seed and the version.
 func (s *seeder) finish() {
 	s.exec(seedReleaseLinks)
+	s.exec(seedPlannedRelease)
 	for _, p := range s.projects {
 		s.exec(`UPDATE projects SET next_number=? WHERE id=?`, p.next, p.id)
 	}
@@ -184,6 +185,15 @@ WHERE i.sprint=(SELECT s.id FROM sprints s JOIN projects p ON p.id=s.project WHE
 GROUP BY i.assignee HAVING sum(i.estimate)>1 ORDER BY sum(i.estimate) DESC, i.assignee LIMIT 1`)
 	s.exec(`UPDATE sprints SET capacity=(SELECT sum(points) FROM sprint_capacity WHERE sprint=sprints.id) WHERE EXISTS(SELECT 1 FROM sprint_capacity WHERE sprint=sprints.id)`)
 	s.exec(seedCommentCounts)
+	// The roadmap's epic that is ahead of its due date: issues closed in the last weeks are its children
+	// and it is due in eleven weeks.
+	var ahead int64
+	if s.tx.QueryRow(`SELECT e.id FROM issues e JOIN projects p ON p.id=e.project JOIN workflow_statuses w ON w.project=e.project AND w.key=e.status
+ WHERE p.key='WEB' AND e.type='epic' AND w.category<>'done' AND e.number>18 AND e.due_date>? ORDER BY e.id LIMIT 1`, ymd(s.today)).Scan(&ahead) == nil {
+		s.exec(`UPDATE issues SET due_date=? WHERE id=?`, ymd(s.today.AddDate(0, 0, 77)), ahead)
+		s.exec(`UPDATE issues SET parent=? WHERE id IN (SELECT i.id FROM issues i JOIN projects p ON p.id=i.project WHERE p.key='WEB' AND i.type<>'epic' AND i.parent IS NULL AND i.number>18
+ AND i.closed_at>? ORDER BY i.closed_at DESC, i.id LIMIT 12)`, ahead, stamp(s.today.AddDate(0, 0, -40)))
+	}
 	ada, mia := s.who("ada@northwind.test"), s.who("mia@northwind.test")
 	created := stamp(at(s.today.AddDate(0, 0, -1), 9, 0))
 	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,?,'My open WEB bugs','{"project":"WEB","assignee":"me","type":"bug","category":"open"}',0,?)`, mia, s.byKey["WEB"].id, created)

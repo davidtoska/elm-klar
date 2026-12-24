@@ -5,9 +5,11 @@ sprint and label of the one project the rule names, once its data is here.
 -}
 
 import Api exposing (Issue, Project, ProjectDetail, Sprint, User)
+import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
 import Copy.Issues as Text
+import Copy.Releases as CopyReleases
 import Dict exposing (Dict)
 import Klar.Rule as Rule exposing (Operator(..))
 import Klar.Settings as Settings
@@ -20,6 +22,7 @@ type alias Data =
     , users : List User
     , details : Dict String ProjectDetail
     , sprints : Dict String (List Sprint)
+    , releases : Dict String (List Release)
     , hidden : List String
     , rule : Rule.Rule
     }
@@ -81,6 +84,8 @@ fieldsFor ctx data =
                                         (choice "active" (Text.sprintActive l) :: List.map (\s -> choice (String.fromInt s.id) s.name) sprints)
                                         (multi ++ [ IsEmpty ])
                                 )
+                        , Dict.get key data.releases
+                            |> Maybe.map (\releases -> choiceField "release" (CopyReleases.release l) (List.map (\r -> choice (String.fromInt r.id) r.name) releases) [ Is, IsAnyOf, IsEmpty ])
                         , Dict.get key data.details
                             |> Maybe.map (\d -> choiceField "label" (Text.label l) (List.map (\x -> choice x.name x.name) d.labels) multi)
                         ]
@@ -101,7 +106,7 @@ singleProject fields rule =
 
 scopedIds : List String
 scopedIds =
-    [ "status", "sprint", "label" ]
+    [ "status", "sprint", "release", "label" ]
 
 
 withoutScoped : Rule.Rule -> Rule.Rule

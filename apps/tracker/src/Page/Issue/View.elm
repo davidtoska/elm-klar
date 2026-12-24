@@ -5,10 +5,12 @@ the updates are in `Page.Issue`; the model and messages in `Page.Issue.Types`.
 -}
 
 import Api exposing (Activity, Comment, Issue, IssueDetail)
+import Api.Releases
 import Context exposing (Context)
 import Copy
 import Copy.Activity
 import Copy.IssuePage as IP
+import Copy.Releases as CopyReleases
 import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -291,6 +293,22 @@ detailBody ctx model detail =
                     )
                     model.sprint
                 , saveNote ctx model "sprintId"
+                , if ctx.can "report.read" then
+                    Select.view ReleaseMsg
+                        (controlHint
+                            [ Select.label (CopyReleases.release l)
+                            , Select.options (releaseOptions model detail)
+                            , Select.clearable
+                            , Select.placeholder (CopyReleases.noRelease l)
+                            , Select.disabled (not editable)
+                            , Select.settings ctx.settings
+                            ]
+                        )
+                        model.release
+
+                  else
+                    Html.text ""
+                , saveNote ctx model "releaseId"
                 , if issue.issueType == "epic" then
                     Html.text ""
 
@@ -370,6 +388,15 @@ sprintOptions model issue =
     List.filter (\s -> s.state /= "closed" || Just s.id == issue.sprintId) model.sprints
         |> List.map (\s -> ( s.id, s.name ))
         |> withCurrent issue.sprintId issue.sprintName
+
+
+{-| The project's planned releases, and the issue's own when that one is out.
+-}
+releaseOptions : Model -> IssueDetail -> List (Select.Option Int)
+releaseOptions model detail =
+    List.filter Api.Releases.planned model.releases
+        |> List.map (\r -> ( r.id, r.name ))
+        |> withCurrent detail.releaseId detail.releaseName
 
 
 {-| The project's epics other than the issue itself.

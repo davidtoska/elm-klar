@@ -9,6 +9,8 @@ import Copy
 import Copy.Admin as CopyAdmin
 import Copy.IssueForm as CopyForm
 import Copy.Live as CopyLive
+import Copy.Releases as CopyReleases
+import Copy.Roadmap as CopyRoadmap
 import Copy.Views as CopyViews
 import CopyReports
 import Klar.Icon as Icon
@@ -36,6 +38,8 @@ type Entry
     | EntryView Int
     | EntryProjects
     | EntrySprints
+    | EntryRoadmap
+    | EntryReleases
     | EntryInbox
     | EntrySettings
 
@@ -85,6 +89,21 @@ entryOf route =
         EditIssueRoute _ ->
             Just EntryBacklog
 
+        ProjectsRoute (ProjectsReleases _) ->
+            Just EntryReleases
+
+        ProjectsRoute (ProjectsRelease _) ->
+            Just EntryReleases
+
+        ProjectsRoute (ProjectsReleasePrint _) ->
+            Just EntryReleases
+
+        ProjectsRoute (ProjectsRoadmap _) ->
+            Just EntryRoadmap
+
+        ProjectsRoute (ProjectsSchedule _) ->
+            Just EntryRoadmap
+
         ProjectsRoute _ ->
             Just EntryProjects
 
@@ -111,7 +130,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryVelocity, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -164,6 +183,12 @@ keyOf entry =
 
         EntryProjects ->
             "projects"
+
+        EntryReleases ->
+            "releases"
+
+        EntryRoadmap ->
+            "roadmap"
 
         EntrySprints ->
             "sprints"
@@ -223,6 +248,8 @@ projectSection l session =
             [ item EntryBoard (CopyReports.boardTitle l) "/board" Icon.columns
             , item EntryProjectBacklog (Copy.backlog l) "/backlog" Icon.layers
             , item EntrySprints (Copy.sprints l) "/sprints" Calendar.timer
+            , item EntryRoadmap (CopyRoadmap.roadmap l) (Maybe.map (\key -> Route.href (ProjectsRoute (ProjectsRoadmap key))) session.currentProject |> Maybe.withDefault "/projects") Icon.map
+            , item EntryReleases (CopyReleases.releases l) (Maybe.map (\key -> Route.href (ProjectsRoute (ProjectsReleases key))) session.currentProject |> Maybe.withDefault "/projects") Icon.flag
             ]
         ]
 
@@ -359,6 +386,15 @@ currentProject current route =
             Just key
 
         ProjectsRoute (ProjectsWorkflow key) ->
+            Just key
+
+        ProjectsRoute (ProjectsReleases key) ->
+            Just key
+
+        ProjectsRoute (ProjectsRoadmap key) ->
+            Just key
+
+        ProjectsRoute (ProjectsSchedule key) ->
             Just key
 
         _ ->

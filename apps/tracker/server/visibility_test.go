@@ -144,6 +144,11 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 	}
 	sprint := a.count(`SELECT id FROM sprints WHERE project=? LIMIT 1`, lab)
 	vera, tora := a.viewer(), a.login("tora@northwind.test", "tracker-lead-2")
+	made, err := a.store.db.Exec(`INSERT INTO releases(project,name) VALUES(?,'lab 1.0')`, lab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, _ := made.LastInsertId()
 	replace := func(pattern string) (string, bool) {
 		id := func(name string, v int) string { return strings.Replace(pattern, "{"+name+"}", strconv.Itoa(v), 1) }
 		switch {
@@ -151,6 +156,8 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 			return id("id", lab), true
 		case strings.Contains(pattern, "/sprints/{id}"), strings.Contains(pattern, "/print/sprint/{id}"):
 			return id("id", sprint), true
+		case strings.Contains(pattern, "/releases/{id}"), strings.Contains(pattern, "/print/release/{id}"):
+			return id("id", int(release)), true
 		case strings.Contains(pattern, "/issues/{id}"):
 			return id("id", issue), true
 		case strings.Contains(pattern, "{tile}"):

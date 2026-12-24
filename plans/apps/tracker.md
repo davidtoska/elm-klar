@@ -2008,7 +2008,7 @@ and Fleet build those two flows in depth and a third and fourth copy adds least 
 ten apps (INDEX 3.1, 3.3); the first seven are things only Tracker shows. E6 is taken
 only when all eight others are ticked.
 
-- [ ] E1 Roadmap with schedule (sonnet). Needs: S21.
+- [x] 24 Dec 2026, the commit "Add the roadmap and releases to Tracker" E1 Roadmap with schedule (sonnet). Needs: S21. (Seed 4: WEB-7 reads "At risk", WEB-10 "Stalled", a third epic ends before its due date: "35 days early", still open. browser-roadmap 3/3.)
   Server: roadmap answer with the epic throughput rule of 5.6, caps; schedule feed; an
   at-risk epic feeds project health. Client: `Page/Roadmap.elm` with the two tabs of
   screen 28. Tests: `TestRoadmapProjectionAndRisk`, `TestRoadmapCaps`. Browser: JE1.
@@ -2020,7 +2020,7 @@ only when all eight others are ticked.
   `TestTriageSuggestionFindsSeededDuplicates`, `TestTriageQueueScope`. Browser: JE2.
   Done when: both tests pass; JE2 passes with keys only; the 8 seeded near-duplicates
   each get their original as the first suggestion.
-- [ ] E3 Releases (sonnet). Needs: S21.
+- [~] 24 Dec 2026, the commit "Add the roadmap and releases to Tracker" E3 Releases (sonnet). Needs: S21. (The three tests, JE3 and the read-only rule hold; browser-releases 2/2. Left: the release field on the create and edit form of an issue, with its row in the conflict view; today it is set on the issue page.)
   Server: the release routes of section 6, notes draft, `release` filter. Client:
   `Page/Releases.elm`, `Page/Release.elm`, the release field on the issue page, form
   and filter bar, `Page/PrintRelease.elm`. Tests: `TestReleaseNeedsOpenIssuesMoved`,
