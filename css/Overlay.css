@@ -345,12 +345,13 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   overflow: hidden auto;
 }
 :root:has(.klar-modal-lock) .klar-toast { flex: none; }
-/* While a dialog or a drawer is open (the one on top: the others are inert) the toasts never lie on its title, its close button, its first field or its footer. The first of these places with room is taken: beside it, at the bottom of the window (from 280px to the 380px they have on a page); above it, for a dialog with room for one toast there; or over the end of its body, just above the footer. The stack fills the place, takes no clicks itself, stands at the bottom of it and scrolls when there are more toasts than that. */
+/* While a dialog or a drawer is open (the one on top: the others are inert) the toasts never lie on its title, its close button, its first field or its footer. The first of these places with room is taken: beside it, at the bottom of the window (from 280px to the 380px they have on a page); above it, for a dialog with room for one toast there; or over the end of its body, just above the footer. Without a footer the form's own row of actions may stand at the end of the body: its height (--_actions) is kept free there. The row scrolls with the body, so it cannot be the anchor itself. The stack fills the place, takes no clicks itself, stands at the bottom of it and scrolls when there are more toasts than that. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-modal:not([inert]) > .klar-modal__dialog { anchor-name: --klar-dialog; }
   .klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__header { anchor-name: --klar-dialog-header; }
   .klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__footer { anchor-name: --klar-dialog-footer; }
   :root:has(.klar-modal:not([inert])) .klar-toasts {
+    --_actions: 0px;
     top: var(--klar-space-4);
     bottom: var(--klar-space-4);
     left: calc(anchor(--klar-dialog right, 100vw) + var(--klar-space-4));
@@ -367,6 +368,22 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
     justify-self: start;
   }
   :root:has(.klar-modal:not([inert])) .klar-toasts > :first-child { margin-top: auto; }
+  /* `.klar-modal__end` is in the body only when there is no footer. The padding of the body and the row, and one line of buttons; on a phone two. */
+  :root:has(.klar-modal:not([inert]) .klar-form-actions):has(.klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__body > .klar-modal__end) .klar-toasts {
+    --_actions: calc(2 * var(--klar-space-4) + var(--klar-control));
+  }
+  @media (max-width: 640px) {
+    :root:has(.klar-modal:not([inert]) .klar-form-actions):has(.klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__body > .klar-modal__end) .klar-toasts {
+      --_actions: calc(2 * var(--klar-space-4) + 2 * var(--klar-control) + var(--klar-space-2));
+    }
+  }
+  /* A low window with no room beside the dialog (the width of the dialog and 312px on each side): a short dialog has no room above it either, and the end of its body is its first field. While there are toasts the dialog keeps below a band at the top of the window, one toast high, and the toasts stand in it. */
+  @media (max-height: 560px) and (max-width: 1183px) {
+    :root:has(.klar-toast) .klar-modal:not(.klar-modal--side) { padding-top: calc(104px + var(--klar-space-4) + var(--klar-space-2)); }
+  }
+  @media (max-height: 560px) and (max-width: 1423px) {
+    :root:has(.klar-toast) .klar-modal--lg:not(.klar-modal--side) { padding-top: calc(104px + var(--klar-space-4) + var(--klar-space-2)); }
+  }
 }
 /* Beside the dialog, narrower than on a page. */
 @position-try --klar-toasts-beside {
@@ -382,10 +399,10 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   max-width: calc(100% - 2 * var(--klar-space-4));
   min-height: 96px;
 }
-/* From below the first field (96px: the padding, a label and a control), or at least one toast high. Without an anchor: as for a dialog that fills the window. */
+/* From below the first field (96px: the padding, a label and a control), or at least 64px high (a drawer in a very low window). Without an anchor: as for a dialog that fills the window. */
 @position-try --klar-toasts-over-body {
-  top: min(calc(anchor(--klar-dialog-header bottom, 82px) + 96px), calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, calc(100dvh - 82px))) - 104px));
-  bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--klar-space-2));
+  top: min(calc(anchor(--klar-dialog-header bottom, 82px) + 96px), calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, calc(100dvh - 82px))) - var(--_actions, 0px) - 64px - var(--klar-space-2)));
+  bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--_actions, 0px) + var(--klar-space-2));
   left: var(--klar-space-4);
   right: var(--klar-space-4);
   justify-self: center;

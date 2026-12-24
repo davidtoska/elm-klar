@@ -859,9 +859,12 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     first of these places that has room: beside the dialog, at the bottom of the
     window (of the side a drawer leaves free), narrowed to 280px if need be; above a
     small dialog; or over the end of the dialog's body, just above the footer, where
-    it can cover what is written there until it goes. More toasts than fit scroll.
-    In a browser without CSS anchor positioning the dialog moves down while there
-    are toasts, and they stand above it.
+    it can cover what is written there until it goes. In a dialog without a footer
+    the row of `FormLayout.actions` at the end of the body stays free in the same
+    way; a button there that is not in such a row does not. More toasts than fit
+    scroll. In a low window (a phone on its side), and in a browser without CSS
+    anchor positioning, the dialog moves down while there are toasts, and they
+    stand above it.
   - While the command palette is open: the top of the window, in the middle.
 
 It becomes the last stop of the dialog's

@@ -30,6 +30,7 @@ import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.Drawer as Drawer
+import Klar.Form.Layout as FormLayout
 import Klar.Ids as Ids
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay
@@ -267,9 +268,14 @@ overlays model =
           else
             Modal.medium
         , Modal.footer
-            [ Button.view [ Button.id "ask", Button.onClick Ask ] "Ask"
-            , Button.view [ Button.id "finish", Button.primary, Button.onClick Finish ] "Save"
-            ]
+            (if is "actions=body" model then
+                []
+
+             else
+                [ Button.view [ Button.id "ask", Button.onClick Ask ] "Ask"
+                , Button.view [ Button.id "finish", Button.primary, Button.onClick Finish ] "Save"
+                ]
+            )
         ]
         model.modal
         "Edit order"
@@ -279,22 +285,53 @@ overlays model =
                     (if is "tall" model then
                         60
 
+                     else if is "single" model then
+                        0
+
                      else
                         1
                     )
                 )
+            ++ bodyActions model
         )
     , Drawer.view DrawerMsg
-        [ Drawer.footer [ Button.view [ Button.id "drawer-finish", Button.onClick Finish ] "Save" ] ]
+        [ Drawer.footer
+            (if is "actions=body" model then
+                []
+
+             else
+                [ Button.view [ Button.id "drawer-finish", Button.onClick Finish ] "Save" ]
+            )
+        ]
         model.drawer
         "Order"
-        [ Html.text "The order" ]
+        (if is "tall" model then
+            List.map (\n -> Html.p [] [ Html.text ("Line " ++ String.fromInt n) ]) (List.range 1 60) ++ bodyActions model
+
+         else
+            Html.text "The order" :: bodyActions model
+        )
     , ConfirmDialog.view ConfirmMsg
         [ ConfirmDialog.confirmLabel "Delete", ConfirmDialog.onConfirm Finish, ConfirmDialog.message "It cannot be undone." ]
         model.confirm
         "Delete the order?"
     , Toast.view ToastMsg [] model.toasts
     ]
+
+
+{-| The form's own row of actions at the end of the body, for a dialog with no footer.
+-}
+bodyActions : Model -> List (Html Msg)
+bodyActions model =
+    if is "actions=body" model then
+        [ FormLayout.actions
+            [ Button.view [ Button.id "body-cancel" ] "Cancel"
+            , Button.view [ Button.id "body-save", Button.primary, Button.onClick Finish ] "Save"
+            ]
+        ]
+
+    else
+        []
 `;
 
 const page = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Overlays</title></head><body><div id="app"></div>
@@ -394,6 +431,9 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
     assert.equal((await settled()).id, 'opener', 'both closed');
   });
 
+  // What is not free (or, for `seen`, not one whole toast in view) in each case, reported together.
+  let failures = [];
+  const free = () => { const all = failures; failures = []; assert.deepEqual(all, []); };
   const toasts = async (query, width, height, count, anchors) => {
     await b.setViewport(width, height);
     await go(query);
@@ -407,6 +447,11 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
     await b.evaluate(`document.getElementById('opener').click()`);
     await b.wait(`!!document.querySelector('.klar-modal__dialog')?.contains(document.activeElement)`, 'the dialog');
     await wait(350); // its entrance
+    await b.evaluate(`document.querySelector('.klar-modal__body').scrollTop = 1e6`);
+    const actions = await b.evaluate(`(() => { const save = document.getElementById('body-save'); if (!save) return true;
+      const at = e => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); };
+      return ['body-save', 'body-cancel'].every(id => document.getElementById(id).contains(at(document.getElementById(id)))); })()`);
+    await b.evaluate(`document.querySelector('.klar-modal__body').scrollTop = 0`);
     const found = await b.evaluate(`(() => {
       const dialog = document.querySelector('.klar-modal');
       const free = selector => { const e = dialog.querySelector(selector); if (!e) return true; const r = e.getBoundingClientRect();
@@ -415,7 +460,12 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
       const whole = [...document.querySelectorAll('.klar-toast')].map(e => e.getBoundingClientRect()).filter(r => r.top >= stack.top - 1 && r.bottom <= stack.bottom + 1 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight).length;
       return { title: free('.klar-modal__header'), close: free('.klar-modal__close button'), field: free('#first'), footer: free('.klar-modal__footer'), seen: whole > 0 };
     })()`);
-    assert.deepEqual(found, { title: true, close: true, field: true, footer: true, seen: true }, `${query} at ${width}x${height}, ${count} toasts, ${anchors ? 'with' : 'without'} anchor positioning`);
+    if (process.env.KLAR_SHOTS) {
+      const shot = await b.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(process.env.KLAR_SHOTS, `${query.replace(/\W+/g, '-')}-${width}x${height}-${count}-${anchors}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    const covered = Object.entries({ ...found, actions }).filter(([, good]) => !good).map(([name]) => name);
+    if (covered.length > 0) failures.push(`${query} at ${width}x${height}, ${count} toasts, ${anchors ? 'with' : 'without'} anchor positioning: ${covered}`);
   };
 
   await t.test('toasts keep the title, the close button, the first field and the footer free', async () => {
@@ -426,6 +476,33 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
         }
         for (const query of ['kind=modal&size=sm', 'kind=modal&size=lg&tall', 'kind=drawer']) await toasts(query, width, height, 4, false);
       }
+      free();
+    } finally {
+      await b.setViewport(1024, 768);
+    }
+  });
+
+  await t.test('toasts keep the actions of a form in the body free, in a dialog without a footer', async () => {
+    try {
+      for (const [width, height] of [[1280, 800], [1024, 768], [390, 844]]) {
+        for (const query of ['kind=modal&size=md&actions=body', 'kind=modal&size=lg&tall&actions=body', 'kind=drawer&actions=body', 'kind=drawer&tall&actions=body']) {
+          for (const count of [1, 4]) await toasts(query, width, height, count, true);
+        }
+      }
+      free();
+    } finally {
+      await b.setViewport(1024, 768);
+    }
+  });
+
+  await t.test('toasts keep the first field of a dialog free in a low window', async () => {
+    try {
+      for (const [width, height] of [[844, 390], [800, 400], [667, 375], [375, 553], [1280, 420]]) {
+        for (const query of ['kind=modal&size=sm&single', 'kind=modal&size=md&single', 'kind=modal&size=md&single&actions=body', 'kind=modal&size=lg&single', 'kind=modal&size=md&tall', 'kind=modal&size=md&tall&actions=body', 'kind=drawer', 'kind=confirm']) {
+          for (const count of [1, 4]) await toasts(query, width, height, count, true);
+        }
+      }
+      free();
     } finally {
       await b.setViewport(1024, 768);
     }
