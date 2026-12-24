@@ -27,6 +27,7 @@ type Page
     | EventPage
     | EventEditPage
     | SearchPage
+    | DashboardPage
     | NotFoundPage
 
 
@@ -53,6 +54,7 @@ type Route
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | EventFind (Maybe { calendarId : String, eventId : String })
     | Search
+    | Dashboard
     | NotFound
 
 
@@ -70,6 +72,9 @@ parse url =
 
         [ "", "search" ] ->
             Search
+
+        [ "", "dashboard" ] ->
+            Dashboard
 
         [ "", "rooms" ] ->
             RoomsBoard Nothing
@@ -216,6 +221,9 @@ href route =
         Search ->
             "#/search"
 
+        Dashboard ->
+            "#/dashboard"
+
         NotFound ->
             "#/not-found"
 
@@ -258,6 +266,9 @@ page route =
 
         Search ->
             SearchPage
+
+        Dashboard ->
+            DashboardPage
 
         NotFound ->
             NotFoundPage
@@ -336,6 +347,9 @@ title locale route =
 
         Search ->
             pick "Search · Calendar" "Søk · Kalender"
+
+        Dashboard ->
+            pick "Dashboard · Calendar" "Dashbord · Kalender"
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"

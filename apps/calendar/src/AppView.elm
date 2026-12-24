@@ -35,6 +35,7 @@ import Klar.Toast as Toast
 import Notices
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
+import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
@@ -147,6 +148,9 @@ viewShell user model =
 
             ( Nothing, SearchPage ) ->
                 SearchPage.view ctx model.search |> Html.map SearchMsg
+
+            ( Nothing, DashboardPage ) ->
+                DashboardPage.view ctx model.dashboard |> Html.map DashboardMsg
 
             ( Nothing, RoomRequestsPage ) ->
                 RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg

@@ -242,33 +242,41 @@ type invitationRow struct {
 	record                                                          object
 }
 
+// invitationSpec is the list of what the caller is invited to and has a date ahead, one row an event.
+func invitationSpec(c *Ctx) *listSpec {
+	now := strconv.FormatInt(c.now().Unix(), 10)
+	next := "(SELECT MIN(o.start_utc) FROM occurrences o WHERE o.calendar_id=a.calendar_id AND o.event_id=a.event_id AND o.end_utc>" + now + ")"
+	l := &listSpec{
+		columns: `i.calendar_id,COALESCE(k.summary,''),i.event_id,i.response,i.comment,
+COALESCE((SELECT name FROM work_employees WHERE email=e.organizer),json_extract(e.record,'$.organizer.displayName'),e.organizer),
+i.next_start,(SELECT o.end_utc FROM occurrences o WHERE o.calendar_id=i.calendar_id AND o.event_id=i.event_id AND o.start_utc=i.next_start),e.all_day,e.record`,
+		from: `(SELECT a.calendar_id,a.event_id,a.email,a.response,a.comment,` + next + ` AS next_start FROM event_attendees a
+WHERE a.is_resource=0 AND a.is_organizer=0) i
+JOIN events e ON e.calendar_id=i.calendar_id AND e.id=i.event_id JOIN calendars k ON k.id=i.calendar_id`,
+		sorts:         map[string]string{"waiting": "(i.response<>'needsAction')*100000000000+i.next_start", "start": "i.next_start", "title": "e.summary COLLATE NOCASE"},
+		defaultSort:   "waiting",
+		pk:            "i.calendar_id||'/'||i.event_id",
+		searchColumns: []string{"e.summary", "e.location"},
+		filters:       map[string]filterSpec{"response": {column: "i.response", allowed: eventReplies}},
+	}
+	l.and("i.email=?", c.user.Email)
+	// the owner of a calendar has a row for every event in it: only a named guest is invited
+	l.and("i.next_start IS NOT NULL AND e.status<>'cancelled' AND k.kind<>'external' AND (i.calendar_id<>i.email OR EXISTS(SELECT 1 FROM json_each(e.record,'$.attendees') j WHERE json_extract(j.value,'$.email')=i.email))")
+	return l
+}
+
+func unansweredCount(c *Ctx) (int, error) {
+	l := invitationSpec(c)
+	l.and("i.response='needsAction'")
+	return c.countOf(l)
+}
+
 // invitationsRoute lists what the caller is invited to: one row per event with its next
 // occurrence, unanswered first and then by start. The rows carry what the inbox pane shows; the
 // person's own day is a separate GET api/occurrences.
 func invitationsRoute(c *Ctx) (any, error) {
-	now := strconv.FormatInt(c.now().Unix(), 10)
-	next := "(SELECT MIN(o.start_utc) FROM occurrences o WHERE o.calendar_id=a.calendar_id AND o.event_id=a.event_id AND o.end_utc>" + now + ")"
-	spec := func() *listSpec {
-		l := &listSpec{
-			columns: `i.calendar_id,COALESCE(k.summary,''),i.event_id,i.response,i.comment,
-COALESCE((SELECT name FROM work_employees WHERE email=e.organizer),json_extract(e.record,'$.organizer.displayName'),e.organizer),
-i.next_start,(SELECT o.end_utc FROM occurrences o WHERE o.calendar_id=i.calendar_id AND o.event_id=i.event_id AND o.start_utc=i.next_start),e.all_day,e.record`,
-			from: `(SELECT a.calendar_id,a.event_id,a.email,a.response,a.comment,` + next + ` AS next_start FROM event_attendees a
-WHERE a.is_resource=0 AND a.is_organizer=0) i
-JOIN events e ON e.calendar_id=i.calendar_id AND e.id=i.event_id JOIN calendars k ON k.id=i.calendar_id`,
-			sorts:         map[string]string{"waiting": "(i.response<>'needsAction')*100000000000+i.next_start", "start": "i.next_start", "title": "e.summary COLLATE NOCASE"},
-			defaultSort:   "waiting",
-			pk:            "i.calendar_id||'/'||i.event_id",
-			searchColumns: []string{"e.summary", "e.location"},
-			filters:       map[string]filterSpec{"response": {column: "i.response", allowed: eventReplies}},
-		}
-		l.and("i.email=?", c.user.Email)
-		// the owner of a calendar has a row for every event in it: only a named guest is invited
-		l.and("i.next_start IS NOT NULL AND e.status<>'cancelled' AND k.kind<>'external' AND (i.calendar_id<>i.email OR EXISTS(SELECT 1 FROM json_each(e.record,'$.attendees') j WHERE json_extract(j.value,'$.email')=i.email))")
-		return l
-	}
 	var found []invitationRow
-	page, err := c.paged(spec(), func(rows *sql.Rows) (any, error) {
+	page, err := c.paged(invitationSpec(c), func(rows *sql.Rows) (any, error) {
 		var r invitationRow
 		var raw string
 		if err := rows.Scan(&r.calendarID, &r.calendar, &r.eventID, &r.response, &r.comment, &r.organizerName, &r.start, &r.end, &r.allDay, &raw); err != nil {
@@ -320,10 +328,8 @@ JOIN events e ON e.calendar_id=i.calendar_id AND e.id=i.event_id JOIN calendars 
 		item["clashes"] = clashes
 		page.Items = append(page.Items, item)
 	}
-	waiting := spec()
-	waiting.and("i.response='needsAction'")
-	var n int
-	if err = c.tx.QueryRow("SELECT COUNT(*) FROM "+waiting.from+" WHERE "+strings.Join(waiting.where, " AND "), waiting.args...).Scan(&n); err != nil {
+	n, err := unansweredCount(c)
+	if err != nil {
 		return nil, err
 	}
 	return object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "waiting": n}, nil

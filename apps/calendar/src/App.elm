@@ -2,6 +2,7 @@ module App exposing
     ( Auth(..), Model, Msg(..), Source(..)
     , contextOf, contextFor, anyContext, isSignedIn, working
     , missingPermission, inviteCount, navEntries
+    , andThen, withContext, withInbox, withNavigation
     )
 
 {-| The shell's model and messages, and the questions the update and the view both ask of
@@ -10,6 +11,7 @@ them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 @docs Auth, Model, Msg, Source
 @docs contextOf, contextFor, anyContext, isSignedIn, working
 @docs missingPermission, inviteCount, navEntries
+@docs andThen, withContext, withInbox, withNavigation
 
 -}
 
@@ -32,6 +34,7 @@ import Klar.Toast as Toast
 import Navigation
 import Notices
 import Page.Calendar as Calendar
+import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
@@ -90,6 +93,7 @@ type alias Model =
     , roomRequests : RoomRequests.Model
     , palette : Palette.Model
     , search : SearchPage.Model
+    , dashboard : DashboardPage.Model
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
     }
@@ -145,6 +149,7 @@ type Msg
     | OpenKeys String
     | KeysMsg ShortcutHelp.Msg
     | SearchMsg SearchPage.Msg
+    | DashboardMsg DashboardPage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
 
@@ -207,6 +212,9 @@ missingPermission model =
         EventsPage ->
             lacking "calendar.read" model
 
+        DashboardPage ->
+            lacking "calendar.read" model
+
         EventPage ->
             lacking "calendar.read" model
 
@@ -242,3 +250,40 @@ navEntries model =
 inviteCount : Model -> Int
 inviteCount model =
     Inbox.waiting model.inbox + Work.unread model.work
+
+
+
+-- STEPS
+
+
+andThen : (Model -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+andThen f ( model, cmd ) =
+    let
+        ( next, cmd2 ) =
+            f model
+    in
+    ( next, Cmd.batch [ cmd, cmd2 ] )
+
+
+withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withContext model f =
+    case contextOf model of
+        Just ctx ->
+            f ctx
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| The invitations, and their number in the navigation.
+-}
+withInbox : Inbox.Model -> Model -> Model
+withInbox inbox model =
+    withNavigation { model | inbox = inbox }
+
+
+{-| The navigation follows the count, the permissions and the language.
+-}
+withNavigation : Model -> Model
+withNavigation model =
+    { model | shell = AppShell.setPage (navEntries model) (Route.navPage model.page) model.shell }

@@ -1,0 +1,153 @@
+module Enter exposing (changed, everything, inbox, route, withEditor)
+
+{-| What is read when a page is opened, when others changed something, and when everything is read again.
+-}
+
+import App exposing (Model, Msg(..), Source(..), andThen, contextOf, withContext)
+import Klar.LeaveGuard as LeaveGuard
+import Page.Calendar as Calendar
+import Page.Dashboard as Dashboard
+import Page.Event as EventDetailPage
+import Page.EventEdit as EventEditPage
+import Page.Events as Events
+import Page.Inbox as Inbox
+import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Requests as RoomRequests
+import Page.Search as SearchPage
+import Route exposing (Page(..))
+
+
+{-| Others changed these kinds of records: the page that shows them reads them again, without dimming,
+and the invitations with their number.
+-}
+changed : List String -> Model -> ( Model, Cmd Msg )
+changed entities model =
+    if not (List.member "event" entities) then
+        ( model, Cmd.none )
+
+    else
+        withContext model
+            (\ctx ->
+                case model.page of
+                    CalendarPage ->
+                        Calendar.quietly ctx model.calendar |> Tuple.mapBoth (\s -> { model | calendar = s }) (Cmd.map CalendarMsg)
+
+                    RoomsPage ->
+                        RoomsBoard.quietly ctx model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg)
+
+                    DashboardPage ->
+                        Dashboard.quietly ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg)
+
+                    RoomRequestsPage ->
+                        RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
+
+                    _ ->
+                        ( model, Cmd.none )
+            )
+            |> andThen (\next -> Inbox.quietly next.inbox |> Tuple.mapBoth (\s -> { next | inbox = s }) (Cmd.map InboxMsg))
+
+
+{-| The page of a route that asks the server for its own data was opened by an address, or by
+signing in on it: the events list, or one event.
+-}
+route : Bool -> Model -> ( Model, Cmd Msg )
+route alreadyThere model =
+    case ( model.page, model.route ) of
+        ( EventsPage, _ ) ->
+            enterEvents alreadyThere model
+
+        ( SearchPage, _ ) ->
+            SearchPage.enter alreadyThere model.eventsQuery model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
+
+        ( DashboardPage, _ ) ->
+            withContext model (\ctx -> Dashboard.enter ctx model.dashboard |> Tuple.mapBoth (\s -> { model | dashboard = s }) (Cmd.map DashboardMsg))
+
+        ( EventEditPage, Route.EventEdit target ) ->
+            enterEditor alreadyThere False target model
+
+        ( EventEditPage, Route.EventFind target ) ->
+            enterEditor alreadyThere True target model
+
+        ( RoomsPage, Route.RoomsBoard target ) ->
+            withContext model (\ctx -> RoomsBoard.enter ctx (Calendar.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
+
+        ( RoomRequestsPage, _ ) ->
+            if List.member "room.decide" model.permissions then
+                RoomRequests.load model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
+
+            else
+                -- Not known yet, or not allowed: `GotSession` asks again.
+                ( model, Cmd.none )
+
+        ( InvitationsPage, _ ) ->
+            inbox model
+
+        ( EventPage, Route.EventDetail target ) ->
+            EventDetailPage.enter target model.eventPage
+                |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The editor or its "Find a time". The draft stays when the page only changed between the two, after a
+lost session (C13), and after "Stay".
+-}
+enterEditor : Bool -> Bool -> EventEditPage.Target -> Model -> ( Model, Cmd Msg )
+enterEditor alreadyThere finding target model =
+    withContext model
+        (\ctx ->
+            let
+                ( opened, cmd ) =
+                    if alreadyThere || EventEditPage.isDirty model.eventEdit then
+                        ( model.eventEdit, Cmd.none )
+
+                    else
+                        EventEditPage.enter ctx model.eventsQuery target model.eventEdit
+
+                ( editor, more ) =
+                    EventEditPage.setFinding ctx finding opened
+            in
+            ( withEditor editor model, Cmd.map EventEditMsg (Cmd.batch [ cmd, more ]) )
+        )
+
+
+{-| The events list was opened by an address, or by signing in on it.
+-}
+enterEvents : Bool -> Model -> ( Model, Cmd Msg )
+enterEvents alreadyThere model =
+    case contextOf model of
+        Just ctx ->
+            (if alreadyThere then
+                Events.addressChanged
+
+             else
+                Events.enter
+            )
+                ctx
+                model.key
+                model.eventsQuery
+                model.events
+                |> Tuple.mapBoth (\events -> { model | events = events }) (Cmd.map EventsMsg)
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+everything : Model -> ( Model, Cmd Msg )
+everything model =
+    Calendar.refresh model.calendar
+        |> (\( s, cmd ) -> ( { model | calendar = s }, Cmd.map CalendarMsg cmd ))
+        |> andThen inbox
+
+
+inbox : Model -> ( Model, Cmd Msg )
+inbox model =
+    Inbox.load model.inbox |> Tuple.mapBoth (\s -> { model | inbox = s }) (Cmd.map InboxMsg)
+
+
+{-| The editor's state, and whether leaving the page must ask first.
+-}
+withEditor : EventEditPage.Model -> Model -> Model
+withEditor editor model =
+    { model | eventEdit = editor, guard = LeaveGuard.setDirty EditorSource (EventEditPage.isDirty editor) model.guard }

@@ -1,4 +1,4 @@
-module Page.Search exposing (Model, Msg, address, enter, eventAddress, init, personAddress, roomAddress, update, view)
+module Page.Search exposing (Model, Msg, address, enter, init, update, view)
 
 {-| The search page (`#/search?q=`): events, people and rooms, ten of each, the matched words
 marked. The address follows the field, so a search can be sent to a colleague and Back returns
@@ -24,6 +24,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SearchInput as SearchInput
 import Klar.Shortcut as Shortcut
+import Links
 import Page.EventEdit.Wall exposing (queryPairs)
 import Process
 import Route
@@ -142,25 +143,6 @@ update key msg model =
 -- VIEW
 
 
-eventAddress : Occurrence -> String
-eventAddress event =
-    Route.href (Route.EventDetail { calendarId = event.calendarId, eventId = event.eventId, at = Just event.startMs })
-
-
-{-| A person: a meeting with them.
--}
-personAddress : String -> String
-personAddress email =
-    Route.href (Route.EventEdit Nothing) ++ "?guest=" ++ Url.percentEncode email
-
-
-{-| A room: the board of its site.
--}
-roomAddress : Context -> String -> String
-roomAddress ctx siteId =
-    Route.href (Route.RoomsBoard (Just { site = siteId, date = ctx.today }))
-
-
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -215,7 +197,7 @@ viewHits ctx text hits =
             ListItem.view (ListItem.href target :: ListItem.highlight text :: attributes) title
 
         event item =
-            row (eventAddress item)
+            row (Links.event item)
                 item.title
                 [ ListItem.icon Icon.calendar
                 , ListItem.secondary (String.join " · " (List.filter ((/=) "") [ When.range ctx item, item.location ]))
@@ -229,14 +211,14 @@ viewHits ctx text hits =
                 ]
 
         person item =
-            row (personAddress item.email)
+            row (Links.person item.email)
                 item.name
                 [ ListItem.avatar item.name
                 , ListItem.secondary (String.join " · " (List.filter ((/=) "") [ item.title, item.email ]))
                 ]
 
         room item =
-            row (roomAddress ctx item.siteId)
+            row (Links.room ctx item.siteId)
                 item.name
                 [ ListItem.icon Icon.building
                 , ListItem.secondary (Copy.roomFacts l item.site item.floor item.capacity)

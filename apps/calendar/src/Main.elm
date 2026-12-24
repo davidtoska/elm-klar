@@ -11,7 +11,7 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, contextOf, isSignedIn, navEntries, working)
+import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, contextOf, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
 import AppView
 import Away
 import Browser
@@ -20,6 +20,7 @@ import Clock
 import Context exposing (Context, Out(..))
 import Copy.Search
 import Dialogs
+import Enter
 import Json.Decode as Decode
 import Keys
 import Klar.AppShell as AppShell
@@ -36,6 +37,7 @@ import Navigation
 import Notices
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
+import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
 import Page.Events as Events
@@ -126,6 +128,7 @@ init flags url key =
       , roomRequests = RoomRequests.init
       , palette = Palette.init
       , search = SearchPage.init
+      , dashboard = DashboardPage.init
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
@@ -297,6 +300,9 @@ update msg model =
         SearchMsg inner ->
             SearchPage.update model.key inner model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
 
+        DashboardMsg inner ->
+            withContext model (\ctx -> DashboardPage.update ctx inner model.dashboard |> lift (\s -> { model | dashboard = s }) DashboardMsg)
+
         GotSession (Ok session) ->
             let
                 ( settings, cmd ) =
@@ -323,7 +329,10 @@ update msg model =
                 |> andThen
                     (\next ->
                         if next.page == RoomRequestsPage || next.route == Route.RoomsBoard Nothing then
-                            enterRoute False next
+                            Enter.route False next
+
+                        else if next.page == DashboardPage then
+                            withContext next (\ctx -> DashboardPage.permitted ctx next.dashboard |> Tuple.mapBoth (\s -> { next | dashboard = s }) (Cmd.map DashboardMsg))
 
                         else
                             ( next, Cmd.none )
@@ -357,7 +366,7 @@ update msg model =
                 |> lift (\s -> withInbox s model) InboxMsg
 
         App.Reload ->
-            reloadAll model
+            Enter.everything model
 
         CalendarMsg inner ->
             Calendar.update (anyContext model) inner model.calendar |> lift (\s -> { model | calendar = s }) CalendarMsg
@@ -380,7 +389,7 @@ update msg model =
                     in
                     ( { model | notices = next.model, toasts = next.toasts }, Cmd.batch [ Cmd.map NoticesMsg next.cmd, Cmd.map ToastMsg next.toastCmd ] )
                         |> andThen (applyOuts next.outs)
-                        |> andThen (followChanges next.changed)
+                        |> andThen (Enter.changed next.changed)
                 )
 
         ShortcutMsg inner ->
@@ -400,7 +409,7 @@ update msg model =
                 (\ctx -> Events.update ctx model.key inner model.events |> lift (\s -> { model | events = s }) EventsMsg)
 
         EventEditMsg inner ->
-            withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> withEditor s model) EventEditMsg)
+            withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> Enter.withEditor s model) EventEditMsg)
 
         EventMsg inner ->
             withContext model
@@ -438,6 +447,7 @@ forget model =
         , eventPage = EventDetailPage.init
         , palette = Palette.init
         , search = SearchPage.init
+        , dashboard = DashboardPage.init
     }
 
 
@@ -497,20 +507,11 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    enterRoute (model.page == page && (page == EventsPage || page == SearchPage || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
             )
-
-
-andThen : (Model -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
-andThen f ( model, cmd ) =
-    let
-        ( next, cmd2 ) =
-            f model
-    in
-    ( next, Cmd.batch [ cmd, cmd2 ] )
 
 
 {-| The state a page or dialog returned, its commands, and what it asked of the shell.
@@ -521,27 +522,10 @@ lift set wrap ( sub, cmd, outs ) =
         |> andThen (applyOuts outs)
 
 
-withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
-withContext model f =
-    case contextOf model of
-        Just ctx ->
-            f ctx
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
 followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 followLink request model =
     AppShell.follow request model.shell
         |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
-
-
-{-| The editor's state, and whether leaving the page must ask first.
--}
-withEditor : EventEditPage.Model -> Model -> Model
-withEditor editor model =
-    { model | eventEdit = editor, guard = LeaveGuard.setDirty EditorSource (EventEditPage.isDirty editor) model.guard }
 
 
 toast : Theme.Tone -> String -> Model -> ( Model, Cmd Msg )
@@ -573,7 +557,7 @@ applyOut out model =
                 |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
 
         Context.Reload ->
-            reloadAll model
+            Enter.everything model
 
         SignedInAs user ->
             signedIn user model
@@ -615,14 +599,14 @@ signedIn user model =
         , Cmd.map NoticesMsg Notices.start
         ]
     )
-        |> andThen loadInbox
+        |> andThen Enter.inbox
         |> andThen
             (\next ->
                 if next.page == InvitationsPage then
                     ( next, Cmd.none )
 
                 else
-                    enterRoute False next
+                    Enter.route False next
             )
 
 
@@ -637,33 +621,6 @@ pollNotices model =
         Cmd.none
 
 
-{-| Others changed these kinds of records: the page that shows them reads them again, without dimming,
-and the invitations with their number.
--}
-followChanges : List String -> Model -> ( Model, Cmd Msg )
-followChanges entities model =
-    if not (List.member "event" entities) then
-        ( model, Cmd.none )
-
-    else
-        withContext model
-            (\ctx ->
-                case model.page of
-                    CalendarPage ->
-                        Calendar.quietly ctx model.calendar |> Tuple.mapBoth (\s -> { model | calendar = s }) (Cmd.map CalendarMsg)
-
-                    RoomsPage ->
-                        RoomsBoard.quietly ctx model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg)
-
-                    RoomRequestsPage ->
-                        RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
-
-                    _ ->
-                        ( model, Cmd.none )
-            )
-            |> andThen (\next -> Inbox.quietly next.inbox |> Tuple.mapBoth (\s -> { next | inbox = s }) (Cmd.map InboxMsg))
-
-
 prefConfig : Model -> Preferences.Config Msg
 prefConfig model =
     { save = savePreferences, now = model.clock.now, signedIn = isSignedIn model, toMsg = SavedPreferences }
@@ -673,113 +630,3 @@ choosePreference : Settings.Settings -> Model -> ( Model, Cmd Msg )
 choosePreference settings model =
     Preferences.choose (prefConfig model) settings model.preferences
         |> Tuple.mapFirst (\p -> { model | settings = settings, preferences = p })
-
-
-{-| The page of a route that asks the server for its own data was opened by an address, or by
-signing in on it: the events list, or one event.
--}
-enterRoute : Bool -> Model -> ( Model, Cmd Msg )
-enterRoute alreadyThere model =
-    case ( model.page, model.route ) of
-        ( EventsPage, _ ) ->
-            enterEvents alreadyThere model
-
-        ( SearchPage, _ ) ->
-            SearchPage.enter alreadyThere model.eventsQuery model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
-
-        ( EventEditPage, Route.EventEdit target ) ->
-            enterEditor alreadyThere False target model
-
-        ( EventEditPage, Route.EventFind target ) ->
-            enterEditor alreadyThere True target model
-
-        ( RoomsPage, Route.RoomsBoard target ) ->
-            withContext model (\ctx -> RoomsBoard.enter ctx (Calendar.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
-
-        ( RoomRequestsPage, _ ) ->
-            if List.member "room.decide" model.permissions then
-                RoomRequests.load model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
-
-            else
-                -- Not known yet, or not allowed: `GotSession` asks again.
-                ( model, Cmd.none )
-
-        ( InvitationsPage, _ ) ->
-            loadInbox model
-
-        ( EventPage, Route.EventDetail target ) ->
-            EventDetailPage.enter target model.eventPage
-                |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
-
-        _ ->
-            ( model, Cmd.none )
-
-
-{-| The editor or its "Find a time". The draft stays when the page only changed between the two, after a
-lost session (C13), and after "Stay".
--}
-enterEditor : Bool -> Bool -> EventEditPage.Target -> Model -> ( Model, Cmd Msg )
-enterEditor alreadyThere finding target model =
-    withContext model
-        (\ctx ->
-            let
-                ( opened, cmd ) =
-                    if alreadyThere || EventEditPage.isDirty model.eventEdit then
-                        ( model.eventEdit, Cmd.none )
-
-                    else
-                        EventEditPage.enter ctx model.eventsQuery target model.eventEdit
-
-                ( editor, more ) =
-                    EventEditPage.setFinding ctx finding opened
-            in
-            ( withEditor editor model, Cmd.map EventEditMsg (Cmd.batch [ cmd, more ]) )
-        )
-
-
-{-| The events list was opened by an address, or by signing in on it.
--}
-enterEvents : Bool -> Model -> ( Model, Cmd Msg )
-enterEvents alreadyThere model =
-    case contextOf model of
-        Just ctx ->
-            (if alreadyThere then
-                Events.addressChanged
-
-             else
-                Events.enter
-            )
-                ctx
-                model.key
-                model.eventsQuery
-                model.events
-                |> Tuple.mapBoth (\events -> { model | events = events }) (Cmd.map EventsMsg)
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-reloadAll : Model -> ( Model, Cmd Msg )
-reloadAll model =
-    Calendar.refresh model.calendar
-        |> (\( s, cmd ) -> ( { model | calendar = s }, Cmd.map CalendarMsg cmd ))
-        |> andThen loadInbox
-
-
-loadInbox : Model -> ( Model, Cmd Msg )
-loadInbox model =
-    Inbox.load model.inbox |> Tuple.mapBoth (\s -> { model | inbox = s }) (Cmd.map InboxMsg)
-
-
-{-| The invitations, and their number in the navigation.
--}
-withInbox : Inbox.Model -> Model -> Model
-withInbox inbox model =
-    withNavigation { model | inbox = inbox }
-
-
-{-| The navigation follows the count, the permissions and the language.
--}
-withNavigation : Model -> Model
-withNavigation model =
-    { model | shell = AppShell.setPage (navEntries model) (Route.navPage model.page) model.shell }

@@ -50,6 +50,7 @@ import Klar.Theme as Theme
 import Page.EventEdit.Availability as Availability
 import Page.EventEdit.Fields exposing (Values, fields, fill, form, newForm, prefill)
 import Page.EventEdit.FindTime as FindTime
+import Page.EventEdit.FindTimeView as FindTimeView
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
@@ -678,7 +679,7 @@ view ctx model =
                     Locale.pick locale { en = "Edit event", nb = "Rediger hendelse" }
     in
     if model.finding && (model.target == Nothing || Remote.isLoaded model.base) then
-        Html.map FindMsg (FindTime.view ctx (needOf ctx model) model.find)
+        Html.map FindMsg (FindTimeView.view ctx (needOf ctx model) model.find)
 
     else
         Layout.stack [ Layout.gap 4 ]

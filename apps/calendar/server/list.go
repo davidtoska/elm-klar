@@ -157,12 +157,10 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	if len(bad.Fields) > 0 {
 		return nil, bad
 	}
-	where := ""
-	if len(l.where) > 0 {
-		where = " WHERE " + strings.Join(l.where, " AND ")
-	}
+	where := l.condition()
 	result := &Page{Items: []any{}, Page: page, PageSize: pageSize}
-	if err := c.tx.QueryRow("SELECT COUNT(*) FROM "+l.from+where, l.args...).Scan(&result.Total); err != nil {
+	var err error
+	if result.Total, err = c.countOf(l); err != nil {
 		return nil, err
 	}
 	order := l.sorts[sortKey] + " " + dir + ", " + l.pk + " " + dir
@@ -180,6 +178,19 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 		result.Items = append(result.Items, item)
 	}
 	return result, rows.Err()
+}
+
+func (l *listSpec) condition() string {
+	if len(l.where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(l.where, " AND ")
+}
+
+// countOf counts the rows of a list without reading them.
+func (c *Ctx) countOf(l *listSpec) (n int, err error) {
+	err = c.tx.QueryRow("SELECT COUNT(*) FROM "+l.from+l.condition(), l.args...).Scan(&n)
+	return
 }
 
 func contains(list []string, value string) bool {

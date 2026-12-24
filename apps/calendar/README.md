@@ -231,6 +231,10 @@ With `--simulate` (`npm start` passes it; `--simulate=false` stops it) one thing
 
 `src/Notices.elm` asks `api/changes` every ten seconds while the tab is shown. When events changed, `Main.followChanges` lets the calendar, the rooms board or the room requests read again without dimming, and the invitations with their number; a move in progress is not touched. "Live" in the top bar pauses it. The bell shows the notifications in the reader's language, from their code and data (`Copy/Notice.elm`). `scripts/browser-live.test.mjs` holds C16.
 
+### The dashboard (N18a)
+
+`server/dashboard.go` has one small read per tile and `src/Page/Dashboard.elm` one `Remote` per tile, so a tile that fails is alone in it. To add one: a handler in the table at the top of the Go file, a decoder in `Api/Dashboard.elm`, a `Tile`, and its place in `ownTiles`, `teamTiles` or `roomTiles`. `scripts/browser-dashboard.test.mjs` holds the roles, the failure and the links.
+
 ### Keys, palette and search (N19a)
 
 Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go to week 51", the calendar's views, language, mode, density, demo users, and hits from the server), `/` the search page, `?` the list of keys. `src/Keys.elm` is the one list of shortcuts: those for every page, those of the page, and those of the event dialog (`e`, Delete, `y` `m` `n`). `g` and a letter go to a page; the letters stand beside the pages in `src/Navigation.elm`. Another demo user is chosen in the user menu and keeps the page. `scripts/browser-keys.test.mjs` holds C11 and K1.
@@ -255,7 +259,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 
 | | Bar | Now |
 | --- | --- | --- |
-| Routed screens | 24+ | the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
+| Routed screens | 24+ | the dashboard (N18a), the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
 | Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
 | Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |

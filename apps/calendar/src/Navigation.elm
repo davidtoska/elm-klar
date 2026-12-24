@@ -47,10 +47,13 @@ keys =
                 SearchPage ->
                     "search"
 
+                DashboardPage ->
+                    "dashboard"
+
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, EventsPage, RoomsPage, RoomRequestsPage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -75,6 +78,7 @@ places config =
     in
     List.concat
         [ [ place CalendarPage "Calendar" "Kalender" "#/" Icon.calendar (Just 'c')
+          , place DashboardPage "Dashboard" "Dashbord" "#/dashboard" Icon.dashboard (Just 'd')
           , place EventsPage "Events" "Hendelser" "#/events" Icon.list (Just 'e')
           , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
           ]

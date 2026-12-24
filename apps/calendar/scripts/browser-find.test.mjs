@@ -65,11 +65,19 @@ test('J12: the proposal is red for New York, dragging it turns it green, a sugge
   assert.equal(await page.evaluate('!!document.querySelector("[role=alertdialog]")'), false, 'the leave guard is silent');
   await standing('Maya Okafor: Outside working hours');
   await checkPage(page, 'find a time at 1280');
-  const before = await drafts('J12 planning');
+  await page.evaluate(`document.querySelector('#find-grid').scrollIntoView({ block: 'center' })`);
+  // The grid scrolls itself to the proposal when the answer comes: measure when it stands still.
+  let before = [];
+  for (let still = 0, i = 0; still < 4 && i < 60; i++) {
+    await new Promise(r => setTimeout(r, 100));
+    const now = await drafts('J12 planning');
+    const hit = now[1] && await page.evaluate(`(document.elementFromPoint(${now[1].x + now[1].width / 2}, ${now[1].y + 6})?.closest('[aria-label]')?.getAttribute('aria-label') || '').includes('J12 planning')`);
+    still = hit && JSON.stringify(now) === JSON.stringify(before) ? still + 1 : 0;
+    before = now;
+  }
   assert.equal(before.length, 2, `one proposal per person: ${JSON.stringify(before)}`);
   // From 10:00 to 15:00: ten half-hour slots down, in Maya's own column.
   const slot = await page.evaluate(`(() => { const at = t => [...document.querySelectorAll('#find-grid *')].find(e => !e.children.length && e.textContent.trim() === t).getBoundingClientRect().y; return (at('11:00') - at('10:00')) / 2; })()`);
-  await page.evaluate(`document.querySelector('#find-grid').scrollIntoView({ block: 'center' })`);
   const from = { x: before[1].x + before[1].width / 2, y: before[1].y + 6 };
   await drag(page, from, { x: from.x, y: from.y + slot * 10 }, 14);
   await page.wait('/15:00 – 15:45/.test(document.querySelector("h2")?.parentElement.innerText || "") || document.body.innerText.includes("15:00 – 15:45")', 'the proposal moved to 15:00');

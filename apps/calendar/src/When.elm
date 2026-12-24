@@ -1,4 +1,4 @@
-module When exposing (dayOf, range)
+module When exposing (between, dayOf, range)
 
 {-| When something happens, in words, on the clock of the person who reads it.
 -}
@@ -34,21 +34,31 @@ range ctx o =
                 ""
 
     else
-        let
-            start =
-                Time.millisToPosix o.startMs
+        between ctx o.startMs o.endMs
 
-            end =
-                Time.millisToPosix o.endMs
-        in
-        Format.dateTime l ctx.zone start
-            ++ " – "
-            ++ (if Date.fromPosix ctx.zone start == Date.fromPosix ctx.zone end then
-                    Format.time ctx.zone end
 
-                else
-                    Format.dateTime l ctx.zone end
-               )
+{-| "15 Dec 2026, 09:00 – 09:30": the date once, unless it ends on another.
+-}
+between : Context -> Int -> Int -> String
+between ctx startMs endMs =
+    let
+        l =
+            Context.locale ctx
+
+        start =
+            Time.millisToPosix startMs
+
+        end =
+            Time.millisToPosix endMs
+    in
+    Format.dateTime l ctx.zone start
+        ++ " – "
+        ++ (if Date.fromPosix ctx.zone start == Date.fromPosix ctx.zone end then
+                Format.time ctx.zone end
+
+            else
+                Format.dateTime l ctx.zone end
+           )
 
 
 {-| The date it starts on, for the reader.

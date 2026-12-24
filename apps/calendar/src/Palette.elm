@@ -24,6 +24,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Links
 import Navigation
 import Page.Search as SearchPage
 import Route exposing (Mode(..))
@@ -200,7 +201,7 @@ results ctx text hits =
         group (Copy.events l)
             (List.map
                 (\event ->
-                    visit event.title (SearchPage.eventAddress event)
+                    visit event.title (Links.event event)
                         |> CommandPalette.withDescription (When.range ctx event)
                         |> CommandPalette.withId ("event-" ++ event.calendarId ++ "-" ++ event.eventId)
                         |> CommandPalette.withIcon Icon.calendar
@@ -210,7 +211,7 @@ results ctx text hits =
             ++ group (Copy.people l)
                 (List.map
                     (\person ->
-                        visit person.name (SearchPage.personAddress person.email)
+                        visit person.name (Links.person person.email)
                             |> CommandPalette.withDescription (String.join " · " (List.filter ((/=) "") [ person.title, person.email ]))
                             |> CommandPalette.withId ("person-" ++ person.email)
                             |> CommandPalette.withIcon Icon.user
@@ -220,7 +221,7 @@ results ctx text hits =
             ++ group (Copy.rooms l)
                 (List.map
                     (\room ->
-                        visit room.name (SearchPage.roomAddress ctx room.siteId)
+                        visit room.name (Links.room ctx room.siteId)
                             |> CommandPalette.withDescription (Copy.roomFacts l room.site room.floor room.capacity)
                             |> CommandPalette.withId ("room-" ++ room.id)
                             |> CommandPalette.withIcon Icon.building

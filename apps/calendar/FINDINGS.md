@@ -278,3 +278,11 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - The session's answer could come after the first choice in the View menu and undo it; the menu now waits for the stored choices, and an older answer never replaces a newer choice.
 - Found on the way: Enter in the title of the quick dialog did not save, because the Save button stands outside the form (`TextInput.onEnter` now). The create buttons are hidden without `calendar.write`.
 - `MultiSelect` shows "Unknown value" for a value without an option, so a guest from the address needs `Form.setOptions` first.
+
+## N18a, Dashboard (24 Dec 2026)
+
+- `Stat.remote` and `Chart.lineRemote`/`barRemote` with `onRetry` gave "one tile fails alone" without a line of layout code.
+- `Chart.annotationOn` with `byDate` is left out without a warning (the docs say so further down); `annotationAt` wants a moment, and midnight UTC of the date is what lands on it. Asked for: `annotationOnDate : Date -> String -> Annotation`.
+- `Format.duration` turns 26 hours into "1 d 2 h", which is wrong for working hours; the page writes decimal hours. Asked for: a duration in hours and minutes only.
+- `Main.elm` was at 785 lines; what is read when a page opens moved to `src/Enter.elm`, the addresses to `src/Links.elm`.
+- "Find a time" stayed at midnight in about one opening of six: `TimeGrid.reveal` sent together with the answer that draws the columns runs before the hours stand in their place, and does nothing. The page asks a second time after 150 ms (`RevealAgain`). Asked for: a `reveal` that waits for the body, or a start minute in `init`. `FindTime.elm` was over 800 lines and is split into state and view.

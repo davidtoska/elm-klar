@@ -133,13 +133,9 @@ func parseEventList(c *Ctx) (*eventList, error) {
 			return nil, err
 		}
 	} else {
-		settings, _, err := loadSettings(c)
-		if err != nil {
+		if l.occ, err = periodQuery(c, zone, period); err != nil {
 			return nil, err
 		}
-		fromDay, toDay := eventPeriodDays(period, localToday(c, zone), settings.WeekStart)
-		loc := location(zone)
-		l.occ = &occurrenceQuery{fromDay: fromDay, toDay: toDay, lo: wallInstant(loc, fromDay, 0), hi: wallInstant(loc, toDay+1, 0), holidays: false}
 	}
 	for _, id := range strings.Split(query.Get("calendar"), ",") {
 		id = strings.TrimSpace(id)
@@ -152,6 +148,17 @@ func parseEventList(c *Ctx) (*eventList, error) {
 	}
 	l.occ.allCalendars = len(l.occ.calendars) == 0
 	return l, nil
+}
+
+// periodQuery is the range of a named period in the caller's zone and week.
+func periodQuery(c *Ctx, zone, period string) (*occurrenceQuery, error) {
+	settings, _, err := loadSettings(c)
+	if err != nil {
+		return nil, err
+	}
+	fromDay, toDay := eventPeriodDays(period, localToday(c, zone), settings.WeekStart)
+	loc := location(zone)
+	return &occurrenceQuery{fromDay: fromDay, toDay: toDay, lo: wallInstant(loc, fromDay, 0), hi: wallInstant(loc, toDay+1, 0)}, nil
 }
 
 func localToday(c *Ctx, zone string) int {
