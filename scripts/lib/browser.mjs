@@ -33,8 +33,14 @@ function sweepOldProfiles() {
 // navigator.language from en-GB to nb a few seconds after start in about 2 of 3 starts, so a
 // page that takes its language from the browser turned Norwegian in the middle of a test.
 //
-// page.click(selector, text?, { hold }?): waits for the target, then for Elm's next render,
-// measures it, presses, releases, and waits a render again. Pass `hold` (ms) to keep the
+// page.click(selector, text?, { hold, force }?): waits for the target, then for Elm's next render,
+// scrolls it into view, presses its centre, releases, and waits a render again. A target that
+// moves (the scroll makes a virtual list draw other rows, a drawer slides in) is found and
+// measured again, at most five times, until it stands still. Of several matches the first in
+// the topmost open dialog is meant, else the first that is not behind one. When something else lies on top of
+// the centre (a toast, a dialog, a popup) it waits up to two seconds for it to go away and then
+// throws an error that names it. `force: true` presses whatever lies there: only for a test OF
+// the covering element (a press beside an open menu closes the menu). Pass `hold` (ms) to keep the
 // button down that long between press and release, e.g. `page.click(sel, undefined,
 // { hold: 120 })`: a component that installs its mouse-up listener after mousedown (Elm
 // subscriptions, as TimeGrid's slot gesture does) needs it to see the release. It is not the
@@ -75,6 +81,58 @@ async function killProfileProcesses(profile) {
     const killer = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'ignore', windowsHide: true });
     await Promise.race([once(killer, 'exit').catch(() => {}), delay(15000)]);
   } catch {}
+}
+
+// Runs in the page: the element a click means among the matches. What lies behind an open dialog
+// takes no press, so with a form's "Cancel" and the "Cancel" of the question over it, the
+// question's is meant: the first match in the topmost open dialog, else (a toast, the page) the
+// first that is not inert.
+function chooseInPage(all) {
+  if (all.length < 2) return all[0];
+  const top = [...document.querySelectorAll('[aria-modal="true"]')].filter(e => e.getClientRects().length > 0).at(-1);
+  return (top && all.find(e => top.contains(e))) || all.find(e => !e.closest('[inert]')) || all[0];
+}
+
+// Runs in the page (its source is sent): scrolls `element` into view and says where to press.
+// `scrolled`: this call moved it. `cover`: what would take the press instead, or null.
+function aimInPage(element) {
+  if (!element) return null;
+  const before = element.getBoundingClientRect();
+  element.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const rect = element.getBoundingClientRect();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  const say = e => {
+    const text = (e.textContent || '').trim().replace(/\s+/g, ' ');
+    const classes = (e.getAttribute('class') || '').trim();
+    return '<' + e.tagName.toLowerCase() + (e.id ? ' id="' + e.id + '"' : '') + (classes ? ' class="' + classes + '"' : '') + '>'
+      + (text ? ' "' + (text.length > 80 ? text.slice(0, 80) + '...' : text) + '"' : '');
+  };
+  const labels = e => [e.closest('label'), ...(e.labels || [])].filter(Boolean);
+  const reaches = hit =>
+    element.contains(hit)
+    // a control and its label are one target, whichever of them is on top
+    || labels(element).some(label => labels(hit).includes(label))
+    // a native input drawn over its picture with opacity 0 (a file drop)
+    || (hit.tagName === 'INPUT' && getComputedStyle(hit).opacity === '0' && hit.parentElement.contains(element))
+    // the target lets presses through to what it stands in (a disabled button, the box of a checkbox)
+    || (hit.contains(element) && getComputedStyle(element).pointerEvents === 'none');
+  const hit = document.elementFromPoint(x, y);
+  const cover = !hit ? 'nothing: its centre is outside the window' : reaches(hit) ? null : say(hit);
+  return { x, y, width: rect.width, height: rect.height, cover, scrolled: before.x !== rect.x || before.y !== rect.y };
+}
+
+// Runs in the page: the texts of the data rows, or null while there is no settled table.
+function rowsInPage(root) {
+  const table = root && (root.matches('table') ? root : root.querySelector('table'));
+  if (!table || table.getAttribute('aria-busy') === 'true') return null;
+  // the row classes of src/Klar/Table/Body.elm
+  if (table.querySelector('.klar-table__row--skeleton, .klar-table__row--failed')) return null;
+  const klar = table.classList.contains('klar-table__table');
+  return [...table.querySelectorAll(':scope > tbody > tr')]
+    .filter(row => !row.closest('[aria-hidden="true"]')
+      && (!klar || row.matches('.klar-table__row:not(.klar-table__group-row, .klar-table__subtotal-row)')))
+    .map(row => row.innerText.replace(/\s+/g, ' ').trim());
 }
 
 async function launch(executable, { waitMs = 12000, commandMs = 15000, language = "en-GB" } = {}) {
@@ -242,20 +300,45 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
     async function nextFrames() {
       await Promise.race([evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))').catch(() => {}), delay(250)]);
     }
-    async function click(selector, text, { hold } = {}) {
-      const target = text === undefined
-        ? `document.querySelector(${JSON.stringify(selector)})`
-        : `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => e.textContent.trim() === ${JSON.stringify(text)})`;
-      await wait(`!!(${target})`, `${selector} ${text || ''}`);
+    async function click(selector, text, { hold, force = false } = {}) {
+      const matches = `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`
+        + (text === undefined ? '' : `.filter(e => e.textContent.trim() === ${JSON.stringify(text)})`);
+      const target = `(${chooseInPage})(${matches})`;
+      const name = `${selector} ${text || ''}`.trim();
+      const present = () => wait(`!!(${target})`, name);
+      const lostIsNull = error => { if (lostToNavigation(error)) return null; throw error; };
+      const measure = expression => evaluate(expression).catch(lostIsNull);
+      const same = (a, b) => ['x', 'y', 'width', 'height'].every(key => Math.abs(a[key] - b[key]) < 0.5);
+      await present();
+      let last = await measure(`(e => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height }; })(${target})`);
       // Measure after Elm's next render: typing just before may move the target (a field
       // problem that goes away), and a person cannot click within that frame either.
       await nextFrames();
-      const position = await evaluate(`(() => {
-        const element = ${target};
-        element.scrollIntoView({block: 'center'});
-        const rect = element.getBoundingClientRect();
-        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      })()`);
+      const giveUp = Date.now() + waitMs;
+      let coveredUntil;
+      let spot;
+      for (let moves = 0; ;) {
+        spot = await measure(`(${aimInPage})(${target})`);
+        if (!spot) {
+          // drawn away while it was being measured
+          if (Date.now() > giveUp) throw new Error(`click: ${name} goes away again and again`);
+          await present();
+          last = null;
+          continue;
+        }
+        const still = !spot.scrolled && last && same(spot, last);
+        if (still || moves >= 5) {
+          if (!spot.cover || force) break;
+          coveredUntil ??= Date.now() + 2000;
+          if (Date.now() > coveredUntil) {
+            throw new Error(`click: ${name} is covered, so a press on it would land on ${spot.cover}. Close or wait for what covers it, or pass { force: true } when the press is meant for that.`);
+          }
+          moves = 0;
+        } else moves++;
+        last = spot;
+        await nextFrames();
+      }
+      const position = { x: spot.x, y: spot.y };
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
       // `hold` ms between press and release, so Elm has rendered and installed any listener
       // it adds on mousedown (a TimeGrid slot gesture) before the mouse comes up.
@@ -289,6 +372,19 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
         await key('a', process.platform === 'darwin' ? 4 : 2);
         await send('Input.insertText', { text: value });
         await nextFrames();
+      },
+      /**
+       * The texts of the data rows of a Klar table, once it has settled: it waits until the first
+       * element matching `selector` (the table, or anything around it) is not loading or
+       * refreshing and shows at least `atLeast` data rows, and returns each row's text with its
+       * cells one space apart. Skeleton, group, subtotal, detail, empty, failed and spacer rows are
+       * never counted, which `tbody tr` does. A table that scrolls has only the rows it draws.
+       * `{ atLeast: 0 }` also settles on an empty table. A plain table counts its body rows.
+       */
+      async rows(selector = 'table', { atLeast = 1 } = {}) {
+        const read = `(${rowsInPage})(document.querySelector(${JSON.stringify(selector)}))`;
+        await wait(`(rows => !!rows && rows.length >= ${Number(atLeast)})(${read})`, `${atLeast} data row(s) in ${selector}`);
+        return await evaluate(read) ?? [];
       },
       /**
        * Gives files to the first element matching `selector` (an `<input type="file">`), as if
@@ -408,7 +504,13 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
  *   (the wording of Klar's failed `RemoteView` and of the apps' own error pages);
  * - every visible button, link with an href, input (not hidden), select and textarea has an
  *   accessible name (aria-label, aria-labelledby, title, a label or text), and every `img` an
- *   `alt` attribute;
+ *   `alt` attribute. What is inside `aria-hidden="true"` is skipped: assistive technology never
+ *   meets it (the openers of a Tree, whose rows are opened with the arrow keys). A placeholder is
+ *   not a name: it goes away with the first character typed, and not every screen reader says it.
+ *   Give the field a `label` (`labelHidden` when nothing must be seen);
+ * - no text that is cut where a part of it misleads: the labels of a `SegmentedControl`, and
+ *   the amounts of a table (right-aligned cells, footer, group and subtotal sums). Cut text
+ *   anywhere else is common and has its tooltip;
  * - no `id` used twice;
  * - no sideways scroll (`scrollWidth` at most 1 px over `clientWidth`) at the session's viewport.
  */
@@ -421,9 +523,24 @@ export async function checkPage(page, label) {
     if (body.includes('went wrong') || body.includes('could not be loaded')) out.push('a failure is shown');
     const named = (e) => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') || (e.labels && e.labels.length) || e.textContent || '').toString().trim() !== '';
     document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea').forEach((e) => {
-      if (e.offsetParent !== null && !named(e)) out.push('unnamed ' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : ''));
+      if (!e.closest('[aria-hidden="true"]') && e.offsetParent !== null && !named(e)) out.push('unnamed ' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : ''));
     });
     document.querySelectorAll('img').forEach((e) => { if (!e.hasAttribute('alt')) out.push('img without alt: ' + (e.getAttribute('src') || '')); });
+    const short = (e) => { const t = (e.textContent || '').replace(/\\s+/g, ' ').trim(); return '"' + (t.length > 60 ? t.slice(0, 60) + '...' : t) + '"'; };
+    // Wider than its box, and seen: a box of a pixel or less is text for screen readers only. One
+    // pixel over is the rounding of the two widths, not a cut.
+    const wide = (e) => e.offsetParent !== null && e.clientWidth > 1 && e.scrollWidth - e.clientWidth > 1 && !e.closest('[aria-hidden="true"]');
+    const cutShort = (e) => { const s = getComputedStyle(e); return s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && wide(e); };
+    const cut = new Set();
+    // A segment has no ellipsis of its own: its words run out over the next segment.
+    document.querySelectorAll('.klar-segmented__content').forEach((e) => {
+      if (wide(e) || [...e.querySelectorAll('.klar-segmented__label')].some(wide)) cut.add('text cut in a segment: ' + short(e));
+    });
+    document.querySelectorAll('.klar-table__body .klar-table__td--right, .klar-table__foot .klar-table__td, .klar-table__group-aggregate').forEach((e) => {
+      const at = [e, ...e.querySelectorAll('*')].find(cutShort);
+      if (at) cut.add('text cut in ' + (e.closest('.klar-table__foot') ? 'a table footer' : e.closest('.klar-table__group-row, .klar-table__subtotal-row') ? 'a group sum' : 'a right-aligned cell') + ': ' + short(at));
+    });
+    out.push(...cut);
     const ids = {};
     document.querySelectorAll('[id]').forEach((e) => { ids[e.id] = (ids[e.id] || 0) + 1; });
     Object.keys(ids).forEach((k) => { if (ids[k] > 1) out.push('id used twice: ' + k); });

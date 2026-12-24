@@ -17,7 +17,10 @@ directory. Do not fix the library while measuring the consumer experience.
 `Overlay.host`, `Shortcut.subscription` without `Shortcut.listen`, `style`/`class` passed to a
 Klar component, `Remote.fromResult` on data that is refreshed, an `h1` inside `RemoteView.view`,
 `Table.selectedIds` in a server table without `Table.selection`, `Submission.view` without an
-error summary, and an opener without an id. Each finding names the fix.
+error summary, an opener without an id, and `ServerList.setParams` with a name that
+`ServerList.setParamNames` does not declare. Warnings (printed, never failing the run) include
+`Layout.gap 16` (the number counts steps of 4 px) and a `label` given to a control of `Klar.Form`
+(it is ignored; `Spec.label` names the field). Each finding names the fix.
 
 A finding that has been read and found sound carries, on one of the three lines above it:
 

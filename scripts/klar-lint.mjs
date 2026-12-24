@@ -17,13 +17,16 @@
 //                             list that follows a Klar function.
 // - fromResult-drops-kept     `field = Remote.fromResult ...` for a field that is also started with
 //                             `Remote.refresh`, so a refresh reply replaces the kept data.
-// - h1-inside-remote          an `h1` or a level-1 `PageHeader` inside a `RemoteView.view` call.
+// - h1-inside-remote          an `h1` or a level-1 `PageHeader` inside a `RemoteView.view` call, or
+//                             in a function of the same file that the call uses (one step, no further).
 // - selected-ids-for-server-bulk  `Table.selectedIds` in a module with `Table.server` and no
 //                             `Table.selection` (AllMatching is not a list of ids).
 // - submission-without-summary    `Submission.view` in a module with no `errorSummary` and no
 //                             `Form.summary`.
 // - opener-without-id         `Modal/Drawer/ConfirmDialog/CommandPalette.open "<literal>"` where
-//                             no element gets the literal as an id. A literal `""` always passes: an
+//                             no element gets the literal as an id. The literal as an argument of any
+//                             other function call passes too, since a helper may give it to
+//                             `Button.id`. A literal `""` always passes: an
 //                             overlay with no opener (a row click, a shortcut, a server answer such
 //                             as `GotX (Ok _) -> ... Modal.open ""`) is valid, as the docs say. An
 //                             opener held in the model is not a literal and is not checked.
@@ -38,6 +41,15 @@
 //                             A list that is not a literal (`X.view attrs`) is the caller's to complete.
 // - table-without-aria-label  (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
 // - tabs-without-aria-label   (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
+// - params-undeclared         `ServerList.setParams` in an application without
+//                             `ServerList.setParamNames`, or with a literal name that the literal
+//                             `setParamNames` of the same file (of the application, when the file has
+//                             none) does not hold: the list drops it and never sends it.
+// - layout-step-not-pixels    (WARNING) `Layout.gap`/`Layout.padding` with a literal above 12: they count
+//                             steps of 4 px, so `gap 16` is 64 px and nearly always meant 16 px.
+// - form-label-not-declared   (WARNING) a `label` attribute in a control bound with Klar.Form
+//                             (`Form.textInput bound f [ TextInput.label ... ]`): the control ignores
+//                             it, so neither the field nor `Form.summary` shows it.
 //
 // WARNING rules print `file:line warning rule ...` and do not change the exit code.
 //
@@ -68,10 +80,19 @@ export const RULES = [
   'missing-settings',
   'table-without-aria-label',
   'tabs-without-aria-label',
+  'params-undeclared',
+  'layout-step-not-pixels',
+  'form-label-not-declared',
 ];
 
 // Rules that report but do not fail the run.
-export const WARN_RULES = new Set(['missing-settings', 'table-without-aria-label', 'tabs-without-aria-label']);
+export const WARN_RULES = new Set([
+  'missing-settings',
+  'table-without-aria-label',
+  'tabs-without-aria-label',
+  'layout-step-not-pixels',
+  'form-label-not-declared',
+]);
 
 // ---- Source reading
 
@@ -311,35 +332,64 @@ function ownArguments(region) {
   return region;
 }
 
+// The top-level values and functions of a file: name -> { start, end } of the definition (after
+// its signature), up to the next line that starts in the first column.
+function declarations(src) {
+  const out = new Map();
+  for (const m of src.text.matchAll(/^([a-z]\w*)(?=[^\n:=]*(?:=|\n\s+[^\n]*=)(?!=))/gm)) {
+    if (/^(module|import|type|port)$/.test(m[1])) continue;
+    const start = m.index + m[0].length;
+    const next = src.text.slice(start).search(/\n(?=\S)/);
+    out.set(m[1], { start, end: next < 0 ? src.text.length : start + next });
+  }
+  return out;
+}
+
+// The page headings written in src.text[start, end): [{ index, what }].
+function pageHeadings(src, start, end) {
+  const out = [];
+  for (const m of src.text.slice(start, end).matchAll(/(?<![\w.])(?:[A-Z]\w*(?:\.[A-Z]\w*)*\.)?h1\s*\[/g)) {
+    out.push({ index: start + m.index, what: 'an h1' });
+  }
+  for (const header of uses(src, 'Klar.PageHeader', ['view'])) {
+    if (header.index < start || header.index >= end) continue;
+    const open = src.text.indexOf('[', header.end);
+    const group = open < 0 ? null : balanced(src.text, open);
+    const list = group ? src.text.slice(group.start, group.end) : '';
+    if (/PageHeader\.title|\btitle\b/.test(list) && !/headingLevel/.test(list)) out.push({ index: header.index, what: 'a level-1 PageHeader' });
+  }
+  return out;
+}
+
 function h1InsideRemote(files) {
   const out = [];
   for (const src of files) {
-    for (const site of uses(src, 'Klar.RemoteView', ['view'])) {
+    const seen = new Set();
+    const add = ({ index, what }, through) => {
+      if (seen.has(index)) return;
+      seen.add(index);
+      out.push({
+        src,
+        index,
+        rule: 'h1-inside-remote',
+        message: `${what} inside RemoteView.view${through ? ` (${through} is called there)` : ''} disappears while the data loads or fails`,
+        fix: what === 'an h1'
+          ? 'AI.md "Application frame and common traps": keep the page h1 outside remote content; a card or section title is an h2'
+          : 'AI.md "Application frame and common traps": put the page header outside RemoteView.view, or give an inner one PageHeader.headingLevel 2',
+      });
+    };
+    const local = declarations(src);
+    const regions = uses(src, 'Klar.RemoteView', ['view']).map((site) => {
       const region = ownArguments(callRegion(src.text, site.end));
-      const base = site.end;
-      for (const m of region.matchAll(/(?<![\w.])(?:[A-Z]\w*(?:\.[A-Z]\w*)*\.)?h1\s*\[/g)) {
-        out.push({
-          src,
-          index: base + m.index,
-          rule: 'h1-inside-remote',
-          message: 'an h1 inside RemoteView.view disappears while the data loads or fails',
-          fix: 'AI.md "Application frame and common traps": keep the page h1 outside remote content; a card or section title is an h2',
-        });
-      }
-      for (const header of uses(src, 'Klar.PageHeader', ['view'])) {
-        if (header.index < base || header.index >= base + region.length) continue;
-        const open = src.text.indexOf('[', header.end);
-        const group = open < 0 ? null : balanced(src.text, open);
-        const list = group ? src.text.slice(group.start, group.end) : '';
-        if (/PageHeader\.title|\btitle\b/.test(list) && !/headingLevel/.test(list)) {
-          out.push({
-            src,
-            index: header.index,
-            rule: 'h1-inside-remote',
-            message: 'a level-1 PageHeader inside RemoteView.view disappears while the data loads or fails',
-            fix: 'AI.md "Application frame and common traps": put the page header outside RemoteView.view, or give an inner one PageHeader.headingLevel 2',
-          });
-        }
+      return { start: site.end, end: site.end + region.length, region };
+    });
+    // written there first, so a heading is never blamed on the function around it
+    for (const { start, end } of regions) for (const heading of pageHeadings(src, start, end)) add(heading);
+    for (const { region } of regions) {
+      const code = region.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
+      for (const m of code.matchAll(/(?<![\w.'])([a-z]\w*)(?![\w'])(?!\s*=(?!=))/g)) {
+        const body = local.get(m[1]);
+        if (body) for (const heading of pageHeadings(src, body.start, body.end)) add(heading, m[1]);
       }
     }
   }
@@ -380,6 +430,21 @@ function submissionWithoutSummary(files) {
   return out;
 }
 
+// Functions that take a text or an id without giving it to an element.
+const NO_ID_GIVEN = /(?:^|\.)(?:open|focus|text)$/;
+
+// Whether `needle` (a string literal, or its start) is an argument of a function call: a helper may
+// hand it to Button.id. The word before it is a name or a closing bracket, not an operator or keyword.
+function isHelperArgument(src, needle) {
+  for (let at = src.text.indexOf(needle); at >= 0; at = src.text.indexOf(needle, at + 1)) {
+    const before = src.text.slice(Math.max(0, at - 120), at).match(/([\w.']+|[)\]}"])\s*\(?\s*$/);
+    if (!before || !/[\s(]/.test(src.text[at - 1])) continue;
+    if (/^(if|then|else|case|of|let|in)$/.test(before[1]) || NO_ID_GIVEN.test(before[1])) continue;
+    return true;
+  }
+  return false;
+}
+
 function openerWithoutId(files) {
   const out = [];
   const opens = [];
@@ -396,8 +461,9 @@ function openerWithoutId(files) {
     // `""` is a valid opener: an overlay with no opener element (opened from a table row, a
     // shortcut or a server answer) returns focus to the body or the element that had it.
     if (open.literal === '') continue;
+    const needle = `"${open.literal}${open.prefix ? '' : '"'}`;
     const found = files.some((src) => {
-      const needle = `"${open.literal}${open.prefix ? '' : '"'}`;
+      if (isHelperArgument(src, needle)) return true;
       return src.text.split('\n').some((text, i) => (src !== open.src || i + 1 !== line) && text.includes(needle) && /\bid\b/.test(text));
     });
     if (!found) {
@@ -573,6 +639,105 @@ function withoutAttribute(module, name, rule, what) {
 const tableWithoutAriaLabel = withoutAttribute('Klar.Table', 'ariaLabel', 'table-without-aria-label', 'Table.view');
 const tabsWithoutAriaLabel = withoutAttribute('Klar.Tabs', 'ariaLabel', 'tabs-without-aria-label', 'Tabs.view');
 
+// The names in a literal `[ "a", "b" ]` right after `index`, or null when it is anything else.
+function literalNames(src, index) {
+  const m = src.text.slice(index).match(/^\s*\[((?:\s*"[^"\n]*"\s*,?)*)\s*\](?!\s*(?:\+\+|::))/);
+  return m ? [...m[1].matchAll(/"([^"\n]*)"/g)].map((n) => n[1]) : null;
+}
+
+function paramsUndeclared(files) {
+  const out = [];
+  const declared = new Map();
+  for (const src of files) {
+    const sites = uses(src, 'Klar.ServerList', ['setParamNames']).map((site) => literalNames(src, site.end));
+    if (sites.length > 0) declared.set(src, sites);
+  }
+  // The names that may be set, or null when some of them are not written as literals.
+  const known = (lists) => (lists.some((names) => names === null) ? null : new Set(lists.flat()));
+  for (const src of files) {
+    for (const site of uses(src, 'Klar.ServerList', ['setParams'])) {
+      const add = (message) => out.push({
+        src,
+        index: site.index,
+        rule: 'params-undeclared',
+        message,
+        fix: 'Klar.ServerList "setParamNames": declare every name once, on the state of init (init "orders" [] then .state |> ServerList.setParamNames [ "status" ])',
+      });
+      // `setParams []` only takes them away
+      const list = src.text.slice(site.end).match(/^\s*(?:<\|\s*)?\[/);
+      const group = list && balanced(src.text, site.end + list[0].length - 1);
+      const text = group ? src.text.slice(group.start, group.end) : '';
+      if (group && /^\[\s*\]$/.test(text)) continue;
+      if (declared.size === 0) {
+        add('ServerList.setParams is used but nothing calls ServerList.setParamNames, so every parameter is dropped and never sent');
+        continue;
+      }
+      const names = known(declared.get(src) ?? [...declared.values()].flat());
+      if (!names || !group) continue;
+      const missing = [...text.matchAll(/[[,]\s*\(\s*"([^"\n]*)"\s*,/g)].map((m) => m[1]).filter((name) => !names.has(name));
+      if (missing.length > 0) {
+        add(`ServerList.setParams sets ${[...new Set(missing)].map((n) => `"${n}"`).join(', ')}, not declared with ServerList.setParamNames, so it is dropped and never sent`);
+      }
+    }
+  }
+  return out;
+}
+
+function layoutStepNotPixels(files) {
+  const out = [];
+  for (const src of files) {
+    for (const site of uses(src, 'Klar.Layout', ['gap', 'padding'])) {
+      const m = src.text.slice(site.end, site.end + 40).match(/^\s+\(?\s*(\d+)(?![\w.])/);
+      if (!m || Number(m[1]) <= 12) continue;
+      const name = src.text.slice(site.index, site.end);
+      const n = Number(m[1]);
+      out.push({
+        src,
+        index: site.index,
+        rule: 'layout-step-not-pixels',
+        message: `${name} ${n} is ${n * 4} px: the number counts steps of 4 px`,
+        fix: `Klar.Layout "gap": write ${name} ${Math.round(n / 4)} for ${n === Math.round(n / 4) * 4 ? '' : 'about '}${n} px`,
+      });
+    }
+  }
+  return out;
+}
+
+// The controls Klar.Form binds, and the module whose `label` they ignore.
+const BOUND_CONTROLS = {
+  textInput: 'TextInput', textArea: 'TextArea', markdownEditor: 'MarkdownEditor', passwordInput: 'PasswordInput',
+  numberInput: 'NumberInput', select: 'Select', multiSelect: 'MultiSelect', autocomplete: 'Autocomplete',
+  treeSelect: 'TreeSelect', multiTreeSelect: 'TreeSelect', transfer: 'Transfer', radio: 'Radio',
+  segmented: 'SegmentedControl', slider: 'Slider', switch: 'Switch', checkbox: 'Checkbox', datePicker: 'DatePicker',
+  timePicker: 'TimePicker', dateTimePicker: 'DateTimePicker', dateRangePicker: 'DateRangePicker',
+  recurrencePicker: 'RecurrencePicker', moneyInput: 'MoneyInput', maskedInput: 'MaskedInput',
+  quantityInput: 'QuantityInput', tagInput: 'TagInput', fileDrop: 'FileDrop', ruleBuilder: 'RuleBuilder',
+};
+
+function formLabelNotDeclared(files) {
+  const out = [];
+  for (const src of files) {
+    for (const [control, module] of Object.entries(BOUND_CONTROLS)) {
+      const labels = uses(src, `Klar.${module}`, ['label']);
+      if (labels.length === 0) continue;
+      for (const site of uses(src, 'Klar.Form', [control])) {
+        const end = site.end + ownArguments(callRegion(src.text, site.end)).length;
+        for (const label of labels) {
+          if (label.index < site.end || label.index >= end) continue;
+          out.push({
+            src,
+            index: label.index,
+            rule: 'form-label-not-declared',
+            message: `${module}.label on Form.${control} is ignored: the field and Form.summary show the label of the declaration`,
+            fix: 'Klar.Form.Spec "label": give the declared field Spec.label (\\locale -> Locale.pick locale { en = "Name", nb = "Navn" }) and take this one away',
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 const CHECKS = [
   overlayNotHosted,
   shortcutWithoutListen,
@@ -586,6 +751,9 @@ const CHECKS = [
   missingSettings,
   tableWithoutAriaLabel,
   tabsWithoutAriaLabel,
+  paramsUndeclared,
+  layoutStepNotPixels,
+  formLabelNotDeclared,
 ];
 
 // ---- Running
