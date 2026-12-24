@@ -1,4 +1,4 @@
-module Route exposing (Route(..), back, fromUrl, href, inboxViews, key, listQuery, permission, title)
+module Route exposing (Route(..), back, fromUrl, href, key, listQuery, permission, title)
 
 {-| The pages of the application. A route is a path (`/tickets/12`); the server answers
 `index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
@@ -6,6 +6,7 @@ query part of its own address, so a list can be linked and Back restores it.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Route.Inbox
 import Route.Sla
 import Url exposing (Url)
 
@@ -95,7 +96,7 @@ fromUrl url =
             Inbox "needsReply" (selectedIn query)
 
         [ "inbox", view ] ->
-            if List.member view inboxViews then
+            if Route.Inbox.known view then
                 Inbox view (selectedIn query)
 
             else
@@ -467,13 +468,6 @@ href route =
             "/"
 
 
-{-| The views of the inbox, in the order of its tabs.
--}
-inboxViews : List String
-inboxViews =
-    [ "needsReply", "mine", "unassigned", "breaching", "snoozed" ]
-
-
 {-| The text of `?q=` in a query, decoded.
 -}
 queryText : String -> String
@@ -601,8 +595,13 @@ key route =
         MacroEdit _ ->
             Macros
 
-        Inbox _ _ ->
-            Inbox "needsReply" Nothing
+        Inbox view _ ->
+            -- a pinned view has its own entry in the navigation
+            if Route.Inbox.isSaved view then
+                Inbox view Nothing
+
+            else
+                Inbox "needsReply" Nothing
 
         Sla _ ->
             Sla Route.Sla.Overview

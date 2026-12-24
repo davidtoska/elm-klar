@@ -25,6 +25,7 @@ import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
@@ -35,10 +36,11 @@ import Url.Builder as Builder
 type Out
     = Stay
     | Expired
+    | PinsChanged
 
 
 type alias View =
-    { key : String, mine : Bool, system : Bool, name : String, query : String, shared : Bool }
+    { key : String, mine : Bool, name : String, query : String, shared : Bool, json : String, pinned : Bool, version : Int }
 
 
 type alias State =
@@ -49,6 +51,8 @@ type alias State =
     , errors : Dict String String
     , message : Maybe String
     , pending : Bool
+    , pinning : Maybe String
+    , pinProblem : Maybe ( String, String )
     , confirming : Maybe String
     , notice : Maybe ( Theme.Tone, String )
     , key : Maybe String
@@ -68,6 +72,8 @@ type Msg
     | CancelDelete
     | Delete String
     | Deleted (Result Api.Failure ())
+    | Pin View Bool
+    | Pinned (Result Api.Failure ())
     | DismissNotice
 
 
@@ -80,6 +86,8 @@ init =
     , errors = Dict.empty
     , message = Nothing
     , pending = False
+    , pinning = Nothing
+    , pinProblem = Nothing
     , confirming = Nothing
     , notice = Nothing
     , key = Nothing
@@ -91,13 +99,15 @@ decoder : D.Decoder (List View)
 decoder =
     D.field "items"
         (D.list
-            (D.map6 View
+            (D.map8 View
                 (D.field "key" D.string)
                 (D.field "mine" D.bool)
-                (D.field "system" D.bool)
                 (D.field "name" D.string)
                 (D.field "params" D.string)
                 (D.field "shared" D.bool)
+                (D.field "json" D.string)
+                (D.field "pinned" D.bool)
+                (D.field "version" D.int)
             )
         )
 
@@ -115,6 +125,7 @@ open settings current state =
             else
                 state.query
         , notice = Nothing
+        , pinProblem = Nothing
         , confirming = Nothing
       }
     , load settings
@@ -222,7 +233,7 @@ update settings seed msg state =
         Deleted (Ok ()) ->
             ( { state | pending = False, confirming = Nothing, views = Remote.refresh state.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
             , load settings
-            , Stay
+            , PinsChanged
             )
 
         Deleted (Err error) ->
@@ -231,6 +242,47 @@ update settings seed msg state =
 
             else
                 ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
+
+        Pin row pinned ->
+            let
+                key =
+                    seed ++ "-v" ++ String.fromInt (state.writes + 1)
+
+                body =
+                    E.object
+                        [ ( "name", E.string row.name )
+                        , ( "params", E.string row.query )
+                        , ( "json", E.string row.json )
+                        , ( "shared", E.bool row.shared )
+                        , ( "pinned", E.bool pinned )
+                        , ( "version", E.int row.version )
+                        ]
+            in
+            if state.pinning /= Nothing then
+                ( state, Cmd.none, Stay )
+
+            else
+                ( { state | writes = state.writes + 1, pinning = Just row.key, pinProblem = Nothing, notice = Nothing }
+                , Api.write l "PUT" key ("/api/views/" ++ row.key) body Api.empty Pinned
+                , Stay
+                )
+
+        Pinned (Ok ()) ->
+            ( { state | pinning = Nothing, views = Remote.refresh state.views }, load settings, PinsChanged )
+
+        Pinned (Err error) ->
+            if unauthorized error then
+                ( { state | pinning = Nothing }, Cmd.none, Expired )
+
+            else
+                ( { state
+                    | pinning = Nothing
+                    , views = Remote.refresh state.views
+                    , pinProblem = Maybe.map (\key -> ( key, Dict.get "pinned" error.fields |> Maybe.withDefault error.message )) state.pinning
+                  }
+                , load settings
+                , Stay
+                )
 
         DismissNotice ->
             ( { state | notice = Nothing }, Cmd.none, Stay )
@@ -308,7 +360,7 @@ card settings user state view_ =
             view_.key
 
         mayDelete =
-            view_.mine && not view_.system && user.id > 0
+            view_.mine && user.id > 0
     in
     Card.view
         ([ Card.title view_.name, Card.headingLevel 2 ]
@@ -327,6 +379,30 @@ card settings user state view_ =
                  else
                     view_.query
                 )
+            , if view_.mine && user.role /= "observer" then
+                Switch.view
+                    [ Switch.id ("view-pin-" ++ id)
+                    , Switch.label (Copy.p l "Fest i innboksen" "Pin to inbox")
+                    , Switch.hint (Copy.p l "En egen fane i innboksen og en linje i menyen. Høyst 5." "A tab of its own in the inbox and an entry in the menu. At most 5.")
+                    , Switch.checked view_.pinned
+                    , Switch.onCheck (Pin view_)
+                    , Switch.errorMaybe
+                        (state.pinProblem
+                            |> Maybe.andThen
+                                (\( key, text ) ->
+                                    if key == id then
+                                        Just text
+
+                                    else
+                                        Nothing
+                                )
+                        )
+                    , Switch.loading (state.pinning == Just id)
+                    , Switch.settings settings
+                    ]
+
+              else
+                Html.text ""
             , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignBaseline ]
                 (Html.a [ Attr.href (Route.href (Route.Tickets (String.dropLeft 1 (Builder.toQuery [ Builder.string "view" view_.name ])))), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
                     :: (if not mayDelete then

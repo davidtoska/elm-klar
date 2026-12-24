@@ -90,8 +90,8 @@ withCount n entry =
 {-| The side navigation. `can` is the permission check of the signed-in person: an entry
 for a page the role may not open is not drawn, and a section with no entry is left out.
 -}
-navigation : Settings -> (String -> Bool) -> Int -> List (SideNav.Entry Route msg)
-navigation settings can inboxCount =
+navigation : Settings -> (String -> Bool) -> Page.Inbox.State -> List (SideNav.Entry Route msg)
+navigation settings can inbox =
     let
         l =
             Settings.locale settings
@@ -104,46 +104,57 @@ navigation settings can inboxCount =
                 Nothing ->
                     True
 
+        ids =
+            routeIds (List.map (\pin -> Inbox pin.key Nothing) (Page.Inbox.pins inbox))
+
+        pinned pin =
+            SideNav.item ids { key = Inbox pin.key Nothing, label = pin.name, href = Route.href (Inbox pin.key Nothing) }
+                |> SideNav.withIcon Icon.pin
+                |> withCount pin.count
+
         administration =
-            [ ( Macros, SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
-            , ( slaHome, SideNav.item routeIds { key = slaHome, label = Route.title l slaHome, href = Route.href slaHome } |> SideNav.withIcon Icon.shieldCheck )
-            , ( Automations, SideNav.item routeIds { key = Automations, label = Route.title l Automations, href = Route.href Automations } |> SideNav.withIcon Icon.zap )
-            , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
-            , ( Users, SideNav.item routeIds { key = Users, label = Route.title l Users, href = Route.href Users } |> SideNav.withIcon Icon.users )
-            , ( Roles, SideNav.item routeIds { key = Roles, label = Route.title l Roles, href = Route.href Roles } |> SideNav.withIcon Icon.shieldCheck )
-            , ( Queues, SideNav.item routeIds { key = Queues, label = Route.title l Queues, href = Route.href Queues } |> SideNav.withIcon Icon.inbox )
-            , ( Tags, SideNav.item routeIds { key = Tags, label = Route.title l Tags, href = Route.href Tags } |> SideNav.withIcon Icon.tag )
+            [ ( Macros, SideNav.item ids { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
+            , ( slaHome, SideNav.item ids { key = slaHome, label = Route.title l slaHome, href = Route.href slaHome } |> SideNav.withIcon Icon.shieldCheck )
+            , ( Automations, SideNav.item ids { key = Automations, label = Route.title l Automations, href = Route.href Automations } |> SideNav.withIcon Icon.zap )
+            , ( Audit, SideNav.item ids { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
+            , ( Users, SideNav.item ids { key = Users, label = Route.title l Users, href = Route.href Users } |> SideNav.withIcon Icon.users )
+            , ( Roles, SideNav.item ids { key = Roles, label = Route.title l Roles, href = Route.href Roles } |> SideNav.withIcon Icon.shieldCheck )
+            , ( Queues, SideNav.item ids { key = Queues, label = Route.title l Queues, href = Route.href Queues } |> SideNav.withIcon Icon.inbox )
+            , ( Tags, SideNav.item ids { key = Tags, label = Route.title l Tags, href = Route.href Tags } |> SideNav.withIcon Icon.tag )
             ]
                 |> List.filter shown
                 |> List.map Tuple.second
     in
     SideNav.section "Helpdesk"
-        [ SideNav.item routeIds { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
+        ([ SideNav.item ids { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
             |> SideNav.withIcon Icon.barChart
-        , SideNav.item routeIds { key = Inbox "needsReply" Nothing, label = Route.title l (Inbox "" Nothing), href = Route.href (Inbox "needsReply" Nothing) }
+         , SideNav.item ids { key = Inbox "needsReply" Nothing, label = Route.title l (Inbox "" Nothing), href = Route.href (Inbox "needsReply" Nothing) }
             |> SideNav.withIcon Icon.checkCircle
-            |> withCount inboxCount
-        , SideNav.item routeIds { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
-            |> SideNav.withIcon Icon.inbox
-        , SideNav.item routeIds { key = Views, label = Route.title l Views, href = Route.href Views }
-            |> SideNav.withIcon Icon.search
-        , SideNav.item routeIds { key = Customers "", label = Copy.customersTitle l, href = Route.href (Customers "") }
-            |> SideNav.withIcon Icon.users
-        , SideNav.item routeIds { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
-            |> SideNav.withIcon Icon.building
-        , SideNav.item routeIds { key = Kb Nothing, label = Route.title l (Kb Nothing), href = Route.href (Kb Nothing) }
-            |> SideNav.withIcon Icon.book
-        , SideNav.item routeIds { key = ReportSla "", label = Route.title l (ReportSla ""), href = Route.href (ReportSla "") }
-            |> SideNav.withIcon Icon.shieldCheck
-        , SideNav.item routeIds { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
-            |> SideNav.withIcon Icon.barChart
-        , SideNav.item routeIds { key = ReportCsat "", label = Route.title l (ReportCsat ""), href = Route.href (ReportCsat "") }
-            |> SideNav.withIcon Icon.star
-        , SideNav.item routeIds { key = ReportAgents "", label = Route.title l (ReportAgents ""), href = Route.href (ReportAgents "") }
-            |> SideNav.withIcon Icon.users
-        , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
-            |> SideNav.withIcon Icon.settings
-        ]
+            |> withCount (Page.Inbox.needsReply inbox)
+         ]
+            ++ List.map pinned (Page.Inbox.pins inbox)
+            ++ [ SideNav.item ids { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
+                    |> SideNav.withIcon Icon.inbox
+               , SideNav.item ids { key = Views, label = Route.title l Views, href = Route.href Views }
+                    |> SideNav.withIcon Icon.search
+               , SideNav.item ids { key = Customers "", label = Copy.customersTitle l, href = Route.href (Customers "") }
+                    |> SideNav.withIcon Icon.users
+               , SideNav.item ids { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
+                    |> SideNav.withIcon Icon.building
+               , SideNav.item ids { key = Kb Nothing, label = Route.title l (Kb Nothing), href = Route.href (Kb Nothing) }
+                    |> SideNav.withIcon Icon.book
+               , SideNav.item ids { key = ReportSla "", label = Route.title l (ReportSla ""), href = Route.href (ReportSla "") }
+                    |> SideNav.withIcon Icon.shieldCheck
+               , SideNav.item ids { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
+                    |> SideNav.withIcon Icon.barChart
+               , SideNav.item ids { key = ReportCsat "", label = Route.title l (ReportCsat ""), href = Route.href (ReportCsat "") }
+                    |> SideNav.withIcon Icon.star
+               , SideNav.item ids { key = ReportAgents "", label = Route.title l (ReportAgents ""), href = Route.href (ReportAgents "") }
+                    |> SideNav.withIcon Icon.users
+               , SideNav.item ids { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
+                    |> SideNav.withIcon Icon.settings
+               ]
+        )
         :: (if List.isEmpty administration then
                 []
 
@@ -184,9 +195,9 @@ slaHome =
     Sla Route.Sla.Overview
 
 
-routeIds : Ids Route
-routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, slaHome, Automations, Audit, Users, Roles, Queues, Tags, Views ]
+routeIds : List Route -> Ids Route
+routeIds pinned =
+    Ids.list Route.href (pinned ++ [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, slaHome, Automations, Audit, Users, Roles, Queues, Tags, Views ])
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -270,7 +281,7 @@ shellView model user =
         , AppShell.settings model.settings
         , AppShell.brand
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model) (Page.Inbox.needsReply model.inbox)) ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model) model.inbox) ] model.shell)
         , AppShell.searchPlaceholder (Copy.p l "Søk eller skriv en kommando" "Search or type a command")
         , AppShell.onSearch OpenPalette
         , AppShell.searchShortcut (Shortcut.mod (Shortcut.char 'k'))

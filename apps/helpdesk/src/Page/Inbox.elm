@@ -1,9 +1,10 @@
-module Page.Inbox exposing (Before, Msg(..), State, beforeOf, changed, init, needsReply, open, overlays, refresh, update, view, viewName, views)
+module Page.Inbox exposing (Before, Msg(..), State, badges, beforeOf, changed, init, needsReply, open, overlays, pins, refresh, update, view)
 
 {-| The inbox (screen 3, F2): five views as tabs with counts, a `WorkQueue` ordered by
 the next due time, and the selected ticket in the detail pane (the ticket page's
 conversation, reply box and properties, drawn by `Page.Ticket.pane` from Main's ticket
-state). The selected ticket is in the address (`?t=`). The keys are declared in `Keys`
+state). The selected ticket is in the address (`?t=`). A saved view of the ticket list can be pinned (`/views`): it follows as a tab
+and is worked with the same keys. The keys are declared in `Keys`
 and arrive here as messages. After an action the next ticket is selected and a toast
 names what happened, with Undo for status and assignee changes.
 -}
@@ -31,6 +32,7 @@ import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Row as Row
 import Route exposing (Route(..))
+import Route.Inbox
 import Task
 import Time
 import Url.Builder as Builder
@@ -45,6 +47,7 @@ type alias State =
     , page : Int
     , loadingMore : Bool
     , counts : Dict String Int
+    , saved : List Inbox.Saved
     , toasts : Toast.State Msg
     , writes : Int
     , busy : Bool
@@ -60,6 +63,7 @@ type Msg
     | TabsMsg (Tabs.Msg String)
     | Got String Int (Result Api.Failure (Api.Page Inbox.Item))
     | GotCounts (Result Api.Failure (Dict String Int))
+    | GotSaved (Result Api.Failure (List Inbox.Saved))
     | LoadMore
     | Retry
     | Move Int
@@ -78,20 +82,45 @@ type Msg
     | FocusQueue
 
 
-views : List String
-views =
-    Route.inboxViews
+{-| The saved views I pinned, with their counts, for the tabs and the navigation.
+-}
+pins : State -> List { key : String, name : String, count : Int }
+pins state =
+    state.saved
+        |> List.filter .pinned
+        |> List.map (\v -> { key = v.key, name = v.name, count = countOf v.key state })
+
+
+countOf : String -> State -> Int
+countOf key state =
+    Dict.get ("inbox." ++ key) state.counts |> Maybe.withDefault 0
+
+
+{-| The keys of the tabs: the built-in views, the pinned ones, and an open view that is
+neither (a link to a view that is not pinned).
+-}
+tabKeys : State -> List String
+tabKeys state =
+    let
+        fixed =
+            Route.Inbox.views ++ List.map .key (pins state)
+    in
+    if List.member state.view fixed then
+        fixed
+
+    else
+        fixed ++ [ state.view ]
 
 
 {-| How many tickets wait for my reply, for the navigation.
 -}
 needsReply : State -> Int
 needsReply state =
-    Dict.get "inbox.needsReply" state.counts |> Maybe.withDefault 0
+    countOf "needsReply" state
 
 
-viewName : Locale -> String -> String
-viewName l key =
+viewName : Locale -> State -> String -> String
+viewName l state key =
     case key of
         "mine" ->
             Copy.p l "Mine" "Mine"
@@ -105,8 +134,15 @@ viewName l key =
         "snoozed" ->
             Copy.p l "Utsatt" "Snoozed"
 
-        _ ->
+        "needsReply" ->
             Copy.p l "Trenger svar" "Needs reply"
+
+        _ ->
+            state.saved
+                |> List.filter (\v -> v.key == key)
+                |> List.head
+                |> Maybe.map .name
+                |> Maybe.withDefault (Copy.p l "Lagret visning" "Saved view")
 
 
 queueId : String
@@ -124,6 +160,7 @@ init =
     , page = 1
     , loadingMore = False
     , counts = Dict.empty
+    , saved = []
     , toasts = Toast.init "inbox-toasts"
     , writes = 0
     , busy = False
@@ -155,7 +192,7 @@ open l viewKey wanted state =
                     Remote.Loading
             , page = 1
           }
-        , Cmd.batch [ fetch l viewKey 1, fetchCounts l ]
+        , Cmd.batch [ fetch l viewKey 1, badges l ]
         )
 
 
@@ -195,6 +232,13 @@ fetchPages l viewKey pages =
 fetchCounts : Locale -> Cmd Msg
 fetchCounts l =
     Api.get l "/api/counts" Inbox.counts GotCounts
+
+
+{-| What the navigation shows of the inbox: the counts and the pinned views.
+-}
+badges : Locale -> Cmd Msg
+badges l =
+    Cmd.batch [ fetchCounts l, Api.get l "/api/views" Inbox.saved GotSaved ]
 
 
 loaded : State -> List Inbox.Item
@@ -299,6 +343,12 @@ update context msg state =
             ( { state | counts = counts }, Cmd.none, Nothing )
 
         GotCounts (Err _) ->
+            ( state, Cmd.none, Nothing )
+
+        GotSaved (Ok saved) ->
+            ( { state | saved = saved }, Cmd.none, Nothing )
+
+        GotSaved (Err _) ->
             ( state, Cmd.none, Nothing )
 
         LoadMore ->
@@ -636,7 +686,17 @@ changed context before detail state =
                 moved
     in
     ( toasted
-    , Cmd.batch [ toastCmd, fetchCounts l, focusQueue ]
+    , Cmd.batch
+        [ toastCmd
+        , fetchCounts l
+        , focusQueue
+        , -- only the server knows whether the ticket still matches a saved view
+          if Route.Inbox.isSaved state.view then
+            fetchPages l state.view state.page
+
+          else
+            Cmd.none
+        ]
     , if next /= WorkQueue.selected Ids.int state.queue then
         address moved next
 
@@ -672,11 +732,20 @@ view toMsg settings state pane =
         l =
             Settings.locale settings
 
-        count key =
-            Dict.get ("inbox." ++ key) state.counts |> Maybe.withDefault 0
+        -- the server counts the built-in and the pinned views; an open view that is
+        -- neither is counted by its own list
+        withKnownCount key =
+            if Dict.member ("inbox." ++ key) state.counts || not (Route.Inbox.isSaved key) then
+                Tabs.withCount (countOf key state)
+
+            else if Remote.toMaybe state.items /= Nothing then
+                Tabs.withCount state.total
+
+            else
+                identity
 
         queue () =
-            if Remote.toMaybe state.items == Just [] && state.view /= "snoozed" then
+            if Remote.toMaybe state.items == Just [] && state.view /= "snoozed" && not (Route.Inbox.isSaved state.view) then
                 EmptyState.view
                     [ EmptyState.title (Copy.p l "Innboksen er tom" "Inbox zero")
                     , EmptyState.description (Copy.p l "Ta neste sak fra køene dine." "Take the next ticket from your queues.")
@@ -694,7 +763,7 @@ view toMsg settings state pane =
                     , WorkQueue.meta (\i -> [ Row.meta settings i.ticket ])
                     , WorkQueue.settings settings
                     ]
-                    { label = viewName l state.view
+                    { label = viewName l state state.view
                     , items = state.items
                     , ids = Ids.int
                     , id = .ticket >> .id
@@ -709,7 +778,7 @@ view toMsg settings state pane =
             [ Button.view [ Button.secondary, Button.id "inbox-take-next", Button.onClick (toMsg TakeNext), Button.loading state.busy, Button.settings settings ] (Copy.p l "Ta neste (x)" "Take next (x)") ]
         , Tabs.view (TabsMsg >> toMsg)
             [ Tabs.ariaLabel (Copy.p l "Innboksvisninger" "Inbox views")
-            , Tabs.tabs (List.map (\key -> Tabs.tab key (viewName l key) |> Tabs.withCount (count key) |> Tabs.withPanel queue) views)
+            , Tabs.tabs (List.map (\key -> Tabs.tab key (viewName l state key) |> withKnownCount key |> Tabs.withPanel queue) (tabKeys state))
             , Tabs.settings settings
             ]
             state.tabs

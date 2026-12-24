@@ -48,7 +48,7 @@ enter route model0 =
         model =
             { model0
                 | route = route
-                , shell = AppShell.setPage (navigation model0.settings (canDo model0) (Page.Inbox.needsReply model0.inbox)) (Route.key route) model0.shell
+                , shell = AppShell.setPage (navigation model0.settings (canDo model0) model0.inbox) (Route.key route) model0.shell
                 , notice = Nothing
             }
     in
@@ -296,7 +296,24 @@ openCustomerForm target model =
 (its rows stay until the answer comes; a ticket page keeps the reply box and its draft).
 -}
 refreshed : List String -> Cmd Msg -> Model -> ( Model, Cmd Msg )
-refreshed entities cmd model =
+refreshed entities cmd0 model =
+    let
+        -- The inbox asks for its own counts; elsewhere the navigation shows them.
+        cmd =
+            case ( model.session, model.route ) of
+                ( _, Inbox _ _ ) ->
+                    cmd0
+
+                ( SignedIn _, _ ) ->
+                    if List.member "ticket" entities then
+                        Cmd.batch [ cmd0, Cmd.map InboxMsg (Page.Inbox.badges (locale model)) ]
+
+                    else
+                        cmd0
+
+                _ ->
+                    cmd0
+    in
     case ( model.session, List.member "ticket" entities ) of
         ( SignedIn user, True ) ->
             case model.route of

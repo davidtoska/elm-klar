@@ -158,7 +158,14 @@ fromMacros ( state, cmd, out ) model =
 
 fromViews : ( Page.Views.State, Cmd Page.Views.Msg, Page.Views.Out ) -> Model -> ( Model, Cmd Msg )
 fromViews ( state, cmd, out ) model =
-    staying (out == Page.Views.Expired) (Cmd.map ViewsMsg cmd) { model | views = state }
+    staying (out == Page.Views.Expired)
+        (if out == Page.Views.PinsChanged then
+            Cmd.batch [ Cmd.map ViewsMsg cmd, Cmd.map InboxMsg (Page.Inbox.badges (Settings.locale model.settings)) ]
+
+         else
+            Cmd.map ViewsMsg cmd
+        )
+        { model | views = state }
 
 
 fromSettings : ( Page.Settings.State, Cmd Page.Settings.Msg, Page.Settings.Out ) -> Model -> ( Model, Cmd Msg )

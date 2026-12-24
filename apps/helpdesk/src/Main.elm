@@ -92,7 +92,7 @@ init flags url key =
     in
     ( { key = key
       , route = route
-      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) 0) (Route.key route)
+      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) Page.Inbox.init) (Route.key route)
       , settings = settings
       , session = Booting
       , signIn = Page.SignIn.empty
@@ -168,7 +168,7 @@ signedIn user model =
             else
                 enter model.route next
     in
-    ( entered, Cmd.batch [ cmd, keepLocally entered.settings, Cmd.map LiveMsg (Live.start (locale entered)) ] )
+    ( entered, Cmd.batch [ cmd, keepLocally entered.settings, Cmd.map LiveMsg (Live.start (locale entered)), Cmd.map InboxMsg (Page.Inbox.badges (locale entered)) ] )
 
 
 {-| The preferences in `localStorage`: the sign-in page reads them before anyone is known.

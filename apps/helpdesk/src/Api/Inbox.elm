@@ -1,4 +1,4 @@
-module Api.Inbox exposing (Item, Took, counts, item, took)
+module Api.Inbox exposing (Item, Saved, Took, counts, item, saved, took)
 
 {-| The inbox of the API: a row of `GET /api/inbox`, the answer of `POST /api/inbox/next`
 and the tab counts of `GET /api/counts`.
@@ -42,6 +42,18 @@ type alias Took =
 took : Decoder Took
 took =
     D.field "ticket" (D.nullable Api.ticket)
+
+
+{-| A saved view of the ticket list, as the inbox needs it: its key and name, and whether
+I pinned it.
+-}
+type alias Saved =
+    { key : String, name : String, pinned : Bool }
+
+
+saved : Decoder (List Saved)
+saved =
+    D.field "items" (D.list (D.map3 Saved (D.field "key" D.string) (D.field "name" D.string) (D.field "pinned" D.bool)))
 
 
 counts : Decoder (Dict String Int)

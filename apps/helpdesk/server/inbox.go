@@ -59,14 +59,14 @@ func listInbox(c *Ctx) (any, error) {
 	if view == "" {
 		view = "needsReply"
 	}
-	cond, args, ok := inboxWhere(view, c.User.ID, c.Now())
-	if !ok {
-		return nil, c.Invalid("view", "Unknown inbox view.", "Ukjent innboksvisning.")
-	}
 	l := &klar.List{Columns: strings.TrimPrefix(ticketColumns, "SELECT ") + `,t.snoozed_until`, From: strings.TrimPrefix(ticketFrom, " FROM "),
 		Sorts: map[string]string{"due": "t.next_due_at"}, Sort: "due", Key: "t.id"}
 	l.Where(c.visibleTickets())
-	l.Where(cond, args...)
+	if cond, args, ok := inboxWhere(view, c.User.ID, c.Now()); ok {
+		l.Where(cond, args...)
+	} else if err := c.savedViewWhere(l, view); err != nil {
+		return nil, err
+	}
 	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
 		var snoozed string
 		t, err := scanTicketPlus(rows, &snoozed)
@@ -140,7 +140,7 @@ func inboxCounts(c *Ctx, out map[string]int) error {
 		}
 		out["inbox."+view] = n
 	}
-	return nil
+	return pinnedCounts(c, out)
 }
 
 // takeNext assigns the most urgent unassigned ticket of the caller's queues to the caller.
