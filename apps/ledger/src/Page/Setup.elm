@@ -2,7 +2,7 @@ module Page.Setup exposing (Model, Msg, enter, isDirty, overlays, update, view)
 
 {-| The screens that set the application up, as one page of `Pages`: the products, the company and
 the exchange rates (S31), the users and the roles (S22), and the bank rules (S28). The
-reminders, the aged balances and the two letters (S29) are held here too, so `Pages` stays small.
+reminders, the aged balances and the two letters (S29), and a new credit note (S30), are held here too, so `Pages` stays small.
 -}
 
 import Context exposing (Context)
@@ -12,6 +12,7 @@ import Klar.Settings exposing (Settings)
 import Page.Aged
 import Page.BankRules
 import Page.Company
+import Page.CreditNote
 import Page.Products
 import Page.Rates
 import Page.Reminders
@@ -32,6 +33,7 @@ type Model
     | Aged Page.Aged.Model
     | Reminders Page.Reminders.Model
     | Letter Page.SalesPrint.Model
+    | CreditNote Page.CreditNote.Model
 
 
 type Msg
@@ -44,13 +46,14 @@ type Msg
     | AgedMsg Page.Aged.Msg
     | RemindersMsg Page.Reminders.Msg
     | LetterMsg Page.SalesPrint.Msg
+    | CreditNoteMsg Page.CreditNote.Msg
 
 
 {-| Open the screen of a route. `before` is the page that was open: the products list writes its
 query into the address and must not start again when that address comes back.
 -}
-enter : String -> String -> Route -> Maybe Model -> ( Model, Cmd Msg, Effect )
-enter seed query route before =
+enter : Settings -> String -> String -> Route -> Maybe Model -> ( Model, Cmd Msg, Effect )
+enter settings seed query route before =
     case route of
         Route.Company ->
             Page.Company.init seed |> (\( page, cmd ) -> ( Company page, Cmd.map CompanyMsg cmd, NoEffect ))
@@ -80,6 +83,9 @@ enter seed query route before =
             )
                 |> Page.Reminders.enter query
                 |> with Reminders RemindersMsg
+
+        Route.InvoiceCredit id ->
+            Page.CreditNote.init seed settings id |> (\( page, cmd ) -> ( CreditNote page, Cmd.map CreditNoteMsg cmd, NoEffect ))
 
         Route.PrintReminder id ->
             Page.SalesPrint.reminder id |> (\( page, cmd ) -> ( Letter page, Cmd.map LetterMsg cmd, NoEffect ))
@@ -134,6 +140,9 @@ update settings msg model =
         ( LetterMsg inner, Letter page ) ->
             Page.SalesPrint.update inner page |> with Letter LetterMsg
 
+        ( CreditNoteMsg inner, CreditNote page ) ->
+            Page.CreditNote.update settings inner page |> with CreditNote CreditNoteMsg
+
         _ ->
             ( model, Cmd.none, NoEffect )
 
@@ -149,6 +158,9 @@ isDirty model =
 
         BankRules page ->
             Page.BankRules.isDirty page
+
+        CreditNote page ->
+            Page.CreditNote.isDirty page
 
         _ ->
             False
@@ -205,3 +217,6 @@ view context model =
 
         Letter page ->
             Html.map LetterMsg (Page.SalesPrint.view context.settings page)
+
+        CreditNote page ->
+            Html.map CreditNoteMsg (Page.CreditNote.view context.settings page)

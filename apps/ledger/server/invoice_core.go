@@ -67,6 +67,28 @@ func issueCore(db DB, userID int64, at string, inv *Invoice, period int64) (stri
 	if err != nil {
 		return "", err
 	}
+	sold, err := salesLines(db, inv.ID)
+	if err != nil {
+		return "", err
+	}
+	lines := append([]lineInput{{AccountID: ar, Debit: inv.Gross}}, sold...)
+	pl := baseLines(lines, inv.RatePpm)
+	id := inv.ID
+	entryID, _, err := postEntry(db, entryHeader{At: at, Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: userID, CustomerID: inv.CustomerID}, pl)
+	if err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`UPDATE invoices SET number=?,kid=?,status='issued',entry_id=?,base_claim=?,base_settled=0,version=version+1,updated_at=? WHERE id=?`,
+		number, kidFor(inv.Reference, number), entryID, pl[0].BaseDebit, at, id); err != nil {
+		return "", err
+	}
+	return number, nil
+}
+
+// salesLines are the credits of an invoice or credit note: the net per revenue account and code, and
+// the VAT per code as generated lines. Those of a credit note are negative.
+func salesLines(db DB, doc int64) ([]lineInput, error) {
 	type key struct {
 		account int64
 		code    string
@@ -74,23 +96,23 @@ func issueCore(db DB, userID int64, at string, inv *Invoice, period int64) (stri
 	rev := map[key]int64{}
 	vat := map[string]int64{}
 	vatBase := map[string]int64{}
-	rows, err := db.Query(`SELECT COALESCE(account_id,(SELECT id FROM accounts WHERE code=?)),vat_code,net,vat FROM invoice_lines WHERE invoice_id=?`, codeRevenue, inv.ID)
+	rows, err := db.Query(`SELECT COALESCE(account_id,(SELECT id FROM accounts WHERE code=?)),vat_code,net,vat FROM invoice_lines WHERE invoice_id=?`, codeRevenue, doc)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for rows.Next() {
 		var acc, net, v int64
 		var code string
 		if err := rows.Scan(&acc, &code, &net, &v); err != nil {
 			rows.Close()
-			return "", err
+			return nil, err
 		}
 		rev[key{acc, code}] += net
 		vat[code] += v
 		vatBase[code] += net
 	}
 	rows.Close()
-	lines := []lineInput{{AccountID: ar, Debit: inv.Gross}}
+	var lines []lineInput
 	var keys []key
 	for k := range rev {
 		keys = append(keys, k)
@@ -116,22 +138,11 @@ func issueCore(db DB, userID int64, at string, inv *Invoice, period int64) (stri
 	for _, code := range codes {
 		var acc sql.NullInt64
 		if err := db.QueryRow(`SELECT account_id FROM vat_codes WHERE code=?`, code).Scan(&acc); err != nil || !acc.Valid {
-			return "", fail(500, "chartIncomplete", "The VAT code "+code+" has no VAT account.")
+			return nil, fail(500, "chartIncomplete", "The VAT code "+code+" has no VAT account.")
 		}
 		lines = append(lines, lineInput{AccountID: acc.Int64, Credit: vat[code], VatCode: code, vatBase: vatBase[code], generated: true})
 	}
-	pl := baseLines(lines, inv.RatePpm)
-	id := inv.ID
-	entryID, _, err := postEntry(db, entryHeader{At: at, Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: userID, CustomerID: inv.CustomerID}, pl)
-	if err != nil {
-		return "", err
-	}
-	if _, err := db.Exec(`UPDATE invoices SET number=?,kid=?,status='issued',entry_id=?,base_claim=?,base_settled=0,version=version+1,updated_at=? WHERE id=?`,
-		number, kidFor(inv.Reference, number), entryID, pl[0].BaseDebit, at, id); err != nil {
-		return "", err
-	}
-	return number, nil
+	return lines, nil
 }
 
 // backfillInvoiceBases gives seeded invoices their KID, base_claim and base_settled; the
@@ -179,7 +190,7 @@ func loadInvoice(db DB, id int64, today string) (*Invoice, error) {
 // matchCore and payCoreFx, which run once per bank line in the full seed.
 func loadInvoiceHead(db DB, id int64, today string) (*Invoice, error) {
 	var inv Invoice
-	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
+	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT MAX(k.id) FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
 FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=+?`, id)
 	x := &inv.InvoiceRow
 	err := row.Scan(append(x.dest(), &inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt,
@@ -199,34 +210,42 @@ FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=+?`, id)
 
 func loadInvoiceDetail(db DB, inv *Invoice) error {
 	id := inv.ID
-	rows, err := db.Query(`SELECT description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id FROM invoice_lines WHERE invoice_id=+? ORDER BY line_no`, id)
+	rows, err := db.Query(`SELECT id,COALESCE((SELECT -SUM(k.quantity) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),
+ COALESCE((SELECT -SUM(k.net) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),COALESCE((SELECT -SUM(k.vat) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),
+ description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id FROM invoice_lines l WHERE invoice_id=+? ORDER BY line_no`, id)
 	if err != nil {
 		return err
 	}
 	inv.Lines = []InvoiceLine{}
 	for rows.Next() {
 		var l InvoiceLine
-		if err := rows.Scan(&l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat, &l.VatCode, &l.Unit, &l.DiscountBp, &l.ProductID, &l.AccountID); err != nil {
+		if err := rows.Scan(&l.ID, &l.Credited, &l.CreditedNet, &l.CreditedVat, &l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat, &l.VatCode, &l.Unit, &l.DiscountBp, &l.ProductID, &l.AccountID); err != nil {
 			rows.Close()
 			return err
 		}
 		inv.Lines = append(inv.Lines, l)
 	}
 	rows.Close()
-	prows, err := db.Query(`SELECT p.id,p.pay_date,p.amount,u.name,p.bank_txn_id FROM payments p JOIN users u ON u.id=p.created_by WHERE p.invoice_id=+? ORDER BY p.id`, id)
+	prows, err := db.Query(`SELECT p.id,p.pay_date,p.amount,u.name,p.bank_txn_id,p.kind FROM payments p JOIN users u ON u.id=p.created_by WHERE p.invoice_id=+? ORDER BY p.id`, id)
 	if err != nil {
 		return err
 	}
 	inv.Payments = []Payment{}
 	for prows.Next() {
 		var p Payment
-		if err := prows.Scan(&p.ID, &p.Date, &p.Amount, &p.By, &p.BankTxn); err != nil {
+		if err := prows.Scan(&p.ID, &p.Date, &p.Amount, &p.By, &p.BankTxn, &p.Kind); err != nil {
 			prows.Close()
 			return err
 		}
 		inv.Payments = append(inv.Payments, p)
 	}
 	prows.Close()
+	if inv.CreditNotes, err = creditNotesOf(db, id); err != nil {
+		return err
+	}
+	if inv.Advance, err = advanceOf(db, inv.CustomerID); err != nil {
+		return err
+	}
 	if inv.Reminders, err = loadReminders(db, `WHERE r.invoice_id=? ORDER BY r.id`, id); err != nil {
 		return err
 	}

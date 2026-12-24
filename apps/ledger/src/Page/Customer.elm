@@ -10,6 +10,7 @@ import Api.Customers
 import Api.Invoices
 import Api.Json
 import Copy
+import Copy.Credits as Credits
 import Copy.Customers as Words
 import Copy.Lists as Lists
 import Copy.Reminders as R
@@ -575,6 +576,9 @@ statusTone status =
         "credited" ->
             Theme.Warning
 
+        "written_off" ->
+            Theme.Danger
+
         _ ->
             Theme.Neutral
 
@@ -594,6 +598,9 @@ statusName settings status =
 
         "credited" ->
             Lists.credited locale
+
+        "written_off" ->
+            Credits.writtenOff locale
 
         _ ->
             Lists.draft locale

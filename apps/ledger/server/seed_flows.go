@@ -178,41 +178,12 @@ func (e *seedEnv) credit(inv *Invoice, date time.Time, user int64) error {
 	if err := e.tick(d, 1); err != nil {
 		return err
 	}
-	number, err := nextNumber(e.db, "credit", "CN", 6)
+	full, err := loadInvoice(e.db, inv.ID, "")
 	if err != nil {
 		return err
 	}
-	res, err := e.db.Exec(`INSERT INTO invoices(number,kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,credit_of,note,created_by,created_at,updated_at)
-VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.CustomerID, d, d, inv.Currency, inv.RatePpm, -inv.Net, -inv.Vat, -inv.Gross, inv.ID, "Agreed reduction", user, e.at, e.at)
+	_, number, err := creditCore(e.db, user, e.at, full, d, e.periodIDs[d[:7]], "Agreed reduction", nil)
 	if err != nil {
-		return err
-	}
-	cid, _ := res.LastInsertId()
-	neg := make([]InvoiceLine, len(inv.Lines))
-	for i, l := range inv.Lines {
-		neg[i] = InvoiceLine{Description: l.Description, Quantity: -l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: -l.Net, Vat: -l.Vat, VatCode: l.VatCode,
-			Unit: l.Unit, DiscountBp: l.DiscountBp, ProductID: l.ProductID, AccountID: l.AccountID}
-	}
-	if err := saveLines(e.db, cid, neg); err != nil {
-		return err
-	}
-	orig, err := loadEntry(e.db, *inv.EntryID)
-	if err != nil {
-		return err
-	}
-	mirror := make([]postLine, len(orig.Rows))
-	for i, l := range orig.Rows {
-		mirror[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit, VatCode: l.VatCode, Generated: l.Generated}
-	}
-	entryID, _, err := postEntry(e.db, entryHeader{At: e.at, Date: d, PeriodID: e.periodIDs[d[:7]], Memo: "Credit note " + number + " for " + inv.Number,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "credit_note", SourceID: &cid, UserID: user, CustomerID: inv.CustomerID}, mirror)
-	if err != nil {
-		return err
-	}
-	if _, err := e.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
-		return err
-	}
-	if _, err := e.db.Exec(`UPDATE invoices SET status='credited',credited_amount=gross,base_settled=base_claim WHERE id=?`, inv.ID); err != nil {
 		return err
 	}
 	return writeAudit(e.db, &User{ID: user, Name: nameOf(user, e.anna, e.ola)}, e.today, "invoice.credit", "invoice", inv.ID, number)

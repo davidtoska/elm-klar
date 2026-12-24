@@ -59,7 +59,7 @@ type Msg
 
 sources : List String
 sources =
-    [ "manual", "invoice", "credit_note", "payment", "bank", "vat", "bill", "bill_payment" ]
+    [ "manual", "invoice", "credit_note", "payment", "bank", "vat", "bill", "bill_payment", "reminder", "writeoff" ]
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.

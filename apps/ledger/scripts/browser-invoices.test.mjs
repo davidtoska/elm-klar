@@ -175,8 +175,13 @@ test('J4 credit in full: the credit note links to the invoice and back, and rece
   const draft = await newDraft('S12 kreditt', 50000);
   const issued = (await api(app.url, cookie, 'POST', `/api/invoices/${draft.id}/issue`, {})).body;
   await signInAt(`/invoices/${issued.id}`);
-  await page.wait(`document.body.innerText.includes('Create credit note')`, 'the credit form');
+  await page.click('#invoice-credit-action');
+  await see(page, 'New credit note');
+  await page.wait(`!!document.getElementById('credit-next')`, 'the lines, with all that remains');
+  await page.click('#credit-next');
   await fill(page, 'Reason', 'J4 feil vare');
+  await page.click('#credit-next');
+  await see(page, 'Credit note net');
   await click(page, 'button', 'Create credit note');
   await page.wait(`location.pathname !== '/invoices/${issued.id}' && /^\\/invoices\\/\\d+$/.test(location.pathname)`, 'the credit note page');
   await page.wait(`/^CN-\\d{6}$/.test(document.querySelector('h1').textContent.trim())`, 'the credit note number');

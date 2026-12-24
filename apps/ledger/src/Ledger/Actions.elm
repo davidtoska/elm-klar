@@ -15,6 +15,7 @@ reason, drawn as a button that stays focusable and says why in a tooltip.
 -}
 
 import Api.Invoices exposing (InvoiceRow)
+import Copy.Credits as Credits
 import Copy.Invoice as C
 import Copy.Invoices as T
 import Html exposing (Html)
@@ -32,6 +33,7 @@ type Action
     = Issue
     | Pay
     | Credit
+    | WriteOff
     | Print
 
 
@@ -47,6 +49,7 @@ type Event
     = IssueEvent
     | PayEvent
     | CreditEvent
+    | WriteOffEvent
 
 
 availability : Locale -> List String -> InvoiceRow -> Action -> Availability
@@ -83,14 +86,21 @@ availability locale permissions row action =
             if not (may "invoice.credit") || not isInvoice then
                 Hidden
 
-            else if row.status == "issued" && Money.toMinor row.paid == 0 then
+            else if List.member row.status [ "issued", "paid" ] && Money.toMinor row.gross > Money.toMinor row.credited then
                 Available
 
-            else if row.status == "issued" then
-                Unavailable (T.reasonCreditPaid locale)
+            else
+                Unavailable (Credits.notCreditable locale)
+
+        WriteOff ->
+            if not (may "invoice.credit") || not isInvoice || row.status == "draft" then
+                Hidden
+
+            else if row.status == "issued" && Money.toMinor row.outstanding > 0 then
+                Available
 
             else
-                Unavailable (T.reasonAlreadyCredited locale)
+                Unavailable (Credits.notOpen locale)
 
         Print ->
             if row.status == "draft" then
@@ -110,7 +120,7 @@ reasonOf a =
             Nothing
 
 
-{-| One action as a button. An unavailable one is `aria-disabled` (the keyboard still reaches it)
+{-| One action as a button; `href` is an address and whether it opens in a new tab. An unavailable one is `aria-disabled` (the keyboard still reaches it)
 and a tooltip tells why; it sends nothing.
 -}
 button :
@@ -122,7 +132,7 @@ button :
         , primary : Bool
         , loading : Bool
         , onClick : Maybe msg
-        , href : Maybe String
+        , href : Maybe ( String, Bool )
         }
     -> Availability
     -> Html msg
@@ -158,8 +168,14 @@ button settings config available =
                                 []
                        )
                     ++ (case config.href of
-                            Just target ->
-                                [ Button.href (Link.internal target), Button.newTab ]
+                            Just ( target, newTab ) ->
+                                Button.href (Link.internal target)
+                                    :: (if newTab then
+                                            [ Button.newTab ]
+
+                                        else
+                                            []
+                                       )
 
                             Nothing ->
                                 []
@@ -181,11 +197,13 @@ lifecycle settings status =
             { id = id, label = C.statusName locale id, terminal = terminal }
     in
     Machine.view [ Machine.id "invoice-status", Machine.settings settings ]
-        { states = [ state "draft" False, state "issued" False, state "paid" True, state "credited" True ]
+        { states = [ state "draft" False, state "issued" False, state "paid" False, state "credited" True, state "written_off" True ]
         , transitions =
             [ { from = "draft", to = "issued", event = IssueEvent, label = T.eventIssue locale }
             , { from = "issued", to = "paid", event = PayEvent, label = T.eventPay locale }
             , { from = "issued", to = "credited", event = CreditEvent, label = T.eventCredit locale }
+            , { from = "paid", to = "credited", event = CreditEvent, label = T.eventCredit locale }
+            , { from = "issued", to = "written_off", event = WriteOffEvent, label = Credits.loss locale }
             ]
         , current = status
         }

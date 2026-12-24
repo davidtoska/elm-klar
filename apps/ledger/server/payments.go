@@ -52,43 +52,73 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 	} else if date < inv.IssueDate {
 		v.add(errField, "The payment cannot be dated before the invoice.")
 	}
-	bank := bankAccount
-	if bank != 0 {
-		var kind, code string
-		var postable, active int
-		err := db.QueryRow(`SELECT kind,code,postable,active FROM accounts WHERE id=?`, bank).Scan(&kind, &code, &postable, &active)
-		if err != nil || kind != "asset" || postable != 1 || active != 1 || !strings.HasPrefix(code, "19") {
-			v.add("bankAccountId", "Choose an active bank account (19xx).")
-		}
-	}
-	if e := v.err(); e != nil {
-		return 0, e
-	}
-	if bank == 0 {
-		var err error
-		if bank, err = accountIDByKey(db, "bank"); err != nil {
-			return 0, err
-		}
-	}
-	ar, err := accountIDByKey(db, "ar")
+	bank, err := bankAccountFor(db, bankAccount, v)
 	if err != nil {
 		return 0, err
 	}
-	before := inv.Paid + inv.Credited
-	after := before + amount
-	release := toBase(after, inv.RatePpm) - toBase(before, inv.RatePpm)
-	if after == inv.Gross+inv.Fees {
-		release = inv.BaseClaim - inv.BaseSettle
+	if e := v.err(); e != nil {
+		return 0, e
 	}
 	bankBase := toBase(amount, inv.RatePpm)
 	if bankBaseOverride != 0 {
 		bankBase = bankBaseOverride
 	}
+	pid, err := settleCore(db, userID, at, inv, date, period, amount, bank, bankBase, bankTxn, "payment")
+	if err != nil {
+		return 0, err
+	}
+	if bankTxn != nil {
+		if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=?,status='matched',matched_at=?,matched_by=?,version=version+1 WHERE id=?`, pid, at, userID, *bankTxn); err != nil {
+			return 0, err
+		}
+	}
+	return pid, nil
+}
+
+// bankAccountFor checks the bank account money is paid to or from; 0 is the operating account.
+func bankAccountFor(db DB, id int64, v fieldErrors) (int64, error) {
+	if id == 0 {
+		return accountIDByKey(db, "bank")
+	}
+	var kind, code string
+	var postable, active int
+	err := db.QueryRow(`SELECT kind,code,postable,active FROM accounts WHERE id=?`, id).Scan(&kind, &code, &postable, &active)
+	if err != nil || kind != "asset" || postable != 1 || active != 1 || !strings.HasPrefix(code, "19") {
+		v.add("bankAccountId", "Choose an active bank account (19xx).")
+	}
+	return id, nil
+}
+
+// releaseFor is the NOK value that leaves the receivables when amount more of the invoice is
+// settled: the exact rest when that settles it.
+func releaseFor(inv *Invoice, amount int64) int64 {
+	before := inv.Paid + inv.Credited
+	if before+amount == inv.Gross+inv.Fees {
+		return inv.BaseClaim - inv.BaseSettle
+	}
+	return toBase(before+amount, inv.RatePpm) - toBase(before, inv.RatePpm)
+}
+
+// settleCore posts amount against the receivable of an invoice and stores it as a payment of the
+// given kind: money from the bank, money paid back (a negative amount), or the customer's advance.
+// account is where the other side goes and accountBase its NOK value.
+func settleCore(db DB, userID int64, at string, inv *Invoice, date string, period, amount, account, accountBase int64, bankTxn *int64, kind string) (int64, error) {
+	ar, err := accountIDByKey(db, "ar")
+	if err != nil {
+		return 0, err
+	}
+	release := releaseFor(inv, amount)
 	lines := []postLine{
-		{Account: bank, Debit: amount, BaseDebit: bankBase},
+		{Account: account, Debit: amount, BaseDebit: accountBase},
 		{Account: ar, Credit: amount, BaseCredit: release},
 	}
-	if diff := bankBase - release; diff > 0 {
+	if amount < 0 {
+		lines = []postLine{
+			{Account: ar, Debit: -amount, BaseDebit: -release},
+			{Account: account, Credit: -amount, BaseCredit: -accountBase},
+		}
+	}
+	if diff := accountBase - release; diff > 0 {
 		gain, err := accountIDByKey(db, "fx_gain")
 		if err != nil {
 			return 0, err
@@ -101,13 +131,14 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 		}
 		lines = append(lines, postLine{Account: loss, BaseDebit: -diff})
 	}
-	res, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,rate_ppm,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		inv.ID, date, amount, inv.Currency, inv.RatePpm, bankTxn, userID, at)
+	memo := map[string]string{"payment": "Payment of ", "refund": "Refund of ", "advance": "Advance used on "}[kind] + inv.Number + " " + inv.CustomerName
+	res, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,rate_ppm,bank_txn_id,kind,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		inv.ID, date, amount, inv.Currency, inv.RatePpm, bankTxn, kind, userID, at)
 	if err != nil {
 		return 0, err
 	}
 	pid, _ := res.LastInsertId()
-	entryID, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
+	entryID, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: memo,
 		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: userID, CustomerID: inv.CustomerID}, lines)
 	if err != nil {
 		return 0, err
@@ -119,11 +150,6 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 	if _, err := db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,base_settled=base_settled+?,status=?,version=version+1,updated_at=? WHERE id=?`,
 		amount, release, status, at, inv.ID); err != nil {
 		return 0, err
-	}
-	if bankTxn != nil {
-		if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=?,status='matched',matched_at=?,matched_by=?,version=version+1 WHERE id=?`, pid, at, userID, *bankTxn); err != nil {
-			return 0, err
-		}
 	}
 	return pid, nil
 }

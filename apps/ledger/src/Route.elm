@@ -12,6 +12,7 @@ import Copy.Bank as Bank
 import Copy.BankRules as BankRules
 import Copy.Bills as Bills
 import Copy.Budget as Budgets
+import Copy.Credits as Credits
 import Copy.Reconcile as Reconcile
 import Copy.Reminders as R
 import Copy.Setup as Setup
@@ -50,6 +51,7 @@ type Route
     | InvoiceNew
     | InvoiceDetail Int
     | InvoiceEdit Int
+    | InvoiceCredit Int
     | PrintInvoice Int
     | Reminders
     | PrintReminder Int
@@ -143,6 +145,9 @@ section route =
             Invoices
 
         InvoiceEdit _ ->
+            Invoices
+
+        InvoiceCredit _ ->
             Invoices
 
         PrintInvoice _ ->
@@ -258,6 +263,9 @@ toString route =
 
         InvoiceDetail id ->
             "invoices/" ++ String.fromInt id
+
+        InvoiceCredit id ->
+            "invoices/" ++ String.fromInt id ++ "/credit"
 
         InvoiceEdit id ->
             "invoices/" ++ String.fromInt id ++ "/edit"
@@ -401,6 +409,7 @@ parser =
         , Parser.map Invoices (Parser.s "invoices")
         , Parser.map InvoiceNew (Parser.s "invoices" </> Parser.s "new")
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
+        , Parser.map InvoiceCredit (Parser.s "invoices" </> Parser.int </> Parser.s "credit")
         , Parser.map InvoiceEdit (Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
         , Parser.map Reminders (Parser.s "reminders")
@@ -516,6 +525,9 @@ title locale route =
 
         InvoiceEdit _ ->
             Copy.editInvoice locale
+
+        InvoiceCredit _ ->
+            Credits.title locale
 
         PrintInvoice _ ->
             Copy.invoice locale

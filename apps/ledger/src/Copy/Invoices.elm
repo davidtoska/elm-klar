@@ -16,9 +16,7 @@ module Copy.Invoices exposing
     , eventIssue
     , eventPay
     , issueConsequences
-    , reasonAlreadyCredited
     , reasonAlreadyIssued
-    , reasonCreditPaid
     , reasonIssueFirst
     , reasonNotPayable
     , tileDrafts

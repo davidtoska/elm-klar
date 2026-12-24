@@ -439,7 +439,8 @@ openRoute permissions seed settings query route model =
             ( { fresh | page = toPage page }, Cmd.map toMsg cmd, NoEffect )
 
         setup =
-            Page.Setup.enter seed
+            Page.Setup.enter settings
+                seed
                 query
                 route
                 (case model.page of

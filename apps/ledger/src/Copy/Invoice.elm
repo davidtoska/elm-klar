@@ -9,12 +9,8 @@ module Copy.Invoice exposing
     , confirmIssueBody
     , confirmIssueButton
     , confirmIssueTitle
-    , createCreditNote
     , createdBy
-    , creditHint
-    , creditInFull
     , creditNoteDoc
-    , creditNoteLink
     , creditNoteOf
     , creditOf
     , creditedBy
@@ -345,6 +341,9 @@ statusName locale code =
 
         "credited" ->
             Locale.pick locale { nb = "Kreditert", en = "Credited" }
+
+        "written_off" ->
+            Locale.pick locale { nb = "Avskrevet", en = "Written off" }
 
         _ ->
             code

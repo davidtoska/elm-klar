@@ -64,8 +64,9 @@ func TestInvoiceLifecycle(t *testing.T) {
 	if part.status != 201 || part.str("status") != "issued" || part.num("outstanding") != 895000 {
 		t.Fatalf("part: %d %v", part.status, part.body)
 	}
-	if r := h.send("accountant", "POST", path+"/credit-note", map[string]any{"reason": "x"}); r.status != 409 {
-		t.Fatalf("credit a paid invoice = %d", r.status)
+	// Since S30 an invoice with payments can be credited (TestRefundAfterCreditOfPaidInvoice); a draft cannot.
+	if r := h.send("accountant", "POST", fmt.Sprintf("/api/invoices/%d/credit-note", h.draft()), map[string]any{"reason": "x"}); r.status != 409 {
+		t.Fatalf("credit a draft = %d", r.status)
 	}
 	rest := h.send("accountant", "POST", pay, map[string]any{"date": "2026-12-07", "amount": 895000})
 	if rest.str("status") != "paid" || rest.num("outstanding") != 0 {

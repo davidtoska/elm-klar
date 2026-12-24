@@ -24,7 +24,7 @@ type EntryRow struct {
 	CreatedBy string `json:"createdBy"`
 }
 
-var journalSources = []string{"manual", "opening", "invoice", "credit_note", "payment", "bank", "vat", "bill", "bill_payment"}
+var journalSources = []string{"manual", "opening", "invoice", "credit_note", "payment", "bank", "vat", "bill", "bill_payment", "reminder", "writeoff"}
 
 // parseAmount reads "1234", "1234.50" or "1 234,5" as minor units; ok is false for anything else.
 func parseAmount(s string) (int64, bool) {

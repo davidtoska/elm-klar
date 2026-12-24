@@ -214,7 +214,7 @@ func reversePayment(db DB, userID int64, at string, paymentID int64) error {
 		return err
 	}
 	if status != "issued" && status != "paid" {
-		return fail(409, "notReversible", "The invoice has been credited, so its payment cannot be undone.")
+		return fail(409, "notReversible", "The invoice has been credited or written off, so its payment cannot be undone.")
 	}
 	orig, err := loadEntry(db, entryID)
 	if err != nil {
@@ -274,7 +274,7 @@ func exactOf(db DB, ln *lineCtx) (*matchPart, error) {
 	if ln.Amount <= 0 || ln.KID == "" || ln.Status != "open" {
 		return nil, nil
 	}
-	invs, _, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.kid=? AND i.gross-i.paid_amount=?`, ln.Currency, ln.KID, ln.Amount))
+	invs, _, err := scanSugInvoices(db.Query(openInvoiceSelect+`AND i.kid=? AND i.outstanding=?`, ln.Currency, ln.KID, ln.Amount))
 	if err != nil || len(invs) == 0 {
 		return nil, err
 	}

@@ -1,15 +1,11 @@
 module Page.InvoiceForms exposing
-    ( CreditFields
-    , CreditValues
-    , PayFields
+    ( PayFields
     , PayValues
-    , creditFields
-    , creditForm
     , payFields
     , payForm
     )
 
-{-| The two small forms of the invoice page: register a payment and credit in full. Split out of
+{-| The payment form of the invoice page. Split out of
 `Page.Invoice` to keep that module under the size bar.
 -}
 
@@ -17,7 +13,6 @@ import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
-import Klar.Validate as Validate
 
 
 type alias PayFields =
@@ -46,28 +41,3 @@ payForm =
 payFields : PayFields
 payFields =
     Form.fields payForm
-
-
-type alias CreditFields =
-    { date : Form.Field (Maybe Date.Date)
-    , reason : Form.Field String
-    }
-
-
-type alias CreditValues =
-    { date : Date.Date
-    , reason : String
-    }
-
-
-creditForm : Form.Form () CreditFields CreditValues
-creditForm =
-    Spec.define "credit" CreditFields CreditValues
-        |> Spec.with (Spec.date "Credit note date" |> Spec.required |> Spec.serverKey "date")
-        |> Spec.with (Spec.text "Reason" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ])
-        |> Spec.build
-
-
-creditFields : CreditFields
-creditFields =
-    Form.fields creditForm

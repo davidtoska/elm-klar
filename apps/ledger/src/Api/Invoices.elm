@@ -3,6 +3,7 @@ module Api.Invoices exposing
     , BulkResult
     , BulkSummary
     , Company
+    , CreditNoteRef
     , Invoice
     , InvoiceLine
     , InvoiceRow
@@ -140,7 +141,11 @@ bankAccountsDecoder =
 
 
 type alias InvoiceLine =
-    { description : String
+    { id : Int
+    , creditedQuantity : Int
+    , creditedNet : Money
+    , creditedVat : Money
+    , description : String
     , quantity : Int
     , unitPrice : Money
     , vatBp : Int
@@ -187,11 +192,18 @@ companyDecoder =
         |> andMap (Api.Json.nokMoney "reminderFeeMax")
 
 
+type alias CreditNoteRef =
+    { id : Int
+    , number : String
+    }
+
+
 type alias Payment =
     { id : Int
     , date : String
     , amount : Money
     , by : String
+    , kind : String
     }
 
 
@@ -230,7 +242,8 @@ type alias Invoice =
     { row : InvoiceRow
     , ratePpm : Int
     , creditOf : Maybe Int
-    , creditedBy : Maybe Int
+    , creditNotes : List CreditNoteRef
+    , customerAdvance : Money
     , entryId : Maybe Int
     , note : String
     , revision : Int
@@ -284,6 +297,10 @@ invoiceDecoder =
 
                     lineDecoder =
                         Decode.succeed InvoiceLine
+                            |> req "id" Decode.int
+                            |> req "creditedQuantity" Decode.int
+                            |> andMap (amount "creditedNet")
+                            |> andMap (amount "creditedVat")
                             |> req "description" Decode.string
                             |> req "quantity" Decode.int
                             |> andMap (amount "unitPrice")
@@ -302,12 +319,14 @@ invoiceDecoder =
                             |> req "date" Decode.string
                             |> andMap (amount "amount")
                             |> req "by" Decode.string
+                            |> req "kind" Decode.string
                 in
                 Decode.succeed Invoice
                     |> andMap invoiceRowDecoder
                     |> req "ratePpm" Decode.int
                     |> req "creditOf" (Decode.nullable Decode.int)
-                    |> req "creditedBy" (Decode.nullable Decode.int)
+                    |> req "creditNotes" (Decode.list (Decode.map2 CreditNoteRef (Decode.field "id" Decode.int) (Decode.field "number" Decode.string)))
+                    |> andMap (Api.Json.nokMoney "customerAdvance")
                     |> req "entryId" (Decode.nullable Decode.int)
                     |> req "note" Decode.string
                     |> req "version" Decode.int

@@ -2,18 +2,18 @@ module Page.Invoice exposing (Model, Msg, init, overlays, update, view)
 
 {-| An invoice or a credit note: the status diagram, lines with their VAT codes, the KID, payments,
 the audit trail, and the actions the status allows (`Ledger.Actions`): issue a draft (after a
-confirmation), register a payment (a modal with the bank account), credit an unpaid invoice in
-full, print.
+confirmation), register a payment (a modal with the bank account), credit it (`Page.CreditNote`), pay back,
+use an advance or write it off (`Page.InvoiceMoney`), print.
 -}
 
 import Api
 import Api.Invoices
+import Copy.Credits as Credits
 import Copy.Invoice as C
 import Copy.Invoices as T
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
-import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -21,7 +21,6 @@ import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.EmptyState as EmptyState
 import Klar.Form as Form
-import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -36,12 +35,10 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
-import Klar.TextInput as TextInput
-import Klar.Theme as Theme
-import Klar.Validate as Validate
 import Ledger.Actions as Actions
 import Page.InvoiceDelete
-import Page.InvoiceForms as Forms exposing (CreditFields, PayFields, creditFields, creditForm, payFields, payForm)
+import Page.InvoiceForms exposing (payFields, payForm)
+import Page.InvoiceMoney
 import Page.InvoiceParts as Parts
 import Page.InvoiceReminders
 import Route
@@ -58,13 +55,14 @@ type alias Model =
     , lines : Table.State Int
     , payments : Table.State Int
     , pay : Form.State ()
-    , credit : Form.State ()
+    , money : Page.InvoiceMoney.Model
     , confirm : ConfirmDialog.State
     , delete : Page.InvoiceDelete.Model
     , payDialog : Modal.State
     , reminders : Page.InvoiceReminders.Model
     , accounts : Remote (List Api.Invoices.BankAccount)
     , today : Maybe Date.Date
+    , refocus : Bool
     , keys : Api.Keys
     }
 
@@ -85,13 +83,10 @@ type Msg
     | OpenPay
     | PayDialogMsg Modal.Msg
     | ClosePay
-    | FocusCredit
     | PayMsg Form.Msg
     | Pay
     | Paid Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
-    | CreditMsg Form.Msg
-    | Credit
-    | Credited Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
+    | MoneyMsg Page.InvoiceMoney.Msg
     | NoOp
 
 
@@ -106,13 +101,14 @@ init seed settings id =
       , lines = Table.init "invoice-lines"
       , payments = Table.init "invoice-payments"
       , pay = freshPay today Nothing
-      , credit = freshCredit today
+      , money = Page.InvoiceMoney.init seed
       , confirm = ConfirmDialog.init "invoice-issue-dialog"
       , delete = Page.InvoiceDelete.init seed
       , payDialog = Modal.init "invoice-pay-dialog"
       , reminders = Page.InvoiceReminders.init seed
       , accounts = Remote.NotAsked |> Remote.refresh
       , today = today
+      , refocus = False
       , keys = Api.initKeys seed
       }
     , Cmd.batch [ load id, Ui.get "/api/meta" Api.Invoices.bankAccountsDecoder GotAccounts ]
@@ -132,19 +128,6 @@ freshPay today invoice =
         |> (case invoice of
                 Just i ->
                     Form.set payFields.amount (Just (toFloat (Money.toMinor i.row.outstanding) / 100))
-
-                Nothing ->
-                    identity
-           )
-        |> Form.markClean
-
-
-freshCredit : Maybe Date.Date -> Form.State ()
-freshCredit today =
-    Form.init creditForm
-        |> (case today of
-                Just d ->
-                    Form.set creditFields.date (Just d)
 
                 Nothing ->
                     identity
@@ -188,6 +171,7 @@ update settings msg model =
             in
             ( { model
                 | invoice = invoice
+                , refocus = False
                 , pay =
                     if Form.isDirty model.pay then
                         model.pay
@@ -195,7 +179,12 @@ update settings msg model =
                     else
                         freshPay model.today (Result.toMaybe result) |> defaultAccount model.accounts
               }
-            , Cmd.none
+            , if model.refocus then
+                -- The notice whose button had the focus may be gone now.
+                Klar.focus "invoice-status" NoOp
+
+              else
+                Cmd.none
             , effect
             )
 
@@ -204,11 +193,11 @@ update settings msg model =
                 ( accounts, effect ) =
                     Ui.settle model.accounts result
             in
-            ( { model | accounts = accounts, pay = defaultAccount accounts model.pay }, Cmd.none, effect )
+            ( { model | accounts = accounts, pay = defaultAccount accounts model.pay, money = Page.InvoiceMoney.setAccounts accounts model.money }, Cmd.none, effect )
 
         Reload ->
             ( { model | invoice = Remote.refresh model.invoice }
-            , Cmd.batch [ load model.id, Klar.focus "invoice-body" NoOp ]
+            , Cmd.batch [ load model.id, Klar.focus "invoice-region" NoOp ]
             , NoEffect
             )
 
@@ -311,6 +300,21 @@ update settings msg model =
                 Page.InvoiceReminders.Unchanged effect ->
                     ( next, Cmd.map RemindersMsg cmd, effect )
 
+        MoneyMsg inner ->
+            let
+                ( state, cmd, outcome ) =
+                    Page.InvoiceMoney.update settings model.id inner model.money
+
+                next =
+                    { model | money = state }
+            in
+            case outcome of
+                Page.InvoiceMoney.Changed ->
+                    ( { next | invoice = Remote.refresh model.invoice, refocus = True }, Cmd.batch [ Cmd.map MoneyMsg cmd, load model.id ], NoEffect )
+
+                Page.InvoiceMoney.Unchanged effect ->
+                    ( next, Cmd.map MoneyMsg cmd, effect )
+
         OpenPay ->
             let
                 ( dialog, cmd ) =
@@ -331,9 +335,6 @@ update settings msg model =
                     Modal.update inner model.payDialog
             in
             ( { model | payDialog = dialog }, Cmd.map PayDialogMsg cmd, NoEffect )
-
-        FocusCredit ->
-            ( model, Klar.focus (Form.domId creditFields.reason) NoOp, NoEffect )
 
         PayMsg inner ->
             let
@@ -401,63 +402,6 @@ update settings msg model =
 
                 Err failure ->
                     ( { model | pay = state, keys = keys }, Cmd.map PayMsg cmd, failed failure )
-
-        CreditMsg inner ->
-            let
-                ( state, cmd ) =
-                    Form.update creditForm inner model.credit
-            in
-            ( { model | credit = state }, Cmd.map CreditMsg cmd, NoEffect )
-
-        Credit ->
-            let
-                attempt =
-                    Form.submit locale creditForm model.credit
-
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                send r =
-                    Api.requestIn locale
-                        { method = "POST"
-                        , path = base ++ "/credit-note"
-                        , key = key
-                        , body =
-                            Just
-                                (Encode.object
-                                    [ ( "date", Encode.string (Date.toIso r.values.date) )
-                                    , ( "reason", Encode.string r.values.reason )
-                                    ]
-                                )
-                        , decoder = Api.Invoices.invoiceDecoder
-                        , toMsg = Credited r.ticket
-                        }
-            in
-            ( { model | credit = attempt.state, keys = keys }
-            , Cmd.batch [ Cmd.map CreditMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-            , NoEffect
-            )
-
-        Credited ticket result ->
-            let
-                ( state, cmd ) =
-                    Form.finish ticket
-                        (result |> Result.map (\_ -> C.saved locale) |> Result.mapError Api.submissionError)
-                        creditForm
-                        model.credit
-
-                keys =
-                    Api.settleKey result model.keys
-            in
-            case result of
-                Ok note ->
-                    ( { model | credit = Form.markClean state, keys = keys }
-                    , Cmd.map CreditMsg cmd
-                    , GoTo (Route.href (Route.InvoiceDetail note.row.id))
-                    )
-
-                Err failure ->
-                    ( { model | credit = state, keys = keys }, Cmd.map CreditMsg cmd, failed failure )
 
 
 failed : Api.Failure -> Effect
@@ -537,10 +481,13 @@ view settings permissions model =
                 { id = "invoice-pay", label = C.registerPayment locale, icon = Icon.creditCard, primary = False, loading = False, onClick = Just OpenPay, href = Nothing }
                 (can i Actions.Pay)
             , Actions.button settings
-                { id = "invoice-credit-action", label = C.creditInFull locale, icon = Icon.undo, primary = False, loading = False, onClick = Just FocusCredit, href = Nothing }
+                { id = "invoice-credit-action", label = Credits.credit locale, icon = Icon.undo, primary = False, loading = False, onClick = Nothing, href = Just ( Route.href (Route.InvoiceCredit i.row.id), False ) }
                 (can i Actions.Credit)
             , Actions.button settings
-                { id = "invoice-print", label = C.print locale, icon = Icon.receipt, primary = False, loading = False, onClick = Nothing, href = Just (Route.href (Route.PrintInvoice i.row.id)) }
+                { id = "invoice-write-off", label = Credits.writeOff locale, icon = Icon.ban, primary = False, loading = False, onClick = Just (MoneyMsg Page.InvoiceMoney.openWriteOff), href = Nothing }
+                (can i Actions.WriteOff)
+            , Actions.button settings
+                { id = "invoice-print", label = C.print locale, icon = Icon.receipt, primary = False, loading = False, onClick = Nothing, href = Just ( Route.href (Route.PrintInvoice i.row.id), True ) }
                 (can i Actions.Print)
             ]
                 ++ draftLinks i
@@ -602,13 +549,19 @@ view settings permissions model =
             }
         , case invoice of
             Just i ->
+                Html.map MoneyMsg (Page.InvoiceMoney.notices settings permissions i)
+
+            Nothing ->
+                Html.text ""
+        , case invoice of
+            Just i ->
                 Card.view [ Card.title (C.statusDiagram locale), Card.headingLevel 2, Card.id "invoice-lifecycle" ]
                     [ Actions.lifecycle settings i.row.status ]
 
             Nothing ->
                 Html.text ""
         , Card.view [ Card.title (C.details locale), Card.headingLevel 2, Card.id "invoice-body" ]
-            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
+            (RemoteView.view [ RemoteView.id "invoice-region", RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
                 (\i -> [ Parts.details settings i ])
             )
@@ -639,16 +592,6 @@ view settings permissions model =
         , case invoice of
             Just i ->
                 Html.map RemindersMsg (Page.InvoiceReminders.view settings permissions i model.reminders)
-
-            Nothing ->
-                Html.text ""
-        , case invoice of
-            Just i ->
-                if can i Actions.Credit == Actions.Available then
-                    viewCredit settings model
-
-                else
-                    Html.text ""
 
             Nothing ->
                 Html.text ""
@@ -698,6 +641,7 @@ overlays settings model =
     , Overlay.map DeleteMsg (Page.InvoiceDelete.overlay settings model.delete)
     , Overlay.map RemindersMsg (Page.InvoiceReminders.holdOverlay settings model.reminders)
     , Overlay.map RemindersMsg (Page.InvoiceReminders.cancelOverlay settings model.reminders)
+    , Overlay.map MoneyMsg (Page.InvoiceMoney.overlay settings invoice model.money)
     , Modal.view PayDialogMsg
         [ Modal.medium, Modal.onRequestClose ClosePay, Modal.settings settings ]
         model.payDialog
@@ -753,36 +697,3 @@ viewPay settings invoice model =
                     ]
                 ]
         }
-
-
-viewCredit : Settings -> Model -> Html Msg
-viewCredit settings model =
-    let
-        locale =
-            Settings.locale settings
-    in
-    Card.view [ Card.title (C.createCreditNote locale), Card.headingLevel 2, Card.id "invoice-credit" ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (C.creditHint locale)
-            , Ui.formFrame settings
-                { id = "credit-form"
-                , form = creditForm
-                , state = model.credit
-                , toMsg = CreditMsg
-                , onSave = Credit
-                , saveLabel = C.createCreditNote locale
-                , cancel = Nothing
-                , labels =
-                    [ ( Form.domId creditFields.date, C.date locale )
-                    , ( Form.domId creditFields.reason, C.reason locale )
-                    ]
-                , body =
-                    \bound f ->
-                        [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                            [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
-                            , Form.textInput bound f.reason [ TextInput.label (C.reason locale), TextInput.settings settings ]
-                            ]
-                        ]
-                }
-            ]
-        ]

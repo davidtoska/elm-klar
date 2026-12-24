@@ -5,11 +5,13 @@ description list. Split out of `Page.Invoice` so that module stays under the siz
 -}
 
 import Api.Invoices
+import Copy.Credits as Credits
 import Copy.Invoice as C
 import Copy.Reminders as R
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.DescriptionList as DescriptionList
+import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
@@ -43,9 +45,23 @@ paymentColumns settings =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "date") (C.date locale) (\p -> Ui.date settings p.date) [ Table.unsortable ]
+    , Table.text (Table.columnId "kind") (Credits.kind locale) (.kind >> paymentKind locale) [ Table.unsortable ]
     , Table.money (Table.columnId "amount") (C.amount locale) .amount [ Table.unsortable, Table.footerSum ]
     , Table.text (Table.columnId "by") (C.createdBy locale) .by [ Table.unsortable ]
     ]
+
+
+paymentKind : Locale -> String -> String
+paymentKind locale kind =
+    case kind of
+        "refund" ->
+            Credits.refundKind locale
+
+        "advance" ->
+            Credits.advanceKind locale
+
+        _ ->
+            Credits.payment locale
 
 
 statusBadge : Settings -> String -> Html msg
@@ -70,6 +86,9 @@ statusBadge settings code =
 
                 "credited" ->
                     ( Theme.Warning, C.statusName locale code )
+
+                "written_off" ->
+                    ( Theme.Danger, C.statusName locale code )
 
                 _ ->
                     ( Theme.Neutral, C.statusName locale code )
@@ -137,12 +156,14 @@ details settings i =
                     Nothing ->
                         []
                )
-            ++ (case i.creditedBy of
-                    Just id ->
-                        [ DescriptionList.html (C.creditedBy locale) (invoiceLink id (C.creditNoteLink locale)) ]
-
-                    Nothing ->
+            ++ (case i.creditNotes of
+                    [] ->
                         []
+
+                    notes ->
+                        [ DescriptionList.html (C.creditedBy locale)
+                            (Layout.row [ Layout.gap 3, Layout.wrap ] (List.map (\n -> invoiceLink n.id n.number) notes))
+                        ]
                )
             ++ (case i.entryId of
                     Just id ->

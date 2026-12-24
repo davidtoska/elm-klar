@@ -250,6 +250,12 @@ sourceName locale key =
         "bill_payment" ->
             Locale.pick locale { nb = "Regningsbetaling", en = "Bill payment" }
 
+        "reminder" ->
+            Locale.pick locale { nb = "Purregebyr", en = "Reminder fee" }
+
+        "writeoff" ->
+            Locale.pick locale { nb = "Avskrivning", en = "Write-off" }
+
         other ->
             other
 

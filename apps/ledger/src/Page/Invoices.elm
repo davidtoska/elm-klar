@@ -9,6 +9,7 @@ import Api
 import Api.Invoices
 import Context exposing (Context)
 import Copy
+import Copy.Credits as Credits
 import Copy.Invoices as T
 import Copy.Lists as Lists
 import Copy.Reminders as R
@@ -24,6 +25,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
+import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
@@ -437,7 +439,7 @@ filtersFromQuery query =
             else
                 get name
     in
-    { status = known [ "draft", "issued", "paid", "credited" ] (get "status")
+    { status = known [ "draft", "issued", "paid", "credited", "written_off" ] (get "status")
     , kind = known [ "invoice", "credit_note" ] (get "kind")
     , customerId = get "customerId" |> String.toInt |> Maybe.map String.fromInt |> Maybe.withDefault ""
     , from = day "from"
@@ -531,6 +533,9 @@ statusTone status =
         "credited" ->
             Theme.Warning
 
+        "written_off" ->
+            Theme.Danger
+
         _ ->
             Theme.Neutral
 
@@ -546,6 +551,9 @@ statusName locale status =
 
         "credited" ->
             Lists.credited locale
+
+        "written_off" ->
+            Credits.writtenOff locale
 
         _ ->
             Lists.draft locale
@@ -569,19 +577,20 @@ view context model =
             [ tiles settings locale model.summary
             , viewOutcome settings locale model.outcome
             , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                [ SegmentedControl.view
-                    [ SegmentedControl.settings settings
-                    , SegmentedControl.label (Lists.filterStatus locale)
-                    , SegmentedControl.id "invoice-status"
-                    , SegmentedControl.options
-                        [ SegmentedControl.option "" (Lists.filterAll locale)
-                        , SegmentedControl.option "draft" (Lists.draft locale)
-                        , SegmentedControl.option "issued" (Lists.issued locale)
-                        , SegmentedControl.option "paid" (Lists.paid locale)
-                        , SegmentedControl.option "credited" (Lists.credited locale)
+                [ Radio.view
+                    [ Radio.horizontal
+                    , Radio.label (Lists.filterStatus locale)
+                    , Radio.id "invoice-status"
+                    , Radio.options
+                        [ Radio.option "" (Lists.filterAll locale)
+                        , Radio.option "draft" (Lists.draft locale)
+                        , Radio.option "issued" (Lists.issued locale)
+                        , Radio.option "paid" (Lists.paid locale)
+                        , Radio.option "credited" (Lists.credited locale)
+                        , Radio.option "written_off" (Credits.writtenOff locale)
                         ]
-                    , SegmentedControl.selected f.status
-                    , SegmentedControl.onChange StatusChosen
+                    , Radio.selected (Just f.status)
+                    , Radio.onChange StatusChosen
                     ]
                 , SegmentedControl.view
                     [ SegmentedControl.settings settings

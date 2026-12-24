@@ -31,6 +31,7 @@ everyRoute =
     , InvoiceNew
     , InvoiceDetail 1042
     , InvoiceEdit 1042
+    , InvoiceCredit 1042
     , PrintInvoice 1042
     , Reminders
     , PrintReminder 4

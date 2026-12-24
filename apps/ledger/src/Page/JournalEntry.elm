@@ -509,6 +509,9 @@ sourceItem settings locale e =
         ( "invoice", Just id ) ->
             DescriptionList.html (Words.source locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) (Words.sourceName locale e.source))
 
+        ( "writeoff", Just id ) ->
+            DescriptionList.html (Words.source locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) (Words.sourceName locale e.source))
+
         ( "credit_note", Just id ) ->
             DescriptionList.html (Words.source locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) (Words.sourceName locale e.source))
 

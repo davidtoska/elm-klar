@@ -72,11 +72,22 @@ suite =
                     , isUnavailable (available accountant d Pay)
                     , isUnavailable (available accountant d Credit)
                     )
-        , test "an issued invoice with a payment cannot be credited in full, and says why" <|
+        , test "a paid invoice can be credited, one with nothing left cannot, and says why" <|
             \_ ->
-                available accountant (row "invoice" "issued" 1000 400) Credit
-                    |> Actions.reasonOf
-                    |> Expect.equal (Just "An invoice with payments cannot be credited in full.")
+                let
+                    paid =
+                        row "invoice" "paid" 1000 1000
+                in
+                Expect.equal [ Nothing, Just "Only an issued invoice with something left to credit can be credited." ]
+                    (List.map (\r -> available accountant r Credit |> Actions.reasonOf) [ paid, { paid | credited = paid.gross } ])
+        , test "an open invoice can be written off; a paid one says why not, and a draft has no such action" <|
+            \_ ->
+                Expect.equal [ Available, Unavailable "Only an open invoice can be written off.", Hidden, Hidden ]
+                    [ available accountant (row "invoice" "issued" 1000 400) WriteOff
+                    , available accountant (row "invoice" "paid" 1000 1000) WriteOff
+                    , available accountant (row "invoice" "draft" 1000 0) WriteOff
+                    , available [] (row "invoice" "issued" 1000 0) WriteOff
+                    ]
         , test "an issued unpaid invoice offers payment and credit" <|
             \_ ->
                 let

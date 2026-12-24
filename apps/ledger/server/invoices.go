@@ -106,7 +106,7 @@ func invoiceList(c *Ctx) *klar.List {
 	}
 	searchWithAmount(l, c.str("q"), "i.gross", "i.number", "c.name", "i.note")
 	c.dateFilter(l, "i.issue_date")
-	if c.oneOf("status", "draft", "issued", "paid", "credited") {
+	if c.oneOf("status", "draft", "issued", "paid", "credited", "written_off") {
 		l.Where("i.status = ?", c.str("status"))
 	}
 	if c.oneOf("kind", "invoice", "credit_note") {
@@ -139,6 +139,10 @@ func invoiceList(c *Ctx) *klar.List {
 
 // InvoiceLine is one priced line.
 type InvoiceLine struct {
+	ID          int64  `json:"id"`
+	Credited    int64  `json:"creditedQuantity"` // by credit notes, as the two amounts below
+	CreditedNet int64  `json:"creditedNet"`
+	CreditedVat int64  `json:"creditedVat"`
 	Description string `json:"description"`
 	Quantity    int64  `json:"quantity"`
 	UnitPrice   int64  `json:"unitPrice"`
@@ -150,6 +154,7 @@ type InvoiceLine struct {
 	DiscountBp  int    `json:"discountBp"`
 	ProductID   *int64 `json:"productId"`
 	AccountID   *int64 `json:"accountId"`
+	creditsLine int64  // on a line of a credit note: the invoice line it takes back
 }
 
 // Payment is money received against an invoice.
@@ -159,29 +164,32 @@ type Payment struct {
 	Amount  int64  `json:"amount"`
 	By      string `json:"by"`
 	BankTxn *int64 `json:"bankTxnId"`
+	Kind    string `json:"kind"` // payment, refund or advance
 }
 
 // Invoice is the detail view.
 type Invoice struct {
 	InvoiceRow
-	RatePpm    int64         `json:"ratePpm"`
-	CreditOf   *int64        `json:"creditOf"`
-	CreditedBy *int64        `json:"creditedBy"`
-	EntryID    *int64        `json:"entryId"`
-	Note       string        `json:"note"`
-	Revision   int           `json:"version"`
-	CreatedBy  string        `json:"createdBy"`
-	CreatedAt  string        `json:"createdAt"`
-	Kid        string        `json:"kid"`
-	BaseClaim  int64         `json:"baseClaim"`
-	BaseSettle int64         `json:"baseSettled"`
-	Reference  string        `json:"customerNumber"`
-	CreditOfNo string        `json:"creditOfNumber"`
-	Lines      []InvoiceLine `json:"lines"`
-	Payments   []Payment     `json:"payments"`
-	Trail      []AuditRow    `json:"trail"`
-	Reminders  []Reminder    `json:"reminders"`
-	Warnings   []string      `json:"warnings,omitempty"`
+	RatePpm     int64           `json:"ratePpm"`
+	CreditOf    *int64          `json:"creditOf"`
+	CreditedBy  *int64          `json:"creditedBy"`
+	EntryID     *int64          `json:"entryId"`
+	Note        string          `json:"note"`
+	Revision    int             `json:"version"`
+	CreatedBy   string          `json:"createdBy"`
+	CreatedAt   string          `json:"createdAt"`
+	Kid         string          `json:"kid"`
+	BaseClaim   int64           `json:"baseClaim"`
+	BaseSettle  int64           `json:"baseSettled"`
+	Reference   string          `json:"customerNumber"`
+	CreditOfNo  string          `json:"creditOfNumber"`
+	Lines       []InvoiceLine   `json:"lines"`
+	Payments    []Payment       `json:"payments"`
+	Trail       []AuditRow      `json:"trail"`
+	CreditNotes []CreditNoteRef `json:"creditNotes"`
+	Advance     int64           `json:"customerAdvance"` // what the customer has paid in advance, NOK
+	Reminders   []Reminder      `json:"reminders"`
+	Warnings    []string        `json:"warnings,omitempty"`
 }
 
 func getInvoice(c *Ctx) (any, error) {
@@ -345,9 +353,9 @@ func saveLines(db DB, id int64, lines []InvoiceLine) error {
 		if code == "" {
 			code = vatCodeForBp(l.VatBp)
 		}
-		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT id FROM accounts WHERE code=?)))`,
-			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, l.Unit, l.DiscountBp, l.ProductID, l.AccountID, codeRevenue); err != nil {
+		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id,credits_line_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT id FROM accounts WHERE code=?)),NULLIF(?,0))`,
+			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, l.Unit, l.DiscountBp, l.ProductID, l.AccountID, codeRevenue, l.creditsLine); err != nil {
 			return err
 		}
 	}
@@ -502,88 +510,6 @@ func issueInvoice(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return loadInvoice(c.db, id, c.today)
-}
-
-// creditInvoice issues a full credit note against an unpaid issued invoice.
-func creditInvoice(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	var in struct {
-		Date   string `json:"date"`
-		Reason string `json:"reason"`
-	}
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	inv, err := loadInvoice(c.db, id, c.today)
-	if err != nil {
-		return nil, err
-	}
-	if inv.Kind != "invoice" || inv.Status != "issued" || inv.Paid != 0 || inv.Fees != 0 {
-		return nil, fail(409, "notCreditable", "Only an issued invoice without payments can be credited in full.")
-	}
-	if in.Date == "" {
-		in.Date = c.today
-	}
-	v := fieldErrors{}
-	period, err := checkPostingDate(c.db, in.Date, v)
-	if err != nil {
-		return nil, err
-	}
-	in.Reason = strings.TrimSpace(in.Reason)
-	if in.Reason == "" {
-		v.add("reason", "Give a reason for the credit note.")
-	}
-	if e := v.err(); e != nil {
-		return nil, e
-	}
-	number, err := nextNumber(c.db, "credit", "CN", 6)
-	if err != nil {
-		return nil, err
-	}
-	res, err := c.db.Exec(`INSERT INTO invoices(number,kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,credit_of,note,created_by,created_at,updated_at)
-VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.CustomerID, in.Date, in.Date, inv.Currency, inv.RatePpm, -inv.Net, -inv.Vat, -inv.Gross, id, in.Reason, c.user.ID, c.stamp(), c.stamp())
-	if err != nil {
-		return nil, err
-	}
-	cid, _ := res.LastInsertId()
-	neg := make([]InvoiceLine, len(inv.Lines))
-	for i, l := range inv.Lines {
-		neg[i] = InvoiceLine{Description: l.Description, Quantity: -l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: -l.Net, Vat: -l.Vat, VatCode: l.VatCode,
-			Unit: l.Unit, DiscountBp: l.DiscountBp, ProductID: l.ProductID, AccountID: l.AccountID}
-	}
-	if err := saveLines(c.db, cid, neg); err != nil {
-		return nil, err
-	}
-	orig, err := loadEntry(c.db, *inv.EntryID)
-	if err != nil {
-		return nil, err
-	}
-	mirror := make([]postLine, len(orig.Rows))
-	for i, l := range orig.Rows {
-		mirror[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit}
-	}
-	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: "Credit note " + number + " for " + inv.Number,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "credit_note", SourceID: &cid, UserID: c.user.ID, CustomerID: inv.CustomerID}, mirror)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
-		return nil, err
-	}
-	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',credited_amount=gross,base_settled=base_claim,version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
-		return nil, err
-	}
-	if err := c.audit("invoice.credit", "invoice", id, inv.Number+" credited by "+number+": "+in.Reason); err != nil {
-		return nil, err
-	}
-	if err := c.audit("invoice.issue", "invoice", cid, number); err != nil {
-		return nil, err
-	}
-	c.status = 201
-	return loadInvoice(c.db, cid, c.today)
 }
 
 func mustInvoice(c *Ctx, id int64) *Invoice {
