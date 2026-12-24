@@ -422,9 +422,9 @@ func (c *Ctx) pickList() (any, error) {
 		if e != nil {
 			return nil, e
 		}
-		productTitle, sku := "", ""
+		productTitle, sku, ean := "", "", ""
 		if p, e := recordByID(db, s.Rec.Org, str(s.Rec.Data, "product")); e == nil {
-			productTitle, sku = p.Title, str(p.Data, "sku")
+			productTitle, sku, ean = p.Title, str(p.Data, "sku"), productEAN(p.Data)
 		}
 		orderTitle := ""
 		if o, e := recordByID(db, s.Rec.Org, s.Rec.Parent); e == nil {
@@ -433,7 +433,7 @@ func (c *Ctx) pickList() (any, error) {
 		for _, l := range lines {
 			l["shipmentTitle"], l["status"], l["delivery"] = s.Rec.Title, s.Rec.Status, firstNonEmpty(str(s.Rec.Data, "delivery"), str(s.Rec.Data, "number"), s.Rec.ID)
 			l["order"], l["orderTitle"], l["site"] = s.Rec.Parent, orderTitle, str(s.Rec.Data, "site")
-			l["product"], l["productTitle"], l["sku"], l["ean"] = str(s.Rec.Data, "product"), productTitle, sku, eanOf(sku)
+			l["product"], l["productTitle"], l["sku"], l["ean"] = str(s.Rec.Data, "product"), productTitle, sku, ean
 			l["aisle"] = strings.SplitN(str(l, "bin"), "-", 2)[0]
 			rows = append(rows, l)
 		}

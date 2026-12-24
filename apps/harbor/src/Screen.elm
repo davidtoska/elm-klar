@@ -49,6 +49,9 @@ type Screen
     | ShowPrint
     | ShowPurchases
     | ShowPurchase
+    | ShowProducts
+    | ShowProduct
+    | ShowProductForm
 
 
 screenOf : User -> Route -> Screen
@@ -67,6 +70,15 @@ screenOf user route =
 
 allowedScreen : User -> Route -> Screen
 allowedScreen user route =
+    let
+        -- The catalogue's counts need sales.read; a customer, a supplier and the administrator keep the plain list.
+        catalogue page =
+            if List.member "sales.read" user.permissions && not (List.member user.actor.role [ "customer", "supplier" ]) then
+                page
+
+            else
+                ShowRecords
+    in
     case route.page of
         Route.Home ->
             if List.member user.actor.role [ "customer", "supplier" ] then
@@ -151,6 +163,9 @@ allowedScreen user route =
         Route.Kind "purchases" ->
             ShowPurchases
 
+        Route.Kind "products" ->
+            catalogue ShowProducts
+
         Route.Kind _ ->
             ShowRecords
 
@@ -181,8 +196,17 @@ allowedScreen user route =
         Route.Item "shipments" _ ->
             ShowShipment
 
+        Route.Item "products" "new" ->
+            catalogue ShowProductForm
+
+        Route.Item "products" _ ->
+            catalogue ShowProduct
+
         Route.Item _ _ ->
             ShowRecords
+
+        Route.Edit "products" _ ->
+            catalogue ShowProductForm
 
         Route.Edit _ _ ->
             ShowCustomerForm

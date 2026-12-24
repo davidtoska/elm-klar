@@ -28,6 +28,7 @@ func contract() Object {
 			{"path": "/workspace", "methods": []string{"GET"}, "get": "{actor,counts,snapshot,fixture,clock,pollSeconds}"},
 			{"path": "/files/{record}/stage", "methods": []string{"POST"}, "post": "multipart file,uploadID,revision; 25 MiB; returns staged attachment Outcome"},
 			{"path": "/files/{attachment}", "methods": []string{"GET"}, "get": "authorized attached bytes with attachment disposition"},
+			{"path": "/categories", "methods": []string{"GET"}, "get": "{items:[{id,parent,nameEn,nameNb,path,count}],total}; the products list takes branch=<category id>"},
 			{"path": "/stock-levels", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; stock.read"},
 			{"path": "/batches", "methods": []string{"GET"}, "get": "{items,total,page,pageSize}; stock.read"},
 			{"path": "/movements", "methods": []string{"GET"}, "get": "scrolling: {items,total,offset,limit,sum}; stock.read"},

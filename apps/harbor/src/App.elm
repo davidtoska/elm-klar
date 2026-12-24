@@ -327,6 +327,9 @@ searchBox model =
         Just Screen.ShowInvoices ->
             Just "invoices-search"
 
+        Just Screen.ShowProducts ->
+            Just "products-search"
+
         Just Screen.ShowSearch ->
             Just "search-all"
 
@@ -367,6 +370,9 @@ createAction model =
         Just Screen.ShowInvoices ->
             model.pages.invoices.create
 
+        Just Screen.ShowProducts ->
+            Desk.createProduct model.pages.desk
+
         _ ->
             Nothing
 
@@ -375,17 +381,20 @@ createAction model =
 -}
 editHref : Model -> Maybe String
 editHref model =
-    case ( screen model, model.route.page ) of
-        ( Just Screen.ShowCustomer, Route.Item kind id ) ->
-            Remote.toMaybe model.detail
-                |> Maybe.andThen
-                    (\detail ->
-                        if List.any (\action -> action.id == "edit") detail.actions then
-                            Just (Route.href { org = model.route.org, page = Route.Edit kind id })
+    let
+        edit actions =
+            if List.any (\action -> action.id == "edit") actions then
+                Just (Route.href { org = model.route.org, page = Route.Edit (Route.kind model.route) (Route.record model.route) })
 
-                        else
-                            Nothing
-                    )
+            else
+                Nothing
+    in
+    case screen model of
+        Just Screen.ShowCustomer ->
+            Remote.toMaybe model.detail |> Maybe.andThen (.actions >> edit)
+
+        Just Screen.ShowProduct ->
+            Remote.toMaybe model.pages.desk.product |> Maybe.andThen (.actions >> edit)
 
         _ ->
             Nothing

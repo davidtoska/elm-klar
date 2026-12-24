@@ -39,6 +39,9 @@ names kind =
         "stock" ->
             [ "below", "held" ]
 
+        "products" ->
+            [ "branch", "status", "quick", "supplier" ]
+
         _ ->
             []
 

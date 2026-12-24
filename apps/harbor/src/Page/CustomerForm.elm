@@ -166,6 +166,7 @@ valuesOf c =
 
 type alias Model =
     { id : String
+    , visit : Int
     , form : Form.State ()
     , base : Remote Customer
     , latest : Remote Customer
@@ -233,11 +234,13 @@ fieldKey id =
             "accountManager"
 
 
-{-| `id` is "" for a new customer; an edit asks for the stored one first.
+{-| `id` is "" for a new customer; an edit asks for the stored one first. `visit` is new for every
+form, so that a second customer does not reuse the command ids of the first.
 -}
-init : (String -> String) -> String -> ( Model, Cmd Msg )
-init scope id =
+init : (String -> String) -> Int -> String -> ( Model, Cmd Msg )
+init scope visit id =
     ( { id = id
+      , visit = visit
       , form = Form.init form
       , base =
             if id == "" then
@@ -370,7 +373,7 @@ update ctx scope msg model =
 
 commandKey : Context -> Model -> String -> String
 commandKey ctx model part =
-    ctx.keySeed ++ "-customer-" ++ model.id ++ "-" ++ String.fromInt model.sequence ++ "-" ++ part
+    String.join "-" [ ctx.keySeed, "customer", String.fromInt model.visit, model.id, String.fromInt model.sequence, part ]
 
 
 finish : Context -> Model -> Result Failure Outcome -> ( Model, Cmd Msg )

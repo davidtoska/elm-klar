@@ -198,6 +198,7 @@ loadPage model =
                         case model.customerForm of
                             Nothing ->
                                 Page.CustomerForm.init (scoped model)
+                                    generation
                                     (if page == Route.Item "customers" "new" then
                                         ""
 
@@ -625,8 +626,8 @@ paletteDid out model =
                     else
                         name
             in
-            if kind == "customers" then
-                ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org "customers" "new")) )
+            if List.member kind [ "customers", "products" ] then
+                ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "new")) )
 
             else
                 -- The form is the one the list page has: go there, and `openWanted` opens it.
@@ -701,6 +702,7 @@ signedIn user model =
                 , previousActor = Just user.actor
                 , route = route
                 , settings = settings
+                , shell = AppShell.setPage (View.navigation { model | session = Remote.Loaded user }) (Route.kind route) model.shell
                 , command = Command.keepFor same model.command
                 , guard = LeaveGuard.setDirty "editor" (same && Command.isDirty model.command) model.guard
             }

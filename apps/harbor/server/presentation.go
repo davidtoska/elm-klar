@@ -59,7 +59,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	if kind == "shipments" {
 		// What a scan of the product reads as, for the count on the shipment's page.
 		if product, e := authorized(s.store.db, a, str(record.Data, "product")); e == nil {
-			visible.Data["sku"], visible.Data["ean"] = str(product.Data, "sku"), eanOf(str(product.Data, "sku"))
+			visible.Data["sku"], visible.Data["ean"] = str(product.Data, "sku"), productEAN(product.Data)
 		}
 	}
 	facts, sections := s.presentation(a, visible)
@@ -82,6 +82,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	}
 	if kind == "quotations" && a.Role != "customer" {
 		if out["view"], e = quotationView(s.store.db, a.Org, record, clock()); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "products" {
+		if out["view"], e = productView(s.store.db, a, record); e != nil {
 			return nil, e
 		}
 	}

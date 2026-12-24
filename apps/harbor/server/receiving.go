@@ -23,7 +23,7 @@ type receiveInput struct {
 // least one unit (plan section 5 F).
 func overTolerance(open int64) int64 { return max(1, open*2/100) }
 
-// eanOf is the EAN-13 of a product: Harbor's products have no printed barcode, so the code is
+// eanOf is the EAN-13 a product gets when it is given none (productEAN, products.go): the code is
 // derived from the SKU (prefix 70, eight digits of a hash, the check digit).
 func eanOf(sku string) string {
 	h := fnv.New32a()
@@ -194,8 +194,8 @@ func (c *Ctx) scanRoute() (any, error) {
 			return nil, e
 		}
 		for _, p := range products {
-			if sku := str(p.Data, "sku"); sku != "" && (strings.EqualFold(sku, code) || eanOf(sku) == code) {
-				return Object{"product": p.ID, "sku": sku, "title": p.Title, "ean": eanOf(sku)}, nil
+			if sku := str(p.Data, "sku"); sku != "" && (strings.EqualFold(sku, code) || productEAN(p.Data) == code) {
+				return Object{"product": p.ID, "sku": sku, "title": p.Title, "ean": productEAN(p.Data)}, nil
 			}
 		}
 	}
@@ -272,7 +272,7 @@ func (c *Ctx) receivingList() (any, error) {
 				el := expectedLine{ID: str(line, "id"), Product: str(line, "product"), Expected: open, Due: str(line, "due")}
 				if p, e := recordByID(db, c.a.Org, el.Product); e == nil {
 					el.Title, el.SKU = p.Title, str(p.Data, "sku")
-					el.EAN = eanOf(el.SKU)
+					el.EAN = productEAN(p.Data)
 				}
 				item.Open += open
 				item.Lines = append(item.Lines, el)
@@ -287,7 +287,7 @@ func (c *Ctx) receivingList() (any, error) {
 			item.Open = num(r.Data, "quantity")
 			item.Due = firstString(r.Data, "due", "expected")
 			if p, e := recordByID(db, c.a.Org, str(r.Data, "product")); e == nil {
-				item.Lines = append(item.Lines, expectedLine{ID: "line-1", Product: p.ID, Title: p.Title, SKU: str(p.Data, "sku"), EAN: eanOf(str(p.Data, "sku")), Expected: item.Open})
+				item.Lines = append(item.Lines, expectedLine{ID: "line-1", Product: p.ID, Title: p.Title, SKU: str(p.Data, "sku"), EAN: productEAN(p.Data), Expected: item.Open})
 			}
 		}
 		if item.Open <= 0 || (item.Due != "" && item.Due > to) || (from != "" && item.Due != "" && item.Due < from) {

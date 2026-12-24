@@ -100,6 +100,15 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H28 notes (catalogue)
+
+- `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
+- Library request: with `Splitter.stackBelow` every pane is as high as the splitter, so on a phone a short navigator fills the first screen and the list starts below it. A height for a pane when stacked (or "as high as its content") would fix it.
+- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form is a function of the language instead.
+- `Form.setCurrency` made one currency field govern two amounts in three lines.
+- Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
+- The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).
+
 ## H25 notes (people, matrix, audit)
 
 - `Spec.shownWhen` with a mode the form is built for gave six dialogs from one `Form.Spec`; `ConfirmDialog.body` takes a field of the same form.

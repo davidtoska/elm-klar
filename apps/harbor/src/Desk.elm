@@ -1,12 +1,15 @@
-module Desk exposing (Env, Model, Msg, Out(..), decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), createProduct, decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
 -}
 
 import Api exposing (Failure)
+import Api.Catalog exposing (Product)
 import Api.Finance exposing (Invoice)
+import Api.Records exposing (Action)
 import Context exposing (Context)
+import Dict
 import Html exposing (Html)
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
@@ -17,6 +20,9 @@ import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
 import Page.People
+import Page.Product
+import Page.ProductForm
+import Page.Products
 import Page.Reports
 import Page.Search
 import Page.Work
@@ -24,6 +30,8 @@ import Route
 import Screen exposing (Screen(..))
 
 
+{-| `visits` counts the product forms opened, for command ids that are never used twice.
+-}
 type alias Model =
     { audit : Page.Audit.Model
     , discussion : Discussion.Model
@@ -31,8 +39,13 @@ type alias Model =
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
     , people : Page.People.Model
+    , product : Remote Product
+    , productForm : Maybe Page.ProductForm.Model
+    , productTabs : Page.Product.Model
+    , products : Page.Products.Model
     , reports : Page.Reports.Model
     , search : Page.Search.Model
+    , visits : Int
     , work : Page.Work.Model
     }
 
@@ -44,6 +57,10 @@ type Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
     | PeopleMsg Page.People.Msg
+    | ProductFormMsg Page.ProductForm.Msg
+    | ProductMsg Page.Product.Msg
+    | ProductReply String (Result Failure Product)
+    | ProductsMsg Page.Products.Msg
     | ReportsMsg Page.Reports.Msg
     | SearchMsg Page.Search.Msg
     | WorkMsg Page.Work.Msg
@@ -70,11 +87,12 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, search = Page.Search.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
-offer, and their portal pages): it follows the address and is drawn by them.
+offer, and their portal pages): it follows the address and is drawn by them. It is called after every
+load, so a product form that was left is dropped here too.
 -}
 discuss : Env -> Screen -> Model -> ( Model, Cmd Msg )
 discuss env screen model =
@@ -90,7 +108,19 @@ discuss env screen model =
                 Nothing
     in
     Discussion.enter env.scope path model.discussion
-        |> Tuple.mapBoth (\d -> { model | discussion = d }) (Cmd.map DiscussionMsg)
+        |> Tuple.mapBoth
+            (\d ->
+                { model
+                    | discussion = d
+                    , productForm =
+                        if screen == ShowProductForm then
+                            model.productForm
+
+                        else
+                            Nothing
+                }
+            )
+            (Cmd.map DiscussionMsg)
 
 
 discussion : Context -> (Msg -> msg) -> Model -> { view : Html msg, count : Int }
@@ -98,9 +128,16 @@ discussion ctx toMsg model =
     { view = Discussion.view ctx model.discussion |> Html.map (DiscussionMsg >> toMsg), count = Discussion.count model.discussion }
 
 
+{-| The server's form for a new product, when the person may add one.
+-}
+createProduct : Model -> Maybe Action
+createProduct model =
+    model.products.create
+
+
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion
+    Discussion.isDirty model.discussion || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -121,6 +158,41 @@ enter env screen model =
 
         ShowPeople ->
             Page.People.enter env.scope env.query (again model.people) |> peopleDid model |> Just
+
+        ShowProducts ->
+            Page.Products.enter env.scope env.query (again model.products) |> productsDid model |> Just
+
+        ShowProduct ->
+            Just
+                ( { model
+                    | product = fresh .id env.record model.product
+                    , productTabs =
+                        if (Remote.toMaybe model.product |> Maybe.map .id) == Just env.record then
+                            model.productTabs
+
+                        else
+                            Page.Product.init
+                  }
+                , Api.get (env.scope ("products/" ++ env.record)) Api.Catalog.productDecoder (ProductReply env.record)
+                , Stay
+                )
+
+        ShowProductForm ->
+            let
+                id =
+                    if env.record == "new" then
+                        ""
+
+                    else
+                        env.record
+            in
+            -- The form is made once per visit of its address; the timer leaves it alone.
+            if Maybe.map .id model.productForm == Just id then
+                Just ( model, Cmd.none, Stay )
+
+            else
+                Page.ProductForm.init env.scope (String.join "-" [ env.ctx.keySeed, "product", String.fromInt model.visits ]) id
+                    |> (\( form, cmd ) -> Just ( { model | productForm = Just form, visits = model.visits + 1 }, Cmd.map ProductFormMsg cmd, Stay ))
 
         ShowReport name ->
             Page.Reports.enter env.scope name env.query model.reports
@@ -156,6 +228,9 @@ queryChanged env screen model =
 
         ShowPeople ->
             Page.People.enter env.scope env.query model.people |> peopleDid model |> Just
+
+        ShowProducts ->
+            Page.Products.enter env.scope env.query model.products |> productsDid model |> Just
 
         _ ->
             Nothing
@@ -197,6 +272,22 @@ peopleDid model ( people, cmd, out ) =
 
         Page.People.SignedOut failure ->
             SignedOut failure
+    )
+
+
+productsDid : Model -> ( Page.Products.Model, Cmd Page.Products.Msg, Page.Products.Out ) -> ( Model, Cmd Msg, Out )
+productsDid model ( products, cmd, out ) =
+    ( { model | products = products }
+    , Cmd.map ProductsMsg cmd
+    , case out of
+        Ok (Just query) ->
+            Replace query
+
+        Ok Nothing ->
+            Stay
+
+        Err () ->
+            SignedOut (Failure 401 "unauthenticated" "" Dict.empty)
     )
 
 
@@ -305,6 +396,42 @@ update env msg model =
                     SignedOut failure
             )
 
+        ProductsMsg inner ->
+            Page.Products.update env.scope inner model.products |> productsDid model
+
+        ProductMsg inner ->
+            Page.Product.update inner model.productTabs |> (\( tabs, cmd ) -> ( { model | productTabs = tabs }, Cmd.map ProductMsg cmd, Stay ))
+
+        ProductReply id result ->
+            if id /= env.record then
+                ( model, Cmd.none, Stay )
+
+            else
+                settled (\remote -> { model | product = remote }) model model.product result
+
+        ProductFormMsg inner ->
+            case model.productForm of
+                Just form ->
+                    let
+                        ( next, cmd, exit ) =
+                            Page.ProductForm.update env.ctx env.scope inner form
+                    in
+                    ( { model | productForm = Just next }
+                    , Cmd.map ProductFormMsg cmd
+                    , case exit of
+                        Just (Page.ProductForm.SavedProduct id) ->
+                            Open (Route.href (Route.forRecord env.ctx.user.actor.org "products" id))
+
+                        Just (Page.ProductForm.Unauthenticated failure) ->
+                            SignedOut failure
+
+                        Nothing ->
+                            Stay
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, Stay )
+
         InvoiceReply id result ->
             if id /= env.record then
                 ( model, Cmd.none, Stay )
@@ -352,6 +479,9 @@ target screen model =
     case screen of
         ShowInvoice ->
             Remote.toMaybe model.invoice |> Maybe.map (\invoice -> { kind = "invoices", record = invoice.id, revision = invoice.revision })
+
+        ShowProduct ->
+            Remote.toMaybe model.product |> Maybe.map (\product -> { kind = "products", record = product.id, revision = product.revision })
 
         ShowWork ->
             Page.Work.target model.work
@@ -426,6 +556,15 @@ view ctx toMsg config scope screen model =
 
         ShowPeople ->
             Page.People.view ctx model.people |> Html.map (PeopleMsg >> toMsg)
+
+        ShowProducts ->
+            Page.Products.view ctx (ProductsMsg >> toMsg) scope model.products
+
+        ShowProduct ->
+            Page.Product.view ctx { toMsg = ProductMsg >> toMsg, command = config.command, refresh = config.refresh, editor = config.editor, blocked = config.blocked } model.productTabs model.product
+
+        ShowProductForm ->
+            Maybe.map (Page.ProductForm.view ctx (ProductFormMsg >> toMsg)) model.productForm |> Maybe.withDefault (Html.text "")
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)

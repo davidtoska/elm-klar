@@ -228,21 +228,7 @@ func (o Operation) create(kind string) (Record, error) {
 		status = "received"
 		data = Object{"customer": c.ID, "product": p.ID, "price": num(p.Data, "price"), "quantity": q, "currency": str(p.Data, "currency"), "due": due, "notes": f["notes"]}
 	case "products":
-		price, e := positive(f, "price", 100000000)
-		if e != nil {
-			return Record{}, e
-		}
-		if !contains([]string{"NOK", "EUR"}, f["currency"]) {
-			return Record{}, invalid("currency", "Choose NOK or EUR.")
-		}
-		var n int
-		if e = o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='products' AND number=?`, o.actor.Org, f["sku"]).Scan(&n); e != nil {
-			return Record{}, e
-		}
-		if n > 0 {
-			return Record{}, invalid("sku", "This SKU already exists.")
-		}
-		data = Object{"sku": f["sku"], "price": price, "currency": f["currency"], "unit": "kit"}
+		return o.createProduct()
 	case "incidents":
 		status = "open"
 		if f["target"] != "" {
@@ -303,6 +289,8 @@ func (o Operation) change(r Record) (Record, error) {
 		return o.bulk(r)
 	case "customers":
 		return o.changeCustomer(r)
+	case "products":
+		return o.changeProduct(r)
 	case "requests":
 		switch a {
 		case "edit":

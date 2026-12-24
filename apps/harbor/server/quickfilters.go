@@ -113,6 +113,10 @@ var quickFilters = map[string]map[string]condition{
 		"promised": fixed(orderedPurchase),
 	},
 	"invoices": {"open": fixed(openReceivableSQL)},
+	"products": {
+		"active": fixed(`status='active'`),
+		"below":  fixed(`(status='active' AND ` + productBelowSQL + `)`),
+	},
 	"shipments": {
 		"pick-today": mine(`status IN ('planned','picking') AND date<=?`, onDay(0)),
 		"short-week": mine(`instr(flags,' short ')>0 AND date>=?`, func() any { return weekStart(clock().UTC()).Format("2006-01-02") }),

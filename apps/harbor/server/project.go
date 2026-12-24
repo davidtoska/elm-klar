@@ -254,13 +254,14 @@ func flagsFor(r Record) string {
 // recordNumber is the number a record keeps, or the one it is given: the SKU, the invoice
 // reference, `data.number`, a number at the start of the title, else the kind's next number.
 func recordNumber(db DB, r *Record, number string) (string, error) {
+	d := r.Data
+	if r.Kind == "products" && str(d, "sku") != "" {
+		return str(d, "sku"), nil // the SKU can be edited, and the number follows it
+	}
 	if number != "" {
 		return number, nil
 	}
-	d := r.Data
 	switch {
-	case r.Kind == "products" && str(d, "sku") != "":
-		return str(d, "sku"), nil
 	case r.Kind == "invoices" && str(d, "reference") != "":
 		return str(d, "reference"), nil
 	case str(d, "number") != "":

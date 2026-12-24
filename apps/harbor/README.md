@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H28, catalogue)
+
+Server: `server/products.go` (create, edit, discontinue, substitutes, reorder points), `server/productview.go` (`GET P/categories`, the list's columns and its `branch`, `supplier` and `quick=below` filters, the product page's `view`). A product's own `ean` is now the code the receiving and picking scan reads; without one it is made from the SKU, as before. Client: `Page/Products.elm`, `Page/Product.elm`, `Page/ProductForm.elm`, `Api/Catalog.elm`, `Copy/Catalog.elm`, wired through `Desk`.
+Tests: `-run 'TestCategory|TestProduct'`, elm-test `ProductFormTest` (2), `scripts/browser-catalogue.test.mjs` (4: tree and deep link, the empty form and a taken SKU, a 409 with the merge, discontinue).
+
 ## Status (H27, order entry, amendment, credit hold)
 
 Server (`server/orderentry.go`): order commands `create`, `copy`, `amend-lines`, `confirm` and `release-credit`. An accepted quotation meets the same credit rule as `confirm`. The order detail carries `view.edit` (the lines for the grid) while they can be changed. Client: `Page/Lines.elm` serves the quotation and the order; a line can now be removed; when somebody else saved first the typed values stay, the alert lists what they changed, and "Reapply my changes" merges the two (`Lines.replay`). The key of a save now names the document and its revision: before, the first save of a second document in one session could be refused as a reused key. Tests: `-run 'TestConfirmOverCredit|TestReleaseCredit|TestAmend|TestCopyOrder'`, four `Lines.replay` cases in `tests/LinesTest.elm`, `scripts/browser-orders.test.mjs` (J18, J3, order entry).

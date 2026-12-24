@@ -151,7 +151,7 @@ func (o Operation) resolveLines(customer Record, old map[string]Object, input []
 			continue
 		}
 		if p.Status != "active" {
-			problems[lineKey(n, "product")] = p.Title + " is discontinued."
+			problems[lineKey(n, "product")] = p.Title + " is discontinued." + o.insteadOf(p)
 		}
 		if !sites[in.Site] {
 			problems[lineKey(n, "site")] = "Choose one of the customer's sites."

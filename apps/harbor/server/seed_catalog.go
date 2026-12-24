@@ -109,7 +109,7 @@ func (g *gen) productList() {
 			unit = "kit"
 		}
 		data := Object{"sku": p.sku, "unit": unit, "price": p.price, "cost": p.cost, "currency": "NOK", "category": p.leaf.Path, "vatBp": p.vat,
-			"ean": ean13(fmt.Sprintf("70%010d", 5_000_000_000+int64(i)*37+int64(g.oi))), "preferredSupplier": p.supplier, "weightKg": 2 + i%19}
+			"ean": eanOf(p.sku), "preferredSupplier": p.supplier, "weightKg": 2 + i%19}
 		status := "active"
 		if p.discontinued {
 			status = "discontinued"

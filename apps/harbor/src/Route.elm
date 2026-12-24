@@ -30,6 +30,8 @@ module Route exposing
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
+    #/harbor/products/new          Item "products" "new"      (the product form, H28)
+    #/harbor/products/p-1/edit     Edit "products" "p-1"      (the product form, H28)
     #/harbor/stock                 Kind "stock"  (stock levels, H16)
     #/harbor/stock/harbor-b1       Item "stock" "harbor-b1"  (a batch; `#/harbor/stock/batches/harbor-b1` reads the same)
     #/harbor/movements             Kind "movements"  (the stock ledger; `#/harbor/stock/movements` too)
@@ -246,6 +248,9 @@ pageOf segments =
 
         [ "customers", id, "edit" ] ->
             Edit "customers" id
+
+        [ "products", id, "edit" ] ->
+            Edit "products" id
 
         _ ->
             NotFound (String.join "/" segments)

@@ -70,7 +70,7 @@ func (s *Server) export(r *http.Request, a Actor) (any, error) {
 const exportRows = 100000
 
 // exportKinds are the record kinds `P/{kind}/export.csv` answers for besides the ledger lists.
-var exportKinds = []string{"orders", "customers", "invoices", "requests", "quotations", "purchases"}
+var exportKinds = []string{"orders", "customers", "invoices", "requests", "quotations", "purchases", "products"}
 
 // money writes minor units as a plain decimal with a dot.
 func money(minor int64) string {

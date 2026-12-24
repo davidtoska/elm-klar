@@ -247,6 +247,13 @@ test('C5 Customers: a duplicate organisation number lands on its field; a valid 
   await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")', 'the new customer page');
   const list = await getApi(server.url, session, 'customers?q=Browser%20Fjell');
   assert.equal(list.body.total, 1);
+  // One more customer from the same page: a new command, not a repeat of the first one's id.
+  await page.navigate(`${server.url}/#/harbor/customers/new`);
+  await page.wait(`document.querySelector('#${name}')?.value === ''`, 'an empty form');
+  await page.text(`#${name}`, 'Browser Skog AS');
+  await page.text(`#${orgNumber}`, '987654031');
+  await page.click('#customer-save');
+  await page.wait('document.querySelector("h1")?.textContent === "Browser Skog AS"', 'the second customer');
 }));
 
 const clickTab = (page, label) => page.evaluate(`[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim().startsWith(${JSON.stringify(label)}))?.click()`);

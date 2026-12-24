@@ -459,6 +459,10 @@ func recordList(a Actor, kind string) *List {
 		l.Filters["lostReason"] = equalsFilter(lostReasonSQL)
 		l.Filters["createdFrom"], l.Filters["createdTo"] = dayFilter("substr(created,1,10)", ">="), dayFilter("substr(created,1,10)", "<=")
 	}
+	if kind == "products" {
+		l.Filters["branch"] = inBranch
+		l.Filters["supplier"] = equalsFilter("json_extract(data,'$.preferredSupplier')")
+	}
 	if kind == "memberships" {
 		l.Filters["role"] = equalsFilter("json_extract(data,'$.role')")
 	}
@@ -511,6 +515,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "quotations" {
 		if page.Items, e = quotationRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "products" && a.Role != "customer" && a.Role != "supplier" {
+		if page.Items, e = productRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
 		}
 	}

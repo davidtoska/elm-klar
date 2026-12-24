@@ -129,6 +129,8 @@ func actionCatalog(kind string) []Action {
 		return []Action{action("apply", "Apply captured reassignment", "Process exactly the reviewed task identities. Changed or inaccessible tasks fail individually; successful effects are not repeated.", "planner manager", "prepared|partial", reasonField), action("cancel", "Cancel remaining work", "Already completed assignments remain in history.", "planner manager", "prepared|partial", reasonField)}
 	case "customers":
 		return customerActions()
+	case "products":
+		return productActions()
 	case "requests":
 		return []Action{
 			action("edit", "Edit request", "Preserve the original in version history; explicitly save your interpretation.", "sales customer", "received|qualified|clarification needed", field("title", "Title", "").is("text"), field("quantity", "Quantity", "").is("quantity"), dateField, multiline("notes", "Requirements", "Keep uncertainties explicit.").is("multiline")),
@@ -282,7 +284,7 @@ func createAction(kind string) (Action, bool) {
 	case "requests":
 		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer system", "", field("title", "Request title", "").is("text"), field("customer", "Customer", "").lookup("customers"), field("product", "Product", "").lookup("products"), quantityField, dateField, multiline("notes", "Requirements", "").is("multiline")), true
 	case "products":
-		return action("create", "New product", "Store a price snapshot in integer minor units.", "procurement manager", "", field("title", "Product name", "").is("text"), field("sku", "SKU", "Unique within this organization.").is("text"), field("price", "Price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice")), true
+		return entry("create", text("New product", "Nytt produkt"), text("Add a product to the catalogue. Its price is the standard price from today.", "Legg et produkt til katalogen. Prisen er standardprisen fra i dag."), "procurement manager", "", productFields()...), true
 	case "incidents":
 		return action("create", "Report incident", "The incident alone does not release or quarantine stock.", "sales warehouse quality planner customer", "", field("title", "Incident title", "").is("text"), optional("target", "Related record", "").is("text"), multiline("notes", "Evidence and impact", "").is("multiline")), true
 	case "work-items":

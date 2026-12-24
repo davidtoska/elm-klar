@@ -60,6 +60,7 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"availability", "sales.read", s.h(func(c *Ctx) (any, error) { return availabilityRoute(c.s.store.db, c.r.URL.Query(), c.a.Org) }))
 		app.Route("GET "+p+"replenishment", "supply.read", s.h((*Ctx).replenishmentList))
 		app.Route("POST "+p+"replenishment/commands", klar.SignedIn, s.replenishmentCommand)
+		app.Route("GET "+p+"categories", "sales.read", s.h((*Ctx).categories))
 		app.Route("GET "+p+"receiving", "stock.read", s.h((*Ctx).receivingList))
 		app.Route("GET "+p+"shipments/board", "delivery.read", s.h((*Ctx).deliveryBoard))
 		app.Route("GET "+p+"shipments/pick", "delivery.read", s.h((*Ctx).pickList))
