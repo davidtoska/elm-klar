@@ -305,6 +305,8 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 	} else if r.Kind == "credits" {
 		amount = num(r.Data, "amount")
 		target, facts = "credit", map[string]any{"total": majorNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), amount)}
+	} else if r.Kind == "price-changes" {
+		target, facts = "price change", priceFacts(db, r)
 	} else if facts, e = quotationFacts(db, r); e != nil {
 		return nil, e
 	}
@@ -476,4 +478,6 @@ func (g *gen) seedPolicies() {
 	put("policy-purchase-manager", "purchase", "Every purchase: manager", "manager", 1, all)
 	put("policy-purchase-finance", "purchase", "Purchase total over NOK 250 000: finance", "finance", 2, anyOf(cond("total", "gt", "250000")))
 	put("policy-credit-manager", "credit", "Credit over NOK 25 000: manager", "manager", 1, anyOf(cond("total", "gt", "25000")))
+	put("policy-price-commercial", "price change", "Price down more than 10 % or margin under 7.5 %: commercial", "commercial", 1,
+		anyOf(cond("decrease", "gt", "10"), cond("margin", "lt", "7.5")))
 }

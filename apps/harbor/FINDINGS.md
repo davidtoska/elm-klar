@@ -100,6 +100,13 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H37 notes (price lists)
+
+- `Grid.changes`, `Grid.rejected` and `Grid.accept` carried the whole save: one command with all typed prices, a refusal on its cell, and the good cells still typed. `computed` shows change and margin while the person types.
+- KLAR GAP: a `DataGrid` column has no width (`Table.minWidth` has no counterpart), so a product name is cut at 190 px while number columns have room to spare. Library request.
+- KLAR GAP: `Tabs` with nine categories scrolls sideways; the last ones are found only by scrolling. A menu of the tabs that do not fit would help. Library request (minor).
+- `Form.segmented` with four options cuts its texts to "Whole ..." at 390 px; use `Form.select` for more than three. Worth a line in the module's docs.
+
 ## H31 notes (returns, credit notes, incidents)
 
 - `Spec.step` with `Spec.rows` carried the three-step return. The title of a step and the `item` of rows are plain text, where a field has `label` that follows the language, so the spec is built again when the language changes. Library request (also from H28).

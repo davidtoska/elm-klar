@@ -1784,7 +1784,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   four H30 tests, `Form.Check.roundTrip`; browser J20. Done when: those pass; the cheapest late
   offer cannot be awarded and says why; awarding adds lines to that supplier's draft purchase.
   Run: `-run 'TestOffer|TestAward|TestLateOffer|TestSupplierOnTime'`.
-- [x] **H31 HASH31 Returns, credit notes, incidents.** Needs: H20. Server: return `set-dispositions`
+- [x] **H31 941510d5 Returns, credit notes, incidents.** Needs: H20. Server: return `set-dispositions`
   (restock posts a `return` movement into a `pending inspection` batch, scrap posts none and
   closes the quantity, replace adds an order line, credit prepares the credit note), credits
   `create` from an invoice with the credit policy step, incidents `create`, `resolve` with the
@@ -1838,11 +1838,14 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Tail (optional, in this order, only before the closing rule applies; H42 only when H37-H41 are done)
 
-- [ ] **H37 Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
+- [x] **H37 HASH Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
   `adjust`, `request-approval`, `approve`, publish at start and in the ticker,
   `P/price-lists/{id}/prices`. Client: `Page/PriceList.elm`. Tests: the four H37 tests; browser
   J23 (edit two cells and adjust +4 % on a category, request approval, Noor approves, an old
   quotation keeps its price). Done when: those pass.
+  Built as a record kind `price-changes` with `price_change_lines` in place of `price_versions`, so
+  number, history, approval and My work come as for every other record; published at start and every
+  minute. Pages: `#/price-lists/{id}` and `#/price-changes/{id}`.
 - [ ] **H38 Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
   Client: `Page/Counts.elm`, `Page/Count.elm`. Tests: the five H38 tests; browser J24. Done when:
   those pass; Sam never sees an expected quantity on an open count (asserted on the page text and

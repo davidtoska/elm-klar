@@ -172,6 +172,9 @@ CREATE TABLE saved_views(org TEXT NOT NULL, actor TEXT NOT NULL, list TEXT NOT N
 CREATE TABLE comments(id INTEGER PRIMARY KEY, org TEXT NOT NULL, record TEXT NOT NULL, visibility TEXT NOT NULL CHECK(visibility IN ('internal','shared')),
   parent INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, author_name TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX comments_record ON comments(org,record,id);`},
+	// The new prices of a price change (pricing.go); published, they are copied into `prices`.
+	{9, "price changes", `
+CREATE TABLE price_change_lines(org TEXT NOT NULL, change TEXT NOT NULL, product TEXT NOT NULL, price INTEGER NOT NULL, old INTEGER NOT NULL, PRIMARY KEY(org,change,product)) WITHOUT ROWID;`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

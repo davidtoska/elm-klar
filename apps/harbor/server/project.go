@@ -22,7 +22,7 @@ var numberPrefix = map[string]string{
 	"orders": "ORD-", "purchases": "PO-", "rfqs": "RFQ-", "offers": "OFF-", "stock": "LOT-",
 	"transfers": "TRF-", "shipments": "SHP-", "invoices": "INV-", "credits": "CN-", "returns": "RMA-",
 	"incidents": "INC-", "work-items": "TASK-", "projects": "PRJ-", "counts": "CNT-", "bookings": "BKG-",
-	"documents": "DOC-", "deliveries": "DEL-",
+	"documents": "DOC-", "deliveries": "DEL-", "price-changes": "PCH-",
 }
 
 const counterStart = 100001

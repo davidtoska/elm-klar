@@ -80,7 +80,7 @@ places ctx =
                        )
                 )
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
-            , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
+            , section "supply" [ "products", "price-lists", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "schedule", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
             , section "admin" [ "imports", "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
@@ -156,6 +156,9 @@ kindIcon kind =
         "notifications" ->
             Icon.bell
 
+        "price-lists" ->
+            Icon.tag
+
         "invoices" ->
             Icon.receipt
 
@@ -177,10 +180,10 @@ kindIcon kind =
 
 statusTone : String -> Theme.Tone
 statusTone status =
-    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded" ] then
+    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded", "published" ] then
         Theme.Success
 
-    else if List.member status [ "declined", "replaced", "closed", "credited" ] then
+    else if List.member status [ "declined", "replaced", "closed", "credited", "withdrawn" ] then
         Theme.Neutral
 
     else if List.member status [ "quarantined", "rejected", "disputed", "failed", "delivery failed", "delayed", "cancelled" ] then

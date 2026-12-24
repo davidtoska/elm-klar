@@ -11,6 +11,13 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H37, price lists)
+
+Server: `server/pricing.go`. A price change is a record of its own (kind `price-changes`, parent the price list, number `PCH-`) and its lines are in `price_change_lines` (migration 9). Actions: `create`, `change-prices` on the list, `set-prices`, `adjust` (a category or the whole list; percent in basis points or an amount in minor units; rounding), `request-approval`, `approve`, `reject`, `withdraw`. A price below cost is refused with `lines.<n>.price` and nothing is written. The policy target `price change` has a seeded policy (decrease over 10 % or margin under 7.5 %: commercial). An approved change is published on its day: at start and every minute by `publishDuePrices`; quotations and orders keep their price. `GET P/price-lists/{id}/prices`, `GET P/price-changes/{id}/prices?category=` or `?changed=true`. Cost and margin need `margin.read`: warehouse, delivery and external contacts get no page.
+
+Client: `src/Pricing.elm` (nested model of the two pages), `src/Page/PriceList.elm`, `src/Page/PriceChange.elm` (one `DataGrid` per category, typed prices kept while another category is open, review by category), `src/Page/AdjustForm.elm`.
+Tests: `-run 'TestSetPrices|TestAdjust|TestPrice|TestPublish'`, `scripts/browser-prices.test.mjs` (2: J23, the roles and Norwegian; `HARBOR_SHOTS=<directory>` writes pictures).
+
 ## Status (H31, returns, credit notes, incidents)
 
 Server: `server/returns.go` (a return holds lines; `create` from an order, `authorize`, `reject`, `receive` into quarantined batches, `set-dispositions` with restock, scrap, replace and credit per line, `credit`), `server/credits.go` (credit notes on a customer invoice, net, at most what is not credited yet, with the approval policies of the target `credit`), `server/incidents.go` (hold and release batches, resolve only when nothing is held). `GET P/orders/{id}/returnable`. A replacement is an order line with full discount, so the order's total and invoice stay. A credit note that waits for approval counts against what may still be credited, not against what is open. Client: `Quality.elm` (the nested model), `Page/Returns|Return|ReturnForm|InspectForm|Incidents|Incident.elm`, "Create credit note" on the invoice, the printed invoice and credit note.

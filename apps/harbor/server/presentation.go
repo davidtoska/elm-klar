@@ -105,6 +105,16 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 	}
+	if kind == "price-lists" {
+		if out["view"], e = priceListView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "price-changes" {
+		if out["view"], e = priceChangeView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "credits" {
 		if out["view"], e = creditView(s.store.db, a, record); e != nil {
 			return nil, e

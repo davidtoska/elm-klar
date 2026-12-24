@@ -140,7 +140,7 @@ func (c *Ctx) auditFilters() (any, error) {
 // itself, and the steps of the seeded history.
 var otherActions = map[string]Text{
 	"comment-shared": text("Shared comment", "Delt kommentar"), "comment-internal": text("Internal comment", "Intern kommentar"),
-	"export": text("Export CSV", "Eksporter CSV"), "export.csv": text("Export CSV", "Eksporter CSV"), "auth.switch": text("Switch person", "Bytt person"),
+	"publish": text("Publish prices", "Publiser priser"), "export": text("Export CSV", "Eksporter CSV"), "export.csv": text("Export CSV", "Eksporter CSV"), "auth.switch": text("Switch person", "Bytt person"),
 	"confirm": text("Confirm", "Bekreft"), "start": text("Start", "Start"), "fulfil": text("Fulfil", "Oppfyll"), "close": text("Close", "Lukk"), "expire": text("Expire", "Utløp"),
 	"issue": text("Issue", "Utsted"), "settle": text("Settle", "Gjør opp"), "credit": text("Credit", "Krediter"), "pick": text("Pick", "Plukk"), "plan": text("Plan", "Planlegg"), "dispatch": text("Dispatch", "Send"),
 }

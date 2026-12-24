@@ -33,7 +33,7 @@ title locale =
 
 preview : Locale -> String
 preview locale =
-    pick locale "These are the steps this quotation needs when you request review." "Dette er trinnene tilbudet trenger når du ber om kontroll."
+    pick locale "These are the steps it goes through when you ask for approval." "Dette er trinnene den går gjennom når du ber om godkjenning."
 
 
 preparerCannot : Locale -> String

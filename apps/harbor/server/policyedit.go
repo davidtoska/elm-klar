@@ -264,7 +264,7 @@ func (c *Ctx) policyCount() (any, error) {
 		return nil, e
 	}
 	matched, total := 0, 0
-	if kind := map[string]string{"quotation": "quotations", "purchase": "purchases", "credit": "credits"}[target]; kind != "" {
+	if kind := map[string]string{"quotation": "quotations", "purchase": "purchases", "credit": "credits", "price change": "price-changes"}[target]; kind != "" {
 		today := clock()
 		documents, e := recordsWhere(c.db, `org=? AND kind=? AND created>=? AND status<>'cancelled'`, c.a.Org, kind, today.AddDate(-1, 0, 0).UTC().Format("2006-01-02"))
 		if e != nil {
@@ -277,8 +277,10 @@ func (c *Ctx) policyCount() (any, error) {
 				facts, e = quotationFacts(c.db, r)
 			case "purchase":
 				facts = purchaseFacts(c.db, r)
+			case "price change":
+				facts = priceFacts(c.db, r)
 			default:
-				facts = map[string]any{"total": majorNOK(c.db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "total"))}
+				facts = map[string]any{"total": majorNOK(c.db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "amount"))}
 			}
 			if e != nil {
 				return nil, e

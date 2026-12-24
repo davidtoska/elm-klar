@@ -172,7 +172,7 @@ test('A placed purchase is a message in the outbox with its content; the limits 
     await page.click('label', 'Failed');
     await see(page, 'No messages here');
     await page.click('#outbox-clear');
-    await page.wait('document.querySelectorAll("tbody tr td:nth-child(1)").length === 1', 'the message again');
+    await page.wait('document.querySelectorAll("tbody tr td:nth-child(1)").length === 1 && !document.querySelector("main [aria-busy=true]")', 'the message again');
     await page.click('tbody tr td:nth-child(1)');
     await page.wait('!!document.querySelector("[role=tree]")', 'the content');
     assert.match(await page.evaluate('document.querySelector("[role=dialog]").innerText'), /Queued/);

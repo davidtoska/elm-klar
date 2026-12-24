@@ -214,6 +214,10 @@ func actionCatalog(kind string) []Action {
 		return returnActions()
 	case "credits":
 		return creditActions()
+	case "price-lists":
+		return priceListActions()
+	case "price-changes":
+		return priceChangeActions()
 	case "invoices":
 		return []Action{
 			entry("match", text("Match", "Avstem"), text("Compare the invoice with the purchase and what is received. Inside the tolerances it is matched; outside, it is disputed with a reason per line.", "Sammenlign fakturaen med innkjøpet og det som er mottatt. Innenfor toleransene blir den avstemt; utenfor blir den bestridt med en årsak per linje."), "finance", "issued|disputed", reasonField),
@@ -301,6 +305,8 @@ func createAction(kind string) (Action, bool) {
 		return createReturnAction(), true
 	case "credits":
 		return createCreditAction(), true
+	case "price-changes":
+		return createPriceChangeAction(), true
 	case "work-items":
 		return action("create", "New task", "Create assigned work with a date-only commitment.", "planner manager", "", field("title", "Task title", "").is("text"), field("owner", "Owner", "").is("choice"), dateField, multiline("notes", "Instructions", "").is("multiline")), true
 	case "documents":

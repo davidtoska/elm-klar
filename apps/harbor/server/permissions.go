@@ -67,6 +67,7 @@ var areaOf = map[string]string{
 	"shipments": "delivery.read", "work-items": "delivery.read", "projects": "delivery.read", "bookings": "delivery.read",
 	"invoices": "finance.read", "credits": "finance.read", "payments": "finance.read",
 	"returns": "quality.read", "incidents": "quality.read",
+	"price-lists": "margin.read", "price-changes": "margin.read",
 	"memberships": "admin.people", "policies": "audit.read",
 	"connectors": "admin.integrations", "outbox": "admin.integrations", "imports": "admin.integrations", "bulk-jobs": "admin.integrations",
 }

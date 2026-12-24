@@ -63,6 +63,8 @@ type Screen
     | ShowReturnForm
     | ShowIncidents
     | ShowIncident
+    | ShowPriceList
+    | ShowPriceChange
     | ShowSchedule
     | ShowPolicies
     | ShowIntegrations
@@ -231,6 +233,12 @@ allowedScreen user route =
 
         Route.Item "rfqs" _ ->
             sourcing ShowRfq
+
+        Route.Item "price-lists" _ ->
+            ShowPriceList
+
+        Route.Item "price-changes" _ ->
+            ShowPriceChange
 
         Route.Item "returns" "new" ->
             ShowReturnForm

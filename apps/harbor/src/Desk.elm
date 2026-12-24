@@ -29,6 +29,7 @@ import Page.Reports
 import Page.Schedule
 import Page.Search
 import Page.Work
+import Pricing
 import Quality
 import Route
 import Screen exposing (Screen(..))
@@ -54,6 +55,7 @@ type alias Model =
     , schedule : Page.Schedule.Model
     , search : Page.Search.Model
     , quality : Quality.Model
+    , pricing : Pricing.Model
     , sourcing : Sourcing.Model
     , visits : Int
     , work : Page.Work.Model
@@ -77,6 +79,7 @@ type Msg
     | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
     | QualityMsg Quality.Msg
+    | PricingMsg Pricing.Msg
     | SourcingMsg Sourcing.Msg
     | WorkMsg Page.Work.Msg
 
@@ -102,7 +105,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, quality = Quality.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, quality = Quality.init, pricing = Pricing.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -129,6 +132,7 @@ discuss env screen model =
                     | discussion = d
                     , sourcing = Sourcing.leave screen model.sourcing
                     , quality = Quality.leave screen model.quality
+                    , pricing = Pricing.leave screen model.pricing
                     , productForm =
                         if screen == ShowProductForm then
                             model.productForm
@@ -161,7 +165,7 @@ created screen model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -248,12 +252,22 @@ enter env screen model =
                 |> (\( matching, cmd ) -> Just ( { model | matching = matching }, Cmd.map MatchingMsg cmd, Stay ))
 
         _ ->
-            case Quality.enter env screen model.quality of
+            case Pricing.enter env screen model.pricing of
                 Just done ->
-                    Just (qualityDid model done)
+                    Just (pricingDid model done)
 
                 Nothing ->
-                    Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
+                    enterOther env screen model
+
+
+enterOther : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
+enterOther env screen model =
+    case Quality.enter env screen model.quality of
+        Just done ->
+            Just (qualityDid model done)
+
+        Nothing ->
+            Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
 
 
 {-| The query of the address changed on the page that shows: a list asks only when it is not the one
@@ -284,6 +298,19 @@ queryChanged env screen model =
 
                 Nothing ->
                     Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+
+
+pricingDid : Model -> ( Pricing.Model, Cmd Pricing.Msg, Pricing.Out ) -> ( Model, Cmd Msg, Out )
+pricingDid model ( pricing, cmd, out ) =
+    ( { model | pricing = pricing }
+    , Cmd.map PricingMsg cmd
+    , case out of
+        Pricing.Stay ->
+            Stay
+
+        Pricing.SignedOut failure ->
+            SignedOut failure
+    )
 
 
 qualityDid : Model -> ( Quality.Model, Cmd Quality.Msg, Quality.Out ) -> ( Model, Cmd Msg, Out )
@@ -540,6 +567,9 @@ update env msg model =
         ScheduleMsg inner ->
             Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
+        PricingMsg inner ->
+            Pricing.update env inner model.pricing |> pricingDid model
+
         QualityMsg inner ->
             Quality.update env inner model.quality |> qualityDid model
 
@@ -640,7 +670,10 @@ target screen model =
             Page.Matching.target model.matching |> Maybe.map (\( id, revision ) -> { kind = "invoices", record = id, revision = revision })
 
         _ ->
-            if Quality.target screen model.quality /= Nothing then
+            if Pricing.target screen model.pricing /= Nothing then
+                Pricing.target screen model.pricing
+
+            else if Quality.target screen model.quality /= Nothing then
                 Quality.target screen model.quality
 
             else
@@ -693,6 +726,9 @@ overlays ctx screen model =
 
         ShowSchedule ->
             Page.Schedule.overlays ctx model.schedule |> List.map (Overlay.map ScheduleMsg)
+
+        ShowPriceChange ->
+            Pricing.overlays ctx model.pricing |> List.map (Overlay.map PricingMsg)
 
         ShowWork ->
             Page.Work.overlays ctx model.work |> List.map (Overlay.map WorkMsg)
@@ -751,7 +787,10 @@ view ctx toMsg config scope screen model =
             Page.Matching.view ctx (MatchingMsg >> toMsg) config model.matching
 
         _ ->
-            if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident ] then
+            if List.member screen [ ShowPriceList, ShowPriceChange ] then
+                Pricing.view ctx (PricingMsg >> toMsg) config screen model.pricing
+
+            else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident ] then
                 Quality.view ctx (QualityMsg >> toMsg) config screen model.quality
 
             else

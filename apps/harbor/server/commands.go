@@ -241,6 +241,8 @@ func (o Operation) create(kind string) (Record, error) {
 		return o.createReturn()
 	case "credits":
 		return o.createCredit()
+	case "price-changes":
+		return o.createPriceChange()
 	case "work-items":
 		if e := o.owner(f["owner"]); e != nil {
 			return Record{}, e
@@ -371,6 +373,10 @@ func (o Operation) change(r Record) (Record, error) {
 		return o.work(r)
 	case "credits":
 		return o.changeCredit(r)
+	case "price-lists":
+		return o.newPriceChange(r)
+	case "price-changes":
+		return o.changePrices(r)
 	case "incidents":
 		return o.changeIncident(r)
 	case "documents":

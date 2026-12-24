@@ -34,13 +34,13 @@ type workSource struct{ why, kind, query string }
 // workSources are the lists a role works off, the most urgent first.
 var workSources = map[string][]workSource{
 	"sales":       {{"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
-	"commercial":  {{"approve", "quotations", "status=in+review"}},
+	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}},
 	"procurement": {{"late", "purchases", "quick=late"}},
 	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}},
 	"planner":     {{"failed", "shipments", "quick=failed"}},
 	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}},
-	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
-	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"hold", "orders", "quick=hold"}},
+	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
+	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"hold", "orders", "quick=hold"}},
 }
 
 // workLimit is how many of one source the queue takes; `more` says when there were others.
