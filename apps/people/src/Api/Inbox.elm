@@ -7,6 +7,7 @@ follow-ups of a long sick leave. Each kind has its own part; `key` is unique acr
 import Api exposing (andMap)
 import Api.Change as Change
 import Api.Leave as Leave
+import Api.Round as Round
 import Json.Decode as D exposing (Decoder)
 
 
@@ -18,6 +19,7 @@ type Kind
     = LeaveRequest LeaveItem
     | FollowUp Leave.FollowUp
     | Change Change.Request
+    | Merit Round.Round
 
 
 type alias LeaveItem =
@@ -42,6 +44,9 @@ decisionPath item =
 
         Change _ ->
             Change.decisionPath item.id
+
+        Merit _ ->
+            Round.decisionPath item.id
 
 
 {-| Only a leave decision can be taken back.
@@ -81,6 +86,9 @@ decoder =
 
                         "change" ->
                             D.map Change (D.field "change" Change.decoder)
+
+                        "merit" ->
+                            D.map Merit (D.field "merit" Round.decoder)
 
                         "bank" ->
                             D.map Change (D.field "change" Change.decoder)

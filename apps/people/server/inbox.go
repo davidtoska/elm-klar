@@ -31,6 +31,10 @@ const inboxFrom = `(
 	SELECT c.kind,c.id,c.created_at,a.employee_id
 		FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id AND s.subject IN ('change','bank') JOIN change_requests c ON c.id=s.subject_id AND c.kind=s.subject
 		WHERE c.status='pending' AND ` + itsTurn + `
+	UNION ALL
+	SELECT 'merit',m.id,m.created_at,a.employee_id
+		FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id AND s.subject='merit' JOIN merit_rounds m ON m.id=s.subject_id
+		WHERE m.status='submitted' AND ` + itsTurn + `
 ) i`
 
 type inboxItem struct {
@@ -47,6 +51,7 @@ type inboxItem struct {
 	Flow          string         `json:"flow,omitempty"`
 	FollowUp      *followUp      `json:"followUp,omitempty"`
 	Change        *changeRequest `json:"change,omitempty"`
+	Merit         *meritRound    `json:"merit,omitempty"`
 }
 
 func (s *Server) inbox(q *req, db DB) (any, error) {
@@ -79,6 +84,12 @@ func (s *Server) inboxDetail(q *req, db DB, item inboxItem) (inboxItem, error) {
 		item.FollowUp = &f
 		item.Title = f.Name + ", " + f.Kind
 		item.Summary = f.DueDay
+	case "merit":
+		r, err := s.meritRoundFor(q, db, item.ID)
+		if err != nil {
+			return item, err
+		}
+		item.Merit, item.Title, item.Summary = r, r.Name, r.Effective
 	case "change", "bank":
 		c, err := s.changeRequestFor(q, db, item.ID)
 		if err != nil {

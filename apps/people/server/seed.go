@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "12"
+const seedVersion = "13"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -465,6 +465,11 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedGoals(tx, seedToday); err != nil {
+		return err
+	}
+	// The yearly pay round is open and nobody has filled it in yet.
+	start := today.AddDate(0, 3, 1-today.Day())
+	if _, err := makeRound(tx, fmt.Sprintf("Pay review %d", start.Year()), start.Format(dateLayout), 350, 24, today.Add(8*time.Hour).UTC().Format(time.RFC3339)); err != nil {
 		return err
 	}
 	return tx.Commit()

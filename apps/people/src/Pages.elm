@@ -33,6 +33,7 @@ import Page.Org
 import Page.Org.State
 import Page.Pay
 import Page.PayBands
+import Page.PayRounds
 import Page.PrintConfirmation
 import Page.PrintEquality
 import Page.ReportAbsence
@@ -76,6 +77,7 @@ type Page
     | Equality Page.ReportEquality.Model
     | Pay Page.Pay.Model
     | PayBands Page.PayBands.Model
+    | PayRounds Page.PayRounds.Model
     | Search Page.Search.Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
@@ -111,6 +113,7 @@ type Msg
     | EqualityMsg Page.ReportEquality.Msg
     | PayMsg Page.Pay.Msg
     | PayBandsMsg Page.PayBands.Msg
+    | PayRoundsMsg Page.PayRounds.Msg
     | SearchMsg Page.Search.Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
@@ -268,6 +271,9 @@ init ctx route query current =
 
             Route.PayBands ->
                 wrap PayBands PayBandsMsg (Page.PayBands.init ctx query)
+
+            Route.PayRound round ->
+                wrap PayRounds PayRoundsMsg (Page.PayRounds.init ctx round query)
 
             Route.Search ->
                 wrap Search SearchMsg (Page.Search.init ctx query)
@@ -434,18 +440,13 @@ update ctx msg page =
             ( Review next, Cmd.map ReviewMsg cmd, outs )
 
         ( PayMsg inner, Pay pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Pay.update ctx inner pm
-            in
-            ( Pay next, Cmd.map PayMsg cmd, outs )
+            stepOut Pay PayMsg (Page.Pay.update ctx inner pm)
 
         ( PayBandsMsg inner, PayBands pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.PayBands.update ctx inner pm
-            in
-            ( PayBands next, Cmd.map PayBandsMsg cmd, outs )
+            stepOut PayBands PayBandsMsg (Page.PayBands.update ctx inner pm)
+
+        ( PayRoundsMsg inner, PayRounds pm ) ->
+            stepOut PayRounds PayRoundsMsg (Page.PayRounds.update ctx inner pm)
 
         ( DocumentsMsg inner, Documents pm ) ->
             let
@@ -467,21 +468,18 @@ update ctx msg page =
             step Equality EqualityMsg (Page.ReportEquality.update ctx inner pm)
 
         ( SearchMsg inner, Search pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Search.update ctx inner pm
-            in
-            ( Search next, Cmd.map SearchMsg cmd, outs )
+            stepOut Search SearchMsg (Page.Search.update ctx inner pm)
 
         ( SettingsMsg inner, Settings pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Settings.update ctx inner pm
-            in
-            ( Settings next, Cmd.map SettingsMsg cmd, outs )
+            stepOut Settings SettingsMsg (Page.Settings.update ctx inner pm)
 
         _ ->
             ( page, Cmd.none, [] )
+
+
+stepOut : (a -> Page) -> (b -> Msg) -> ( a, Cmd b, List Out ) -> ( Page, Cmd Msg, List Out )
+stepOut toPage toMsg ( pm, cmd, outs ) =
+    ( toPage pm, Cmd.map toMsg cmd, outs )
 
 
 step : (a -> Page) -> (b -> Msg) -> ( a, Cmd b, Bool ) -> ( Page, Cmd Msg, List Out )
@@ -591,6 +589,9 @@ draw ctx route page =
         PayBands pm ->
             Html.map PayBandsMsg (Page.PayBands.view ctx pm)
 
+        PayRounds pm ->
+            Html.map PayRoundsMsg (Page.PayRounds.view ctx pm)
+
         Documents pm ->
             Html.map DocumentsMsg (Page.Documents.view ctx pm)
 
@@ -659,7 +660,7 @@ refresh ctx entities page =
                 ( page, Cmd.none )
 
         Inbox pm ->
-            if has [ "leave", "change" ] then
+            if has [ "leave", "change", "payround" ] then
                 wrap Inbox InboxMsg (Page.Inbox.refresh ctx pm)
 
             else
@@ -727,6 +728,9 @@ isDirty page =
         PayBands pm ->
             Page.PayBands.isDirty pm
 
+        PayRounds pm ->
+            Page.PayRounds.isDirty pm
+
         _ ->
             False
 
@@ -744,6 +748,9 @@ overlays ctx page =
 
         AbsenceCalendar pm ->
             List.map (Overlay.map AbsenceCalendarMsg) (Page.AbsenceCalendar.overlays ctx pm)
+
+        PayRounds pm ->
+            List.map (Overlay.map PayRoundsMsg) (Page.PayRounds.overlays ctx pm)
 
         LeavePolicies pm ->
             List.map (Overlay.map LeavePoliciesMsg) (Page.LeavePolicies.overlays ctx pm)

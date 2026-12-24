@@ -87,6 +87,9 @@ pageOf route =
         Route.PayBands ->
             Pay
 
+        Route.PayRound _ ->
+            Pay
+
         Route.Documents ->
             Documents
 
@@ -249,6 +252,12 @@ entries lang permissions inbox =
             ]
         ++ only "reports.compensation" [ item Equality (pick "Likestilling" "Equality statement") Route.ReportEquality Klar.Icon.Business.scale ]
         ++ only "compensation.viewAll" [ item Pay (pick "Lønn og bånd" "Pay and bands") Route.Pay Icon.dollarSign ]
+        ++ (if List.member "employment.propose" permissions && not (List.member "compensation.viewAll" permissions) then
+                [ item Pay (pick "Lønnsrunder" "Pay rounds") (Route.PayRound Nothing) Icon.dollarSign ]
+
+            else
+                []
+           )
         ++ only "documents.manage" [ item Documents (pick "Dokumenter" "Documents") Route.Documents Icon.fileText ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
         ++ only "users.manage" [ item Users (pick "Brukere" "Users") Route.AdminUsers Icon.users ]

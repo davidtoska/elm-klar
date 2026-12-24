@@ -2087,7 +2087,7 @@ Optional (in this order):
   server; (3) a download as another person writes one `access_log` row; (4) a seeded
   contract opens as readable text with the person's name and start date.
 
-- [ ] S22 Pay round (sonnet). needs: S21, S9b; the rating column needs S20, else it is
+- [x] (hash in the next board commit; four merit_test.go tests, browser-round 2/2) S22 Pay round (sonnet). needs: S21, S9b; the rating column needs S20, else it is
   left out.
   Server: migration "pay round", `merit.go`, the seeded guide matrix. Client:
   `Page/PayRound.elm` (25) and the Rounds tab on 24; pay-round approvals in `/inbox`.
@@ -2096,7 +2096,7 @@ Optional (in this order):
   amounts; (3) a manager's request for another manager's sheet is 404; (4) after both
   approvals "Apply" creates scheduled pay records visible on a person's record.
 
-- [x] (hash in the next board commit; three proposals_test.go tests, browser-proposals 3/3) S27 Proposals and the payroll check (sonnet). needs: S11a, S7.
+- [x] 17e1aae9 (three proposals_test.go tests, browser-proposals 3/3) S27 Proposals and the payroll check (sonnet). needs: S11a, S7.
   Server: migration "proposals", `proposals.go` (3.2), kinds `change` and `bank` in
   `/inbox`. Client: "Send for approval" mode of screen 8, the pending-change card on the
   record, the Inbox detail for both kinds (a `Diff.fields` of what will change with the

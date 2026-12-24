@@ -27,7 +27,7 @@ func seedOrg(tx *sql.Tx, today time.Time, n int) error {
 			}
 		}
 	}
-	for key, id := range map[string]int{"hr_fallback_id": 23, "payroll_contact_id": 24, "it_contact_id": 26, "ceo_id": 1} {
+	for key, id := range map[string]int{"hr_fallback_id": 23, "payroll_contact_id": 24, "merit_people_approver_id": 23, "merit_finance_approver_id": 22, "it_contact_id": 26, "ceo_id": 1} {
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)`, key, fmt.Sprint(id)); err != nil {
 			return err
 		}

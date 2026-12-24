@@ -36,6 +36,14 @@ requires can route =
         Route.PayBands ->
             Just "compensation.viewAll"
 
+        Route.PayRound _ ->
+            -- A manager fills the sheets of the people below; the server draws the line.
+            if can "employment.propose" then
+                Nothing
+
+            else
+                Just "reports.compensation"
+
         Route.AdminUsers ->
             Just "users.manage"
 

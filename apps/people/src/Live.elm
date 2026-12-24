@@ -309,6 +309,9 @@ destination item =
         "employee" ->
             Just (Route.Employee item.entityId)
 
+        "payround" ->
+            Just (Route.PayRound (Just item.entityId))
+
         "inbox" ->
             Just Route.Inbox
 

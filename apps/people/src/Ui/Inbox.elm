@@ -15,6 +15,7 @@ import Route exposing (Route)
 import Ui
 import Ui.Change
 import Ui.Leave
+import Ui.Round
 
 
 {-| Whether the line is approved or rejected; a follow-up is only marked as done.
@@ -45,6 +46,9 @@ title ctx item =
         Change r ->
             r.employeeName ++ ": " ++ Ui.Change.title ctx r
 
+        Merit r ->
+            r.name
+
 
 meta : Context -> Item -> String
 meta ctx item =
@@ -57,6 +61,9 @@ meta ctx item =
 
         Change r ->
             Ui.pick ctx "Fra " "From " ++ r.requestedByName
+
+        Merit r ->
+            String.fromInt r.changed ++ Ui.pick ctx " med ny lønn" " with a new salary"
 
 
 summary : Context -> Item -> String
@@ -77,6 +84,9 @@ summary ctx item =
         Change r ->
             Ui.Change.summary ctx r
 
+        Merit r ->
+            Ui.pick ctx "Lønnsrunde, gjelder fra " "Pay round, effective from " ++ C.date (Ui.lang ctx) r.effectiveDate
+
 
 route : Item -> Route
 route item =
@@ -89,6 +99,9 @@ route item =
 
         Change r ->
             Route.Employee r.employeeId
+
+        Merit r ->
+            Route.PayRound (Just r.id)
 
 
 facts : Context -> Item -> List (Html msg)
@@ -109,6 +122,9 @@ facts ctx item =
 
         Change r ->
             Ui.Change.facts ctx r
+
+        Merit r ->
+            Ui.Round.facts ctx r
 
 
 followUpFacts : Context -> Leave.FollowUp -> List (Html msg)

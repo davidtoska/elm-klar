@@ -1,7 +1,7 @@
 module Ui.Pay exposing (Tab(..), frame)
 
-{-| The frame of the pay screens (24): the title, the tabs as addresses (People, Bands) and
-the body. The Rounds tab comes with the pay round (S22).
+{-| The frame of the pay screens (24): the title, the tabs as addresses (People, Bands,
+Rounds) and the body. A manager who fills the sheets of a pay round sees no other tab.
 -}
 
 import Context exposing (Context)
@@ -17,6 +17,7 @@ import Ui
 type Tab
     = People
     | Bands
+    | Rounds
 
 
 frame : Context -> Tab -> List (Html msg) -> List (Html msg) -> Html msg
@@ -32,6 +33,12 @@ frame ctx current actions body =
 
                 Bands ->
                     Route.toPath Route.PayBands
+
+                Rounds ->
+                    Route.toPath (Route.PayRound Nothing)
+
+        everyone =
+            ctx.can "compensation.viewAll"
     in
     Layout.stack [ Layout.gap 6 ]
         (PageHeader.view
@@ -41,9 +48,14 @@ frame ctx current actions body =
             :: Tabs.links
                 [ Tabs.ariaLabel (t "Lønn" "Pay")
                 , Tabs.tabs
-                    [ Tabs.tab People (t "Personer" "People")
-                    , Tabs.tab Bands (t "Lønnsbånd" "Bands")
-                    ]
+                    ((if everyone then
+                        [ Tabs.tab People (t "Personer" "People"), Tabs.tab Bands (t "Lønnsbånd" "Bands") ]
+
+                      else
+                        []
+                     )
+                        ++ [ Tabs.tab Rounds (t "Lønnsrunder" "Rounds") ]
+                    )
                 , Tabs.settings ctx.settings
                 ]
                 { current = current, href = \tab -> Link.internal (address tab) }

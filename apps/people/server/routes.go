@@ -175,6 +175,13 @@ func (s *Server) routes() {
 	a.Route("GET /api/pay/people/export.csv", "compensation.viewAll", h(s.exportPay))
 	a.Route("GET /api/pay/bands", "compensation.viewAll", h(s.payBands))
 	a.Route("PUT /api/pay/bands", "bands.manage", h(s.putBands))
+	a.Route("GET /api/pay/rounds", "directory.view", h(s.listRounds))
+	a.Route("POST /api/pay/rounds", "reports.compensation", h(s.createRound))
+	a.Route("GET /api/pay/rounds/{id}", "directory.view", h(s.getRound))
+	a.Route("PUT /api/pay/rounds/{id}/lines", "directory.view", h(s.putLines))
+	a.Route("POST /api/pay/rounds/{id}/submit", "directory.view", h(s.submitRound))
+	a.Route("POST /api/pay/rounds/{id}/decision", "directory.view", h(s.decideRound))
+	a.Route("POST /api/pay/rounds/{id}/apply", "directory.view", h(s.applyRound))
 
 	a.Route("GET /api/audit", "audit.view", h(s.listAudit))
 	a.Route("GET /api/audit/export.csv", "audit.view", h(s.exportAudit))

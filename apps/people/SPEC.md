@@ -412,3 +412,12 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - The last approval runs `scheduleChange` in the same transaction. If a rule refuses it now, the answer is 409 with the rule's code, the decision is undone and the proposal stays pending; `problem` tells the approvers beforehand.
 - A new bank account of one's own is held until somebody in Payroll approves it, and the old one stays in force. HR changes other people's accounts directly, and the first account of a new employee is saved at once.
 - Client: `/people/:id/change` is "Propose a change" for who may only propose; the pending cards on the record and in the edit form (`Page/PendingChanges.elm`); the kinds `change` and `bank` in the Inbox (`Ui/Change.elm`).
+
+## Pay round (S22)
+
+- Migration 16 `merit_rounds`, `merit_lines` (the rating and the suggestion are kept on the line) and `merit_guide` (its rows are part of the migration). Seed version 13 has one open round. The settings `merit_people_approver_id` and `merit_finance_approver_id` name the two approvers (in the demo HR and the director).
+- `GET`/`POST /api/pay/rounds`, `GET /api/pay/rounds/{id}?department=`, `PUT .../lines`, `POST .../submit`, `.../decision`, `.../apply`. Opening, submitting and applying need `reports.compensation` and `compensation.change` (HR, Payroll, Admin). One round is open at a time.
+- `reports.compensation` and the approvers see every sheet; a manager (`employment.propose`) sees and fills the lines of the people below, also when `compensation.viewTeam` is off: a round cannot be filled without the pay in force. Each reading is in the access log. Another sheet or line is 404; nobody fills their own line (403 `ownLine`).
+- A line is a number of whole or minor units not below the current pay and at most twice of it. Submit is refused with 422 `overBudget` (the amounts per currency), `noteNeeded` (a new salary outside the band without a note) or `nothingToSubmit`. A rejected round goes back to draft with the next edit, or is submitted again as it is.
+- Apply makes a pay record per changed line with `scheduleChange` (reason `merit`). Somebody whose record refuses it is skipped and named in the answer; the others get theirs.
+- Client: the Rounds tab of Pay (`Page/PayRounds.elm`), the round (`Page/PayRound.elm`), the kind `merit` in the Inbox (`Ui/Round.elm`). The audit log names the changed lines, not the amounts.

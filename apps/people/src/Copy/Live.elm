@@ -97,6 +97,15 @@ title locale kind params =
         "proposal.rejected" ->
             p "Forslaget ditt er avslått" "Your proposal is rejected" locale
 
+        "merit.waiting" ->
+            p "En lønnsrunde venter på deg" "A pay round is waiting for you" locale
+
+        "merit.approved" ->
+            p "Lønnsrunden er godkjent" "The pay round is approved" locale
+
+        "merit.rejected" ->
+            p "Lønnsrunden er avslått" "The pay round is rejected" locale
+
         "bank.waiting" ->
             p "En bankkonto venter på godkjenning" "A bank account is waiting for approval" locale
 
@@ -175,6 +184,15 @@ body locale kind params =
 
         "bank.waiting" ->
             param "name" params
+
+        "merit.waiting" ->
+            decided
+
+        "merit.approved" ->
+            decided
+
+        "merit.rejected" ->
+            decided
 
         "proposal.approved" ->
             decided

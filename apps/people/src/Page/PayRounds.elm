@@ -1,0 +1,305 @@
+module Page.PayRounds exposing (Fields, Model, Msg, Values, form, init, isDirty, overlays, update, view)
+
+{-| The Rounds tab of Pay (S22): the pay rounds with their status, a dialog that opens a new
+one, and the round of the address (`Page.PayRound`), so `Pages` has one entry for both.
+-}
+
+import Api exposing (Failure)
+import Api.Round as Round exposing (Rounds)
+import Browser.Navigation as Nav
+import Context exposing (Context, Out(..))
+import Copy.Leave as L
+import Html exposing (Html)
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.CardList as CardList
+import Klar.Date as Date exposing (Date)
+import Klar.DatePicker as DatePicker
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Modal as Modal
+import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.TextInput as TextInput
+import Klar.Validate as Validate
+import Page.PayRound as PayRound
+import Route
+import Ui
+import Ui.Pay as Frame
+import Ui.Round
+
+
+type alias Fields =
+    { name : Form.Field String, day : Form.Field (Maybe Date), budget : Form.Field (Maybe Float) }
+
+
+type alias Values =
+    { name : String, day : Date, budget : Float }
+
+
+words : String -> String -> Locale -> String
+words nb en locale =
+    Locale.pick locale { nb = nb, en = en }
+
+
+form : Form.Form () Fields Values
+form =
+    Spec.define "round" Fields Values
+        |> Spec.with (Spec.text "Name" |> Spec.label (words "Navn" "Name") |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "name")
+        |> Spec.with (Spec.date "Effective from" |> Spec.label (words "Gjelder fra" "Effective from") |> Spec.required |> Spec.serverKey "effectiveDate")
+        |> Spec.with (Spec.number "Budget in percent" |> Spec.label (words "Ramme i prosent" "Budget in percent") |> Spec.range 0 20 |> Spec.required |> Spec.serverKey "budgetPercent")
+        |> Spec.build
+
+
+fields : Fields
+fields =
+    Form.fields form
+
+
+type Model
+    = List ListModel
+    | Sheet PayRound.Model
+
+
+type alias ListModel =
+    { rounds : Remote Rounds, modal : Modal.State, form : Form.State (), writes : Api.Writes }
+
+
+type Msg
+    = SheetMsg PayRound.Msg
+    | Got (Result Failure Rounds)
+    | Retry
+    | Open
+    | Close
+    | ModalMsg Modal.Msg
+    | FormMsg Form.Msg
+    | Save
+    | Saved Submission.Ticket (Result Failure Int)
+
+
+init : Context -> Maybe Int -> String -> ( Model, Cmd Msg )
+init ctx id query =
+    case id of
+        Just round ->
+            PayRound.init ctx round query |> Tuple.mapBoth Sheet (Cmd.map SheetMsg)
+
+        Nothing ->
+            ( List { rounds = Remote.Loading, modal = Modal.init "new-round-dialog", form = Form.init form, writes = Api.noWrites }, load ctx )
+
+
+load : Context -> Cmd Msg
+load ctx =
+    Api.get (Ui.lang ctx) "/api/pay/rounds" Round.roundsDecoder Got
+
+
+isDirty : Model -> Bool
+isDirty model =
+    case model of
+        Sheet inner ->
+            PayRound.isDirty inner
+
+        List _ ->
+            False
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    case ( msg, model ) of
+        ( SheetMsg inner, Sheet sheet ) ->
+            let
+                ( next, cmd, outs ) =
+                    PayRound.update ctx inner sheet
+            in
+            ( Sheet next, Cmd.map SheetMsg cmd, outs )
+
+        ( _, List list ) ->
+            let
+                ( next, cmd, outs ) =
+                    updateList ctx msg list
+            in
+            ( List next, cmd, outs )
+
+        _ ->
+            ( model, Cmd.none, [] )
+
+
+updateList : Context -> Msg -> ListModel -> ( ListModel, Cmd Msg, List Out )
+updateList ctx msg model =
+    let
+        expired result =
+            if Ui.expired result then
+                [ SessionEnded ]
+
+            else
+                []
+    in
+    case msg of
+        Got result ->
+            ( { model | rounds = Ui.settle model.rounds result }, Cmd.none, expired result )
+
+        Retry ->
+            ( { model | rounds = Remote.Loading }, load ctx, [] )
+
+        Open ->
+            let
+                ( modal, cmd ) =
+                    Modal.open "new-round" model.modal
+            in
+            ( { model | modal = modal, form = Form.init form }, Cmd.map ModalMsg cmd, [] )
+
+        Close ->
+            let
+                ( modal, cmd ) =
+                    Modal.close model.modal
+            in
+            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
+
+        ModalMsg inner ->
+            let
+                ( modal, cmd ) =
+                    Modal.update inner model.modal
+            in
+            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
+
+        FormMsg inner ->
+            let
+                ( state, cmd ) =
+                    Form.update form inner model.form
+            in
+            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+
+        Save ->
+            let
+                attempt =
+                    Form.submit (Ui.lang ctx) form model.form
+            in
+            case ( Submission.status (Form.submission model.form) == FormLayout.Submitting, attempt.request ) of
+                ( False, Just request ) ->
+                    let
+                        payload =
+                            E.object
+                                [ ( "name", E.string (String.trim request.values.name) )
+                                , ( "effectiveDate", E.string (Date.toIso request.values.day) )
+                                , ( "budgetPercent", E.float request.values.budget )
+                                ]
+
+                        ( key, writes ) =
+                            Api.keyFor ctx.keySeed "round" payload model.writes
+                    in
+                    ( { model | form = attempt.state, writes = writes }
+                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Api.send (Ui.lang ctx) "POST" "/api/pay/rounds" key payload (D.field "id" D.int) (Saved request.ticket) ]
+                    , []
+                    )
+
+                ( False, Nothing ) ->
+                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
+
+                _ ->
+                    ( model, Cmd.none, [] )
+
+        Saved ticket result ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (result |> Result.map (\_ -> L.savedWord (Ui.lang ctx)) |> Result.mapError Api.toSubmission) form model.form
+            in
+            ( { model | form = state, writes = Api.settleWrite result model.writes }
+            , Cmd.batch
+                [ Cmd.map FormMsg cmd
+                , result |> Result.map (\id -> Nav.pushUrl ctx.key (Route.href (Route.PayRound (Just id)))) |> Result.withDefault Cmd.none
+                ]
+            , expired result
+            )
+
+        SheetMsg _ ->
+            ( model, Cmd.none, [] )
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    case model of
+        Sheet inner ->
+            Html.map SheetMsg (PayRound.view ctx inner)
+
+        List list ->
+            let
+                t =
+                    Ui.pick ctx
+            in
+            Frame.frame ctx
+                Frame.Rounds
+                (if Remote.toMaybe list.rounds |> Maybe.map .canCreate |> Maybe.withDefault False then
+                    [ Button.view [ Button.primary, Button.id "new-round", Button.icon Icon.plus, Button.onClick Open, Button.settings ctx.settings ] (t "Ny lønnsrunde" "New pay round") ]
+
+                 else
+                    []
+                )
+                [ CardList.view
+                    [ CardList.id "pay-rounds"
+                    , CardList.href (\r -> Link.internal (Route.href (Route.PayRound (Just r.id))))
+                    , CardList.onRetry Retry
+                    , CardList.settings ctx.settings
+                    ]
+                    { label = t "Lønnsrunder" "Pay rounds"
+                    , items = Remote.map .items list.rounds
+                    , ids = Ids.int
+                    , id = .id
+                    , title = .name
+                    , fields =
+                        [ CardList.field (t "Status" "Status") (\r -> Ui.Round.status ctx r.status |> (\( tone, label ) -> Badge.view [ Badge.tone tone, Badge.settings ctx.settings ] label))
+                        , CardList.field (t "Gjelder fra" "Effective from") (\r -> Html.text (L.date (Ui.lang ctx) r.effectiveDate))
+                        , CardList.field (t "Ramme" "Budget") (\r -> Html.text (Ui.Round.budgetText ctx r.budgetBp))
+                        , CardList.field (t "Ny lønn" "New salary") (\r -> Html.text (String.fromInt r.changed ++ t " av " " of " ++ String.fromInt r.people))
+                        ]
+                    }
+                ]
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    case model of
+        Sheet inner ->
+            List.map (Overlay.map SheetMsg) (PayRound.overlays ctx inner)
+
+        List list ->
+            [ dialog ctx list ]
+
+
+dialog : Context -> ListModel -> Overlay Msg
+dialog ctx model =
+    let
+        t =
+            Ui.pick ctx
+
+        v =
+            Form.bind (Ui.lang ctx) FormMsg form model.form
+
+        saving =
+            Submission.status (Form.submission model.form) == FormLayout.Submitting
+    in
+    Modal.view ModalMsg
+        [ Modal.small, Modal.busy saving, Modal.settings ctx.settings ]
+        model.modal
+        (t "Ny lønnsrunde" "New pay round")
+        [ FormLayout.view [ FormLayout.id "round", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
+            [ Form.summary v
+            , Form.textInput v fields.name [ TextInput.settings ctx.settings ]
+            , Form.datePicker v fields.day [ DatePicker.settings ctx.settings ]
+            , Form.numberInput v fields.budget [ NumberInput.suffixText "%", NumberInput.step 0.5, NumberInput.hint (t "Av summen av lønningene, i hver valuta." "Of the sum of the salaries, in each currency."), NumberInput.settings ctx.settings ]
+            , Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
+            , FormLayout.actions
+                [ Layout.spacer
+                , Button.view [ Button.secondary, Button.onClick Close, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+                , Button.view [ Button.primary, Button.submit, Button.id "round-create", Button.loading saving, Button.settings ctx.settings ] (t "Åpne runden" "Open the round")
+                ]
+            ]
+        ]

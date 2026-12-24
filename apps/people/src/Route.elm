@@ -56,6 +56,7 @@ type Route
     | PrintEquality Int
     | Pay
     | PayBands
+    | PayRound (Maybe Int)
     | Documents
     | AdminUsers
     | AdminRoles (Maybe Int)
@@ -110,6 +111,8 @@ parser =
         , Parser.map ReportEquality (s "reports" </> s "equality")
         , Parser.map PrintEquality (s "print" </> s "equality" </> Parser.int)
         , Parser.map PayBands (s "pay" </> s "bands")
+        , Parser.map (PayRound Nothing) (s "pay" </> s "rounds")
+        , Parser.map (PayRound << Just) (s "pay" </> s "rounds" </> Parser.int)
         , Parser.map Pay (s "pay")
         , Parser.map AdminUsers (s "admin" </> s "users")
         , Parser.map AdminRoles (s "admin" </> s "roles" <?> Query.int "employee")
@@ -275,6 +278,12 @@ href route =
 
         PayBands ->
             "/pay/bands"
+
+        PayRound Nothing ->
+            "/pay/rounds"
+
+        PayRound (Just id) ->
+            "/pay/rounds/" ++ String.fromInt id
 
         AdminUsers ->
             "/admin/users"
@@ -450,6 +459,12 @@ title locale route =
 
                 PayBands ->
                     pick "Lønnsbånd" "Salary bands"
+
+                PayRound Nothing ->
+                    pick "Lønnsrunder" "Pay rounds"
+
+                PayRound (Just _) ->
+                    pick "Lønnsrunde" "Pay round"
 
                 AdminUsers ->
                     pick "Brukere" "Users"
