@@ -1,4 +1,4 @@
-module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
@@ -8,11 +8,14 @@ import Api exposing (Failure)
 import Api.Finance exposing (Invoice)
 import Context exposing (Context)
 import Html exposing (Html)
+import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
+import Page.Audit
 import Page.Home
 import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
+import Page.People
 import Page.Reports
 import Page.Search
 import Route
@@ -20,18 +23,22 @@ import Screen exposing (Screen(..))
 
 
 type alias Model =
-    { home : Page.Home.Model
+    { audit : Page.Audit.Model
+    , home : Page.Home.Model
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
+    , people : Page.People.Model
     , reports : Page.Reports.Model
     , search : Page.Search.Model
     }
 
 
 type Msg
-    = HomeMsg Page.Home.Msg
+    = AuditMsg Page.Audit.Msg
+    | HomeMsg Page.Home.Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
+    | PeopleMsg Page.People.Msg
     | ReportsMsg Page.Reports.Msg
     | SearchMsg Page.Search.Msg
 
@@ -40,6 +47,7 @@ type Out
     = Stay
     | CloseForm
     | Open String
+    | Replace String
     | SignedOut Failure
 
 
@@ -56,7 +64,7 @@ type alias Env =
 
 init : Model
 init =
-    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
+    { audit = Page.Audit.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -67,6 +75,12 @@ enter env screen model =
         ShowHome ->
             Page.Home.enter env.scope model.home
                 |> (\( home, cmd ) -> Just ( { model | home = home }, Cmd.map HomeMsg cmd, Stay ))
+
+        ShowAudit ->
+            Page.Audit.enter env.scope env.query (again model.audit) |> auditDid model |> Just
+
+        ShowPeople ->
+            Page.People.enter env.scope env.query (again model.people) |> peopleDid model |> Just
 
         ShowReport name ->
             Page.Reports.enter env.scope name env.query model.reports
@@ -91,6 +105,61 @@ enter env screen model =
             Nothing
 
 
+{-| The query of the address changed on the page that shows: a list asks only when it is not the one
+it already has.
+-}
+queryChanged : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
+queryChanged env screen model =
+    case screen of
+        ShowAudit ->
+            Page.Audit.enter env.scope env.query model.audit |> auditDid model |> Just
+
+        ShowPeople ->
+            Page.People.enter env.scope env.query model.people |> peopleDid model |> Just
+
+        _ ->
+            Nothing
+
+
+{-| A visit asks again also when the address is the one the list already shows.
+-}
+again : { list | asked : Bool } -> { list | asked : Bool }
+again list =
+    { list | asked = False }
+
+
+auditDid : Model -> ( Page.Audit.Model, Cmd Page.Audit.Msg, Page.Audit.Out ) -> ( Model, Cmd Msg, Out )
+auditDid model ( audit, cmd, out ) =
+    ( { model | audit = audit }
+    , Cmd.map AuditMsg cmd
+    , case out of
+        Page.Audit.Stay ->
+            Stay
+
+        Page.Audit.Replace query ->
+            Replace query
+
+        Page.Audit.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+peopleDid : Model -> ( Page.People.Model, Cmd Page.People.Msg, Page.People.Out ) -> ( Model, Cmd Msg, Out )
+peopleDid model ( people, cmd, out ) =
+    ( { model | people = people }
+    , Cmd.map PeopleMsg cmd
+    , case out of
+        Page.People.Stay ->
+            Stay
+
+        Page.People.Replace query ->
+            Replace query
+
+        Page.People.SignedOut failure ->
+            SignedOut failure
+    )
+
+
 {-| A page of another record than the one the address names shows its loading state, not the old one.
 -}
 fresh : (a -> String) -> String -> Remote a -> Remote a
@@ -105,6 +174,12 @@ fresh idOf id current =
 update : Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update env msg model =
     case msg of
+        AuditMsg inner ->
+            Page.Audit.update env.scope inner model.audit |> auditDid model
+
+        PeopleMsg inner ->
+            Page.People.update env.ctx env.scope inner model.people |> peopleDid model
+
         HomeMsg inner ->
             let
                 ( home, cmd, out ) =
@@ -239,11 +314,32 @@ recordHref ctx kind id =
     Route.href (Route.forPerson ctx.user.actor.role ctx.user.actor.org kind id)
 
 
+{-| The dialogs and drawers of these screens.
+-}
+overlays : Context -> Screen -> Model -> List (Overlay.Overlay Msg)
+overlays ctx screen model =
+    case screen of
+        ShowAudit ->
+            Page.Audit.overlays ctx (recordHref ctx) model.audit |> List.map (Overlay.map AuditMsg)
+
+        ShowPeople ->
+            Page.People.overlays ctx model.people |> List.map (Overlay.map PeopleMsg)
+
+        _ ->
+            []
+
+
 view : Context -> (Msg -> msg) -> Parts.Config msg -> (String -> String) -> Screen -> Model -> Html msg
 view ctx toMsg config scope screen model =
     case screen of
         ShowHome ->
             Page.Home.view ctx model.home |> Html.map (HomeMsg >> toMsg)
+
+        ShowAudit ->
+            Page.Audit.view ctx scope model.audit |> Html.map (AuditMsg >> toMsg)
+
+        ShowPeople ->
+            Page.People.view ctx model.people |> Html.map (PeopleMsg >> toMsg)
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)

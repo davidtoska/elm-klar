@@ -86,6 +86,13 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H25 notes (people, matrix, audit)
+
+- `Spec.shownWhen` with a mode the form is built for gave six dialogs from one `Form.Spec`; `ConfirmDialog.body` takes a field of the same form.
+- Library request: `PermissionMatrix.locked` with the same reason on every role writes the reason once per role under the grid (twelve equal lines). One line for equal reasons would let a wholly read-only matrix use it; the page says it above the grid instead.
+- `ServerList.toQueryString` always writes the page size, so a plain address becomes `?size=25` as soon as the list has asked. A test compares the part before the `?`.
+- The seeded orders are dated ahead, and so were their audit rows; nothing in the log is later than yesterday now.
+
 ## H24 notes (search, palette, saved views)
 
 - `CommandPalette.section` filters its items by the words typed, `CommandPalette.remote` does not: hits of a server search belong in `remote`, also when they are loaded.

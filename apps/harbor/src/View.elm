@@ -173,8 +173,8 @@ orderOverlays model ctx =
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
 
-        _ ->
-            []
+        other ->
+            Desk.overlays ctx other model.pages.desk |> List.map (Overlay.map (DeskMsg >> PagesMsg))
 
 
 editor : Model -> Html.Html Msg
@@ -219,6 +219,12 @@ screenView model ctx =
             deskView model ctx
 
         ShowSearch ->
+            deskView model ctx
+
+        ShowAudit ->
+            deskView model ctx
+
+        ShowPeople ->
             deskView model ctx
 
         ShowCustomers ->

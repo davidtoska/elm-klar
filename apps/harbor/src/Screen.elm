@@ -19,6 +19,8 @@ type Screen
     | ShowHome
     | ShowReport String
     | ShowSearch
+    | ShowAudit
+    | ShowPeople
     | ShowRecords
     | ShowCustomers
     | ShowCustomer
@@ -101,8 +103,10 @@ allowedScreen user route =
             ShowSettings
 
         Route.Audit ->
-            -- The audit screen is built in H25; until then the address is not a screen.
-            ShowNotFound "audit"
+            ShowAudit
+
+        Route.Kind "memberships" ->
+            ShowPeople
 
         Route.Kind "customers" ->
             ShowCustomers

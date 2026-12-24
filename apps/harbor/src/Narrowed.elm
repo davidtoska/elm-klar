@@ -33,6 +33,9 @@ names kind =
         "shipments" ->
             [ "status", "quick" ]
 
+        "memberships" ->
+            [ "status", "role", "quick" ]
+
         "stock" ->
             [ "below", "held" ]
 

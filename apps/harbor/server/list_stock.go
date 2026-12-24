@@ -145,6 +145,9 @@ type auditRow struct {
 	Revision  int    `json:"revision"`
 	Summary   string `json:"summary"`
 	Origin    string `json:"origin"`
+	// ActionLabel is the action as the catalogue names it for the reader; an action that is not in
+	// the catalogue (an import, a step of the seed) keeps its own word.
+	ActionLabel string `json:"actionLabel"`
 }
 
 func scanAuditRow(rows *sql.Rows) (any, error) {
@@ -179,6 +182,10 @@ func (s *Server) batches(kc *klar.Ctx[*Member], a Actor) (any, error) {
 
 func (s *Server) auditPage(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	page, e := s.paged(kc, auditList(a), auditSearch, scanAuditRow)
+	if e != nil {
+		return nil, e
+	}
+	page.Items = labelled(page.Items, s.languageOf(kc.R, a))
 	return answer(page, e)
 }
 

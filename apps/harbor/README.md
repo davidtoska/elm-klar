@@ -11,6 +11,10 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H25, people, permission matrix, audit log)
+
+Server: `server/people.go`: the memberships commands `create`, `change-role`, `set-limit` (whole minor units, `none` for no limit), `set-warehouses`, `revoke` (ends every session at once) and `restore`; `GET P/permissions` (twelve roles, built from the tables `can` reads), `GET P/people/options`, `GET P/audit-filters` and `GET P/audit-entries/{id}`. A new approver starts at 0, so nobody approves anything before a limit is set. The audit detail names what changed inside a long list of lines or sites (`sites.site-12.contact`) instead of counting characters. Client: `Page/People.elm` with the one form declaration `Page/PersonForm.elm`, `Page/Audit.elm`, `Api/Admin.elm`, `Copy/Admin.elm`. Tests: `TestInviteAndDeactivate`, `TestRoleAndLimitRules`, `TestPermissionsMatrixEndpoint`, `TestAuditListFilters`, `TestAuditExportCsv`, `scripts/browser-admin.test.mjs` (J12, C8).
+
 ## Status (H24, search, palette, shortcuts, saved views)
 
 Server: `GET P/search?q=` (up to eight hits a kind with the number there are; `kind` and `id` name one record), `GET`/`PUT P/views/{quotations,orders,invoices,stock-levels}` (`server/search.go`, migration 7 `saved_views`): the organisation's shared views are seeded and nobody can change them, the person's own are replaced as a whole. Client: `Palette.elm` (palette, shortcut help and the list of shortcuts, all built from the person's permissions), `Page/Search.elm`, `Views.elm` (what a `ServerList` page needs to keep its views on the server). Keys: `Ctrl+K` palette, `?` help, `g` then `h o q c p s d i`, `/` search this list, `n` new, `e` edit, `Ctrl+S` save the lines of a quotation; `g w` comes with My work (H26). Sign out moved to the account menu, where the narrow top bar has room for it. When another person signs in on the page, every list, search and recent record of the last one is dropped. Tests: `TestSearchScope`, `TestSavedViewsPerUserAndShared`, `scripts/browser-keyboard.test.mjs` (C11).
@@ -241,8 +245,7 @@ under `harbor.preferences` through the one port), `Page/NotFound` and `Page/NoAc
 navigation built from `can`, the account menu with "Switch demo user" (`--demo` only), `Copy.elm`
 and `Copy/Shell.elm` as functions in both languages, `public/boot.js`, `print.css`, and the test
 kit: `npm run test:elm` (`tests/`), `scripts/lib-harbor.mjs` and the browser file with C1, C2, C3,
-C10, C13 and J13-J16. The document title is `<page> - Harbor`. `#/harbor/audit` needs `audit.read`
-and is Not found for those who hold it until H25.
+C10, C13 and J13-J16. The document title is `<page> - Harbor`. `#/harbor/audit` needs `audit.read` (screen H25).
 
 ## Status (H4, schema v2 B)
 

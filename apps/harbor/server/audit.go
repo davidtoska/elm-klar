@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 type AuditEntry struct {
@@ -99,6 +101,122 @@ func auditEntries(db DB, org, record string, limit int) ([]AuditEntry, error) {
 		out = append(out, entry)
 	}
 	return out, rows.Err()
+}
+
+// auditFilters answers P/audit-filters: the people, actions and kinds the log can be narrowed to.
+func (c *Ctx) auditFilters() (any, error) {
+	people, e := c.db.Query(`SELECT actor,name FROM memberships WHERE org=? ORDER BY name,actor`, c.a.Org)
+	if e != nil {
+		return nil, e
+	}
+	actors, e := scanAll(people, func(rows *sql.Rows) (any, error) {
+		var o Option
+		e := rows.Scan(&o.Value, &o.Label)
+		return o, e
+	})
+	if e != nil {
+		return nil, e
+	}
+	out := Object{"actors": actors}
+	label := actionLabels(c.s.languageOf(c.r, c.a))
+	for name, column := range map[string]string{"actions": "k.action", "kinds": "k.entity"} {
+		rows, e := c.db.Query(`SELECT DISTINCT `+column+` FROM `+auditFrom+` WHERE `+auditOwn+` AND `+auditOrg+`=? AND `+column+`!='' ORDER BY 1`, c.a.Org)
+		if e != nil {
+			return nil, e
+		}
+		if out[name], e = scanAll(rows, func(rows *sql.Rows) (any, error) {
+			var o Option
+			e := rows.Scan(&o.Value)
+			o.Label = label("", o.Value)
+			return o, e
+		}); e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
+}
+
+// otherActions are words of the log that are no action of the catalogue: what the application did
+// itself, and the steps of the seeded history.
+var otherActions = map[string]Text{
+	"export": text("Export CSV", "Eksporter CSV"), "export.csv": text("Export CSV", "Eksporter CSV"), "auth.switch": text("Switch person", "Bytt person"),
+	"confirm": text("Confirm", "Bekreft"), "start": text("Start", "Start"), "fulfil": text("Fulfil", "Oppfyll"), "close": text("Close", "Lukk"), "expire": text("Expire", "Utløp"),
+	"issue": text("Issue", "Utsted"), "settle": text("Settle", "Gjør opp"), "credit": text("Credit", "Krediter"), "pick": text("Pick", "Plukk"), "plan": text("Plan", "Planlegg"), "dispatch": text("Dispatch", "Send"),
+}
+
+// actionLabels gives the name of an action of a kind as the catalogue has it in a language; with no
+// kind, the name it has at the first kind with such an action.
+func actionLabels(language string) func(kind, action string) string {
+	names := map[string]string{}
+	for _, kind := range resourceKinds {
+		actions := actionCatalog(kind)
+		if create, ok := createAction(kind); ok {
+			actions = append(actions, create)
+		}
+		for _, a := range actions {
+			name := a.inLanguage(language).Label
+			names[kind+"."+a.ID] = name
+			if names["."+a.ID] == "" {
+				names["."+a.ID] = name
+			}
+		}
+	}
+	return func(kind, action string) string {
+		if name := names[kind+"."+action]; name != "" {
+			return name
+		}
+		if name := names["."+action]; name != "" && kind == "" {
+			return name
+		}
+		if name, ok := otherActions[action]; ok {
+			if language == "nb" {
+				return name.Nb
+			}
+			return name.En
+		}
+		return strings.ReplaceAll(action, "-", " ")
+	}
+}
+
+func labelled(items any, language string) any {
+	rows, _ := items.([]any)
+	label := actionLabels(language)
+	for i, item := range rows {
+		if row, ok := item.(auditRow); ok {
+			row.ActionLabel = label(row.Kind, row.Action)
+			rows[i] = row
+		}
+	}
+	return items
+}
+
+// auditEntry answers P/audit-entries/{id}: one row with the fields that changed. An administrator
+// may read the log but not, say, an order: the changes of such a record are left out (`hidden`).
+func (c *Ctx) auditEntry() (any, error) {
+	l := auditList(c.a)
+	l.Where("k.id=?", c.params["id"])
+	rows, e := l.query(c.db, "k.id", 1, 0)
+	if e != nil {
+		return nil, e
+	}
+	found, e := scanAll(rows, scanAuditRow)
+	if e != nil {
+		return nil, e
+	}
+	if len(found) == 0 {
+		return nil, fail(404, "notFound", "The audit log has no such entry.")
+	}
+	row := labelled(found, c.s.languageOf(c.r, c.a)).([]any)[0].(auditRow)
+	var detail string
+	if e = c.db.QueryRow(`SELECT `+auditDetail+` FROM klar_audit k WHERE k.id=?`, row.ID).Scan(&detail); e != nil {
+		return nil, e
+	}
+	permission := readPermission(row.Kind)
+	hidden := permission != "" && !strings.HasPrefix(permission, "admin.") && !can(c.a, permission)
+	if hidden {
+		detail = `{"changes":[]}`
+	}
+	return Object{"entry": row, "detail": json.RawMessage(detail), "hidden": hidden}, nil
 }
 
 func (s *Server) auditList(r *http.Request, a Actor) (any, error) {

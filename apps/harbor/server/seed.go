@@ -479,6 +479,12 @@ func (g *gen) people(hashes map[string]string) {
 		if active == 0 {
 			status = "revoked"
 		}
-		g.put("membership-"+a.ID, "memberships", a.Name+" · "+a.Role, status, "", "", "", Object{"actor": a.ID, "role": a.Role, "scope": scope, "notes": "Named synthetic persona. Role changes apply to future requests and pending commands."})
+		stored := sql.NullInt64{}
+		if n, ok := limit.(int64); ok {
+			stored = sql.NullInt64{Int64: n, Valid: true}
+		}
+		data := memberData(a.ID, demoEmail(g.org, a), a.Role, scope, stored, splitValues(warehouses))
+		data["notes"] = "Named synthetic persona. Role changes apply to future requests and pending commands."
+		g.put("membership-"+a.ID, "memberships", a.Name+" · "+a.Role, status, "", "", "", data)
 	}
 }

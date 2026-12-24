@@ -24,7 +24,7 @@ module Route exposing
     #/harbor/reports/sales         Report "sales"  (delivery and receivables too; `#/harbor/reports` is the first)
     #/harbor/search?q=beacon       Search       (every kind the person may read, H24)
     #/harbor/settings              Settings
-    #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
+    #/harbor/audit                 Audit        (needs audit.read, H25)
     #/harbor/orders                Kind "orders"
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
@@ -90,6 +90,9 @@ forKind org name =
 
         "search" ->
             Route org Search
+
+        "audit" ->
+            Route org Audit
 
         "report-sales" ->
             Route org (Report "sales")
@@ -191,6 +194,12 @@ pageOf segments =
 
         [ "audit" ] ->
             Audit
+
+        [ "admin", "audit" ] ->
+            Audit
+
+        [ "admin", "people" ] ->
+            Kind "memberships"
 
         [ "portal" ] ->
             Portal

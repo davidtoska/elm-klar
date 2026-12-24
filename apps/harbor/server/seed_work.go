@@ -181,6 +181,13 @@ SELECT ?,m.rowid,m.name,'auth.login','user',m.rowid,m.name||' signed in','{}',''
 // history writes the audit rows of the last 90 days, at most 600, oldest first.
 func (g *gen) history() {
 	g.signIns()
+	// An order may be dated ahead, but nobody has done anything after yesterday yet.
+	last := g.wd(-1)
+	for i, e := range g.events {
+		if e.at[:10] > last {
+			g.events[i].at = last + e.at[10:]
+		}
+	}
 	sort.SliceStable(g.events, func(a, b int) bool { return g.events[a].at < g.events[b].at })
 	since := g.date(-90)
 	var recent []auditEvent

@@ -327,6 +327,12 @@ searchBox model =
         Just Screen.ShowSearch ->
             Just "search-all"
 
+        Just Screen.ShowAudit ->
+            Just "audit-search"
+
+        Just Screen.ShowPeople ->
+            Just "people-search"
+
         _ ->
             Nothing
 

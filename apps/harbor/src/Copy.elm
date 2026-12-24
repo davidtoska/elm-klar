@@ -57,6 +57,9 @@ kind locale name =
         "home" ->
             pick locale "Home" "Hjem"
 
+        "audit" ->
+            auditLog locale
+
         "search" ->
             pick locale "Search" "Søk"
 

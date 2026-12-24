@@ -124,11 +124,7 @@ func actionCatalog(kind string) []Action {
 			action("cancel", "Discard staged upload", "Remove the staged file bytes. The cancellation remains in history.", "sales commercial procurement warehouse planner quality finance manager customer supplier", "staged", reasonField),
 		}
 	case "memberships":
-		return []Action{
-			action("change-role", "Change scoped role", "Update effective authority for subsequent requests. Administrative membership does not bypass business approval rules.", "admin", "active", field("role", "Role", "sales, commercial, procurement, warehouse, planner, quality, finance, manager, customer, supplier, auditor or admin").is("text"), optional("scope", "Customer or supplier scope", "Required for an external contact. Use a record ID in this organization.").is("text"), reasonField),
-			action("revoke", "Revoke workspace access", "Invalidate all this person's sessions in this organization and reject pending writes.", "admin", "active", reasonField),
-			action("restore", "Restore workspace access", "Restore the recorded role and scope. The person must sign in again.", "admin", "revoked", reasonField),
-		}
+		return membershipActions()
 	case "bulk-jobs":
 		return []Action{action("apply", "Apply captured reassignment", "Process exactly the reviewed task identities. Changed or inaccessible tasks fail individually; successful effects are not repeated.", "planner manager", "prepared|partial", reasonField), action("cancel", "Cancel remaining work", "Already completed assignments remain in history.", "planner manager", "prepared|partial", reasonField)}
 	case "customers":
@@ -272,6 +268,8 @@ func actionCatalog(kind string) []Action {
 
 func createAction(kind string) (Action, bool) {
 	switch kind {
+	case "memberships":
+		return inviteAction(), true
 	case "bulk-jobs":
 		return action("create", "Prepare bulk reassignment", "Capture matching task IDs and their revisions before review. New tasks entering the search are not added later.", "planner manager", "", field("search", "Task title contains", "The exact server search to capture.").is("text"), field("owner", "New owner", "").is("choice")), true
 	case "customers":

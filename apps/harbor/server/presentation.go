@@ -29,6 +29,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	}
 	actions := []Action{}
 	for _, action := range actionCatalog(kind) {
+		if kind == "memberships" {
+			break // the page People has typed forms for them (H25)
+		}
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
 			actions = append(actions, action.inLanguage(s.languageOf(r, a)))
@@ -129,6 +132,10 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 				f.Value = "NOK"
 			}
 			f.Options = []Option{{"NOK", "NOK — Norwegian krone"}, {"EUR", "EUR — Euro"}}
+		case "role":
+			for _, v := range memberRoles {
+				f.Options = append(f.Options, Option{v, v})
+			}
 		case "scenario":
 			f.Value = "correct"
 			for _, v := range []string{"correct", "discontinued", "wrong-total", "missing-citation", "outdated", "malformed", "hostile"} {
@@ -268,7 +275,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 		}
 		sections = append(sections, section)
 	}
-	labels := map[string]string{"due": "Original delivery date", "revisedDue": "Revised delivery date", "currency": "Currency", "financial": "Settlement", "exception": "Exception", "quantity": "Quantity", "received": "Received", "damaged": "Damaged", "unallocated": "Unallocated at last allocation", "owner": "Responsible", "provider": "Provider", "policy": "Automation policy", "field": "Proposed field", "before": "Before", "after": "After", "evidenceRevision": "Evidence revision", "definitionRevision": "Definition revision", "index": "Completed steps", "disposition": "Disposition", "reference": "Invoice reference", "configuration": "Configuration version", "format": "Numeric format", "count": "Rows", "start": "Start (UTC)", "end": "End (UTC)", "zone": "Appointment time zone", "resource": "Installation team", "visibility": "Visibility", "approvedBy": "Approved by", "quotationRevision": "Accepted offer revision"}
+	labels := map[string]string{"due": "Original delivery date", "revisedDue": "Revised delivery date", "currency": "Currency", "financial": "Settlement", "exception": "Exception", "quantity": "Quantity", "received": "Received", "damaged": "Damaged", "unallocated": "Unallocated at last allocation", "owner": "Responsible", "provider": "Provider", "policy": "Automation policy", "field": "Proposed field", "before": "Before", "after": "After", "evidenceRevision": "Evidence revision", "definitionRevision": "Definition revision", "index": "Completed steps", "disposition": "Disposition", "reference": "Invoice reference", "configuration": "Configuration version", "format": "Numeric format", "count": "Rows", "start": "Start (UTC)", "end": "End (UTC)", "zone": "Appointment time zone", "resource": "Installation team", "visibility": "Visibility", "approvedBy": "Approved by", "role": "Role", "email": "Email", "quotationRevision": "Accepted offer revision"}
 	keys := []string{}
 	for k := range labels {
 		keys = append(keys, k)

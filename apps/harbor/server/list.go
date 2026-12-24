@@ -459,6 +459,9 @@ func recordList(a Actor, kind string) *List {
 		l.Filters["lostReason"] = equalsFilter(lostReasonSQL)
 		l.Filters["createdFrom"], l.Filters["createdTo"] = dayFilter("substr(created,1,10)", ">="), dayFilter("substr(created,1,10)", "<=")
 	}
+	if kind == "memberships" {
+		l.Filters["role"] = equalsFilter("json_extract(data,'$.role')")
+	}
 	if kind == "returns" {
 		l.Filters["cause"] = equalsFilter("coalesce(json_extract(data,'$.cause'),'other')")
 	}
@@ -478,12 +481,21 @@ var recordSearch = []string{"title", "number", "id", "search"}
 
 // listKinds is where a typed list route answers: a record kind with a read permission of its area.
 func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, error) {
-	page, e := s.paged(kc, recordList(a, kind), recordSearch, scanRow(a))
+	search := recordSearch
+	if kind == "memberships" {
+		search = append([]string{"json_extract(data,'$.email')"}, search...)
+	}
+	page, e := s.paged(kc, recordList(a, kind), search, scanRow(a))
 	if e != nil {
 		return nil, e
 	}
 	if kind == "customers" {
 		if page.Items, e = customerRows(s.store.db, a.Org, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "memberships" {
+		if page.Items, e = personRows(s.store.db, a.Org, page.Items); e != nil {
 			return nil, e
 		}
 	}

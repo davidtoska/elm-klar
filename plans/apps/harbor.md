@@ -1730,7 +1730,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   the server on the four lists (stock levels and invoices only if built). Tests: the two H24
   tests; browser C11. Done when: those pass; typing in a field never triggers a global shortcut;
   the palette lists only screens the role has. Run: `-run 'TestSearch|TestSavedViews'`.
-- [ ] **H25 Administration: people, permission matrix, audit log.** Needs: H24. Server: membership
+- [x] **H25 Administration: people, permission matrix, audit log.** Needs: H24. Server: membership
   `invite`, `set-limit`, `set-warehouses`, `P/permissions`, the audit list's filters,
   `P/audit/export.csv`. Client: `Api/Admin.elm`, `Page/People.elm` (table, `Modal`, `Transfer`,
   `PermissionMatrix`), `Page/Audit.elm`, `Copy/Admin.elm`. Tests: the four H25 tests; browser J12,

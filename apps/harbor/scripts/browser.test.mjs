@@ -54,7 +54,8 @@ test('C3 Route sweep: every navigation entry of the administrator draws its head
   assert.ok(hrefs.length >= 8, `navigation entries: ${hrefs.length}`);
   for (const href of hrefs) {
     await page.evaluate(`location.hash = ${JSON.stringify(href)}`);
-    await page.wait(`location.hash === ${JSON.stringify(href)} && document.querySelector("h1")?.textContent.trim() !== "" && !document.querySelector("[aria-busy=true]")`, href);
+    // A list writes its query (`?size=25`) into the address.
+    await page.wait(`location.hash.split("?")[0] === ${JSON.stringify(href)} && document.querySelector("h1")?.textContent.trim() !== "" && !document.querySelector("[aria-busy=true]")`, href);
     const text = await page.evaluate('document.body.innerText');
     assert.ok(!/No access|Page not found|Something went wrong/.test(text), `${href} shows an error page`);
   }

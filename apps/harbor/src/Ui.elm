@@ -76,7 +76,7 @@ places ctx =
             , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
-            , section "admin" [ "imports", "bulk-jobs", "memberships", "connectors", "outbox" ]
+            , section "admin" [ "imports", "bulk-jobs", "memberships", "audit", "connectors", "outbox" ]
             ]
 
 
@@ -88,6 +88,12 @@ kindIcon kind =
 
         "portal" ->
             Icon.shoppingBag
+
+        "audit" ->
+            Icon.history
+
+        "memberships" ->
+            Icon.users
 
         "customers" ->
             Icon.users

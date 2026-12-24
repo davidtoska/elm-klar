@@ -73,48 +73,6 @@ func (c *Ctx) putPreferences() (any, error) {
 	return json.RawMessage(text), nil
 }
 
-func (o Operation) membership(r Record) (Record, error) {
-	id := str(r.Data, "actor")
-	f := o.command.Fields
-	if id == o.actor.ID {
-		return r, invalid("actor", "Use a second administrator to change your own authority.")
-	}
-	switch o.command.Action {
-	case "change-role":
-		if !contains([]string{"sales", "commercial", "procurement", "warehouse", "planner", "quality", "finance", "manager", "customer", "supplier", "auditor", "admin"}, f["role"]) {
-			return r, invalid("role", "Choose a supported role.")
-		}
-		if f["role"] == "customer" || f["role"] == "supplier" {
-			kind := "customers"
-			if f["role"] == "supplier" {
-				kind = "suppliers"
-			}
-			if _, e := o.sameKind(f["scope"], kind); e != nil {
-				return r, e
-			}
-		}
-		if _, e := o.db.Exec(`UPDATE memberships SET role=?,scope=? WHERE org=? AND actor=?`, f["role"], f["scope"], r.Org, id); e != nil {
-			return r, e
-		}
-		r.Data["role"] = f["role"]
-		r.Data["scope"] = f["scope"]
-	case "revoke":
-		if _, e := o.db.Exec(`UPDATE memberships SET active=0 WHERE org=? AND actor=?`, r.Org, id); e != nil {
-			return r, e
-		}
-		if _, e := o.db.Exec(`DELETE FROM klar_sessions WHERE user_id IN (SELECT rowid FROM memberships WHERE org=? AND actor=?)`, r.Org, id); e != nil {
-			return r, e
-		}
-		r.Status = "revoked"
-	case "restore":
-		if _, e := o.db.Exec(`UPDATE memberships SET active=1 WHERE org=? AND actor=?`, r.Org, id); e != nil {
-			return r, e
-		}
-		r.Status = "active"
-	}
-	return r, o.save(&r)
-}
-
 func (o Operation) prepareBulk() (Record, error) {
 	f := o.command.Fields
 	if e := o.owner(f["owner"]); e != nil {

@@ -36,6 +36,10 @@ suite =
             \_ ->
                 Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
                     |> Expect.equal (Route "harbor" Home)
+        , test "the addresses of the administration read as the pages (H25)" <|
+            \_ ->
+                List.map (url >> Route.parse) [ "/harbor/admin/people", "/harbor/admin/audit" ]
+                    |> Expect.equal [ Route "harbor" (Kind "memberships"), Route "harbor" Audit ]
         , test "a list query in the fragment is not part of the route and reads back whole (H10)" <|
             \_ ->
                 ( Route.parse (url "/harbor/customers?search=fjord&size=25"), Route.query (url "/harbor/customers?search=fjord&size=25"), Route.withQuery "" )

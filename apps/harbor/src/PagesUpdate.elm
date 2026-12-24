@@ -471,7 +471,15 @@ sameRoutePages screen model =
         Just ShowShipments ->
             Page.Shipments.enter (scoped model) model.query model.pages.shipments |> shipmentsDid model
 
-        _ ->
+        Just other ->
+            case currentUser model |> Maybe.andThen (\user -> Desk.queryChanged (deskEnv model user) other model.pages.desk) of
+                Just step ->
+                    deskDid model step
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Nothing ->
             ( model, Cmd.none )
 
 
@@ -500,6 +508,9 @@ deskDid model ( desk, cmd, out ) =
     case out of
         Desk.Stay ->
             ( next, mapped )
+
+        Desk.Replace query ->
+            listDid next mapped (Ok (Just query))
 
         Desk.Open address ->
             ( next, Cmd.batch [ mapped, Nav.pushUrl model.key address ] )

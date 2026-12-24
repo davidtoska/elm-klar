@@ -196,6 +196,8 @@ func (o Operation) create(kind string) (Record, error) {
 	switch kind {
 	case "bulk-jobs":
 		return o.prepareBulk()
+	case "memberships":
+		return o.invite()
 	case "customers":
 		return o.createCustomer()
 	case "quotations":
