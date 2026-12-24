@@ -97,6 +97,58 @@ Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`OpenDrawer`,
 with `RemoteView` and a retry is `record-detail` in
 [harbor Main.elm](../apps/harbor/src/Main.elm).
 
+### A form in the drawer: ask before it is lost
+
+Escape, the backdrop and the close button close a drawer at once, and what was typed goes with it.
+`LeaveGuard` does not help: it asks when the *route* changes, and closing a drawer changes none.
+With `Drawer.onRequestClose` the drawer sends a message instead of closing. Modules: `Drawer`, `Form`,
+`ConfirmDialog` (a `Modal` takes the same wiring).
+
+```elm
+-- model: drawer : Drawer.State, form : Form.State (),
+--        discard : ConfirmDialog.State   (ConfirmDialog.init "discard-dialog")
+
+-- update. Escape, the backdrop, the X, and your own Cancel:
+CloseRequested ->
+    if Form.isDirty model.form then
+        let ( discard, cmd ) = ConfirmDialog.open (Drawer.closeButtonId model.drawer) model.discard
+        in ( { model | discard = discard }, Cmd.map DiscardMsg cmd )
+    else update Discarded model
+
+-- only the drawer's command is run: it gives focus back to its opener
+Discarded ->
+    let
+        ( discard, _ ) = ConfirmDialog.close model.discard
+        ( drawer, cmd ) = Drawer.close model.drawer
+    in
+    ( { model | discard = discard, drawer = drawer, form = Form.revert orderForm model.form }, Cmd.map DrawerMsg cmd )
+
+DiscardMsg inner ->
+    ConfirmDialog.update inner model.discard
+        |> Tuple.mapBoth (\d -> { model | discard = d }) (Cmd.map DiscardMsg)
+```
+
+```elm
+overlays model =
+    [ Drawer.view DrawerMsg
+        [ Drawer.onRequestClose CloseRequested, Drawer.settings model.settings
+        , Drawer.footer
+            [ Button.view [ Button.onClick CloseRequested ] "Cancel"
+            , Button.view [ Button.primary, Button.onClick Save ] "Save" ] ]
+        model.drawer "Edit order" [ orderFields model ]
+    , ConfirmDialog.view DiscardMsg          -- after the drawer, so it lies on top
+        [ ConfirmDialog.message "What you have typed is not saved."
+        , ConfirmDialog.confirmLabel "Discard", ConfirmDialog.cancelLabel "Keep editing"
+        , ConfirmDialog.onConfirm Discarded, ConfirmDialog.settings model.settings ]
+        model.discard "Discard the changes?"
+    ]
+```
+
+- After a save that succeeded call `Drawer.close` yourself, not `CloseRequested`: `Form.finish` with
+  `Ok` made the form clean, but only for the values that were sent.
+- A page with a form and a route of its own needs `LeaveGuard` as well; a link inside the drawer changes
+  the route too.
+
 ## 2. Edit form with server errors and a 409 conflict
 
 Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`.
@@ -187,6 +239,10 @@ Traps:
 - Send the record's version (ETag, revision) with the save; the server answers 409
   when it moved. Map 422 to `Submission.Rejected` with the field names the server used;
   `Spec.serverKey` maps a backend name to the field, unmatched problems stay in the summary.
+- A server that asks for an `Idempotency-Key`: the ticket of `Form.submit` is not one (it counts from 1 in
+  every new form, and the next visit gets 422 "Use a new key." or an old answer). Make the key in `Save`, of the
+  record, its revision and a part of this visit, and keep it for the retry:
+  [HTTP.md, "The Idempotency-Key of a write"](HTTP.md#the-idempotency-key-of-a-write).
 - A field in a row is named by a path, `contacts.0.phone`, with the rows counted from 0.
   A server that counts from 1 (`contacts.1.phone` for the first row) needs no rekeying:
   declare the group with `Spec.rows ... |> Spec.serverRowsFromOne`.
@@ -653,8 +709,10 @@ Traps:
   cannot recreate a `File` after reload; ask the user to pick it again.
 - Progress and completion count only for the id and ticket captured when the transfer
   started. Cancel and retry both bump the ticket; a late reply cannot revive the old transfer.
-- Cancelling stops waiting, it does not undo a write that committed: give the server an
-  idempotency key if a retry must not duplicate.
+- Cancelling stops waiting, it does not undo a write that committed. If a retry must not duplicate, send an
+  `Idempotency-Key` that every `Start` of the same file repeats. The ticket is no key (it is new for each try),
+  and neither is the entry's id alone (it starts again with the page, and the next file gets 422 "Use a new key."):
+  [HTTP.md, "The Idempotency-Key of a write"](HTTP.md#the-idempotency-key-of-a-write).
 - Focus: a start/retry/cancel button that disappears needs `Klar.focus "uploads" NoOp` (the
   `init` id of the queue); a removed row needs `UploadQueue.focusNext` with the list before removal.
 
@@ -759,6 +817,55 @@ Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
 
 Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Remote`,
 `elm/url`, `elm/browser`.
+
+First what happened, and what to call. **Opening the page is not an address change**: a page that treats
+them as one keeps its old rows, or asks twice, or asks for ever. (The same list is at the top of
+`Klar.ServerList`.)
+
+| What happened | Call |
+| --- | --- |
+| The page was opened, or opened again (the route came from another page) | `fromQueryString` with the address, and `refresh` when that step has no request: `fromQueryString` alone asks nothing for an address the list already shows |
+| The address changed while the page stays open (Back, a link, your own `replaceUrl`) | `fromQueryString`, and never `refresh`, which would ask for ever |
+| A timer ticked, a live event came, or a row was added or changed on the server | `refresh` (new rows at the top of a log: `rowsAdded`, recipe 19) |
+| The user saved one row, and the server answered with it | `mapRows`: on the screen with no request (it gives the new `State`, not a `Step`); `refresh` when the change may move the row or take it away |
+| A control outside the table changed | `setRule` with `Rule.setConditionOn` when the filter is shown as a chip (this recipe); `setParams`, with names declared by `setParamNames`, for a tab or a period (recipe 17) |
+| The search text comes from elsewhere (a link, a command) | `mapTable (Table.setSearch text)` |
+| A bulk action is done | `refresh` on `(mapTable Table.clearSelection model.orders).state` |
+
+Sums over all the matching rows, not only the page, are `setTotals`: [recipe 20](#20-totals-over-all-matching-rows-serverlistsettotals).
+
+The first two rows are two functions, and the page before says which one runs:
+
+```elm
+-- the route came to the orders page from another page, or the program started there
+enterOrders queryText model =
+    let
+        step =
+            ServerList.fromQueryString queryText model.orders
+    in
+    if List.isEmpty step.requests then
+        follow model (ServerList.refresh step.state)
+
+    else
+        follow model step
+
+-- the address changed while the orders page stays open: Back, a link, your own replaceUrl
+ordersAddressChanged queryText model =
+    follow model (ServerList.fromQueryString queryText model.orders)
+```
+
+```elm
+-- in update
+UrlChanged url ->
+    if model.route == Orders then
+        ordersAddressChanged (Maybe.withDefault "" url.query) model
+
+    else
+        enterOrders (Maybe.withDefault "" url.query) { model | route = Orders }
+```
+
+`follow` writes the address after a step that asked, and `Browser.application` reports that address back
+as `UrlChanged`. That is the second function, and it asks for nothing.
 
 Fleet, People and Tracker each wired a plain `Table.server` by hand: a ticket counter, a
 comparison of `Table.query` before and after `update`, `Table.setPage 1` whenever a filter outside the table
@@ -1035,7 +1142,8 @@ table shows the arrow and the plain address keeps meaning that sort.
 rule (as JSON), so a pasted link restores the controls too. Two things make it work:
 
 - `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows.
-- Give every address to `fromQueryString`, with no comparison of your own.
+- Give every address to `fromQueryString`, with no comparison of your own (and no `refresh` after it: that
+  belongs to opening the page, `enterOrders` at the start of this recipe).
   `Browser.application` (and `AppShell`) report your own `replaceUrl` too, and the list
   asks for nothing for the address it wrote, also before its first answer, so the
   address does not loop.
@@ -2529,14 +2637,16 @@ and a key press reaches an element only when focus is on it or inside it. After 
 `Shortcut.listen` on the page's own `div` hears nothing until something inside it has focus
 (that is why such shortcuts seem dead). Do not fix it with `tabindex` and a focus call on
 the page. The shortcuts of a page go in the application's one root list, the one given to
-`AppShell.shortcuts`, `Shortcut.subscription` and `Shortcut.update`, and the list depends on the route:
+`AppShell.shortcuts`, `Shortcut.subscription` and `Shortcut.update`, and the list depends on the route.
+The page keeps its shortcuts in its own messages, and Main lifts them with `Shortcut.map`, as it
+lifts the view with `Html.map`:
 
 ```elm
 -- Page.Issue
-shortcuts : (Msg -> msg) -> List (Shortcut.Shortcut msg)
-shortcuts toMsg =
-    [ Shortcut.shortcut (Shortcut.char 'e') "Issue" "Edit the issue" (toMsg StartEdit)
-    , Shortcut.shortcut (Shortcut.char 'a') "Issue" "Assign the issue" (toMsg OpenAssign)
+shortcuts : List (Shortcut.Shortcut Msg)
+shortcuts =
+    [ Shortcut.shortcut (Shortcut.char 'e') "Issue" "Edit the issue" StartEdit
+    , Shortcut.shortcut (Shortcut.char 'a') "Issue" "Assign the issue" OpenAssign
     ]
 ```
 
@@ -2546,7 +2656,7 @@ shortcutsFor : Model -> List (Shortcut.Shortcut Msg)
 shortcutsFor model =
     globalShortcuts
         ++ (case model.page of
-                IssuePage _ -> Issue.shortcuts IssueMsg
+                IssuePage _ -> List.map (Shortcut.map IssueMsg) Issue.shortcuts
                 _ -> []
            )
 
@@ -2564,9 +2674,9 @@ subscription catches presses while nothing has focus.
 
 Traps:
 
-- A page module cannot export a `Shortcut Issue.Msg` list to Main (there is no `Shortcut.map`):
-  give the page `shortcuts : (Msg -> msg) -> List (Shortcut msg)` as above, so the page
-  owns its keys and Main wraps its messages.
+- A key that is only right in some states of the page (a closed issue has no Edit): make it
+  `shortcuts : Model -> List (Shortcut Msg)` and leave the shortcut out of the list. Then it is
+  gone from `ShortcutHelp` too.
 - The list changes with the route, so a page's keys are gone when you leave it, and
   `Shortcut.conflicts (shortcutsFor model)` should be empty for every route (a page key that
   equals a global one never fires).
@@ -2581,8 +2691,9 @@ Modules: `Layout`, `AppShell`, `Table`, `TimeGrid`. Most of a phone layout needs
 Klar's CSS answers the width with container and media queries, so the application never
 learns the window width:
 
-- `AppShell`: below 900px the sidebar is an off-canvas drawer, below 900px the search shrinks
-  to an icon, at 640px the user's name goes, below 430px the brand name too.
+- `AppShell`: below 900px the sidebar is an off-canvas drawer, the search shrinks
+  to an icon and `actions` that do not fit go on a line of their own; at 640px the user's name goes, below
+  430px the brand name too.
 - `Layout.grid [ Layout.minColumn 240 ]` gives as many columns as fit and one column on a
   narrow screen; use it for card and tile grids (`Layout.columns n` is fixed, use it only
   where a fixed count is the point). `Layout.row [ Layout.wrap ]` wraps; `Layout.width`
@@ -2590,6 +2701,9 @@ learns the window width:
 - `Table` in a narrow place scrolls sideways and its pinned columns scroll with the rest
   (under 480px of the table's own width); a dialog fills the screen at 640px;
   `DataGrid`, `Transfer` and `RuleBuilder` have their own container breakpoints.
+- `WorkQueue` of at most 640px shows the list or the detail, with a "Back to the list" button; the texts of a
+  `SegmentedControl` go onto a next line and are never cut; a horizontal `Stepper` shows the label of
+  the current step only; the `actions` of a `PageHeader` wrap.
 
 What CSS cannot do is change *what the page contains*: fewer columns, a list of cards where
 there was a table, one day of a `TimeGrid` instead of a week, no side panel, a shorter label.
@@ -2631,6 +2745,29 @@ Traps:
 - Do not use it for what CSS already does (the grid, the shell, the table's scroll): a
   second mechanism for the same width disagrees with the first at the breakpoint.
 - Test at 390px and at 700px, the two sides of the number.
+
+Checklist, for every page. These are the things that Klar cannot choose for you:
+
+- [ ] A side-by-side `Splitter` has `Splitter.stackBelow 700`; without it the second pane is off the screen.
+      Panes of plain content take `Splitter.stackedAsContent` too, so the page scrolls and not each pane.
+- [ ] `AppShell.actions` are two or three `Button.iconOnly`, and the rest is in `AppShell.userMenu` or one
+      `Menu.kebab`. Labelled buttons cover nothing, but they take a line from every page.
+- [ ] A `SegmentedControl` has at most about five short options. More, or long texts, become a block of
+      lines: use a `Select`.
+- [ ] `Tabs` whose tab comes from the route: `Tabs.reveal` when the page opens and after every `Tabs.setActive`, or
+      the sixth tab is open and out of sight. (`Tabs.links` has no state and needs nothing.)
+- [ ] A `WorkQueue` needs no `narrow` of yours and no `Splitter` around it. After a decision `WorkQueue.focusSelected`
+      shows the list, `WorkQueue.focusDetail` the next record.
+- [ ] The browser test opens the page at 390px and calls `checkPage` ([scripts/lib/browser.mjs](../scripts/lib/browser.mjs)),
+      which finds a page that scrolls sideways, cut segments and cut amounts:
+
+      ```js
+      await page.setViewport(390, 844, { mobile: true });
+      await page.navigate(base + '/orders');
+      await checkPage(page, 'orders on a phone');
+      ```
+- [ ] You looked at a screenshot of it. A test does not see a button far from what it belongs to, a
+      heading of five lines, or a page that is mostly empty.
 
 Real: [campus Main.elm](../apps/campus/src/Main.elm) (`Resized`, `narrow`) and
 [campus TimetableDay.elm](../apps/campus/src/Page/TimetableDay.elm) (rooms as columns only when wide);

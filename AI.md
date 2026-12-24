@@ -9,20 +9,16 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
 1. Read this guide for the conventions and local setup.
 2. Pick modules from the cheat sheet below, or search the one-line purposes in
    [ai/modules/README.md](ai/modules/README.md): `grep -i "calendar" ai/modules/README.md`. The full index
-   ([ai/klar-index.json](ai/klar-index.json), 170 KB) has `keywords`, `whenToUse`,
-   `whenNot` and `related`; search it, never read it whole.
-3. Read the selected module reference: `ai/modules/Klar.<Name>.md` (`Klar.Table.md`,
-   `Klar.Form.Spec.md`). Its "Signatures" block comes first and is enough to start;
-   read the prose only for the parts you use. References hold signatures, defaults,
-   examples and the public contract, generated from Elm docs.
-4. Use the [standalone applications](apps/README.md) for complete consumer wiring:
-   [Kitchen Sink](apps/kitchen-sink/README.md) (broad API), [Calendar](apps/calendar/README.md),
-   [RealWorld](apps/realworld/README.md) and [Harbor](apps/harbor/README.md), each with an
-   Elm client, a Go HTTP server and SQLite.
+   ([ai/klar-index.json](ai/klar-index.json), 170 KB) has `keywords`, `whenToUse`, `whenNot` and `related`; search it, never read it whole.
+3. Read the selected module reference: `ai/modules/Klar.<Name>.md` (`Klar.Table.md`, `Klar.Form.Spec.md`).
+   Its "Signatures" block comes first and is enough to start; read the prose only for the parts you use.
+   References hold signatures, defaults, examples and the public contract, generated from Elm docs.
+4. Use the [standalone applications](apps/README.md) for complete consumer wiring: [Kitchen Sink](apps/kitchen-sink/README.md)
+   (broad API), [Calendar](apps/calendar/README.md), [RealWorld](apps/realworld/README.md) and
+   [Harbor](apps/harbor/README.md), each with an Elm client, a Go HTTP server and SQLite.
 
-Do not depend on library internals or copy its implementation.
-For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
-the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](website/RECIPES.md).
+Do not depend on library internals or copy its implementation. For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
+the [HTTP boundary guide](website/HTTP.md) (queries, uploads, the `Idempotency-Key` of a write) and the [recipes for common screens](website/RECIPES.md).
 Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md](website/STARTER.md) (shell, routes, settings, table, form, overlays). `website/` (STARTER, RECIPES, HTTP) and `apps/` are part of the checkout you read this from; links here are relative to its root.
 
 ## Task to module (each is `Klar.<Name>`)
@@ -54,6 +50,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`: default settings).
   Use `Klar.Layout`, `Klar.Text` and typed themes; no own CSS, class names, style strings or
   copied components. A lone `Button` in a `Layout.stack` stretches: put it in `Layout.row []`.
+- A picture from your own server is `Html.img [ Attr.src url, Attr.alt "The damaged crate", Attr.width 1600, Attr.height 900 ] []`
+  in a `Card` or a `Layout.stack [ Layout.width 320 ]`: it shrinks to its box and keeps its shape (there is no image component, and no need for `Markdown`). A file being uploaded: `UploadQueue.withPreview`.
 - Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`.
   Read the language, time zone and current time into `Settings`; pass
   `X.settings model.settings` to every component that has built-in text or needs the
@@ -144,6 +142,8 @@ An application's `elm-version` is one exact version and must equal `elm --versio
       "test-dependencies": { "direct": {}, "indirect": {} }
     }
 
+For users, build with `--optimize` and serve `main.js` compressed (klar-go does it by itself): a large application is 6 to 8 MB,
+and 1.0 to 1.3 MB with gzip. Judge the size by what is transferred; add no minifier.
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
 Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. The HTML page is `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script src="main.js"></script><script>Elm.Main.init();</script></body></html>`; Klar supplies the page styles. Without the charset line the built-in arrows, ellipses and dashes show as garbage. Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape. New repository applications belong in `apps/`, with their own Elm client,

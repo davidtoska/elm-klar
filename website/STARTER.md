@@ -443,6 +443,12 @@ viewSettings model =
         ]
 ```
 
+Build it with `elm make src/Main.elm --optimize --output=main.js` and serve the file compressed. A
+large application with most of Klar in it is a `main.js` of 6 to 8 MB, and 1.0 to 1.3 MB on the wire with gzip:
+Elm writes long names, and they compress well. klar-go sends its files gzipped by itself; for another
+server turn on gzip (or brotli) for `.js` and look for `Content-Encoding` in the browser's network
+panel. Judge the size by what is transferred, and add no minifier for it.
+
 Replace `fakeOrders` with a request that maps its failure with `Remote.Problem`
 (recipe 1), and `fakeSave` with one that answers `Replied ticket (Ok "")` or
 `Err` (recipe 2). Put `Klar.stylesheetFor model.settings` once, as above, and

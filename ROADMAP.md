@@ -54,6 +54,29 @@ roadmap item is not a confirmed test.
 - Audit per-file upload failure/retry/cancel presentation in `FileDrop` and its
   composition with `UploadQueue`; keep transport and actual uploading in the app.
 
+### 4. The size of main.js
+
+Measured 24 December 2026 with `node scripts/measure-bundle.mjs apps/ledger/public/main.js`: 6.8 MB with
+`--optimize`, of which Klar is 4.5 MB (67 %), and 1.11 MB on the wire with gzip. The other large applications are
+6.0 to 7.7 MB, 1.02 to 1.26 MB with gzip. About a third of the bytes are qualified names, which is why
+they compress so well.
+
+- **For the owner to decide:** the plans hold an application to a `main.js` of 3.5 MB, unminified. Klar alone is
+  more than that in an application that uses most of it, so none of them can meet the bar.
+  The alternative is to measure what is transferred, for example at most 1.3 MB with gzip.
+- The ten largest modules of Klar in Ledger, the place to cut later (KB, unminified):
+
+  | Module | KB | Module | KB |
+  | --- | --- | --- | --- |
+  | `Klar.Form.Core` | 96 | `Klar.MultiSelect` | 52 |
+  | `Klar.PermissionMatrix` | 86 | `Klar.Markdown.Parse` | 51 |
+  | `Klar.Markdown.Inline` | 64 | `Klar.RuleBuilder.Editor` | 49 |
+  | `Klar.Internal.Css.Display` | 57 | `Klar.Table.Body` | 47 |
+  | `Klar.SavedViews` | 55 | `Klar.Menu.Popup` | 47 |
+
+  No module is above 1.5 % of the file. The whole stylesheet (`Klar.Internal.Css.*`, 485 KB) and the
+  `Klar.Table` family (438 KB) are the two large groups.
+
 ## On demand (not in 1.0.0)
 
 Cut from the first release after the survey of what the ten applications asked for.
