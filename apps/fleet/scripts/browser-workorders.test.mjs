@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, tagAt } from './server.mjs';
 
 let server;
 let page;
@@ -52,18 +52,18 @@ test('F27 J10 book the workshop from a due plan, schedule, start and finish; the
   // the line's server error lands on its row: a quantity of zero
   const due = await api(server.url, cookie, 'GET', '/api/maintenance/due');
   const plan = due.body[0];
-  const refused = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: plan.vehicleId, planId: plan.id, kind: 'planned', title: plan.title, dueOn: '2026-12-14', lines: [{ description: '', qtyX100: 0, unitMinor: 5 }] });
+  const refused = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: plan.vehicleId, planId: plan.id, kind: 'planned', title: plan.title, dueOn: dayAt(1), lines: [{ description: '', qtyX100: 0, unitMinor: 5 }] });
   assert.equal(refused.status, 422);
   assert.ok(refused.body.fields['lines.0.description'] && refused.body.fields['lines.0.qtyX100'], JSON.stringify(refused.body));
-  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: plan.vehicleId, planId: plan.id, kind: 'planned', title: plan.title, dueOn: '2026-12-14', lines: [{ description: 'Labour, workshop', qtyX100: 150, unitMinor: 95000 }, { description: 'Filter', qtyX100: 100, unitMinor: 25000 }] });
+  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: plan.vehicleId, planId: plan.id, kind: 'planned', title: plan.title, dueOn: dayAt(1), lines: [{ description: 'Labour, workshop', qtyX100: 150, unitMinor: 95000 }, { description: 'Filter', qtyX100: 100, unitMinor: 25000 }] });
   assert.equal(made.status, 201);
   await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}/edit`);
   await page.wait(`!!document.querySelector('#workorder-form') && !!document.querySelector('#workorder-total')`, 'the form with its lines');
   assert.match(await page.evaluate(`document.querySelector('#workorder-total').innerText`), /1\s?675|1.675/, 'the total of the two lines');
   await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
   await see(page, 'Open');
-  const day = '2026-12-13';
-  const sched = await api(server.url, cookie, 'PUT', `/api/work-orders/${made.body.id}`, { version: made.body.version, kind: 'planned', title: plan.title, dueOn: '2026-12-14', fromOn: day, toOn: day, lines: [{ description: 'Labour, workshop', qtyX100: 150, unitMinor: 95000 }] });
+  const day = dayAt(0);
+  const sched = await api(server.url, cookie, 'PUT', `/api/work-orders/${made.body.id}`, { version: made.body.version, kind: 'planned', title: plan.title, dueOn: dayAt(1), fromOn: day, toOn: day, lines: [{ description: 'Labour, workshop', qtyX100: 150, unitMinor: 95000 }] });
   assert.equal(sched.status, 200);
   await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
   await page.click('#workorder-scheduled');
@@ -78,7 +78,7 @@ test('F27 J10 book the workshop from a due plan, schedule, start and finish; the
   await page.click('#workorder-done');
   await see(page, 'Done');
   const after = (await api(server.url, cookie, 'GET', `/api/maintenance/plans?vehicle=${plan.vehicleId}`)).body.find(p => p.id === plan.id);
-  assert.equal(after.lastDoneOn, '2026-12-13', 'the plan moved: ' + JSON.stringify(after));
+  assert.equal(after.lastDoneOn, dayAt(0), 'the plan moved: ' + JSON.stringify(after));
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, /status of 40[13]|status of 422|Failed to load resource/), []);
 });
@@ -95,7 +95,7 @@ test('F27 the form round trip: book from a plan, one line, save, the order opens
   await page.wait(`!!document.querySelector('#workorder-form')`, 'the work order form');
   await page.evaluate(`Array.from(document.querySelectorAll('#workorder-form button')).find(b => b.textContent.trim() === 'Add line').click()`);
   await page.wait(`document.querySelectorAll('#workorder-form input').length > 6`, 'the line fields');
-  await page.text('#workorder-due', '2026-12-20');
+  await page.text('#workorder-due', dayAt(7));
   await page.text('#workorder-lines-1-description', 'Labour, service');
   await page.text('#workorder-lines-1-quantity', '2');
   await page.text('#workorder-lines-1-unit-price', '950');
@@ -109,12 +109,12 @@ test('F27 the form round trip: book from a plan, one line, save, the order opens
 
 test('F27 the schedule drawer names a missing day on its field; a scheduled visit over a published route opens vehicleUnavailable; the vehicle tabs link to the order and book the workshop', { timeout: 240000 }, async () => {
   const cookie = await apiSignIn(server.url, people.ada);
-  const routes = (await api(server.url, cookie, 'GET', '/api/routes?q=OSL-261213-08&window=all&pageSize=5')).body.items;
+  const routes = (await api(server.url, cookie, 'GET', `/api/routes?q=OSL-${tagAt(0)}-08&window=all&pageSize=5`)).body.items;
   const detail = (await api(server.url, cookie, 'GET', '/api/routes/' + routes[0].id)).body;
   assert.equal(detail.status, 'published');
   const vehicle = detail.vehicleId;
   assert.ok(vehicle, 'the published route has a vehicle: ' + JSON.stringify(Object.keys(detail)));
-  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicle, kind: 'repair', title: 'F27 unavailable', dueOn: '2026-12-20', lines: [] });
+  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicle, kind: 'repair', title: 'F27 unavailable', dueOn: dayAt(7), lines: [] });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const before = (await api(server.url, cookie, 'GET', '/api/exceptions?kind=vehicleUnavailable&pageSize=100')).body.total;
   await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
@@ -124,8 +124,8 @@ test('F27 the schedule drawer names a missing day on its field; a scheduled visi
   await page.click('#workorder-schedule-save');
   await page.wait(`document.querySelector('[role=dialog]') && /first day/i.test(document.querySelector('[role=dialog]').innerText)`, 'the message on the first day');
   // type the day of the published route into both pickers
-  await page.text('#workorder-from', '2026-12-13');
-  await page.text('#workorder-to', '2026-12-13');
+  await page.text('#workorder-from', dayAt(0));
+  await page.text('#workorder-to', dayAt(0));
   await page.click('#workorder-schedule-save');
   await see(page, 'Scheduled');
   await see(page, 'EX-');
@@ -144,7 +144,7 @@ test('F27 the Work orders tab pages, sorts and searches on the server', { timeou
   const cookie = await apiSignIn(server.url, people.mona);
   for (let n = 0; n < 27; n++) {
     const vehicles = (await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=1')).body.items;
-    const r = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicles[0].id, kind: 'inspection', title: 'F27 paging ' + n, dueOn: '2026-12-22', lines: [] });
+    const r = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicles[0].id, kind: 'inspection', title: 'F27 paging ' + n, dueOn: dayAt(9), lines: [] });
     assert.equal(r.status, 201);
   }
   const total = (await api(server.url, cookie, 'GET', '/api/work-orders?filter=all&pageSize=25')).body.total;

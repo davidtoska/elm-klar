@@ -42,11 +42,19 @@ type excRow struct {
 	Version      int     `json:"version"`
 }
 
-const excColumns = `e.id,e.number,e.kind,e.severity,e.status,e.order_id,o.number,o.customer_name,e.route_id,r.code,v.plate,dr.name,e.depot_id,d.name,
-	e.opened_at,e.due_at,e.assigned_to,u.name,e.resolved_at,e.resolved_by,e.resolution,e.note,e.version`
+// The names a row shows and the search reads, looked up per row (see orderColumns).
+const (
+	excOrderName    = "(SELECT number FROM orders WHERE id=e.order_id)"
+	excCustomerName = "(SELECT customer_name FROM orders WHERE id=e.order_id)"
+	excRouteName    = "(SELECT code FROM routes WHERE id=e.route_id)"
+	excPlateName    = "(SELECT plate FROM vehicles WHERE id=e.vehicle_id)"
+)
 
-const excFrom = `exceptions e JOIN depots d ON d.id=e.depot_id LEFT JOIN orders o ON o.id=e.order_id LEFT JOIN routes r ON r.id=e.route_id
-	LEFT JOIN users u ON u.id=e.assigned_to LEFT JOIN vehicles v ON v.id=e.vehicle_id LEFT JOIN drivers dr ON dr.id=e.driver_id`
+const excColumns = "e.id,e.number,e.kind,e.severity,e.status,e.order_id," + excOrderName + "," + excCustomerName + ",e.route_id," + excRouteName + "," + excPlateName + `,
+	(SELECT name FROM drivers WHERE id=e.driver_id),e.depot_id,(SELECT name FROM depots WHERE id=e.depot_id),
+	e.opened_at,e.due_at,e.assigned_to,(SELECT name FROM users WHERE id=e.assigned_to),e.resolved_at,e.resolved_by,e.resolution,e.note,e.version`
+
+const excFrom = "exceptions e"
 
 var excSorts = map[string]string{
 	"due": "e.due_at", "opened": "e.opened_at", "kind": "e.kind", "status": "e.status", "id": "e.id",
@@ -93,10 +101,10 @@ func (s *Server) exceptionList(c *Ctx) (any, error) {
 		if c.u.DriverID == nil {
 			l.Where("1=0")
 		} else {
-			l.Where("r.driver_id=?", *c.u.DriverID)
+			l.Where("e.route_id IN (SELECT id FROM routes WHERE driver_id=?)", *c.u.DriverID)
 		}
 	}
-	l.Search(c.Param("q"), "e.number", "o.number", "o.customer_name", "r.code", "v.plate")
+	l.Search(c.Param("q"), "e.number", excOrderName, excCustomerName, excRouteName, excPlateName)
 	for _, f := range []struct {
 		param, column string
 		allowed       []string

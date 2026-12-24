@@ -1,4 +1,4 @@
-module Ui.Detail exposing (card, frame, money, none, yesNo)
+module Ui.Detail exposing (card, frame, headingUntil, money, none, yesNo)
 
 {-| The frame every detail page of Fleet shares: a `PageHeader` (back link, title, badges,
 actions by permission) over the page's cards or tabs. SPEC.md "How a detail page is built here"
@@ -12,6 +12,8 @@ import Klar.Card as Card
 import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Text as Text
 
 
 {-| The header and the body. The title is the record's own number or name; the actions are
@@ -35,6 +37,19 @@ frame header body =
             ]
             :: body
         )
+
+
+{-| The heading of a print document that is not there: a refusal or a missing record still says
+which page it is. The loaded document draws its own.
+-}
+headingUntil : Remote a -> String -> List (Html msg)
+headingUntil remote title =
+    case Remote.toMaybe remote of
+        Nothing ->
+            [ Text.title title ]
+
+        Just _ ->
+            []
 
 
 {-| A titled card of facts or a list.

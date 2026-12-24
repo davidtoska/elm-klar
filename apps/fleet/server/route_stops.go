@@ -35,7 +35,8 @@ func (o *optID) UnmarshalJSON(b []byte) error {
 
 func wrongState(en, nb string) error { return apiError(409, "wrongState", en, nb) }
 
-// notFeasible is the 409 of a route with hard violations; the violations travel as `current`.
+// notFeasible is the 409 of a route with hard violations; the message has the
+// rules in words, and the violations with their codes travel as `current`.
 func notFeasible(code string, p Plan) error {
 	var names []string
 	for _, v := range p.Violations {
@@ -45,8 +46,7 @@ func notFeasible(code string, p Plan) error {
 	}
 	en, nb := make([]string, len(names)), make([]string, len(names))
 	for i, name := range names {
-		text := ruleTexts[name]
-		en[i], nb[i] = strings.TrimSpace(text[0]+" ("+name+")"), strings.TrimSpace(text[1]+" ("+name+")")
+		en[i], nb[i] = ruleTexts[name][0], ruleTexts[name][1]
 	}
 	e := apiError(409, "notFeasible", "Route "+code+" breaks hard rules: "+strings.Join(en, ", ")+".", "Rute "+code+" bryter harde regler: "+strings.Join(nb, ", ")+".")
 	e.Current = p.Violations

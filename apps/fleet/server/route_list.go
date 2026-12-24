@@ -94,7 +94,7 @@ var routeCodeQuery = regexp.MustCompile(`^(?i)[A-Z]{3}-\d`)
 // routeList is GET /api/routes: stored values, the default window of plan 6.2 on planned_on.
 func (s *Server) routeList(c *Ctx) (any, error) {
 	l := &klar.List{Columns: routeColumns, From: routeFrom, Key: "r.id", Sorts: routeSorts, Sort: "day", Desc: true}
-	driverScope(c, l)
+	driverScope(c, l, "r.driver_id=?")
 	v := c.r.URL.Query()
 	q := c.Param("q")
 	prefix := q != "" && routeCodeQuery.MatchString(q)

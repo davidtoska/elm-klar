@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, checkPage, problems, dayAt } from './server.mjs';
 
 const kari = { email: 'kari@fleet.test', password: 'fleet-driver-2', name: 'Kari Olsen' };
 const refusals = /status of 40[0-9]|status of 422|Failed to load resource/;
@@ -94,7 +94,7 @@ test('J15 the vehicle check: a clean one lets the route start, an unsafe defect 
   await see(page, 'J15 Brakes pull to the left');
   assert.deepEqual(await checkPage(page), []);
   let version = order.version;
-  for (const body of [{ status: 'scheduled', fromOn: '2026-12-12', toOn: '2026-12-12' }, { status: 'in_progress' }, { status: 'done', odometerKm: km + 2 }]) {
+  for (const body of [{ status: 'scheduled', fromOn: dayAt(-1), toOn: dayAt(-1) }, { status: 'in_progress' }, { status: 'done', odometerKm: km + 2 }]) {
     const answer = await api(server.url, mona, 'POST', `/api/work-orders/${order.id}/status`, { ...body, version });
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     version = answer.body.version;
@@ -161,7 +161,7 @@ test('D1 close-out: the cash differs, a parcel is missing, the note explains and
 
 test('D1 a dispatcher checks the vehicle for a driver without a phone, in Norwegian', { timeout: 120000 }, async () => {
   const dana = await apiSignIn(server.url, people.dana);
-  const list = (await api(server.url, dana, 'GET', '/api/routes?status=loading&from=2026-12-13&to=2026-12-13')).body.items;
+  const list = (await api(server.url, dana, 'GET', `/api/routes?status=loading&from=${dayAt(0)}&to=${dayAt(0)}`)).body.items;
   const route = list.find(r => /-06$/.test(r.code) && r.code.startsWith('OSL'));
   await goto(page, server.url + `/routes/${route.id}`);
   await press(page, 'button', /^Norsk$/);
@@ -184,7 +184,7 @@ test('D1 a dispatcher checks the vehicle for a driver without a phone, in Norweg
 
 test('D1 a dispatcher closes out a route whose driver could not, from the route page', { timeout: 120000 }, async () => {
   const cookie = await apiSignIn(server.url, people.mats);
-  const list = (await api(server.url, cookie, 'GET', '/api/routes?status=out&pageSize=50&from=2026-12-13&to=2026-12-13')).body.items;
+  const list = (await api(server.url, cookie, 'GET', `/api/routes?status=out&pageSize=50&from=${dayAt(0)}&to=${dayAt(0)}`)).body.items;
   const route = list.find(r => /-02$/.test(r.code) && r.code.startsWith('OSL'));
   const detail = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
   for (const stop of detail.stops.filter(s => s.status === 'pending' || s.status === 'arrived')) {

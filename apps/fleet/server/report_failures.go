@@ -37,13 +37,23 @@ type heatArea struct {
 	Name string `json:"name"`
 }
 
+// stopCounts counts the stops of the period by key, weekday (0 is Sunday; ” by customer), status and attempt.
+// Both sums of the report are made of these few rows, which come in order straight from an index.
+func stopCounts(group, clause string) string {
+	key, day, index, by := "customer_id", "''", " INDEXED BY stops_customer", "1,3,4"
+	if group == "area" {
+		key, day, index, by = "area_id", "strftime('%w',day)", " INDEXED BY stops_weekday", "1,2,3,4"
+	}
+	return "(SELECT " + key + " AS k," + day + " AS w,status,attempt,COUNT(*) AS n FROM stops" + index + " WHERE day>=? AND day<=?" + clause + " GROUP BY " + by + ") s"
+}
+
 func (c *Ctx) failureRows(f reportFrame) ([]failureRow, error) {
 	e := entityKeys[f.Group]
-	clause, args := depotAnd("s.depot_id", f.Depot, []any{f.From, f.To})
-	rows, err := c.db.Query("SELECT "+e[0]+" AS k,COALESCE((SELECT "+e[2]+" FROM "+e[1]+" t WHERE t.id="+e[0]+"),''),"+
-		"COALESCE(SUM(s.status IN ('delivered','partial')),0),COALESCE(SUM(s.status='failed'),0),"+
-		"COALESCE(SUM(s.status IN ('delivered','partial') AND s.attempt=1),0) FROM stops s WHERE s.day>=? AND s.day<=?"+clause+
-		" GROUP BY k HAVING SUM(s.status IN ('delivered','partial','failed'))>0 ORDER BY 2,1 LIMIT 200", args...)
+	clause, args := depotAnd("depot_id", f.Depot, []any{f.From, f.To})
+	rows, err := c.db.Query("SELECT s.k,COALESCE((SELECT "+e[2]+" FROM "+e[1]+" t WHERE t.id=s.k),''),"+
+		"SUM(s.n*(s.status IN ('delivered','partial'))),SUM(s.n*(s.status='failed')),"+
+		"SUM(s.n*(s.status IN ('delivered','partial') AND s.attempt=1)) FROM "+stopCounts(f.Group, clause)+
+		" GROUP BY s.k HAVING SUM(s.n*(s.status IN ('delivered','partial','failed')))>0 ORDER BY 2,1 LIMIT 200", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -100,9 +110,9 @@ func (s *Server) reportFailures(c *Ctx) (any, error) {
 	rs.Close()
 	// areas x Monday..Saturday: strftime %w is 0 for Sunday, so Sunday is left out
 	areas, cells := []heatArea{}, []heatCell{}
-	hs, err := c.db.Query("SELECT s.area_id,COALESCE((SELECT name FROM areas a WHERE a.id=s.area_id),''),(CAST(strftime('%w',s.day) AS INTEGER)+6)%7,"+
-		"SUM(s.status='failed'),SUM(s.status IN ('delivered','partial','failed')) FROM stops s WHERE s.day>=? AND s.day<=?"+clause+
-		" AND strftime('%w',s.day)<>'0' GROUP BY 1,3 HAVING SUM(s.status IN ('delivered','partial','failed'))>0 ORDER BY 2,3", args...)
+	hs, err := c.db.Query("SELECT s.k,COALESCE((SELECT name FROM areas a WHERE a.id=s.k),''),(CAST(s.w AS INTEGER)+6)%7,"+
+		"SUM(s.n*(s.status='failed')),SUM(s.n*(s.status IN ('delivered','partial','failed'))) FROM "+stopCounts("area", clause)+
+		" WHERE s.w<>'0' GROUP BY 1,3 HAVING SUM(s.n*(s.status IN ('delivered','partial','failed')))>0 ORDER BY 2,3", args...)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -117,7 +117,7 @@ test('F25 retiring is refused while a route needs the vehicle, and works once it
   const cookie = await apiSignIn(server.url, people.mats);
   const made = await api(server.url, cookie, 'POST', '/api/vehicles', vehicleBody('F25 00004'));
   const id = made.body.id;
-  const route = await api(server.url, cookie, 'POST', '/api/routes', { depotId: 1, plannedOn: '2026-12-14', vehicleId: id });
+  const route = await api(server.url, cookie, 'POST', '/api/routes', { depotId: 1, plannedOn: dayAt(1), vehicleId: id });
   assert.equal(route.status, 201, JSON.stringify(route.body));
   await page.send('Network.clearBrowserCookies');
   await signIn(page, server.url, people.mona, `/vehicles/${id}`);

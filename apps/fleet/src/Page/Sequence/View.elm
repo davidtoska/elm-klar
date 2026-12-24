@@ -103,7 +103,7 @@ publishReason ctx permissions model detail =
     Words.publishBlocked ctx.locale
         { status = detail.route.status
         , dirty = Page.dirty model
-        , hard = hardCodes model
+        , hard = List.map (RouteWords.violationName ctx.locale) (hardCodes model)
         , canDispatch = List.member "route.dispatch" permissions
         , crew = detail.route.driverId /= Nothing && detail.route.vehicleId /= Nothing
         }
@@ -189,7 +189,7 @@ body ctx model detail =
         Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings ctx.settings ] (Words.word ctx.locale "readOnly")
     , crew ctx model detail draft
     , Splitter.view SplitMsg
-        [ Splitter.height 620, Splitter.settings ctx.settings ]
+        [ Splitter.height 620, Splitter.stackBelow 700, Splitter.settings ctx.settings ]
         model.split
         [ Splitter.pane (Words.word ctx.locale "stops") (stops ctx model detail draft) |> Splitter.minPixels 320
         , Splitter.pane (Words.word ctx.locale "feasibility") (feasibility ctx model draft) |> Splitter.minPixels 280
@@ -443,7 +443,7 @@ violationList ctx p =
                                     Theme.Warning
                                 )
                             , Alert.polite
-                            , Alert.title (RouteWords.violationTitle ctx.locale v.hard ++ " · " ++ v.code)
+                            , Alert.title (RouteWords.violationTitle ctx.locale v.hard ++ " · " ++ RouteWords.violationName ctx.locale v.code)
                             , Alert.settings ctx.settings
                             ]
                             (RouteWords.violationText ctx.locale v)

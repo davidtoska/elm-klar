@@ -28,11 +28,12 @@ func (s *Server) search(q *Ctx) (any, error) {
 	l := likePattern(text)
 	starts := strings.TrimPrefix(l, "%")
 	out := []hit{}
+	limit := searchEach
 	add := func(kind, permission, query string, args ...any) error {
 		if !contains(permissions[permission], q.u.Role) {
 			return nil
 		}
-		rows, err := q.db.Query(query, append(args, searchEach)...)
+		rows, err := q.db.Query(query, append(args, limit)...)
 		if err != nil {
 			return err
 		}
@@ -59,11 +60,20 @@ func (s *Server) search(q *Ctx) (any, error) {
 		ownCustomers = "id IN (SELECT customer_id FROM orders WHERE id IN (" + onRoute + "))"
 	}
 	args := func(like ...any) []any { return append(append([]any{}, scope...), like...) }
-	// What starts with the text comes first, then the newest.
-	if err := add("order", "order.read", `SELECT id,number,customer_name||' · '||city,'',status FROM orders WHERE `+ownOrders+` AND (number LIKE ? ESCAPE '\' OR customer_name LIKE ? ESCAPE '\')
-		ORDER BY (number LIKE ? ESCAPE '\') DESC,id DESC LIMIT ?`, args(l, l, starts)...); err != nil {
+	// What starts with the text comes first, then the newest. The numbers that start with it are a range of the
+	// index, and the rest is read from the newest until there is enough: 101 000 orders are seldom read to the end.
+	from := strings.ToUpper(text)
+	to := from + "\U0010ffff"
+	if err := add("order", "order.read", `SELECT id,number,customer_name||' · '||city,'',status FROM orders WHERE `+ownOrders+` AND number>=? AND number<? ORDER BY number DESC LIMIT ?`, args(from, to)...); err != nil {
 		return nil, err
 	}
+	if limit -= len(out); limit > 0 {
+		if err := add("order", "order.read", `SELECT id,number,customer_name||' · '||city,'',status FROM orders WHERE `+ownOrders+` AND (number LIKE ? ESCAPE '\' OR customer_name LIKE ? ESCAPE '\')
+			AND NOT (number>=? AND number<?) ORDER BY id DESC LIMIT ?`, args(l, l, from, to)...); err != nil {
+			return nil, err
+		}
+	}
+	limit = searchEach
 	if err := add("customer", "customer.read", `SELECT id,name,number,'','' FROM customers WHERE `+ownCustomers+` AND (name LIKE ? ESCAPE '\' OR number LIKE ? ESCAPE '\')
 		ORDER BY (name LIKE ? ESCAPE '\') DESC,name LIMIT ?`, args(l, l, starts)...); err != nil {
 		return nil, err

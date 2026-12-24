@@ -2094,7 +2094,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
 
 ### Stage C: close
 
-- [x] HASHF33 (embed, index and budget tests, perf.mjs, coverage 83.2 %, no file over the limits; main.js 7.3 MB is over the bar; the full-seed run is the orchestrator's) **F33 Repair 2, hardening and speed** (sonnet; needs: F32; starts no later than Sat 19 Dec 20:00)
+- [x] 23c35d1e (embed, index and budget tests, perf.mjs, coverage 83.2 %, no file over the limits; main.js 7.3 MB is over the bar; the full seed was measured in F34) **F33 Repair 2, hardening and speed** (sonnet; needs: F32; starts no later than Sat 19 Dec 20:00)
   Goal: everything green, COMMON 1.16 embed, 2.6 budgets, 2.7 sizes, coverage; no new feature.
   Work: fix every red item of the orchestrator's last full verify; `public/embed.go`;
   `TestDefaultListsUseIndexes`, `TestListBudgets`, `TestEveryRouteIsHit` complete;
@@ -2106,7 +2106,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   not run the full seed).
   Must not touch: features.
 
-- [ ] **F34 Measure against the bar and close gaps** (opus; needs: F33 done or `[~]`; starts no
+- [x] HASHF34 (walk of all pages as six roles on a Sunday and a Wednesday, full seed measured and six slow answers fixed, README table; over the bar and stated there: main.js 7.3 MB, seeding time and size, time of all browser files together) **F34 Measure against the bar and close gaps** (opus; needs: F33 done or `[~]`; starts no
   later than Sun 20 Dec 08:00)
   Goal: section 11 holds, line by line.
   Work: walk the demo script of section 1 in a browser as each role in both languages, light

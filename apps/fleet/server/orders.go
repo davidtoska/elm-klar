@@ -46,11 +46,13 @@ type order struct {
 	UpdatedAt     int64   `json:"updatedAt"`
 }
 
-const orderColumns = `o.id,o.number,o.customer_id,o.customer_name,o.city,o.postal_code,o.depot_id,d.name,o.service,o.status,o.due_on,
+// orderColumns looks the two names up per row, instead of joining: a list then counts and skips rows on
+// the orders alone, which halves the time of the last page of 101 000.
+const orderColumns = `o.id,o.number,o.customer_id,o.customer_name,o.city,o.postal_code,o.depot_id,(SELECT name FROM depots WHERE id=o.depot_id),o.service,o.status,o.due_on,
 	o.window_from_min,o.window_to_min,o.priority,o.weight_g,o.volume_l,o.parcels,o.cooled,o.needs_tail_lift,o.pod_required,
-	o.delivery_code IS NOT NULL,o.cod_minor,o.attempts,o.route_id,r.code,o.version,o.updated_at`
+	o.delivery_code IS NOT NULL,o.cod_minor,o.attempts,o.route_id,(SELECT code FROM routes WHERE id=o.route_id),o.version,o.updated_at`
 
-const orderFrom = `orders o JOIN depots d ON d.id=o.depot_id LEFT JOIN routes r ON r.id=o.route_id`
+const orderFrom = `orders o`
 
 type scanner interface{ Scan(...any) error }
 
@@ -73,8 +75,8 @@ var orderSorts = map[string]string{
 	"number": "o.number", "customer": "o.customer_name", "dueOn": "o.due_on", "status": "o.status", "id": "o.id",
 }
 
-// driverScope limits a driver to the orders on their own routes.
-func driverScope(c *Ctx, l *klar.List) {
+// driverScope limits a driver to the own rows; own is the condition with the driver as its value.
+func driverScope(c *Ctx, l *klar.List, own string) {
 	if c.u.Role != "driver" {
 		return
 	}
@@ -82,7 +84,7 @@ func driverScope(c *Ctx, l *klar.List) {
 		l.Where("1=0")
 		return
 	}
-	l.Where("r.driver_id=?", *c.u.DriverID)
+	l.Where(own, *c.u.DriverID)
 }
 
 var orderNumberQuery = regexp.MustCompile(`^(?i)NF-?(\d+)$`)
@@ -121,7 +123,7 @@ func (s *Server) orderList(c *Ctx) (any, error) {
 // orders list, its export and the bulk action on "all matching" read the same spec.
 func (s *Server) orderSpec(c *Ctx) (l *klar.List, cut bool, from string, err error) {
 	l = &klar.List{Columns: orderColumns, From: orderFrom, Key: "o.id", Sorts: orderSorts, Sort: "dueOn", Desc: true}
-	driverScope(c, l)
+	driverScope(c, l, "o.route_id IN (SELECT id FROM routes WHERE driver_id=?)")
 	v := c.r.URL.Query()
 	q := c.Param("q")
 	numberSearch := false

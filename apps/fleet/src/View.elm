@@ -57,29 +57,17 @@ view model =
     { title = pageName model ++ " · Fleet"
     , body =
         case ( model.session, model.route, model.order ) of
-            ( Remote.Loaded _, Route.DeliveryNote _, Just page ) ->
-                -- The print document: no shell, light mode whatever the person's mode (COMMON 1.19).
-                let
-                    light =
-                        Settings.withMode Theme.Light model.settings
-                in
-                [ Klar.stylesheetFor light
-                , PageDeliveryNote.view (Context.make light model.now) { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload }
-                ]
+            ( Remote.Loaded user, Route.DeliveryNote _, Just page ) ->
+                document model
+                    user
+                    "order.read"
+                    (\ctx -> PageDeliveryNote.view ctx { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload })
 
-            ( Remote.Loaded _, Route.PlanSheets _ _, _ ) ->
-                let
-                    light =
-                        Settings.withMode Theme.Light model.settings
-                in
-                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
+            ( Remote.Loaded user, Route.PlanSheets _ _, _ ) ->
+                document model user "route.read" (\ctx -> RoutePages.print ctx model.route { onPrint = PrintNote, onRetry = Reload } model.routes)
 
-            ( Remote.Loaded _, Route.RunSheet _, _ ) ->
-                let
-                    light =
-                        Settings.withMode Theme.Light model.settings
-                in
-                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
+            ( Remote.Loaded user, Route.RunSheet _, _ ) ->
+                document model user "route.read" (\ctx -> RoutePages.print ctx model.route { onPrint = PrintNote, onRetry = Reload } model.routes)
 
             ( Remote.Loaded user, _, _ ) ->
                 [ Klar.stylesheetFor model.settings, appFrame model user ]
@@ -93,6 +81,27 @@ view model =
                 else
                     [ Klar.stylesheetFor model.settings, signInView model ]
     }
+
+
+{-| A print document: no shell, light mode whatever the person's mode (COMMON 1.19). A role that may not
+read it gets the reason.
+-}
+document : Model -> User -> String -> (Context -> Html Msg) -> List (Html Msg)
+document model user permission content =
+    let
+        light =
+            Settings.withMode Theme.Light model.settings
+
+        ctx =
+            Context.make light model.now
+    in
+    [ Klar.stylesheetFor light
+    , if List.member permission user.permissions then
+        content ctx
+
+      else
+        PageNoAccess.view ctx (pageName model)
+    ]
 
 
 signInView : Model -> Html Msg
@@ -333,7 +342,7 @@ pageView model user =
         Route.OrderShow _ ->
             case model.order of
                 Just page ->
-                    PageOrder.view ctx user.permissions page |> Html.map OrderMsg
+                    only (List.member "order.read" user.permissions) (PageOrder.view ctx user.permissions page |> Html.map OrderMsg)
 
                 Nothing ->
                     PageNotFound.view ctx

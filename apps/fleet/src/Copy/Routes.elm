@@ -24,6 +24,7 @@ module Copy.Routes exposing
     , stopStatus
     , unassigned
     , violationBadge
+    , violationName
     , violationText
     , violationTitle
     , windowLine
@@ -281,6 +282,60 @@ durationText locale minutes =
 
     else
         String.fromInt hours ++ " " ++ h ++ " " ++ String.fromInt rest ++ " min"
+
+
+{-| The name of a rule, as its text (`violationText`) has the reason: one or two words for a title or a list.
+-}
+violationName : Locale -> String -> String
+violationName locale code =
+    case code of
+        "capacityWeight" ->
+            pick locale "Vekt" "Weight"
+
+        "capacityVolume" ->
+            pick locale "Volum" "Volume"
+
+        "licence" ->
+            pick locale "Førerkort" "Licence"
+
+        "coldChain" ->
+            pick locale "Kjølekjede" "Cold chain"
+
+        "tailLift" ->
+            pick locale "Bakløfter" "Tail lift"
+
+        "range" ->
+            pick locale "Rekkevidde" "Range"
+
+        "dailyDriving" ->
+            pick locale "Daglig kjøretid" "Daily driving time"
+
+        "weeklyDriving" ->
+            pick locale "Ukentlig kjøretid" "Weekly driving time"
+
+        "shiftLength" ->
+            pick locale "Skiftlengde" "Shift length"
+
+        "vehicleUnavailable" ->
+            pick locale "Kjøretøyet er opptatt" "Vehicle unavailable"
+
+        "driverUnavailable" ->
+            pick locale "Sjåføren er borte" "Driver unavailable"
+
+        "doubleBooked" ->
+            pick locale "Dobbelt satt opp" "Double booked"
+
+        "late" ->
+            pick locale "For sent" "Late"
+
+        "longWait" ->
+            pick locale "Lang venting" "Long wait"
+
+        "depotClosed" ->
+            pick locale "Depotet er stengt" "Depot closed"
+
+        other ->
+            other
 
 
 violationTitle : Locale -> Bool -> String

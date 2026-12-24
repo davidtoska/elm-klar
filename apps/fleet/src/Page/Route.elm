@@ -561,7 +561,7 @@ violations ctx detail =
                                 Theme.Warning
                             )
                         , Alert.polite
-                        , Alert.title (Words.violationTitle ctx.locale v.hard)
+                        , Alert.title (Words.violationTitle ctx.locale v.hard ++ " · " ++ Words.violationName ctx.locale v.code)
                         , Alert.settings ctx.settings
                         ]
                         (Words.violationText ctx.locale v)

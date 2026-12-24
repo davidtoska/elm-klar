@@ -11,8 +11,11 @@ const goBundled = fileURLToPath(new URL(`../../kitchen-sink/.tools/go/bin/${proc
 
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
 
-// The app's fixed moment (plan section 9): a Sunday morning in Oslo, so no case depends on the day.
-export const clock = '2026-12-13T10:30:00+01:00';
+// The app's fixed moment (plan section 9): a Sunday morning in Oslo. FLEET_CLOCK=2026-12-16T10:30:00+01:00 runs
+// the same cases on a Wednesday; `dayAt(n)` is the date n days after the clock's.
+export const clock = process.env.FLEET_CLOCK ?? '2026-12-13T10:30:00+01:00';
+export const dayAt = after => new Date(Date.parse(clock.slice(0, 10)) + after * 86400000).toISOString().slice(0, 10);
+export const tagAt = after => dayAt(after).slice(2).replaceAll('-', ''); // the date in a route code
 
 let built;
 let builtDir;

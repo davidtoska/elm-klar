@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -57,7 +57,7 @@ test('J9 a shift made with the keys is saved from the drawer, then moved to anot
   const list = await drivers();
   const fredrik = list.find(d => d.employeeNo === '9001');
   assert.ok(fredrik && (await column(fredrik.id)) >= 0, 'Fredrik is on the first page');
-  assert.equal((await shiftsOf(fredrik.id, '2026-12-13', '2026-12-20')).length, 0, 'Fredrik has no shift in the week');
+  assert.equal((await shiftsOf(fredrik.id, dayAt(0), dayAt(7))).length, 0, 'Fredrik has no shift in the week');
   await signIn(page, server.url, people.dana, '/schedule');
   await see(page, 'Shift schedule');
   await gridReady();
@@ -70,7 +70,7 @@ test('J9 a shift made with the keys is saved from the drawer, then moved to anot
   assert.ok((await eventLabels()).some(label => /saving/.test(label)), 'the draft is drawn as pending while the drawer is open');
   await page.click('#shift-save');
   await page.wait('!document.querySelector("#shift-save")', 'the drawer to close');
-  const made = await shiftsOf(fredrik.id, '2026-12-13', '2026-12-20');
+  const made = await shiftsOf(fredrik.id, dayAt(0), dayAt(7));
   assert.equal(made.length, 1, 'one new shift in the API');
   assert.equal(made[0].status, 'planned');
   assert.equal(made[0].endsAt - made[0].startsAt, 8 * 3600000, 'a short gesture gets eight hours');
@@ -85,21 +85,21 @@ test('J9 a shift made with the keys is saved from the drawer, then moved to anot
   await page.key('Enter');
   let moved;
   for (let i = 0; i < 40; i++) {
-    moved = (await shiftsOf(target.id, '2026-12-13', '2026-12-20'));
+    moved = (await shiftsOf(target.id, dayAt(0), dayAt(7)));
     if (moved.length) break;
     await new Promise(r => setTimeout(r, 250));
   }
   assert.equal(moved.length, 1, 'the shift is now the other driver\'s');
   assert.equal(moved[0].id, made[0].id);
   assert.equal(moved[0].driverId, target.id);
-  assert.equal((await shiftsOf(fredrik.id, '2026-12-13', '2026-12-20')).length, 0);
+  assert.equal((await shiftsOf(fredrik.id, dayAt(0), dayAt(7))).length, 0);
   assert.deepEqual(problems(page, /status of 401/), []);
 });
 
 test('J9 a stray click on an empty slot followed by Cancel creates nothing', { timeout: 180000 }, async () => {
   await signIn(page, server.url, people.dana, '/schedule');
   await gridReady();
-  const before = (await api(server.url, cookie, 'GET', '/api/shifts?depot=1&from=2026-12-13&to=2026-12-20')).body.total;
+  const before = (await api(server.url, cookie, 'GET', `/api/shifts?depot=1&from=${dayAt(0)}&to=${dayAt(7)}`)).body.total;
   const cell = await page.evaluate(`(() => { const c = Array.from(document.querySelectorAll("[id^=schedule-grid-cell-]")).find(e => /-(1380|1320)$/.test(e.id)); return c ? c.id : null; })()`);
   assert.ok(cell, 'an empty late slot');
   // a person holds the button longer than one frame: the grid installs its mouse-up listener after the press render
@@ -108,7 +108,7 @@ test('J9 a stray click on an empty slot followed by Cancel creates nothing', { t
   await page.click('#shift-cancel');
   await page.wait('!document.querySelector("#shift-cancel")', 'the drawer to close');
   assert.ok(!(await eventLabels()).some(label => /saving/.test(label)), 'the draft is gone');
-  const after = (await api(server.url, cookie, 'GET', '/api/shifts?depot=1&from=2026-12-13&to=2026-12-20')).body.total;
+  const after = (await api(server.url, cookie, 'GET', `/api/shifts?depot=1&from=${dayAt(0)}&to=${dayAt(7)}`)).body.total;
   assert.equal(after, before, 'nothing was created');
   assert.equal(await page.evaluate(`document.querySelectorAll('[id^=schedule-grid-cell-][id$="-480"]').length`), 8, 'the grid draws eight drivers of the depot, not all of them');
 });
@@ -119,7 +119,7 @@ test('J9 moving the 06:00 shift of tomorrow to Jonas Lie is refused with the res
   const four = list.find(d => d.id === 4);
   const steps = (await column(jonas.id)) - (await column(four.id));
   assert.ok(steps !== 0, 'two different columns');
-  const mine = (await shiftsOf(4, '2026-12-14', '2026-12-14'))[0];
+  const mine = (await shiftsOf(4, dayAt(1), dayAt(1)))[0];
   assert.ok(mine, 'driver 4 has a shift tomorrow');
   await signIn(page, server.url, people.dana, '/schedule');
   await gridReady();
@@ -130,7 +130,7 @@ test('J9 moving the 06:00 shift of tomorrow to Jonas Lie is refused with the res
   await page.key('Enter');
   await see(page, 'hours of rest');
   await page.wait(`!!document.querySelector("#schedule-grid-event-s${mine.id}") && !Array.from(document.querySelectorAll("[id^=schedule-grid-event-]")).some(e => /saving/.test(e.getAttribute("aria-label")))`, 'the event back with no draft');
-  const now = (await shiftsOf(4, '2026-12-14', '2026-12-14'))[0];
+  const now = (await shiftsOf(4, dayAt(1), dayAt(1)))[0];
   assert.equal(now.driverId, 4, 'the shift stays with driver 4');
   assert.equal(now.version, mine.version, 'and was not written');
   assert.deepEqual(await checkPage(page), []);

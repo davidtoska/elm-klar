@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, choose, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, choose, checkPage, problems, dayAt } from './server.mjs';
 
 const refusals = /status of 40[0-9]|status of 422|Failed to load resource/;
 let server;
@@ -32,7 +32,7 @@ after(async () => {
 }, { timeout: 120000 });
 
 const mySheet = async cookie => (await api(server.url, cookie, 'GET', '/api/my/route')).body;
-const routeOf = async (cookie, tail) => (await api(server.url, cookie, 'GET', '/api/routes?from=2026-12-13&to=2026-12-13&pageSize=50')).body.items.find(r => r.code.startsWith('OSL') && r.code.endsWith(tail));
+const routeOf = async (cookie, tail) => (await api(server.url, cookie, 'GET', `/api/routes?from=${dayAt(0)}&to=${dayAt(0)}&pageSize=50`)).body.items.find(r => r.code.startsWith('OSL') && r.code.endsWith(tail));
 
 test('D2 dispatch changes a route that is out: the route page says not seen, the driver reads what changed and presses Seen', { timeout: 180000 }, async () => {
   const ola = await apiSignIn(server.url, people.ola);

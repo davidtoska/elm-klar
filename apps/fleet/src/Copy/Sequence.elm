@@ -47,7 +47,7 @@ stepLabel locale step number =
 publishBlocked : Locale -> { status : String, dirty : Bool, hard : List String, canDispatch : Bool, crew : Bool } -> Maybe String
 publishBlocked locale state =
     if not state.canDispatch then
-        Just (pick locale "Du mangler tillatelsen route.dispatch." "You do not hold the permission route.dispatch.")
+        Just (pick locale "Rollen din kan ikke publisere ruter." "Your role may not publish routes.")
 
     else if state.status /= "draft" then
         Just (pick locale "Bare et utkast kan publiseres." "Only a draft can be published.")

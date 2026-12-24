@@ -5,11 +5,11 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems, dayAt, tagAt } from './server.mjs';
 
 let server;
 let page;
-const today = '2026-12-13';
+const today = dayAt(0);
 const board = `/dispatch/${today}?depot=1`;
 const refusals = /Failed to load resource|status of 40[0-9]/;
 
@@ -28,7 +28,7 @@ after(async () => {
 
 const routeOf = async (cookie, code) => (await api(server.url, cookie, 'GET', `/api/routes?q=${code}&window=all&pageSize=5`)).body.items.find(r => r.code === code);
 const statusOf = async (cookie, id) => (await api(server.url, cookie, 'GET', `/api/routes/${id}`)).body.status;
-const code = n => `OSL-261213-${String(n).padStart(2, '0')}`;
+const code = n => `OSL-${tagAt(0)}-${String(n).padStart(2, '0')}`;
 const openBoard = async person => {
   await page.send('Network.clearBrowserCookies');
   await signIn(page, server.url, person, board);
@@ -127,7 +127,7 @@ test('J6 today\'s unassigned: an order goes onto a route with the position in th
   await openOrders();
   await page.wait(`!!document.getElementById('dispatch-orders-move-${order.id}')`, 'the unassigned cards');
   assert.ok(await page.evaluate(`document.body.innerText.includes('A stop is placed where it adds least lateness')`), 'the help line');
-  assert.ok(await page.evaluate(`/OSL-261213-08 - [\\d\\s]+ kg free - \\d+ min slack/.test(document.body.innerText)`), 'the column title carries free capacity and slack');
+  assert.ok(await page.evaluate(`/OSL-${tagAt(0)}-08 - [\\d\\s]+ kg free - \\d+ min slack/.test(document.body.innerText)`), 'the column title carries free capacity and slack');
 
   await moveTo(`dispatch-orders-move-${order.id}`, code(8));
   await page.wait(`/Inserted ${order.number} on ${code(8)} as stop \\d+, \\+?-?\\d+ min, \\d+ late/.test(document.body.innerText)`, 'the toast with the position');
@@ -168,7 +168,7 @@ test('J6 chilled order: a cooled order on a van that is not cooled is refused wi
   await openOrders();
   await page.wait(`!!document.getElementById('dispatch-orders-move-${made.body.id}')`, 'the new cooled card');
   await moveTo(`dispatch-orders-move-${made.body.id}`, code(8));
-  await page.wait(`/breaks hard rules/.test(document.body.innerText) && /cold/i.test(document.body.innerText)`, 'the cold chain rule in the refusal');
+  await page.wait(`/breaks hard rules/.test(document.body.innerText) && /chilled goods need a refrigerated vehicle/.test(document.body.innerText)`, 'the cold chain rule in the refusal');
   assert.equal(await stops(), before, 'the route is unchanged');
   assert.equal((await api(server.url, cookie, 'GET', `/api/orders/${made.body.id}`)).body.status, 'new');
 });

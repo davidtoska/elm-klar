@@ -322,7 +322,7 @@ func TestPublishRefusedWhenNotFeasible(t *testing.T) {
 	id := app.routeID("OSL-" + tomorrowTag + "-04")
 	r := app.status(c, id, "published")
 	expect(t, r, 409)
-	if r.body["code"] != "notFeasible" || !strings.Contains(fmt.Sprint(r.body["message"]), "dailyDriving") {
+	if r.body["code"] != "notFeasible" || !strings.Contains(fmt.Sprint(r.body["message"]), "too much driving in a day") || !strings.Contains(fmt.Sprint(r.body["current"]), "dailyDriving") {
 		t.Fatalf("answer %v", r.body)
 	}
 	if app.one("SELECT COUNT(*) FROM routes WHERE id=? AND status='draft'", id) != 1 {

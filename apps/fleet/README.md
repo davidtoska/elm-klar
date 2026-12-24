@@ -6,27 +6,9 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slice F33 (24 Dec 2026: the client built into the program, budgets and index tests, `scripts/perf.mjs`, 83 % Go coverage), D6 (24 Dec 2026: internal notes and the maintenance calendar), D5 (24 Dec 2026: the utilisation and cost report), D4 (24 Dec 2026: the schedule by week and by vehicle, "Copy last week"), D3 (24 Dec 2026: standing orders on the customer page, made into orders two weeks ahead), D2 (24 Dec 2026: a reported breakdown, the rescue of its stops, "your route changed" and recordings without a network), D1 (the vehicle check before a route leaves and the close-out after it); before that slice F32 (24 Dec 2026: administration, CSV import, settings and language sweep, command palette, keys and search; before that slice F28 (17 Dec 2026: the on-time and failed-deliveries reports `/reports/on-time`, `/reports/failures`: `GET /api/reports/on-time|failures` and `/export.csv`, `area=` on the orders list; 4 Go tests in `reports_test.go`, 2 browser cases in `browser-reports.test.mjs`, 2 elm-test files) on top of slice F27 rest (the Work orders tab as a `ServerList`, the schedule `Drawer`, links from the vehicle tabs, the `vehicleUnavailable` browser case) on top of slice F27 (17 Dec 2026: work orders: `GET /api/work-orders`, `/{id}`, `POST`, `PUT /{id}`, `POST /{id}/status`; the Work orders tab, `/work-orders/:id`, the form with line rows and "Book workshop"; 5 Go tests in `workorders_test.go`, 3 browser cases in `browser-workorders.test.mjs`, 3 elm-tests in `WorkOrderFormTest`) on top of slice F25 (17 Dec 2026: vehicles `/vehicles`, `/vehicles/:id` with tabs, the vehicle form and Retire: `GET /api/vehicles/{id}` (plans, work orders, trail), `GET /api/vehicles/{id}/use?from&to`, `POST /api/vehicles`, `PUT /api/vehicles/{id}`, `POST /api/vehicles/{id}/retire`; 3 Go tests in `vehicles_test.go`, 5 browser cases in `browser-vehicles.test.mjs`, 5 elm-tests in `VehicleFormTest`) on top of slice F24 (17 Dec 2026: the shift schedule `/schedule`: `GET /api/shifts?from&to&depot&driver`, `POST /api/shifts`, `PUT`, `DELETE`, `POST /api/shifts/{id}/status`, `POST /api/shifts/confirm`; a `TimeGrid` day with eight drivers a page, moves saved at once, refusals as toasts, the create gesture opening a `Drawer`, a `Calendar` with unconfirmed counts; 6 Go tests in `shifts_test.go`, 3 browser cases in `browser-schedule.test.mjs`) on top of slice F23 (17 Dec 2026: drivers `/drivers`, `/drivers/:id`, the driver form, and Register absence with its consequences: `GET /api/drivers`, `/export.csv`, `/{id}` with the hours summary, `POST`, `PUT`, `POST /{id}/deactivate`, `GET /api/absences`, `/impact`, `POST /api/absences` (cancels shifts, takes the driver off draft routes, opens `driverAbsent` for published and loading routes), `DELETE /api/absences/{id}`; the exception queue's saved views are a plain `SavedViews`; 4 Go tests, 4 browser cases in `browser-drivers.test.mjs`, `Hours` elm-tests) on top of slice F21 rest (17 Dec 2026: the customer form's 409 on `ConflictResolver.fieldWith` with address rows, the customer history as `AuditLog` with `Diff`, the weekly bars opening that week's orders, live refresh of the customer list and page; `main.js` 4.92 MB, over the 3.5 MB bar) on top of slice F15 rest (16 Dec 2026: the day plan's Calendar popover with counts, the stacked minutes chart, the New route modal, the `[` and `]` keys, the depot remembered in `preferences.ui`, read-only cards on another depot; `Page/Exceptions.elm` 707 and `Main.elm` 615 lines after splitting out `Page/Exceptions/Facts`, `Types` and `View`; 24 browser cases) on top of slice F14 (the exception queue `/exceptions`, `/exceptions/:id`: `GET /api/exceptions`, `/export.csv`, `/{id}`, `POST /api/exceptions/{id}/acknowledge|assign|resolve`, `POST /api/exceptions/acknowledge`; ten resolutions; 16 Dec 2026) on top of slice F11 (the sequence editor `/routes/:id/sequence`: stops in a `Sortable` with undo and redo, a live preview after every change, crew selects fed by the day plan, the unplanned orders with "Add", save with version and the conflict alert, Publish disabled with the reason; `GET /api/plan/{date}` now also gives each vehicle's capacity, cooling, tail lift and whether the driving rules apply, and `maxDailyDriveMin`; 16 Dec 2026) on top of slice F13 (the driver's run sheet `/my-route` and stops `/my-route/stops/:id`: arrive, proof files, cash, delivery code, outcomes; `GET /api/my/route`, `POST /api/stops/{id}/arrive|complete|files`, `DELETE /api/files/{id}`; 16 Dec 2026) on top of slice F10 (routes list `/routes`, route page `/routes/:id` with the state machine and its confirm dialog, the schematic, the run sheet `/print/run-sheet/:id`, `GET /api/routes/export.csv`; the route detail's stops now carry recipient name, phone and parcels; 16 Dec 2026) on top of slice F9 (the order form: new, edit, duplicate; `POST /api/orders`, `PUT /api/orders/{id}`, 15 Dec 2026) on top of slice F8 (order page with tabs, actions, new attempt pickers, delivery note and the orders row menu, 15 Dec 2026) on top of F7 (route writes) and F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
-the plan `.autobuild/apps/fleet.md`. The server has the request frame of COMMON 1.6-1.12 (flat
-error body, the four route wrappers from one table, 28 named permissions over six roles,
-idempotency per user with a body hash, one audit writer, one list builder) and, from F2: users
-with one `pbkdf2$...` password column and eight demo users of six roles, sessions stored as the
-SHA-256 of the token in a Strict cookie, a sign-in throttle, deactivated users cut off at once,
-preferences and interface text per user, `GET /api/session` with permissions, preferences, zone,
-clock and depots, every message in English and Norwegian (`Accept-Language`), the six security
-headers and the Origin check, the flags of COMMON 1.2, the demo clock and a CSV writer (no route
-uses it yet). Only the handlers the client uses are on the frame: session, orders list and
-detail, vehicles list, dashboard, search and the audit list. The other handlers return in the
-slices that own them.
-
-F3 added migration 5 `domain` (the tables of plan section 3), `geometry.go` (`leg`,
-`placeAddress`, `localInstant`), the seed in both sizes (`seedDemo(store, today, size)`; files
-`seed*.go`), `daily_stats` (`stats.go`), the orders list with every sort and filter and the default
-90-day window, order detail (`codeRequired` for all, `deliveryCode` only with `order.write`), the
-vehicles list, the dashboard tiles and search on the new tables. The seed has orders, routes, stops,
-shifts, customers, addresses and `daily_stats`; order events, messages, exceptions, maintenance,
-audit rows, proof files and the fixtures follow in F4 (until then a screen reads empty tables for
-those, and the exception and service tiles show 0).
+Status (24 Dec 2026): built, F1-F34 and D1-D6 of the plan `plans/apps/fleet.md`. "Against the bar" at the end has the
+measured numbers and what was cut. A route planned by dispatch, driven and recorded by its driver, closed out, and read
+in the reports; every change is refused by the server when the role, the depot or a rule does not allow it.
 
 F8 (15 Dec 2026) adds the order page `/orders/:id` (seven tabs, hold/release with Undo, cancel and new attempt
 with a confirm dialog, the state diagram), the delivery note `/print/delivery-note/:id`, the quick filters of the
@@ -44,10 +26,30 @@ instructions may change, the route is recomputed and a new hard violation on a p
 `orderLocked` after that; 409 `conflict` carries `current`; `codeRequired` switched on draws a code, off clears it,
 unchanged keeps it). The top bar has a language button; leaving a form with unsaved changes asks first.
 
-Screens now built: sign-in, dashboard (tiles, four charts, risk list), orders list, order page, order form, delivery note, routes list, route
-page, run sheet, vehicles list and settings. The route board, vehicle detail and form, drivers, exceptions queue, audit
-log and the command palette were taken out of the tree in F1; they return in F11-F17, F23, F25 and the slices after them
-(plan section 0). The vehicles list has no row links until then.
+## Guided tour (five minutes)
+
+Start with `npm start` (or `go run ./server --demo --simulate`). The fixtures below make every step work on any day of
+the week; `--clock 2026-12-13T10:30:00+01:00` gives a Sunday, `--clock 2026-12-16T10:30:00+01:00` a Wednesday (with a
+fresh `--db`). The browser case in brackets presses the same step.
+
+1. Dana (dispatcher, Oslo): Operations today, with the on-time rate against its target, the routes out, the exceptions past
+   due, tomorrow's unplanned orders and the five routes most at risk. With `--simulate` the numbers move (D1, C16).
+2. Exceptions: `NF-100003` is past due. Resolve it with "New attempt" for tomorrow; the order shows attempt 2, the whole
+   tracking and the message recorded for the recipient (J8).
+3. Day plan, tomorrow: "Build draft routes", then a draft's sequence editor. Move a stop with the keys: arrival times, slack
+   and kilometres change. Undo. "Propose order", compare, accept (J3, J4).
+4. Add the chilled `NF-100005` to a van that is not cooled: "Rule violation - Cold chain", and Publish says why it is
+   disabled. Choose a cooled van and it is gone. "Publish all feasible" lists what was skipped and why (F11, J1, J2).
+5. Dispatch board, today: with three routes in Loading the bays are full and "Move to" does not offer it. A route whose
+   driver's shift is not confirmed is refused, and the card is back (J5).
+6. Kari (driver) at phone width checks her vehicle; Ola arrives, adds a photo, a name, the cash and the code `4821`,
+   delivers, and marks the next stop failed. Dana has the exception (J7, J15).
+7. Schedule: tomorrow's 06:00 shift to Jonas Lie, who works until 22:00: refused by the 11-hour rest rule (J9).
+8. Mats (manager): Failed deliveries for the quarter, the worst cell of the heat map, its orders (J13).
+9. Mona (mechanic) lands on Maintenance: `EL 10001` is overdue. Book the workshop; the vehicle leaves the plan (J10).
+10. Norwegian and dark; Ctrl+K "NF-1"; `?` lists the shortcuts (C9, C10, F32).
+11. Ola reports a breakdown and Dana hands over the stops (J14). A standing order on a customer makes two weeks of orders
+    (J17). Copy last week in the schedule, the cost report, notes on an exception (D4, D5, D6).
 
 ## Run
 
@@ -87,7 +89,11 @@ The Go half runs on the full seed without `-short`:
     go test ./server -count=1 -run "TestListBudgets|TestDefaultListsUseIndexes" -v
 
 With `-short` both use the small seed: queries and addresses are checked, the times are not.
-Measured so far: the small seed only (24 Dec 2026, everything within budget). The full seed is still to be measured.
+Measured on the full seed on 24 Dec 2026, on a machine that other builds kept busy: every budget of the script holds but one,
+the proposed sequence of a draft with 38 stops (95 to 137 ms in four runs, budget 100). The first run had six more over
+budget; migration 10 (`speed.go`), names looked up per row instead of joined, and a search that stops when it has
+enough brought them down: the last page of all orders 392 to 17 ms, the last page of the exceptions 266 to 4, a customer
+369 to 6, the failures report 495 to 159, the search 110 to 21. The seed itself takes about a minute on that machine.
 
 ## Demo users
 
@@ -119,7 +125,7 @@ sessions and everything on them and drops the domain tables of migration 1 (the 
 so an older database is seeded afresh on the next `--demo` start. What F3 writes, small seed
 (measured, `TestSeedSmallIsDeterministic` prints the time):
 
-| Table | small | full (plan, not measured yet) |
+| Table | small | full (plan) |
 | --- | --- | --- |
 | depots / areas | 2 (OSL, BGO) / 8 (6 urban, 2 regional: one is the long-haul area OSL-I) | 6 / 40 |
 | drivers / vehicles | 12 / 10 | 84 / 64 |
@@ -237,7 +243,7 @@ Notifications (`GET /api/notifications?limit=&unread=1` gives `{items, unread}`,
 1 `core`, 2 `route version`, 3 `infra` (F1: `idempotency` and `audit_log` made again in
 their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
-`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). 7 `closeout` (D1: `vehicle_checks`, `route_closeouts`), 8 `driver_seen` (D2: what the driver last saw of a changed route). Migrations are never edited once committed. 6 `klar_tables` (K1: audit rows move to `klar_audit`; `audit_log`, `sessions` and `idempotency` are dropped).
+`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). 7 `closeout` (D1: `vehicle_checks`, `route_closeouts`), 8 `driver_seen` (D2: what the driver last saw of a changed route). 9 `notes` (D6), 10 `speed` (F34: the indexes the full seed asked for). Migrations are never edited once committed. 6 `klar_tables` (K1: audit rows move to `klar_audit`; `audit_log`, `sessions` and `idempotency` are dropped).
 
 ### On klar-go (K1, 16 Dec 2026)
 
@@ -245,14 +251,41 @@ The server's frame (open and migrate, sign-in and sessions, permissions per rout
 
 KLAR-GO GAP: `Content-Language` on API answers, `App.Serve` for a wrapping handler and a fact that outlives a refusal (see SPEC.md "Server on klar-go").
 
-## Against the bar (COMMON 2.2), after F18
+## Against the bar (plan section 11), 24 Dec 2026
 
-| Measure | Now |
-| --- | --- |
-| Screens built | 16 (sign-in, dashboard, orders, order page and form, routes list and page, sequence editor, day plan, dispatch board, exception queue, run sheet and a stop, vehicles list, settings) and the two print pages, delivery note and run sheet (target 24) |
-| Go test functions | 154 (`server/*_test.go`; harness in `harness_test.go`) |
-| Browser cases | 38 in four files, each run alone: `browser.test.mjs` 24, `browser-dashboard.test.mjs` 5, `browser-dispatch.test.mjs` 6 (J5, J6, drawer and menu, cooled order, read-only, Norwegian and 390 px with the column titles rebuilt on a language switch), `browser-driver.test.mjs` 3 (small seed, fixed clock) |
-| elm-test cases | 60 (`tests/`) |
+| Measure | Target | Now | |
+| --- | --- | --- | --- |
+| Routed screens | 29, 31 with D1 and D5, and settings, search, print, Not found, No access | 31 and those (`Route.elm` has 50 addresses) | yes |
+| Elm, without tests | 13 000 lines | 47 300 in `src` | yes |
+| Go, without tests; tests | 10 000; 3 500 lines | 20 500; 8 500 | yes |
+| Seed, full: rows | 101 000 orders | 101 800 orders, 6 200 exceptions, 8 600 routes | yes |
+| Seed, full: time and size | 15 s, 80 MB | 50 to 98 s on a busy machine, 256 MB | **no** |
+| Seed, small | under 1 s, at most 600 stops, all fixtures | under 0.2 s, about 510 stops, all fixtures | yes |
+| Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
+| Go tests | 113, coverage 70 % | 237, 83 % (with `-short`) | yes |
+| `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
+| elm-test | 22 cases | 126 | yes |
+| Browser cases | 30 | 113 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
+| Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
+| Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |
+| Lint and format | clean | klar-lint (two findings verified by hand), elm-format, gofmt, vet and check-text clean | yes |
+| Module sizes | Elm 800, Go 600 lines | the largest 789 and 594 | yes |
+| `main.js` | 3.5 MB | 7.3 MB (1.2 MB gzipped); the other example applications 6.2 to 7.4 | **no** |
+| Klar modules | 90 | 96, no CSS beyond `print.css`, one port file | yes |
+| Product checks | the tour on a Sunday and a weekday, both languages, light and dark | `browser-walk` opens every page as every role on both days; the tour's journeys pass with both clocks | yes |
+
+Run the cases on a Wednesday with `FLEET_CLOCK=2026-12-16T10:30:00+01:00` in front of `node --test scripts/<file>`.
+
+Cut, with the reason:
+
+- Below 1024 px the plan, the boards, the sequence editor and the schedule show a notice above a page that stays usable; the
+  plan asked for a read-only list. A list would have taken work away from people who can do it.
+- No confirmation before a stop's result is recorded. The driver does it forty times a day; the form asks for name, cash,
+  code or reason first. The price: a wrong press cannot be taken back by the driver.
+- The schedule does not shade a driver's usual hours: the data has shifts, not usual hours.
+- Dragging an order from the pool into the sequence: `Sortable` is one list, so "Add" is a button.
+- Work order titles and lines from the seed stay English in both languages. They are records, like a customer's name.
+- No e-mail or SMS, no map tiles and no traffic: messages are recorded, distances are computed. Never planned.
 
 F5 client structure: `Main` (model, update, view), `Route`, `Context` (a record of settings, language and
 clock that every page takes), `Copy` and `Copy.Orders` (texts as functions of the language, no `Key` union),

@@ -86,7 +86,7 @@ test('C10 dark and compact persist, and every navigation entry is right in Norwe
   for (const [href, label] of entries) {
     await goto(page, server.url + href);
     await page.wait('!document.querySelector("main [aria-busy=true]") && document.querySelectorAll("h1").length === 1', `${href} to load`);
-    if (/Fant ikke siden|ikke tilgjengelig/.test(await page.evaluate('document.querySelector("main").innerText'))) found.push(`${href} (${label}) leads nowhere`);
+    if (/Siden finnes ikke|ikke tilgjengelig/.test(await page.evaluate('document.querySelector("main").innerText'))) found.push(`${href} (${label}) leads nowhere`);
     for (const issue of await checkPage(page)) found.push(`${href}: ${issue}`);
     const lines = await page.evaluate(`document.querySelector('main').innerText.split(/[\\n\\t]+/).map(s => s.trim())`);
     for (const line of lines.filter(l => english.test(l))) found.push(`${href}: English text "${line.slice(0, 80)}"`);

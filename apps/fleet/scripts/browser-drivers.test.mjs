@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -52,16 +52,16 @@ test('F23 a driver without C1 shows the "not subject" text, a C1 driver shows th
 
 test('F23 an absence for a driver with a published route tomorrow lists the route in the consequences and opens a driverAbsent exception', { timeout: 180000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
-  const routes = (await api(server.url, cookie, 'GET', '/api/routes?from=2026-12-14&to=2026-12-14&status=published&pageSize=100')).body.items.filter(r => r.driverId);
+  const routes = (await api(server.url, cookie, 'GET', `/api/routes?from=${dayAt(1)}&to=${dayAt(1)}&status=published&pageSize=100`)).body.items.filter(r => r.driverId);
   assert.ok(routes.length > 0, 'the small seed has a published route tomorrow with a driver');
   const route = routes[0];
   const before = (await api(server.url, cookie, 'GET', '/api/exceptions?kind=driverAbsent&pageSize=100')).body.total;
   await signIn(page, server.url, people.dana, `/drivers/${route.driverId}`);
   await page.wait('!!document.querySelector("#driver-absence")', 'the Register absence button');
   await page.click('#driver-absence');
-  await page.wait('!!document.querySelector("#driver-absence-calendar-d-2026-12-14")', 'the calendar in the modal');
-  await page.click('#driver-absence-calendar-d-2026-12-14');
-  await page.click('#driver-absence-calendar-d-2026-12-14');
+  await page.wait(`!!document.querySelector("#driver-absence-calendar-d-${dayAt(1)}")`, 'the calendar in the modal');
+  await page.click(`#driver-absence-calendar-d-${dayAt(1)}`);
+  await page.click(`#driver-absence-calendar-d-${dayAt(1)}`);
   await page.click('#driver-absence-continue');
   await page.wait(`document.body.innerText.includes(${JSON.stringify(route.code)}) && document.body.innerText.includes('loses its driver')`, 'the route in the consequences');
   assert.ok(await page.evaluate(`document.body.innerText.includes('exception is opened')`), 'the consequence says an exception opens');

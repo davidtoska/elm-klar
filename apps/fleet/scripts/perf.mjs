@@ -85,7 +85,7 @@ try {
     ['dashboard tiles', 300, '/api/dashboard/tiles'], ['dashboard on-time chart', 300, '/api/dashboard/on-time'], ['dashboard status', 300, '/api/dashboard/status'], ['dashboard hours', 300, '/api/dashboard/hourly'],
     ['dashboard at risk', 300, '/api/dashboard/at-risk'], ['dashboard manager', 300, '/api/dashboard/manager'],
     ['on-time report, 24 months', 300, `/api/reports/on-time?${years}`], ['on-time report by customer', 300, `/api/reports/on-time?${years}&group=customer`], ['on-time report by driver', 300, `/api/reports/on-time?${years}&group=driver`],
-    ['failures report, 24 months', 300, `/api/reports/failures?${years}`], ['utilisation, 24 months', 300, `/api/reports/utilisation?${years}`], ['utilisation by driver', 300, `/api/reports/utilisation?${years}&group=driver`],
+    ['failures report, 24 months', 300, `/api/reports/failures?${years}`], ['failures report by customer', 300, `/api/reports/failures?${years}&group=customer`], ['utilisation, 24 months', 300, `/api/reports/utilisation?${years}`], ['utilisation by driver', 300, `/api/reports/utilisation?${years}&group=driver`],
     ['plan of a day', 150, '/api/plan/2026-12-14'], ['dispatch board of a day', 150, '/api/board/2026-12-14'], ['plan counts of a month', 150, '/api/plan/counts?from=2026-12-01&to=2026-12-31'],
     ['search a number', 250, '/api/search?q=NF-1000'], ['search a word', 250, '/api/search?q=apotek'], ['shifts of a week', 250, '/api/shifts?from=2026-12-14&to=2026-12-20&depot=1'],
     ['maintenance due', 250, '/api/maintenance/due'], ['maintenance calendar', 250, '/api/maintenance/calendar?from=2026-12-01&to=2027-01-31'], ['a customer', 250, '/api/customers/1'], ['tiles of a customer', 250, '/api/customers/1/stats'], ['changes poll', 100, '/api/changes'],

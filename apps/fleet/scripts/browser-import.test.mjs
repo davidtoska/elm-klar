@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, goto, signIn, press, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, goto, signIn, press, checkPage, problems, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -113,7 +113,7 @@ test('F30 a file of 2 001 rows is refused with the reason, and a viewer has no i
   const batches = async () => (await api(server.url, dana, 'GET', '/api/imports')).body.items.length;
   const had = await batches();
   const header = 'Street,Postal code,Due,Window from,Window to,Weight,Parcels\n';
-  const file = write('big.csv', header + `${from.site.street.replace(/,/g, ' ')},${from.site.postalCode},2026-12-15,08:00,12:00,5,1\n`.repeat(2001));
+  const file = write('big.csv', header + `${from.site.street.replace(/,/g, ' ')},${from.site.postalCode},${dayAt(2)},08:00,12:00,5,1\n`.repeat(2001));
   await signIn(page, server.url, people.dana, '/orders/import');
   await goto(page, server.url + '/orders/import');
   await heading('Import orders');

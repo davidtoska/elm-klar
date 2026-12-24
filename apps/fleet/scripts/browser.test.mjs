@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, gone, goto, signIn, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, gone, goto, signIn, checkPage, problems, dayAt, tagAt } from './server.mjs';
 
 let server;
 let page;
@@ -348,7 +348,7 @@ async function chooseCustomer(search) {
 }
 
 // The fields every valid order needs, after the customer: a day (the server's clock says 13 Dec), a weight, a reference.
-async function fillOrder(reference, day = '2026-12-14') {
+async function fillOrder(reference, day = dayAt(1)) {
   await typeField('#order-due-date', day);
   await typeField('#order-weight', '12');
   await page.text('#order-reference', reference);
@@ -375,13 +375,13 @@ test('C5 create: an empty form shows the summary, a rule only the server knows l
   await see(page, 'Weight (kg): Required');
 
   await chooseCustomer('Alfatorget');
-  await fillOrder('C5 Nordlys AS', '2026-12-01');
+  await fillOrder('C5 Nordlys AS', dayAt(-12));
   await page.click('#form-save');
   // The server's date is 13 Dec; the browser's clock is not asked.
   await page.wait(`document.querySelector('#order-form').innerText.includes('The due date is in the past')`, 'the server message on the due date');
   assert.equal((await orderIdsFor(cookie, 'C5 Nordlys AS')).total, before_, 'a refused save writes nothing');
 
-  await typeField('#order-due-date', '2026-12-14');
+  await typeField('#order-due-date', dayAt(1));
   await page.click('#form-save');
   await page.wait('/^\\/orders\\/\\d+$/.test(location.pathname)', 'the new order opened');
   await see(page, 'Order created');
@@ -389,7 +389,7 @@ test('C5 create: an empty form shows the summary, a rule only the server knows l
   assert.equal(made.total, before_ + 1);
   const detail = (await api(server.url, cookie, 'GET', `/api/orders/${made.items[0].id}`)).body;
   assert.equal(detail.status, 'new');
-  assert.equal(detail.dueOn, '2026-12-14');
+  assert.equal(detail.dueOn, dayAt(1));
   assert.equal(detail.weightG, 12000);
   assert.equal(detail.codeRequired, true, 'a pharmacy gets a delivery code');
   await see(page, detail.number);
@@ -522,7 +522,7 @@ test('F10 routes: violations filter, a refused move shows the server\'s message 
   await page.wait(`document.querySelectorAll('tbody tr').length > 0 && !Array.from(document.querySelectorAll('tbody tr')).some(r => /violation/i.test(r.textContent))`, 'no violation badge when none are asked for');
 
   // The route page: today's -11 is published and its shift is not confirmed, so loading is refused.
-  const code = 'OSL-261213-11';
+  const code = `OSL-${tagAt(0)}-11`;
   const route = (await api(server.url, cookie, 'GET', `/api/routes?q=${code}&window=all`)).body.items[0];
   assert.equal(route.code, code);
   assert.equal(route.status, 'published');
@@ -570,8 +570,8 @@ test('F10 routes: violations filter, a refused move shows the server\'s message 
 });
 
 // F11: the sequence editor (screen 11) on tomorrow's draft OSL-<tomorrow>-03.
-const tomorrowTag = '261214';
-const tomorrowDay = '2026-12-14';
+const tomorrowTag = tagAt(1);
+const tomorrowDay = dayAt(1);
 
 async function openSequence(code) {
   const cookie = await apiSignIn(server.url, people.dana);
@@ -658,11 +658,11 @@ test('F11 cold chain: a chilled order on a van that is not cooled is a coldChain
   const before = await api(server.url, cookie, 'GET', `/api/routes/${route.id}`);
   await addFromPool('NF-100005');
   await settled();
-  assert.equal(await page.evaluate(`(document.querySelector('#sequence-violations') || {}).textContent?.includes('coldChain') || false`), false, 'no coldChain on the cooled truck');
+  assert.equal(await page.evaluate(`(document.querySelector('#sequence-violations') || {}).textContent?.includes('Cold chain') || false`), false, 'no coldChain on the cooled truck');
   await chooseIn('sequence-vehicle', 'EL 10002');
-  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('coldChain')`, 'the coldChain violation');
+  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('Cold chain')`, 'the coldChain violation');
   await chooseIn('sequence-vehicle', own);
-  await page.wait(`!document.querySelector('#sequence-violations') || !document.querySelector('#sequence-violations').textContent.includes('coldChain')`, 'coldChain gone with the cooled vehicle');
+  await page.wait(`!document.querySelector('#sequence-violations') || !document.querySelector('#sequence-violations').textContent.includes('Cold chain')`, 'coldChain gone with the cooled vehicle');
   // Nothing was saved: three undos bring the draft back to what is stored, and the preview wrote nothing.
   await page.evaluate('document.querySelector("#sequence-save").focus()'); // out of the search box: Ctrl+Z there is the field's own
   await page.key('z', 2);
@@ -681,11 +681,11 @@ test('F11 J2 capacity refusal: 900 kg on an 800 kg van names capacity, Publish s
   await chooseIn('sequence-driver', 'Fredrik Ledig');
   await chooseIn('sequence-vehicle', 'EL 10002');
   await addFromPool('NF-100004');
-  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('capacityWeight')`, 'the capacity violation');
+  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('Rule violation · Weight')`, 'the capacity violation');
   await page.wait(`document.querySelector('#sequence-publish').getAttribute('aria-disabled') === 'true'`, 'Publish disabled');
   await page.click('#sequence-save');
   await see(page, `Route ${code} is saved.`);
-  await page.wait(`(document.querySelector('#publish-reason') || {}).textContent?.includes('capacityWeight')`, 'the reason names capacity');
+  await page.wait(`(document.querySelector('#publish-reason') || {}).textContent?.includes('breaks hard rules: Weight')`, 'the reason names capacity');
   assert.equal(await page.evaluate(`document.querySelector('#sequence-publish').getAttribute('aria-disabled')`), 'true');
   const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
   assert.equal(stored.plate, 'EL 10002');
@@ -693,7 +693,7 @@ test('F11 J2 capacity refusal: 900 kg on an 800 kg van names capacity, Publish s
   const refused = await api(server.url, cookie, 'POST', `/api/routes/${route.id}/status`, { to: 'published', version: stored.version });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.code, 'notFeasible');
-  assert.match(refused.body.message, /capacityWeight/);
+  assert.match(refused.body.message, /too heavy for the vehicle/);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
@@ -895,15 +895,15 @@ test('F15 day plan: [ and ] move the day, the calendar popover shows counts and 
   await page.wait('!!document.querySelector("#plan-calendar-popover-trigger")', 'the day plan');
   await page.evaluate('document.querySelector("main, [role=main]").focus && document.querySelector("#plan-build").focus()');
   await page.key('[');
-  await page.wait(`location.pathname === '/plan/2026-12-13'`, 'the day before');
+  await page.wait(`location.pathname === '/plan/${dayAt(0)}'`, 'the day before');
   await page.key(']');
   await page.wait(`location.pathname === '/plan/${tomorrowDay}'`, 'the day after');
   await page.wait('!!document.querySelector("#plan-calendar-popover-trigger")', 'the page again');
   await page.click('#plan-calendar-popover-trigger');
   await page.wait(`!!document.querySelector('[role=dialog] [role=grid], [role=grid]')`, 'the calendar');
   await page.wait(`!!document.querySelector('[role=grid] button[aria-label*="unplanned orders"]')`, 'a count of unplanned orders on a day');
-  await page.click('#plan-calendar-d-2026-12-15');
-  await page.wait(`location.pathname === '/plan/2026-12-15'`, 'the chosen day');
+  await page.click(`#plan-calendar-d-${dayAt(2)}`);
+  await page.wait(`location.pathname === '/plan/${dayAt(2)}'`, 'the chosen day');
   // The depot is remembered: choose another one, leave, come back without ?depot.
   const cookie = await apiSignIn(server.url, people.dana);
   const depots = (await api(server.url, cookie, 'GET', '/api/depots')).body.items;
@@ -912,7 +912,7 @@ test('F15 day plan: [ and ] move the day, the calendar popover shows counts and 
   await chooseIn('plan-depot', other.name);
   await page.wait(`location.search === '?depot=${other.id}'`, 'the depot in the address');
   await page.wait(`(async () => { const r = await fetch('/api/session'); return JSON.parse((await r.json()).ui || '{}').depot === ${other.id}; })()`, 'the depot saved');
-  await goto(page, server.url + '/plan/2026-12-15');
+  await goto(page, server.url + `/plan/${dayAt(2)}`);
   await page.wait(`document.querySelector('#plan-depot') && document.querySelector('#plan-depot').textContent.includes(${JSON.stringify(other.name)})`, 'the remembered depot chosen');
   // A day with nothing due: the empty pool.
   await goto(page, server.url + dayPlan('2027-03-01', 1));

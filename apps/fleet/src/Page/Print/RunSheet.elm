@@ -20,14 +20,16 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Ui
+import Ui.Detail as Detail
 
 
 view : Context -> { detail : Remote Detail, onPrint : msg, onRetry : msg } -> Html msg
 view ctx config =
     Html.div [ Attr.class "print-page", Attr.id "run-sheet" ]
-        (RemoteView.view [ RemoteView.id "run-sheet-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
-            config.detail
-            (\detail -> sheet ctx (Just config.onPrint) detail)
+        (Detail.headingUntil config.detail (Words.word ctx.locale "runSheet")
+            ++ RemoteView.view [ RemoteView.id "run-sheet-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
+                config.detail
+                (\detail -> sheet ctx (Just config.onPrint) detail)
         )
 
 
@@ -80,8 +82,7 @@ stopRow ctx stop =
     Html.div [ Attr.class "print-row" ]
         [ Layout.stack [ Layout.gap 1 ]
             [ Text.strong (String.fromInt stop.seq ++ " · " ++ stop.orderNumber ++ " · " ++ stop.customer)
-            , Text.text (word "address" ++ ": " ++ stop.street ++ ", " ++ stop.city)
-            , Text.text (word "recipient" ++ ": " ++ stop.recipientName ++ " · " ++ word "phone" ++ ": " ++ stop.recipientPhone)
+            , Text.text (word "address" ++ ": " ++ stop.street ++ ", " ++ stop.city ++ " · " ++ word "recipient" ++ ": " ++ stop.recipientName ++ " · " ++ word "phone" ++ ": " ++ stop.recipientPhone)
             , Text.caption
                 (word "colWindow"
                     ++ " "

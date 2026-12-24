@@ -5,11 +5,11 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, see, gone, goto, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, see, gone, goto, signIn, checkPage, problems, tagAt, dayAt } from './server.mjs';
 
 let server;
 let page;
-const board = '/dispatch/2026-12-13?depot=1';
+const board = `/dispatch/${dayAt(0)}?depot=1`;
 const lost = /Failed to load resource|ERR_INTERNET_DISCONNECTED|status of 40[0-9]|Failed to fetch/;
 
 before(async () => {
@@ -54,7 +54,7 @@ test('C16 live: a dashboard number changes with no reload, and the focus stays i
 test('F19 the board refreshes by itself and keeps an open drawer', { timeout: 180000 }, async () => {
   await goto(page, server.url + board);
   await page.wait('!!document.querySelector("[id^=dispatch-routes-move-]")', 'the cards of board A');
-  await page.click('button', 'OSL-261213-02');
+  await page.click('button', `OSL-${tagAt(0)}-02`);
   await page.wait(`!!document.querySelector('[role=dialog]') && document.querySelector('[role=dialog]').innerText.includes('Jonas Lie')`, 'the drawer');
   const before = await requests('/api/board/');
   await page.wait(`performance.getEntriesByType('resource').filter(e => e.name.includes('/api/board/')).length > ${before}`, 'the board to refresh by itself');

@@ -16,22 +16,24 @@ import Klar.Icon as Icon
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Page.Print.RunSheet as RunSheet
+import Ui.Detail as Detail
 
 
 view : Context -> { sheets : Remote (List Detail), onPrint : msg, onRetry : msg } -> Html msg
 view ctx config =
     Html.div [ Attr.id "run-sheets" ]
-        (RemoteView.view [ RemoteView.id "run-sheets-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
-            config.sheets
-            (\sheets ->
-                if List.isEmpty sheets then
-                    [ EmptyState.view [ EmptyState.title (Words.word ctx.locale "noRoutes"), EmptyState.settings ctx.settings ] ]
+        (Detail.headingUntil config.sheets (RouteWords.word ctx.locale "runSheet")
+            ++ RemoteView.view [ RemoteView.id "run-sheets-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
+                config.sheets
+                (\sheets ->
+                    if List.isEmpty sheets then
+                        [ EmptyState.view [ EmptyState.title (Words.word ctx.locale "noRoutes"), EmptyState.settings ctx.settings ] ]
 
-                else
-                    Html.div [ Attr.class "print-hide" ]
-                        [ Button.view [ Button.primary, Button.id "print-now", Button.icon Icon.print, Button.onClick config.onPrint, Button.settings ctx.settings ]
-                            (RouteWords.word ctx.locale "printNow")
-                        ]
-                        :: List.map (\detail -> Html.div [ Attr.class "print-page" ] (RunSheet.sheet ctx Nothing detail)) sheets
-            )
+                    else
+                        Html.div [ Attr.class "print-hide" ]
+                            [ Button.view [ Button.primary, Button.id "print-now", Button.icon Icon.print, Button.onClick config.onPrint, Button.settings ctx.settings ]
+                                (RouteWords.word ctx.locale "printNow")
+                            ]
+                            :: List.map (\detail -> Html.div [ Attr.class "print-page" ] (RunSheet.sheet ctx Nothing detail)) sheets
+                )
         )

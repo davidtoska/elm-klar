@@ -342,11 +342,10 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A session that ended over an open form lost the draft, because signing in entered the page again. The same person
   now gets the page as it was; another person gets nothing of it (before, the lists and drafts of the first
   person were still in memory).
-- `/api/search` needed `report.read`, which has nothing to do with what it finds, and so refused a mechanic. It asks
+- `/api/search` needed `report.read`, which has nothing to do with what it finds, and so refused a mechanic everything. It asks
   for the read permission of each kind now, and keeps a driver to the own routes.
 - Below 1024 px the plan, the boards, the sequence editor and the schedule show a notice above the page. The plan's
   two columns and the schedule stack now. Differs from the plan: the page below stays usable, not a read-only copy.
-- Not measured: `/api/search` on the full seed (101 000 orders, a `LIKE` over number and customer name).
 
 ## D1 Route start and close-out (24 Dec 2026)
 
@@ -357,6 +356,35 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## F34 Against the bar (24 Dec 2026)
+
+Found by opening every page as every role on two days, in both languages (`browser-walk.test.mjs`), and by the full seed:
+
+- A mechanic who opened a delivery note or a run sheet by its address got a page without a heading, or one that loaded for
+  ever; an order's address showed the raw permission name. All three now say that the page is not for the role.
+- Rule codes of the server (`shiftLength`, `longWait`) stood in the sequence editor and in the refusals of the board. They
+  have names in both languages; the codes travel beside the message only.
+- The run sheet on paper ran the address into the recipient ("OsloMottaker"): two `Text.text` in a row are inline.
+- The sequence editor cut its right pane off at 390 px. `Splitter.stackBelow` was all it took.
+- The small seed hides what 101 000 orders cost: six answers were over budget. A `klar.List` that joins tables for names
+  counts and skips through the joins as well; the same names as scalar subqueries in `Columns` made the last page twenty
+  times faster. Worth a line in klar-go's manual.
+- The browser cases had their dates and route codes written out, so they ran on one Sunday only. They follow the clock now.
+
+The library gaps the plan foresaw (section 8), and what became of them:
+
+1. `Kanban` has no drag: still so, by decision. The board says "move".
+2. `Chart.scatter` cannot join points or show labels: still so. The schematic draws a dotted trail beside the ordered list.
+3. `WorkQueue` rows are plain strings: severity and kind stand in the title; the clock has its own tone.
+4. `Recurrence` has no server twin: the client sends the rule and its dates (F26, D3).
+5. `UploadQueue` has no preview: the stored picture is shown after the upload.
+6. No duration input: `NumberInput` with the unit.
+7. `TimeGrid` for more than about ten people: eight a page, and the week as a table (D4).
+8. `Sortable` is one list: "Add" and "Remove" are buttons, moving between routes is a `Transfer` dialog.
+9. `StateMachine` cannot disable one transition: it is given only the moves the role may make. Long names run out of their
+   box with six states at 1280 px (D2), and its buttons have no id for the focus (F10).
+10. The browser helper has no file input, offline or print: done through `page.send`.
+
 ## F33 Hardening (24 Dec 2026)
 
 - The coverage run found writes that the route table said were covered and no test reached: editing a work order, assigning
@@ -364,7 +392,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
   (`remaining_test.go`) and held. A hand-kept list of "hit elsewhere" routes is not proof; the coverage number is.
 - `main.js` is 7.3 MB (1.2 MB gzipped), twice the 3.5 MB bar. The other example applications are 6.2 to 7.4 MB, so the
   size comes mostly from the library and the compiler's output, not from Fleet's own screens. No minifier is installed.
-- `/api/search` scans the orders with LIKE. `perf.mjs` measures it; only the full seed can judge it.
+- `/api/search` scanned the orders with LIKE; measured and changed in F34.
 
 ## D6 Notes and the maintenance calendar (24 Dec 2026)
 

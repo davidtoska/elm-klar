@@ -27,9 +27,10 @@ import Ui.Detail as Detail
 view : Context -> { detail : Remote Detail, onPrint : msg, onRetry : msg } -> Html msg
 view ctx config =
     Html.div [ Attr.class "print-page", Attr.id "delivery-note" ]
-        (RemoteView.view [ RemoteView.id "delivery-note-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
-            config.detail
-            (\detail -> note ctx config.onPrint detail)
+        (Detail.headingUntil config.detail (Words.noteTitle ctx.locale)
+            ++ RemoteView.view [ RemoteView.id "delivery-note-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
+                config.detail
+                (\detail -> note ctx config.onPrint detail)
         )
 
 

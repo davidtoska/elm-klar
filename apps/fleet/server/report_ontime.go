@@ -108,9 +108,12 @@ func (c *Ctx) onTimeRows(f reportFrame) ([]onTimeRow, error) {
 		rows, err = c.db.Query("SELECT "+expr+" AS k,"+expr+",SUM(windowed),SUM(on_time),SUM(late_min_sum) FROM daily_stats WHERE day>=? AND day<=?"+clause+
 			" GROUP BY k HAVING SUM(windowed)>0 ORDER BY k", args...)
 	} else {
-		e := entityKeys[f.Group]
+		e, index := entityKeys[f.Group], ""
+		if f.Group == "customer" {
+			index = " INDEXED BY stops_customer" // in the order of the customers: no sorting of every stop
+		}
 		clause, args := depotAnd("s.depot_id", f.Depot, []any{f.From, f.To})
-		rows, err = c.db.Query("SELECT "+e[0]+" AS k,COALESCE((SELECT "+e[2]+" FROM "+e[1]+" t WHERE t.id="+e[0]+"),''),SUM(s.on_time IS NOT NULL),SUM(s.on_time=1),SUM(s.late_min) FROM stops s WHERE s.day>=? AND s.day<=?"+clause+
+		rows, err = c.db.Query("SELECT "+e[0]+" AS k,COALESCE((SELECT "+e[2]+" FROM "+e[1]+" t WHERE t.id="+e[0]+"),''),SUM(s.on_time IS NOT NULL),SUM(s.on_time=1),SUM(s.late_min) FROM stops s"+index+" WHERE s.day>=? AND s.day<=?"+clause+
 			" GROUP BY k HAVING SUM(s.on_time IS NOT NULL)>0 ORDER BY 2,1 LIMIT 200", args...)
 	}
 	if err != nil {

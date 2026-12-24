@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems, tagAt, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -46,7 +46,7 @@ const credentials = async person => {
 test('F32 every shortcut goes where the help says, and the help lists them', { timeout: 240000 }, async () => {
   await signIn(page, server.url, people.dana, '/settings');
   await heading('Settings');
-  for (const [key, path, title] of [['o', '/orders', 'Orders'], ['p', '/plan/2026-12-14', 'Day plan'], ['d', '/dispatch/2026-12-13', 'Dispatch'], ['e', '/exceptions', 'Exceptions'], ['s', '/schedule', 'Shift schedule'], ['r', '/reports/on-time', 'On-time']]) {
+  for (const [key, path, title] of [['o', '/orders', 'Orders'], ['p', `/plan/${dayAt(1)}`, 'Day plan'], ['d', `/dispatch/${dayAt(0)}`, 'Dispatch'], ['e', '/exceptions', 'Exceptions'], ['s', '/schedule', 'Shift schedule'], ['r', '/reports/on-time', 'On-time']]) {
     await page.key('g'); await page.key(key);
     await page.wait(`location.pathname === ${JSON.stringify(path)}`, `g ${key} to go to ${path}`);
     await heading(title);
@@ -54,14 +54,14 @@ test('F32 every shortcut goes where the help says, and the help lists them', { t
   }
   // the day keys
   await page.key('g'); await page.key('p');
-  await page.wait('location.pathname === "/plan/2026-12-14"', 'tomorrow');
+  await page.wait(`location.pathname === "/plan/${dayAt(1)}"`, 'tomorrow');
   await page.key(']');
-  await page.wait('location.pathname === "/plan/2026-12-15"', 'the next day');
+  await page.wait(`location.pathname === "/plan/${dayAt(2)}"`, 'the next day');
   await page.key('[');
-  await page.wait('location.pathname === "/plan/2026-12-14"', 'the previous day');
+  await page.wait(`location.pathname === "/plan/${dayAt(1)}"`, 'the previous day');
   await page.key('g'); await page.key('d');
   await page.key('[');
-  await page.wait('location.pathname === "/dispatch/2026-12-12"', 'the day before on the board');
+  await page.wait(`location.pathname === "/dispatch/${dayAt(-1)}"`, 'the day before on the board');
   // the search field of a list, where a letter is a letter
   await page.key('g'); await page.key('o');
   await heading('Orders');
@@ -107,7 +107,7 @@ test('F32 the exception queue: a acknowledges, g r goes to the reports and resol
 
 test('F32 the sequence editor: Ctrl+Z, Ctrl+Shift+Z and Ctrl+S', { timeout: 120000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
-  const route = (await api(server.url, cookie, 'GET', '/api/routes?q=OSL-261214-03')).body.items.find(item => item.code === 'OSL-261214-03');
+  const route = (await api(server.url, cookie, 'GET', `/api/routes?q=OSL-${tagAt(1)}-03`)).body.items.find(item => item.code === `OSL-${tagAt(1)}-03`);
   await goto(page, `${server.url}/routes/${route.id}/sequence`);
   await page.wait('document.querySelectorAll("[data-arrival]").length > 2', 'the stops');
   const order = () => page.evaluate('Array.from(document.querySelectorAll("[data-arrival]")).map(e => e.getAttribute("data-arrival")).join()');
@@ -123,7 +123,7 @@ test('F32 the sequence editor: Ctrl+Z, Ctrl+Shift+Z and Ctrl+S', { timeout: 1200
   await page.key('Z', 10);
   await until({ is: moved, same: true }, 'Ctrl+Shift+Z moves it again');
   await page.key('s', 2);
-  await see(page, 'Route OSL-261214-03 is saved.');
+  await see(page, `Route OSL-${tagAt(1)}-03 is saved.`);
   const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.stops.filter(s => s.status !== 'skipped').map(s => s.orderNumber).join();
   assert.equal(stored, moved);
   assert.deepEqual(problems(page, refusals), []);
@@ -259,7 +259,7 @@ test('C14 narrow: no sideways scroll at 390 px, the navigation opens from its bu
   await page.setViewport(390, 844);
   await signIn(page, server.url, people.dana, '/');
   const sideways = () => page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
-  for (const path of ['/', '/orders', '/customers', '/routes', '/exceptions', '/plan/2026-12-14', '/dispatch/2026-12-13', '/schedule', '/search?q=Oslo', '/settings']) {
+  for (const path of ['/', '/orders', '/customers', '/routes', '/exceptions', `/plan/${dayAt(1)}`, `/dispatch/${dayAt(0)}`, '/schedule', '/search?q=Oslo', '/settings']) {
     await goto(page, server.url + path);
     await page.wait('!document.querySelector("main [aria-busy=true]") && document.querySelectorAll("h1").length === 1', `${path} to load`);
     assert.ok(await sideways() <= 0, `${path} scrolls sideways by ${await sideways()} px`);
