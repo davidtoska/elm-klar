@@ -27,7 +27,6 @@ import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
-import Klar.Shortcut as Shortcut
 import Klar.Sortable as Sortable
 import Klar.Splitter as Splitter
 import Klar.Stat as Stat
@@ -49,15 +48,13 @@ view ctx permissions model =
     in
     case Remote.toMaybe model.route of
         Just detail ->
-            Html.div [ Shortcut.listen ShortcutMsg (History.shortcuts [ History.settings ctx.settings ] { onUndo = Undo, onRedo = Redo }) model.shortcuts ]
-                [ Detail.frame
-                    { back = back
-                    , title = Words.title ctx.locale detail.route.code
-                    , badges = badges ctx model detail
-                    , actions = actions ctx permissions model detail
-                    }
-                    (body ctx model detail)
-                ]
+            Detail.frame
+                { back = back
+                , title = Words.title ctx.locale detail.route.code
+                , badges = badges ctx model detail
+                , actions = actions ctx permissions model detail
+                }
+                (body ctx model detail)
 
         Nothing ->
             Detail.frame { back = back, title = Words.word ctx.locale "sequence", badges = [], actions = [] }

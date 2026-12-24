@@ -686,8 +686,8 @@ view ctx permissions model =
 
             Nothing ->
                 Html.text ""
-        , Layout.row [ Layout.gap 4, Layout.alignStart ]
-            [ Layout.stack [ Layout.gap 3, Layout.width 300 ]
+        , Layout.grid [ Layout.columns 3, Layout.minColumn 300, Layout.gap 4, Layout.alignStart ]
+            [ Layout.stack [ Layout.gap 3 ]
                 [ Select.view DepotMsg
                     [ Select.label (word "depot")
                     , Select.options (List.map (\d -> Select.option d.id d.name) model.depots)
@@ -702,7 +702,7 @@ view ctx permissions model =
                     ]
                     model.calendar
                 ]
-            , Layout.stack [ Layout.gap 3, Layout.fillRest ]
+            , Layout.stack [ Layout.gap 3, Layout.columnSpan 2 ]
                 [ if List.isEmpty model.drivers && not (List.isEmpty model.depots) then
                     Text.muted (word "noDrivers")
 

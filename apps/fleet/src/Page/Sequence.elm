@@ -22,7 +22,6 @@ import Klar.Ids as Ids
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
-import Klar.Shortcut as Shortcut
 import Klar.Sortable as Sortable
 import Klar.Splitter as Splitter
 import Klar.Table as Table
@@ -54,7 +53,6 @@ type alias Model =
     , pool : Table.State Int
     , driver : Select.State Int
     , vehicle : Select.State Int
-    , shortcuts : Shortcut.State
     , status : Status
     , overwrite : Bool
     , toasts : Toast.State Msg
@@ -79,7 +77,6 @@ type Msg
     | Remove Int
     | Undo
     | Redo
-    | ShortcutMsg Shortcut.Msg
     | Save
     | SavedCrew (Result Failure Detail)
     | Saved (Result Failure Detail)
@@ -107,7 +104,6 @@ init seed id =
       , pool = Table.init "sequence-pool"
       , driver = Select.init "sequence-driver"
       , vehicle = Select.init "sequence-vehicle"
-      , shortcuts = Shortcut.init
       , status = Idle
       , overwrite = False
       , toasts = Toast.init "sequence-toasts"
@@ -193,11 +189,6 @@ poolRows model =
     in
     (List.filter (not << .recorded) stored ++ unplanned)
         |> List.filter (\i -> not (List.member i.orderId onDraft))
-
-
-shortcuts : Context -> List (Shortcut.Shortcut Msg)
-shortcuts ctx =
-    History.shortcuts [ History.settings ctx.settings ] { onUndo = Undo, onRedo = Redo }
 
 
 ids : Ids.Ids Int
@@ -337,20 +328,8 @@ update ctx msg model =
         Redo ->
             travel (History.redo model.history) model
 
-        ShortcutMsg inner ->
-            let
-                ( state, fired ) =
-                    Shortcut.update (shortcuts ctx) inner model.shortcuts
-            in
-            case fired of
-                Just next ->
-                    update ctx next { model | shortcuts = state }
-
-                Nothing ->
-                    ( { model | shortcuts = state }, Cmd.none )
-
         Save ->
-            if model.status == Saving || model.status == Publishing then
+            if model.status == Saving || model.status == Publishing || not (dirty model) then
                 ( model, Cmd.none )
 
             else

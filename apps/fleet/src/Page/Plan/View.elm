@@ -150,7 +150,7 @@ dayBody ctx canPlan model day =
         mine =
             canPlan && not (List.any (\r -> r.status == "x") day.routes)
     in
-    [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+    [ Layout.grid [ Layout.columns 2, Layout.minColumn 320, Layout.gap 4 ]
         [ Layout.stack [ Layout.gap 3 ]
             (Text.heading (word "routes")
                 :: (if List.isEmpty day.routes then

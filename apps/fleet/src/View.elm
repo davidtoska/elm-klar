@@ -9,13 +9,14 @@ import Api exposing (User)
 import Browser
 import Context exposing (Context)
 import Copy
+import Copy.Palette as PaletteWords
 import CustomerPages
 import DriverPages
 import DriverScreens
 import Html exposing (Html)
-import Html.Attributes
 import Html.Keyed as Keyed
 import Klar
+import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
@@ -39,12 +40,14 @@ import Page.OrderForm as PageOrderForm
 import Page.Orders as PageOrders
 import Page.Orders.Bulk as OrdersBulk
 import Page.Print.DeliveryNote as PageDeliveryNote
+import Page.Search as PageSearch
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
+import Palette
 import ReportScreens
 import Route
 import RoutePages
-import Types exposing (Model, Msg(..), context, navigation)
+import Types exposing (Model, Msg(..), context, navigation, paletteEnv)
 import VehicleScreens
 import WorkOrderScreens
 
@@ -115,6 +118,9 @@ appFrame model user =
         ctx =
             context model
 
+        env =
+            paletteEnv model user
+
         menu =
             Navigation.userMenu ctx { toMsg = UserMenuMsg, onSwitch = SwitchDemo, state = model.userMenu, users = Remote.toMaybe model.demoUsers, user = user }
     in
@@ -125,21 +131,58 @@ appFrame model user =
          , AppShell.userRole (Copy.role ctx.locale user.role)
          , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session model.exceptionCount), SideNav.settings model.settings ] model.shell)
          , AppShell.pageTitle (pageName model)
-         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Overlay.map NoticesMsg (Notices.overlay ctx model.notices) ])
+         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Overlay.map NoticesMsg (Notices.overlay ctx model.notices) ] ++ List.map (Overlay.map PaletteMsg) (Palette.overlays env model.palette))
          ]
-            ++ (case RoutePages.shortcutAttribute model.route model.routes of
-                    Just keys ->
-                        [ AppShell.shortcuts (Html.Attributes.map RoutesMsg keys) ]
-
-                    Nothing ->
-                        []
-               )
+            ++ Palette.shellAttributes env PaletteMsg model.palette
             ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Layout.row [ Layout.gap 2, Layout.alignCenter ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
         -- page that was left (a blur of a form field) cannot reach the page that replaced it.
-        [ Keyed.node "div" [] [ ( Route.toPath model.route, pageView model user ) ] ]
+        [ Keyed.node "div"
+            []
+            [ ( if Route.key model.route == "search" then
+                    -- the text changes the address while the person types: the page stays
+                    "/search"
+
+                else
+                    Route.toPath model.route
+              , narrowNotice ctx model (pageView model user)
+              )
+            ]
+        ]
+
+
+{-| The planning screens are made for a wide window: below 1024 px a notice says so above the page.
+-}
+narrowNotice : Context -> Model -> Html Msg -> Html Msg
+narrowNotice ctx model page =
+    let
+        wide =
+            case model.route of
+                Route.Plan _ _ ->
+                    True
+
+                Route.Dispatch _ _ ->
+                    True
+
+                Route.RouteSequence _ ->
+                    True
+
+                Route.Schedule ->
+                    True
+
+                _ ->
+                    False
+    in
+    if wide && model.width < 1024 then
+        Layout.stack [ Layout.gap 4 ]
+            [ Alert.view [ Alert.tone Theme.Info, Alert.id "narrow-notice", Alert.title (PaletteWords.word ctx.locale "narrowTitle"), Alert.settings ctx.settings ] (PaletteWords.word ctx.locale "narrowBody")
+            , page
+            ]
+
+    else
+        page
 
 
 orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -372,6 +415,9 @@ pageView model user =
 
         Route.AdminRules ->
             adminPage "user.admin"
+
+        Route.Search _ ->
+            PageSearch.view ctx model.search |> Html.map SearchMsg
 
         Route.Settings ->
             PageSettings.view { context = ctx, user = user, depots = model.depots, toMsg = SettingsMsg, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity } model.ownSettings

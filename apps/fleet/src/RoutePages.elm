@@ -1,4 +1,4 @@
-module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, relocalise, shortcutAttribute, subscriptions, update, view)
+module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, redo, reload, relocalise, save, undo, update, view)
 
 {-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
 list, the route page and the sequence editor (screen 11), with the state they keep. Main holds one `Model`, hands it an `Env` and
@@ -10,7 +10,6 @@ import Api
 import Api.Routes as Routes
 import Context exposing (Context)
 import Html exposing (Html)
-import Html.Attributes
 import Json.Decode as D
 import Kinds
 import Klar.Overlay as Overlay
@@ -344,23 +343,18 @@ printOne ctx config model =
         }
 
 
-{-| The keys of the page shown, for the shell.
+{-| What the keys of the sequence editor send (`Palette` holds them).
 -}
-shortcutAttribute : Route -> Model -> Maybe (Html.Attribute Msg)
-shortcutAttribute route model =
-    case ( route, model.plan ) of
-        ( Route.Plan _ _, Just plan ) ->
-            Just (Html.Attributes.map PlanMsg (PagePlan.shortcutAttribute plan))
-
-        _ ->
-            Nothing
+undo : Msg
+undo =
+    SequenceMsg PageSequence.Undo
 
 
-subscriptions : Route -> Model -> Sub Msg
-subscriptions route model =
-    case ( route, model.plan ) of
-        ( Route.Plan _ _, Just plan ) ->
-            Sub.map PlanMsg (PagePlan.subscription plan)
+redo : Msg
+redo =
+    SequenceMsg PageSequence.Redo
 
-        _ ->
-            Sub.none
+
+save : Msg
+save =
+    SequenceMsg PageSequence.Save

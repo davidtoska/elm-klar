@@ -1,4 +1,4 @@
-module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, settingsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
+module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, searchUpdate, settingsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -21,7 +21,9 @@ import Page.Exceptions as PageExceptions
 import Page.Import as PageImport
 import Page.Maintenance as Maintenance
 import Page.Orders.Bulk as OrdersBulk
+import Page.Search as PageSearch
 import Page.Settings as PageSettings
+import Palette
 import Preferences
 import ReportScreens
 import Route
@@ -74,6 +76,9 @@ forgetLists model =
         , flash = Nothing
         , live = Live.init
         , notices = Notices.init
+        , palette = Palette.init
+        , guard = LeaveGuard.setDirty () False model.guard
+        , search = PageSearch.init
     }
 
 
@@ -206,6 +211,19 @@ settingsUpdate inner model =
         |> Tuple.mapBoth (\page -> expireOnMaybe (PageSettings.failure inner) { model | ownSettings = page }) (Cmd.map SettingsMsg)
 
 
+{-| A step of the search page: a settled text goes to the address.
+-}
+searchUpdate : PageSearch.Msg -> Model -> ( Model, Cmd Msg )
+searchUpdate inner model =
+    let
+        ( page, cmd, address ) =
+            PageSearch.update inner model.search
+    in
+    ( expireOnMaybe (PageSearch.failure inner) { model | search = page }
+    , Cmd.batch [ Cmd.map SearchMsg cmd, Maybe.map (Nav.replaceUrl model.key) address |> Maybe.withDefault Cmd.none ]
+    )
+
+
 {-| A step of the import: unsaved corrections ask before leaving, an uploaded file opens its batch.
 -}
 importStep : Model -> PageImport.Step -> ( Model, Cmd Msg )
@@ -226,7 +244,15 @@ adminStep model step =
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
 enterScreens user model =
-    if model.route == Route.Settings then
+    if Route.key model.route == "search" then
+        case model.route of
+            Route.Search text ->
+                Just (PageSearch.enter text model.search |> Tuple.mapBoth (\page -> { model | search = page }) (Cmd.map SearchMsg))
+
+            _ ->
+                Nothing
+
+    else if model.route == Route.Settings then
         Just ( { model | depots = Remote.refresh model.depots }, Api.get "/api/depots" Api.depotsDecoder GotDepots )
 
     else if Route.isImport model.route && List.member "order.import" user.permissions then

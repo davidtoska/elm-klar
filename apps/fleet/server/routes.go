@@ -148,7 +148,7 @@ func (s *Server) registerTable() {
 	s.read("GET /api/reports/on-time/export.csv", "export.csv", s.reportOnTimeExport)
 	s.read("GET /api/reports/failures", "report.read", s.reportFailures)
 	s.read("GET /api/reports/failures/export.csv", "export.csv", s.reportFailuresExport)
-	s.read("GET /api/search", "report.read", s.search)
+	s.read("GET /api/search", anySignedIn, s.search)
 	s.read("GET /api/audit", "audit.read", s.auditList)
 	s.read("GET /api/audit/options", "audit.read", s.auditOptions)
 	s.read("GET /api/audit/export.csv", "audit.read", s.auditExport)

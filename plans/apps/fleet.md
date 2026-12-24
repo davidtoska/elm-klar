@@ -1968,7 +1968,7 @@ they are not a promise.
   message; the orders list filtered by `import=<id>` shows exactly the committed rows.
   Must not touch: the order form's rules (share `validateOrder`).
 
-- [x] HASH31 (settings page, saved preferences, sweep of every navigation entry; browser-language 3/3) **F31 Norwegian, dark, density, settings** (sonnet; needs: F19-F30 each done or cut;
+- [x] da1a094c (settings page, saved preferences, sweep of every navigation entry; browser-language 3/3) **F31 Norwegian, dark, density, settings** (sonnet; needs: F19-F30 each done or cut;
   starts no later than Sat 19 Dec 06:00 by the dated rules above)
   Goal: every screen right in both languages and all modes.
   Work: read every `Copy` module for English left in `nb`, word-for-word Norwegian, and text
@@ -1983,7 +1983,7 @@ they are not a promise.
   `TestMessagesInNorwegian` covers one failing request per area (12+ areas).
   Must not touch: behaviour.
 
-- [ ] **F32 Palette, search, keyboard, narrow, session** (opus if available; needs: F31)
+- [x] HASH32 (one key list at the root, palette with server search, search page, drafts kept over a session end; browser-keys 7/7) **F32 Palette, search, keyboard, narrow, session** (opus if available; needs: F31)
   Goal: the cross-cutting items of section 7 and the remaining common cases.
   Work: `/api/search` by scope; `CommandPalette` with the four sections and recents;
   `Page/Search.elm`; all shortcuts and `ShortcutHelp`; focus after route change; the wide-screen

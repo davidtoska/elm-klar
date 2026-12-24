@@ -1,4 +1,4 @@
-module Page.Plan exposing (Env, failure, init, overlays, reload, savedUi, shortcutAttribute, subscription, update, view)
+module Page.Plan exposing (Env, failure, init, overlays, reload, savedUi, update, view)
 
 {-| The day plan (screen 10): the routes of a day as cards with their two load bars and a stacked
 chart of their minutes, the unplanned pool as a table with selection, "Build draft routes" and
@@ -21,12 +21,11 @@ import Klar.Locale as Locale
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Klar.Select as Select
-import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Page.Plan.Cards as Cards
-import Page.Plan.Types exposing (Day, Model, Msg(..), currentDepot, planPath, shiftDay)
+import Page.Plan.Types exposing (Day, Model, Msg(..), currentDepot, planPath)
 import Page.Plan.View as View
 import Time
 import Ui
@@ -68,7 +67,6 @@ init env date depot =
       , ui = env.ui
       , controls = controls
       , newRoute = NewRoute.init seed
-      , shortcuts = Shortcut.init
       , depots = Remote.Loading
       , depot = Select.init "plan-depot"
       , day = Remote.Loading
@@ -161,21 +159,6 @@ update ctx msg model =
             in
             ( { model | controls = controls }, Cmd.map ControlsMsg cmd, Maybe.map (\day -> planPath day (currentDepot model)) chosen )
 
-        Shift days ->
-            ( model, Cmd.none, Just (planPath (shiftDay days model.date) (currentDepot model)) )
-
-        ShortcutMsg inner ->
-            let
-                ( state, fired ) =
-                    Shortcut.update shortcuts inner model.shortcuts
-            in
-            case fired of
-                Just next ->
-                    update ctx next { model | shortcuts = state }
-
-                Nothing ->
-                    ( { model | shortcuts = state }, Cmd.none, Nothing )
-
         OpenNewRoute ->
             let
                 ( newRoute, cmd ) =
@@ -236,25 +219,6 @@ update ctx msg model =
                     step ctx msg model
             in
             ( next, cmd, Nothing )
-
-
-{-| The two keys of the page: `[` the day before, `]` the day after.
--}
-shortcuts : List (Shortcut.Shortcut Msg)
-shortcuts =
-    [ Shortcut.shortcut (Shortcut.char '[') (Words.word Locale.en "keyGroup") (Words.word Locale.en "previousKey") (Shift -1)
-    , Shortcut.shortcut (Shortcut.char ']') (Words.word Locale.en "keyGroup") (Words.word Locale.en "nextKey") (Shift 1)
-    ]
-
-
-shortcutAttribute : Model -> Html.Attribute Msg
-shortcutAttribute model =
-    Shortcut.listen ShortcutMsg shortcuts model.shortcuts
-
-
-subscription : Model -> Sub Msg
-subscription model =
-    Shortcut.subscription ShortcutMsg shortcuts model.shortcuts
 
 
 {-| The interface text as the page last wrote it, for the next visit.

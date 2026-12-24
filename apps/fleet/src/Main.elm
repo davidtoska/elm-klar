@@ -3,6 +3,8 @@ port module Main exposing (main)
 import AdminScreens
 import Api exposing (Failure, Order, User)
 import Browser
+import Browser.Dom
+import Browser.Events
 import Browser.Navigation as Nav
 import Copy.OrderForm as FormWords
 import CustomerPages
@@ -28,16 +30,18 @@ import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
+import Page.Search as PageSearch
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
+import Palette
 import Preferences
 import ReportScreens
-import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, settingsUpdate, vehiclesStep, workOrdersUpdate)
+import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, searchUpdate, settingsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv)
+import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, paletteEnv, place, routesEnv, vehiclesEnv)
 import Url exposing (Url)
 import VehicleScreens
 import View
@@ -111,11 +115,16 @@ init flags url key =
       , flash = Nothing
       , live = Live.init
       , notices = Notices.init
+      , palette = Palette.init
+      , search = PageSearch.init
+      , lastUser = Nothing
+      , width = 1280
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
         , Api.get "/api/demo-users" Api.demoUsersDecoder GotDemoUsers
         , Task.perform Tick Time.now
+        , Task.perform (\seen -> GotWidth (round seen.viewport.width)) Browser.Dom.getViewport
         ]
     )
 
@@ -454,6 +463,27 @@ update msg model =
             , Cmd.batch [ Cmd.map NoticesMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
             )
 
+        GotWidth width ->
+            ( { model | width = width }, Cmd.none )
+
+        SearchMsg inner ->
+            searchUpdate inner model
+
+        PaletteMsg inner ->
+            case Remote.toMaybe model.session of
+                Just user ->
+                    let
+                        ( palette, cmd, out ) =
+                            Palette.update (paletteEnv model user) inner model.palette
+
+                        ( next, more ) =
+                            perform out { model | palette = palette }
+                    in
+                    ( next, Cmd.batch [ Cmd.map PaletteMsg cmd, more ] )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         LiveMsg inner ->
             let
                 ( next, cmd, refresh ) =
@@ -463,14 +493,80 @@ update msg model =
                 |> Maybe.withDefault ( next, cmd )
 
 
+{-| What an item of the palette or a key does.
+-}
+perform : Palette.Out -> Model -> ( Model, Cmd Msg )
+perform out model =
+    case out of
+        Palette.Stay ->
+            ( model, Cmd.none )
+
+        Palette.Expired failure ->
+            ( expireFailure failure model, Cmd.none )
+
+        Palette.Run (Palette.Open route) ->
+            -- the palette and a key have no control that stays: the focus goes to the new page, unless a
+            -- question about unsaved changes holds the person here
+            update (Go (Route.toPath route)) model
+                |> Tuple.mapSecond
+                    (\cmd ->
+                        if LeaveGuard.isDirty model.guard then
+                            cmd
+
+                        else
+                            Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ]
+                    )
+
+        Palette.Run action ->
+            update
+                (case action of
+                    Palette.Open route ->
+                        Go (Route.toPath route)
+
+                    Palette.SetLocale locale ->
+                        SetLocale locale
+
+                    Palette.SetMode mode ->
+                        SetMode mode
+
+                    Palette.SetDensity density ->
+                        SetDensity density
+
+                    Palette.ToggleLive ->
+                        LiveMsg Live.toggle
+
+                    Palette.SignOut ->
+                        RequestSignOut
+
+                    Palette.ToRoutes inner ->
+                        RoutesMsg inner
+
+                    Palette.ToExceptions inner ->
+                        ExceptionsMsg inner
+                )
+                model
+
+
 follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 follow request model =
     AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
 
 
 signedIn : User -> Model -> ( Model, Cmd Msg )
-signedIn user model =
+signedIn user before =
     let
+        -- someone else after a session that ended: nothing of the first person stays
+        model =
+            if before.lastUser == Nothing || before.lastUser == Just user.id then
+                before
+
+            else
+                forgetLists before
+
+        -- the same person with a form or a sequence that was being changed: the page stays as it was
+        keepsDraft =
+            LeaveGuard.isDirty model.guard && before.lastUser == Just user.id && home == model.route
+
         home =
             if user.role == "driver" && model.route == Route.Dashboard then
                 Route.MyRoute
@@ -482,10 +578,17 @@ signedIn user model =
                 model.route
 
         next =
-            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, from = Route.NotFound, now = user.now, settings = Preferences.withSession user model.settings }
+            { model | session = Remote.Loaded user, lastUser = Just user.id, signInFailure = Nothing, route = home, from = Route.NotFound, now = user.now, settings = Preferences.withSession user model.settings }
+
+        framed =
+            { next | shell = AppShell.setPage (navigation (context next) next.session next.exceptionCount) (Route.key home) next.shell }
 
         ( entered, load ) =
-            enter { next | shell = AppShell.setPage (navigation (context next) next.session next.exceptionCount) (Route.key home) next.shell }
+            if keepsDraft then
+                ( framed, Cmd.none )
+
+            else
+                enter framed
 
         -- a person who never chose gets what the page shows, so that the server speaks the same language
         ( kept, keeping ) =
@@ -654,5 +757,11 @@ subscriptions model =
         [ Time.every 30000 Tick
         , Sub.map LiveMsg (Live.subscriptions (Remote.toMaybe model.session /= Nothing) model.live)
         , Sub.map DriverMsg (DriverPages.subscriptions model.driver)
-        , Sub.map RoutesMsg (RoutePages.subscriptions model.route model.routes)
+        , Browser.Events.onResize (\width _ -> GotWidth width)
+        , case Remote.toMaybe model.session of
+            Just user ->
+                Sub.map PaletteMsg (Palette.subscription (paletteEnv model user) model.palette)
+
+            Nothing ->
+                Sub.none
         ]

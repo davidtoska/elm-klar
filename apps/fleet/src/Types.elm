@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, place, routesEnv, vehiclesEnv, workOrdersEnv)
+module Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, paletteEnv, place, routesEnv, vehiclesEnv, workOrdersEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
@@ -31,8 +31,10 @@ import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
+import Page.Search as PageSearch
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
+import Palette
 import Preferences
 import ReportScreens
 import Route exposing (Route)
@@ -82,6 +84,10 @@ type alias Model =
     , flash : Maybe String
     , live : Live.Model
     , notices : Notices.Model
+    , palette : Palette.Model
+    , search : PageSearch.Model
+    , lastUser : Maybe Int
+    , width : Int
     }
 
 
@@ -127,6 +133,9 @@ type Msg
     | Tick Time.Posix
     | LiveMsg Live.Msg
     | NoticesMsg Notices.Msg
+    | PaletteMsg Palette.Msg
+    | SearchMsg PageSearch.Msg
+    | GotWidth Int
 
 
 context : Model -> Context
@@ -142,6 +151,13 @@ navigation ctx session openCount =
 
         Nothing ->
             []
+
+
+{-| What the palette and the keys need: who, where, and whether live updates are paused.
+-}
+paletteEnv : Model -> User -> Palette.Env
+paletteEnv model user =
+    { context = context model, user = user, route = model.route, paused = Live.isPaused model.live }
 
 
 {-| Where a list stands: is its route the open one, and the address query.

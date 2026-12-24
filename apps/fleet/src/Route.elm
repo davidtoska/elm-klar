@@ -19,6 +19,7 @@ import Copy.Drivers as DriverWords
 import Copy.Exceptions as ExceptionWords
 import Copy.Import as ImportWords
 import Copy.Maintenance as MaintenanceWords
+import Copy.Palette as PaletteWords
 import Copy.Plan as Plan
 import Copy.Reports as ReportWords
 import Copy.Routes as Words
@@ -27,6 +28,7 @@ import Copy.Vehicles as VehicleWords
 import Copy.WorkOrders as WorkOrderWords
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
+import Url.Builder
 import Url.Parser as Parser exposing ((</>), (<?>), Parser)
 import Url.Parser.Query as Query
 
@@ -165,6 +167,9 @@ title locale route =
         Settings ->
             Copy.settingsTitle locale
 
+        Search _ ->
+            PaletteWords.word locale "searchTitle"
+
         NotFound ->
             Copy.notFoundTitle locale
 
@@ -213,6 +218,7 @@ type Route
     | AdminRoles
     | AdminRules
     | Settings
+    | Search (Maybe String)
     | NotFound
 
 
@@ -275,6 +281,7 @@ parser =
         , Parser.map AdminRoles (Parser.s "admin" </> Parser.s "roles")
         , Parser.map AdminRules (Parser.s "admin" </> Parser.s "rules")
         , Parser.map Settings (Parser.s "settings")
+        , Parser.map Search (Parser.s "search" <?> Query.string "q")
         ]
 
 
@@ -435,6 +442,9 @@ toPath route =
         Settings ->
             "/settings"
 
+        Search text ->
+            Url.Builder.absolute [ "search" ] (List.filterMap identity [ Maybe.map (Url.Builder.string "q") text ])
+
         NotFound ->
             "/not-found"
 
@@ -572,6 +582,9 @@ key route =
 
         Settings ->
             "settings"
+
+        Search _ ->
+            "search"
 
         NotFound ->
             "not-found"

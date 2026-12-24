@@ -1,4 +1,4 @@
-module Live exposing (Model, Msg, Out, init, mark, staleNotice, subscriptions, update)
+module Live exposing (Model, Msg, Out, init, isPaused, mark, staleNotice, subscriptions, toggle, update)
 
 {-| Live updates (COMMON 1.17): every ten seconds, while the tab is visible and the person has
 not paused it, ask `GET /api/changes?since=` which kinds of record changed. The first answer
@@ -166,6 +166,18 @@ mark ctx toMsg model =
          else
             "Live"
         )
+
+
+toggle : Msg
+toggle =
+    Toggle
+
+
+{-| Whether the person paused the feed.
+-}
+isPaused : Model -> Bool
+isPaused model =
+    model.paused
 
 
 {-| The text of the stale notice, when there is one.

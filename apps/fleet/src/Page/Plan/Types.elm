@@ -9,7 +9,6 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.Remote exposing (Remote)
 import Klar.Select as Select
-import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Toast as Toast
 import Page.Plan.Cards exposing (Outcome)
@@ -39,7 +38,6 @@ type alias Model =
     , ui : String
     , controls : DayControls.Model
     , newRoute : NewRoute.Model
-    , shortcuts : Shortcut.State
     , depots : Remote (List Api.Depot)
     , depot : Select.State Int
     , day : Remote Day
@@ -83,8 +81,6 @@ type Msg
     | NewRouteMsg NewRoute.Msg
     | OpenNewRoute
     | NewRouteCancel
-    | ShortcutMsg Shortcut.Msg
-    | Shift Int
     | SavedUi (Result Failure String)
     | ToastMsg Toast.Msg
     | Dismiss

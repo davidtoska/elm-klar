@@ -53,7 +53,14 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 15. built (F29): Administration (`user.admin`: admin). Users `/admin/users`: create, change name, email, role, depots (dispatcher) or driver (driver), set a password, deactivate and reactivate. The last active administrator can be neither demoted nor deactivated (409 `lastAdmin`), nobody deactivates their own account, and one driver has one active account. A changed role holds at once; a new password or a deactivation ends the person's sessions. Roles `/admin/roles`: the matrix of `GET /api/roles`, read-only. Rules `/admin/rules`: the planning limits with their legal source, and the depots, read-only.
 The navigation is built from permissions: an entry shows only with its read permission, and a driver has the run sheet and settings. The seeded history ends at the clock: no order, publication or audit row is later than now.
 15. built (F31): Settings `/settings`: the profile (name, email, role, depots; an administrator changes them), language (English, Norwegian), theme (light, dark, system), density, a preview of the choices, and the own password (current, new, repeated; at least 10 characters; the other sessions end). Language, theme and density are saved in the browser and on the server, one save at a time, so an older choice never lands after a newer one; a person who never chose gets what the page shows. History and notifications, stored in English, are shown in the reader's language (`Copy.Trail`, `Copy.Notices`).
-16. planned: Command palette (the endpoint `GET /api/search` is built, the screen is not).
+
+16. built (F32): Command palette, keys and search. `Mod+K` or the search field of the top bar opens the palette: hits of
+    `GET /api/search` (from two characters), "Go to" (the navigation of the role), "Create", "Actions" (language, mode,
+    density, live updates, help, sign out) and the last five records. Keys: `g` then `o` orders, `p` plan for tomorrow, `d`
+    dispatch, `e` exceptions, `s` schedule, `r` reports; `n` new order; `/` the search of the list; `[` and `]` the day on the
+    plan and the boards; `Mod+Z`, `Mod+Shift+Z`, `Mod+S` in the sequence editor; `a` and `r` in the exception queue; `?` the
+    help. A key exists only for a role that may do it. Search page `/search?q=`: at most 8 hits of each kind. After a session
+    end the same person finds an unsaved form as it was. Below 1024 px the planning screens show a notice.
 
 ## How a detail page is built here (F8, 15 Dec 2026)
 

@@ -1,4 +1,4 @@
-module Navigation exposing (afterSwitch, chrome, demoMenu, entries, languageToggle, userMenu)
+module Navigation exposing (afterSwitch, chrome, demoMenu, entries, languageToggle, places, userMenu)
 
 {-| The side navigation, by permission, and the parts of the top bar: the brand, the language
 button and the user menu.
@@ -130,11 +130,17 @@ afterSwitch role route =
         Route.Dashboard
 
 
-{-| The entries a person may open, by permission: an entry without its read permission is not
-built. A driver holds the read permissions only for the own route, so a driver has the run sheet.
+{-| A place of the navigation.
 -}
-entries : Context -> User -> Maybe Int -> List (SideNav.Entry String msg)
-entries ctx user openCount =
+type alias Place =
+    { route : Route.Route, label : String, icon : Icon.Icon }
+
+
+{-| The places a person may open, by permission: a place without its read permission is not there. A
+driver holds the read permissions only for the own route, so a driver has the run sheet.
+-}
+sections : Context -> User -> List ( String, List Place )
+sections ctx user =
     let
         locale =
             ctx.locale
@@ -144,60 +150,79 @@ entries ctx user openCount =
 
         item permission route label icon =
             if List.member permission user.permissions then
-                Just (link route label icon)
+                Just (Place route label icon)
 
             else
                 Nothing
 
-        link route label icon =
-            SideNav.item Ids.string { key = Route.key route, label = label, href = Route.toPath route }
-                |> SideNav.withIcon icon
-
-        counted entry =
-            Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry
-
-        section title items =
-            case List.filterMap identity items of
-                [] ->
-                    Nothing
-
-                some ->
-                    Just (SideNav.section title some)
-
         preferences =
-            SideNav.section (Copy.administration locale) [ link Route.Settings (Copy.settingsTitle locale) Icon.settings ]
+            ( Copy.administration locale, [ Place Route.Settings (Copy.settingsTitle locale) Icon.settings ] )
     in
     if user.role == "driver" then
-        [ SideNav.section (Copy.operations locale) [ link Route.MyRoute (Driver.myRoute locale) Logistics.route ]
+        [ ( Copy.operations locale, [ Place Route.MyRoute (Driver.myRoute locale) Logistics.route ] )
         , preferences
         ]
 
     else
-        List.filterMap identity
-            [ section (Copy.operations locale)
+        [ ( Copy.operations locale
+          , List.filterMap identity
                 [ item "report.read" Route.Dashboard (Copy.dashboard locale) Icon.home
                 , item "order.read" Route.Orders (Copy.orders locale) Icon.package
                 , item "customer.read" Route.Customers (CustomerWords.word locale "title") Icon.users
                 , item "route.read" (Route.Plan today Nothing) (Plan.word locale "title") Calendar.calendarDays
                 , item "route.read" Route.Routes (Words.routes locale) Logistics.route
                 , item "route.read" (Route.Dispatch today Nothing) (Dispatch.word locale "title") Icon.columns
-                , item "exception.read" Route.Exceptions (ExceptionWords.title locale) Icon.warning |> Maybe.map counted
+                , item "exception.read" Route.Exceptions (ExceptionWords.title locale) Icon.warning
                 ]
-            , section (Copy.fleet locale)
+          )
+        , ( Copy.fleet locale
+          , List.filterMap identity
                 [ item "maintenance.read" Route.Maintenance (MaintenanceWords.word locale "title") Icon.wrench
                 , item "vehicle.read" Route.Vehicles (Copy.vehicles locale) Icon.truck
                 , item "driver.read" Route.Drivers (DriverWords.word locale "title") Icon.userCheck
                 , item "shift.read" Route.Schedule (ScheduleWords.word locale "title") Calendar.calendarClock
                 ]
-            , section (Copy.reports locale)
+          )
+        , ( Copy.reports locale
+          , List.filterMap identity
                 [ item "report.read" Route.ReportOnTime (ReportWords.word locale "onTimeTitle") Icon.barChart
                 , item "report.read" Route.ReportFailures (ReportWords.word locale "failuresTitle") Icon.pieChart
                 ]
-            , section (AdminWords.word locale "section")
+          )
+        , ( AdminWords.word locale "section"
+          , List.filterMap identity
                 [ item "audit.read" Route.Audit (AdminWords.word locale "auditTitle") Icon.history
                 , item "user.admin" Route.AdminUsers (AdminWords.word locale "usersTitle") People.userCog
                 , item "user.admin" Route.AdminRoles (AdminWords.word locale "rolesTitle") Icon.shieldCheck
                 , item "user.admin" Route.AdminRules (AdminWords.word locale "rulesTitle") Icon.sliders
                 ]
-            , Just preferences
-            ]
+          )
+        , preferences
+        ]
+            |> List.filter (Tuple.second >> List.isEmpty >> not)
+
+
+{-| The places in one list, for the command palette.
+-}
+places : Context -> User -> List Place
+places ctx user =
+    sections ctx user |> List.concatMap Tuple.second
+
+
+{-| The side navigation, with the number of open exceptions.
+-}
+entries : Context -> User -> Maybe Int -> List (SideNav.Entry String msg)
+entries ctx user openCount =
+    let
+        entry place =
+            SideNav.item Ids.string { key = Route.key place.route, label = place.label, href = Route.toPath place.route }
+                |> SideNav.withIcon place.icon
+                |> (case ( place.route, openCount ) of
+                        ( Route.Exceptions, Just count ) ->
+                            SideNav.withCount count
+
+                        _ ->
+                            identity
+                   )
+    in
+    sections ctx user |> List.map (\( title, some ) -> SideNav.section title (List.map entry some))

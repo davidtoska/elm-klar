@@ -1,4 +1,4 @@
-module Page.Exceptions exposing (Config, Model, Msg, Out, enter, failure, init, overlays, reload, update, view)
+module Page.Exceptions exposing (Config, Model, Msg(..), Out, enter, failure, init, overlays, reload, update, view)
 
 {-| The exception queue (plan screen 15): a `WorkQueue` of the unresolved exceptions, most urgent
 first, beside the detail of the chosen one with its clock and its resolutions. The address
@@ -34,7 +34,6 @@ import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
-import Klar.Shortcut as Shortcut
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
@@ -86,6 +85,7 @@ type Msg
     | GotDetail Int (Result Failure Detail)
     | FormMsg Forms.Msg
     | Acknowledge Int
+    | AcknowledgeSelected
     | AcknowledgeAll
     | AcknowledgedMany (Result Failure ( Int, Int ))
     | Resolve
@@ -369,6 +369,14 @@ update ctx msg model =
             in
             quiet { model | form = form } (Cmd.map FormMsg cmd)
 
+        AcknowledgeSelected ->
+            case WorkQueue.selected ids model.queue of
+                Just id ->
+                    update ctx (Acknowledge id) model
+
+                Nothing ->
+                    quiet model Cmd.none
+
         Acknowledge id ->
             case List.filter (\r -> r.id == id && r.status == "open") (Remote.withDefault [] model.rows) of
                 row :: _ ->
@@ -641,6 +649,11 @@ view config model =
 
           else
             Html.text ""
+        , if config.canResolve then
+            Text.muted (Words.word locale "keys")
+
+          else
+            Html.text ""
         , WorkQueue.view QueueMsg
             [ WorkQueue.searchable
             , WorkQueue.meta (rowMeta ctx)
@@ -648,15 +661,6 @@ view config model =
             , WorkQueue.onLoadMore LoadMore
             , WorkQueue.loadingMore model.loadingMore
             , WorkQueue.onRetry Reload
-            , WorkQueue.onKey
-                (if config.canResolve then
-                    [ { keys = Shortcut.char 'a', label = Words.word locale "acknowledge", onPress = Acknowledge }
-                    , { keys = Shortcut.char 'r', label = Words.word locale "resolve", onPress = \_ -> Resolve }
-                    ]
-
-                 else
-                    []
-                )
             , WorkQueue.settings settings
             ]
             { label = Words.queueLabel locale

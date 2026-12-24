@@ -329,3 +329,21 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Record data stays as written: work order titles and lines ("Repair", "Labour, workshop hours") are typed text.
 - String literals left in `Page/`: ids, keys, codes, and the English field names `Spec` uses before `Spec.label`.
 - `<html lang>` followed nothing; `boot.js` sets it from the saved preferences.
+
+## F32 Palette, search, keyboard, narrow, session (24 Dec 2026)
+
+- A key reaches only what is around the focus, and after a navigation the focus is on the shell's content, outside
+  the page. The day keys, the sequence editor's keys and the queue's `a` and `r` are therefore in one list at the
+  root (`Palette.shortcuts`), built from the route. It also settles `g r` against the queue's `r`: `WorkQueue.onKey`
+  and `Klar.Shortcut` know nothing of each other's pending sequence, so with both, `g r` would also press `r`.
+- `ShortcutHelp` shows exactly that list, plus `extra` for the keys of `WorkQueue` and `TimeGrid`.
+- A command of the palette that opens a page leaves the focus on `#klar-page-start`; `AppShell.goToContent` in the
+  same update puts it in the new page, as the manual says.
+- A session that ended over an open form lost the draft, because signing in entered the page again. The same person
+  now gets the page as it was; another person gets nothing of it (before, the lists and drafts of the first
+  person were still in memory).
+- `/api/search` needed `report.read` and showed a mechanic orders the role may not read. It asks for the read
+  permission of each kind now, and keeps a driver to the own routes.
+- Below 1024 px the plan, the boards, the sequence editor and the schedule show a notice above the page. The plan's
+  two columns and the schedule stack now. Differs from the plan: the page below stays usable, not a read-only copy.
+- Not measured: `/api/search` on the full seed (101 000 orders, a `LIKE` over number and customer name).
