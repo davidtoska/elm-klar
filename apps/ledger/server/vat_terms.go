@@ -101,15 +101,16 @@ type vatReturn struct {
 func computeVatReturn(db DB, t vatTerm) (*vatReturn, error) {
 	ret := &vatReturn{vatTerm: t, Status: "open", Rows: []vatRow{}}
 	rows, err := db.Query(`SELECT v.code,v.name,v.name_nb,v.return_group,v.rate_bp,v.direction,COALESCE(a.code,''),
-  COUNT(*),
-  COALESCE(SUM(CASE WHEN l.generated=1 THEN l.base_credit-l.base_debit ELSE 0 END),0),
+  SUM(l.n),
+  COALESCE(SUM(CASE WHEN l.generated=1 THEN l.net ELSE 0 END),0),
   COALESCE(SUM(CASE WHEN l.generated=1 AND l.account_id=v.account_id THEN
-      CASE WHEN v.direction='output' THEN (CASE WHEN l.base_credit>l.base_debit THEN l.vat_base ELSE -l.vat_base END)
-           ELSE (CASE WHEN l.base_debit>l.base_credit THEN l.vat_base ELSE -l.vat_base END) END ELSE 0 END),0),
-  COALESCE(SUM(CASE WHEN l.generated=0 THEN l.base_credit-l.base_debit ELSE 0 END),0)
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN vat_codes v ON v.code=l.vat_code
+      CASE WHEN v.direction='output' THEN (CASE WHEN l.side>0 THEN l.basis ELSE -l.basis END)
+           ELSE (CASE WHEN l.side<0 THEN l.basis ELSE -l.basis END) END ELSE 0 END),0),
+  COALESCE(SUM(CASE WHEN l.generated=0 THEN l.net ELSE 0 END),0)
+FROM (SELECT l.vat_code,l.generated,l.account_id,(l.base_credit>l.base_debit)-(l.base_credit<l.base_debit) AS side,COUNT(*) AS n,SUM(l.base_credit-l.base_debit) AS net,SUM(l.vat_base) AS basis
+  FROM journal_lines l WHERE l.vat_code<>'' AND l.entry_id NOT IN (SELECT id FROM journal_entries WHERE source='vat') AND l.entry_date>=? AND l.entry_date<=?
+  GROUP BY 1,2,3,4) l JOIN vat_codes v ON v.code=l.vat_code
 LEFT JOIN accounts a ON a.id=v.account_id
-WHERE l.vat_code<>'' AND e.source<>'vat' AND l.entry_date>=? AND l.entry_date<=?
 GROUP BY v.code ORDER BY CAST(v.code AS INTEGER)`, t.From, t.To)
 	if err != nil {
 		return nil, err
@@ -139,17 +140,10 @@ GROUP BY v.code ORDER BY CAST(v.code AS INTEGER)`, t.From, t.To)
 	}
 	rows.Close()
 	// What the VAT accounts moved in the term, and the lines there that carry no code.
-	if err := db.QueryRow(`SELECT COALESCE(SUM(l.base_credit-l.base_debit),0) FROM journal_lines l
-JOIN journal_entries e ON e.id=l.entry_id
-WHERE e.source<>'vat' AND l.entry_date>=? AND l.entry_date<=?
+	if err := db.QueryRow(`SELECT COALESCE(SUM(l.base_credit-l.base_debit),0),COALESCE(SUM(l.vat_code=''),0) FROM journal_lines l
+WHERE l.entry_id NOT IN (SELECT id FROM journal_entries WHERE source='vat') AND l.entry_date>=? AND l.entry_date<=?
   AND l.account_id IN (SELECT account_id FROM vat_codes WHERE account_id IS NOT NULL UNION SELECT reverse_account_id FROM vat_codes WHERE reverse_account_id IS NOT NULL)`,
-		t.From, t.To).Scan(&ret.Movement); err != nil {
-		return nil, err
-	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
-WHERE e.source<>'vat' AND l.vat_code='' AND l.entry_date>=? AND l.entry_date<=?
-  AND l.account_id IN (SELECT account_id FROM vat_codes WHERE account_id IS NOT NULL UNION SELECT reverse_account_id FROM vat_codes WHERE reverse_account_id IS NOT NULL)`,
-		t.From, t.To).Scan(&ret.Uncoded); err != nil {
+		t.From, t.To).Scan(&ret.Movement, &ret.Uncoded); err != nil {
 		return nil, err
 	}
 	ret.Difference = ret.Payable - ret.Movement
@@ -198,7 +192,7 @@ func fileBlock(db DB, ret *vatReturn, today string) (string, error) {
 	}
 	prev := previousTerm(ret.vatTerm)
 	var coded int64
-	if err := db.QueryRow(`SELECT COUNT(*) FROM journal_lines WHERE vat_code<>'' AND entry_date<=?`, prev.To).Scan(&coded); err != nil {
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM journal_lines WHERE vat_code<>'' AND entry_date<=?)`, prev.To).Scan(&coded); err != nil {
 		return "", err
 	}
 	if coded > 0 {

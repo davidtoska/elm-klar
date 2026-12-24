@@ -235,6 +235,7 @@ func TestCustomersAndNotFound(t *testing.T) {
 	req.Header.Set(idempotencyHeader, "form-1")
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	recordRoute(req)
 	if rec.Code != 415 {
 		t.Fatalf("form post = %d", rec.Code)
 	}

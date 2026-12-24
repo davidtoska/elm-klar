@@ -19,8 +19,8 @@ func scalar(db DB, query string, args ...any) (int64, error) {
 // bankBalance is the sum of the bank accounts (19xx) up to a date.
 func bankBalance(db DB, asOf string) (int64, error) {
 	return scalar(db, `SELECT COALESCE(SUM(l.base_debit-l.base_credit),0) FROM journal_lines l
-JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.code LIKE '19%' AND e.entry_date<=?`, asOf)
+JOIN accounts a ON a.id=l.account_id
+WHERE a.code LIKE '19%' AND l.entry_date<=?`, asOf)
 }
 
 func dashCash(c *Ctx) (any, error) {
@@ -43,8 +43,8 @@ WHERE kind='invoice' AND status='issued' AND due_date<?`, c.today).Scan(&count, 
 
 func vatPayable(db DB, from, to string) (int64, error) {
 	return scalar(db, `SELECT COALESCE(SUM(l.base_credit-l.base_debit),0) FROM journal_lines l
-JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.code IN ('2700','2710') AND e.entry_date>=? AND e.entry_date<=?`, from, to)
+JOIN accounts a ON a.id=l.account_id
+WHERE a.code IN ('2700','2710') AND l.entry_date>=? AND l.entry_date<=?`, from, to)
 }
 
 func dashVat(c *Ctx) (any, error) {
@@ -59,8 +59,8 @@ func dashVat(c *Ctx) (any, error) {
 // monthResult is revenue, expenses and cost of goods (class 4) of one month.
 func monthResult(db DB, month string) (revenue, expenses, goods int64, err error) {
 	rows, err := db.Query(`SELECT a.kind, substr(a.code,1,1), SUM(l.base_credit-l.base_debit)
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.kind IN ('revenue','expense') AND substr(e.entry_date,1,7)=? GROUP BY 1,2`, month)
+FROM accounts a CROSS JOIN journal_lines l ON l.account_id=a.id
+WHERE a.kind IN ('revenue','expense') AND l.entry_date>=?1||'-01' AND l.entry_date<=?1||'-31' GROUP BY 1,2`, month)
 	if err != nil {
 		return
 	}
@@ -217,8 +217,8 @@ WHERE i.kind='invoice' AND i.status='issued'`)
 
 	spent := func(codePattern string, from, to time.Time) (int64, error) {
 		return scalar(db, `SELECT COALESCE(SUM(l.base_debit-l.base_credit),0) FROM journal_lines l
-JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.kind='expense' AND a.code LIKE ? AND e.entry_date>=? AND e.entry_date<?`, codePattern, from.Format("2006-01-02"), to.Format("2006-01-02"))
+JOIN accounts a ON a.id=l.account_id
+WHERE a.kind='expense' AND a.code LIKE ? AND l.entry_date>=? AND l.entry_date<?`, codePattern, from.Format("2006-01-02"), to.Format("2006-01-02"))
 	}
 	back3 := monthStart(day0).AddDate(0, -3, 0)
 	payroll, err := spent("5%", back3, monthStart(day0))
@@ -292,8 +292,8 @@ type ClassCost struct {
 
 func dashCostClasses(c *Ctx) (any, error) {
 	rows, err := c.db.Query(`SELECT substr(a.code,1,1), SUM(l.base_debit-l.base_credit)
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.kind='expense' AND substr(e.entry_date,1,4)=? GROUP BY 1 ORDER BY 1`, c.today[:4])
+FROM accounts a CROSS JOIN journal_lines l ON l.account_id=a.id
+WHERE a.kind='expense' AND l.entry_date>=?1||'-01-01' AND l.entry_date<=?1||'-12-31' GROUP BY 1 ORDER BY 1`, c.today[:4])
 	if err != nil {
 		return nil, err
 	}

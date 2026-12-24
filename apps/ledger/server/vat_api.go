@@ -1,5 +1,11 @@
 package main
 
+import (
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
 // GET /api/vat/terms: the six terms of this and the last year that has coded lines, newest first.
 func listVatTerms(c *Ctx) (any, error) {
 	today := parseDay(c.today)
@@ -16,7 +22,10 @@ func listVatTerms(c *Ctx) (any, error) {
 		if first == "" && len(out) >= 6 {
 			break
 		}
-		s, err := termState(c.db, t, c.today)
+		s, err := filedTerm(c.db, t)
+		if err == nil && s == nil {
+			s, err = termState(c.db, t, c.today)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -26,6 +35,28 @@ func listVatTerms(c *Ctx) (any, error) {
 		}
 	}
 	return map[string]any{"rows": out, "total": len(out), "current": current.Label}, nil
+}
+
+// filedTerm is a filed term as it was filed: the term is locked, so the list reads the stored
+// return instead of adding up its lines again (the page of one term still does). Nil for a term
+// that is not filed.
+func filedTerm(db DB, t vatTerm) (*vatReturn, error) {
+	ret := &vatReturn{vatTerm: t, Status: "filed", Ended: true}
+	var at, rows string
+	err := db.QueryRow(`SELECT r.revision,r.reopen_reason,COALESCE(r.filed_at,''),COALESCE(u.name,''),COALESCE(r.entry_id,0),COALESCE(r.paid_entry_id,0),r.payable,v.rows_json
+ FROM vat_returns r JOIN vat_return_versions v ON v.return_id=r.id AND v.revision=r.revision LEFT JOIN users u ON u.id=r.filed_by
+ WHERE r.term=? AND r.status='filed' AND v.rows_json<>''`, t.Label).Scan(&ret.Revision, &ret.Reason, &at, &ret.FiledBy, &ret.EntryID, &ret.PaidEntry, &ret.Payable, &rows)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if ts, e := time.Parse(time.RFC3339, at); e == nil {
+		ret.FiledAt = ts.UnixMilli()
+	}
+	ret.Movement = ret.Payable
+	return ret, json.Unmarshal([]byte(rows), &ret.Rows)
 }
 
 func termParam(c *Ctx) (vatTerm, error) {

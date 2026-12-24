@@ -161,6 +161,7 @@ func TestSecurityHeaders(t *testing.T) {
 		req.Header.Set("Origin", origin)
 		rec := httptest.NewRecorder()
 		h.server.ServeHTTP(rec, req)
+		recordRoute(req)
 		return rec.Code
 	}
 	if code := post("http://evil.example"); code != 403 {
@@ -280,6 +281,7 @@ func TestSessionCookieAndExpiry(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	recordRoute(req)
 	if rec.Code != 401 {
 		t.Errorf("a bearer token worked: %d", rec.Code)
 	}

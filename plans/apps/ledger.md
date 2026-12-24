@@ -60,8 +60,8 @@ Tail, in this order (taken only while the closing rule below allows):
 
 Closing (always run, last):
 
-- [x] S33 Language, dark, density, narrow and keyboard pass. needs: S24 HASH33 (C3 a second time in Norwegian + dark + compact with a search for English text, J11, J12, focus, in browser-language; C14 and C9 over 42 routes)
-- [ ] S34 Performance and hardening on the full seed. needs: S33
+- [x] S33 Language, dark, density, narrow and keyboard pass. needs: S24 d85f68dc (C3 a second time in Norwegian + dark + compact with a search for English text, J11, J12, focus, in browser-language; C14 and C9 over 42 routes)
+- [~] S34 Performance and hardening on the full seed. needs: S33 (migration 27, embed, perf.mjs, TestListBudgets, TestDefaultListsUseIndexes, TestEveryRouteIsHitByATest, coverage 78.6 %; LEFT: measure on an idle machine: seed 29-46 s of 15 s, balance sheet and aged balances just over 150 ms on a busy one; main.js 6.7 MB of 3.5, 4.4 MB of it Klar)
 - [ ] S35 Measure against the bar and close gaps. needs: S34
 
 Rules for the orchestrator:

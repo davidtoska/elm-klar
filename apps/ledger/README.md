@@ -88,7 +88,7 @@ node scripts/run.mjs --port 0   # a free port; the address is printed on startup
 
 Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `--host`
 (loopback only), `--db` (default `data/ledger.sqlite`, never reset by startup), `--public`
-(the compiled client), `--demo` (seed the demo company when the database has no users), and:
+(serve the client from this directory; without it the binary serves the files embedded by `public/embed.go`, so one file is the whole application), `--demo` (seed the demo company when the database has no users), and:
 
 - `--seed-size empty|small|full` (default `full`): how much `--demo` seeds. `empty` holds the
   users, the chart and the periods and no documents (for the empty states); `small` is a
@@ -102,7 +102,8 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 ## Test
 
 ```sh
-npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
+npm test               # go test ./server (temporary databases; the tests of the full seed need one to two minutes, `-short` skips them)
+node scripts/perf.mjs  # the budgets of "Against the bar" over HTTP on the full seed (--small, --no-fail)
 npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9 language and C10 dark and compact survive a reload and a new sign-in, C2 deep link and sign out, C12 empty and failed, S7 customers, C6, C7, S7 customer page, S9 chart and ledger, S9 account form, S10 journal, J1, J2, S11 copy to new: 20 cases); needs Chrome or Edge, builds the server into a temp directory
 npm run test:elm       # elm-test --offline: tests/RouteTest.elm, tests/ApiTest.elm, tests/CustomerFormTest.elm, tests/AccountFormTest.elm, tests/VatTest.elm (the 14 vectors), tests/BalanceTest.elm, tests/BudgetTest.elm, tests/SupplierFormTest.elm
 npm run verify         # build + go test + elm-test + browser cases
@@ -147,8 +148,7 @@ Opening balance: 6 000 000 NOK (small), 30 000 000 NOK (full) paid in as share c
 Edge cases: a complimentary invoice of 0 (100 % discount, paid on issue), an open invoice that fell due
 yesterday, entry `JE-000240` (a payroll allocation of 240 lines, posted when the journal reaches that
 number), two deactivated users. Partial indexes: `journal_lines(customer_id)`, `journal_lines(vat_code, entry_date)`,
-`invoices(kid)`, `bank_transactions(kid)`. Measured once on a busy machine (13 Dec 2026 clock): full seed 73.5 s, 42.8 MB
-(size within budget; time over 15 s, to be measured on an idle machine). Full counts: 127 600 journal lines, 45 500
+`invoices(kid)`, `bank_transactions(kid)`. The seed's time and size are under "Against the bar". Full counts: 136 400 journal lines, 49 900
 entries, 17 500 invoices, 38 900 invoice lines, 28 000 bank lines.
 Delete `data/ledger.sqlite*` to start over.
 
@@ -166,6 +166,30 @@ is `=SUM(A1:A9) Shipping AS` with no email or VAT number, so the CSV export show
 advance (credit balance), `C-00007` is "Hansa Schiffsausrüstung GmbH" (Germany, EUR, English) and
 `C-00008` pays in USD. A journal entry with the memo `=SUM(A1:A9) correction` exists. The
 deactivated user is Rolf Moen.
+
+## Against the bar
+
+Measured on 24 December 2026 on a machine that other builds kept 35 to 70 % busy, so the times are
+upper bounds. `node scripts/perf.mjs` prints the whole table.
+
+| Measure | Bar | Now |
+| --- | --- | --- |
+| Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 208; 78.6 %; 21 to 37 s |
+| Every API route called by a test | all | 159 of 159 (`TestEveryRouteIsHitByATest`) |
+| elm-test; browser cases | 35; 37 | 186; 117 in 24 files |
+| Lines of code | 30 000 | Elm 45 700, Go 24 500 of which 7 400 tests |
+| Full seed | 15 s, 80 MB | **29 to 46 s**, 51.6 MB |
+| Start on an existing database | 2 s | 0.15 s |
+| Page 1 of any list; last page and search | 100 ms; 250 ms | 2 to 11 ms; 1 to 58 ms |
+| Bank account ledger, page 1; suggestions for a line | 100 ms | 13 ms; 45 to 78 ms |
+| Dashboard tiles | 300 ms | 3 to 135 ms, the close tile 230 to 300 ms |
+| Reports | 150 ms | budget, VAT terms, profit and loss 2 to 82 ms; trial balance 115 to 133 ms; **balance sheet 134 to 187 ms; aged balances 199 to 238 ms** |
+| `main.js` | 3.5 MB | **6.7 MB** (1.07 MB with gzip); 4.4 MB of it is Klar |
+| klar-lint; Elm module; Go file | 0; 800; 600 lines | 0 (2 checked by hand); 797; under 600 |
+
+The seed was 107 to 124 s on the same busy machine before migration 27 and `withoutIndexes`; it runs in the
+connection's own transaction, reads less back, and builds the indexes of the three largest tables after the bulk.
+Migration 27 lets the reports read their amounts from an index alone.
 
 ## API shape
 

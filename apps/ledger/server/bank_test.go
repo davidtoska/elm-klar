@@ -39,6 +39,7 @@ func (h *harness) upload(role, path, key string, fields map[string]string, filen
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as(role)})
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	recordRoute(req)
 	out := reply{status: rec.Code, header: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
@@ -50,6 +51,7 @@ func (h *harness) sample(variant string) []byte {
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as("accountant")})
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	recordRoute(req)
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/csv") {
 		h.t.Fatalf("sample %s: %d %s", variant, rec.Code, rec.Header().Get("Content-Type"))
 	}

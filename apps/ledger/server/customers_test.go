@@ -49,6 +49,7 @@ func TestCustomerOrgNoUnique(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as("accountant")})
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	recordRoute(req)
 	if !strings.Contains(rec.Body.String(), "organisasjonsnummer") {
 		t.Fatalf("not Norwegian: %s", rec.Body.String())
 	}
@@ -131,6 +132,7 @@ func TestExportCsvRowsAndGuard(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as(role)})
 		rec := httptest.NewRecorder()
 		h.server.ServeHTTP(rec, req)
+		recordRoute(req)
 		body := strings.TrimPrefix(rec.Body.String(), "\xef\xbb\xbf")
 		rows, _ := csv.NewReader(strings.NewReader(body)).ReadAll()
 		return rec, rows

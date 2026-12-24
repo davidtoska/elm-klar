@@ -35,12 +35,12 @@ type linesQuery struct {
 	id       int64
 	from, to string
 	customer int64
+	desc     bool
 	spec     *klar.List
 }
 
 // accountLinesSpec validates the parameters (only from, to, dir, customer, page, pageSize;
-// sort and q are 422) and builds the list: a window function gives the running balance
-// over the filtered range in the fixed order (entry_date, id); dir only flips the output.
+// sort and q are 422) and builds the list in the fixed order (entry_date, id); dir only flips the output.
 func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 	id, err := c.id()
 	if err != nil {
@@ -54,11 +54,9 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 			c.badParam(p, "This list has a fixed order and no search.", "Denne listen har fast rekkefølge og ingen søk.")
 		}
 	}
-	q := &linesQuery{id: id}
-	// The window function runs over the filtered range, so the filter sits inside the
-	// FROM and klar.List cannot bind it. Every value here is a number or a date that
+	q := &linesQuery{id: id, desc: c.str("dir") == "desc"}
+	// Every value here is a number or a date that
 	// validDate parsed, so it is written into the SQL as a literal.
-	// KLAR-GO GAP: klar.List has no arguments for its From clause.
 	cond := "l.account_id=" + strconv.FormatInt(id, 10)
 	if from := c.str("from"); from != "" {
 		if validDate(from) {
@@ -86,11 +84,9 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 		}
 	}
 	q.spec = &klar.List{
-		Columns: `t.id,t.entry_id,t.number,t.entry_date,t.memo,t.debit,t.credit,t.currency,t.run`,
-		From: `(SELECT l.id AS id, l.entry_id AS entry_id, e.number AS number, l.entry_date AS entry_date, l.memo AS memo,
- l.base_debit AS debit, l.base_credit AS credit, e.currency AS currency,
- SUM(l.base_debit-l.base_credit) OVER (ORDER BY l.entry_date, l.id) AS run
- FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE ` + cond + `) t`,
+		Columns: `t.id,t.entry_id,(SELECT e.number FROM journal_entries e WHERE e.id=t.entry_id),t.entry_date,t.memo,t.base_debit,t.base_credit,
+ (SELECT e.currency FROM journal_entries e WHERE e.id=t.entry_id)`,
+		From:  `(SELECT * FROM journal_lines l WHERE ` + cond + `) t`,
 		Sorts: map[string]string{"date": "t.entry_date"},
 		Sort:  "date", Key: "t.id",
 	}
@@ -125,6 +121,11 @@ func (q *linesQuery) totals(db DB) (opening, debit, credit int64, err error) {
 	return
 }
 
+func scanAccountLine(r *sql.Rows) (*AccountLine, error) {
+	var x AccountLine
+	return &x, r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency)
+}
+
 func accountLines(c *Ctx) (any, error) {
 	q, err := accountLinesSpec(c)
 	if err != nil {
@@ -134,20 +135,32 @@ func accountLines(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	lines := []*AccountLine{}
 	page, err := c.paged(q.spec, func(r *sql.Rows) (any, error) {
-		var x AccountLine
-		var run int64
-		if err := r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency, &run); err != nil {
-			return nil, err
-		}
-		if q.customer == 0 {
-			b := opening + run
-			x.Balance = &b
-		}
-		return x, nil
+		x, err := scanAccountLine(r)
+		lines = append(lines, x)
+		return x, err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if q.customer == 0 && len(lines) > 0 {
+		// The balance after the first line of the page, then line by line.
+		var bal int64
+		first := lines[0]
+		if err := c.db.QueryRow(`SELECT COALESCE(SUM(base_debit-base_credit),0) FROM journal_lines WHERE account_id=? AND (entry_date,id)<=(?,?)`,
+			q.id, first.Date, first.ID).Scan(&bal); err != nil {
+			return nil, err
+		}
+		for i, x := range lines {
+			if i > 0 && q.desc {
+				bal -= lines[i-1].Debit - lines[i-1].Credit
+			} else if i > 0 {
+				bal += x.Debit - x.Credit
+			}
+			after := bal
+			x.Balance = &after
+		}
 	}
 	return &accountLinesAnswer{Page: page, Opening: opening, Closing: opening + debit - credit, Debit: debit, Credit: credit}, nil
 }
@@ -157,21 +170,29 @@ func exportAccountLines(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	opening, _, _, err := q.totals(c.db)
+	run, debit, credit, err := q.totals(c.db)
 	if err != nil {
 		return nil, err
+	}
+	if q.desc {
+		run += debit - credit
 	}
 	header := []string{c.say("Entry", "Bilag"), c.say("Date", "Dato"), c.say("Memo", "Tekst"), c.say("Debit (NOK)", "Debet (NOK)"),
 		c.say("Credit (NOK)", "Kredit (NOK)"), c.say("Currency", "Valuta"), c.say("Balance (NOK)", "Saldo (NOK)")}
 	return c.writeCSV("account-"+strconv.FormatInt(q.id, 10), header, q.spec, func(r *sql.Rows) ([]string, error) {
-		var x AccountLine
-		var run int64
-		if err := r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency, &run); err != nil {
+		x, err := scanAccountLine(r)
+		if err != nil {
 			return nil, err
+		}
+		if !q.desc {
+			run += x.Debit - x.Credit
 		}
 		bal := ""
 		if q.customer == 0 {
-			bal = decimal(opening + run)
+			bal = decimal(run)
+		}
+		if q.desc {
+			run -= x.Debit - x.Credit
 		}
 		return []string{x.Number, x.Date, x.Memo, decimal(x.Debit), decimal(x.Credit), x.Currency, bal}, nil
 	})

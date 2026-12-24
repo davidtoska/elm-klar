@@ -238,7 +238,7 @@ func suggestExisting(db DB, ln *lineCtx) ([]Suggestion, error) {
 	}
 	rows, err := db.Query(`SELECT e.id,e.number,e.entry_date,e.memo,SUM(l.base_debit-l.base_credit)
  FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
- WHERE l.account_id=? AND e.status='posted' AND e.reverses_id IS NULL AND e.entry_date BETWEEN ? AND ?
+ WHERE l.account_id=? AND e.status='posted' AND e.reverses_id IS NULL AND l.entry_date BETWEEN ? AND ?
    AND e.id NOT IN (SELECT entry_id FROM bank_matches WHERE entry_id IS NOT NULL)
  GROUP BY e.id HAVING SUM(l.base_debit-l.base_credit)=? ORDER BY e.entry_date,e.id LIMIT 3`,
 		ln.LedgerAccountID, day.AddDate(0, 0, -5).Format("2006-01-02"), day.AddDate(0, 0, 5).Format("2006-01-02"), ln.Amount)

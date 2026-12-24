@@ -149,7 +149,7 @@ VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, date, e.day(due), c.curr
 	if err := saveLines(e.db, id, lines); err != nil {
 		return nil, err
 	}
-	inv, err := loadInvoice(e.db, id, "")
+	inv, err := loadInvoiceHead(e.db, id, "")
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +178,11 @@ func (e *seedEnv) credit(inv *Invoice, date time.Time, user int64) error {
 	if err := e.tick(d, 1); err != nil {
 		return err
 	}
-	full, err := loadInvoice(e.db, inv.ID, "")
+	full, err := loadInvoiceHead(e.db, inv.ID, "")
 	if err != nil {
+		return err
+	}
+	if err := loadInvoiceLines(e.db, full); err != nil {
 		return err
 	}
 	_, number, err := creditCore(e.db, user, e.at, full, d, e.periodIDs[d[:7]], "Agreed reduction", nil)
@@ -350,7 +353,7 @@ func (e *seedEnv) seedInvoices(customers []seedCustomer, catalogue []cataloguePr
 				return nil, err
 			}
 			if pay2 := e.weekday(pay.AddDate(0, 0, 5+e.rng.Intn(25))); !pay2.After(e.today) {
-				inv2, err := loadInvoice(e.db, inv.ID, e.day(e.today))
+				inv2, err := loadInvoiceHead(e.db, inv.ID, e.day(e.today))
 				if err != nil {
 					return nil, err
 				}

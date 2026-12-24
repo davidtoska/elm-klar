@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -17,22 +18,36 @@ import (
 // runs the same few INSERTs tens of thousands of times. It implements DB. The statements
 // belong to the transaction and close with it.
 type stmtTx struct {
-	tx    *sql.Tx
+	tx    preparer
 	cache map[string]*sql.Stmt
 }
 
-func newStmtTx(tx *sql.Tx) *stmtTx { return &stmtTx{tx: tx, cache: map[string]*sql.Stmt{}} }
+// preparer is a *sql.Tx, or the *sql.Conn the seed runs BEGIN on: database/sql starts a goroutine for
+// every query of a Tx, which cost the full seed a third of its time.
+type preparer interface {
+	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func newStmtTx(tx preparer) *stmtTx { return &stmtTx{tx: tx, cache: map[string]*sql.Stmt{}} }
 
 func (s *stmtTx) stmt(query string) (*sql.Stmt, error) {
 	if st, ok := s.cache[query]; ok {
 		return st, nil
 	}
-	st, err := s.tx.Prepare(query)
+	st, err := s.tx.PrepareContext(context.Background(), query)
 	if err != nil {
 		return nil, err
 	}
 	s.cache[query] = st
 	return st, nil
+}
+
+// close closes the statements: those prepared on a Conn do not close with a transaction.
+func (s *stmtTx) close() {
+	for _, st := range s.cache {
+		_ = st.Close()
+	}
 }
 
 func (s *stmtTx) Exec(query string, args ...any) (sql.Result, error) {
@@ -56,7 +71,7 @@ func (s *stmtTx) Query(query string, args ...any) (*sql.Rows, error) {
 func (s *stmtTx) QueryRow(query string, args ...any) *sql.Row {
 	st, err := s.stmt(query)
 	if err != nil {
-		return s.tx.QueryRow(query, args...)
+		return s.tx.QueryRowContext(context.Background(), query, args...)
 	}
 	return st.QueryRow(args...)
 }
@@ -284,7 +299,27 @@ DROP INDEX invoices_number;
 	{Version: 24, Name: "bank rules", SQL: bankRulesSQL},
 	{Version: 25, Name: "reminders and what is owed", SQL: remindersSQL},
 	{Version: 26, Name: "partial credit notes, refunds and write-offs", SQL: creditsSQL},
+	{Version: 27, Name: "indexes that answer the reports alone", SQL: reportIndexesSQL},
 }
+
+// reportIndexesSQL puts the amounts into the two indexes the reports read, so a report never
+// fetches the 136 000 lines one by one, and drops two indexes that a longer one covers (S34).
+const reportIndexesSQL = `
+DROP INDEX IF EXISTS journal_lines_account;
+DROP INDEX IF EXISTS invoices_customer;
+DROP INDEX IF EXISTS journal_lines_account_date;
+DROP INDEX IF EXISTS journal_lines_vat;
+DROP INDEX IF EXISTS journal_lines_entry;
+CREATE INDEX journal_lines_account_date ON journal_lines(account_id, entry_date, id, base_debit, base_credit, entry_id, vat_code);
+CREATE INDEX journal_lines_entry ON journal_lines(entry_id, account_id, entry_date, base_debit, base_credit);
+CREATE INDEX journal_lines_vat ON journal_lines(entry_date, vat_code, generated, account_id, base_debit, base_credit, vat_base, entry_id) WHERE vat_code<>'';
+CREATE INDEX journal_entries_reverses ON journal_entries(reverses_id, id) WHERE reverses_id IS NOT NULL;
+DROP INDEX IF EXISTS bank_txn_status;
+CREATE INDEX bank_txn_status ON bank_transactions(bank_account_id, status, txn_date, id, amount, currency);
+CREATE INDEX invoices_open ON invoices(currency, outstanding) WHERE kind='invoice' AND status='issued';
+CREATE INDEX bank_txn_state ON bank_transactions(status, txn_date, id);
+DROP INDEX IF EXISTS customers_name;
+CREATE INDEX customers_name ON customers(name COLLATE NOCASE, id);`
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to
 // receivables (invariant 4b of the plan). The migration and the seed run the same text, so a

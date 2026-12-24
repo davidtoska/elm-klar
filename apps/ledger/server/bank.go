@@ -31,7 +31,7 @@ type BankRow struct {
 func listBank(c *Ctx) (any, error) {
 	l := &klar.List{
 		Columns: `b.id,b.txn_date,b.description,b.reference,b.amount,b.currency,b.payment_id,
- (SELECT i.id FROM invoices i WHERE b.status='open' AND i.status='issued' AND i.kind='invoice' AND b.reference LIKE '%' || i.number || '%' LIMIT 1),
+ (SELECT i.id FROM invoices i WHERE b.status='open' AND i.status='issued' AND i.kind='invoice' AND i.number=substr(b.reference,instr(b.reference,'INV-'),10) LIMIT 1),
  b.bank_account_id,b.status,b.kid,b.counterparty,b.version,COALESCE((SELECT u.name FROM users u WHERE u.id=b.matched_by),'')`,
 		From:  `bank_transactions b`,
 		Sorts: map[string]string{"date": "b.txn_date", "amount": "b.amount", "description": "b.description COLLATE NOCASE"},

@@ -8,26 +8,28 @@ import "strconv"
 
 // arDocs and apDocs name the invoice or bill behind each entry on the control account, reversals
 // included.
-const arDocs = `WITH own(entry_id,doc) AS (
+const arDocs = `WITH own(entry_id,doc) AS MATERIALIZED (
  SELECT entry_id,id FROM invoices WHERE kind='invoice' AND entry_id IS NOT NULL
  UNION ALL SELECT entry_id,credit_of FROM invoices WHERE kind='credit_note' AND entry_id IS NOT NULL
  UNION ALL SELECT entry_id,invoice_id FROM payments WHERE entry_id IS NOT NULL
  UNION ALL SELECT entry_id,invoice_id FROM reminders WHERE entry_id IS NOT NULL
  UNION ALL SELECT id,source_id FROM journal_entries WHERE source='writeoff' AND reverses_id IS NULL),
  docs(entry_id,doc) AS (SELECT entry_id,doc FROM own UNION ALL SELECT e.id,o.doc FROM own o JOIN journal_entries e ON e.reverses_id=o.entry_id)
- SELECT i.id,i.number,c.id,c.name,i.issue_date,i.due_date,CAST(julianday(?1)-julianday(i.due_date) AS INTEGER),SUM(l.base_debit-l.base_credit)
- FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
- JOIN invoices i ON i.id=d.doc JOIN customers c ON c.id=i.customer_id
- GROUP BY i.id HAVING SUM(l.base_debit-l.base_credit)<>0 ORDER BY c.name COLLATE NOCASE,c.id,i.due_date,i.id`
+ SELECT i.id,i.number,c.id,c.name,i.issue_date,i.due_date,CAST(julianday(?1)-julianday(i.due_date) AS INTEGER),x.amount
+ FROM (SELECT d.doc AS doc,SUM(l.base_debit-l.base_credit) AS amount FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
+  GROUP BY d.doc HAVING SUM(l.base_debit-l.base_credit)<>0) x
+ JOIN invoices i ON i.id=x.doc JOIN customers c ON c.id=i.customer_id
+ ORDER BY c.name COLLATE NOCASE,c.id,i.due_date,i.id`
 
-const apDocs = `WITH own(entry_id,doc) AS (
+const apDocs = `WITH own(entry_id,doc) AS MATERIALIZED (
  SELECT entry_id,id FROM bills WHERE entry_id IS NOT NULL
  UNION ALL SELECT entry_id,bill_id FROM bill_payments WHERE entry_id IS NOT NULL),
  docs(entry_id,doc) AS (SELECT entry_id,doc FROM own UNION ALL SELECT e.id,o.doc FROM own o JOIN journal_entries e ON e.reverses_id=o.entry_id)
- SELECT b.id,b.number,s.id,s.name,b.bill_date,b.due_date,CAST(julianday(?1)-julianday(b.due_date) AS INTEGER),SUM(l.base_credit-l.base_debit)
- FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
- JOIN bills b ON b.id=d.doc JOIN suppliers s ON s.id=b.supplier_id
- GROUP BY b.id HAVING SUM(l.base_credit-l.base_debit)<>0 ORDER BY s.name COLLATE NOCASE,s.id,b.due_date,b.id`
+ SELECT b.id,b.number,s.id,s.name,b.bill_date,b.due_date,CAST(julianday(?1)-julianday(b.due_date) AS INTEGER),x.amount
+ FROM (SELECT d.doc AS doc,SUM(l.base_credit-l.base_debit) AS amount FROM docs d JOIN journal_lines l ON l.entry_id=d.entry_id AND l.account_id=?2 AND l.entry_date<=?1
+  GROUP BY d.doc HAVING SUM(l.base_credit-l.base_debit)<>0) x
+ JOIN bills b ON b.id=x.doc JOIN suppliers s ON s.id=b.supplier_id
+ ORDER BY s.name COLLATE NOCASE,s.id,b.due_date,b.id`
 
 // agedDoc is an invoice or a bill with something open on the day. Bucket is 0 (not due), 1 (1-30
 // days late), 2 (31-60), 3 (61-90) or 4.

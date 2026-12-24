@@ -52,6 +52,29 @@ func TestVatReturnEqualsVatAccounts(t *testing.T) {
 }
 
 // fileThrough files every term with coded lines up to and including the given one.
+// The list answers a filed term from what was filed; it says the same as the page of the term.
+func TestFiledTermsInListEqualTheirPage(t *testing.T) {
+	h := newHarness(t, 20)
+	raw, _ := h.get("controller", "/api/vat/terms").body["rows"].([]any)
+	filed := 0
+	for _, x := range raw {
+		row := x.(map[string]any)
+		if row["status"] != "filed" {
+			continue
+		}
+		filed++
+		page := h.get("controller", "/api/vat/terms/"+row["term"].(string)).body
+		for key, v := range row {
+			if fmt.Sprint(page[key]) != fmt.Sprint(v) {
+				t.Errorf("%v %s: the list says %v, the page %v", row["term"], key, v, page[key])
+			}
+		}
+	}
+	if filed == 0 {
+		t.Fatal("the seed has no filed term")
+	}
+}
+
 func (h *harness) fileThrough(last string) {
 	h.t.Helper()
 	terms := h.get("auditor", "/api/vat/terms").items2("rows")

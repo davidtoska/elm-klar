@@ -66,7 +66,10 @@ func loadBankAccounts(db DB) ([]BankAccount, error) {
 }
 
 func fillBankFigures(db DB, b *BankAccount) error {
-	if err := db.QueryRow(`SELECT COALESCE(SUM(base_debit-base_credit),0) FROM journal_lines WHERE account_id=?`, b.AccountID).Scan(&b.LedgerBalance); err != nil {
+	// One walk over the account: its balance, and the part of it no bank line stands behind.
+	if err := db.QueryRow(`SELECT COALESCE(SUM(base_debit-base_credit),0),
+  COALESCE(SUM(CASE WHEN entry_id NOT IN (SELECT entry_id FROM bank_matches WHERE entry_id IS NOT NULL) THEN base_debit-base_credit END),0)
+ FROM journal_lines WHERE account_id=?`, b.AccountID).Scan(&b.LedgerBalance, &b.InLedgerNotOnStmt); err != nil {
 		return err
 	}
 	var all, matched int64
@@ -82,11 +85,6 @@ func fillBankFigures(db DB, b *BankAccount) error {
 		return err
 	}
 	b.StatementBalance = b.OpeningBalance + all
-	if err := db.QueryRow(`SELECT COALESCE(SUM(l.base_debit-l.base_credit),0) FROM journal_lines l
- WHERE l.account_id=? AND l.entry_id NOT IN (SELECT entry_id FROM bank_matches WHERE entry_id IS NOT NULL)`, b.AccountID).
-		Scan(&b.InLedgerNotOnStmt); err != nil {
-		return err
-	}
 	b.Difference = b.LedgerBalance - b.OpeningBalance - matched - b.InLedgerNotOnStmt
 	b.Reconciles = b.OpenCount == 0 && b.Difference == 0
 	var li LastImport

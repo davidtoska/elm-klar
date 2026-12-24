@@ -93,6 +93,9 @@ func TestReminderTimingAndFee(t *testing.T) {
 	if r.status != 201 || r.num("count") != 1 || r.num("skipped") != 1 || r.num("totalFee") != 3500 || r.items()[0]["newDueDate"] != "2026-12-27" {
 		t.Fatalf("run: %d %v", r.status, r.body)
 	}
+	if again := h.get("auditor", fmt.Sprintf("/api/reminders/runs/%d", int64(r.num("id")))); again.status != 200 || len(again.items()) != 1 {
+		t.Fatalf("the run read again: %d %v", again.status, again.body)
+	}
 	inv := h.get("sales", fmt.Sprintf("/api/invoices/%d", late.id))
 	if inv.num("reminderLevel") != 1 || inv.num("fees") != 3500 || int64(inv.num("outstanding")) != late.gross+3500 || inv.str("dueDate") != "2026-11-29" {
 		t.Fatalf("invoice: %v", inv.body)

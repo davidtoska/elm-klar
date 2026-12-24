@@ -107,15 +107,20 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	defer func() {
 		_, _ = conn.ExecContext(ctx, `PRAGMA cache_size=-2000; PRAGMA temp_store=DEFAULT; PRAGMA foreign_keys=ON`)
 	}()
-	tx, err := conn.BeginTx(ctx, nil)
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	db := newStmtTx(conn)
+	err = seedAll(db, today, size)
+	db.close()
+	end := `COMMIT`
 	if err != nil {
-		return err
+		end = `ROLLBACK`
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := seedAll(newStmtTx(tx), today, size); err != nil {
-		return err
+	if _, e := conn.ExecContext(ctx, end); err == nil {
+		err = e
 	}
-	return tx.Commit()
+	return err
 }
 
 func seedAll(db DB, today time.Time, size seedSize) error {
@@ -262,7 +267,11 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	env := &seedEnv{db: db, today: today, rng: rng, size: size, ids: ids, periodIDs: periodIDs, actors: actors,
 		anna: anna, ola: ola, rolf: rolf, at: now()}
 
-	reserve, err := env.seedInvoices(customers, catalogue)
+	var reserve []*Invoice
+	err = withoutIndexes(db, func() (err error) {
+		reserve, err = env.seedInvoices(customers, catalogue)
+		return err
+	})
 	if err != nil {
 		return seedErr("invoices", err)
 	}
@@ -275,7 +284,7 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err := env.loadBillFacts(); err != nil {
 		return seedErr("bill facts", err)
 	}
-	if err := env.seedCosts(first); err != nil {
+	if err := withoutIndexes(db, func() error { return env.seedCosts(first) }); err != nil {
 		return seedErr("costs", err)
 	}
 	if err := env.seedDemoState(reserve, customers); err != nil {

@@ -33,9 +33,9 @@ func dashboard(c *Ctx) (any, error) {
 		months[i].Month = label
 		index[label] = i
 	}
-	rows, err := c.db.Query(`SELECT substr(e.entry_date,1,7), a.kind, SUM(l.base_credit-l.base_debit)
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE a.kind IN ('revenue','expense') AND e.entry_date>=? GROUP BY 1,2`, first.Format("2006-01-02"))
+	rows, err := c.db.Query(`SELECT substr(l.entry_date,1,7), a.kind, SUM(l.base_credit-l.base_debit)
+FROM accounts a CROSS JOIN journal_lines l ON l.account_id=a.id
+WHERE a.kind IN ('revenue','expense') AND l.entry_date>=? GROUP BY 1,2`, first.Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ WHERE a.kind IN ('revenue','expense') AND e.entry_date>=? GROUP BY 1,2`, first.F
 		"closingPeriods":  `SELECT COUNT(*) FROM periods WHERE status='closing'`,
 		"draftInvoices":   `SELECT COUNT(*) FROM invoices WHERE status='draft'`,
 		"unmatchedBank":   `SELECT COUNT(*) FROM bank_transactions WHERE payment_id IS NULL AND amount>0`,
-		"entriesThisYear": `SELECT COUNT(*) FROM journal_entries WHERE substr(entry_date,1,4)='` + c.today[:4] + `'`,
+		"entriesThisYear": `SELECT COUNT(*) FROM journal_entries WHERE entry_date>='` + c.today[:4] + `-01-01' AND entry_date<='` + c.today[:4] + `-12-31'`,
 	} {
 		var n int
 		if err := c.db.QueryRow(query).Scan(&n); err != nil {

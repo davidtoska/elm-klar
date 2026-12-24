@@ -208,11 +208,10 @@ FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=+?`, id)
 	return &inv, nil
 }
 
-func loadInvoiceDetail(db DB, inv *Invoice) error {
-	id := inv.ID
+func loadInvoiceLines(db DB, inv *Invoice) error {
 	rows, err := db.Query(`SELECT id,COALESCE((SELECT -SUM(k.quantity) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),
  COALESCE((SELECT -SUM(k.net) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),COALESCE((SELECT -SUM(k.vat) FROM invoice_lines k WHERE k.credits_line_id=l.id),0),
- description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id FROM invoice_lines l WHERE invoice_id=+? ORDER BY line_no`, id)
+ description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id FROM invoice_lines l WHERE invoice_id=+? ORDER BY line_no`, inv.ID)
 	if err != nil {
 		return err
 	}
@@ -226,6 +225,14 @@ func loadInvoiceDetail(db DB, inv *Invoice) error {
 		inv.Lines = append(inv.Lines, l)
 	}
 	rows.Close()
+	return rows.Err()
+}
+
+func loadInvoiceDetail(db DB, inv *Invoice) error {
+	id := inv.ID
+	if err := loadInvoiceLines(db, inv); err != nil {
+		return err
+	}
 	prows, err := db.Query(`SELECT p.id,p.pay_date,p.amount,u.name,p.bank_txn_id,p.kind FROM payments p JOIN users u ON u.id=p.created_by WHERE p.invoice_id=+? ORDER BY p.id`, id)
 	if err != nil {
 		return err

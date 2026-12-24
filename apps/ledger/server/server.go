@@ -86,6 +86,9 @@ func (c *Ctx) audit(action, entity string, id int64, detail string) error {
 // fieldErrors) is given its Norwegian text here when the request asks for it.
 func (s *Server) handle(h handler) klar.Handler[*User] {
 	return func(kc *klar.Ctx[*User]) (any, error) {
+		if s.watch != nil {
+			kc.DB = s.watch(kc.DB)
+		}
 		c := &Ctx{Ctx: kc, db: kc.DB, user: kc.User, r: kc.R, w: kc.W, status: http.StatusOK, today: s.localDay(), srv: s}
 		out, err := h(c)
 		if err != nil {
@@ -129,13 +132,17 @@ type Server struct {
 	store *Store
 	now   func() time.Time
 	demo  bool
+	watch func(DB) DB // set by a test that reads the statements of a request
 }
+
+// clientFiles is the embedded client (public/embed.go), set by main when --public is empty; nil in tests.
+var clientFiles fs.FS
 
 // newServer opens the database (never reset) and registers the routes; demo registers the
 // two demo-only routes (COMMON 1.5). publicDir is the compiled client.
 func newServer(database, publicDir string, demo bool) (*Server, error) {
 	s := &Server{demo: demo, now: func() time.Time { return time.Now().UTC() }}
-	var files fs.FS
+	files := clientFiles
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}

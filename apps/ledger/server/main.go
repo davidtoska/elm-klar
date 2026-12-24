@@ -8,13 +8,15 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	client "klar-ledger/public"
 )
 
 func main() {
 	host := flag.String("host", "127.0.0.1", "Listen host (loopback only)")
 	port := flag.Int("port", 8801, "Listen port; 0 picks a free port and prints it")
 	database := flag.String("db", "data/ledger.sqlite", "SQLite file (never reset by startup)")
-	public := flag.String("public", "public", "Compiled Elm assets")
+	public := flag.String("public", "", "Serve the client from this directory instead of the embedded files")
 	demo := flag.Bool("demo", false, "Seed the demo company when the database has no users")
 	seedName := flag.String("seed-size", "full", "Demo volume: empty, small or full")
 	clockFlag := flag.String("clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
@@ -28,6 +30,9 @@ func main() {
 		log.Fatal("--simulate-interval must be positive")
 	}
 
+	if *public == "" {
+		clientFiles = client.Files
+	}
 	size, err := parseSeedSize(*seedName)
 	if err != nil {
 		log.Fatal(err)
