@@ -585,3 +585,25 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   assert.equal(await page.evaluate('!!document.activeElement'), true);
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('E7 search in the text: a comment is found by its words, the tab and the address follow, and the hit opens the issue', { timeout: 150000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  const cookie = await apiSignIn(server.url, people.mia);
+  const issue = (await api(server.url, cookie, 'GET', '/api/issues?project=WEB&pageSize=1')).body.items[0];
+  const made = await api(server.url, cookie, 'POST', `/api/issues/${issue.id}/comments`, { body: 'The zyzzogeton was restarted on Friday' });
+  assert.equal(made.status, 201);
+  await goto(page, `${server.url}/search`);
+  await page.wait('document.activeElement && document.activeElement.id === "search-text"', 'focus in the search box');
+  await page.text('#search-text', 'restarted zyzzo');
+  await page.wait(`Array.from(document.querySelectorAll('[role=tab]')).some(t => /Comments\\D*1$/.test(t.innerText))`, 'one hit in the Comments tab');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => t.innerText.includes('Comments')).setAttribute('data-hit', 'tab')`);
+  await page.click('[data-hit="tab"]');
+  await see(page, 'Mia Dahl: The zyzzogeton was restarted on Friday');
+  assert.equal(await page.evaluate('new URLSearchParams(location.search).get("kind")'), 'comments');
+  await page.evaluate(`Array.from(document.querySelectorAll('#search-page a[href]')).find(a => a.innerText.includes('zyzzogeton')).setAttribute('data-hit', 'comment')`);
+  await page.click('[data-hit="comment"]');
+  await page.wait(`location.pathname === '/issues/${issue.key}'`, 'the issue of the comment');
+  await see(page, 'The zyzzogeton was restarted on Friday');
+  assert.deepEqual(problems(page, refusals), []);
+});

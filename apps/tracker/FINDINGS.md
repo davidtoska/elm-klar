@@ -348,3 +348,9 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 
 - KLAR GAP (known, plan section 7): `Kanban` has no swimlanes. One `Kanban` per lane in an `Accordion.lazySection` works, with a state per lane in a `Dict`. The prices: the column headings repeat in every lane, and a card cannot move from one person's lane to another's (that is a change of assignee, made in the drawer or on the issue).
 - The column limit counts the whole column, so a lane cannot show it; the 409 of the server gives the sentence or, for a lead, the reason dialog, as with a filter.
+
+## E7 Full-text search (24 Dec 2026)
+
+- FTS5 works in `modernc.org/sqlite`. External-content tables with triggers need no change in any write function, and the seed fills them by itself; `integrity-check` in the test proves that they are in step.
+- FTS5 has its own query language. `ftsQuery` quotes every word, so `OR`, `NEAR`, `title:` and quotes in the box are plain words; words joined by signs ("sign-in") become a phrase. Without that, "WEB-12" would find every text with "web" and "12".
+- The palette's groups (issues, projects, people) are unchanged: a comment is found on the search page only.

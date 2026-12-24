@@ -267,8 +267,9 @@ func issueFilters(c *Ctx) (*where, error) {
 		}
 	}
 	if q := c.Param("q"); q != "" {
-		cond := `i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number)=?`
-		args := []any{likePattern(q), strings.ToUpper(q)}
+		match, args := matchIssues(q)
+		cond := match + ` OR (p.key||'-'||i.number)=?`
+		args = append(args, strings.ToUpper(q))
 		if isWholeNumber(q) {
 			cond += " OR i.number=?"
 			args = append(args, q)

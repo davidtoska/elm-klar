@@ -2,6 +2,7 @@ module Copy.Frame exposing
     ( assignTo
     , assignWord
     , commandsHelp
+    , commentsTab
     , editLabel
     , focusSearch
     , goActivity
@@ -252,7 +253,7 @@ searchTitle l =
 
 searchHint : Locale -> String
 searchHint l =
-    pick l "Issues, projects and people you may see." "Saker, prosjekter og personer du har lov til å se."
+    pick l "Issues, projects, people and comments you may see. Issues are found by title and description." "Saker, prosjekter, personer og kommentarer du har lov til å se. Saker finnes på tittel og beskrivelse."
 
 
 searchLabel : Locale -> String
@@ -267,12 +268,17 @@ searchPlaceholder l =
 
 searchNothing : Locale -> String
 searchNothing l =
-    pick l "Nothing matches. Check the spelling or try a part of the title." "Ingen treff. Sjekk stavemåten eller prøv en del av tittelen."
+    pick l "Nothing matches. Check the spelling or try fewer words." "Ingen treff. Sjekk stavemåten eller prøv færre ord."
 
 
 searchFailed : Locale -> String
 searchFailed l =
     pick l "The search failed." "Søket mislyktes."
+
+
+commentsTab : Locale -> String
+commentsTab l =
+    pick l "Comments" "Kommentarer"
 
 
 searchIssuesTab : Locale -> String

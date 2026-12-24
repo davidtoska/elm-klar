@@ -12,16 +12,16 @@ var issueKeyPattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,5})-(\d+)$`)
 const searchPageSize = 20
 
 // search feeds the command palette and the search screen: issues (an exact key first), projects
-// and people, each only as far as the caller may see. `kind` (issues, projects, people) and `page`
+// and people, each only as far as the caller may see. `kind` (issues, projects, people, comments) and `page`
 // page one kind for the screen; without them each kind answers a few rows for the palette. The
 // counts say how many of each kind match.
 func (s *Server) search(c *Ctx) (any, error) {
 	q := strings.TrimSpace(c.Param("q"))
 	kind := c.Param("kind")
-	if kind != "" && kind != "issues" && kind != "projects" && kind != "people" {
-		return nil, invalid(c, map[string]string{"kind": c.Say("Must be issues, projects or people.", "Må være issues, projects eller people.")})
+	if kind != "" && kind != "issues" && kind != "projects" && kind != "people" && kind != "comments" {
+		return nil, invalid(c, map[string]string{"kind": c.Say("Must be issues, projects, people or comments.", "Må være issues, projects, people eller comments.")})
 	}
-	out := map[string]any{"issues": []IssueRow{}, "projects": []ProjectRow{}, "people": []UserRow{}, "counts": map[string]int{"issues": 0, "projects": 0, "people": 0}}
+	out := map[string]any{"issues": []IssueRow{}, "projects": []ProjectRow{}, "people": []UserRow{}, "comments": []CommentHit{}, "snippets": map[int64]string{}, "counts": map[string]int{"issues": 0, "projects": 0, "people": 0, "comments": 0}}
 	if len([]rune(q)) < 2 && !issueKeyPattern.MatchString(q) {
 		return out, nil
 	}
@@ -38,7 +38,8 @@ func (s *Server) search(c *Ctx) (any, error) {
 
 	tw := &where{}
 	tw.scopeIssues(c, "i")
-	tw.add(`(i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
+	match, args := searchIssueMatch(q)
+	tw.add("("+match+")", args...)
 	if err := c.DB.QueryRow(`SELECT count(*) FROM issues i JOIN projects p ON p.id=i.project`+tw.sql(), tw.args...).Scan(&nissues); err != nil {
 		return nil, err
 	}
@@ -57,7 +58,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 				return nil, err
 			}
 		}
-		rows, err := c.DB.Query(issueSelect+issueFrom+tw.sql()+` ORDER BY i.updated_at DESC, i.id LIMIT ? OFFSET ?`, append(append([]any{}, tw.args...), limit, offset)...)
+		rows, err := c.DB.Query(issueSelect+issueFrom+` WHERE i.id IN (SELECT i.id FROM issues i JOIN projects p ON p.id=i.project`+tw.sql()+` ORDER BY (i.title LIKE ? ESCAPE '\') DESC, i.updated_at DESC, i.id LIMIT ? OFFSET ?) ORDER BY (i.title LIKE ? ESCAPE '\') DESC, i.updated_at DESC, i.id`, append(append([]any{}, tw.args...), likePattern(q), limit, offset, likePattern(q))...)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +79,15 @@ func (s *Server) search(c *Ctx) (any, error) {
 			counts["issues"] = len(issues)
 		}
 		out["issues"] = issues
+		if out["snippets"], err = issueSnippets(c, q, issues); err != nil {
+			return nil, err
+		}
 	}
+	comments, ncomments, err := searchComments(c, q, kind == "comments", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	out["comments"], counts["comments"] = comments, ncomments
 
 	pw := &where{}
 	pw.scopeProjects(c, "p")

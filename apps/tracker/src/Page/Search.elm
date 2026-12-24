@@ -1,7 +1,7 @@
 module Page.Search exposing (Event(..), Model, Msg, init, update, view)
 
-{-| Screen 21: the search behind the palette's "See all results". Tabs for issues, projects and
-people with the counts of the server, matches highlighted, paged. The address holds the text,
+{-| Screen 21: the search behind the palette's "See all results". Tabs for issues, projects,
+people and comments with the counts of the server, matches highlighted, paged. The address holds the text,
 the tab and the page (`/search?q=ada&kind=people&page=2`).
 -}
 
@@ -25,6 +25,7 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Route exposing (Route(..))
 import Task
+import Ui
 import Url
 
 
@@ -32,6 +33,7 @@ type Kind
     = Issues
     | Projects
     | People
+    | Comments
 
 
 type alias Model =
@@ -71,6 +73,9 @@ kindName kind =
         People ->
             "people"
 
+        Comments ->
+            "comments"
+
 
 kindOf : String -> Kind
 kindOf text =
@@ -80,6 +85,9 @@ kindOf text =
 
         "people" ->
             People
+
+        "comments" ->
+            Comments
 
         _ ->
             Issues
@@ -262,7 +270,7 @@ view ctx model =
                     hits.counts
 
                 Nothing ->
-                    { issues = 0, projects = 0, people = 0 }
+                    { issues = 0, projects = 0, people = 0, comments = 0 }
 
         tab kind label count =
             Tabs.tab kind label
@@ -294,6 +302,7 @@ view ctx model =
                     [ tab Issues (F.searchIssuesTab l) counts.issues
                     , tab Projects (F.projectsTab l) counts.projects
                     , tab People (F.peopleTab l) counts.people
+                    , tab Comments (F.commentsTab l) counts.comments
                     ]
                 ]
                 model.tabs
@@ -321,7 +330,10 @@ panel ctx model kind =
                             , ListItem.view
                                 [ ListItem.leading (highlighted i.key)
                                 , ListItem.href (Route.href (IssueRoute i.key))
-                                , ListItem.secondary (i.statusName ++ " - " ++ i.assigneeName)
+                                , ListItem.secondary
+                                    (Dict.get (String.fromInt i.id) hits.snippets
+                                        |> Maybe.withDefault (i.statusName ++ " - " ++ i.assigneeName)
+                                    )
                                 ]
                                 i.title
                             )
@@ -356,6 +368,21 @@ panel ctx model kind =
                         )
                         hits.people
 
+                Comments ->
+                    List.map
+                        (\c ->
+                            ( String.fromInt c.id
+                            , ListItem.view
+                                [ ListItem.leading (Html.text c.issueKey)
+                                , ListItem.href (Route.href (IssueRoute c.issueKey))
+                                , ListItem.secondary (c.author ++ ": " ++ c.snippet)
+                                , ListItem.meta (Ui.timeText ctx.settings c.at)
+                                ]
+                                c.issueTitle
+                            )
+                        )
+                        hits.comments
+
         total hits =
             case kind of
                 Issues ->
@@ -366,6 +393,9 @@ panel ctx model kind =
 
                 People ->
                     hits.counts.people
+
+                Comments ->
+                    hits.counts.comments
     in
     case Remote.toMaybe model.hits of
         Just hits ->

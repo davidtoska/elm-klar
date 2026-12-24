@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestMigrationsFreshAndRepeat(t *testing.T) {
@@ -69,6 +70,17 @@ func TestFullSeedSize(t *testing.T) {
 	}
 	if n := a.count(`SELECT count(*) FROM issues i JOIN issues p ON p.id=i.parent JOIN workflow_statuses w ON w.project=p.project AND w.key=p.status WHERE w.category='done' AND EXISTS(SELECT 1 FROM issues c JOIN workflow_statuses cw ON cw.project=c.project AND cw.key=c.status WHERE c.parent=p.id AND c.deleted_at = '' AND cw.category<>'done')`); n != 0 {
 		t.Fatalf("%d done epics have open children", n)
+	}
+	// Search over the comments (E7) at this size: a word of half the comments is the worst case.
+	admin := a.admin()
+	for _, path := range []string{"kind=comments&q=customer", "kind=comments&q=restart+log", "kind=comments&q=the", "q=checkout", "q=WEB-12"} {
+		start := time.Now()
+		expect(t, a.get(admin, "/api/search?"+path), 200)
+		d := time.Since(start)
+		t.Logf("full seed: search?%s in %v", path, d)
+		if d > 700*time.Millisecond {
+			t.Errorf("search?%s took %v", path, d)
+		}
 	}
 	// A large page of the biggest table stays quick and correct.
 	token := a.member()

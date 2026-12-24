@@ -2,6 +2,7 @@ module BoardTest exposing (suite)
 
 import Expect
 import Json.Decode as D
+import Klar.Kanban as Kanban
 import Page.Board.Data as Data
 import Reports
 import Test exposing (Test, describe, test)
@@ -15,10 +16,11 @@ board scope active filtered =
         ++ active
         ++ ",\"filtered\":"
         ++ filtered
-        ++ ",\"people\":[{\"id\":3,\"name\":\"Mia Dahl\"}],\"columns\":[{\"key\":\"review\",\"name\":\"In review\",\"category\":\"doing\",\"position\":3,\"limit\":5,\"count\":5,\"total\":5,\"more\":0,\"points\":9,\"items\":[]},{\"key\":\"done\",\"name\":\"Done\",\"category\":\"done\",\"position\":4,\"limit\":null,\"count\":0,\"total\":0,\"more\":0,\"points\":0,\"items\":[]}]}"
+        ++ ",\"people\":[{\"id\":3,\"name\":\"Mia Dahl\"}],\"columns\":[{\"key\":\"review\",\"name\":\"In review\",\"category\":\"doing\",\"position\":3,\"limit\":5,\"count\":5,\"total\":5,\"more\":0,\"points\":9,\"items\":[]},{\"key\":\"done\",\"name\":\"Done\",\"category\":\"done\",\"position\":4,\"limit\":null,\"count\":0,\"total\":0,\"more\":0,\"points\":0,\"items\":[]}]"
+        ++ ",\"lanes\":[{\"key\":\"3\",\"name\":\"Mia Dahl\",\"count\":4,\"columns\":[{\"key\":\"review\",\"count\":4,\"more\":4,\"items\":[]},{\"key\":\"done\",\"count\":0,\"more\":0,\"items\":[]}]}]}"
     )
         |> D.decodeString Reports.boardDecoder
-        |> Result.withDefault { projectId = 0, scope = "", hasActiveSprint = False, filtered = False, people = [], blocked = [], columns = [] }
+        |> Result.withDefault { projectId = 0, scope = "", hasActiveSprint = False, filtered = False, people = [], blocked = [], columns = [], lanes = [] }
 
 
 suite : Test
@@ -42,6 +44,14 @@ suite =
         , test "a project without an active sprint counts its whole project, so the limit stays on" <|
             \_ ->
                 Data.limitsOn (board "all" "false" "false") |> Expect.equal True
+        , test "a lane has the board's columns by name and its own counts, and never a component limit" <|
+            \_ ->
+                Data.toLoaded (board "sprint" "true" "false")
+                    |> Data.columnsOf "3"
+                    |> Expect.equal
+                        [ Kanban.column "review" "In review" [] |> Kanban.withTotalCount 4
+                        , Kanban.column "done" "Done" [] |> Kanban.withTotalCount 0
+                        ]
         , test "the people with cards are read" <|
             \_ ->
                 board "sprint" "true" "false" |> .people |> List.map .name |> Expect.equal [ "Mia Dahl" ]

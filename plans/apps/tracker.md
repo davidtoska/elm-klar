@@ -2049,7 +2049,7 @@ only when all eight others are ticked.
   `TestImportExportRoundTrip`. Browser: JE4. Done when: the three tests pass; JE4
   passes; an export of 20 issues imports into another project with the same titles,
   types, priorities and estimates.
-- [ ] E7 Full-text search (sonnet). Needs: S15.
+- [x] 24 Dec 2026, the commit "Add full-text search over issues and comments to Tracker (E7)" E7 Full-text search (sonnet). Needs: S15.
   First step: `TestFtsProbe` creates an FTS5 table through modernc.org/sqlite. If it
   passes: a migration adds `issue_fts(title, description)` and `comment_fts(body)` kept
   in step by the write functions and the seed; `q` and `/api/search` use them with a
@@ -2057,7 +2057,7 @@ only when all eight others are ticked.
   FINDINGS says so. Tests: `TestFtsProbe`, `TestSearchFindsCommentText`. Done when: the
   probe's result is in the README and, if it passed, search over comments answers in
   150 ms on the small seed and the orchestrator's full-seed number is reported.
-- [x] 24 Dec 2026, the commit "Add lanes by assignee to Tracker's board (E8)" E8 Lanes by assignee (sonnet). Needs: S18.
+- [x] 24 Dec 2026, 2469948a E8 Lanes by assignee (sonnet). Needs: S18.
   Client: the lanes of 5.2 in an `Accordion`. Server: `lanes=assignee` on the board
   answer. Tests: `TestBoardLanesSumEqualsTotal`. Browser: JE6. Done when: both pass; a
   move inside a lane still honours WIP through the server.

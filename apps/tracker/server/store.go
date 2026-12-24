@@ -159,6 +159,18 @@ DROP TABLE idempotency;
 	// 12: files on an issue. The bytes lie here so that they follow the issue in one transaction.
 	{Version: 12, Name: "attachments", SQL: `CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX attachments_issue ON attachments(issue, id);`},
+	// 13: full-text search. The two tables read their text from issues and comments; the triggers keep
+	// them in step with every write.
+	{Version: 13, Name: "full_text", SQL: `CREATE VIRTUAL TABLE issue_fts USING fts5(title, description, content='issues', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
+CREATE VIRTUAL TABLE comment_fts USING fts5(body, content='comments', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3');
+CREATE TRIGGER issue_fts_insert AFTER INSERT ON issues BEGIN INSERT INTO issue_fts(rowid,title,description) VALUES(new.id,new.title,new.description); END;
+CREATE TRIGGER issue_fts_delete AFTER DELETE ON issues BEGIN INSERT INTO issue_fts(issue_fts,rowid,title,description) VALUES('delete',old.id,old.title,old.description); END;
+CREATE TRIGGER issue_fts_update AFTER UPDATE OF title,description ON issues WHEN old.title<>new.title OR old.description<>new.description BEGIN INSERT INTO issue_fts(issue_fts,rowid,title,description) VALUES('delete',old.id,old.title,old.description); INSERT INTO issue_fts(rowid,title,description) VALUES(new.id,new.title,new.description); END;
+CREATE TRIGGER comment_fts_insert AFTER INSERT ON comments BEGIN INSERT INTO comment_fts(rowid,body) VALUES(new.id,new.body); END;
+CREATE TRIGGER comment_fts_delete AFTER DELETE ON comments BEGIN INSERT INTO comment_fts(comment_fts,rowid,body) VALUES('delete',old.id,old.body); END;
+CREATE TRIGGER comment_fts_update AFTER UPDATE OF body ON comments WHEN old.body<>new.body BEGIN INSERT INTO comment_fts(comment_fts,rowid,body) VALUES('delete',old.id,old.body); INSERT INTO comment_fts(rowid,body) VALUES(new.id,new.body); END;
+INSERT INTO issue_fts(issue_fts) VALUES('rebuild');
+INSERT INTO comment_fts(comment_fts) VALUES('rebuild');`},
 }
 
 // derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.
