@@ -1990,7 +1990,7 @@ The orchestrator does (collected here; a lane only reports under SHARED):
   seed is 15 s or less and 80 MB or less; `go build` of the server gives one file that
   serves the app with no `--public`.
 
-- [x] 24 Dec 2026, HASH28 S28 (one line of section 11 is not met: main.js is 6.8 MB against 3.5, library code) Measure against the bar and close gaps (opus). Needs: S27.
+- [x] 24 Dec 2026, 105cf57e S28 (one line of section 11 is not met: main.js is 6.8 MB against 3.5, library code) Measure against the bar and close gaps (opus). Needs: S27.
   Work: fill the "Against the bar" table of the README from measured numbers; write J17
   (the demo script) and fix what breaks; remove anything half-built from the navigation;
   read every empty state; write the guided tour in the README; bring FINDINGS.md up to
