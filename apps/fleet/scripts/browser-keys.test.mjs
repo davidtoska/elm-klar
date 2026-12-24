@@ -214,6 +214,8 @@ test('C11 one journey with keys only: sign in, open a list and a record, edit, s
   await see(page, 'Keyboard shortcuts');
   await page.key('Escape');
   for (let i = 0; await dialogOpen(); i++) { assert.ok(i < 40, 'the help closes'); await new Promise(r => setTimeout(r, 50)); }
+  // A dialog gives the focus back a moment after it has closed.
+  for (let i = 0; opener && i < 40 && await focused() !== opener; i++) await new Promise(r => setTimeout(r, 50));
   if (opener) assert.equal(await focused(), opener, 'focus is back on the opener');
   await page.key('k', 2);
   await page.wait('!!document.querySelector("[role=dialog] [role=combobox], dialog[open] [role=combobox]")', 'the palette');

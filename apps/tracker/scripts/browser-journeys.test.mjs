@@ -570,6 +570,9 @@ test('C11 keys only: sign in, g i, /, the palette to a record, change the priori
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
   const before = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.priority;
   await pressUntil([['p', 80]], '!!document.querySelector("[role=option]")', 'the priority options');
+  // The list takes the keys once its search box has the focus and the current value is the active option, some
+  // hundredths of a second after the list is drawn: a machine's key can come before that.
+  await page.wait(`document.getElementById(document.activeElement?.getAttribute('aria-activedescendant'))?.textContent.trim().toLowerCase().startsWith(${JSON.stringify(before)})`, 'the current priority as the active option');
   await press('ArrowDown', 40);
   await press('Enter', 13);
   let after = before;
