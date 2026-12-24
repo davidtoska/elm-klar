@@ -6,6 +6,7 @@ query part of its own address, so a list can be linked and Back restores it.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Route.Sla
 import Url exposing (Url)
 
 
@@ -17,7 +18,7 @@ type Route
     | MacroNew
     | MacroEdit Int
     | Views
-    | Sla
+    | Sla Route.Sla.Place
     | Audit
     | Print Int
     | AutomationRuns
@@ -112,8 +113,8 @@ fromUrl url =
         [ "views" ] ->
             Views
 
-        [ "sla" ] ->
-            Sla
+        "sla" :: rest ->
+            Route.Sla.parse rest |> Maybe.map Sla |> Maybe.withDefault NotFound
 
         [ "audit" ] ->
             Audit
@@ -242,7 +243,7 @@ permission route =
         MacroEdit _ ->
             Just "macro.write"
 
-        Sla ->
+        Sla _ ->
             Just "sla.write"
 
         Audit ->
@@ -339,8 +340,8 @@ href route =
         Views ->
             "/views"
 
-        Sla ->
-            "/sla"
+        Sla place ->
+            Route.Sla.path place
 
         Audit ->
             "/audit"
@@ -603,6 +604,9 @@ key route =
         Inbox _ _ ->
             Inbox "needsReply" Nothing
 
+        Sla _ ->
+            Sla Route.Sla.Overview
+
         ReportSla _ ->
             ReportSla ""
 
@@ -626,9 +630,20 @@ back locale route =
     let
         name =
             title locale route
+
+        second =
+            String.slice 1 2 name
+
+        -- "tickets", but "SLA plans" keeps its capitals.
+        inSentence =
+            if String.toUpper second == second then
+                name
+
+            else
+                String.toLower (String.left 1 name) ++ String.dropLeft 1 name
     in
     { href = href route
-    , label = Locale.pick locale { nb = "Tilbake til ", en = "Back to " } ++ String.toLower (String.left 1 name) ++ String.dropLeft 1 name
+    , label = Locale.pick locale { nb = "Tilbake til ", en = "Back to " } ++ inSentence
     }
 
 
@@ -668,8 +683,8 @@ title locale route =
         Views ->
             Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
 
-        Sla ->
-            Locale.pick locale { nb = "SLA-avtaler", en = "SLA policies" }
+        Sla place ->
+            Route.Sla.title locale place
 
         Audit ->
             Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }

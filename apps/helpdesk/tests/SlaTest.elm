@@ -11,7 +11,7 @@ import Time
 
 sla : String -> Int -> Bool -> Sla
 sla state remaining running =
-    { state = state, clock = "resolution", dueAt = Nothing, remainingMinutes = remaining, running = running, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000 }
+    { state = state, clock = "resolution", dueAt = Nothing, remainingMinutes = remaining, running = running, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000, resumesAt = Nothing }
 
 
 text : Sla -> String
@@ -57,8 +57,8 @@ suite =
                 Expect.all [ \c -> Expect.equal Theme.Neutral c.tone, \c -> Expect.equal False (String.isEmpty c.text) ] chip
         , test "the decoder reads the whole sla object, with a null due time" <|
             \_ ->
-                D.decodeString Sla.decoder """{"state":"paused","clock":"resolution","dueAt":null,"remainingMinutes":120,"running":false,"planName":"Standard","calendarName":"Norway","asOf":1000000}"""
-                    |> Expect.equal (Ok { state = "paused", clock = "resolution", dueAt = Nothing, remainingMinutes = 120, running = False, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000 })
+                D.decodeString Sla.decoder """{"state":"paused","clock":"resolution","dueAt":null,"remainingMinutes":120,"running":false,"planName":"Standard","calendarName":"Norway","asOf":1000000,"resumesAt":null}"""
+                    |> Expect.equal (Ok { state = "paused", clock = "resolution", dueAt = Nothing, remainingMinutes = 120, running = False, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000, resumesAt = Nothing })
         , test "elapsed minutes count from the answer and ignore a clock that disagrees" <|
             \_ ->
                 let

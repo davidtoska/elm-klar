@@ -62,6 +62,8 @@ type SlaInfo struct {
 	PlanName         string `json:"planName"`
 	CalendarName     string `json:"calendarName"`
 	AsOf             int64  `json:"asOf"` // the server's moment of the answer, so the client counts down from it
+	// ResumesAt is when a running clock moves again, while the plan's calendar is closed.
+	ResumesAt *int64 `json:"resumesAt"`
 }
 
 // slaStored is what a ticket row keeps for its clocks; it does not go to the client.
@@ -148,6 +150,12 @@ func (e *slaEnv) fill(t *Ticket, now time.Time) {
 			info.Clock = "nextResponse"
 		}
 		due, err := time.Parse(timeLayout, t.st.nextDueAt)
+		if cal != nil {
+			if at, closed := cal.nextOpen(now); closed {
+				v := at.UnixMilli()
+				info.ResumesAt = &v
+			}
+		}
 		if err == nil {
 			switch {
 			case cal == nil && due.After(now):

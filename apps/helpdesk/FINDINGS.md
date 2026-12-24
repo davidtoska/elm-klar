@@ -378,3 +378,12 @@ where, and the application workaround.
 - `Table` has only `remote`; rows that are already in hand are `Table.remote (Remote.Loaded rows)`.
 - Every back link outside the ticket pages said "Back to tickets"; `Route.back` now names the page it goes to.
 - The count of tickets that get another SLA plan covers every queue, also one the lead is not a member of: the save moves them all. It is a number only.
+
+## Slice S36 (SLA plans and business hours), and three repairs
+
+- KLAR GAP (minor): `TimePicker` has no 24:00, so a period that ends at midnight closes at "00:00" and the page says so in words.
+- KLAR GAP (minor): `Calendar` picks one day or a range. A set of days (holidays) is built by clearing the value after each pick and drawing the set with `Calendar.dot`; the chosen days are not announced as selected.
+- `DataGrid.rejected` with the server's `targets.<priority>.<field>` keys puts a 422 on its cell with no extra state: it worked at the first attempt.
+- Repair, lost typing: the ticket list was built again with `ServerList.init` when the filters and saved views had loaded, so text typed before that was thrown away (the cause of the flaky C16). It is kept now with `ServerList.setViews` and `refresh`; browser case T2 holds the answer back to prove it.
+- Repair, silent notices: `Context.Notify` was stored in `model.notice`, which only the Settings page draws. A refused bulk change, a finished undo, a moved article and a saved category said nothing. They are toasts now (`Live.notify`); a failure stays until it is dismissed.
+- Repair, flaky J14: the test opened a menu in the same instant as the shell moved the focus to the new page, and the focus move closed it. The test waits for the focus first.

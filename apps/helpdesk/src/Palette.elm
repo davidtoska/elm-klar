@@ -20,6 +20,7 @@ import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Theme as Theme
 import Route exposing (Route(..))
+import Route.Sla
 
 
 type Command
@@ -285,7 +286,7 @@ navigation l env =
                 else
                     Nothing
             )
-            [ ( Macros, Icon.messageSquare ), ( Sla, Icon.shieldCheck ), ( Automations, Icon.zap ), ( Audit, Icon.inbox ) ]
+            [ ( Macros, Icon.messageSquare ), ( Sla Route.Sla.Overview, Icon.shieldCheck ), ( Automations, Icon.zap ), ( Audit, Icon.inbox ) ]
 
 
 actions : Locale -> Env -> String -> List (CommandPalette.Item Msg)

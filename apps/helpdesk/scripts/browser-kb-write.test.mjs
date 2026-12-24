@@ -131,6 +131,9 @@ test('J14 Article: an agent writes and submits, Eirin returns and approves, a re
   await fill(page, 'What changed?', 'Say how long it takes');
   await page.click('#article-submit');
   await has('Wait two days.', '#article-body');
+  // The form went away with the button that had the focus, so the shell moves the focus to
+  // the page. A menu opened in that same instant would lose the focus and close.
+  await page.wait('document.activeElement && document.activeElement !== document.body', 'the focus in the new page');
   await choose('Reviewer', 'Eirin');
   await page.click('#article-send-review');
   await has('Eirin', '#article-review');
@@ -248,6 +251,7 @@ test('Categories in Norwegian: an editor makes one; a taken name is a problem on
   await fill(page, 'Engelsk navn', 'Bank accounts');
   await page.click('#category-submit');
   await page.wait('!document.querySelector("#category-form")', 'the dialog closes');
+  await has('Kategorien er lagret.');
   await page.wait('Array.from(document.querySelectorAll("[role=treeitem]")).some(t => t.innerText.includes("Bankkonto"))', 'the category in the tree');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, PROBES), []);

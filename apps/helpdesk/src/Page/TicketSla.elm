@@ -36,31 +36,39 @@ view settings ticket =
     Card.view [ Card.title (Copy.cardTitle l), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 3 ]
             [ DescriptionList.view [ DescriptionList.settings settings ]
-                [ DescriptionList.text (Copy.plan l)
+                ([ DescriptionList.text (Copy.plan l)
                     (if sla.planName == "" then
                         "—"
 
                      else
                         sla.planName
                     )
-                , DescriptionList.text (Copy.calendar l)
+                 , DescriptionList.text (Copy.calendar l)
                     (if sla.calendarName == "" then
                         "—"
 
                      else
                         sla.calendarName
                     )
-                , DescriptionList.html "SLA" (Ui.slaChip settings ticket)
-                , DescriptionList.text (Copy.clockName l sla.clock)
+                 , DescriptionList.html "SLA" (Ui.slaChip settings ticket)
+                 , DescriptionList.text (Copy.clockName l sla.clock)
                     (if sla.running then
                         Copy.running l ++ ": " ++ chip.text
 
                      else
                         Copy.stopped l
                     )
-                , DescriptionList.text (Copy.dueAt l)
+                 , DescriptionList.text (Copy.dueAt l)
                     (sla.dueAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "—")
-                ]
+                 ]
+                    ++ (case sla.resumesAt of
+                            Just at ->
+                                [ DescriptionList.text (Copy.resumesAt l) (Fmt.dateTime settings at) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
             , clock settings l (Copy.clockName l "firstResponse") ticket.createdAt ticket.firstResponseDueAt ticket.firstRespondedAt
             , clock settings l (Copy.clockName l "resolution") ticket.createdAt ticket.resolutionDueAt ticket.resolvedAt
             ]

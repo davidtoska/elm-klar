@@ -110,7 +110,7 @@ init flags url key =
       , organisationForm = Page.OrganisationForm.init
       , inbox = Page.Inbox.init
       , macroPage = Page.Macros.init
-      , sla = Page.Sla.init
+      , sla = Page.Sla.init Locale.en
       , views = Page.Views.init
       , audit = Page.Audit.init
       , admin = Page.Admin.init Locale.en
@@ -406,7 +406,7 @@ update msg model =
             fromViews (Page.Views.update model.settings (seed model) inner model.views) model
 
         SlaMsg inner ->
-            fromSla (Page.Sla.update model.settings (seed model) inner model.sla) model
+            withContext model (\ctx -> fromSla (Page.Sla.update ctx inner model.sla) model)
 
         PrintMsg inner ->
             fromPrint (printPage ()) (Page.Print.update inner model.print) model

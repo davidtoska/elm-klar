@@ -1,258 +1,535 @@
-module Page.Sla exposing (Msg, Out(..), State, init, open, update, view)
+module Page.Sla exposing (Msg, State, init, isDirty, keepDraft, open, overlays, update, view)
 
-{-| SLA policies (team lead): minutes to first response and to resolution per priority.
-All four are saved together. Server errors are keyed `<priority>.firstResponseMinutes` and
-`<priority>.resolutionMinutes` and shown beside the field.
+{-| SLA plans and business hours (screen 22, S36). `/sla` lists the plans in the order they
+are tried (`Sortable`), the calendars they count in, and "Recalculate active tickets" with
+the count in its confirmation. The editors are `Page.Sla.Plan` and `Page.Sla.Calendar`;
+their state lives here, beside the lists they choose from.
 -}
 
 import Api
-import Api.Session as Api
+import Api.Sla as Sla
+import Api.Tickets as Tickets exposing (QueueInfo)
+import Context exposing (Context, Out(..))
 import Copy
-import Dict exposing (Dict)
+import Copy.SlaAdmin as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Icon as Icon
+import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Sortable as Sortable
 import Klar.Text as Text
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-
-
-type Out
-    = Stay
-    | Expired
-
-
-type alias Row =
-    { priority : String, first : String, resolution : String }
+import Page.Sla.Calendar as CalendarEdit
+import Page.Sla.Plan as PlanEdit
+import Route
+import Route.Sla exposing (Place(..))
 
 
 type alias State =
-    { policies : Remote (List Row)
-    , rows : List Row
-    , errors : Dict String String
-    , message : Maybe String
-    , pending : Bool
-    , notice : Maybe String
-    , key : Maybe String
+    { place : Place
+    , plans : Remote (List Sla.Plan)
+    , calendars : Remote (List Sla.Calendar)
+    , queues : Remote (List QueueInfo)
+    , sortable : Sortable.State Int
+    , undo : Maybe (List Int)
+    , confirm : ConfirmDialog.State
+    , count : Maybe Int
+    , plan : PlanEdit.State
+    , calendar : CalendarEdit.State
     , writes : Int
     }
 
 
 type Msg
-    = Got (Result Api.Failure (List Row))
+    = GotPlans (Result Api.Failure (List Sla.Plan))
+    | GotCalendars (Result Api.Failure (List Sla.Calendar))
+    | GotQueues (Result Api.Failure (List QueueInfo))
     | Retry
-    | First String String
-    | Resolution String String
-    | Save
-    | Saved (Result Api.Failure (List Row))
-    | DismissNotice
+    | SortMsg Sortable.Msg
+    | Undo
+    | Ordered (Result Api.Failure (List Sla.Plan))
+    | AskRecalculate
+    | GotCount (Result Api.Failure Int)
+    | ConfirmMsg ConfirmDialog.Msg
+    | Recalculate
+    | CancelRecalculate
+    | Recalculated (Result Api.Failure { active : Int, changed : Int })
+    | PlanMsg PlanEdit.Msg
+    | CalendarMsg CalendarEdit.Msg
 
 
-init : State
-init =
-    { policies = Remote.NotAsked, rows = [], errors = Dict.empty, message = Nothing, pending = False, notice = Nothing, key = Nothing, writes = 0 }
-
-
-decoder : D.Decoder (List Row)
-decoder =
-    D.field "items"
-        (D.list
-            (D.map3 Row
-                (D.field "priority" D.string)
-                (D.field "firstResponseMinutes" D.int |> D.map String.fromInt)
-                (D.field "resolutionMinutes" D.int |> D.map String.fromInt)
-            )
-        )
-
-
-open : Settings -> State -> ( State, Cmd Msg, Out )
-open settings state =
-    ( { state | policies = Remote.refresh state.policies, notice = Nothing, errors = Dict.empty, message = Nothing }, load settings, Stay )
-
-
-load : Settings -> Cmd Msg
-load settings =
-    Api.get (Settings.locale settings) "/api/sla" decoder Got
-
-
-update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
-update settings seed msg state =
-    let
-        l =
-            Settings.locale settings
-    in
-    case msg of
-        Got (Ok rows) ->
-            ( { state | policies = Remote.settle state.policies (Ok rows), rows = rows }, Cmd.none, Stay )
-
-        Got (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | policies = Remote.settle state.policies (Err error.problem) }, Cmd.none, Stay )
-
-        Retry ->
-            ( { state | policies = Remote.refresh state.policies }, load settings, Stay )
-
-        First priority value ->
-            ( change priority (\r -> { r | first = value }) (priority ++ ".firstResponseMinutes") state, Cmd.none, Stay )
-
-        Resolution priority value ->
-            ( change priority (\r -> { r | resolution = value }) (priority ++ ".resolutionMinutes") state, Cmd.none, Stay )
-
-        Save ->
-            if state.pending then
-                ( state, Cmd.none, Stay )
-
-            else
-                let
-                    writes =
-                        if state.key == Nothing then
-                            state.writes + 1
-
-                        else
-                            state.writes
-
-                    key =
-                        state.key |> Maybe.withDefault (seed ++ "-s" ++ String.fromInt writes)
-
-                    minutes text =
-                        String.toInt (String.trim text) |> Maybe.withDefault 0
-
-                    body =
-                        E.object
-                            [ ( "items"
-                              , E.list
-                                    (\r ->
-                                        E.object
-                                            [ ( "priority", E.string r.priority )
-                                            , ( "firstResponseMinutes", E.int (minutes r.first) )
-                                            , ( "resolutionMinutes", E.int (minutes r.resolution) )
-                                            ]
-                                    )
-                                    state.rows
-                              )
-                            ]
-                in
-                ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing, notice = Nothing }
-                , Api.write (Settings.locale settings) "PUT" key "/api/sla" body decoder Saved
-                , Stay
-                )
-
-        Saved (Ok rows) ->
-            ( { state
-                | pending = False
-                , key = Nothing
-                , rows = rows
-                , policies = Remote.settle state.policies (Ok rows)
-                , notice = Just (Copy.p l "Målene er lagret. De gjelder saker som opprettes eller får ny prioritet fra nå." "The targets are saved. They apply to tickets created or re-prioritised from now on.")
-              }
-            , Cmd.none
-            , Stay
-            )
-
-        Saved (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Stay )
-
-        DismissNotice ->
-            ( { state | notice = Nothing }, Cmd.none, Stay )
-
-
-change : String -> (Row -> Row) -> String -> State -> State
-change priority edit field state =
-    { state
-        | rows =
-            List.map
-                (\r ->
-                    if r.priority == priority then
-                        edit r
-
-                    else
-                        r
-                )
-                state.rows
-        , errors = Dict.remove field state.errors
-        , key = Nothing
+init : Locale -> State
+init _ =
+    { place = Overview
+    , plans = Remote.NotAsked
+    , calendars = Remote.NotAsked
+    , queues = Remote.NotAsked
+    , sortable = Sortable.init "sla-order"
+    , undo = Nothing
+    , confirm = ConfirmDialog.init "sla-recalculate-dialog"
+    , count = Nothing
+    , plan = PlanEdit.init
+    , calendar = CalendarEdit.init
+    , writes = 0
     }
 
 
-view : Settings -> Api.User -> State -> Html Msg
-view settings user state =
+isDirty : State -> Bool
+isDirty state =
+    PlanEdit.isDirty state.plan || CalendarEdit.isDirty state.calendar
+
+
+{-| A fresh page that keeps what someone was editing when the session ended.
+-}
+keepDraft : State -> State
+keepDraft state =
+    { state | plans = Remote.NotAsked, calendars = Remote.NotAsked, queues = Remote.NotAsked, undo = Nothing }
+
+
+open : Context -> Place -> State -> ( State, Cmd Msg, Maybe Out )
+open context place state =
+    ( { state
+        | place = place
+        , plans = Remote.refresh state.plans
+        , calendars = Remote.refresh state.calendars
+        , queues = Remote.refresh state.queues
+        , undo = Nothing
+      }
+        |> show context
+    , load (Context.locale context)
+    , Nothing
+    )
+
+
+load : Locale -> Cmd Msg
+load l =
+    Cmd.batch
+        [ Api.get l "/api/sla/plans" Sla.plans GotPlans
+        , Api.get l "/api/calendars" Sla.calendars GotCalendars
+        , Api.get l "/api/queues" Tickets.queue GotQueues
+        ]
+
+
+{-| Put the opened plan or calendar in its editor.
+-}
+show : Context -> State -> State
+show context state =
+    let
+        find id list =
+            Remote.toMaybe list |> Maybe.withDefault [] |> List.filter (\item -> item.id == id) |> List.head
+    in
+    case state.place of
+        Overview ->
+            state
+
+        Plan id ->
+            find id state.plans |> Maybe.map (\plan -> { state | plan = PlanEdit.fill plan state.plan }) |> Maybe.withDefault state
+
+        Calendar id ->
+            find id state.calendars |> Maybe.map (\calendar -> { state | calendar = CalendarEdit.fill context.settings calendar state.calendar }) |> Maybe.withDefault state
+
+
+ended : Result Api.Failure a -> Maybe Out
+ended result =
+    case result of
+        Err error ->
+            if Api.expired error then
+                Just SessionEnded
+
+            else
+                Nothing
+
+        Ok _ ->
+            Nothing
+
+
+update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+update context msg state =
     let
         l =
-            Settings.locale settings
+            Context.locale context
     in
-    if user.role == "agent" then
-        Layout.stack [ Layout.gap 4 ]
-            [ PageHeader.view [ PageHeader.title (Copy.p l "SLA-avtaler" "SLA policies") ]
-            , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere kan endre SLA-avtaler." "Only team leads can edit SLA policies.")
-            ]
+    case msg of
+        GotPlans result ->
+            ( show context { state | plans = Remote.settle state.plans (Result.mapError .problem result) }, Cmd.none, ended result )
 
-    else
-        Layout.stack [ Layout.gap 4 ]
-            [ PageHeader.view
-                [ PageHeader.title (Copy.p l "SLA-avtaler" "SLA policies")
-                , PageHeader.subtitle (Copy.p l "Minutter til første svar og til løsning, per prioritet." "Minutes to first response and to resolution, per priority.")
-                ]
-            , state.notice
-                |> Maybe.map (Alert.view [ Alert.tone Theme.Success, Alert.onDismiss DismissNotice, Alert.settings settings ])
-                |> Maybe.withDefault (Html.text "")
-            , state.message
-                |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Målene ble ikke lagret" "The targets were not saved"), Alert.settings settings ])
-                |> Maybe.withDefault (Html.text "")
-            , Layout.stack [ Layout.gap 3, Layout.id "sla-body" ]
-                (RemoteView.view
-                    [ RemoteView.onRetry Retry, RemoteView.id "sla-region", RemoteView.loadingLabel (Copy.p l "Laster SLA-avtaler" "Loading SLA policies"), RemoteView.settings settings ]
-                    state.policies
-                    (\_ ->
-                        List.map (card settings state) state.rows
-                            ++ [ Layout.row [ Layout.gap 2 ]
-                                    [ Button.view [ Button.primary, Button.id "sla-save", Button.onClick Save, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre" "Save") ]
-                               , Dict.get "items" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
-                               ]
+        GotCalendars result ->
+            ( show context { state | calendars = Remote.settle state.calendars (Result.mapError .problem result) }, Cmd.none, ended result )
+
+        GotQueues result ->
+            ( { state | queues = Remote.settle state.queues (Result.mapError .problem result) }, Cmd.none, ended result )
+
+        Retry ->
+            open context state.place state
+
+        SortMsg inner ->
+            let
+                ( sortable, cmd ) =
+                    Sortable.update inner state.sortable
+
+                before =
+                    Remote.toMaybe state.plans |> Maybe.withDefault []
+
+                after =
+                    Sortable.reorder Ids.int .id state.sortable sortable before
+            in
+            if List.map .id after == List.map .id before then
+                ( { state | sortable = sortable }, Cmd.map SortMsg cmd, Nothing )
+
+            else
+                ( { state | sortable = sortable, plans = Remote.map (\_ -> after) state.plans, undo = Just (List.map .id before), writes = state.writes + 1 }
+                , Cmd.batch [ Cmd.map SortMsg cmd, saveOrder context (state.writes + 1) (List.map .id after) ]
+                , Nothing
+                )
+
+        Undo ->
+            case state.undo of
+                Just previous ->
+                    ( { state | undo = Nothing, writes = state.writes + 1 }, saveOrder context (state.writes + 1) previous, Nothing )
+
+                Nothing ->
+                    ( state, Cmd.none, Nothing )
+
+        Ordered (Ok plans) ->
+            ( { state | plans = Remote.settle state.plans (Ok plans) }, Cmd.none, Nothing )
+
+        Ordered (Err error) ->
+            ( { state | undo = Nothing }
+            , Api.get l "/api/sla/plans" Sla.plans GotPlans
+            , if Api.expired error then
+                Just SessionEnded
+
+              else
+                Just (Notify Theme.Danger error.message)
+            )
+
+        AskRecalculate ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.open "sla-recalculate" state.confirm
+            in
+            ( { state | confirm = confirm, count = Nothing }
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, Api.get l "/api/sla/recalculate" (D.field "active" D.int) GotCount ]
+            , Nothing
+            )
+
+        GotCount (Ok count) ->
+            ( { state | count = Just count }, Cmd.none, Nothing )
+
+        GotCount (Err error) ->
+            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ended (Err error) )
+
+        ConfirmMsg inner ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.update inner state.confirm
+            in
+            ( { state | confirm = confirm }, Cmd.map ConfirmMsg cmd, Nothing )
+
+        Recalculate ->
+            if ConfirmDialog.isBusy state.confirm then
+                ( state, Cmd.none, Nothing )
+
+            else
+                ( { state | confirm = ConfirmDialog.setBusy state.confirm, writes = state.writes + 1 }
+                , Api.write l "POST" (context.keySeed ++ "-recalculate-" ++ String.fromInt (state.writes + 1)) "/api/sla/recalculate" (E.object []) Sla.recalculated Recalculated
+                , Nothing
+                )
+
+        CancelRecalculate ->
+            if ConfirmDialog.isBusy state.confirm then
+                ( state, Cmd.none, Nothing )
+
+            else
+                closeConfirm state
+
+        Recalculated (Ok done) ->
+            let
+                ( next, cmd, _ ) =
+                    closeConfirm state
+            in
+            ( next
+            , cmd
+            , Just
+                (Notify Theme.Success
+                    (Copy.p l
+                        (String.fromInt done.active ++ " aktive saker er regnet ut på nytt; " ++ String.fromInt done.changed ++ " fikk nye frister.")
+                        (String.fromInt done.active ++ " active tickets were recalculated; " ++ String.fromInt done.changed ++ " got new due times.")
                     )
                 )
-            ]
+            )
+
+        Recalculated (Err error) ->
+            ( { state | confirm = ConfirmDialog.setFailed error.problem state.confirm }, Cmd.none, ended (Err error) )
+
+        PlanMsg inner ->
+            let
+                ( plan, cmd, out ) =
+                    PlanEdit.update context inner state.plan
+            in
+            ( { state | plan = plan }, Cmd.map PlanMsg cmd, out )
+
+        CalendarMsg inner ->
+            let
+                ( calendar, cmd, out ) =
+                    CalendarEdit.update context inner state.calendar
+            in
+            ( { state | calendar = calendar }, Cmd.map CalendarMsg cmd, out )
 
 
-card : Settings -> State -> Row -> Html Msg
-card settings state row =
+closeConfirm : State -> ( State, Cmd Msg, Maybe Out )
+closeConfirm state =
+    let
+        ( confirm, cmd ) =
+            ConfirmDialog.close state.confirm
+    in
+    ( { state | confirm = confirm }, Cmd.map ConfirmMsg cmd, Nothing )
+
+
+saveOrder : Context -> Int -> List Int -> Cmd Msg
+saveOrder context n order =
+    Api.write (Context.locale context) "PUT" (context.keySeed ++ "-sla-order-" ++ String.fromInt n) "/api/sla/plans/order" (E.object [ ( "ids", E.list E.int order ) ]) Sla.plans Ordered
+
+
+
+-- VIEW
+
+
+view : Context -> Place -> State -> Html Msg
+view context place state =
+    let
+        settings =
+            context.settings
+
+        l =
+            Settings.locale settings
+    in
+    case place of
+        Overview ->
+            overview settings state
+
+        Plan id ->
+            editor settings
+                state
+                { title = nameIn id state.plans |> Maybe.withDefault (Route.Sla.title l place)
+                , subtitle = Copy.p l "SLA-avtale" "SLA plan"
+                , found = nameIn id state.plans /= Nothing
+                , source = Remote.map (\_ -> ()) state.plans
+                }
+                (PlanEdit.view settings
+                    { calendars = state.calendars
+                    , queues = state.queues
+                    , isLast = (Remote.toMaybe state.plans |> Maybe.withDefault [] |> List.reverse |> List.head |> Maybe.map .id) == Just id
+                    , onRetry = Retry
+                    , toMsg = PlanMsg
+                    }
+                    state.plan
+                )
+
+        Calendar id ->
+            editor settings
+                state
+                { title = nameIn id state.calendars |> Maybe.withDefault (Route.Sla.title l place)
+                , subtitle = Route.Sla.title l place
+                , found = nameIn id state.calendars /= Nothing
+                , source = Remote.map (\_ -> ()) state.calendars
+                }
+                (CalendarEdit.view settings state.calendar |> List.map (Html.map CalendarMsg))
+
+
+nameIn : Int -> Remote (List { a | id : Int, name : String }) -> Maybe String
+nameIn id list =
+    Remote.toMaybe list |> Maybe.withDefault [] |> List.filter (\item -> item.id == id) |> List.head |> Maybe.map .name
+
+
+editor : Settings -> State -> { title : String, subtitle : String, found : Bool, source : Remote () } -> List (Html Msg) -> Html Msg
+editor settings _ config content =
     let
         l =
             Settings.locale settings
     in
-    Card.view [ Card.title (Copy.priorityName l row.priority), Card.headingLevel 2 ]
-        [ Layout.grid [ Layout.minColumn 220, Layout.gap 3 ]
-            [ TextInput.view
-                [ TextInput.id ("sla-" ++ row.priority ++ "-first")
-                , TextInput.label (Copy.p l "Første svar (minutter)" "First response (minutes)")
-                , TextInput.value row.first
-                , TextInput.onInput (First row.priority)
-                , TextInput.inputMode "numeric"
-                , TextInput.errorMaybe (Dict.get (row.priority ++ ".firstResponseMinutes") state.errors)
-                , TextInput.settings settings
-                ]
-            , TextInput.view
-                [ TextInput.id ("sla-" ++ row.priority ++ "-resolution")
-                , TextInput.label (Copy.p l "Løsning (minutter)" "Resolution (minutes)")
-                , TextInput.value row.resolution
-                , TextInput.onInput (Resolution row.priority)
-                , TextInput.inputMode "numeric"
-                , TextInput.errorMaybe (Dict.get (row.priority ++ ".resolutionMinutes") state.errors)
-                , TextInput.settings settings
-                ]
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view
+            [ PageHeader.title config.title
+            , PageHeader.subtitle config.subtitle
+            , PageHeader.backLink (Route.back l (Route.Sla Overview))
+            ]
+        , Layout.stack [ Layout.gap 4, Layout.id "sla-editor" ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "sla-editor-region", RemoteView.loadingLabel (Copy.p l "Laster" "Loading"), RemoteView.settings settings ]
+                config.source
+                (\_ ->
+                    if config.found then
+                        content
+
+                    else
+                        [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Den finnes ikke." "It does not exist.") ]
+                )
+            )
+        ]
+
+
+overview : Settings -> State -> Html Msg
+overview settings state =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view
+            [ PageHeader.title (Route.Sla.title l Overview)
+            , PageHeader.subtitle (Copy.p l "Den første aktive avtalen som passer en sak, bestemmer fristene." "The first active plan that matches a ticket sets its due times.")
+            , PageHeader.actions
+                [ Button.view [ Button.secondary, Button.id "sla-recalculate", Button.icon Icon.refresh, Button.onClick AskRecalculate, Button.settings settings ] (Copy.p l "Regn ut aktive saker på nytt" "Recalculate active tickets") ]
+            ]
+        , case state.undo of
+            Just _ ->
+                Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.id "sla-order-saved" ]
+                    [ Text.paragraph (Copy.p l "Rekkefølgen er lagret." "The order is saved.")
+                    , Button.view [ Button.secondary, Button.small, Button.id "sla-order-undo", Button.onClick Undo, Button.settings settings ] (Copy.p l "Angre" "Undo")
+                    ]
+
+            Nothing ->
+                Html.text ""
+        , Layout.stack [ Layout.gap 2, Layout.id "sla-plans" ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "sla-plans-region", RemoteView.loadingLabel (Copy.p l "Laster SLA-avtaler" "Loading SLA plans"), RemoteView.settings settings ]
+                state.plans
+                (\plans -> [ planList settings state plans ])
+            )
+        , Text.heading (Copy.p l "Åpningstider og fridager" "Hours and holidays")
+        , Layout.stack [ Layout.gap 2, Layout.id "sla-calendars" ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "sla-calendars-region", RemoteView.loadingLabel (Copy.p l "Laster kalendere" "Loading calendars"), RemoteView.settings settings ]
+                state.calendars
+                (\calendars -> [ Layout.grid [ Layout.minColumn 280, Layout.gap 3 ] (List.map (calendarCard settings) calendars) ])
+            )
+        ]
+
+
+{-| The last plan catches what the others leave, so it stays last.
+-}
+planList : Settings -> State -> List Sla.Plan -> Html Msg
+planList settings state plans =
+    let
+        l =
+            Settings.locale settings
+
+        last =
+            List.length plans - 1
+
+        item index plan =
+            Sortable.item Ids.int plan.id plan.name (planCard settings state (index == last) plan)
+                |> (if index == last then
+                        Sortable.fixed
+
+                    else
+                        identity
+                   )
+    in
+    Sortable.view SortMsg
+        [ Sortable.ariaLabel (Copy.p l "Rekkefølge på SLA-avtalene" "Order of the SLA plans")
+        , Sortable.moveButtons
+        , Sortable.settings settings
+        ]
+        state.sortable
+        (List.indexedMap item plans)
+
+
+planCard : Settings -> State -> Bool -> Sla.Plan -> Html Msg
+planCard settings state isLast plan =
+    let
+        l =
+            Settings.locale settings
+
+        targetLine t =
+            Copy.priorityName l t.priority ++ ": " ++ String.join " / " (List.map (Copy.duration l) [ t.first, t.next, t.resolution ])
+    in
+    Card.view
+        [ Card.title plan.name
+        , Card.headingLevel 2
+        , Card.actions
+            [ if plan.active then
+                Badge.status Theme.Success (Copy.p l "Aktiv" "Active")
+
+              else
+                Badge.status Theme.Neutral (Copy.p l "Av" "Off")
+            , Button.view [ Button.secondary, Button.small, Button.id ("sla-plan-edit-" ++ String.fromInt plan.id), Button.href (Link.internal (Route.href (Route.Sla (Plan plan.id)))), Button.ariaLabel (Copy.p l "Rediger " "Edit " ++ plan.name), Button.settings settings ] (Copy.p l "Rediger" "Edit")
             ]
         ]
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Text.paragraph
+                (if isLast then
+                    Copy.matches l Nothing plan
+
+                 else if plan.matchPlan == "" && plan.matchQueue == Nothing then
+                    Copy.p l "Gjelder alle saker" "Applies to every ticket"
+
+                 else
+                    Copy.matches l (plan.matchQueue |> Maybe.map (\id -> nameIn id state.queues |> Maybe.withDefault ("#" ++ String.fromInt id))) plan
+                )
+            , Text.paragraph (Copy.p l "Åpningstider: " "Business hours: " ++ plan.calendarName)
+            , Text.caption (Copy.p l "Første svar / neste svar / løsning" "First response / next response / resolution")
+            , Layout.row [ Layout.gap 4, Layout.wrap ] (List.map (targetLine >> Text.secondary) plan.targets)
+            ]
+        ]
+
+
+calendarCard : Settings -> Sla.Calendar -> Html Msg
+calendarCard settings calendar =
+    let
+        l =
+            Settings.locale settings
+    in
+    Card.view
+        [ Card.title calendar.name
+        , Card.headingLevel 3
+        , Card.actions [ Button.view [ Button.secondary, Button.small, Button.id ("sla-calendar-edit-" ++ String.fromInt calendar.id), Button.href (Link.internal (Route.href (Route.Sla (Calendar calendar.id)))), Button.ariaLabel (Copy.p l "Rediger " "Edit " ++ calendar.name), Button.settings settings ] (Copy.p l "Rediger" "Edit") ]
+        ]
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Text.paragraph (Copy.hours l calendar.hours)
+            , Text.secondary (String.fromInt (List.length calendar.holidays) ++ Copy.p l " fridager" " holidays")
+            ]
+        ]
+
+
+overlays : Settings -> State -> List (Overlay Msg)
+overlays settings state =
+    let
+        l =
+            Settings.locale settings
+    in
+    [ ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.settings settings
+        , ConfirmDialog.message
+            (case state.count of
+                Just count ->
+                    Copy.p l
+                        (String.fromInt count ++ " aktive saker får avtale og frister regnet ut på nytt fra avtalene og kalenderne slik de er nå. Løste og lukkede saker endres ikke.")
+                        (String.fromInt count ++ " active tickets get their plan and due times worked out again from the plans and calendars as they are now. Solved and closed tickets do not change.")
+
+                Nothing ->
+                    Copy.p l "Teller aktive saker …" "Counting active tickets …"
+            )
+        , ConfirmDialog.confirmLabel (Copy.p l "Regn ut på nytt" "Recalculate")
+        , ConfirmDialog.confirmDisabled (state.count == Nothing)
+        , ConfirmDialog.onConfirm Recalculate
+        , ConfirmDialog.onCancel CancelRecalculate
+        ]
+        state.confirm
+        (Copy.p l "Regne ut aktive saker på nytt?" "Recalculate active tickets?")
+    ]

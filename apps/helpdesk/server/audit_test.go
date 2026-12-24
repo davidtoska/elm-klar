@@ -19,7 +19,10 @@ func TestEveryWriteIsAudited(t *testing.T) {
 		{agent, "POST", "/api/views", map[string]any{"name": "Mine", "params": "status=open"}, "view.create"},
 		{lead, "POST", "/api/tags", map[string]any{"name": "newtag", "color": "info"}, "tag.create"},
 		{lead, "POST", "/api/macros", map[string]any{"name": "Audit macro", "body": "x"}, "macro.create"},
-		{lead, "PUT", "/api/sla", map[string]any{"items": []Policy{{"low", 60, 600}, {"normal", 30, 300}, {"high", 20, 200}, {"urgent", 10, 100}}}, "sla.update"},
+		{lead, "PUT", "/api/sla/plans/3", slaPlansOf(t, lead)[2].input(), "sla.plan"},
+		{lead, "PUT", "/api/sla/plans/order", map[string]any{"ids": []int{2, 1, 3}}, "sla.order"},
+		{lead, "PUT", "/api/calendars/1", map[string]any{"version": 1, "hours": []hoursJSON{{1, 0, 1440}}, "holidays": []Holiday{}}, "sla.calendar"},
+		{lead, "POST", "/api/sla/recalculate", map[string]any{}, "sla.recalculate"},
 	}
 	for _, s := range steps {
 		before := count(t, e, `SELECT COUNT(*) FROM klar_audit`)
@@ -34,8 +37,5 @@ func TestEveryWriteIsAudited(t *testing.T) {
 	lead.get("/api/audit?action=macro.create", &log)
 	if log.Total != 1 || log.Items[0].User != "Leon Berg" {
 		t.Fatalf("audit list: %+v", log)
-	}
-	if status, body := lead.write("PUT", "/api/sla", map[string]any{"items": []Policy{{"low", 600, 60}, {"normal", 30, 300}, {"high", 20, 200}, {"urgent", 10, 100}}}); status != 422 || fieldsOf(t, body)["low.resolutionMinutes"] == "" {
-		t.Fatalf("sla validation: %d %s", status, body)
 	}
 }

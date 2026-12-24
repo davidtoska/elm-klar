@@ -71,6 +71,7 @@ var queueNotes = []string{"Invoices, refunds and payment problems", "Bugs, outag
 var tagNames = []string{"bug", "feature-request", "vip", "refund", "outage", "how-to", "security", "billing-error", "onboarding", "churn-risk", "integration", "data-request"}
 var tagColors = []string{"danger", "info", "warning", "neutral", "danger", "neutral", "warning", "warning", "success", "danger", "info", "neutral"}
 
+// slaDefaults shape how long the seeded tickets took; the plans of sla_seed.go judge them.
 var slaDefaults = []struct {
 	priority        string
 	first, resolves int
@@ -151,9 +152,6 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		}
 		for i, t := range tagNames {
 			must(tx.Exec(`INSERT INTO tags(id,name,color) VALUES(?,?,?)`, i+1, t, tagColors[i]))
-		}
-		for _, p := range slaDefaults {
-			must(tx.Exec(`INSERT INTO sla_policies(priority,first_response_minutes,resolution_minutes) VALUES(?,?,?)`, p.priority, p.first, p.resolves))
 		}
 		if err := seedTopics(tx); err != nil {
 			panic(err)

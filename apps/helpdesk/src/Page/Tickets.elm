@@ -112,7 +112,7 @@ type Msg
 
 init : State
 init =
-    { list = (ServerList.init "tickets" []).state
+    { list = (ServerList.init "tickets" []).state |> ServerList.setDefaultSort [ ( Table.columnId "created", Table.Descending ) ] |> .state
     , ready = False
     , waiting = Nothing
     , queues = Remote.NotAsked
@@ -210,6 +210,14 @@ refresh context address state =
         ( state, Cmd.none, Nothing )
 
 
+{-| Does the list already say what this address asks for? Before the first request a person
+may be typing in the search field: that list is kept, not made again from the address.
+-}
+asKept : String -> State -> Bool
+asKept address state =
+    String.isEmpty address || address == query state
+
+
 {-| Everything the filters need has answered (or failed): the first request can go.
 -}
 settled : State -> Bool
@@ -233,15 +241,17 @@ start context address state =
         views =
             Remote.withDefault [] state.viewRows |> List.filterMap (Saved.toSavedView (Fields.fields l (options state)))
 
-        sorted =
-            (ServerList.init "tickets" views).state
-                |> ServerList.setDefaultSort [ ( Table.columnId "created", Table.Descending ) ]
+        withViews =
+            (ServerList.setViews views state.list).state
 
         fromAddress =
-            ServerList.fromQueryString address sorted.state
+            ServerList.fromQueryString address withViews
 
         plan =
-            if List.isEmpty fromAddress.requests then
+            if asKept address state then
+                ServerList.refresh withViews
+
+            else if List.isEmpty fromAddress.requests then
                 ServerList.refresh fromAddress.state
 
             else
@@ -729,7 +739,6 @@ view context state =
             ([ Table.columns (Fields.columns settings)
              , Table.rowId Ids.int .id
              , Table.rowLabel (\t -> "#" ++ String.fromInt t.id ++ " " ++ t.subject)
-             , Table.searchable
              , Table.searchPlaceholder (Copy.searchTickets l)
              , Table.ariaLabel (Copy.ticketList l)
              , Table.pageSizes [ 25, 50, 100 ]
@@ -739,8 +748,15 @@ view context state =
              , Table.rowActions (Controls.rowMenu l)
              , Table.toolbarActions (Controls.exportLink context state.lastUrl)
              ]
+                ++ (if Maybe.map (\address -> asKept address state) state.waiting |> Maybe.withDefault True then
+                        [ Table.searchable ]
+
+                    else
+                        -- The search of the address is about to replace what is typed here.
+                        []
+                   )
                 ++ (if canBulk then
-                        [ Table.maxSelection 5000, Table.bulkActions (mergeTwo context state ++ [ bulkMenu context state ]) ]
+                        [ Table.maxSelection 5000, Table.bulkActions (Controls.mergeTwo context (Table.selectedIds Ids.int (ServerList.table state.list)) ++ [ bulkMenu context state ]) ]
 
                     else
                         []
@@ -748,25 +764,6 @@ view context state =
             )
             tickets
         ]
-
-
-{-| S31: with exactly two rows selected, a "Merge" link: the newer ticket into the older one.
--}
-mergeTwo : Context -> State -> List (Html Msg)
-mergeTwo context state =
-    case List.sort (Table.selectedIds Ids.int (ServerList.table state.list)) of
-        [ older, newer ] ->
-            if context.can "ticket.merge" then
-                [ Link.view [ Link.id "bulk-merge", Link.settings context.settings ]
-                    (Link.internal (Route.href (Route.TicketMerge newer (Just older))))
-                    (Locale.pick (Settings.locale context.settings) { nb = "Slå sammen", en = "Merge" })
-                ]
-
-            else
-                []
-
-        _ ->
-            []
 
 
 bulkMenu : Context -> State -> Html Msg

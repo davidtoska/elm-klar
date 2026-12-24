@@ -57,6 +57,7 @@ import Page.Tickets
 import Page.Views
 import Palette
 import Route exposing (Route(..))
+import Route.Sla
 import Types exposing (Model, Msg(..), Session(..), seed)
 
 
@@ -105,7 +106,7 @@ navigation settings can inboxCount =
 
         administration =
             [ ( Macros, SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
-            , ( Sla, SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla } |> SideNav.withIcon Icon.shieldCheck )
+            , ( slaHome, SideNav.item routeIds { key = slaHome, label = Route.title l slaHome, href = Route.href slaHome } |> SideNav.withIcon Icon.shieldCheck )
             , ( Automations, SideNav.item routeIds { key = Automations, label = Route.title l Automations, href = Route.href Automations } |> SideNav.withIcon Icon.zap )
             , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
             , ( Users, SideNav.item routeIds { key = Users, label = Route.title l Users, href = Route.href Users } |> SideNav.withIcon Icon.users )
@@ -178,9 +179,14 @@ canDo model permission =
             True
 
 
+slaHome : Route
+slaHome =
+    Sla Route.Sla.Overview
+
+
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Queues, Tags, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, slaHome, Automations, Audit, Users, Roles, Queues, Tags, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -346,6 +352,9 @@ shellView model user =
                         AutomationRuns ->
                             Page.AutomationRuns.overlays model.settings model.automationRuns |> List.map (Overlay.map AutomationRunsMsg)
 
+                        Sla _ ->
+                            Page.Sla.overlays model.settings model.sla |> List.map (Overlay.map SlaMsg)
+
                         Kb _ ->
                             Page.Kb.overlays model.settings model.kb |> List.map (Overlay.map KbMsg)
 
@@ -450,8 +459,8 @@ allowedPage model user =
         Views ->
             Page.Views.view model.settings user model.views |> Html.map ViewsMsg
 
-        Sla ->
-            Page.Sla.view model.settings user model.sla |> Html.map SlaMsg
+        Sla place ->
+            Page.Sla.view (context model user) place model.sla |> Html.map SlaMsg
 
         Print _ ->
             Page.Print.view model.settings model.print |> Html.map PrintMsg

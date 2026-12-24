@@ -14,6 +14,7 @@ import Time
 {-| `state` is ok, atRisk, breached, paused, met or missed. `clock` names the running (or
 last) clock: firstResponse, nextResponse or resolution. `remainingMinutes` are business
 minutes at the moment of the answer, negative when late. `dueAt` is null while no clock runs.
+`resumesAt` is when a running clock moves again, while the desk is closed.
 -}
 type alias Sla =
     { state : String
@@ -24,6 +25,7 @@ type alias Sla =
     , planName : String
     , calendarName : String
     , asOf : Time.Posix
+    , resumesAt : Maybe Time.Posix
     }
 
 
@@ -33,7 +35,7 @@ type alias Chip =
 
 decoder : Decoder Sla
 decoder =
-    D.map8 Sla
+    D.map8 (\state clock dueAt remaining running planName calendarName asOf -> Sla state clock dueAt remaining running planName calendarName asOf)
         (D.field "state" D.string)
         (D.field "clock" D.string)
         (D.field "dueAt" (D.nullable (D.map Time.millisToPosix D.int)))
@@ -42,11 +44,13 @@ decoder =
         (D.field "planName" D.string)
         (D.field "calendarName" D.string)
         (D.field "asOf" (D.map Time.millisToPosix D.int))
+        |> D.andThen (\make -> D.map make (D.field "resumesAt" (D.nullable (D.map Time.millisToPosix D.int))))
 
 
 {-| Minutes between the server's answer and the browser's clock now. Outside 0 to 120 the
 two clocks disagree (a demo server runs under `--clock`), so nothing is counted: the
-live refresh brings a new answer within the hour anyway.
+live refresh brings a new answer within the hour anyway. Outside business hours no
+business minute passes either.
 -}
 elapsedSince : Maybe Time.Posix -> Sla -> Int
 elapsedSince now sla =
@@ -56,7 +60,7 @@ elapsedSince now sla =
                 minutes =
                     (Time.posixToMillis at - Time.posixToMillis sla.asOf) // 60000
             in
-            if minutes < 0 || minutes > 120 then
+            if minutes < 0 || minutes > 120 || sla.resumesAt /= Nothing then
                 0
 
             else

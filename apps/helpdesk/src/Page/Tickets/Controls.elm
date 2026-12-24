@@ -1,4 +1,4 @@
-module Page.Tickets.Controls exposing (exportLink, rowMenu, shareControl)
+module Page.Tickets.Controls exposing (exportLink, mergeTwo, rowMenu, shareControl)
 
 {-| Small controls of the ticket list: the share button of a saved view, the row menu and
 the export link.
@@ -47,6 +47,25 @@ shareControl context onShare active =
                     []
 
         Nothing ->
+            []
+
+
+{-| S31: with exactly two tickets selected, a "Merge" link: the newer into the older one.
+-}
+mergeTwo : Context -> List Int -> List (Html msg)
+mergeTwo context selected =
+    case List.sort selected of
+        [ older, newer ] ->
+            if context.can "ticket.merge" then
+                [ Link.view [ Link.id "bulk-merge", Link.settings context.settings ]
+                    (Link.internal (Route.href (Route.TicketMerge newer (Just older))))
+                    (Copy.p (Context.locale context) "Slå sammen" "Merge")
+                ]
+
+            else
+                []
+
+        _ ->
             []
 
 

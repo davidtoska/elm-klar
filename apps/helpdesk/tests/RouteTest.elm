@@ -2,6 +2,7 @@ module RouteTest exposing (suite)
 
 import Expect
 import Route exposing (Route(..))
+import Route.Sla
 import Test exposing (Test, describe, test)
 import Url
 
@@ -24,7 +25,9 @@ routes =
     , MacroNew
     , MacroEdit 7
     , Views
-    , Sla
+    , Sla Route.Sla.Overview
+    , Sla (Route.Sla.Plan 3)
+    , Sla (Route.Sla.Calendar 2)
     , Audit
     , Tickets ""
     , Tickets "status=open&page=2"
@@ -85,6 +88,6 @@ suite =
             \_ -> Route.key (Ticket 5) |> Expect.equal (Tickets "")
         , test "the administration pages and the new-ticket form name the permission they need" <|
             \_ ->
-                List.map Route.permission [ Macros, Sla, Audit, NewTicket, Dashboard, Tickets "", Ticket 3, Settings ]
+                List.map Route.permission [ Macros, Sla Route.Sla.Overview, Audit, NewTicket, Dashboard, Tickets "", Ticket 3, Settings ]
                     |> Expect.equal [ Just "macro.write", Just "sla.write", Just "audit.read", Just "ticket.create", Nothing, Nothing, Nothing, Nothing ]
         ]

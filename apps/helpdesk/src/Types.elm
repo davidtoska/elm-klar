@@ -72,6 +72,7 @@ type Source
     | CustomerFormSource
     | OrganisationFormSource
     | ArticleFormSource
+    | SlaFormSource
 
 
 type alias Model =

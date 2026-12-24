@@ -121,3 +121,26 @@ test('U1 Customer page: tiles, tabs and the notes edit; the 120-character name d
   }
   assert.deepEqual(problems(page, /status of (422|401)/), []);
 });
+
+test('T2 Tickets: text typed in the search before the filters have loaded is kept and searched for', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  await asLead('/settings');
+  // The saved views answer late: the list waits for them before its first request.
+  await page.evaluate(`(() => {
+    const open = XMLHttpRequest.prototype.open; const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.__url = url; return open.call(this, method, url, ...rest); };
+    XMLHttpRequest.prototype.send = function (body) { if (/\\/api\\/views/.test(this.__url)) { window.__held = () => send.call(this, body); } else send.call(this, body); };
+  })()`);
+  await page.click('a[href="/tickets"]');
+  await page.wait('location.pathname === "/tickets" && !!document.querySelector("#tickets-search") && !!window.__held', 'the search field while the views are on their way');
+  await page.evaluate('document.querySelector("#tickets-search").focus()');
+  await page.send('Input.insertText', { text: 'export' });
+  await page.evaluate('window.__held()');
+  await page.wait('new URLSearchParams(location.search).get("search") === "export"', 'the search in the address');
+  assert.equal(await page.evaluate('document.querySelector("#tickets-search").value'), 'export', 'the text is still in the field');
+  assert.equal(await page.evaluate('document.activeElement.id'), 'tickets-search', 'the focus is still in the field');
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const total = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=25&q=export')).body.total;
+  await page.wait(`new RegExp("\\\\bof\\\\s+${total}\\\\b").test(document.body.innerText)`, `the footer to say of ${total}`);
+  assert.deepEqual(problems(page, /status of 401/), []);
+});

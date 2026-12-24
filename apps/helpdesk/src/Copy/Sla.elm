@@ -65,6 +65,11 @@ dueAt l =
     p l "Frist" "Due"
 
 
+resumesAt : Locale -> String
+resumesAt l =
+    p l "Utenfor åpningstid, fortsetter" "Outside business hours, resumes"
+
+
 remaining : Locale -> String
 remaining l =
     p l "Igjen (arbeidstid)" "Left (business time)"

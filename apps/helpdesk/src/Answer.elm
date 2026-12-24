@@ -94,6 +94,7 @@ syncGuard model =
                 |> LeaveGuard.setDirty CustomerFormSource (Page.CustomerForm.isDirty model.customerForm)
                 |> LeaveGuard.setDirty OrganisationFormSource (Page.OrganisationForm.isDirty model.organisationForm)
                 |> LeaveGuard.setDirty ArticleFormSource (Page.Kb.isDirty model.kb)
+                |> LeaveGuard.setDirty SlaFormSource (Page.Sla.isDirty model.sla)
     }
 
 
@@ -106,7 +107,7 @@ withExpiry cmd model =
             resetSession (Just (Copy.signedOutNotice (locale model))) model
     in
     -- A form someone was filling in is kept: after signing in again the draft is still there.
-    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, organisationForm = model.organisationForm, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
+    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, organisationForm = model.organisationForm, sla = Page.Sla.keepDraft model.sla, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
 
 
 {-| A page of the older kind answers `Stay` or `Expired`.
@@ -138,7 +139,11 @@ following out cmd model =
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href route) ] )
 
         Just (Context.Notify tone text) ->
-            ( { model | notice = Just ( tone, text ) }, cmd )
+            let
+                ( live, toast ) =
+                    Live.notify tone text model.live
+            in
+            ( { model | live = live }, Cmd.batch [ cmd, Cmd.map LiveMsg toast ] )
 
 
 fromMacros : ( Page.Macros.State, Cmd Page.Macros.Msg, Page.Macros.Out ) -> Model -> ( Model, Cmd Msg )
@@ -219,9 +224,9 @@ setNotificationKind kind on model =
             ( model, Cmd.none )
 
 
-fromSla : ( Page.Sla.State, Cmd Page.Sla.Msg, Page.Sla.Out ) -> Model -> ( Model, Cmd Msg )
+fromSla : ( Page.Sla.State, Cmd Page.Sla.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
 fromSla ( state, cmd, out ) model =
-    staying (out == Page.Sla.Expired) (Cmd.map SlaMsg cmd) { model | sla = state }
+    following out (Cmd.map SlaMsg cmd) (syncGuard { model | sla = state })
 
 
 fromAdmin : ( Page.Admin.State, Cmd Page.Admin.Msg, Page.Admin.Out ) -> Model -> ( Model, Cmd Msg )
@@ -400,7 +405,7 @@ resetSession notice model =
         , customer = Page.Customer.init
         , inbox = Page.Inbox.init
         , macroPage = Page.Macros.init
-        , sla = Page.Sla.init
+        , sla = Page.Sla.init (locale model)
         , views = Page.Views.init
         , audit = Page.Audit.init
         , admin = Page.Admin.init (locale model)
@@ -478,6 +483,12 @@ fromGuard inner model =
 
                     else
                         next.organisationForm
+                , sla =
+                    if List.member SlaFormSource givenUp then
+                        Page.Sla.init l
+
+                    else
+                        next.sla
                 , kb =
                     if List.member ArticleFormSource givenUp then
                         Page.Kb.init l

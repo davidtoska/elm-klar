@@ -137,8 +137,8 @@ loadAllowed user model =
         Views ->
             fromViews (Page.Views.open model.settings (Page.Tickets.query model.tickets) model.views) model
 
-        Sla ->
-            fromSla (Page.Sla.open model.settings model.sla) model
+        Sla place ->
+            fromSla (Page.Sla.open ctx place model.sla) model
 
         Kb selected ->
             openKb (Page.Kb.openList ctx selected model.kb) model

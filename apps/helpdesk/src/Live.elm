@@ -8,6 +8,7 @@ module Live exposing
     , demoNewTicket
     , init
     , mark
+    , notify
     , offlineBanner
     , overlays
     , refreshFeed
@@ -400,11 +401,32 @@ expiredOr error =
         Quiet
 
 
+{-| What a page wants said, whatever page is open.
+-}
+notify : Theme.Tone -> String -> State -> ( State, Cmd Msg )
+notify tone text state =
+    let
+        ( next, cmd, _ ) =
+            toast tone text state Cmd.none
+    in
+    ( next, cmd )
+
+
 toast : Theme.Tone -> String -> State -> Cmd Msg -> ( State, Cmd Msg, Out )
 toast tone text state more =
     let
         ( toasts, cmd ) =
-            Toast.push [ Toast.tone tone, Toast.message text, Toast.duration 6000 ] state.toasts
+            Toast.push
+                [ Toast.tone tone
+                , Toast.message text
+                , -- A failure stays until it is read.
+                  if tone == Theme.Danger then
+                    Toast.sticky
+
+                  else
+                    Toast.duration 6000
+                ]
+                state.toasts
     in
     ( { state | toasts = toasts }, Cmd.batch [ Cmd.map ToastMsg cmd, more ], Quiet )
 
