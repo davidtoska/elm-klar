@@ -10,9 +10,13 @@ import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
 import Page.Audit as Audit
+import Page.Dashboard as Dashboard
+import Page.DashboardEdit as DashboardEdit
+import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
 import Page.Incidents as Incidents
@@ -73,6 +77,10 @@ type Page
     | PrintPostmortemPage PrintPostmortem.Model
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
+    | DashboardEditPage DashboardEdit.Model
+    | DashboardPage Dashboard.Model
+    | DashboardsPage Dashboards.Model
+    | ExplorePage ExplorePage.Model
     | PolicyFormPage PolicyForm.Model
     | ScheduleFormPage ScheduleForm.Model
     | SchedulePage Schedule.Model
@@ -116,6 +124,10 @@ type Msg
     | PrintPostmortemMsg PrintPostmortem.Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
+    | DashboardEditMsg DashboardEdit.Msg
+    | DashboardMsg Dashboard.Msg
+    | DashboardsMsg Dashboards.Msg
+    | ExploreMsg ExplorePage.Msg
     | PolicyFormMsg PolicyForm.Msg
     | ScheduleFormMsg ScheduleForm.Msg
     | ScheduleMsg Schedule.Msg

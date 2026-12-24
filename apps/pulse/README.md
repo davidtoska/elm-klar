@@ -35,6 +35,10 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Slice X13 (24 Dec 2026)
+
+X13 adds the metric explorer (`/explore`) and the dashboards (`/dashboards`, `/dashboards/:id`, `/dashboards/:id/edit`; `g d`). A panel is a query of `GET /metrics/query` with a way to draw it: lines, areas, stacked bars, one number, a gauge, a heat map or a ranking. `src/Explore.elm` holds the query, its address and what a chart shows of an answer; `Ui/PanelChart.elm` draws it; `Page/Dashboard/Board.elm` gives each panel its own request and failure, for the page and for the editor's preview. Server: `dashboards.go`, migration 12, seed area 12 (seven dashboards; "Platform overview" has every kind). Tests: `dashboards_test.go` (5), `tests/ExploreTest.elm` (6), browser file `browser-dashboards.test.mjs` (4).
+
 ## Slice X15 (24 Dec 2026)
 
 X15 adds the editors of screen 24: `/oncall/schedules/new` and `/oncall/schedules/:id/edit` (layers as rows: first day, handoff, repeat, people and their order, a daily window), and `/oncall/policies/new` and `/oncall/policies/:id/edit` (levels as rows). The routes behind them are from S15. `src/Rotation.elm` decides which repeats are rotations and counts the handoffs of the preview as the server does. Tests: `oncall_edit_test.go` (2), `tests/RotationTest.elm` (13), `tests/OnCallFormsTest.elm` (9), browser file `browser-rotation.test.mjs` (4: a rotation against the server's shifts, a gap, a policy with a conflict, roles). `Pages.elm` is split: types in `Pages/Model.elm`, drawing in `Pages/View.elm`.

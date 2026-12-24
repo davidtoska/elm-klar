@@ -42,6 +42,10 @@ type Route
     | ActionItems
     | PrintPostmortem Int
     | OnCall
+    | Explore
+    | Dashboards
+    | DashboardEdit Int
+    | Dashboard Int
     | ScheduleNew
     | ScheduleEdit Int
     | PolicyNew
@@ -102,6 +106,10 @@ parser =
         , Parser.map Status (Parser.s "status")
         , Parser.map StatusPage (Parser.s "status-page")
         , Parser.map OnCall (Parser.s "oncall")
+        , Parser.map Explore (Parser.s "explore")
+        , Parser.map Dashboards (Parser.s "dashboards")
+        , Parser.map DashboardEdit (Parser.s "dashboards" </> Parser.int </> Parser.s "edit")
+        , Parser.map Dashboard (Parser.s "dashboards" </> Parser.int)
         , Parser.map ScheduleNew (Parser.s "oncall" </> Parser.s "schedules" </> Parser.s "new")
         , Parser.map ScheduleEdit (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int </> Parser.s "edit")
         , Parser.map PolicyNew (Parser.s "oncall" </> Parser.s "policies" </> Parser.s "new")
@@ -218,6 +226,18 @@ href route =
 
         OnCall ->
             "/oncall"
+
+        Explore ->
+            "/explore"
+
+        Dashboards ->
+            "/dashboards"
+
+        DashboardEdit id ->
+            "/dashboards/" ++ String.fromInt id ++ "/edit"
+
+        Dashboard id ->
+            "/dashboards/" ++ String.fromInt id
 
         ScheduleNew ->
             "/oncall/schedules/new"
@@ -360,6 +380,18 @@ permission route =
         OnCall ->
             Just "oncall.read"
 
+        Explore ->
+            Just "metrics.read"
+
+        Dashboards ->
+            Just "dashboard.read"
+
+        DashboardEdit _ ->
+            Just "dashboard.edit"
+
+        Dashboard _ ->
+            Just "dashboard.read"
+
         ScheduleNew ->
             Just "oncall.edit"
 
@@ -498,6 +530,18 @@ key route =
         OnCall ->
             "oncall"
 
+        Explore ->
+            "explore"
+
+        Dashboards ->
+            "dashboards"
+
+        DashboardEdit _ ->
+            "dashboards"
+
+        Dashboard _ ->
+            "dashboards"
+
         ScheduleNew ->
             "oncall"
 
@@ -625,6 +669,18 @@ title locale route =
 
         OnCall ->
             pick "On call" "Vakt"
+
+        Explore ->
+            pick "Metric explorer" "Måleutforsker"
+
+        Dashboards ->
+            pick "Dashboards" "Dashbord"
+
+        DashboardEdit _ ->
+            pick "Edit dashboard" "Rediger dashbord"
+
+        Dashboard _ ->
+            pick "Dashboard" "Dashbord"
 
         ScheduleNew ->
             pick "New schedule" "Ny vaktplan"

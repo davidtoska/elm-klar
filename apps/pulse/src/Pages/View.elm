@@ -14,9 +14,13 @@ import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
 import Page.Audit as Audit
+import Page.Dashboard as Dashboard
+import Page.DashboardEdit as DashboardEdit
+import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
 import Page.Incidents as Incidents
@@ -77,6 +81,15 @@ subscriptions page =
 
         TailPage model ->
             Sub.map TailMsg (Tail.subscriptions model)
+
+        ExplorePage model ->
+            Sub.map ExploreMsg (ExplorePage.subscriptions model)
+
+        DashboardPage model ->
+            Sub.map DashboardMsg (Dashboard.subscriptions model)
+
+        DashboardEditPage model ->
+            Sub.map DashboardEditMsg (DashboardEdit.subscriptions model)
 
         IncidentPage _ ->
             Sub.map IncidentMsg Incident.subscriptions
@@ -187,6 +200,18 @@ view ctx page =
         PolicyFormPage model ->
             Just (mapParts PolicyFormMsg (PolicyForm.view ctx model))
 
+        ExplorePage model ->
+            Just (mapParts ExploreMsg (ExplorePage.view ctx model))
+
+        DashboardsPage model ->
+            Just (mapParts DashboardsMsg (Dashboards.view ctx model))
+
+        DashboardPage model ->
+            Just (mapParts DashboardMsg (Dashboard.view ctx model))
+
+        DashboardEditPage model ->
+            Just (mapParts DashboardEditMsg (DashboardEdit.view ctx model))
+
         OnCallPage model ->
             Just (mapParts OnCallMsg (OnCallNow.view ctx model))
 
@@ -277,6 +302,9 @@ shortcuts ctx wrap page =
 
         InboxPage _ ->
             Inbox.shortcuts ctx (InboxMsg >> wrap)
+
+        DashboardEditPage model ->
+            DashboardEdit.shortcuts ctx (DashboardEditMsg >> wrap) model
 
         StatusEditorPage model ->
             StatusEditor.shortcuts ctx (StatusEditorMsg >> wrap) model

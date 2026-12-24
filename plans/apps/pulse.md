@@ -2079,7 +2079,7 @@ the order in which the slice lists its work.
   Done when: `TestSloBudget`, `TestBurnRate`, `TestBurnRateRuleFires` pass with
   hand-computed numbers in the test; the detail's budget in minutes equals the API's;
   "Create burn-rate alert" opens the rule editor with the condition filled.
-- [ ] X13 Metric explorer and dashboards. Needs S8. Migration `dashboards`,
+- [x] HASH (24 Dec: migration 12, seed area 12, `Explore.elm`, `Ui/PanelChart.elm`; browser-dashboards 4/4) X13 Metric explorer and dashboards. Needs S8. Migration `dashboards`,
   `dashboards.go`, seven seeded dashboards. Client: screen 27.
   Done when: J17 and `TestDashboardPanelLimit` pass; every panel kind draws on
   "Platform overview"; a panel's failure does not blank the others.
@@ -2088,7 +2088,7 @@ the order in which the slice lists its work.
   Done when: J18, `TestErrorRegression`, `TestErrorIntroducedIn` pass; the group's event
   count equals the number of log lines with its fingerprint in the kept window; the
   trace is drawn with the in-app frame highlighted.
-- [x] HASH (24 Dec: the four routes of screen 24, `Rotation.elm`; browser-rotation 4/4) X15 Rotation and policy editors. Needs S20. Screen 24.
+- [x] 70910985 (24 Dec: the four routes of screen 24, `Rotation.elm`; browser-rotation 4/4) X15 Rotation and policy editors. Needs S20. Screen 24.
   Done when: `Shifts.rotationOf` has 8 elm-test cases; a monthly pattern is refused at
   the picker's row before Save; the rotation preview marks the days the server's shifts
   start on; a saved schedule with a gap shows the warning list.

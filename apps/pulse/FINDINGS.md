@@ -194,6 +194,16 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
 - `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.
 
+## X13 (24 Dec 2026)
+
+- `Chart.maxLabels` below the default makes a line chart over times wider than its box: each label's box is as wide as its share of the axis and the last one is centred on the right edge, so at 6 labels on a 1,000 px chart the page scrolls sideways (measured: 1105 of 1038 px). `Ui/PanelChart.elm` uses it on narrow panels only (KLAR GAP).
+- With the default labels the times of a line chart on a phone read "12:...": no count of labels fits every width.
+- `Chart.gauge` with `thresholds` draws each border between two zones as a thin line from the middle of the circle, across the number's area, in light and dark mode. Left as it is.
+- `Chart.area` with several series fills each to the axis; `Chart.stacked` is for bars only and is ignored without a word on a line chart. The kind is called "Areas" for that reason.
+- `Chart` has eight colours and no way to say "the highest eight of 32": `Explore.chosen` cuts and the page says so under the chart.
+- A chart has no place for an action in its head, so "Explore" stands under each panel.
+- `Layout.columnSpan` with `columns` and `minColumn` did the whole responsive dashboard grid without a width in the model.
+
 ## X15 (24 Dec 2026)
 
 - `Spec.recurrence` with `Form.recurrencePicker` replaced the plan's `Dict` of picker states and `Form.outside`: one `checkFields` in the row's form refuses monthly rules at the row. G13 is half closed: the picker still offers Monthly, Yearly and an end that a rotation cannot have, and there is no attribute to leave them out.

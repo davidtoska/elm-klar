@@ -70,6 +70,7 @@ shortcuts settings messages pageKeys =
     , goTo 'm' Route.Postmortems (Route.title l Route.Postmortems)
     , goTo 't' Route.ActionItems (Route.title l Route.ActionItems)
     , goTo 'o' Route.OnCall (Route.title l Route.OnCall)
+    , goTo 'd' Route.Dashboards (Route.title l Route.Dashboards)
     , goTo 'f' Route.Search (Find.goToSearch l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
     , Shortcut.shortcut (Shortcut.char '?') (Copy.helpGroupGeneral l) (Copy.showShortcuts l) messages.openHelp
@@ -91,6 +92,11 @@ navigation ctx =
         (List.concat
             [ if ctx.can "service.read" then
                 [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server, item Route.Dependencies (Route.title l Route.Dependencies) Icon.server, item Route.Deploys (Route.title l Route.Deploys) Icon.zap ]
+
+              else
+                []
+            , if ctx.can "dashboard.read" then
+                [ item Route.Dashboards (Route.title l Route.Dashboards) Icon.grid, item Route.Explore (Route.title l Route.Explore) Icon.trendUp ]
 
               else
                 []

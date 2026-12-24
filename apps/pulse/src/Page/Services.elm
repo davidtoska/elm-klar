@@ -1,4 +1,4 @@
-module Page.Services exposing (Model, Msg, init, update, urlChanged, view)
+module Page.Services exposing (Model, Msg, fields, init, update, urlChanged, view)
 
 {-| Screen 3: the services list. A `ServerList` whose whole filter travels as `rule=` (plan 6.2),
 kept in the address so a view can be linked and survives a reload.

@@ -52,6 +52,10 @@ suite =
                 , PrintPostmortem 7
                 , PostmortemEdit 7
                 , ActionItems
+                , Explore
+                , Dashboards
+                , Dashboard 3
+                , DashboardEdit 3
                 , ScheduleNew
                 , ScheduleEdit 2
                 , PolicyNew

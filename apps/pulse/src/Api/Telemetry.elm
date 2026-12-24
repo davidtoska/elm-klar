@@ -11,6 +11,7 @@ module Api.Telemetry exposing
     , matrix
     , overviewDeploys
     , query
+    , queryBy
     , simulator
     , tile
     )
@@ -21,7 +22,9 @@ chart, the last deploys and the simulator. Requests are built here; the page kee
 
 import Api
 import Json.Decode as D
+import Json.Encode as E
 import Klar.Locale exposing (Locale)
+import Klar.Rule as Rule exposing (Rule)
 import Time
 import TimeRange exposing (Compare(..))
 import Url.Builder
@@ -97,6 +100,32 @@ type alias Query =
     { metric : String, unit : String, step : Int, times : List Time.Posix, series : List Series }
 
 
+{-| One metric of the services a rule names, in groups: the query of the explorer and of a dashboard's panel.
+-}
+queryBy :
+    Locale
+    -> { metric : String, agg : String, groupBy : String, scope : Rule, since : Int, until : Int, compare : TimeRange.Compare }
+    -> (Result Api.Failure Query -> msg)
+    -> Cmd msg
+queryBy locale request toMsg =
+    ask locale
+        ([ Url.Builder.string "metric" request.metric
+         , Url.Builder.string "agg" request.agg
+         , Url.Builder.string "groupBy" request.groupBy
+         , Url.Builder.int "since" request.since
+         , Url.Builder.int "until" request.until
+         , Url.Builder.string "compare" (TimeRange.compareCode request.compare)
+         ]
+            ++ (if Rule.isEmpty request.scope then
+                    []
+
+                else
+                    [ Url.Builder.string "rule" (E.encode 0 (Rule.encode request.scope)) ]
+               )
+        )
+        toMsg
+
+
 {-| One metric over the range for the services (all of them when the list is empty, summed into one series).
 -}
 query :
@@ -105,27 +134,31 @@ query :
     -> (Result Api.Failure Query -> msg)
     -> Cmd msg
 query locale request toMsg =
-    let
-        params =
-            [ Url.Builder.string "metric" request.metric
-            , Url.Builder.int "since" request.since
-            , Url.Builder.int "until" request.until
-            , Url.Builder.string "compare" (TimeRange.compareCode request.compare)
-            , Url.Builder.string "groupBy"
-                (if List.isEmpty request.services then
-                    "none"
+    ask locale
+        ([ Url.Builder.string "metric" request.metric
+         , Url.Builder.int "since" request.since
+         , Url.Builder.int "until" request.until
+         , Url.Builder.string "compare" (TimeRange.compareCode request.compare)
+         , Url.Builder.string "groupBy"
+            (if List.isEmpty request.services then
+                "none"
 
-                 else
-                    "service"
-                )
-            ]
-                ++ (if List.isEmpty request.services then
-                        []
+             else
+                "service"
+            )
+         ]
+            ++ (if List.isEmpty request.services then
+                    []
 
-                    else
-                        [ Url.Builder.string "services" (String.join "," request.services) ]
-                   )
-    in
+                else
+                    [ Url.Builder.string "services" (String.join "," request.services) ]
+               )
+        )
+        toMsg
+
+
+ask : Locale -> List Url.Builder.QueryParameter -> (Result Api.Failure Query -> msg) -> Cmd msg
+ask locale params toMsg =
     Api.get locale
         ("/metrics/query" ++ Url.Builder.toQuery params)
         (D.map5 Query

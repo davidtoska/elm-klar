@@ -65,6 +65,7 @@ var seedAreas = []seedArea{
 	{9, "slos", "slos", seedSlos},
 	{10, "history", "incidents WHERE number<1000", seedHistory},
 	{11, "postmortems", "postmortems", seedPostmortems},
+	{12, "dashboards", "dashboards", seedDashboards},
 }
 
 // seedProgress receives one line per area; main prints them.

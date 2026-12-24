@@ -16,9 +16,13 @@ import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
 import Page.Audit as Audit
+import Page.Dashboard as Dashboard
+import Page.DashboardEdit as DashboardEdit
+import Page.Dashboards as Dashboards
 import Page.DeclareIncident as DeclareIncident
 import Page.Dependencies as Dependencies
 import Page.Deploys as Deploys
+import Page.Explore as ExplorePage
 import Page.Inbox as Inbox
 import Page.Incident as Incident
 import Page.Incidents as Incidents
@@ -155,6 +159,18 @@ open ctx route query =
         Route.PolicyEdit id ->
             PolicyForm.init ctx (Just id) |> step PolicyFormPage PolicyFormMsg
 
+        Route.Explore ->
+            ExplorePage.init ctx query |> step ExplorePage ExploreMsg
+
+        Route.Dashboards ->
+            Dashboards.init ctx |> step DashboardsPage DashboardsMsg
+
+        Route.Dashboard id ->
+            Dashboard.init ctx id query |> step DashboardPage DashboardMsg
+
+        Route.DashboardEdit id ->
+            DashboardEdit.init ctx id |> step DashboardEditPage DashboardEditMsg
+
         Route.OnCall ->
             OnCallNow.init ctx |> step OnCallPage OnCallMsg
 
@@ -259,6 +275,16 @@ urlChanged ctx route query page =
         ( PostmortemPage model, Route.Postmortem id ) ->
             if id == model.id then
                 Just ( page, Cmd.none, [] )
+
+            else
+                Nothing
+
+        ( ExplorePage model, Route.Explore ) ->
+            Just (ExplorePage.urlChanged ctx query model |> step ExplorePage ExploreMsg)
+
+        ( DashboardPage model, Route.Dashboard id ) ->
+            if id == model.id then
+                Just (Dashboard.urlChanged ctx query model |> step DashboardPage DashboardMsg)
 
             else
                 Nothing
@@ -388,6 +414,18 @@ update ctx msg page =
         ( PolicyFormMsg inner, PolicyFormPage model ) ->
             PolicyForm.update ctx inner model |> step PolicyFormPage PolicyFormMsg
 
+        ( ExploreMsg inner, ExplorePage model ) ->
+            ExplorePage.update ctx inner model |> step ExplorePage ExploreMsg
+
+        ( DashboardsMsg inner, DashboardsPage model ) ->
+            Dashboards.update ctx inner model |> step DashboardsPage DashboardsMsg
+
+        ( DashboardMsg inner, DashboardPage model ) ->
+            Dashboard.update ctx inner model |> step DashboardPage DashboardMsg
+
+        ( DashboardEditMsg inner, DashboardEditPage model ) ->
+            DashboardEdit.update ctx inner model |> step DashboardEditPage DashboardEditMsg
+
         ( OnCallMsg inner, OnCallPage model ) ->
             OnCallNow.update ctx inner model |> step OnCallPage OnCallMsg
 
@@ -475,6 +513,9 @@ isDirty page =
 
         PolicyFormPage model ->
             PolicyForm.isDirty model
+
+        DashboardEditPage model ->
+            DashboardEdit.isDirty model
 
         SchedulePage model ->
             Form.isDirty model.form

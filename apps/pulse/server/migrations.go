@@ -235,4 +235,17 @@ CREATE INDEX action_items_status ON action_items(status, due);
 CREATE INDEX action_items_due ON action_items(due, id);
 CREATE INDEX action_items_owner ON action_items(owner_id);
 CREATE INDEX action_items_postmortem ON action_items(postmortem_id);`},
+	{Version: 12, Name: "dashboards", SQL: `
+CREATE TABLE dashboards(id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  team_id INTEGER NOT NULL REFERENCES teams(id), owner_id INTEGER NOT NULL REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX dashboards_team ON dashboards(team_id);
+CREATE TABLE dashboard_stars(user_id INTEGER NOT NULL REFERENCES users(id),
+  dashboard_id INTEGER NOT NULL REFERENCES dashboards(id) ON DELETE CASCADE, PRIMARY KEY(user_id, dashboard_id));
+CREATE INDEX dashboard_stars_dashboard ON dashboard_stars(dashboard_id);
+CREATE TABLE panels(id INTEGER PRIMARY KEY, dashboard_id INTEGER NOT NULL REFERENCES dashboards(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, title TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN('line','area','bar','stat','gauge','heatmap','top')),
+  metric TEXT NOT NULL, agg TEXT NOT NULL CHECK(agg IN('sum','avg','max','min')), scope_json TEXT NOT NULL DEFAULT 'null',
+  group_by TEXT NOT NULL CHECK(group_by IN('service','team','tier','kind','none')), span INTEGER NOT NULL CHECK(span BETWEEN 1 AND 3));
+CREATE INDEX panels_dashboard ON panels(dashboard_id, position);`},
 }
