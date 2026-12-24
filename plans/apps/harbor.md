@@ -1747,7 +1747,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   browser J17, C11 extended to My work. Done when: those pass; Riley's API never returns an
   internal comment; the first shared post asks for confirmation naming the customer. Run:
   `-run 'TestWork|TestAlreadyDecided|TestInternalComments|TestSharedComment'`.
-- [x] **H27 Order entry, amendment, credit hold.** (No `Page/OrderNew.elm`: the short form is on the
+- [x] **H27 cee3f6a9 Order entry, amendment, credit hold.** (No `Page/OrderNew.elm`: the short form is on the
   order list and the lines are entered on the draft; J3 uses two sessions of Morgan, since only
   sales may write lines.) Goal: signature G. Needs: H26. Server:
   `create-direct`, `copy`, `amend-lines`, the credit rule at `confirm`, `release-credit`, the
