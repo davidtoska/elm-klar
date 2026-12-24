@@ -356,14 +356,20 @@ func (s *Server) bulkRun(c *Ctx, write bool) (any, error) {
 		}
 		op, _ = r.LastInsertId()
 	}
+	unprepare, err := prepareAll(c)
+	if err != nil {
+		return nil, err
+	}
+	defer unprepare()
 	projects := map[int64]*bulkProject{}
 	var skips skipper
 	var done []bulkChange
+	records, err := loadIssues(c.DB, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
-		before, err := loadIssue(c.DB, id)
-		if err != nil {
-			return nil, err
-		}
+		before := records[id]
 		pr := projects[before.Project]
 		if pr == nil {
 			pr = loadBulkProject(c.DB, before.Project)

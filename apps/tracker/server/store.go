@@ -175,6 +175,15 @@ INSERT INTO comment_fts(comment_fts) VALUES('rebuild');`},
 	// them away again and keeps the line that says what became of the file.
 	{Version: 14, Name: "imports", SQL: `CREATE TABLE imports(id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), user INTEGER NOT NULL REFERENCES users(id), file_name TEXT NOT NULL, columns TEXT NOT NULL, mapping TEXT NOT NULL, cells TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open' CHECK(state IN('open','done')), created INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '');
 CREATE INDEX imports_open ON imports(state, created_at);`},
+	// 15: indexes as measured at the full seed: the issue list and the activity feed read their order,
+	// their scope and their count from one index, and a release finds its issues.
+	{Version: 15, Name: "list_indexes", SQL: `DROP INDEX issues_updated_live;
+CREATE INDEX issues_updated_live ON issues(updated_at, id, project) WHERE deleted_at = '';
+DROP INDEX activity_at;
+CREATE INDEX activity_at ON activity(at, id, issue);
+CREATE INDEX issues_release_live ON issues(release) WHERE deleted_at = '' AND release IS NOT NULL;
+CREATE INDEX issues_epics_live ON issues(project) WHERE deleted_at = '' AND type = 'epic';
+CREATE INDEX issues_estimate_live ON issues(project, estimate) WHERE deleted_at='' AND has_estimate=1 AND type<>'epic';`},
 }
 
 // derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.

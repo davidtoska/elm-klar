@@ -10,6 +10,7 @@ module Copy.Frame exposing
     , goBacklog
     , goBoard
     , goDashboard
+    , goIssues
     , goProjects
     , goSprints
     , groupCreate
@@ -94,6 +95,11 @@ groupIssue l =
 goDashboard : Locale -> String
 goDashboard l =
     pick l "Go to the dashboard" "Gå til oversikten"
+
+
+goIssues : Locale -> String
+goIssues l =
+    pick l "Go to all issues" "Gå til alle saker"
 
 
 goBacklog : Locale -> String

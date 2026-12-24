@@ -369,3 +369,17 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - `DataGrid.setCells` with the file's unread texts and `Grid.rejected` for the server's own problems did the whole review: the typed columns mark "Blocker" by themselves. Two prices: the footer counts the unread texts as "Changed 3 cells" before the person has touched anything, and Mod+Z in a new grid takes them out one by one (the cell then holds nothing). Wanted: a way to give cells their first text that is neither a change nor undoable (`Grid.initialCells`). KLAR GAP, minor.
 - A `DataGrid` text column has no length rule and no width; a title is cut at about 170 px in a grid with room to spare on a wide screen. KLAR GAP, minor.
 - `Indicator.count` on a ghost icon button in an `AppShell` header sat half outside the page (the button is as tall as the header, the mark sticks out by half its size). `Indicator.round` pulls it in. DOCS, minor: the bell example, which is this case, should have `round`.
+
+## S27 Speed, embedding, clean-up (24 Dec 2026)
+
+Before this slice the list of all issues took 0.9 s for the first page and 1.9 s for the last at the full seed, the activity feed 2.2 and 5.7 s, the seed 43 s. After: 3 and 2 ms, 17 and 31 ms, 11.5 s. What it was:
+
+- KLAR-GO GAP, large: SQLite's page cache is left at its default of 2 MB a connection, and `database/sql` keeps two idle connections where klar opens four. A scan of 30 000 rows then reads the file again each time. `PRAGMA cache_size=-32768` on every connection made the same queries 3 to 8 times faster (a count over the list: 353 to 41 ms). The app holds all four connections at start and sets it (`warmPool`). Wanted in `openDB`: `_pragma=cache_size(-32768)` in the address and `SetMaxIdleConns(4)`. Every app with a large table gains.
+- KLAR-GO GAP: `List` runs the full `From` for the count and for the sort, so six joins are made for 30 000 rows to show 50. `pagedWide` pages the keys over the tables that the conditions and the order name, then reads the wide rows of the page. Wanted: `List.Wide` (the columns and tables of the page alone), or at least `List.CountFrom`.
+- `project IN (SELECT visible projects)` made SQLite start with the projects and sort all rows. `+i.project IN (...)` and an index on (updated_at, id, project) let it walk the order and stop.
+- A feed over 190 000 rows counts faster with "not one of the few hidden issues" than with "one of the 30 000 visible ones".
+- KLAR-GO GAP: `Ctx.DB` prepares every call anew. For a bulk change that is most of the time; `prepareAll` in `prepared.go` keeps one statement for each text. SQLite still prepares some again at each bind (`WHERE id=?` on a table with partial indexes); `id=+?` was twice as fast in a measurement.
+- The seed: the FTS triggers row by row were most of its time; the search index built at the end takes about 2 s.
+- `Config.Files` takes an `embed.FS` as it is: `TestEmbeddedClient` and the perf script run the program from an empty folder.
+- The audit log showed raw codes ("auth.login", "issue.update") for sign-ins and seeded rows. The seed now writes `update` as the application does, so the filter finds the rows, and the sign-in actions have names in both languages. The seed also told of changes "priority medium -> medium". Seed version 6: an old demo database needs `--reset-demo`.
+- `g l`, "Go to the backlog", led to a filtered issue list from before the backlog page existed; it opens the backlog now, and `g i` is all issues, as in the demo script.

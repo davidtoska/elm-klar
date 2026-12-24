@@ -33,7 +33,7 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	fs.StringVar(&o.host, "host", "127.0.0.1", "Loopback address to listen on")
 	fs.IntVar(&o.port, "port", 8805, "Port to listen on; 0 picks a free port")
 	fs.StringVar(&o.database, "db", "data/tracker.sqlite", "SQLite file (never reset by startup)")
-	fs.StringVar(&o.public, "public", "public", "Compiled Elm assets")
+	fs.StringVar(&o.public, "public", "", "Folder with the built client; empty means the files compiled into the program")
 	fs.BoolVar(&o.demo, "demo", false, "Seed an empty database with the demo company and list the demo users")
 	fs.StringVar(&o.seedSize, "seed-size", "full", "Size of the demo company: small or full")
 	fs.BoolVar(&o.simulate, "simulate", false, "Make the demo company move: one simulated event per interval (demo only)")
@@ -109,6 +109,7 @@ func main() {
 	stop := make(chan struct{})
 	defer close(stop)
 	go runSnapshotTicker(app.store.db, app.now, 10*time.Minute, stop, nil)
+	go app.runCleanup(time.Hour, stop)
 	if o.simulate {
 		go runTicker(app.app, app.now, o.simulateEvery, stop)
 	}

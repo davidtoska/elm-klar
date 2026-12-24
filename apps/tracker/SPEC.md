@@ -90,7 +90,7 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
 7c. Triage queue  [built, E2 (24 Dec 2026). `/triage` (needs `issue.edit`): a `WorkQueue` of the open untriaged issues in the person's
    projects, oldest first, eight at a time. The pane shows the description, saves priority, assignee and labels at once, and lists possible
    duplicates. Accept, close as duplicate and decline (with a reason) take the issue out and move on to the next. Keys: 1-4, a, l, Enter, d, x]
-7d. Import issues  [built, E6 (24 Dec 2026). `/import` (needs `issue.import`: leads and administrators; `g i`): a `Stepper` of four steps.
+7d. Import issues  [built, E6 (24 Dec 2026). `/import` (needs `issue.import`: leads and administrators; `g m`): a `Stepper` of four steps.
    File: the project and a CSV file (comma, semicolon or tab; at most 1 MB and 2 000 rows). Columns: which column fills title, description,
    type, priority, status, points, assignee, labels, start and due; names in English, Norwegian and from Jira are recognised, only the title
    is required. Review: every row in a `DataGrid`; a value that cannot be read keeps its text and is marked, a row can be corrected or

@@ -52,7 +52,7 @@ test('JE4 import: an unknown priority is corrected in the grid, and six issues a
   await signIn(page, server.url, people.ivar);
   await page.wait('!!document.querySelector("main")', 'the first page');
   await page.key('g');
-  await page.key('i');
+  await page.key('m');
   await heading('Import issues');
   await page.wait(`!!document.querySelector('nav a[href="/import"][aria-current]')`, 'the entry of the navigation');
   await page.click('#import-read');

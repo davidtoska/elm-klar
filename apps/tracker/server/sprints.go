@@ -63,12 +63,12 @@ func (s *Server) listSprints(c *Ctx) (any, error) {
 	w.in("s.state", csv(c, "state"))
 	// Active first, then planned, then closed; the newest start first (the negated julian day
 	// turns the one ascending direction of a sort key into a descending date), the newest id first.
-	l := klar.List{Columns: sprintColumns, From: sprintTables, Sort: "state", Key: "-s.id",
+	l := klar.List{Columns: "s.id", From: sprintTables, Sort: "state", Key: "-s.id",
 		Sorts: map[string]string{"state": "CASE s.state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, -julianday(s.start_date)"}}
 	w.into(&l)
-	page, err := paged(c, &l, func(rows *sql.Rows) (any, error) {
+	page, err := pagedWide(c, &l, sprintSelect+`WHERE s.id IN `, func(rows *sql.Rows) (int64, any, error) {
 		r, err := scanSprint(rows)
-		return &r, err
+		return r.ID, &r, err
 	})
 	if err != nil {
 		return nil, err

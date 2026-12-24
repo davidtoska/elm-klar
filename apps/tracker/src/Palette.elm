@@ -182,6 +182,9 @@ overlay ctx input model =
                 Dashboard ->
                     'd'
 
+                Issues ->
+                    'i'
+
                 Backlog ->
                     'l'
 
@@ -216,7 +219,7 @@ overlay ctx input model =
                     'k'
 
                 Import ->
-                    'i'
+                    'm'
 
         go target route label =
             if input.allowed route then
@@ -228,7 +231,8 @@ overlay ctx input model =
         navigation =
             List.filterMap identity
                 [ go Dashboard DashboardRoute (F.goDashboard l)
-                , go Backlog BacklogRoute (F.goBacklog l)
+                , go Issues BacklogRoute (F.goIssues l)
+                , go Backlog ProjectBacklogRoute (F.goBacklog l)
                 , go Board BoardRoute (F.goBoard l)
                 , go Sprints (SprintsRoute Route.SprintsListing) (F.goSprints l)
                 , go Roadmap (ProjectsRoute (Route.ProjectsRoadmap "")) (R.goRoadmap l)

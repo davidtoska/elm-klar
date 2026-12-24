@@ -44,7 +44,7 @@ func scanAdminUser(rows interface{ Scan(...any) error }) (AdminUser, error) {
 
 func (s *Server) adminUsers(c *Ctx) (any, error) {
 	l := &klar.List{
-		Columns: adminUserColumns, From: `users u`, Sorts: userSorts, Sort: "name", Key: "u.id",
+		Columns: "u.id", From: `users u`, Sorts: userSorts, Sort: "name", Key: "u.id",
 	}
 	l.Where("u.workspace=?", c.User.Workspace)
 	klar.In(l, "u.role", csv(c, "role"))
@@ -52,7 +52,10 @@ func (s *Server) adminUsers(c *Ctx) (any, error) {
 		l.Where("u.active=?", v)
 	}
 	l.Search(c.Param("q"), "u.name", "u.email")
-	return paged(c, l, func(rows *sql.Rows) (any, error) { return scanAdminUser(rows) })
+	return pagedWide(c, l, `SELECT `+adminUserColumns+` FROM users u WHERE u.id IN `, func(rows *sql.Rows) (int64, any, error) {
+		u, err := scanAdminUser(rows)
+		return u.ID, u, err
+	})
 }
 
 func adminUserByID(db DB, workspace, id int64) (AdminUser, error) {

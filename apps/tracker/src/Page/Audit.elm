@@ -77,12 +77,12 @@ reloadMsg =
 
 entities : List String
 entities =
-    [ "issue", "comment", "project", "sprint", "label", "saved_view", "members", "workflow", "preferences", "user", "link", "report", "audit" ]
+    [ "issue", "comment", "project", "sprint", "label", "saved_view", "members", "workflow", "preferences", "user", "link", "attachment", "release", "import", "report", "audit" ]
 
 
 actions : List String
 actions =
-    [ "create", "update", "delete", "import", "export.csv", "board.override" ]
+    [ "create", "update", "delete", "restore", "purge", "triage", "import", "export.csv", "board.override" ]
 
 
 init : ( Model, Cmd Msg )

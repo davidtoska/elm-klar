@@ -23,7 +23,12 @@ func visibleProjects(c *Ctx, alias string) (string, []any) {
 // issueScope returns the condition every issue query adds, for the issues table under alias.
 func issueScope(c *Ctx, alias string) (string, []any) {
 	vis, args := visibleProjects(c, "v")
-	cond := alias + ".deleted_at = '' AND " + alias + ".project IN (SELECT v.id FROM projects v WHERE " + vis + ")"
+	cond := alias + ".deleted_at = ''"
+	if c.User.Role != roleAdmin {
+		// The + keeps SQLite from starting with the projects: nearly every one is visible, and the
+		// order or another condition has the better index.
+		cond += " AND +" + alias + ".project IN (SELECT v.id FROM projects v WHERE " + vis + ")"
+	}
 	if c.User.Role == roleGuest {
 		cond += " AND (" + alias + ".reporter=? OR " + alias + ".id IN (SELECT issue FROM watchers WHERE user=?))"
 		args = append(args, c.User.ID, c.User.ID)

@@ -1978,7 +1978,7 @@ The orchestrator does (collected here; a lane only reports under SHARED):
   `TestNorwegianMessages` covers one failing request per area file; `checkPage` returns
   no problem on any route; klar-lint has 0 errors and 0 warnings or verified markers.
 
-- [ ] S27 Performance, embed, hardening (sonnet). Needs: S26.
+- [x] 24 Dec 2026, HASH27 S27 Performance, embed, hardening (sonnet). Needs: S26.
   Work: `scripts/perf.mjs`; `TestListBudgets`, `TestDefaultListsUseIndexes`; indexes as
   measured (a new migration, never an edited one); `public/embed.go` and `--public`;
   idempotency rows older than 24 hours and (if E4 is built) trash older than 30 days
@@ -2042,7 +2042,7 @@ only when all eight others are ticked.
   same key) and `Link.download` rows. Tests: `TestAttachmentLimits`,
   `TestAttachmentVisibility`. Browser: JE5. Done when: both tests pass; JE5 passes; the
   full seed stays under 80 MB.
-- [x] 24 Dec 2026, HASH E6 Import (sonnet). Needs: S17. Order: last, only when E1-E5 and E7-E9 are ticked.
+- [x] 24 Dec 2026, 92a7a7e1 E6 Import (sonnet). Needs: S17. Order: last, only when E1-E5 and E7-E9 are ticked.
   Server: migration `imports`; preview and import (both through the write wrapper; all
   or nothing; at most 2 000 rows; "send to triage"). Client: `Page/Import.elm` (screen
   33). Tests: `TestImportPreviewReportsRows`, `TestImportAllOrNothing`,

@@ -3,8 +3,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,28 +72,59 @@ type issueRec struct {
 }
 
 func loadIssue(db DB, id int64) (*issueRec, error) {
-	var r issueRec
-	err := db.QueryRow(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.release,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, id).
-		Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Release, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	found, err := loadIssues(db, []int64{id})
+	if err != nil {
+		return nil, err
+	}
+	if found[id] == nil {
 		return nil, errMissing
 	}
-	if err != nil {
-		return nil, err
-	}
-	rows, err := db.Query(`SELECT l.name FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=? ORDER BY l.name`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n string
-		if err = rows.Scan(&n); err != nil {
+	return found[id], nil
+}
+
+// loadIssues reads the records of many issues, some hundred in each query: a bulk change over
+// 5 000 issues would otherwise make 10 000 queries before it has decided anything.
+func loadIssues(db DB, ids []int64) (map[int64]*issueRec, error) {
+	out := make(map[int64]*issueRec, len(ids))
+	for part := range slices.Chunk(ids, 500) {
+		in, args := "("+placeholders(len(part))+")", make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		rows, err := db.Query(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.release,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id IN `+in, args...)
+		if err != nil {
 			return nil, err
 		}
-		r.Labels = append(r.Labels, n)
+		for rows.Next() {
+			var r issueRec
+			if err = rows.Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Release, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[r.ID] = &r
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+		if rows, err = db.Query(`SELECT il.issue,l.name FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue IN `+in+` ORDER BY l.name`, args...); err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var name string
+			if err = rows.Scan(&id, &name); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if r := out[id]; r != nil {
+				r.Labels = append(r.Labels, name)
+			}
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
 	}
-	return &r, rows.Err()
+	return out, nil
 }
 
 func (r *issueRec) key() string { return fmt.Sprintf("%s-%d", r.project, r.Number) }
@@ -342,10 +373,15 @@ func changes(db DB, before, after *issueRec) [][3]string {
 	add("status", before.Status, after.Status)
 	add("priority", priorityNames[before.Priority], priorityNames[after.Priority])
 	add("estimate", strconv.Itoa(before.Estimate), strconv.Itoa(after.Estimate))
-	add("assignee", label(db, `SELECT name FROM users WHERE id=?`, before.Assignee), label(db, `SELECT name FROM users WHERE id=?`, after.Assignee))
-	add("sprint", label(db, `SELECT name FROM sprints WHERE id=?`, before.Sprint), label(db, `SELECT name FROM sprints WHERE id=?`, after.Sprint))
-	add("parent", label(db, `SELECT p.key||'-'||i.number FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, before.Par), label(db, `SELECT p.key||'-'||i.number FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, after.Par))
-	add("release", label(db, `SELECT name FROM releases WHERE id=?`, before.Release), label(db, `SELECT name FROM releases WHERE id=?`, after.Release))
+	named := func(field, query string, a, b sql.NullInt64) {
+		if a != b { // the names are read only when there is a change to tell about
+			add(field, label(db, query, a), label(db, query, b))
+		}
+	}
+	named("assignee", `SELECT name FROM users WHERE id=?`, before.Assignee, after.Assignee)
+	named("sprint", `SELECT name FROM sprints WHERE id=?`, before.Sprint, after.Sprint)
+	named("parent", `SELECT p.key||'-'||i.number FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, before.Par, after.Par)
+	named("release", `SELECT name FROM releases WHERE id=?`, before.Release, after.Release)
 	add("startDate", before.Start, after.Start)
 	add("dueDate", before.Due, after.Due)
 	add("labels", strings.Join(before.Labels, ", "), strings.Join(after.Labels, ", "))
@@ -386,13 +422,15 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	}
 	rec.Version = before.Version + 1
 	rec.Updated = stamp
-	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,has_estimate=CASE WHEN estimate<>? THEN ?>0 ELSE has_estimate END,estimate=?,assignee=?,sprint=?,parent=?,release=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=?`,
+	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,has_estimate=CASE WHEN estimate<>? THEN ?>0 ELSE has_estimate END,estimate=?,assignee=?,sprint=?,parent=?,release=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=+?`,
 		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, rec.Estimate, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
 	if err != nil {
 		return err
 	}
-	if err = writeLabels(db, rec); err != nil {
-		return err
+	if !slices.Equal(before.Labels, rec.Labels) {
+		if err = writeLabels(db, rec); err != nil {
+			return err
+		}
 	}
 	if err = syncSprintMembership(db, c, rec.ID, before.Sprint, rec.Sprint); err != nil {
 		return err

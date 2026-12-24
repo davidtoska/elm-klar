@@ -328,7 +328,6 @@ loadViews =
 
 
 {-| Where a `g` sequence goes: the project-bound ones need a current project, else the projects.
-`g l` is the open issues of the current project in All issues.
 -}
 addressOfTarget : Model -> Target -> String
 addressOfTarget model target =
@@ -346,7 +345,10 @@ addressOfTarget model target =
             Route.href (Maybe.map Navigation.home (sessionOf model) |> Maybe.withDefault DashboardRoute)
 
         Backlog ->
-            withProject (\key -> Route.issuesWhere [ ( "project", key ), ( "category", "open" ) ])
+            withProject (\_ -> Route.href ProjectBacklogRoute)
+
+        Issues ->
+            Route.href BacklogRoute
 
         Board ->
             withProject (\_ -> Route.href BoardRoute)

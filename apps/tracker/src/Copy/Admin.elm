@@ -362,6 +362,15 @@ entityName l entity =
         "import" ->
             pick l "Import" "Import"
 
+        "attachment" ->
+            pick l "File" "Fil"
+
+        "release" ->
+            pick l "Release" "Utgivelse"
+
+        "workspace" ->
+            pick l "Workspace" "Arbeidsområde"
+
         "notification-settings" ->
             pick l "Notification settings" "Varselinnstillinger"
 
@@ -389,6 +398,42 @@ actionName l action =
 
         "export.csv" ->
             pick l "Exported" "Eksportert"
+
+        "auth.login" ->
+            pick l "Signed in" "Logget inn"
+
+        "auth.logout" ->
+            pick l "Signed out" "Logget ut"
+
+        "auth.failed" ->
+            pick l "Failed sign-in" "Mislykket innlogging"
+
+        "auth.switch" ->
+            pick l "Switched demo person" "Byttet demoperson"
+
+        "bulk.undo" ->
+            pick l "Undid a bulk change" "Angret en masseendring"
+
+        "undo" ->
+            pick l "Undid a change" "Angret en endring"
+
+        "start" ->
+            pick l "Started" "Startet"
+
+        "close" ->
+            pick l "Closed" "Lukket"
+
+        "release" ->
+            pick l "Released" "Utgitt"
+
+        "reorder" ->
+            pick l "Reordered" "Endret rekkefølge"
+
+        "triage" ->
+            pick l "Triaged" "Triagert"
+
+        "seed" ->
+            pick l "Demo data written" "Demodata skrevet"
 
         "import" ->
             pick l "Imported" "Importert"

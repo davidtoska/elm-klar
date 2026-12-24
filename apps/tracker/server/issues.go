@@ -5,8 +5,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var priorityNames = []string{"", "low", "medium", "high", "urgent"}
@@ -151,9 +149,7 @@ func (s *Server) listIssues(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := klar.List{Columns: issueColumns, From: issueTables, Sorts: issueSorts, Sort: "updated", Desc: true, Key: "i.id"}
-	w.into(&l)
-	return paged(c, &l, func(rows *sql.Rows) (any, error) { return scanIssue(rows) })
+	return pagedIssues(c, w)
 }
 
 type IssueDetail struct {

@@ -4,12 +4,13 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"time"
 )
 
 // seedVersion is written to meta.seed_version. A database seeded by other code is never reset by
 // startup: with --demo the server prints the reset instruction and exits (checkSeedVersion).
-const seedVersion = "5"
+const seedVersion = "6"
 
 // seedConfig is the size of the demo company. Issues is the number of issues including the hand-written
 // core; the other numbers follow from it: the full size (30 000 issues) has 90 people, 12 projects,
@@ -153,19 +154,56 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 	}
 	defer tx.Rollback()
 	s.tx = tx
+	restore := s.quickWrites()
 	s.exec(`INSERT INTO workspaces(id,name) VALUES(1,'Northwind Labs')`)
 	s.people()
 	s.projectSet()
 	if s.err == nil {
 		s.makeIssues()
 	}
+	restore()
 	if s.err == nil {
 		s.finish()
 	}
+	s.exec(pageCache)
 	if s.err != nil {
 		return s.err
 	}
 	return tx.Commit()
+}
+
+// quickWrites makes the transaction fit for half a million rows: all of it stays in memory until
+// the commit, and the search index and the indexes of the largest tables are built once at the end
+// instead of row by row.
+// The function it returns puts both back.
+func (s *seeder) quickWrites() (restore func()) {
+	s.exec(`PRAGMA cache_size=-262144`)
+	rows, err := s.tx.Query(`SELECT name,sql FROM sqlite_master WHERE (type='trigger' AND name LIKE '%\_fts\_%' ESCAPE '\')
+ OR name IN('activity_at','activity_issue','watchers_user','issue_labels_label')`)
+	if err != nil {
+		s.err = err
+		return func() {}
+	}
+	defer rows.Close()
+	later := map[string]string{}
+	for rows.Next() {
+		var name, text string
+		if err = rows.Scan(&name, &text); err != nil {
+			s.err = err
+		}
+		later[name] = text
+	}
+	rows.Close()
+	for name, text := range later {
+		s.exec(`DROP ` + strings.Fields(text)[1] + ` ` + name) // CREATE TRIGGER ..., CREATE INDEX ...
+	}
+	return func() {
+		s.exec(`INSERT INTO issue_fts(issue_fts) VALUES('rebuild')`)
+		s.exec(`INSERT INTO comment_fts(comment_fts) VALUES('rebuild')`)
+		for _, text := range later {
+			s.exec(text)
+		}
+	}
 }
 
 // finish writes what follows from the issues: release links,

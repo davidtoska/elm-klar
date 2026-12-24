@@ -160,7 +160,7 @@ func weeklyCounts(c *Ctx, w *where, asOf string) ([]Week, error) {
 	if err = bucket(create, func(i, n int) { weeks[i].Created = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
 		return nil, err
 	}
-	closed := `SELECT CAST((julianday(substr(a.at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM activity a JOIN issues i ON i.id=a.issue JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=a.new_value` + andWhere(scope, `a.field='status' AND ws.category='done' AND a.at>=?`) + ` GROUP BY 1`
+	closed := `SELECT CAST((julianday(substr(a.at,1,10))-julianday(?))/7 AS INTEGER),count(*) FROM activity a CROSS JOIN issues i ON i.id=a.issue JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=a.new_value` + andWhere(scope, `a.field='status' AND ws.category='done' AND a.at>=?`) + ` GROUP BY 1`
 	if err = bucket(closed, func(i, n int) { weeks[i].Closed = n }, append(append([]any{startText}, w.args...), startText)...); err != nil {
 		return nil, err
 	}

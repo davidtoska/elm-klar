@@ -50,12 +50,19 @@ func (s *Server) issueActivity(c *Ctx) (any, error) {
 	return paged(c, &l, scanActivity)
 }
 
-// workspaceActivity is the feed of the whole workspace, newest first.
+// workspaceActivity is the feed of the whole workspace, newest first. It needs report.read, which
+// no customer has: a customer's narrower view of a project is not written here.
 func (s *Server) workspaceActivity(c *Ctx) (any, error) {
 	w := &where{}
-	w.scopeIssues(c, "i")
 	if v, ok := projectID(c.DB, c.Param("project")); ok {
-		w.add("i.project=?", v)
+		scope := &where{}
+		scope.scopeIssues(c, "i")
+		scope.add("i.project=?", v)
+		w.add("a.issue IN (SELECT i.id FROM issues i"+scope.sql()+")", scope.args...)
+	} else {
+		// Almost every issue is visible, so the few that are not make the smaller set to look in.
+		vis, args := visibleProjects(c, "v")
+		w.add("a.issue NOT IN (SELECT i.id FROM issues i WHERE i.deleted_at<>'' UNION ALL SELECT i.id FROM issues i WHERE i.project NOT IN (SELECT v.id FROM projects v WHERE "+vis+"))", args...)
 	}
 	if v := c.Param("actor"); v != "" {
 		if v == "me" {
@@ -65,6 +72,10 @@ func (s *Server) workspaceActivity(c *Ctx) (any, error) {
 	}
 	w.in("a.kind", csv(c, "kind"))
 	l := activityList()
+	l.Columns, l.From = "a.id", "activity a"
 	w.into(&l)
-	return paged(c, &l, scanActivity)
+	return pagedWide(c, &l, `SELECT `+activityColumns+` FROM `+activityTables+` WHERE a.id IN `, func(rows *sql.Rows) (int64, any, error) {
+		r, err := scanActivity(rows)
+		return r.(ActivityRow).ID, r, err
+	})
 }

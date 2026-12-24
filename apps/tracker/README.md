@@ -30,7 +30,8 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
-- **E6 (24 Dec 2026)**: import of issues from CSV (`/import`, `g i`; `server/import.go`, `import_parse.go`, `Page/Import.elm`, `Page/Import/Grid.elm`), for leads and administrators. `scripts/browser-import.test.mjs` corrects a cell in the grid and imports (JE4). The file from "Download CSV" of the issue list can be imported into another project.
+- **S27 (24 Dec 2026)**: speed, embedded client, clean-up. Lists read a page in two steps (`server/paging.go`), each connection has a 32 MB page cache (`connections.go`), migration 15 has the measured indexes, a bulk change prepares each statement once (`prepared.go`), the seed builds its indexes at the end, `cleanup.go` runs every hour, `public/embed.go`.
+- **E6 (24 Dec 2026)**: import of issues from CSV (`/import`, `g m`; `server/import.go`, `import_parse.go`, `Page/Import.elm`, `Page/Import/Grid.elm`), for leads and administrators. `scripts/browser-import.test.mjs` corrects a cell in the grid and imports (JE4). The file from "Download CSV" of the issue list can be imported into another project.
 - **E2 (24 Dec 2026)**: the triage queue `/triage` (`server/triage.go`, `Page/Triage.elm` on `WorkQueue`, `g t`, the count on the navigation entry from `/api/changes`), with possible duplicates ranked by the rare words two titles share. `scripts/browser-triage.test.mjs` works through issues with keys only (JE2).
 - **E7 (24 Dec 2026)**: full-text search (`server/fulltext.go`, migration 13). The probe passed: the SQLite of `modernc.org/sqlite` v1.61 has FTS5 with prefixes and `snippet()` (`TestFtsProbe`). `issue_fts` and `comment_fts` read from `issues` and `comments` and are kept in step by triggers. `/api/search` matches the start of words in title and description (all words must be there), and a key or number as far as it is typed; `q` of the issue list also finds a text inside a title, and the search page has a Comments tab. On the full seed (29 168 issues, 44 979 comments, 24 Dec 2026, one request each on a warm server): comments with "customer" 41 ms, "restart log" 4 ms, "the" (26 299 hits) 237 ms, issues with "checkout" 20 ms (`TestFullSeedSize` logs them).
 - **E8 (24 Dec 2026)**: lanes by assignee on the board (`server/board_lanes.go`, `Page/Board.elm`): an `Accordion` section per person with its own `Kanban`, the person's own lane first and open; case JE6 in `scripts/browser-board.test.mjs`.
@@ -95,7 +96,7 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--port` | `8805` | Port; `0` picks a free port and prints it |
 | `--host` | `127.0.0.1` | Loopback address only |
 | `--db` | `data/tracker.sqlite` | SQLite file |
-| `--public` | `public` | Compiled Elm assets |
+| `--public` | the files in the program | Folder with the built client. `npm start` gives `public`, so a new build of the client shows after a reload |
 | `--demo` | off | Seed an empty database; lists demo users at `/api/demo-users` and offers `POST /api/demo-session` (switch user without a password) |
 | `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
 | `--seed-size` | `full` | `small` (330 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
@@ -105,10 +106,48 @@ Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (klar-go, 600 000
 Go is found as in the other apps (`KLAR_GO`, the bundled toolchain or `go` on `PATH`).
 To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sqlite`.
 
+### Deploy
+
+One file is the whole application; the client is compiled into it:
+
+```sh
+npm run build                          # public/main.js first: it is embedded
+go build -o tracker.exe ./server
+./tracker.exe --port 8805 --db /srv/tracker/tracker.sqlite
+```
+
+The server binds to loopback only, so put a reverse proxy with TLS in front of it. Without `--demo` the
+database starts empty and the demo routes answer 404. Migrations run at start; back up by copying the file
+while the server is stopped. A request body is at most 1 MiB, an attached file 2 MB. Once an hour the server
+deletes for good what has been in the trash for 30 days (one audit row each), and forgets import files that
+were never imported and idempotency keys after 24 hours.
+
+### Speed (S27, 24 Dec 2026)
+
+`node scripts/perf.mjs` measures against the budgets of COMMON 2.6 and plan section 6 at the full seed (30 060
+issues, 190 000 activity rows), on the program with the embedded client. Median of seven, on a developer
+machine where other builds were running. All within budget:
+
+| What | ms | Budget |
+| --- | --- | --- |
+| First start with seeding; the database is 75 MB (budget 80) | 11 516 | 15 000 |
+| Start on an existing database | 341 | 2 000 |
+| All issues, first / last page | 3 / 2 | 100 / 250 |
+| All issues, `q=checkout` | 53 | 250 |
+| Activity, first / last page | 17 / 31 | 100 / 250 |
+| Issue detail; board; backlog of WEB | 14; 109; 98 | 60; 150; 200 |
+| Search in issues / comments | 8 / 20 | 150 |
+| Slowest Home tile (by status); slowest report (calendar, a month) | 108; 154 | 300 |
+| Bulk change of 4 314 issues, dry run / applied | 159 / 1 829 | 1 000 / 2 000 |
+| Workflow saved with 432 issues remapped (no open status of the seed holds the 3 000 of the plan) | 696 | 2 000 |
+| Sign in to Home drawn | 342 | 1 500 |
+| All issues from the navigation, rows drawn | 324 | 500 |
+
 ## Test and verify
 
 ```sh
-npm test               # go test ./server
+npm test               # go test ./server, with the full seed (TestListBudgets, TestDefaultListsUseIndexes, TestFullSeedSize); -short leaves it out
+node scripts/perf.mjs  # speed against the budgets, see above; needs npm run build first
 npm run test:elm       # elm-test --offline: 93 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm)
 npm run test:browser   # browser.test.mjs, browser-journeys.test.mjs and browser-board.test.mjs (J7); browser.test.mjs has 14 cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
 node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 12 cases: J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)

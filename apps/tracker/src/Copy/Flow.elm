@@ -148,7 +148,7 @@ trash l =
 
 trashHint : Locale -> String
 trashHint l =
-    pick l "Deleted issues, the newest first. A restored issue comes back with its comments and history." "Slettede saker, de nyeste først. En gjenopprettet sak kommer tilbake med kommentarer og historikk."
+    pick l "Deleted issues, the newest first. A restored issue comes back with its comments and history, and one that has been here for 30 days is deleted for good." "Slettede saker, de nyeste først. En gjenopprettet sak kommer tilbake med kommentarer og historikk, og en som har ligget her i 30 dager, slettes for godt."
 
 
 deletedAt : Locale -> String

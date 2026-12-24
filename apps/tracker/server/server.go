@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"klar-tracker/public"
+
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
@@ -41,15 +43,16 @@ type Server struct {
 }
 
 // newServer opens the database (never reset), brings its schema up to date and registers the
-// routes; demo registers the two demo-only routes (COMMON 1.5). public is the compiled client.
-func newServer(database, public string, demo bool) (*Server, error) {
+// routes; demo registers the two demo-only routes (COMMON 1.5). publicDir is the folder with the built client;
+// empty means the files compiled into the program.
+func newServer(database, publicDir string, demo bool) (*Server, error) {
 	s := &Server{demo: demo, now: time.Now}
 	if err := prepareOldSchema(database); err != nil {
 		return nil, err
 	}
-	var files fs.FS
-	if public != "" {
-		files = os.DirFS(public)
+	var files fs.FS = public.Files
+	if publicDir != "" {
+		files = os.DirFS(publicDir)
 	}
 	app, err := klar.Open(klar.Config[*Actor]{
 		Name:        "tracker",
@@ -62,6 +65,10 @@ func newServer(database, public string, demo bool) (*Server, error) {
 		Session:     func(c *Ctx) (any, error) { return s.sessionBody(c.DB, c.User) },
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err = warmPool(app.DB()); err != nil {
+		app.Close()
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}

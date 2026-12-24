@@ -20,6 +20,7 @@ import Route exposing (Route(..), SprintsTarget(..))
 -}
 type Target
     = Dashboard
+    | Issues
     | Backlog
     | Board
     | Sprints
@@ -52,6 +53,7 @@ all l a =
     , Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) (F.groupHistory l) (F.undoLabel l) a.undo
     , Shortcut.shortcut (Shortcut.char 'c') (F.groupCreate l) (F.newIssue l) a.create
     , go l a Dashboard 'd' (F.goDashboard l)
+    , go l a Issues 'i' (F.goIssues l)
     , go l a Backlog 'l' (F.goBacklog l)
     , go l a Board 'b' (F.goBoard l)
     , go l a Sprints 's' (F.goSprints l)
@@ -63,7 +65,7 @@ all l a =
     , go l a Triage 't' (Triage.goTriage l)
     , go l a Trash 'x' (Flow.goTrash l)
     , go l a Calendar 'k' (R.goCalendar l)
-    , go l a Import 'i' (I.goImport l)
+    , go l a Import 'm' (I.goImport l)
     ]
 
 
