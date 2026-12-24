@@ -177,6 +177,7 @@ func postYearEnd(db DB, pc *policyCache, year int, now string) error {
 		list = append(list, u)
 	}
 	rows.Close()
+	batch := &ledgerBatch{db: db, now: now}
 	for _, u := range list {
 		p := pc.of(u.typ, u.country)
 		if p == nil || p.Method == "none" {
@@ -184,17 +185,17 @@ func postYearEnd(db DB, pc *policyCache, year int, now string) error {
 		}
 		carry, lost := carryAndLost(u.c, p)
 		if carry > 0 {
-			if err := postLedger(db, u.emp, u.typ, year+1, fmt.Sprintf("%04d-01-01", year+1), "carry_over", carry, 0, "Carried over from the previous year", 0, now); err != nil {
+			if err := batch.addNoted(u.emp, u.typ, year+1, fmt.Sprintf("%04d-01-01", year+1), "carry_over", carry, nil, "Carried over from the previous year"); err != nil {
 				return err
 			}
 		}
 		if lost > 0 {
-			if err := postLedger(db, u.emp, u.typ, year, fmt.Sprintf("%04d-12-31", year), "expired", -lost, 0, "Over the carry-over cap", 0, now); err != nil {
+			if err := batch.addNoted(u.emp, u.typ, year, fmt.Sprintf("%04d-12-31", year), "expired", -lost, nil, "Over the carry-over cap"); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return batch.flush()
 }
 
 // carryAndLost splits an unused balance at the policy's cap.
@@ -231,6 +232,7 @@ func postCarryExpiry(db DB, pc *policyCache, day string, year int, now string) e
 	}
 	rows.Close()
 	jan := fmt.Sprintf("%04d-01-01", year)
+	batch := &ledgerBatch{db: db, now: now}
 	for _, c := range list {
 		p := pc.of(c.typ, c.country)
 		if p == nil || p.CarryExpiry != day[5:] {
@@ -238,12 +240,12 @@ func postCarryExpiry(db DB, pc *policyCache, day string, year int, now string) e
 		}
 		used := count(db, `SELECT COALESCE(SUM(part_c),0) FROM leave_days WHERE employee_id=? AND type_code=? AND day>=? AND day<=?`, c.emp, c.typ, jan, day)
 		if left := c.c - used; left > 0 {
-			if err := postLedger(db, c.emp, c.typ, year, day, "carry_expired", -left, 0, "Carried days expired", 0, now); err != nil {
+			if err := batch.addNoted(c.emp, c.typ, year, day, "carry_expired", -left, nil, "Carried days expired"); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return batch.flush()
 }
 
 // postDays runs postDay for every day after from up to and including to.

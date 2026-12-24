@@ -16,18 +16,22 @@ func postLedger(db DB, emp int64, typ string, year int, effective, kind string, 
 	return err
 }
 
-// ledgerBatch posts many rows without a note, fifty to a statement: the grants of
-// everybody on one day, or the backfill of a whole company. The caller flushes it.
+// ledgerBatch posts many rows of the system, fifty to a statement: the grants of everybody
+// on one day, a year end, or the backfill of a whole company. The caller flushes it.
 type ledgerBatch struct {
 	db   DB
 	now  string
 	args []any
 }
 
-const ledgerBatchArgs = 8
+const ledgerBatchArgs = 9
 
 func (b *ledgerBatch) add(emp int64, typ string, year int, effective, kind string, amountC int, request any) error {
-	b.args = append(b.args, emp, typ, year, effective, kind, amountC, request, b.now)
+	return b.addNoted(emp, typ, year, effective, kind, amountC, request, "")
+}
+
+func (b *ledgerBatch) addNoted(emp int64, typ string, year int, effective, kind string, amountC int, request any, note string) error {
+	b.args = append(b.args, emp, typ, year, effective, kind, amountC, request, note, b.now)
 	if len(b.args) == 50*ledgerBatchArgs {
 		return b.flush()
 	}
@@ -38,8 +42,8 @@ func (b *ledgerBatch) flush() error {
 	if len(b.args) == 0 {
 		return nil
 	}
-	_, err := b.db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,request_id,created_at) VALUES(?,?,?,?,?,?,?,?)`+
-		strings.Repeat(`,(?,?,?,?,?,?,?,?)`, len(b.args)/ledgerBatchArgs-1), b.args...)
+	_, err := b.db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,request_id,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)`+
+		strings.Repeat(`,(?,?,?,?,?,?,?,?,?)`, len(b.args)/ledgerBatchArgs-1), b.args...)
 	b.args = b.args[:0]
 	return err
 }

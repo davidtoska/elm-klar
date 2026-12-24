@@ -262,6 +262,11 @@ S11b (absence calendar, deputy, CSV). Notes:
   9 to 15 ms. (2) The store has no `ANALYZE`, so SQLite prefers the status or date index to the employee's; three queries
   name their index. (3) A `sql.Tx` starts a goroutine per query; a seed of 200,000 small queries is a third faster on one
   `sql.Conn` with its own BEGIN and COMMIT.
+- **S26, the first whole `verify` (24 Dec 2026).** Two of 121 browser cases pressed Sign out and nothing happened. The
+  account menu came into the bar when `/api/demo-users` answered and pushed the buttons before it 40 px to the left, so a
+  press during the load missed. The menu is now there from the first draw. The docs of `AppShell.userMenu` could say that a
+  menu that comes later moves the actions. Found beside it: a sign-out that failed showed the sign-in form with the
+  session still open; it now stays and says so. The seed writes its leave many rows to a statement and takes about half the time.
 
 ## KLAR GAPs in the code
 

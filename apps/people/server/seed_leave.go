@@ -60,6 +60,7 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 		hr                bool
 	}
 	chains := map[chainKey][]planStep{}
+	batch := newLeaveBatch(tx)
 	insert := func(e *leaveEmployee, typ, start, end string, hs, he bool, status, reason string, days []workDay, cert bool) error {
 		amount := sumParts(days)
 		key := typ + "/" + e.Country
@@ -109,12 +110,10 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 				created = todayS + "T08:00:00Z"
 			}
 		}
-		res, err := tx.Exec(`INSERT INTO leave_requests(employee_id,kind,start_date,end_date,days,status,reason,created_at,decided_by,decided_at,decision_comment,half_start,half_end,amount_c,needs_certificate,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			e.ID, typ, start, end, wholeDays(amount), status, reason, created, decidedBy, decidedAt, comment, boolInt(hs), boolInt(he), amount, boolInt(cert), created)
-		if err != nil {
+		batch.request++
+		if err := batch.requests.add(batch.request, e.ID, typ, start, end, wholeDays(amount), status, reason, created, decidedBy, decidedAt, comment, boolInt(hs), boolInt(he), amount, boolInt(cert), created); err != nil {
 			return err
 		}
-		id, _ := res.LastInsertId()
 		if len(plan) > 0 {
 			when := decidedAt
 			if when == "" {
@@ -132,12 +131,12 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 					first.decision, first.at, first.comment = "rejected", when, comment
 				}
 			}
-			if _, err := insertChain(tx, id, plan, created[:10]); err != nil {
+			if err := batch.chain(plan, created[:10]); err != nil {
 				return err
 			}
 		}
 		if status == "approved" {
-			return insertLeaveDays(tx, id, e, typ, days)
+			return batch.leave(e, typ, days)
 		}
 		return nil
 	}
@@ -244,6 +243,11 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 		}
 	}
 
+	// The fixed cases ask the table for overlaps.
+	if err := batch.flush(); err != nil {
+		return err
+	}
+
 	// Fixed cases of the plan: Maja's pending vacation, a request that starts today,
 	// and a reason that starts with "=" (the CSV guard).
 	monday := today.AddDate(0, 0, 35)
@@ -281,6 +285,9 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 		if err := insert(e, "vacation", start, end, false, false, "pending", f.reason, days, false); err != nil {
 			return err
 		}
+	}
+	if err := batch.flush(); err != nil {
+		return err
 	}
 	if err := indexRequests(); err != nil {
 		return err

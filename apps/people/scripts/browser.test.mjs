@@ -447,8 +447,9 @@ test('J1 Promote: a change next month is scheduled, a second shows it with "Canc
   await see(page, 'Cancel it and continue');
   assert.deepEqual(await checkPage(page), []);
   for (let guard = 0; guard < 3 && (await page.evaluate('!!document.querySelector("[id^=cancel-scheduled-]")')); guard++) {
-    await page.click('[id^=cancel-scheduled-]');
-    await page.wait('!document.querySelector("[id^=cancel-scheduled-]") || document.querySelector("[id^=cancel-scheduled-]").disabled === false', 'the alert to settle');
+    const id = await page.evaluate('document.querySelector("[id^=cancel-scheduled-]").id');
+    await page.click('#' + id);
+    await page.wait(`!document.getElementById(${JSON.stringify(id)})`, 'the cancelled change to leave the alert');
     await frames(page);
   }
   await gone(page, 'Cancel it and continue');

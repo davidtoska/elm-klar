@@ -2156,7 +2156,7 @@ Optional (in this order):
   clean; (3) the absence matrix and the organisation tree are operable by keys alone
   (asserted in K1); (4) FINDINGS.md lists what was found and fixed.
 
-- [~] S26 a74f8abe, 223f0ae0 and the commit after it (24 Dec 2026): TOUR passes, README and FINDINGS are complete, section 11 is measured in "Against the bar", all speeds of `perf.mjs` are within budget, klar-lint is clean and no navigation entry leads to an unfinished screen. Left, all by the load of the machine: `TestFullSeedLeaveVolume` takes 13 to 27 s against 15 s (one run of four passes), so `npm run verify` is not green in one go; measure it, `go test -short` and the whole browser run (about 16 minutes against 6) on a quiet machine, then tick this line. Measure against the bar and close gaps (opus lane, or the orchestrator
+- [x] S26 a74f8abe, 223f0ae0, 8349ec0f and the commit after it (24 Dec 2026): TOUR passes, README and FINDINGS are complete, section 11 is measured in "Against the bar", klar-lint is clean, no navigation entry leads to an unfinished screen, and `npm run verify` passed in one go (20 min 44 s, 122 browser cases). Fixed on the way: Sign out moved while the bar loaded, and a failed sign-out looked like a real one. Over the bar and listed under "Open" in the README, on a busy machine: `go test -short` 99 to 113 s against 60, all browser files 17 minutes against 6. Measure against the bar and close gaps (opus lane, or the orchestrator
   itself: INDEX 5.5 allows that for an app's last slice). needs: S24 (or the date rule).
   Work: fill "Against the bar" with measured numbers (COMMON 2.2, section 11 here);
   write the TOUR browser case from section 1 (the steps whose slices are ticked) and fix

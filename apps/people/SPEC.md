@@ -53,7 +53,8 @@ Record rules inside handlers use permissions, not role names: `leave.viewAll` or
 company figures on the dashboard (others get their team), and the field groups of an
 employee by `personal.*` and `compensation.*` with the self and direct-report relation.
 Routes that everyone may call but that are scoped per record name `directory.view`.
-Under `--demo` the user menu can switch demo user (`POST /api/demo-session`).
+The account menu always has Settings; under `--demo` it can also switch demo user (`POST /api/demo-session`).
+A sign-out the server did not carry out keeps the page and says that the person is still signed in.
 
 ## Screens
 

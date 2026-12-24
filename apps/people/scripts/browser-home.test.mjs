@@ -253,3 +253,33 @@ test('As manager both report routes show No access and the navigation has no rep
   }
   assert.deepEqual(problems(page, /status of (401|403)/), []);
 });
+
+test('Sign out does not move while the bar loads, and a sign-out that fails says so and stays', { timeout: 120000 }, async () => {
+  const place = 'Math.round(document.querySelector("#sign-out").getBoundingClientRect().x)';
+  await signOutAndIn(hr);
+  await page.send('Network.enable');
+  // Without the answer about the demo users the account menu is there, with Settings alone.
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/demo-users*'] });
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out")', 'the shell');
+  const alone = await page.evaluate(place);
+  await page.click('button[aria-haspopup="menu"][id^="user-menu"]');
+  await page.wait('document.querySelector("[role=menu] a[href=\\"/settings\\"]")', 'Settings in the account menu');
+  assert.equal(await page.evaluate('document.querySelectorAll("[role=menuitemradio]").length'), 0);
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out")', 'the shell again');
+  await page.click('button[aria-haspopup="menu"][id^="user-menu"]');
+  await page.wait('document.querySelectorAll("[role=menuitemradio]").length > 1', 'the demo users in the menu');
+  assert.equal(await page.evaluate(place), alone, 'the button is where it was before the demo users came');
+  await page.key('Escape');
+
+  await page.send('Network.setBlockedURLs', { urls: ['*/api/session*'] });
+  await page.click('#sign-out');
+  await see(page, 'You are still signed in.');
+  assert.ok(await page.evaluate('!!document.querySelector("#sign-out") && !document.querySelector("#sign-in")'), 'the page stays');
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  page.errors.length = 0; // the two blocked addresses
+});

@@ -53,7 +53,7 @@ All data is fictional. Passwords are stored as salted PBKDF2-SHA256 hashes.
 
 The sign-in page lists the users of `GET /api/demo-users` (only with `--demo`) as buttons that fill in these credentials.
 
-"Switch demo user" in the user menu changes person without signing out (only with `--demo`).
+"Switch demo user" in the account menu changes person without signing out (only with `--demo`).
 
 ## Guided tour (five minutes)
 
@@ -213,13 +213,13 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | Routes with their own content | 24 | 46, sign-in, and Not found and No access |
 | Code without tests | 18,000 | Elm 35,600 lines, Go 19,000 lines, Go tests 7,700 lines |
 | Rows, full seed | 120,000 in all, 50,000 in one table, three over 5,000 | 396,000, 112,455, eleven |
-| Full seed | 15 s, 80 MB | 57 MB; 13 to 27 s under load, see "Open" |
+| Full seed | 15 s, 80 MB | 57 MB; 5 to 17 s depending on the load, see "Open" |
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
-| Go tests | 60 functions, 70 % coverage | 217 functions, 81.8 % |
-| `go test -short` | 60 s with other work running | 107 to 216 s under load, see "Open" |
+| Go tests | 60 functions, 70 % coverage | 217 functions, 81.0 % with `-short` |
+| `go test -short` | 60 s with other work running | 99 to 113 s under load, see "Open" |
 | elm-test | 15 | 142 |
-| Browser cases | 22 | 107 in 25 files, each file under 4 minutes |
+| Browser cases | 22 | 122 tests in 25 files, 17 minutes in all under load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 786 / 594 |
@@ -244,7 +244,8 @@ Speeds, `scripts/perf.mjs` on the full seed, median of 7 (budget), at about 90 %
 What the speed rests on: no default list scans a table over 5,000 rows without an index
 (`TestDefaultListsUseIndexes`; the database has no statistics, so a few queries name their index); deep
 pages find the ids first and then read the 25 rows; reports group by ids before they look up names. The
-seed is one transaction on one connection, prepares each statement once (`seed_stmts.go`), makes the
+seed is one transaction on one connection, prepares each statement once (`seed_stmts.go`), writes
+requests, days and approvals 60 rows to a statement (`seed_batch.go`), makes the
 indexes after the rows (`seed_indexes.go`), and writes with the foreign keys off
 (`seed_tx.go`; `TestSeedReferencesHold` checks every reference).
 
@@ -256,11 +257,13 @@ behind a reverse proxy that terminates TLS.
 
 ## Open
 
-- The full seed is over its 15 s when the machine is busy: 13 to 27 s for 396,000 rows, so
-  `TestFullSeedLeaveVolume` passes on some runs and fails on others there. Not measured on a quiet
-  machine since the last work on it.
-- `go test -short` is over its 60 s on the busy machine.
-- All browser files together take about 16 minutes at this load, against 6 minutes on a quiet one.
+- `npm run verify` passed in one go on 24 December 2026 (20 min 44 s: Go suite 188 s, 142 elm-test cases,
+  122 browser cases) on a machine with other work running. No quiet machine has been available.
+- `TestFullSeedLeaveVolume` (15 s) still fails on some runs while the machine is busy. Run alone the seed took
+  7.1 s at 28 % load, and 12.1, 14.6 and 16.5 s in three runs in a row with other work running, the last one over
+  the budget; one run in the suite took 24.7 s. It is processor time on one core, spread over many small steps.
+- `go test -short` is over its 60 s on the busy machine: 99 to 113 s.
+- All browser files together take 17 minutes at this load, against a bar of 6 minutes.
 - `main.js` is 7.1 MB before minifying; Klar itself is most of it.
 - `TestListBudgets` can fail at the absence report when the whole suite runs on a busy machine
   (538 ms against 500); alone it passes (112 ms).

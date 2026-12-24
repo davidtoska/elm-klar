@@ -309,10 +309,15 @@ update msg model =
             in
             ( { model | writes = model.writes + 1 }, Api.send (Settings.locale model.settings) "DELETE" "/api/session" key E.null (D.succeed ()) SignedOut )
 
-        SignedOut _ ->
-            ( { model | session = Remote.NotAsked, page = Pages.empty, notice = Nothing }
-            , Nav.pushUrl model.key (Route.href Route.Dashboard)
-            )
+        SignedOut result ->
+            case Shell.stillSignedIn (locale model) result of
+                Just problem ->
+                    ( { model | notice = Just ( Theme.Danger, problem ) }, Cmd.none )
+
+                Nothing ->
+                    ( { model | session = Remote.NotAsked, page = Pages.empty, notice = Nothing }
+                    , Nav.pushUrl model.key (Route.href Route.Dashboard)
+                    )
 
         PageMsg inner ->
             case context model of
@@ -398,7 +403,7 @@ update msg model =
             ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
 
         GotDemoUsers result ->
-            -- only a server started with --demo answers; any failure leaves the menu out
+            -- only a server started with --demo answers; any failure leaves them out of the menu
             ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
 
         SwitchDemo email ->
