@@ -10,6 +10,7 @@ import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
 import Page.Calendar as Calendar
+import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as Dashboard
 import Page.Event as EventDetailPage
@@ -161,7 +162,7 @@ route alreadyThere model =
             enterEditor alreadyThere True target model
 
         ( RoomsPage, Route.RoomsBoard target ) ->
-            withContext model (\ctx -> RoomsBoard.enter ctx (Calendar.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
+            withContext model (\ctx -> RoomsBoard.enter ctx (CalendarState.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
 
         ( RoomRequestsPage, _ ) ->
             if List.member "room.decide" model.permissions then

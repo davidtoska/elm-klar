@@ -37,6 +37,7 @@ import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
 import Page.Calendar as Calendar
+import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
@@ -223,7 +224,7 @@ contextFor user model =
     , zoneName = model.clock.zoneName
     , now = model.clock.now
     , today = model.clock.today
-    , calendars = Calendar.entries model.calendar
+    , calendars = CalendarState.entries model.calendar
     , people = model.people
     , permissions = model.permissions
     , eventMinutes = model.eventMinutes

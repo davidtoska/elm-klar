@@ -16,9 +16,11 @@ whole series, or cancel.
 
 import Api exposing (Failure)
 import Api.Rooms as Rooms exposing (Alternative, Clash, Room, Site)
+import Copy.Rooms
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -203,11 +205,7 @@ clashPanel : Settings -> Locale -> State -> Clash -> Html Msg
 clashPanel settings locale _ clash =
     Layout.stack [ Layout.gap 2 ]
         [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ]
-            (Locale.pick locale
-                { en = "The room is taken on " ++ String.fromInt (List.length clash.dates) ++ " date(s): " ++ String.join ", " (List.take 5 clash.dates) ++ "."
-                , nb = "Rommet er opptatt " ++ String.fromInt (List.length clash.dates) ++ " dag(er): " ++ String.join ", " (List.take 5 clash.dates) ++ "."
-                }
-            )
+            (Copy.Rooms.takenOn locale (List.filterMap Date.fromIso clash.dates))
         , Layout.row [ Layout.gap 2, Layout.wrap ]
             (Button.view [ Button.id "room-book-free", Button.onClick BookFree, Button.settings settings ]
                 (Locale.pick locale { en = "Book the room on the free dates", nb = "Book rommet på de ledige dagene" })

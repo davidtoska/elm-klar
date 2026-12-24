@@ -42,6 +42,7 @@ import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
+import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
@@ -98,6 +99,7 @@ main =
             \model ->
                 Sub.batch
                     [ Sub.map ClockMsg Clock.subscriptions
+                    , Sub.map CalendarMsg Calendar.subscriptions
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
                     , if working model then
                         Sub.map NoticesMsg (Notices.subscriptions model.notices)
@@ -161,7 +163,7 @@ init flags url key =
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
-      , calendar = Calendar.init route
+      , calendar = CalendarState.init route
       , dialogs = Dialogs.init
       , away = Away.init 0
       , notices = Notices.init 0
@@ -173,7 +175,7 @@ init flags url key =
       , eventEdit = EventEditPage.init
       , guard = LeaveGuard.initAt "leave-dialog" key (Route.parse >> Route.draft) url
       }
-    , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
+    , Cmd.batch [ Cmd.map ClockMsg clockCmd, Cmd.map CalendarMsg Calendar.measure, Api.me GotMe, Api.config GotConfig ]
     )
 
 
@@ -257,13 +259,13 @@ update msg model =
                     )
 
                 Just (Clock.ZoneSet before) ->
-                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = Calendar.clockMoved { before = before, today = clock.today } model.calendar }
+                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = CalendarState.clockMoved { before = before, today = clock.today } model.calendar }
                     , Cmd.map ClockMsg cmd
                     )
 
                 Just (Clock.ZoneChosen before) ->
                     -- Another zone from Settings: the events are asked for again in its days.
-                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = Calendar.clockMoved { before = before, today = clock.today } model.calendar }
+                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = CalendarState.clockMoved { before = before, today = clock.today } model.calendar }
                     , Cmd.map ClockMsg cmd
                     )
                         |> andThen
@@ -403,7 +405,7 @@ update msg model =
                     Calendar.setSecondZone session.secondZone withDemo
 
                 withChoices =
-                    Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> Calendar.setChoices choices withZone) |> Result.withDefault withZone
+                    Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> CalendarState.setChoices choices withZone) |> Result.withDefault withZone
             in
             ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
@@ -546,7 +548,7 @@ forget model =
             Work.session model.work + 1
     in
     { model
-        | calendar = Calendar.signedOut model.calendar
+        | calendar = CalendarState.signedOut model.calendar
         , inbox = Inbox.init
         , permissions = []
         , rooms = RoomsBoard.init
@@ -609,7 +611,7 @@ addressChanged url shell shellCmd model =
         calendar =
             case route of
                 Dated mode date ->
-                    Calendar.openRoute mode date model.calendar
+                    CalendarState.openRoute mode date model.calendar
 
                 _ ->
                     model.calendar
@@ -715,7 +717,7 @@ applyOut out model =
             ( { model | auth = SignedOut, signIn = SignIn.idle model.signIn }, Cmd.none )
 
         EntryChanged entry ->
-            ( { model | calendar = Calendar.replaceEntry entry model.calendar }, Cmd.none )
+            ( { model | calendar = CalendarState.replaceEntry entry model.calendar }, Cmd.none )
 
         ModalClosed ->
             Calendar.returnFocus model.calendar

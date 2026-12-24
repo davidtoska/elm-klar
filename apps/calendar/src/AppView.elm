@@ -17,6 +17,7 @@ import Copy.Away
 import Copy.Calendar
 import Copy.Search
 import Dialogs
+import Gcal
 import Html exposing (Html)
 import Html.Keyed
 import Keys
@@ -41,6 +42,7 @@ import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
 import Page.Calendar as Calendar
+import Page.Calendar.State as CalendarState
 import Page.Calendar.View as CalendarView
 import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
@@ -142,7 +144,7 @@ viewShell user model =
         , AppShell.onSearch (OpenPalette "")
         , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization) ++ List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users) ++ List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit) ++ List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList) ++ List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = Calendar.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
+        , AppShell.overlays (CalendarView.listsDrawer ctx (listsConfig model) model.calendar :: List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization) ++ List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users) ++ List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit) ++ List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList) ++ List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = CalendarState.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -271,7 +273,15 @@ viewSidebar : Context.Context -> Model -> Html Msg
 viewSidebar ctx model =
     Layout.stack [ Layout.gap 4, Layout.padding 1 ]
         (AppShell.sideNav ShellMsg [ SideNav.entries (navEntries model), SideNav.ariaLabel (Copy.Calendar.pages (Settings.locale model.settings)), SideNav.settings model.settings ] model.shell
-            :: CalendarView.viewSidebar ctx
-                { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf, mayCreate = List.member "calendar.write" model.permissions }
-                model.calendar
+            :: (if CalendarView.inSidebar model.calendar then
+                    CalendarView.viewSidebar ctx (listsConfig model) model.calendar
+
+                else
+                    []
+               )
         )
+
+
+listsConfig : Model -> { toMsg : Calendar.Msg -> Msg, onNewCalendar : Msg, onSettings : Gcal.CalendarEntry -> Msg, mayCreate : Bool }
+listsConfig model =
+    { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf, mayCreate = List.member "calendar.write" model.permissions }

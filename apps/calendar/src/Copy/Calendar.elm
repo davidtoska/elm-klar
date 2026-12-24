@@ -15,6 +15,7 @@ module Copy.Calendar exposing
     , calendarColor
     , calendarDeleted
     , calendarRemoved
+    , calendarsAndDates
     , calendarsFailed
     , chooseDays
     , chooseTimes
@@ -77,6 +78,7 @@ module Copy.Calendar exposing
     , nextDay
     , nextDays
     , nextMonth
+    , nextThree
     , nextWeek
     , no
     , noTitle
@@ -94,6 +96,7 @@ module Copy.Calendar exposing
     , previousDay
     , previousDays
     , previousMonth
+    , previousThree
     , previousWeek
     , remove
     , removeCalendar
@@ -109,6 +112,7 @@ module Copy.Calendar exposing
     , stays
     , sure
     , syncNow
+    , threeDays
     , title
     , titleHint
     , today
@@ -724,6 +728,26 @@ previousWeek =
 previousMonth : Locale -> String
 previousMonth =
     t "Previous month" "Forrige måned"
+
+
+previousThree : Locale -> String
+previousThree =
+    t "Previous 3 days" "Forrige 3 dager"
+
+
+nextThree : Locale -> String
+nextThree =
+    t "Next 3 days" "Neste 3 dager"
+
+
+threeDays : Locale -> String
+threeDays =
+    t "3 days" "3 dager"
+
+
+calendarsAndDates : Locale -> String
+calendarsAndDates =
+    t "Calendars and dates" "Kalendere og datoer"
 
 
 previousDays : Locale -> String

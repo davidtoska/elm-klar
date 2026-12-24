@@ -325,3 +325,11 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - klar-lint named 135 views without `X.settings`: a view without it draws its own words ("Loading", "Try again", "Rows per page") in English inside a Norwegian page. The lint list was the work list, and it is empty now.
 - `Remote.title` and `Remote.detail` want a locale; a helper that fixed it to English hid that from 30 callers.
 - `Table`: a column of buttons is cut on the right when the button's text grows in another language ("Open task" and "Åpne oppgave"). The page gives the column a width; a column that is never narrower than its button would need none.
+
+## N21, Dark, narrow, keys (24 Dec 2026)
+
+- `TimeGrid.remote` wants the dates the data was fetched for. The page gave it the dates it was going to fetch, so an unanswered period read "No events in this period". It now gives the dates of the answer it holds, and the grid says "Loading" by itself.
+- KLAR GAP: `Klar.Table` draws an empty cell's dash with 3.3 to 1 on a dark page (WCAG AA asks for 4.5). It is the only text under the limit on 32 pages.
+- `TimeGrid` does not know its own width, so every application that has a week view must listen to the window and choose the span; a span "as many days as fit" would save the subscription, the message and the rule.
+- The grid's keyboard help is five lines above the grid on a phone, where nobody has the keys.
+- An exposed type with constructors cannot be passed on from another module, so splitting a page's module moves its state and functions, not its `Msg`.

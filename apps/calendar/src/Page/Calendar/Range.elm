@@ -11,18 +11,20 @@ state of the grid. Pure, so the page module keeps to messages and requests.
 
 import Klar.Date as Date exposing (Date)
 import Klar.TimeGrid as TimeGrid
+import Page.Calendar.Narrow as Narrow
 import Route exposing (Mode(..))
 import Time
 
 
 type alias Shown a =
-    { a | mode : Mode, focus : Date, grid : TimeGrid.State, weekStart : Int }
+    { a | mode : Mode, focus : Date, grid : TimeGrid.State, weekStart : Int, narrow : Narrow.Model }
 
 
 {-| The span of a view. Without weekends a week is a work week; a month always has seven days.
+A window without room for a week has `columns` days from the shown date.
 -}
-spanOf : { weekends : Bool, weekStart : Int } -> Mode -> TimeGrid.Span
-spanOf { weekends, weekStart } mode =
+spanOf : { weekends : Bool, weekStart : Int, columns : Int } -> Mode -> TimeGrid.Span
+spanOf { weekends, weekStart, columns } mode =
     let
         first =
             if weekStart == 0 then
@@ -36,13 +38,20 @@ spanOf { weekends, weekStart } mode =
             TimeGrid.day
 
         WorkWeekMode ->
-            TimeGrid.workWeek
+            if columns < 7 then
+                TimeGrid.days columns
+
+            else
+                TimeGrid.workWeek
 
         MonthMode ->
             TimeGrid.month first
 
         _ ->
-            if weekends then
+            if columns < 7 then
+                TimeGrid.days columns
+
+            else if weekends then
                 TimeGrid.week first
 
             else
@@ -58,10 +67,10 @@ step direction model =
             Date.addDays direction model.focus
 
         WorkWeekMode ->
-            Date.addDays (7 * direction) model.focus
+            Date.addDays (Narrow.columns model.narrow * direction) model.focus
 
         WeekMode ->
-            Date.addDays (7 * direction) model.focus
+            Date.addDays (Narrow.columns model.narrow * direction) model.focus
 
         MonthMode ->
             Date.addMonths direction model.focus

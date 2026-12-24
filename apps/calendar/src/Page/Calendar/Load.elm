@@ -20,6 +20,7 @@ import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.TimeGrid as TimeGrid
+import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range as Range
 import Route exposing (Mode)
 
@@ -34,6 +35,7 @@ type alias Shown a =
         , ticket : Int
         , more : Int
         , weekStart : Int
+        , narrow : Narrow.Model
     }
 
 

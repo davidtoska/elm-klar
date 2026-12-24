@@ -1,7 +1,7 @@
 module Page.Calendar exposing
-    ( Model, Msg(..), init, update, overlays
-    , enter, openRoute, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
-    , entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
+    ( Model, Msg(..), update, overlays, measure, subscriptions
+    , enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
+    , returnFocus, scrollToMorning
     )
 
 {-| The calendar page: the grid (day, work week, week, month) or the agenda, moving
@@ -11,21 +11,20 @@ for the period on screen.
 The dialogs that start here (the event editor, the details, the confirmation) are other
 modules; this one asks for them through `Out`.
 
-@docs Model, Msg, init, update, overlays
-@docs enter, openRoute, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, clockMoved, setSecondZone, setChoices, signedOut
-@docs entries, occurrences, shownDate, replaceEntry, returnFocus, scrollToMorning
+@docs Model, Msg, update, overlays, measure, subscriptions
+@docs enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
+@docs returnFocus, scrollToMorning
 
 -}
 
 import Agenda
 import Api
 import Api.Occurrences as Served
-import Api.People exposing (Hour)
 import Api.Settings exposing (Personal)
 import Context exposing (Context, Out(..), Undoable)
 import Copy.Calendar
 import Dict exposing (Dict)
-import Editor exposing (Editor, fromWall, newEditor)
+import Editor exposing (newEditor)
 import Gcal exposing (CalendarEntry, Event, EventTime(..), ResponseStatus)
 import Http
 import Json.Decode as Decode
@@ -33,8 +32,6 @@ import Json.Encode as Encode
 import Klar.Calendar as Calendar
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
-import Klar.DatePicker as DatePicker
-import Klar.DateTimePicker as DateTimePicker
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.Theme as Theme
@@ -44,7 +41,9 @@ import Page.Calendar.Choices as Choices exposing (Choices)
 import Page.Calendar.Draft as Draft
 import Page.Calendar.Load as Load
 import Page.Calendar.Move as Move
-import Page.Calendar.Range exposing (fetchRange, spanOf, step)
+import Page.Calendar.Narrow as Narrow
+import Page.Calendar.Range exposing (fetchRange, step)
+import Page.Calendar.State as State exposing (occurrences, primaryId, replaceEntry, showFocus)
 import Process
 import Route exposing (Mode(..), modeFromKey)
 import Task
@@ -52,40 +51,8 @@ import Time
 import Zone
 
 
-{-| A move or resize on the grid while it is saved: drawn as a `pending` draft in
-place of the occurrence, and dropped (the event springs back) when the save fails.
--}
-type alias Moving =
-    { occurrence : Occurrence
-    , when : TimeGrid.When
-    }
-
-
 type alias Model =
-    { calendars : Remote (List CalendarEntry)
-    , items : List Served.Occurrence
-    , stale : List Served.Stale
-    , truncated : Bool
-    , days : Dict String Int
-    , second : Maybe ( String, Time.Zone )
-    , eventsProblem : Maybe Problem
-    , ticket : Int
-    , mode : Mode
-    , focus : Date
-    , grid : TimeGrid.State
-    , moving : Maybe Moving
-    , returnTo : Maybe String
-    , mini : Calendar.State
-    , routed : Bool
-    , demoOpened : Bool
-    , more : Int
-    , context : ContextMenu.State String
-    , move : Move.Model
-    , choices : Choices.Model
-    , weekStart : Int
-    , hours : List Hour
-    , opened : Bool
-    }
+    State.Model
 
 
 type Msg
@@ -120,60 +87,20 @@ type Msg
     | Undo Undoable
     | MoveMsg Move.Msg
     | ChoicesMsg Choices.Msg
+    | NarrowMsg Narrow.Msg
+    | OpenLists
 
 
-{-| The page for an address: a dated address opens that period.
+{-| The width of the window decides how many days a week shows.
 -}
-init : Route.Route -> Model
-init route =
-    let
-        epoch =
-            Date.fromEpochDay 0
-
-        ( mode, focus, routed ) =
-            case route of
-                Route.Dated m date ->
-                    ( m, date, True )
-
-                _ ->
-                    ( WeekMode, epoch, False )
-    in
-    { calendars = Loading
-    , items = []
-    , stale = []
-    , truncated = False
-    , days = Dict.empty
-    , second = Nothing
-    , eventsProblem = Nothing
-    , ticket = 0
-    , mode = mode
-    , focus = focus
-    , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf { weekends = True, weekStart = 1 } mode) |> TimeGrid.showDate focus
-    , moving = Nothing
-    , returnTo = Nothing
-    , mini = Calendar.init "mini-calendar"
-    , routed = routed
-    , demoOpened = False
-    , more = 0
-    , context = ContextMenu.init "agenda-context"
-    , move = Move.init
-    , choices = Choices.init
-    , weekStart = 1
-    , hours = []
-    , opened = False
-    }
+measure : Cmd Msg
+measure =
+    Cmd.map NarrowMsg Narrow.measure
 
 
-{-| Nobody is signed in: the lists are forgotten, the period on screen stays.
--}
-signedOut : Model -> Model
-signedOut model =
-    { model | calendars = Loading, items = [], stale = [], days = Dict.empty, choices = Choices.init, opened = False }
-
-
-entries : Model -> List CalendarEntry
-entries model =
-    Remote.toMaybe model.calendars |> Maybe.withDefault []
+subscriptions : Sub Msg
+subscriptions =
+    Sub.map NarrowMsg Narrow.subscriptions
 
 
 {-| The calendars are being fetched again (a person has just signed in).
@@ -205,20 +132,6 @@ quietly ctx model =
 enter : Cmd Msg
 enter =
     Cmd.batch [ scrollToMorning, Api.calendarList GotCalendars ]
-
-
-{-| A dated address opens that period.
--}
-openRoute : Mode -> Date -> Model -> Model
-openRoute mode date model =
-    showFocus { model | mode = mode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
-
-
-{-| The day the calendar stands on.
--}
-shownDate : Model -> Date
-shownDate model =
-    model.focus
 
 
 {-| The first load of a demo opens the week the demo data lives in, unless the
@@ -257,7 +170,14 @@ adopt zoneName personal model =
                             modeFromKey (String.toLower personal.settings.view)
                 }
     in
-    if fetchRange next == fetchRange model then
+    reload zoneName model next
+
+
+{-| The events of a period that was not on screen before are fetched.
+-}
+reload : String -> Model -> Model -> ( Model, Cmd Msg )
+reload zoneName before next =
+    if fetchRange next == fetchRange before then
         ( next, Cmd.none )
 
     else
@@ -273,13 +193,6 @@ setSecondZone name model =
 
     else
         ( model, Zone.fetch name (GotSecondZone name) )
-
-
-{-| The choices of the "View" menu, as the session has them.
--}
-setChoices : Choices -> Model -> Model
-setChoices choices model =
-    showFocus { model | choices = Choices.adopt choices model.choices }
 
 
 {-| The clock has been read: the first reading puts the calendar on today, unless
@@ -322,21 +235,6 @@ tick clock first model =
         |> withTicket first
 
 
-{-| The zone changed: a calendar that showed today shows the new today.
--}
-clockMoved : { before : Date, today : Date } -> Model -> Model
-clockMoved dates model =
-    showFocus
-        { model
-            | focus =
-                if model.focus == dates.before then
-                    dates.today
-
-                else
-                    model.focus
-        }
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
@@ -356,7 +254,7 @@ update ctx msg model =
             else
                 case result of
                     Ok answer ->
-                        ( { model | items = answer.items, stale = answer.stale, truncated = answer.truncated, eventsProblem = Nothing, more = 0 }, Cmd.none, [] )
+                        ( { model | items = answer.items, stale = answer.stale, truncated = answer.truncated, eventsProblem = Nothing, more = 0, held = Just (fetchRange model) }, Cmd.none, [] )
 
                     Err failure ->
                         ( { model | eventsProblem = Just (Api.toProblem failure) }, Cmd.none, [] )
@@ -378,16 +276,11 @@ update ctx msg model =
                     ( model, Cmd.none, [ Notify Theme.Danger (Copy.Calendar.moreFailed (Context.locale ctx) (Api.message (Context.locale ctx) (Api.toProblem failure))) ] )
 
         GotDays range result ->
-            case result of
-                Ok days ->
-                    if range == Load.miniRange model then
-                        ( { model | days = days }, Cmd.none, [] )
+            if range == Load.miniRange model then
+                ( { model | days = Result.withDefault model.days result }, Cmd.none, [] )
 
-                    else
-                        ( model, Cmd.none, [] )
-
-                Err _ ->
-                    ( model, Cmd.none, [] )
+            else
+                ( model, Cmd.none, [] )
 
         GotSecondZone name (Ok zone) ->
             ( { model | second = Just ( name, zone ) }, Cmd.none, [] )
@@ -441,8 +334,17 @@ update ctx msg model =
             if chosen /= Calendar.value model.mini then
                 case chosen of
                     Just date ->
-                        goTo ctx.zoneName date { model | mini = mini }
-                            |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map MiniMsg cmd ])
+                        let
+                            -- In the month the days are read below the mini month, so the drawer stays.
+                            ( narrow, closing ) =
+                                if model.mode == MonthMode then
+                                    ( model.narrow, Cmd.none )
+
+                                else
+                                    Narrow.close model.narrow
+                        in
+                        goTo ctx.zoneName date { model | mini = mini, narrow = narrow }
+                            |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map MiniMsg cmd, Cmd.map NarrowMsg closing ])
                             |> plain
 
                     Nothing ->
@@ -591,6 +493,19 @@ update ctx msg model =
                         )
                    )
 
+        OpenLists ->
+            Narrow.open model.narrow |> (\( narrow, cmd ) -> ( { model | narrow = narrow }, Cmd.map NarrowMsg cmd, [] ))
+
+        NarrowMsg inner ->
+            case Narrow.update inner model.narrow of
+                ( narrow, cmd, Narrow.Same ) ->
+                    ( { model | narrow = narrow }, Cmd.map NarrowMsg cmd, [] )
+
+                ( narrow, cmd, Narrow.Reshaped ) ->
+                    reload ctx.zoneName model (showFocus { model | narrow = narrow })
+                        |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map NarrowMsg cmd ])
+                        |> plain
+
         OpenNew ->
             ( { model | returnTo = Nothing }
             , Cmd.none
@@ -665,11 +580,6 @@ withTicketOut ( model, cmd, outs ) =
     ( { model | ticket = model.ticket + 1 }, cmd, outs )
 
 
-replaceEntry : CalendarEntry -> Model -> Model
-replaceEntry entry model =
-    { model | calendars = Remote.map (Gcal.replaceEntry entry) model.calendars }
-
-
 tags : Load.Tags Msg
 tags =
     { items = GotItems, more = GotMore, days = GotDays }
@@ -683,16 +593,6 @@ loadEvents =
 loadDaysIfMoved : String -> Model -> Model -> Cmd Msg
 loadDaysIfMoved =
     Load.daysIfMoved tags
-
-
-{-| The occurrences on screen, in the wall minutes of the person's zone. Those the
-person declined are not drawn unless the "View" menu asks for them.
--}
-occurrences : Time.Zone -> Model -> List Occurrence
-occurrences zone model =
-    model.items
-        |> List.filter (\item -> model.choices.value.declined || not (item.invited && item.response == "declined"))
-        |> List.map (Occurrence.fromServed zone (entries model))
 
 
 goTo : String -> Date -> Model -> ( Model, Cmd Msg )
@@ -714,22 +614,6 @@ scrollToMorning : Cmd Msg
 scrollToMorning =
     Process.sleep 200
         |> Task.perform (\_ -> RevealMorning)
-
-
-{-| The grid shows the period of `focus` in the span of `mode`.
--}
-showFocus : Model -> Model
-showFocus model =
-    { model | grid = model.grid |> TimeGrid.setSpan (spanOf { weekends = model.choices.value.weekends, weekStart = model.weekStart } model.mode) |> TimeGrid.showDate model.focus }
-
-
-primaryId : Model -> String
-primaryId model =
-    entries model
-        |> List.filter .primary
-        |> List.head
-        |> Maybe.map .id
-        |> Maybe.withDefault "primary"
 
 
 {-| When a dialog opened from the grid has just closed, the focus goes back to the
