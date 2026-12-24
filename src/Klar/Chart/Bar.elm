@@ -139,13 +139,13 @@ barBody config seriesList prepared =
                 List.map (\tick -> yLabel (yPos axis tick) (formatTick config axis tick)) axis.ticks
 
         -- A horizontal chart keeps room at the right for its last tick and for the value
-        -- written after its longest bar.
+        -- written after its longest bar (`widestValue` with its distance to the bar).
         endPx =
             if config.horizontal then
                 max
                     (Labels.endRoom (List.map (formatTick config axis) axis.ticks))
                     (if labelsShown config prepared then
-                        clamp 18 96 (ceiling (longestValueLabel config prepared) + 8)
+                        ceiling (min widestValue (longestValueLabel config prepared)) + 8
 
                      else
                         18
@@ -350,6 +350,15 @@ widestLane =
     72
 
 
+{-| The widest (px) a value label of a horizontal chart is drawn; a longer one ends in an
+ellipsis. Keep in step with `.klar-chart__plot--horizontal .klar-chart__value` in
+`css/Display.css`.
+-}
+widestValue : Float
+widestValue =
+    200
+
+
 {-| The estimated width (px) of the longest value label: the values, or the totals of
 stacked bars.
 -}
@@ -503,9 +512,20 @@ barPlot config keys axis prepared placed =
             else
                 drawBar piece
 
-        -- A label at the end of a bar: `endValue` is where the bar ends (data
-        -- units), `shown` is the number written.
-        valueLabel endValue shown =
+        -- A label at the end of a bar: `barEnd` is where the bar ends (data
+        -- units), `shown` is the number written. In a horizontal chart the label of a
+        -- negative bar stands on the free side of the zero line, right of it: past the
+        -- end of the bar it would run into the category names. So every label starts
+        -- inside the plot and goes right, where the frame keeps room (`endPx`).
+        valueLabel barEnd shown =
+            let
+                endValue =
+                    if horizontalBars then
+                        max 0 barEnd
+
+                    else
+                        barEnd
+            in
             Html.span
                 [ Internal.cls
                     [ "klar-chart__value"

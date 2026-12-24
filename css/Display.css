@@ -752,12 +752,11 @@
 .klar-chart__plot--horizontal .klar-chart__value {
   top: 50%;
   left: auto;
+  max-width: 200px;
   margin: 0 0 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateY(-50%);
-}
-.klar-chart__plot--horizontal .klar-chart__value--neg {
-  margin: 0 5px 0 0;
-  transform: translate(-100%, -50%);
 }/* Legend */
 .klar-chart__legend {
   display: flex;

@@ -613,8 +613,10 @@ horizontal =
 of a heat map. It is only shown when there is room: up to 24 bars in a vertical chart and up
 to 60 in a horizontal one. On a vertical chart too narrow for the longest value to fit over
 its bar, all of them are left out, so that they never overlap; the tooltips and the data table
-keep the numbers. Use `horizontal` for long amounts ("NOK 57,939.93"): its labels stand
-after the bars and always show.
+keep the numbers. Use `horizontal` for long amounts ("NOK 57,939.93"): the chart keeps
+room for its labels at the right, so they show at every width (one wider than 200px is cut
+with "..."). There the label of a negative bar stands just right of the zero line, away from
+the category names.
 -}
 valueLabels : Attribute msg
 valueLabels =
