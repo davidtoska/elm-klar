@@ -1929,7 +1929,7 @@ Done:
   text); FINDINGS lists library friction found in dark mode or at 390 px.
   Check: `npm run test:elm`; pattern `C3|C9|C10|C14|N1`.
 
-- [ ] S43 Performance and hardening. Model: sonnet. Needs: S24.
+- [x] S43 (a9ee5e6a) Performance and hardening. Model: sonnet. Needs: S24.
   Goal: the budgets of section 6 hold at the full seed; one binary runs the app.
   Work: `scripts/perf.mjs`; `TestListBudgets`, `TestDefaultListsUseIndexes`; fix queries
   and indexes (new migration); `public/embed.go`; `Origin` check; body caps; idempotency
