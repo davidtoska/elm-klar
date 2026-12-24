@@ -192,7 +192,8 @@ meta : String -> Attribute msg
 ```
 
 Small gray text at the right end of the row: a date, a count or a status.
-The digits are tabular, so numbers line up from row to row.
+The digits are tabular, so numbers line up from row to row. It is shown whole up to
+nearly half of the row, and the title and the secondary line are cut first; keep it short.
 
 ### `icon`
 

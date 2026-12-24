@@ -96,6 +96,10 @@ Quick path: `init`, `update`, `view`, `upload`, `withStatus`
         }
         model.uploadPicker
 
+**Nothing to upload, nothing drawn.** While there are no `uploads` the view is only the
+file chooser (with what was chosen, and its button "Add files to queue"), so it fits in a
+reply box or a dialog with one file. The summary and the rows come with the first upload.
+
 **The application owns transmission.** `onAdd` receives the accepted browser
 `File` values only after the person clicks "Add files to queue" (or at once, with
 `addImmediately`: see "One tap" below). Give them your
@@ -134,7 +138,10 @@ The region's `init` id is a stable focus target: when a retry/start/cancel actio
 disappears after your update, run `Klar.focus "order-files" NoOp` in that handler;
 after removing a row use `focusNext`, which goes to the neighbouring row. The view's
 "Clear selection" action restores focus to its file chooser; the pure `clear`
-function does not move focus.
+function does not move focus. "Add files to queue" keeps focus after the press while
+the queue has uploads (it then waits, dimmed, for the next choice). When your `onAdd`
+puts nothing in `uploads` it goes away: run `Klar.focus "<init id>-choose" NoOp`.
+"Add files to queue" reads "Add file to queue" when one file is chosen.
 
 **One tap.** On a phone, choosing a photo is the decision; a second press of
 "Add files to queue" is one step too many. With `addImmediately`, files that are
@@ -180,10 +187,11 @@ decorative (`alt=""`).
 
     UploadQueue.upload { id = id, file = info } |> UploadQueue.withPreview dataUrl
 
-**Totals and announcements.** The summary bar is text: counts per status, the
-bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
+**Totals and announcements.** The summary bar is text: how many files there are and
+how many have each status, without the statuses that no file has ("3 files · 1 waiting ·
+2 completed"), the bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
 totals are left out, and nothing is said when no bytes are expected) and, when
-staging has rejected files, "2 rejected". When bytes are expected, an overall
+staging has rejected files, "2 rejected". It is there while there are uploads. When bytes are expected, an overall
 progress bar (`role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`
 and `aria-valuetext` "12 MB of 40 MB") sits below the text. A transferring row also shows its percent,
 rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one

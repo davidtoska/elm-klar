@@ -90,8 +90,9 @@ A step with `withHref` is a link and wins over `onSelect` (see `withHref`). A ch
 of documents is not progress, so a link step before the current one is not marked
 completed: it keeps its number and is not announced as "completed".
 
-`progress` is the matching one-line summary, "Step 2 of 5", a good companion on
-narrow screens or above a form:
+A row in a narrow container shows the label of the current step only (see `view`).
+`progress` is the matching one-line summary, "Step 2 of 5", a good companion there or
+above a form:
 
     Stepper.progress [ Stepper.current model.step ] steps
 
@@ -105,9 +106,12 @@ The built-in text follows `settings` (English by default).
 view : List (Attribute msg) -> List Step -> Html msg
 ```
 
-The steps, connected by thin lines, as an ordered list. In a horizontal row a
-label that does not fit is cut with an ellipsis, and a row with very many steps
-scrolls sideways (without `onSelect` the row can take the keyboard focus, so that it
+The steps, connected by thin lines, as an ordered list. A horizontal row follows
+the width of its container: when there is not about 126px for each step (a wizard on a
+phone, in a drawer or a narrow card), only the current step shows its label and its
+description and the others are their markers, with the label in the tooltip and for
+screen readers. No attribute is needed for it. A label that does not fit is cut with an
+ellipsis, and a row with more markers than fit scrolls sideways (without `onSelect` the row can take the keyboard focus, so that it
 can be scrolled with the arrow keys; with it, the step buttons scroll into view as they
 get focus); a vertical list wraps long labels and descriptions instead.
 

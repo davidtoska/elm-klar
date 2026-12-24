@@ -43,6 +43,7 @@ toPercent : Share -> Float
 type Attribute msg  -- opaque: no constructors are exposed
 stacked : Attribute msg
 stackBelow : Int -> Attribute msg
+stackedAsContent : Attribute msg
 height : Int -> Attribute msg
 fillRest : Attribute msg
 settings : Settings.Settings -> Attribute msg
@@ -56,7 +57,7 @@ or the keyboard.
 
 Use when: the user should resize a master and its detail, a navigator beside a work area or an editor above a preview.
 Do not use when: the layout is fixed, use `Klar.Layout`, or when sections only open and close, use `Klar.Accordion`.
-Quick path: `init`, `update`, `view`, `sizes`
+Quick path: `init`, `update`, `view` with `height` and `stackBelow`, `sizes`
 
     import Klar.Splitter as Splitter
 
@@ -73,11 +74,14 @@ Quick path: `init`, `update`, `view`, `sizes`
 
     -- view
     Splitter.view SplitterMsg
-        [ Splitter.height 420 ]
+        [ Splitter.height 420, Splitter.stackBelow 700 ]
         model.split
         [ Splitter.pane "Orders" (viewOrderList model) |> Splitter.minPixels 240
         , Splitter.pane "Details" (viewOrderDetail model) |> Splitter.minPixels 320
         ]
+
+Give every side-by-side splitter a `stackBelow`: without it the panes stay side by side
+on a phone, where the second one is off the screen and only found by scrolling sideways.
 
 Use it for a master and its detail, a navigator beside a work area, an editor above
 a preview. Panes can hold another splitter. For a page with a fixed layout that the
@@ -128,10 +132,18 @@ moves, and the content of every pane is drawn all the time, also in a pane that 
 folded away. Right-to-left languages are not mirrored yet.
 
 Narrow screens: give a side-by-side splitter `stackBelow 900` and it lays its panes
-one above the other, each as high as the splitter and with no separators, whenever
+one above the other, with no separators, whenever
 the splitter itself is narrower than 900 pixels (a phone, a narrow column, a window
 made smaller). The stylesheet decides it from the width of the splitter, so the
-page needs no resize message and no `model.narrow` of its own.
+page needs no resize message and no `model.narrow` of its own. Then choose how high the
+stacked panes are:
+
+  - the default: each as high as the splitter, scrolling inside itself. For panes whose
+    content needs a height: a `Klar.VirtualList`, a `Table.fillHeight`, a table with a
+    sticky header, a `Layout.fillRest` stack.
+  - `stackedAsContent`: each as high as its content, and the page scrolls. For a short
+    navigator, a form, text or a preview. Give the splitter `height` or `fillRest` with
+    it: one that takes its height from its parent scrolls inside that height instead.
 
 ## View
 
@@ -445,7 +457,8 @@ gone: not drawn, not a tab stop and not read by screen readers. The splitter kee
 its height (`height`, `fillRest` or its parent's), each pane is as high as the
 splitter and scrolls inside itself, and the splitter scrolls downwards from one pane
 to the next. So content that fills its pane (a `Klar.VirtualList`, a table with a
-sticky header, a `Layout.fillRest` stack) works the same narrow and wide. The sizes in
+sticky header, a `Layout.fillRest` stack) works the same narrow and wide; for other
+content, see `stackedAsContent`. The sizes in
 the state are kept and come back when the splitter is wide again; a folded pane
 stays folded, so a page that folds a pane gives the user its own button to open it.
 A focused separator that goes away takes the focus with it, to the page.
@@ -464,6 +477,33 @@ must allow inline styles, as for `Klar.css`.
         [ Splitter.height 640, Splitter.stackBelow 900 ]
         model.split
         panes
+
+### `stackedAsContent`
+
+```elm
+stackedAsContent : Attribute msg
+```
+
+Once `stackBelow` has laid the panes one above the other, the splitter has no height
+of its own: each pane is as high as its content, with a gap between them, and the page
+scrolls instead of the panes. `height` and `fillRest` then only count while the panes
+are side by side. Give one of them: a splitter with neither is as high as its parent, so
+in a parent with a height of its own the stacked panes scroll together inside that
+height, and not with the page.
+
+    Splitter.view SplitterMsg
+        [ Splitter.height 640, Splitter.stackBelow 800, Splitter.stackedAsContent ]
+        model.split
+        [ Splitter.pane "Categories" categoryLinks
+        , Splitter.pane "Products" productForm
+        ]
+
+Use it for a short navigator, a form, text or a preview. Leave it out when a pane holds
+something that needs a height from its parent, which gets none here: a
+`Klar.VirtualList`, a `Table.fillHeight`, a `Layout.fillRest` stack or another splitter
+without a `height` (a sticky table header does not stick either). It does nothing
+without `stackBelow`. With `fillRest` the parent must have a height, as described
+there: in a parent that has none, the side-by-side splitter has no height at all.
 
 ### `height`
 

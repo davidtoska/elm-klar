@@ -29,7 +29,7 @@ show, and the data, old or being refreshed. You write only what the data looks l
 
 Use when: the body of a card, a dialog or a drawer shows one piece of remote data.
 Do not use when: the data is a table or a list (use `Klar.Table` or `Klar.ListItem`, which take a `Remote` themselves).
-Quick path: `view` with `onRetry`; `id` for focus after a retry, `emptyState` for an empty answer
+Quick path: `view` with `onRetry` (it returns a list, the children of a container: `Layout.stack [] (RemoteView.view ...)`); `id` for focus after a retry, `emptyState` for an empty answer
 
     import Klar.Card as Card
     import Klar.RemoteView as RemoteView
@@ -96,9 +96,19 @@ its own: there is then one `h1` in every state.
 view : List (Attribute msg) -> Remote.Remote a -> (a -> List (Html msg)) -> List (Html msg)
 ```
 
-The body for a `Remote`: the skeleton, the failure, the empty state, or what your
-function makes of the data. The result is a list with one element, the same element in
-every state.
+Returns a list, the children of a container, and not one `Html msg` as other views do:
+write `Layout.stack [] (RemoteView.view ...)`, or give it to a `Card`, `Modal` or `Drawer` as
+the body. It is the skeleton, the failure, the empty state, or what your function makes of
+the data, always in one element, the same in every state.
+
+    Layout.stack []
+        [ Text.heading "Supplier"
+        , Layout.stack [] (RemoteView.view [ RemoteView.onRetry Retry ] model.supplier viewSupplier)
+        ]
+
+Put straight into the list, beside `Text.heading`, it does not compile. The error is
+about that list and not about `RemoteView`: "The 2nd element of this list does not match all
+the previous elements", with `List (Html msg)` where `Html msg` was expected.
 
 ## Attributes
 

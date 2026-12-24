@@ -165,7 +165,7 @@ form =
         |> Spec.with (Spec.choice Ids.int "Team" |> Spec.label Copy.team |> Spec.required |> Spec.serverKey "teamId")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.label Copy.timeZone |> Spec.required |> Spec.serverKey "timeZone")
         |> Spec.with (Spec.text "Description" |> Spec.label Copy.description |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "description")
-        |> Spec.with (Spec.rows { label = "Layers", item = "#" } layerForm |> Spec.label Copy.layers |> Spec.atLeast 1 |> Spec.atMost 5 |> Spec.serverKey "layers")
+        |> Spec.with (Spec.rows { label = "Layers", item = \_ -> "#" } layerForm |> Spec.label Copy.layers |> Spec.atLeast 1 |> Spec.atMost 5 |> Spec.serverKey "layers")
         |> Spec.build
 
 

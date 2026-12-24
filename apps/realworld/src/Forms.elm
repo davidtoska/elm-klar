@@ -19,9 +19,9 @@ article : Form.Form () ArticleFields ArticleValues
 article =
     Spec.define "article-editor" ArticleFields ArticleValues
         |> Spec.with (Spec.text "Title" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ])
-        |> Spec.with (Spec.text "Description" |> Spec.required |> Spec.rules [ Validate.maxLength 500 ] |> Spec.hint "A short introduction for the article feed.")
+        |> Spec.with (Spec.text "Description" |> Spec.required |> Spec.rules [ Validate.maxLength 500 ] |> Spec.hint (\_ -> "A short introduction for the article feed."))
         |> Spec.with (Spec.text "Article body" |> Spec.required |> Spec.serverKey "body" |> Spec.rules [ Validate.maxLength 100000 ])
-        |> Spec.with (Spec.tags "Tags" |> Spec.serverKey "tagList" |> Spec.hint "Press Enter after each tag. Up to 12 tags.")
+        |> Spec.with (Spec.tags "Tags" |> Spec.serverKey "tagList" |> Spec.hint (\_ -> "Press Enter after each tag. Up to 12 tags."))
         |> Spec.build
 
 
@@ -57,9 +57,9 @@ profile : Form.Form () ProfileFields ProfileValues
 profile =
     Spec.define "profile-editor" ProfileFields ProfileValues
         |> Spec.with (Spec.text "Username" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 32 ])
-        |> Spec.with (Spec.text "Demo email" |> Spec.required |> Spec.serverKey "email" |> Spec.rules [ Validate.email ] |> Spec.hint "Use an @example.test address. No email is sent.")
+        |> Spec.with (Spec.text "Demo email" |> Spec.required |> Spec.serverKey "email" |> Spec.rules [ Validate.email ] |> Spec.hint (\_ -> "Use an @example.test address. No email is sent."))
         |> Spec.with (Spec.text "Bio" |> Spec.rules [ Validate.maxLength 2000 ])
-        |> Spec.with (Spec.text "Avatar URL" |> Spec.serverKey "image" |> Spec.hint "Optional HTTPS URL. Leave empty to use your initials.")
+        |> Spec.with (Spec.text "Avatar URL" |> Spec.serverKey "image" |> Spec.hint (\_ -> "Optional HTTPS URL. Leave empty to use your initials."))
         |> Spec.build
 
 
@@ -111,7 +111,7 @@ type alias RegistrationValues =
 
 registration : Form.Form () RegistrationFields RegistrationValues
 registration =
-    Spec.define "demo-registration" RegistrationFields RegistrationValues |> Spec.with (Spec.text "Username" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 32 ] |> Spec.hint "Letters, digits, dashes and underscores. No password needed.") |> Spec.build
+    Spec.define "demo-registration" RegistrationFields RegistrationValues |> Spec.with (Spec.text "Username" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 32 ] |> Spec.hint (\_ -> "Letters, digits, dashes and underscores. No password needed.")) |> Spec.build
 
 
 registrationFields : RegistrationFields

@@ -36,29 +36,34 @@ Use when: a count or a "something new" mark belongs to an element and sits on it
 Do not use when: the count or state stands on its own in a row of text or a table cell (use `Klar.Badge.count` or `Klar.Badge.status`), or the dot is a person's presence (use `Klar.Avatar.status`).
 
     import Html.Attributes
+    import Klar.AppShell as AppShell
     import Klar.Avatar as Avatar
     import Klar.Button as Button
     import Klar.Icon as Icon
     import Klar.Indicator as Indicator
-    import Klar.Theme exposing (Tone(..))
 
-    Indicator.count
-        [ Indicator.tone Danger, Indicator.id "bell-unread", Indicator.settings model.settings ]
-        model.unread
-        (Button.iconOnly
-            [ Button.ghost
-            , Button.htmlAttrs [ Html.Attributes.attribute "aria-describedby" "bell-unread" ]
-            ]
-            Icon.bell
-            "Notifications"
-        )
+    -- the bell in the top bar
+    AppShell.actions
+        [ Indicator.count
+            [ Indicator.round, Indicator.id "bell-unread", Indicator.settings model.settings ]
+            model.unread
+            (Button.iconOnly
+                [ Button.ghost
+                , Button.onClick OpenNotifications
+                , Button.htmlAttrs [ Html.Attributes.attribute "aria-describedby" "bell-unread" ]
+                ]
+                Icon.bell
+                "Notifications"
+            )
+        ]
 
     Indicator.dot [ Indicator.round ] model.hasChanges (Avatar.view [] "Ada Lovelace")
 
 `count` draws a round number (in the look of [Klar.Badge](Klar.Badge.md)`.count`, so the two
 match), `dot` a plain dot. The mark sits on the top end corner of the element (top right in
 a left-to-right page); `bottom` and `start` move it to the other corners, and `round`
-pulls it in onto the edge of a round element such as an avatar.
+pulls it in onto the edge of a round element such as an avatar. Use `round` for a ghost
+icon button too: it has no visible box, so on its corner the mark floats beside the icon.
 
 Always draw the indicator, also when there is nothing to show (a count of zero, a dot
 that is off): the wrapped element then stays the same element in the page, so it keeps
@@ -186,7 +191,8 @@ one. With `bottom`, it goes to the bottom start corner.
 round : Attribute
 ```
 
-For a round element such as an avatar: the mark sits on the circle's edge, at
+For a round element such as an avatar, and for an icon button without a frame
+(`Button.ghost`), such as the bell in `AppShell.actions`: the mark sits on the circle's edge, at
 the place of the corner, instead of on the corner of its square box, where it would
 float beside the circle.
 

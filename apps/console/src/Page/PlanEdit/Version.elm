@@ -62,8 +62,8 @@ priceForm locale =
 versionForm : Locale -> Form.Form () Fields Values
 versionForm locale =
     Spec.define "planedit" Fields Values
-        |> Spec.with (Spec.date (Texts.effective locale) |> Spec.hint (Texts.effectiveHint locale) |> Spec.serverKey "effectiveFrom")
-        |> Spec.with (Spec.rows { label = Texts.prices locale, item = Texts.price locale } (priceForm locale) |> Spec.serverKey "prices")
+        |> Spec.with (Spec.date (Texts.effective locale) |> Spec.hint Texts.effectiveHint |> Spec.serverKey "effectiveFrom")
+        |> Spec.with (Spec.rows { label = Texts.prices locale, item = Texts.price } (priceForm locale) |> Spec.serverKey "prices")
         |> Spec.build
 
 

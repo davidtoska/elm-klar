@@ -319,6 +319,7 @@
         "heading",
         "paragraph",
         "paragraphWith",
+        "text",
         "muted",
         "truncated"
       ],
@@ -1031,11 +1032,11 @@
         "Klar.Form.Spec",
         "Klar.Form.Submission",
         "Klar.Autocomplete",
+        "Klar.ConflictResolver",
         "Klar.Date",
         "Klar.Drawer",
         "Klar.Form.Layout",
-        "Klar.InlineEdit",
-        "Klar.MarkdownEditor"
+        "Klar.InlineEdit"
       ],
       "keywords": [
         "form",
@@ -1867,7 +1868,7 @@
       "group": "Inputs",
       "purpose": "A row of joined options where exactly one is chosen: a switch between views (\"List\" / \"Grid\"), periods (\"Day\" / \"Week\" / \"Month\") or modes.",
       "whenToUse": "a few short options that switch what the page shows, such as List or Grid, or Day, Week and Month.",
-      "whenNot": "the options need a sentence of explanation (`Klar.Radio`), there are many (`Klar.Select`), none or several may be on (`Klar.ToggleGroup`) or panels of content are switched (`Klar.Tabs`).",
+      "whenNot": "the options need a sentence of explanation (`Klar.Radio`), there are more than about five (`Klar.Select`, or `Klar.Radio` with `Radio.horizontal`), none or several may be on (`Klar.ToggleGroup`) or panels of content are switched (`Klar.Tabs`).",
       "state": [],
       "msg": [],
       "ids": [],
@@ -1884,9 +1885,9 @@
         "selected"
       ],
       "related": [
+        "Klar.Radio",
         "Klar.Field",
         "Klar.Icon",
-        "Klar.Radio",
         "Klar.Select",
         "Klar.Tabs",
         "Klar.Theme",
@@ -2597,6 +2598,7 @@
         "toPosix"
       ],
       "related": [
+        "Klar.DateTimePicker",
         "Klar.Format"
       ],
       "keywords": [
@@ -2744,8 +2746,8 @@
       ],
       "related": [
         "Klar.DatePicker",
-        "Klar.Modal",
         "Klar.DateTimePicker",
+        "Klar.Modal",
         "Klar.Locale",
         "Klar.Theme"
       ],
@@ -2878,6 +2880,7 @@
       "stateful": true,
       "quickPath": [
         "init",
+        "setSpan",
         "showDate",
         "update",
         "change",
@@ -3359,7 +3362,11 @@
         "init",
         "update",
         "view",
-        "selected"
+        "selected",
+        "setSelected",
+        "focusSelected",
+        "selectable",
+        "checkedIds"
       ],
       "mainFunctions": [
         "view",
@@ -3368,18 +3375,18 @@
         "selected",
         "setSelected",
         "query",
-        "meta",
-        "assignee"
+        "focusSelected",
+        "focusDetail"
       ],
       "related": [
+        "Klar.Shortcut",
         "Klar.ListItem",
         "Klar.SavedViews",
-        "Klar.Shortcut",
         "Klar.Avatar",
         "Klar.Badge",
+        "Klar.BulkBar",
         "Klar.FilterBar",
-        "Klar.ServerList",
-        "Klar.ShortcutHelp"
+        "Klar.ServerList"
       ],
       "keywords": [
         "work queue",
@@ -3477,9 +3484,9 @@
         "Klar.ConfirmDialog",
         "Klar.Menu",
         "Klar.Popover",
+        "Klar.Toast",
         "Klar.ContextMenu",
-        "Klar.Locale",
-        "Klar.RemoteView"
+        "Klar.Form"
       ],
       "keywords": [
         "modal",
@@ -3528,9 +3535,9 @@
       ],
       "related": [
         "Klar.Overlay",
+        "Klar.Modal",
         "Klar.Remote",
         "Klar.Locale",
-        "Klar.Modal",
         "Klar.Theme"
       ],
       "keywords": [
@@ -3584,6 +3591,8 @@
       "related": [
         "Klar.Overlay",
         "Klar.Modal",
+        "Klar.ConfirmDialog",
+        "Klar.Form",
         "Klar.Form.Layout",
         "Klar.Locale",
         "Klar.RemoteView",
@@ -3638,6 +3647,7 @@
       "related": [
         "Klar.Overlay",
         "Klar.Shortcut",
+        "Klar.Form.Layout",
         "Klar.Theme"
       ],
       "keywords": [
@@ -3932,11 +3942,11 @@
       "related": [
         "Klar.Shortcut",
         "Klar.LeaveGuard",
+        "Klar.Menu",
         "Klar.Overlay",
         "Klar.SideNav",
         "Klar.FileDrop",
         "Klar.Ids",
-        "Klar.Menu",
         "Klar.Alert"
       ],
       "keywords": [
@@ -4106,7 +4116,9 @@
         "view",
         "tab",
         "withPanel",
-        "active"
+        "active",
+        "setActive",
+        "reveal"
       ],
       "mainFunctions": [
         "view",
@@ -4355,6 +4367,8 @@
         "init",
         "update",
         "view",
+        "height",
+        "stackBelow",
         "sizes"
       ],
       "mainFunctions": [
@@ -4632,7 +4646,9 @@
         "headingId"
       ],
       "related": [
-        "Klar.MarkdownEditor"
+        "Klar.AppShell",
+        "Klar.MarkdownEditor",
+        "Klar.PageHeader"
       ],
       "keywords": [
         "markdown",
@@ -4760,7 +4776,7 @@
         "html",
         "longText",
         "heading",
-        "baseline"
+        "notCompared"
       ],
       "related": [
         "Klar.Remote",
@@ -5424,13 +5440,13 @@
         "hideIssues"
       ],
       "related": [
+        "Klar.Rule",
         "Klar.Select",
         "Klar.DatePicker",
         "Klar.FilterBar",
         "Klar.Form",
         "Klar.MultiSelect",
-        "Klar.Remote",
-        "Klar.Rule"
+        "Klar.Remote"
       ],
       "keywords": [
         "rule builder",
@@ -5480,7 +5496,9 @@
       ],
       "related": [
         "Klar.Rule",
-        "Klar.RuleBuilder"
+        "Klar.RuleBuilder",
+        "Klar.SegmentedControl",
+        "Klar.ServerList"
       ],
       "keywords": [
         "filter bar",
@@ -5781,13 +5799,13 @@
       ],
       "mainFunctions": [
         "shortcut",
+        "map",
         "inInputs",
         "repeats",
         "keysOf",
         "groupOf",
         "labelOf",
-        "firesInInputs",
-        "conflicts"
+        "firesInInputs"
       ],
       "related": [
         "Klar.Kbd",

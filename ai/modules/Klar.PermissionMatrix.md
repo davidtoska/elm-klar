@@ -256,7 +256,8 @@ already shows the access is left alone). Headers and group rows are stops too: `
 every word, with their group, and opens the groups that have a match.
 
 **Locked roles.** `locked` takes the reason ("Administrator always has every permission")
-and turns the column to read-only, with a lock and the reason written under the grid.
+and turns the column to read-only, with a lock and the reason written under the grid, once
+for all the roles that share it.
 Header checkboxes skip a locked column.
 
 **Refused changes.** When you (or your server) refuse a change, do not apply it, or put the
@@ -419,7 +420,10 @@ locked : String -> Role role -> Role role
 
 Says that nobody may change this role, and why: the column cannot be edited, its
 header checkbox is not there, and the reason is written under the grid. Say why, as
-the user would ask: "Administrator always has every permission". A blank reason
+the user would ask: "Administrator always has every permission". Roles with the same
+reason share one line, "Owner, Auditor: ..." with their names, and when every role is
+locked for the same reason the line is the reason alone; so a matrix that this user may
+read but not change can lock all its roles with one reason. A blank reason
 still locks the role and says "This role cannot be changed".
 
 ### `permission`
@@ -858,7 +862,8 @@ used), with empty room above and below for the rows that are not drawn.
 Use it when the matrix holds more than about 10 000 cells (500 roles and 25
 permissions); for fewer, the matrix without it is simpler.
 
-What changes: every row, the header row included, is drawn `rowHeight` pixels high, so
+What changes: every row, the header row included, is drawn `rowHeight` pixels high (a role's
+name on at most two lines; without `virtual` the header is as high as its longest name), so
 give at least the row height of the density in use (a taller cell makes its row grow and
 the window drift); the grid keeps saying how many rows it has
 in all (`aria-rowcount`) and where each drawn row is in it (`aria-rowindex`); the row

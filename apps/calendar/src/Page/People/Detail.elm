@@ -249,44 +249,61 @@ update ctx msg model =
 view : Context -> Model -> Html Msg
 view ctx model =
     Layout.stack [ Layout.gap 4 ] <|
-        RemoteView.view [ RemoteView.id "person", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ]
-            model.detail
-            (\detail ->
-                [ Layout.stack [ Layout.gap 4 ]
-                    [ header ctx detail
-                    , Layout.grid [ Layout.columns 2, Layout.minColumn 320, Layout.gap 4 ] [ facts ctx detail, awayCard ctx detail model.away ]
-                    , weekCard ctx detail model
-                    , hoursCard ctx detail model.hours
+        header ctx model
+            :: RemoteView.view [ RemoteView.id "person", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ]
+                model.detail
+                (\detail ->
+                    [ Layout.stack [ Layout.gap 4 ]
+                        [ Layout.grid [ Layout.columns 2, Layout.minColumn 320, Layout.gap 4 ] [ facts ctx detail, awayCard ctx detail model.away ]
+                        , weekCard ctx detail model
+                        , hoursCard ctx detail model.hours
+                        ]
                     ]
-                ]
-            )
+                )
 
 
-header : Context -> Detail -> Html Msg
-header ctx { person, me } =
+{-| The page's heading is there before the person is, and also when they cannot be read.
+-}
+header : Context -> Model -> Html Msg
+header ctx model =
+    let
+        l =
+            Context.locale ctx
+
+        back =
+            PageHeader.backLink { href = Route.href Route.People, label = Copy.back l }
+    in
+    case Remote.toMaybe model.detail of
+        Nothing ->
+            PageHeader.view [ back, PageHeader.title model.email ]
+
+        Just detail ->
+            PageHeader.view (back :: about ctx detail)
+
+
+about : Context -> Detail -> List (PageHeader.Attribute Msg)
+about ctx { person, me } =
     let
         l =
             Context.locale ctx
     in
-    PageHeader.view
-        [ PageHeader.backLink { href = Route.href Route.People, label = Copy.back l }
-        , PageHeader.title person.name
-        , PageHeader.subtitle (String.join " · " (List.filter ((/=) "") [ person.title, person.department, person.site ]))
-        , PageHeader.badges
-            (if person.active then
-                []
+    [ PageHeader.title person.name
+    , PageHeader.subtitle (String.join " · " (List.filter ((/=) "") [ person.title, person.department, person.site ]))
+    , PageHeader.badges
+        (if person.active then
+            []
 
-             else
-                [ Badge.view [ Badge.tone Theme.Warning, Badge.settings ctx.settings ] (Copy.inactive l) ]
-            )
-        , PageHeader.actions
-            (if not me && person.active && List.member "calendar.write" ctx.permissions then
-                [ Button.view [ Button.primary, Button.id "person-meet", Button.icon Icon.calendar, Button.href (Link.internal (Links.meetWith person.email)), Button.settings ctx.settings ] (Copy.meet l) ]
+         else
+            [ Badge.view [ Badge.tone Theme.Warning, Badge.settings ctx.settings ] (Copy.inactive l) ]
+        )
+    , PageHeader.actions
+        (if not me && person.active && List.member "calendar.write" ctx.permissions then
+            [ Button.view [ Button.primary, Button.id "person-meet", Button.icon Icon.calendar, Button.href (Link.internal (Links.meetWith person.email)), Button.settings ctx.settings ] (Copy.meet l) ]
 
-             else
-                []
-            )
-        ]
+         else
+            []
+        )
+    ]
 
 
 facts : Context -> Detail -> Html Msg

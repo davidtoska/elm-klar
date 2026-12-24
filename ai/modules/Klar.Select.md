@@ -354,7 +354,10 @@ open : State id -> ( State id, Cmd (Msg id) )
 Opens the list with an empty search and moves focus into its search box,
 for example from a button of your own. When focus arrives, the list is the same as
 after a click on the field: the chosen option is highlighted and in the middle of
-the list. Map the command like the one from `update`.
+the list. A field that is scrolled away is brought into view first (the page and
+every scrolling box around it scroll, as for any element that takes focus), so the
+list is seen where it opens; a field in view scrolls nothing. Map the command like
+the one from `update`.
 
     OpenCountry ->
         let

@@ -30,7 +30,7 @@ form l =
     Spec.define "shift" Fields Values
         |> Spec.with (Spec.choice Ids.int (Copy.agent l) |> Spec.required |> Spec.serverKey "agentId")
         |> Spec.with (Spec.time (Copy.from l) |> Spec.required |> Spec.initial (Just { hour = 8, minute = 0 }) |> Spec.serverKey "startsAt")
-        |> Spec.with (Spec.time (Copy.to l) |> Spec.required |> Spec.initial (Just { hour = 16, minute = 0 }) |> Spec.hint (Copy.toHint l) |> Spec.serverKey "endsAt")
+        |> Spec.with (Spec.time (Copy.to l) |> Spec.required |> Spec.initial (Just { hour = 16, minute = 0 }) |> Spec.hint Copy.toHint |> Spec.serverKey "endsAt")
         |> Spec.build
 
 

@@ -97,8 +97,15 @@ add `notAllowed event reason` (the event is the one in the `Transition`).
         ]
         (lifecycle (Settings.locale model.settings) model.status)
 
-An event that asks first opens a [Klar.ConfirmDialog](Klar.ConfirmDialog.md) with the
-pressed button as its opener: give the machine an `id` and pass `eventId` (see there).
+**The label is a verb.** A button shows the label, an arrow and the name of the target
+state: `label = "Approve"` to the state "Ready" gives "Approve → Ready". Name the
+action, never the target state ("Ready" gives "Ready → Ready"). A long text wraps
+inside the box of its state.
+
+**An event that asks first** opens a [Klar.ConfirmDialog](Klar.ConfirmDialog.md) with the
+pressed button as its opener. The button's DOM id comes from two functions here: give
+the machine an `id`, and pass `Machine.eventId "order-lifecycle" Cancel machine` to
+`ConfirmDialog.open`. The whole wiring is at `eventId`.
 
 ### `Machine`
 
@@ -132,9 +139,17 @@ type alias Transition id event = { from : id, to : id, event : event, label : St
 An arrow between states. `event` is what `onTransition` sends and what
 `transition` and `notAllowed` match (with `==`, so a value of your own type
 without functions); `label` is the text of its button, in the person's language.
-The button shows `<label> → <label of the target state>`; its accessible name
+
+Write the label as a verb, what the person does: the button shows
+`<label> → <label of the target state>`, so "Approve" to the state "Ready" is drawn
+"Approve → Ready", while the name of the state as label repeats it ("Ready → Ready").
+
+    { from = "draft", to = "ready", event = Approve, label = "Approve" }
+
+The accessible name of the button
 spells the arrow as a word in the language of the settings (`<label> to <target>`,
-`<label> til <target>`), so a screen reader does not say "right arrow".
+`<label> til <target>`), so a screen reader does not say "right arrow". The DOM id
+of the button, the opener of a dialog that the event opens, is `eventId`.
 
 States are told apart with `==`, so a state id (and an event) must be a value of
 your own type without functions; two ids that compare equal are the same state.

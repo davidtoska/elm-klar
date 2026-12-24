@@ -406,6 +406,27 @@ change of the clock is an hour off with it. Prefer to store and send the local
 text of `toIso` together with the name of the zone (such as "Europe/Oslo"), and
 let the backend, which knows the rules, make the moment.
 
+The date and the time may come from anywhere, such as a `DatePicker` and a
+`TimePicker` of their own. To tell the user about a time that the clock skips or
+passes twice, go back with `fromPosix`:
+
+    -- 02:30 on the day the clock goes from 02:00 to 03:00
+    isSkipped : Time.Zone -> DateTimePicker.DateTime -> Bool
+    isSkipped zone local =
+        DateTimePicker.fromPosix zone (DateTimePicker.toPosix zone local) /= local
+
+    -- 02:30 on the day the clock goes from 03:00 back to 02:00
+    happensTwice : Time.Zone -> DateTimePicker.DateTime -> Bool
+    happensTwice zone local =
+        let
+            hourLater =
+                Time.posixToMillis (DateTimePicker.toPosix zone local) + 3600000
+        in
+        DateTimePicker.fromPosix zone (Time.millisToPosix hourLater) == local
+
+The second of the two is `hourLater`. (The clock moves by an hour in every zone but Lord
+Howe Island, where it is half an hour.) Both need a zone with the rules of summer time.
+
 ### `fromPosix`
 
 ```elm
@@ -468,7 +489,8 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 Opens the calendar of the date part and moves the focus into it, after
 reading any pending text, as [DatePicker.open](Klar.DatePicker.md#open) does. Pass
 the same attributes as to `view`. A control that is `disabled` or `readOnly`
-stays closed.
+stays closed. A control that is scrolled away is brought into view first, with its
+calendar; a control in view scrolls nothing.
 
 ### `close`
 

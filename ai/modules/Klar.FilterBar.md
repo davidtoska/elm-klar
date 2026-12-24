@@ -49,6 +49,11 @@ Use when: users filter a table with a few quick conditions shown as chips and pr
 Do not use when: users need nested groups of conditions (use `Klar.RuleBuilder`).
 Quick path: `init`, `update`, `view`, `rule`
 
+The pills of `quick` are toggles that combine: "Unpaid" and "Large orders" can both be on,
+and then a row must match both. A choice of one (All, Open, Closed) is a
+[Klar.SegmentedControl](Klar.SegmentedControl.md) beside the bar, and over a
+[Klar.ServerList](Klar.ServerList.md) its value goes to `ServerList.setParams`.
+
     import Klar.FilterBar as FilterBar
     import Klar.Remote as Remote
     import Klar.Rule as Rule
@@ -317,7 +322,8 @@ a name and a `Rule`.
 
     FilterBar.quick [ ( "Unpaid", unpaid ), ( "Large orders", large ) ]
 
-A pill is on when the conditions of its rule are among the filters. Turning it
+The pills are toggles that combine, not a choice of one: turning one on leaves the others
+on. A pill is on when the conditions of its rule are among the filters. Turning it
 on adds them (the ones that are missing), turning it off removes them. A preset
 that is an "all of" group adds each of its conditions as a chip of its own; any
 other preset is added as one chip. The ids of a preset do not matter. A preset

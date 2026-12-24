@@ -73,7 +73,7 @@ inviteForm : Locale -> Form.Form () Fields Values
 inviteForm locale =
     Spec.define "invite" Fields Values
         |> Spec.with
-            (Spec.rows { label = Texts.rowGroup locale, item = Texts.rowItem locale } (rowForm locale)
+            (Spec.rows { label = Texts.rowGroup locale, item = Texts.rowItem } (rowForm locale)
                 |> Spec.atLeast 1
                 |> Spec.atMost 50
                 |> Spec.serverKey "invitations"

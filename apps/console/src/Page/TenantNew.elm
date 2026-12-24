@@ -107,7 +107,7 @@ currencies =
 wizard : Locale -> Form.Form Step Fields Values
 wizard locale =
     Spec.define "new-tenant" Fields Values
-        |> Spec.step Organisation (Texts.stepOrganisation locale)
+        |> Spec.step Organisation Texts.stepOrganisation
         |> Spec.with (Spec.text (Texts.name locale) |> Spec.required |> Spec.serverKey "name")
         |> Spec.with (Spec.text (Texts.slug locale) |> Spec.required |> Spec.serverKey "slug")
         |> Spec.with (Spec.choice (Ids.list identity Tenants.countries) (Texts.country locale) |> Spec.required |> Spec.serverKey "country")
@@ -117,16 +117,16 @@ wizard locale =
         |> Spec.with (Spec.text (Texts.postalCode locale) |> Spec.required |> Spec.serverKey "postalCode")
         |> Spec.with (Spec.text (Texts.city locale) |> Spec.required |> Spec.serverKey "city")
         |> Spec.with (Spec.text (Texts.industry locale) |> Spec.serverKey "industry")
-        |> Spec.step PlanStep (Texts.stepPlan locale)
+        |> Spec.step PlanStep Texts.stepPlan
         |> Spec.with (Spec.choice (Ids.list identity currencies) (Texts.currency locale) |> Spec.serverKey "currency")
         |> Spec.with (Spec.choice (Ids.list identity Tenants.plans) (Texts.plan locale) |> Spec.required |> Spec.serverKey "planKey")
         |> Spec.with (Spec.choice (Ids.list identity [ "month", "year" ]) (Texts.intervalName locale) |> Spec.required |> Spec.serverKey "interval")
         |> Spec.with (Spec.number (Texts.seats locale) |> Spec.whole |> Spec.range 1 100000 |> Spec.required |> Spec.serverKey "seats")
         |> Spec.with (Spec.number (Texts.trialDays locale) |> Spec.whole |> Spec.range 0 60 |> Spec.required |> Spec.serverKey "trialDays")
-        |> Spec.step Owner (Texts.stepOwner locale)
+        |> Spec.step Owner Texts.stepOwner
         |> Spec.with (Spec.text (Texts.ownerName locale) |> Spec.required |> Spec.serverKey "ownerName")
         |> Spec.with (Spec.text (Texts.ownerEmail locale) |> Spec.required |> Spec.serverKey "ownerEmail")
-        |> Spec.step Review (Texts.stepReview locale)
+        |> Spec.step Review Texts.stepReview
         |> Spec.shownWhen isNorway .orgNumber
         |> Spec.requiredWhen isNorway .orgNumber
         |> Spec.shownWhen abroad .vatId

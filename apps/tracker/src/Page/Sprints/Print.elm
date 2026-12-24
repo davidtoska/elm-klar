@@ -16,6 +16,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -37,9 +38,21 @@ view ctx model =
         [ Layout.stack [ Layout.gap 4 ]
             (Html.div [ Attr.class "print-hide" ]
                 [ Button.view [ Button.id "print-now", Button.primary, Button.onClick PrintNow, Button.settings settings ] (T.printNow l) ]
+                :: heading l model
                 :: RemoteView.view [ RemoteView.id "sprint-print-remote", RemoteView.onRetry Retry, RemoteView.settings settings ] model.report (document ctx model)
             )
         ]
+
+
+{-| The heading is there before the report is, and also when it cannot be read.
+-}
+heading : Locale -> Model -> Html Msg
+heading l model =
+    let
+        name =
+            Remote.toMaybe model.report |> Maybe.map (\report -> report.sprint.name ++ " - ") |> Maybe.withDefault ""
+    in
+    Html.h1 [] [ Html.text (name ++ T.printDocument l) ]
 
 
 document : Context -> Model -> Report -> List (Html Msg)
@@ -57,8 +70,7 @@ document ctx model report =
         line label value =
             DescriptionList.text label value
     in
-    [ Html.h1 [] [ Html.text (sprint.name ++ " - " ++ T.printDocument l) ]
-    , Text.text (report.projectName ++ " (" ++ sprint.projectKey ++ ") · " ++ sprint.startDate ++ " – " ++ sprint.endDate ++ " · " ++ CopySprint.sprintState l sprint.state)
+    [ Text.text (report.projectName ++ " (" ++ sprint.projectKey ++ ") · " ++ sprint.startDate ++ " – " ++ sprint.endDate ++ " · " ++ CopySprint.sprintState l sprint.state)
     , if sprint.goal == "" then
         Html.text ""
 

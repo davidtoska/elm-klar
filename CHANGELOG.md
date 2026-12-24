@@ -28,6 +28,31 @@ gallery first used. If you built against a source checkout, change these before 
   `Table.pinned`'s rule.
 - `Spec.hint`, the text of `Spec.step` and the `item` of `Spec.rows` are functions of the
   locale, like `Spec.label`: write `(\_ -> "Company")` in an application with one language.
+- After a successful `Form.finish` a field that still holds the saved value counts as not
+  visited. `Form.set`, `setOption`, `setOptions`, `fillRows` and `markClean` clear a
+  `Remote.conflict` failure, so the merged values can be saved without another step.
+- `Stat.money` writes the currency code, `NOK 57,939.93`, as `Money.toString` does (before,
+  the symbol). `Stat.change` and `Stat.moneyChange` show their current value when no number
+  is set (before, a dash).
+- `Chart.stacked` also stacks the areas of `line` and `lineRemote` with `area`.
+  `Chart.maxLabels` is an upper limit: every x axis thins its labels by the width of the plot,
+  at least 8 pixels apart and never cut. `Chart.valueLabels` on upright bars go away when the
+  longest does not fit. Charts of whole numbers have whole ticks.
+- `Layout.width` is a width in a `Layout.stack` too (before, it became a height there).
+- `WorkQueue` and `Table.onKey`: a single-character key bound with `onKey` does nothing within
+  1.2 seconds after a character that is not bound, so that `g d` can be a shortcut of the
+  page. In a `WorkQueue`, `appShortcuts` names the real sequences and every other key works
+  at once. A held key sends its message once.
+- The rows of `VirtualList.view` and `viewGrouped` stand inside block elements with
+  `role="presentation"`: a test or a stylesheet that expects rows as direct children of the
+  list must look one level deeper.
+- A `Card` with an id can take focus (`tabindex="-1"`), so `Klar.focus` works on it.
+- `Timeline.ungrouped` shows dates when the events span more than one day, and a one-day
+  `TimeGrid` with resources has two header rows (its `aria-rowcount` is one higher).
+- `Rule.describe` writes a condition the fields do not know, marked as not applied, instead
+  of leaving it out.
+- `PermissionMatrix.locked`: roles with the same reason share one line under the grid.
+- Escape with the focus in a toast closes it.
 - The form's own regions have the ids `<form id>--summary`, `--status` and `--asked`.
 - `ConflictResolver` lists only the fields that differ; use `showUnchangedFields` for the
   old, complete list. Fields that are not text use `ConflictResolver.fieldWith` and
@@ -94,6 +119,26 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Foundations and components
 
+- New from the ten example applications: `Splitter.stackedAsContent` (stacked panes as high
+  as their content), `DataGrid.width` (the width of one column), `Format.monthYear` ("October
+  2026"), `Shortcut.map`, `Toast.onDismiss` (the user closed the toast, not the clock) and
+  `Compare.notCompared` (a field shown but never marked or counted). `WorkQueue.selectable`,
+  `focusSelected`, `focusDetail` and `appShortcuts` are described with the queue below.
+- Fixed in lists and pickers: a click on an option just after a scroll chose another option or none
+  (`Select`, `MultiSelect` and every other `VirtualList`); `RecurrencePicker` lost a weekday
+  pressed before the redraw; the `open` of `Select`, `MultiSelect`, `TreeSelect`, `Cascader`
+  and the date pickers brings a field that is scrolled away into view; `VirtualList.scrollTo`
+  past the end drew no rows once more rows came. `TimeGrid.reveal` works before the hours are
+  drawn and clears the sticky header, so a `Process.sleep` around it can go.
+- Fixed on narrow screens: a `WorkQueue`, `Compare`, `RuleBuilder`, a horizontal `Stepper`,
+  `SegmentedControl`, `StateMachine` buttons, `FormLayout.actions` and `AppShell.actions`
+  wrap, stack or shorten instead of being cut; toasts stay clear of form actions and dialogs,
+  and a popup that fits on neither side of its anchor is moved into the window. A vertical
+  `Tabs` strip no longer scrolls the page when it loads.
+- Fixed in charts: the labels of horizontal bars stay inside the chart, and that of a negative
+  bar stands right of the zero line. A `TimeGrid` whose working hours look like hours given
+  as minutes says so in a warning. A `Klar.Form` field or state from another declaration is
+  named in an alert where it stands.
 - New in run 42: `TreeSelect.leavesOnly` (only nodes without children are choices;
   branches open, close and are walked through but never chosen, and a multiple value is
   always leaves), `Budget.rejected` (a refused save's problems in the State on their line
@@ -463,6 +508,26 @@ gallery first used. If you built against a source checkout, change these before 
 - A Stepper link step that opens a new tab says so to screen readers.
 - Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
 
+### Go servers (klar-go)
+
+- `List.Joins` names the joins only the shown columns need: the list counts, sorts and skips
+  rows without them, which keeps the last page of a large table fast. A default sort that is
+  no key of `Sorts`, and with `Joins` a sort that names a joined column or an alias, is now a
+  500 that says so (before, the first was ignored).
+- `Config.Wrap` puts the application's own handler in front (`/v1` with API keys, a request
+  log) and `Config.Language` lets the user's chosen language win over the Accept-Language
+  header. Every API answer has a Content-Language.
+- `Problem.Extra` adds members to an error body (read with `Remote.extension`),
+  `Ctx.NoAudit` leaves out the row `request.write`, `Ctx.NoReplay` keeps an answer with a
+  secret out of the database (a repeat is a 409 `alreadyDone`), `Ctx.WithQuery` reads a stored
+  filter as the list reads the request's, and `File.Inline` shows a picture, a PDF or a text.
+- A change or `Query` without a body needs no `Content-Type` (was a 415). `Ctx.SignIn` writes
+  the audit row `auth.login` itself: drop your own, or keep one whose action starts with
+  `auth.`, which takes its place.
+- The built client is sent gzipped with an `ETag`, so an unchanged file is a 304.
+- The new package `klar-go/klartest` lists the routes no test calls (`Hits`) and the tables a
+  list reads from end to end (`Scans`).
+
 ### Performance
 
 - Prepared Table rows, virtual Table, Tree, VirtualList and PermissionMatrix, one-pass
@@ -485,6 +550,12 @@ gallery first used. If you built against a source checkout, change these before 
   applications; table CSV export uses `File.Download.string`). No ports, JavaScript or
   transport dependency; applications own persistence, networking and integrations.
 - Elm 0.19.0 to 0.19.3, checked against 0.19.1 and the oldest allowed dependencies.
+- klar-lint has the error `params-undeclared` and the warnings `layout-step-not-pixels` and
+  `form-label-not-declared`; `h1-inside-remote` follows one function further.
+- In `scripts/lib/browser.mjs`, `page.click` fails when something covers its target (`{ force }`
+  presses anyway) and prefers the topmost dialog, `page.rows(selector, { atLeast })` reads the
+  rows of a settled table, `page.wait` returns the value that held, and `checkPage` skips
+  `aria-hidden` content and reports cut segment labels and amounts.
 - A generated AI reference (`ai/`), a library website with a component gallery, and the
   Kitchen Sink, RealWorld, Harbor and Calendar applications.
 

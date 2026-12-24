@@ -51,13 +51,13 @@ its history and its files.
 
 Use when: the user switches between views of the same thing, such as the overview, history and files of an order.
 Do not use when: sections should open and close in place (use `Klar.Accordion`) or the user moves through ordered steps (use `Klar.Stepper`).
-Quick path: `init`, `update`, `view`, `tab`, `withPanel`, `active`
+Quick path: `init`, `update`, `view`, `tab`, `withPanel`, `active`, `setActive` with `reveal` for a tab from the route
 
 The tabs are values of your own type, so a misspelled tab is a compile error and the
 active one is matched with a `case`. The component is stateful: it owns which tab is
 active. The application reads it with `active` and compares it before and after an
 update to react, for instance to change the URL. To set the tab from outside, when the
-route changes, use `setActive`.
+route changes, use `setActive` and then `reveal` (see "A tab from the route" below).
 
     import Klar.Icon as Icon
     import Klar.Tabs as Tabs
@@ -118,6 +118,24 @@ skipped.
 The strip is a `tablist` of `tab` buttons and the panel a `tabpanel` named by its tab.
 Name the strip with `ariaLabel`. A strip wider than its container scrolls sideways.
 
+**A tab from the route.** On a phone the strip is wider than the window, and a page that
+opens on its sixth tab would show the first three. `reveal` scrolls the strip to the
+active tab. Run it when the page opens and every time the route sets the tab:
+
+    -- in the init of the page
+    let
+        tabs =
+            Tabs.init "order-tabs" section
+    in
+    ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )
+
+    -- when the route changed while the page is open
+    let
+        tabs =
+            Tabs.setActive section model.tabs
+    in
+    ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )
+
 **Tabs that are pages.** When every tab is an address of its own (the overview,
 members and settings of a project, each a route), use `links` instead: the same
 strip drawn as a `nav` of real links, with no `State` and no `Msg`. The route says
@@ -176,7 +194,10 @@ to the page; a link opens in a new tab with Ctrl or Cmd and a middle click. A
 `withIcon`, `withCount`, `withBadge`, `withTitle`, `boxed`, `small`, `fill`,
 `vertical` and `settings` work as in `view`; `withPanel` and `manual` have no
 effect (the page below the strip is the view of the route). A strip wider than
-its container scrolls sideways.
+its container scrolls sideways. It has no state and so no `reveal`: when the page opens,
+the browser itself starts the strip at the current tab (Chrome and Edge 133 and later;
+in other browsers it starts at the first tab). Use `view` with `reveal` when that matters
+and the tabs need not be links.
 
 ## State
 
@@ -231,7 +252,8 @@ setActive : key -> State key -> State key
 
 Selects a tab from the application, for instance when the route changes. It
 does not move keyboard focus. When the key belongs to no enabled tab, `view` shows the
-first enabled tab as active.
+first enabled tab as active. Follow it with `reveal`, so that the tab is in view in a
+narrow window.
 
 ### `reveal`
 
@@ -241,7 +263,8 @@ reveal : State key -> Cmd (Msg key)
 
 Scrolls a strip that is wider than its container sideways so that the active
 tab is in view, without moving keyboard focus (a `vertical` strip does not scroll). Arrow keys bring
-the tab they reach into view by themselves; use `reveal` after `setActive`, when
+the tab they reach into view by themselves; use `reveal` after `setActive`, and after
+`init` when the page opens, when
 the route chose a tab that may be scrolled out of sight. A strip that fits, or a
 tab already in view, does not move.
 

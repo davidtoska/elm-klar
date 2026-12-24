@@ -108,7 +108,7 @@ form =
         |> Spec.with (Spec.number "Payment terms" |> labelled T.paymentTerms |> Spec.serverKey "paymentTerms" |> Spec.whole |> Spec.range 0 120)
         |> Spec.with (Spec.money Money.nok "Credit limit" |> labelled T.creditLimit |> Spec.serverKey "creditLimit")
         |> Spec.with (Spec.text "Account manager" |> labelled T.manager |> Spec.serverKey "accountManager")
-        |> Spec.with (Spec.rows { label = "Delivery sites", item = "Site" } siteForm |> Spec.serverKey "sites")
+        |> Spec.with (Spec.rows { label = "Delivery sites", item = \_ -> "Site" } siteForm |> Spec.serverKey "sites")
         |> Spec.build
 
 

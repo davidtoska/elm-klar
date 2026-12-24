@@ -78,17 +78,17 @@ type alias Values =
 form : Locale -> Form.Form Step Fields Values
 form l =
     Spec.define "project" Fields Values
-        |> Spec.step Basics (W.basics l)
+        |> Spec.step Basics W.basics
         |> Spec.with (Spec.text (Copy.key l) |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 6 ])
         |> Spec.with (Spec.text (Copy.name l) |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
         |> Spec.with (Spec.text (Copy.description l) |> Spec.rules [ Validate.maxLength 2000 ])
         |> Spec.with (Spec.choice Ids.string (W.visibility l) |> Spec.required)
-        |> Spec.step TemplateStep (W.templateStep l)
+        |> Spec.step TemplateStep W.templateStep
         |> Spec.with (Spec.choice Ids.string (W.template l) |> Spec.required)
-        |> Spec.step Members (W.membersStep l)
+        |> Spec.step Members W.membersStep
         |> Spec.with (Spec.choices Ids.int (W.membersStep l))
         |> Spec.with (Spec.choice Ids.int (CopyProject.lead l) |> Spec.serverKey "leadId")
-        |> Spec.step Review (W.review l)
+        |> Spec.step Review W.review
         |> Spec.build
 
 

@@ -28,6 +28,7 @@ maybe : String -> (record -> Maybe String) -> Field record msg
 html : String -> (record -> String) -> (record -> Html msg) -> Field record msg
 longText : String -> (record -> String) -> Field record msg
 heading : String -> Field record msg
+notCompared : Field record msg -> Field record msg
 
 -- Attributes
 type Attribute id msg  -- opaque: no constructors are exposed
@@ -98,7 +99,9 @@ change of case. A text that is empty or only white space means that the record h
 value there, which is shown as a dash and is different from every real value (and the
 same as another missing value). Functions are never compared, so a field that is
 shown as a badge or as a formatted amount says what to compare with a text of its
-own (`html`).
+own (`html`). A field that is only there to be read (when each record was made, a cell
+that is empty for a good reason) takes `notCompared`: it is drawn without marks and is
+not in the count of fields that differ.
 
 **States.** `view` takes the records you hold; `viewRemote` takes them as a
 [Klar.Remote](Klar.Remote.md) (shape your data with `Remote.map`). `NotAsked` and
@@ -114,8 +117,10 @@ says.
 The table is a real `table` with `th scope="col"` for the records and `th
 scope="row"` for the fields, inside a box that scrolls sideways and, with
 `maxHeight`, up and down; that box is a region named by `ariaLabel` and a tab stop.
-The row labels stay at the start and the headings at the top while it scrolls. The
-component has no state: whether only the differences are shown is yours (a `Bool` in
+The row labels stay at the start and the headings at the top while it scrolls. Where the
+comparison is 480 pixels wide or less (a phone, a side panel) the label of a row is a
+line above its values, cut with an ellipsis when it is longer than the box, so that the
+baseline and the record beside it are both in view. The component has no state: whether only the differences are shown is yours (a `Bool` in
 your model).
 
 **Right to left** pages are supported: the table, the sticky labels and the bar that marks
@@ -260,6 +265,23 @@ heading : String -> Field record msg
 The heading of a group of fields, a full row such as "Pricing" above the
 fields that belong to it. It has no values to compare, and when `onlyDifferences`
 leaves out every field under it the heading is left out too.
+
+### `notCompared`
+
+```elm
+notCompared : Field record msg -> Field record msg
+```
+
+Shows a field without comparing it: its cells are never marked as different or the
+same, it is not one of the fields in "3 of 8 fields differ from the baseline", and
+`onlyDifferences` leaves it out. Fields are compared by default. A `heading` is
+unchanged by it.
+
+Use it for what the reader needs to see but where a difference says nothing: the
+number of each document, the time it was made, or a value that one side never has (an
+invoice has no "Received" quantity), which would otherwise be marked as a difference.
+
+    Compare.notCompared (Compare.text "Document number" .number)
 
 ## Attributes
 

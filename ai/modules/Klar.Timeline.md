@@ -185,13 +185,14 @@ One entry in the history. Make it with `event`, add the rest with the
 event : String -> Time.Posix -> String -> Event msg
 ```
 
-An event with an id, the time it happened and a short title.
+An event with a unique id, the time it happened and a short title.
 
     Timeline.event "ev-1042" shippedAt "Order shipped"
 
-The id must be unique among the events and stay the same for the same event
-between renders (use the id from your database, not the position in the list).
-It keeps the DOM stable when the list changes, for example when a page of older
+The id is that of this one event, such as the id of its row in the audit log. It is
+never the kind of event ("order.shipped"), which two events can share, and never the
+position in the list, since it must stay the same for the same event between renders.
+It is not shown. It keeps the DOM stable when the list changes, for example when a page of older
 events is added. The title is the headline of the event: a few words, in
 sentence case.
 
@@ -221,9 +222,9 @@ day events of a day together with the timed events of that day.
 withDescription : String -> Event msg -> Event msg
 ```
 
-A sentence or two under the title. In a `compact` timeline it follows the
-title on the same line and is cut with an ellipsis (the full text is the
-tooltip).
+A sentence or two under the title, shown in full. In a `compact` timeline it is on
+the same line, after the title and the author, and is cut with an ellipsis where the
+line ends (the full text is the tooltip).
 
 ### `withTone`
 
@@ -340,9 +341,12 @@ them, for example with `Time.every`.
 compact : Attribute msg
 ```
 
-Less space: a dot as the marker, one line per event with the description
-after the title, and the time at the right. Good for side panels. Details still
-fold out below the line.
+Less space, for a side panel: a dot as the marker and one line per event, with the
+time at the right. The line never wraps. The description after the title gets the room
+that is left and is cut with an ellipsis, in a narrow panel after a word or two; a long
+title is cut at about half of the line. The full texts are only in tooltips, which a
+finger cannot open, so put text that must be read in `withDetails`, which still folds
+out below the line, or leave `compact` out.
 
 ### `ungrouped`
 
@@ -350,8 +354,11 @@ fold out below the line.
 ungrouped : Attribute msg
 ```
 
-One list, with no day headings. The time of an event is still shown, but its
-date is only in the tooltip.
+One list, with no day headings. When the events are not all on one day (in the zone
+of the `settings`), each shows its date before its time: "20 Oct 14:05", or
+"2026-10-20 14:05" when the events, or the time now of the `settings`, are not all in
+one year. A `dayEvent` then shows its date alone. When all events are on one day they
+show only the time, and the date is in the tooltip.
 
 ### `ariaLabel`
 

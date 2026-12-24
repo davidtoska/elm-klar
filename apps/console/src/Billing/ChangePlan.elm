@@ -81,7 +81,6 @@ init =
 open : Context -> Int -> Subscription -> Model -> ( Model, Cmd Msg )
 open context tenant subscription model =
     let
-        -- klar-lint: verified the opener is the button of Page.Billing.subscriptionActions, whose id is billing-change-plan
         ( modal, cmd ) =
             Modal.open "billing-change-plan" model.modal
     in

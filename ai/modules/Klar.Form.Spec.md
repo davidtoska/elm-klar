@@ -16,7 +16,7 @@ with :
     Spec control output
     -> Builder step (Form.Field control -> f) (output -> v)
     -> Builder step f v
-step : step -> String -> Builder step fields values -> Builder step fields values
+step : step -> (Locale.Locale -> String) -> Builder step fields values -> Builder step fields values
 check :
     (fields -> Form.State step -> values -> List (Form.Problem step))
     -> Builder step fields values
@@ -60,7 +60,7 @@ tags : String -> Spec (List String) (List String)
 files : String -> Spec (List FileDrop.FileInfo) (List FileDrop.FileInfo)
 conditions : String -> List (Rule.Field ()) -> Spec Rule.Rule (Maybe Rule.Rule)
 rows :
-    { label : String, item : String }
+    { label : String, item : Locale.Locale -> String }
     -> Form.Form () rowFields rowValues
     -> Spec (Form.Rows rowFields) (List rowValues)
 
@@ -77,7 +77,7 @@ minDate : Date.Date -> Spec (Maybe Date.Date) o -> Spec (Maybe Date.Date) o
 maxDate : Date.Date -> Spec (Maybe Date.Date) o -> Spec (Maybe Date.Date) o
 minMoney : Money.Money -> Spec (Maybe Money.Money) o -> Spec (Maybe Money.Money) o
 maxMoney : Money.Money -> Spec (Maybe Money.Money) o -> Spec (Maybe Money.Money) o
-hint : String -> Spec c o -> Spec c o
+hint : (Locale.Locale -> String) -> Spec c o -> Spec c o
 initial : c -> Spec c o -> Spec c o
 serverKey : String -> Spec c o -> Spec c o
 serverRowsFromOne : Spec (Form.Rows rowFields) o -> Spec (Form.Rows rowFields) o
@@ -151,6 +151,15 @@ see is two fields of the same type swapped in one of the two records; put
 `one` turns a list into a `Maybe`. A kind that cannot be empty (`toggle`) has no
 `required`.
 
+**Two languages.** The text given to a kind (`Spec.text "Name"`) is the field's
+fixed name: its DOM id, its server key and the key of its value in the state come
+from it. Write it in one language, the same always, never from the locale: a name
+that changes with the language is another field, so its value, its problems and a
+whole group of rows are gone. What people read goes through functions of the
+locale: `label` for the field, `hint`, the text of a `step` and the `item` of
+`rows`. A label given to the drawn control (`TextInput.label`) is ignored, so it
+never reaches `Form.summary` either. See "A form in two languages" below.
+
 **Quick path.** `define`, `with`, `build`, the kind of each field (`text`,
 `choice`, `choices` ...) and `required` or `atLeast` cover a form. `step` makes it
 a wizard; `rows` declares a repeating group; `check` adds a rule over several
@@ -205,10 +214,10 @@ step, whose summary lists every problem of every step.
     form : Form.Form Step Fields Values
     form =
         Spec.define "supplier" Fields Values
-            |> Spec.step Company "Company"
+            |> Spec.step Company (\_ -> "Company")
             |> Spec.with (Spec.text "Name" |> Spec.required)
-            |> Spec.step Pricing "Pricing rules"
-            |> Spec.step Review "Review"
+            |> Spec.step Pricing (\_ -> "Pricing rules")
+            |> Spec.step Review (\_ -> "Review")
             |> Spec.build
 
     viewPricing : (Form.Msg -> msg) -> Form.State Step -> Html msg -> Html msg
@@ -307,6 +316,7 @@ the summary and in every problem.
             |> Spec.with
                 (Spec.text "Email"
                     |> Spec.label (\locale -> Locale.pick locale { en = "Email", nb = "E-post" })
+                    |> Spec.hint (\locale -> Locale.pick locale { en = "For the receipt.", nb = "Til kvitteringen." })
                 )
             |> Spec.build
 
@@ -326,23 +336,24 @@ What follows the language:
 
   - the field labels given with `label`: on the control, in its accessible
     name, in the summary, in `Form.problems` and in "Checking ..." notes; a
-    field in a row is "Line 2, Debet" with the row's field label in the
-    language (`label` on a `rows` field gives the group's own label);
+    field in a row is "Line 2, Debit" or "Linje 2, Debet": the `item` of
+    `rows` and the field's label, both in the language (`label` on a `rows`
+    field gives the group's own label);
+  - the `item` of `rows` also in "Remove line 2", "Move line 2 up" and "Line 2
+    added.";
+  - `hint` under a field, and the labels of `step` in the stepper and in
+    "(step)" on the review page;
   - every text of the library itself ("Required", "Add at least 1", the row
     buttons' words);
   - the messages given as `Locale -> String` (`rule`, `withMessage`) and those
     of `checkFields`, which gets the locale.
 
-What does not, because it is a plain `String` in the declaration:
+What does not:
 
-  - `hint`: give a hint in two languages in the view instead, as the
-    control's own attribute (`TextInput.hint (Locale.pick locale { ... })`),
-    and leave `hint` out of the declaration;
-  - the step labels of `step` (the stepper and the "(step)" on the review
-    page);
-  - the `item` of `rows` ("Line" in "Line 2, Debet", "Remove line 2", "Line 2
-    added.");
-  - the messages of `check`, written in your own code.
+  - the text of a kind, the `label` of `rows` and the prefix of `define`: they
+    are keys. Without a `label` the key is shown, in every language;
+  - the messages of `check`, written in your own code: use `rule` or
+    `checkFields` for a message in two languages.
 
 ## Declaring a form
 
@@ -363,8 +374,11 @@ define : String -> fields -> values -> Builder step fields values
 
 Starts a declaration. The text is the prefix of the DOM ids of the fields
 (`"supplier"` gives `supplier-name`, `supplier-legal-name` ...) and of the
-summary; it must be different for every form on the page. The other two
-arguments are the record constructors `Fields` and `Values`. (A form that is
+summary; it must be different for every form on the page. It shares the page's
+ids with everything else, so it must not begin another id either: in a form
+`"release"` the field `Notes` has the id `release-notes`, and a card with
+`Card.id "release-notes"` on the same page takes its focus and its label. Call the
+form `"release-form"` then. The other two arguments are the record constructors `Fields` and `Values`. (A form that is
 only used as the rows of another form gets its prefix from the group: the text
 is not used.)
 
@@ -389,21 +403,23 @@ repeated label gets `-2`, `-3` ... so two ids never clash.
 ### `step`
 
 ```elm
-step : step -> String -> Builder step fields values -> Builder step fields values
+step : step -> (Locale.Locale -> String) -> Builder step fields values -> Builder step fields values
 ```
 
 The fields that follow are on this step. The step is a value of the
-application's own type, and the text is its label in the stepper and in the
-review list. Declare the steps in order, before their fields. The last step,
+application's own type, and the function gives its label in the view's language,
+for the stepper and the review list. Declare the steps in order, before their fields. The last step,
 when it has no fields of its own, is the review step: its summary lists every
 problem of every step. A step with no fields in the middle is one you draw
 yourself (see "A step you draw yourself" above).
 
     Spec.define "supplier" Fields Values
-        |> Spec.step Company "Company"
+        |> Spec.step Company (\locale -> Locale.pick locale { en = "Company", nb = "Firma" })
         |> Spec.with (Spec.text "Name" |> Spec.required)
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\locale -> Locale.pick locale { en = "Review", nb = "Kontroll" })
         |> Spec.build
+
+In an application with one language, ignore the locale: `Spec.step Company (\_ -> "Company")`.
 
 ### `check`
 
@@ -423,7 +439,7 @@ the values, and returns the problems it finds, each tied to a field with
 `problem`. Put it last, after the `with` calls: it is a compile error before.
 
     Spec.define "supplier" Fields Values
-        |> Spec.with (Spec.rows { label = "Contacts", item = "Contact" } contact)
+        |> Spec.with (Spec.rows { label = "Contacts", item = \_ -> "Contact" } contact)
         |> Spec.check
             (\f state _ ->
                 Form.rowFields f.contacts state
@@ -862,16 +878,17 @@ are the form's (see `rows`).
 
 ```elm
 rows :
-    { label : String, item : String }
+    { label : String, item : Locale.Locale -> String }
     -> Form.Form () rowFields rowValues
     -> Spec (Form.Rows rowFields) (List rowValues)
 ```
 
 A repeating group, such as the contacts of a supplier: every row has the
-fields of the form you give, declared once. The `label` names the group (in the
-summary, "Add at least 1" and the like), the `item` names one row ("Contact":
-the summary says "Contact 2, Email: Required" and the remove button "Remove
-contact 2"). The output is the list of the rows' values, in the order of the
+fields of the form you give, declared once. The `label` names the group: its key, and its text in the
+summary ("Contacts: Add at least 1") unless `Spec.label` gives one for each
+language. The `item` names one row, in the view's language ("Contact": the
+summary says "Contact 2, Email: Required" and the remove button "Remove contact
+2"). The output is the list of the rows' values, in the order of the
 rows. `atLeast n` requires n rows and starts the form with n empty rows. Draw
 the rows with `rowFields`, the buttons with `addRow` and `removeRow`.
 
@@ -882,7 +899,9 @@ the rows with `rowFields`, the buttons with `addRow` and `removeRow`.
             |> Spec.with (Spec.text "Email" |> Spec.required |> Spec.rules [ Validate.email ])
             |> Spec.build
 
-    Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atLeast 1
+    Spec.rows { label = "Contacts", item = \locale -> Locale.pick locale { en = "Contact", nb = "Kontakt" } } contact
+        |> Spec.label (\locale -> Locale.pick locale { en = "Contacts", nb = "Kontakter" })
+        |> Spec.atLeast 1
 
 The row's fields and values are their own record aliases (`ContactFields`, `Contact`), and the
 parent's records name them: its `Fields` has `contacts : Form.Field (Form.Rows ContactFields)`
@@ -966,7 +985,7 @@ A list with at most this many items; more is a problem that says the limit
 so the user cannot go past it; rows loaded with `fillRows` beyond it are kept
 and the problem shows.
 
-    Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atMost 5
+    Spec.rows { label = "Contacts", item = \_ -> "Contact" } contact |> Spec.atMost 5
 
 ### `one`
 
@@ -1000,7 +1019,7 @@ like `withMessage`.
         |> Spec.rule (\n -> modBy 6 (round n) == 0)
             (\lang -> Locale.pick lang { nb = "Bestill i hele esker à 6", en = "Order in whole boxes of 6" })
 
-    Spec.rows { label = "Contacts", item = "Contact" } contact
+    Spec.rows { label = "Contacts", item = \_ -> "Contact" } contact
         |> Spec.rule
             (\contacts -> List.length (List.filter .primary contacts) <= 1)
             (\lang -> Locale.pick lang { nb = "Bare én kan være hovedkontakt", en = "Only one contact can be the primary" })
@@ -1095,10 +1114,16 @@ The highest amount a `money` field takes, included, in the same way as
 ### `hint`
 
 ```elm
-hint : String -> Spec c o -> Spec c o
+hint : (Locale.Locale -> String) -> Spec c o -> Spec c o
 ```
 
-A short help text under the field. A later `withMessage` keeps it.
+A short help text under the field, in the language of the view. It wins over
+a hint given to the drawn control, so leave it out for a hint that depends on the
+state and give that one in the view (`TextInput.hint`). A later `withMessage`
+keeps it.
+
+    Spec.text "Organisation number"
+        |> Spec.hint (\locale -> Locale.pick locale { en = "9 digits.", nb = "9 siffer." })
 
 ### `initial`
 
@@ -1200,7 +1225,7 @@ the second row, so a forgotten one puts the server's message on the wrong row
 instead of failing. It reads only the server's text keys; `Form.problemInRow`
 takes a position from 0 whatever this says.
 
-    Spec.rows { label = "Emergency contacts", item = "Contact" } contact
+    Spec.rows { label = "Emergency contacts", item = \_ -> "Contact" } contact
         |> Spec.serverKey "contacts"
         |> Spec.atMost 3
         |> Spec.serverRowsFromOne

@@ -217,7 +217,7 @@ form =
         |> Spec.with (Spec.text "notes" |> Spec.label (say "Merknader" "Notes") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "notes")
         |> Spec.with (Spec.text "medicalNote" |> Spec.label (say "Medisinsk merknad" "Medical note") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "medicalNote")
         |> Spec.with
-            (Spec.rows { label = "guardians", item = "Guardian" } guardianForm
+            (Spec.rows { label = "guardians", item = \_ -> "Guardian" } guardianForm
                 |> Spec.label (say "Foresatte" "Guardians")
                 |> Spec.atMost 6
                 |> Spec.rule exactlyOneEach (say "Merk nøyaktig én hovedkontakt og én for faktura." "Mark exactly one primary and one billing guardian.")

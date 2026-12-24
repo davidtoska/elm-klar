@@ -78,9 +78,7 @@ itemForm =
 
 
 
-{- KLAR GAP: the name of one row (`item` of Spec.rows) is a String, not a function of the locale, and the form writes
-   it before every label of the row. "#" reads the same in both languages: "# 1, Owner", "# 1, Eier".
--}
+{- The form writes the name of one row (`item` of Spec.rows) before every label of the row. "#" reads the same in both languages: "# 1, Owner", "# 1, Eier". -}
 
 
 form : Form.Form () Fields Values
@@ -88,7 +86,7 @@ form =
     Spec.define "postmortem" Fields Values
         |> Spec.with (Spec.choice Ids.string "Root cause" |> Spec.label Copy.causeColumn |> Spec.required |> Spec.serverKey "rootCause")
         |> Spec.with (Spec.text "Document" |> Spec.label Copy.bodyLabel |> Spec.required |> Spec.rules [ Validate.maxLength 50000 ] |> Spec.serverKey "body")
-        |> Spec.with (Spec.rows { label = "Action items", item = "#" } itemForm |> Spec.label Copy.items |> Spec.atMost 30 |> Spec.serverKey "actionItems")
+        |> Spec.with (Spec.rows { label = "Action items", item = \_ -> "#" } itemForm |> Spec.label Copy.items |> Spec.atMost 30 |> Spec.serverKey "actionItems")
         |> Spec.build
 
 

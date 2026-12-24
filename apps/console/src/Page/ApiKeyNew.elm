@@ -61,8 +61,8 @@ keyForm locale =
         |> Spec.with (Spec.text (Texts.nameLabel locale) |> Spec.required |> Spec.serverKey "name")
         |> Spec.with (Spec.choice Ids.string (Texts.envLabel locale) |> Spec.required |> Spec.initial (Just "live") |> Spec.serverKey "env")
         |> Spec.with (Spec.choices Ids.string (Texts.scopesLabel locale) |> Spec.atLeast 1 |> Spec.serverKey "scopes")
-        |> Spec.with (Spec.date (Texts.expiryLabel locale) |> Spec.hint (Texts.expiryHint locale) |> Spec.serverKey "expiresOn")
-        |> Spec.with (Spec.tags (Texts.ipsLabel locale) |> Spec.atMost 20 |> Spec.hint (Texts.ipsHint locale) |> Spec.serverKey "ipAllowlist")
+        |> Spec.with (Spec.date (Texts.expiryLabel locale) |> Spec.hint Texts.expiryHint |> Spec.serverKey "expiresOn")
+        |> Spec.with (Spec.tags (Texts.ipsLabel locale) |> Spec.atMost 20 |> Spec.hint Texts.ipsHint |> Spec.serverKey "ipAllowlist")
         |> Spec.build
 
 

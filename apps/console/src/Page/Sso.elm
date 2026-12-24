@@ -53,9 +53,9 @@ type alias Values =
 connectionForm : Locale -> Form.Form () Fields Values
 connectionForm locale =
     Spec.define "sso" Fields Values
-        |> Spec.with (Spec.text (Texts.entityId locale) |> Spec.required |> Spec.hint (Texts.entityIdHint locale) |> Spec.serverKey "entityId")
+        |> Spec.with (Spec.text (Texts.entityId locale) |> Spec.required |> Spec.hint Texts.entityIdHint |> Spec.serverKey "entityId")
         |> Spec.with (Spec.text (Texts.ssoUrl locale) |> Spec.required |> Spec.serverKey "ssoUrl")
-        |> Spec.with (Spec.text (Texts.certificate locale) |> Spec.required |> Spec.hint (Texts.certificateHint locale) |> Spec.serverKey "certificatePem")
+        |> Spec.with (Spec.text (Texts.certificate locale) |> Spec.required |> Spec.hint Texts.certificateHint |> Spec.serverKey "certificatePem")
         |> Spec.build
 
 

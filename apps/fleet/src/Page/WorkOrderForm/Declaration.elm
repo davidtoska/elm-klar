@@ -94,7 +94,7 @@ form =
         |> Spec.with (Spec.text "Workshop" |> Spec.label (say "workshop") |> Spec.serverKey "workshop")
         |> Spec.with (Spec.text "Note" |> Spec.label (say "note") |> Spec.serverKey "note")
         |> Spec.with
-            (Spec.rows { label = "lines", item = "Line" } lineForm
+            (Spec.rows { label = "lines", item = \_ -> "Line" } lineForm
                 |> Spec.label (say "linesSection")
                 |> Spec.atMost 40
                 |> Spec.serverKey "lines"

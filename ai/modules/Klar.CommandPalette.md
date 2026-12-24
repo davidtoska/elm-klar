@@ -593,7 +593,7 @@ placeholder : String -> Attribute msg
 ```
 
 The hint in the empty search box. The default is "Search commands and
-content ...".
+content ...". A text given here is also the accessible name of the search box.
 
 ### `ariaLabel`
 
@@ -601,8 +601,9 @@ content ...".
 ariaLabel : String -> Attribute msg
 ```
 
-The accessible name of the dialog and of its list, which only a screen reader
-hears. The default is "Command palette".
+The accessible name of the dialog, of its list and of the search box (unless a
+`placeholder` is given, which then names the box), which only a screen reader hears. The
+default is "Command palette".
 
 ### `emptyText`
 

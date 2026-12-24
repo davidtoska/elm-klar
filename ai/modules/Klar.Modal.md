@@ -178,7 +178,19 @@ init : String -> State
 ```
 
 A closed dialog. The id must be unique on the page: it becomes the DOM id of
-the dialog element, and the ids of the parts inside it start with it.
+the dialog element. Four parts inside it get an id made from it, which no other element
+may have:
+
+  - `<id>-title`: the title (the dialog is `aria-labelledby` it)
+  - `<id>-body`: the scrolling body
+  - `<id>-close`: the close button (`closeButtonId`)
+  - `<id>-end`: the last stop for `Shift+Tab`
+
+So end the id with `-dialog`. In a dialog called `goal-new`, a field "Title" of the form
+`goal-new` has the id `goal-new-title` too, and loses its label; in `goal-new-dialog` it
+does not.
+
+    Modal.init "goal-new-dialog"
 
 ### `setInitialFocus`
 
@@ -197,6 +209,15 @@ When the place depends on what is opened (a record that cannot be changed has no
 field to start in), set it right before `open`:
 
     Modal.open "edit-order-button" (Modal.setInitialFocus [ "customer-name" ] model.editDialog)
+
+It looks for the elements once, when the dialog opens. When the body is still loading (a
+`RemoteView` with its skeleton) the field is not there yet and the dialog gets focus: use
+[`Klar.focus`](Klar.md#focus) when the answer comes.
+
+    OrderLoaded result ->
+        ( { model | order = Remote.settle model.order result }
+        , Klar.focus "customer-name" NoOp
+        )
 
 ### `update`
 
@@ -395,6 +416,57 @@ dialog. Three ways to change that:
     [Klar.ConfirmDialog](Klar.ConfirmDialog.md) before it calls `Modal.close`).
   - `busy True`: while a request runs nothing can close the dialog.
 
+**A form that must not be lost.** By default `Escape` closes the dialog and what was
+typed goes with it. Ask first when the form has changed: `onRequestClose`,
+[`Form.isDirty`](Klar.Form.md#isdirty) and a `ConfirmDialog`:
+
+    -- the form changed: ask first; otherwise close at once
+    CloseRequested ->
+        if Form.isDirty model.form then
+            let
+                ( discard, cmd ) =
+                    ConfirmDialog.open (Modal.closeButtonId model.modal) model.discard
+            in
+            ( { model | discard = discard }, Cmd.map DiscardMsg cmd )
+
+        else
+            update Discarded model
+
+    -- the confirm button of the question. Only the command of the modal is run: it
+    -- gives focus back to the button that opened it.
+    Discarded ->
+        let
+            ( discard, _ ) =
+                ConfirmDialog.close model.discard
+
+            ( modal, cmd ) =
+                Modal.close model.modal
+        in
+        ( { model | discard = discard, modal = modal, form = Form.init goalForm }
+        , Cmd.map ModalMsg cmd
+        )
+
+    -- view: the question after the modal in the list of overlays
+    [ Modal.view ModalMsg
+        [ Modal.onRequestClose CloseRequested
+        , Modal.footer
+            [ Button.view [ Button.onClick CloseRequested ] "Cancel"
+            , Button.view [ Button.primary, Button.onClick SaveGoal ] "Save"
+            ]
+        ]
+        model.modal
+        "New goal"
+        [ goalFields model.form ]
+    , ConfirmDialog.view DiscardMsg
+        [ ConfirmDialog.message "What you have typed is not saved."
+        , ConfirmDialog.confirmLabel "Discard"
+        , ConfirmDialog.cancelLabel "Keep editing"
+        , ConfirmDialog.onConfirm Discarded
+        ]
+        model.discard
+        "Discard the changes?"
+    ]
+
 ### `static`
 
 ```elm
@@ -458,7 +530,9 @@ say). A `static` dialog sends `msg` only from its close button.
     prevents its default (a field of your own that clears its text with
     `Html.Events.preventDefaultOn`, say). The `Escape` that ends an IME
     composition never closes the dialog.
-  - The toasts are the last stop of the loop: see [Klar.Overlay](Klar.Overlay.md).
+  - The toasts are the last stop of the loop: see [Klar.Overlay](Klar.Overlay.md). While a
+    dialog is open they are at the top of the window, and never over the footer
+    ([`Toast.view`](Klar.Toast.md#view)).
 
 ### `lastFocus`
 

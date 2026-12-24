@@ -12,6 +12,7 @@ Types: `Msg`, `State`, `Shortcut`, `Keys`
 -- Defining shortcuts
 type Shortcut msg  -- opaque: no constructors are exposed
 shortcut : Keys -> String -> String -> msg -> Shortcut msg
+map : (a -> b) -> Shortcut a -> Shortcut b
 inInputs : Shortcut msg -> Shortcut msg
 repeats : Shortcut msg -> Shortcut msg
 keysOf : Shortcut msg -> Keys
@@ -137,7 +138,9 @@ elements around it, so `listen` on a page's own element hears nothing while focu
 ancestor, and after a navigation the `AppShell` puts focus on its content area, which is an
 ancestor of the page. Do not put `listen` on the page: keep the page's shortcuts in the same root
 list, built from the route (`globalShortcuts ++ pageShortcuts`), and give that one list to
-`AppShell.shortcuts`, `subscription` and `update`. Recipe 27 in `website/RECIPES.md` shows it.
+`AppShell.shortcuts`, `subscription` and `update`. A page that is a module of its own keeps
+its list in its own messages, and the root lifts it with `map`, as it does with `Html.map`:
+`List.map (Shortcut.map PageMsg) Page.shortcuts`. Recipe 27 in `website/RECIPES.md` shows it.
 
 With [Klar.Overlay](Klar.Overlay.md), put it in the `attributes` of `Overlay.host`,
 which already has `tabindex -1`: add none of your own. Keep `subscription` in either setup as well:
@@ -258,6 +261,32 @@ so write them for people.
 
 `mod` is Ctrl, or Cmd on a Mac. The help sheet, the command palette and
 [Klar.Kbd](Klar.Kbd.md) write it for the keyboard of the `settings` they are given.
+
+### `map`
+
+```elm
+map : (a -> b) -> Shortcut a -> Shortcut b
+```
+
+The same shortcut with another message: the keys, the group, the label, `inInputs` and
+`repeats` stay. Use it to lift the shortcuts of a page into the messages of the application,
+beside `Html.map` and `Cmd.map`:
+
+    type Msg
+        = OpenHelp
+        | PageMsg PageMsg
+
+    type PageMsg
+        = EditOrder
+
+    pageShortcuts : List (Shortcut.Shortcut PageMsg)
+    pageShortcuts =
+        [ Shortcut.shortcut (Shortcut.char 'e') "Orders" "Edit the order" EditOrder ]
+
+    shortcuts : List (Shortcut.Shortcut Msg)
+    shortcuts =
+        Shortcut.shortcut (Shortcut.char '?') "Help" "Show the keyboard shortcuts" OpenHelp
+            :: List.map (Shortcut.map PageMsg) pageShortcuts
 
 ### `inInputs`
 

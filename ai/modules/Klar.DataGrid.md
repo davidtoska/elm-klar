@@ -75,6 +75,9 @@ required : Column row -> Column row
 range : Float -> Float -> Column row -> Column row
 whole : Column row -> Column row
 
+-- Widths
+width : Int -> Column row -> Column row
+
 -- Pinned columns
 pinned : Column row -> Column row
 
@@ -709,6 +712,37 @@ A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns an
 `money` columns (whole currency units, no minor units); `text`, `date` and `choice`
 columns ignore it.
 
+### Widths
+
+The columns share the width of the grid in equal parts, none narrower than 8rem; a grid
+that is too narrow for them scrolls sideways. Give a column of short values (a line
+number, a code, an amount) a `width`, and the others get the room it leaves: the way to
+let a column of names or messages be read.
+
+### `width`
+
+```elm
+width : Int -> Column row -> Column row
+```
+
+A fixed width in pixels (at least 24), as `Klar.Table.width`. The columns without a
+width share the room that is left (at least 8rem each); when every column has one, the
+last also takes the room left over.
+
+    -- "Line" takes 80 pixels, "Message" all the rest
+    [ Grid.computed line { header = "Line", get = \row -> String.fromInt row.line }
+        |> Grid.width 80
+    , Grid.text message { header = "Message", get = .message, set = \v row -> { row | message = v } }
+    ]
+
+A column is never narrower than its header needs: the header's longest word (it wraps
+between words), or the whole header in a `virtual` grid, whose rows are one line high;
+the lock of a read-only column counts too. A value longer than the column is cut with an
+ellipsis, so give a numeric column room for
+its largest number, and one with a footer total room for the total. A `pinned` column
+keeps its width (12rem without one). `width` works with every kind of column, in any order
+with the other modifiers.
+
 ### Pinned columns
 
 A grid wider than its box scrolls sideways; `pinned` on its leading columns keeps them
@@ -728,9 +762,8 @@ a row (a student, a product, an account) stays beside its cells. The rule is
 their order, and a pinned column after one that scrolls scrolls too. At least one
 column is always left to scroll: if every column is pinned, the last one scrolls. The
 pinned columns keep their cells, headers and footers over the others, with a line at
-the edge of the last. A grid's columns have no width of their own, so each pinned
-column is 12rem wide (they sit exactly side by side): name the row briefly, and pin
-few. A cell the keys move to is scrolled clear of them. In a grid narrower than 480px
+the edge of the last. A pinned column is as wide as its `width`, and 12rem without one:
+name the row briefly, and pin few. A cell the keys move to is scrolled clear of them. In a grid narrower than 480px
 (a phone, a side panel) they scroll with the rest, or they would cover most of the grid. The grid then measures its own width (a size
 container, as `Klar.Table`): give it a width from its parent, not one that shrinks to
 its content (a flex item with no basis, an `auto` grid track), or it collapses.
@@ -1067,6 +1100,10 @@ the last text. A row that is not in the rows (or no rows yet, as while `Loading`
 column that is not in the grid and a grid without `rowId` change nothing. A line break
 in the text becomes a space, as in a paste.
 
+It is the user's change, so it is for something the user asked for. The first contents of
+a grid (a file that was read, a proposal from the server) are the rows given to `remote`;
+see "An import" above.
+
 The field is `text`, not `typed` as in `Problem`: it is the application's text, which
 the grid then keeps as if typed.
 
@@ -1140,7 +1177,8 @@ rejected :
 
 The problems the server found in cells when it refused a save (a 422 that says
 `lines.2.price: "Price is locked"`). Each is the row **as it was sent** (the `after`
-of its `Change`, or whichever row the application sent), the column and the server's
+of its `Change`, or whichever row the application sent; a row of the grid as it is, for
+problems found before anything was typed, see "An import"), the column and the server's
 message, shown as given (the application's own text, in the language it chose). Give
 it the same attributes as `view`, as `changes` and `accept`: the grid reads the row's
 id with `rowId` and the cell's text from the row sent. Without `rowId` it does nothing
@@ -1164,6 +1202,52 @@ problem per cell is shown, the first given; a cell whose typed text breaks a rul
 shows the rule's problem. Unlike `Klar.Form.rejected` there is no `Cmd`: the grid has
 no summary to move the focus to (its status line says the count; `focus` with
 `cellId` moves it), and the message is in `problem`, as in `Problem`.
+
+### An import
+
+A file the user uploaded, read by the server and shown for correction before it is
+saved: the rows that were read are the grid's rows (`remote`), not typed text. Do not fill
+an empty grid with `setCells`: that is the user's change, so the status line says
+"Changed 3 cells", every cell is marked and Mod+Z empties the grid.
+
+What the server found wrong is shown with `rejected` at once: it works on rows nobody
+has edited, with no save before it. A text that could not be read as the column's type
+("12 pcs" in a number column) is no value of the row: leave the cell empty and quote the
+text in the problem, so the user can see what the file said.
+
+    -- Preview = { lines : List Line, found : List { line : String, column : Grid.ColumnId, message : String } }
+    FileRead (Ok preview) ->
+        let
+            next =
+                { model | lines = Remote.Loaded preview.lines }
+
+            problemOf p =
+                -- message: "“12 pcs” is not a number"
+                List.filter (\line -> line.id == p.line) preview.lines
+                    |> List.head
+                    |> Maybe.map (\line -> { row = line, column = p.column, problem = p.message })
+        in
+        ( { next | grid = Grid.rejected (gridAttributes next) (List.filterMap problemOf preview.found) (Grid.init "import-grid") }
+        , Cmd.none
+        )
+
+A problem goes away when the user corrects its cell, and `canSave` is `False` until all are.
+A rule of the column that the cell breaks is shown before the server's problem, so an empty
+cell of a `required` column says that it is required: leave `required` off a column whose
+raw text you quote (the server's problem holds the cell back just as well). To save, send
+every row, with the edited ones in place of their originals (`changes` has only those):
+
+    ImportClicked ->
+        let
+            edited =
+                Dict.fromList (List.map (\change -> ( change.id, change.after )) (Grid.changes (gridAttributes model) model.grid))
+
+            corrected =
+                Remote.toMaybe model.lines
+                    |> Maybe.withDefault []
+                    |> List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line)
+        in
+        ( model, importLines corrected )
 
 ### Saving row by row
 

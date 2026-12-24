@@ -113,13 +113,13 @@ words nb en locale =
 form : Form.Form Step Fields Values
 form =
     Spec.define "newhire" Fields Values
-        |> Spec.step Person "Person"
+        |> Spec.step Person (\_ -> "Person")
         |> Spec.with (Spec.text "First name" |> Spec.label (words "Fornavn" "First name") |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "firstName")
         |> Spec.with (Spec.text "Last name" |> Spec.label (words "Etternavn" "Last name") |> Spec.required |> Spec.rules [ Validate.maxLength 60 ] |> Spec.serverKey "lastName")
         |> Spec.with (Spec.text "Email" |> Spec.label (words "E-post" "Email") |> Spec.required |> Spec.rules [ Validate.email ] |> Spec.serverKey "email")
         |> Spec.with (Spec.text "Phone" |> Spec.label (words "Telefon" "Phone") |> Spec.serverKey "phone")
         |> Spec.with (Spec.date "Birth date" |> Spec.label (words "Fødselsdato" "Birth date") |> Spec.serverKey "birthDate")
-        |> Spec.step Job "Job"
+        |> Spec.step Job (\_ -> "Job")
         |> Spec.with (Spec.date "Start date" |> Spec.label (words "Startdato" "Start date") |> Spec.required |> Spec.serverKey "startDate")
         |> Spec.with (Spec.choice Ids.string "Department" |> Spec.label Copy.departmentName |> Spec.required |> Spec.serverKey "departmentId")
         |> Spec.with (Spec.text "Job title" |> Spec.label Copy.jobTitle |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "title")
@@ -130,11 +130,11 @@ form =
         |> Spec.with (Spec.choice Ids.string "Employment type" |> Spec.label (words "Ansettelsesform" "Employment type") |> Spec.required |> Spec.initial (Just "permanent") |> Spec.serverKey "employmentType")
         |> Spec.with (Spec.number "Employment share" |> Spec.label (words "Stillingsprosent" "Employment share (%)") |> Spec.required |> Spec.range 1 100 |> Spec.whole |> Spec.initial (Just 100) |> Spec.serverKey "ftePercent")
         |> Spec.with (Spec.choice Ids.string "Work pattern" |> Spec.label (words "Arbeidsmønster" "Work pattern") |> Spec.required |> Spec.initial (Just "12345") |> Spec.serverKey "workDays")
-        |> Spec.step Pay "Pay"
+        |> Spec.step Pay (\_ -> "Pay")
         |> Spec.with (Spec.number "Annual salary" |> Spec.label (words "Årslønn (hele enheter)" "Annual salary (whole units)") |> Spec.required |> Spec.range 0 100000000 |> Spec.whole |> Spec.serverKey "salaryMinor")
         |> Spec.with (Spec.number "Bonus percent" |> Spec.label (words "Bonus i prosent" "Bonus percent") |> Spec.range 0 100 |> Spec.whole |> Spec.initial (Just 0) |> Spec.serverKey "bonusPercent")
         |> Spec.with (Spec.toggle "Outside the band" |> Spec.label (words "Utenfor lønnsbåndet" "Outside the salary band") |> Spec.serverKey "outsideBand")
-        |> Spec.step Review "Review"
+        |> Spec.step Review (\_ -> "Review")
         |> Spec.build
 
 

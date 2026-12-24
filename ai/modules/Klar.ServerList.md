@@ -102,6 +102,32 @@ Use when: a screen is a table of rows that the server searches, filters, sorts a
 Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
 Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` in place of init (with the same answer)
 
+**What happened, and what to call.** Each gives a `Step` to follow, as `update`
+does, except `mapRows`, which gives the new state:
+
+  - The page was opened, or opened again (the route came from another page):
+    `fromQueryString` with the address, and `refresh` when that step has no request.
+    `fromQueryString` alone asks nothing for an address the list already shows, so the
+    page would keep its old rows. See "Opening the page" under `init`.
+  - The address changed while the page stays open (Back, a link, your own `replaceUrl`):
+    `fromQueryString`, and never `refresh`, which would ask for ever.
+  - A timer ticked, a live event came, or a row was added or changed on the server:
+    `refresh`. (New rows at the top of a log: `rowsAdded`.)
+  - The user saved one row, and the server answered with it: `mapRows` puts it on the screen
+    with no request, and gives the new `State` to keep, not a `Step`; `refresh` instead when
+    the change may move the row or take it away.
+  - A control outside the table changed (a tab, a period, a `Select`): `setParams`, with the
+    names declared once with `setParamNames` on the state of `init` (a name that is not
+    declared is dropped, so the control does nothing). A filter that is shown as a chip is
+    `setRule` with `Rule.setConditionOn`. Do not keep the value beside the list and call
+    `mapTable (Table.setPage 1)`: on page 1 the query is the same, and nothing is sent.
+  - The search text comes from elsewhere (a link, a command): `mapTable (Table.setSearch text)`.
+  - A bulk action is done: clear the selection, then ask again:
+    `ServerList.refresh (ServerList.mapTable Table.clearSelection model.orders).state`.
+
+In an address the sort is one parameter with a `-` for descending (`sort=-created`); there
+is no `dir`. Write addresses with `toQueryString`.
+
 The state owns the three components and what ties them together: the current
 query, a ticket for every request, the page of rows and its total. It does what the
 application would otherwise write by hand: compare the query and the rule before
@@ -264,10 +290,6 @@ requests to send (when the query changed), and the list of saved views to store 
 the user saved, renamed, deleted or changed the default). Nothing here is a function in a
 `Msg` or in the state.
 
-**After an edit.** When the user changed one row (in a drawer, say) and the server
-accepted it, `mapRows` puts the change on the screen at once; `refresh` asks the server
-again, for a change that can move the row to another page or out of the list.
-
 **Selecting across pages.** A table in server mode only knows the rows on its page.
 `Table.exportCsv` offers the selected rows while every one of them is on the page. A
 selection that reaches over several pages, or "Select all N matching", is a `target`:
@@ -381,30 +403,36 @@ page has two entry points. `enter` reads the address and asks once (with the req
 when the address is the one the list wrote itself (see "The list in the address"):
 
     -- the route came to the orders page from another page, or the program started there
-    enterOrders : String -> Model -> ( Model, Cmd Msg )
-    enterOrders queryText model =
+    enterOrders queryText page =
         let
             step =
-                ServerList.fromQueryString queryText model.orders
+                ServerList.fromQueryString queryText page.orders
         in
         if List.isEmpty step.requests then
-            follow model (ServerList.refresh step.state)
+            follow page (ServerList.refresh step.state)
 
         else
-            follow model step
+            follow page step
 
     -- the address changed while the orders page stays open: Back, a link, your own replaceUrl
-    ordersAddressChanged : String -> Model -> ( Model, Cmd Msg )
-    ordersAddressChanged queryText model =
-        follow model (ServerList.fromQueryString queryText model.orders)
+    ordersAddressChanged queryText page =
+        follow page (ServerList.fromQueryString queryText page.orders)
 
-    -- in update: which one depends on the page before
+    -- in update: which one depends on the page before (`routeFromUrl` reads the path)
     UrlChanged url ->
-        if model.route == Orders then
-            ordersAddressChanged (queryOf url) model
+        let
+            next =
+                { model | route = routeFromUrl url }
+        in
+        if next.route /= Orders then
+            -- another page: its address is not for the list
+            ( next, Cmd.none )
+
+        else if model.route == Orders then
+            ordersAddressChanged (queryOf url) next
 
         else
-            enterOrders (queryOf url) { model | route = Orders }
+            enterOrders (queryOf url) next
 
 ### `update`
 
@@ -645,8 +673,9 @@ application wrote after it) asks for nothing; see "The list in the address".
 refresh : State id row -> Step id row
 ```
 
-Asks again with the same query, for a refresh button or after the application
-changed rows on the server (a bulk action). The rows on the screen stay while the
+Asks again with the same query: for a refresh button, a timer, a live event, a page
+that is opened again, or after the application changed rows on the server (a bulk action).
+It always asks. The rows on the screen stay while the
 answer comes. A list that scrolls keeps its rows too: it asks for the blocks in view
 again (and for the others when they scroll into view), drawn refreshing until their
 answers come; a refresh that fails keeps them as old data with Try again.
@@ -730,8 +759,7 @@ and read it when the address changes.
         follow model (ServerList.fromQueryString (queryOf url) model.orders)
 
 There is no guard to write: give `fromQueryString` every address that comes while the
-page is open (never `refresh` there: that is for the page opening, see `init`), the ones
-you wrote too (`Browser.application` and `AppShell` report your own `replaceUrl`), and
+page is open, the ones you wrote too (`Browser.application` and `AppShell` report your own `replaceUrl`), and
 write the address only after a step that asks. What an address asks for:
 
   - once the list has run a message with `update` (normally its first answer): nothing
@@ -942,6 +970,9 @@ across its views (a tab, a period, an "Overdue only" switch). A parameter that i
 the user should save in a view (a quick filter, a status) is named with
 `setViewParamNames` too; a filter the user should see as a chip is a condition of the rule
 (`setRule` with `Rule.setConditionOn`).
+
+With no names declared, `setParams` keeps nothing and asks for nothing: when a control of
+the page has no effect, look for the missing `setParamNames` first.
 
 ### `params`
 
@@ -1323,9 +1354,14 @@ mapTable : (Table.State id -> Table.State id) -> State id row -> Step id row
 Changes the table with a function of `Table` and asks again when that changed the
 query: the page size from a stored setting, the sort, the selection after a bulk
 action, the density. A change that leaves the query alone (the density, the selection)
-asks for nothing, also before the first answer: follow the step of `init` too.
+asks for nothing, also before the first answer: follow the step of `init` too. So it is
+not a way to ask again: `Table.setPage 1` on page 1 sends nothing (use `refresh`, or
+`setParams` for a filter of the page).
 
     ServerList.mapTable (Table.setPageSize 50) model.orders
+
+    -- the search box, set from a link or a command
+    ServerList.mapTable (Table.setSearch "fjord") model.orders
 
 `init` starts with no sort (`request.query.sort` is `[]`, so the server's own order
 applies). To start sorted, use `setDefaultSort`, not `mapTable`: the address keeps a

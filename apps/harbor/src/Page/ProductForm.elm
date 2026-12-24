@@ -96,8 +96,7 @@ reorderForm =
         |> Spec.build
 
 
-{-| The names of the rows follow the language, so the form is made for one.
-KLAR GAP: `Spec.rows` takes its `item` as plain text, not as a `Locale -> String`.
+{-| Every text follows the language by itself; the argument is not used.
 -}
 form : Locale -> Form.Form () Fields Values
 form locale =
@@ -115,7 +114,7 @@ form locale =
         |> Spec.with (Spec.choice Ids.string "Unit" |> Spec.label T.unit |> Spec.serverKey "unit" |> Spec.initial (Just "pcs") |> Spec.required)
         |> Spec.with (Spec.number "Pack size" |> Spec.label T.packSize |> Spec.serverKey "packSize" |> Spec.whole |> Spec.range 1 10000 |> Spec.initial (Just 1) |> Spec.required)
         |> Spec.with (Spec.choices Ids.string "Substitutes" |> Spec.label T.substitutes |> Spec.serverKey "substitutes" |> Spec.atMost 5)
-        |> Spec.with (Spec.rows { label = "Reorder points", item = T.warehouse locale } reorderForm |> Spec.serverKey "reorder")
+        |> Spec.with (Spec.rows { label = "Reorder points", item = T.warehouse } reorderForm |> Spec.serverKey "reorder")
         |> Spec.build
 
 

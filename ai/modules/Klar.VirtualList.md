@@ -253,6 +253,26 @@ found. Like `scrollTo`, it needs the list on the page by the time the command ru
         in
         ( { model | list = list }, Cmd.map ListMsg cmd )
 
+**Following the end.** In a list that grows at the end (a log), do not call `reveal` for
+every new row: it makes the last row the active one, and the user who was reading further
+up with the arrow keys is taken to the bottom. `scrollTo` moves only the view. Give it an
+offset past the end, which the list stops at: 56 pixels for every row, the height of the
+tallest `density`, is always enough.
+
+    LinesCame new ->
+        let
+            lines =
+                Array.append model.lines (Array.fromList new)
+
+            ( list, cmd ) =
+                if model.follow then
+                    VirtualList.scrollTo (toFloat (Array.length lines * 56)) model.list
+
+                else
+                    ( model.list, Cmd.none )
+        in
+        ( { model | lines = lines, list = list }, Cmd.map ListMsg cmd )
+
 ## Attributes
 
 ### `Attribute`
@@ -406,8 +426,9 @@ be exactly this high. `list` takes the height of its rows from the `density`.
 overscan : Int -> Attribute msg
 ```
 
-How many rows are rendered above and below the visible ones. The default is
-6, so that fast scrolling does not show empty space.
+How many rows are rendered above and below the visible ones, at least. The default
+is 6, so that fast scrolling does not show empty space. `view` and `viewGrouped` draw
+whole blocks of rows, so there are often more.
 
 ## Scrolling
 
@@ -454,9 +475,10 @@ the time the command runs.
 scrollTo : Float -> State -> ( State, Cmd Msg )
 ```
 
-Scrolls to an offset in pixels (a negative offset counts as 0). The offset is
-stored at once, and the command scrolls the element, which has to be on the page
-by then.
+Scrolls to an offset in pixels (a negative offset counts as 0, and one past the end
+is the end). The offset is stored at once, and the command scrolls the element, which
+has to be on the page by then. The active row stays the row it was: to follow the end of
+a growing `list`, see `reveal`.
 
 ### `reset`
 

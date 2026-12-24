@@ -98,7 +98,6 @@ open ctx choices editing prefill model =
             Settings.zone ctx.settings
 
         ( drawer, cmd ) =
-            -- klar-lint: verified the opener is the grid of Page.Schedule (id schedule-grid), whose events and slots give the focus back
             Drawer.open "schedule-grid" model.drawer
 
         moment t =

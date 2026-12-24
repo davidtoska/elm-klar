@@ -104,7 +104,7 @@ form l =
         |> Spec.with (Spec.toggle (Copy.p l "Aktiv" "Active") |> Spec.initial True |> Spec.serverKey "active")
         |> Spec.with (Spec.text (Copy.p l "Svartekst (engelsk)" "Reply text (English)") |> Spec.required |> Spec.rules [ Validate.maxLength 5000 ] |> Spec.serverKey "body")
         |> Spec.with (Spec.text (Copy.p l "Svartekst (norsk)" "Reply text (Norwegian)") |> Spec.rules [ Validate.maxLength 5000 ] |> Spec.serverKey "bodyNb")
-        |> Spec.with (Spec.rows { label = Copy.p l "Handlinger" "Actions", item = Copy.p l "Handling" "Action" } (actionForm l) |> Spec.atMost 8 |> Spec.serverKey "actions")
+        |> Spec.with (Spec.rows { label = Copy.p l "Handlinger" "Actions", item = \_ -> Copy.p l "Handling" "Action" } (actionForm l) |> Spec.atMost 8 |> Spec.serverKey "actions")
         |> Spec.build
 
 

@@ -45,13 +45,12 @@ type alias Values =
 
 
 {-| The keys of the fields are the English words, whatever the language is.
-KLAR GAP: `Spec.rows` takes its `item` as plain text, not as a `Locale -> String`.
 -}
 form : Locale -> Form.Form () Fields Values
 form l =
     Spec.define "hours" Fields Values
         |> Spec.with
-            (Spec.rows { label = "Working hours", item = Copy.hourRow l }
+            (Spec.rows { label = "Working hours", item = Copy.hourRow }
                 (Spec.define "hour" RowFields RowValues
                     |> Spec.with (Spec.choice Ids.int "Day" |> Spec.label Copy.day |> Spec.required |> Spec.initial (Just 1) |> Spec.serverKey "weekday")
                     |> Spec.with (Spec.time "From" |> Spec.label Copy.from |> Spec.required |> Spec.serverKey "from")

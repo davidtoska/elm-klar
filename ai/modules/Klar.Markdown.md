@@ -109,7 +109,7 @@ closed; when a blank line follows it, it is finished, and an unclosed `**` is te
 
 **Headings** get an `id` made from their text, unique in the document (`intro`,
 `intro-1`) and preceded by `md-` (`md-intro`), for a table of contents (see
-`headings`), and `tabindex="-1"`, so that focus can be moved to them (`Browser.Dom.focus`)
+`headings`), and `tabindex="-1"`, so that focus can be moved to them (`Klar.focus`)
 but Tab passes them by. The prefix keeps text that someone else wrote from making an element
 with an id of the page, such as `main` or `app`, or one that a form field points at;
 `idPrefix` chooses another. A link in the text to one of its own headings, as a table of
@@ -117,18 +117,14 @@ contents in the text writes it (`[Pricing](#pricing)`), gets the prefix
 (`#md-pricing`), so it names the heading. In a `Browser.element` the browser then goes
 to the heading. In a `Browser.application` every click on a link is a `UrlRequest`, and
 the link goes nowhere unless `update` handles it: for a fragment that starts with the
-prefix, scroll to the heading instead of changing the address (in a box that
-scrolls, move the box with `Browser.Dom.setViewportOf`):
+prefix, move focus to the heading instead of changing the address. Focus scrolls the box
+that the heading is in, also the content area of `AppShell`:
 
     UrlRequested (Browser.Internal url) ->
         case url.fragment of
             Just fragment ->
                 if String.startsWith "md-" fragment then
-                    ( model
-                    , Browser.Dom.getElement fragment
-                        |> Task.andThen (\heading -> Browser.Dom.setViewport 0 heading.element.y)
-                        |> Task.attempt (\_ -> NoOp)
-                    )
+                    ( model, Klar.focus fragment NoOp )
 
                 else
                     ( model, Nav.pushUrl model.key (Url.toString url) )
@@ -258,7 +254,7 @@ the ids in the page. Use it to build a table of contents.
     -- [ "md-orders", "md-open", "md-open-1" ]
 
 There is no contents component: a table of contents is a list of buttons, one per
-heading, indented by its level, that scroll to the id of the heading. A button and
+heading, indented by its level, that move focus to the id of the heading. A button and
 not a link, so it works the same in a `Browser.element` and in a
 `Browser.application` (where every link is a `UrlRequest`):
 
@@ -269,25 +265,29 @@ not a link, so it works the same in a `Browser.element` and in a
                 (\heading ->
                     Html.div [ Attr.style "padding-left" (String.fromInt (Markdown.headingLevel heading - 1) ++ "em") ]
                         [ Button.view
-                            [ Button.link, Button.small, Button.onClick (ScrollTo (Markdown.headingId heading)) ]
+                            [ Button.link, Button.small, Button.onClick (GoToHeading (Markdown.headingId heading)) ]
                             (Markdown.headingText heading)
                         ]
                 )
                 list
             )
 
-    -- update: move the page to the heading and focus to it, so that a keyboard
-    -- or screen reader user goes on reading there (for a box that scrolls, use
-    -- Browser.Dom.getViewportOf and setViewportOf with the id of the box)
-    ScrollTo id ->
-        ( model
-        , Browser.Dom.getElement id
-            |> Task.andThen (\heading -> Browser.Dom.setViewport 0 heading.element.y)
-            |> Task.andThen (\_ -> Browser.Dom.focus id)
-            |> Task.attempt (\_ -> NoOp)
-        )
+    -- update
+    GoToHeading id ->
+        ( model, Klar.focus id NoOp )
 
-The headings have `tabindex="-1"` for that `focus`.
+[`Klar.focus`](Klar.md#focus) is all it takes: the headings have `tabindex="-1"` for it, and
+the browser scrolls a focused element into view in whichever box it is in, the window, a
+card that scrolls or the content area of [Klar.AppShell](Klar.AppShell.md). The user then goes
+on reading there with the keyboard or a screen reader. Do not write it with
+`Browser.Dom.setViewport`: that scrolls the window, and inside `AppShell` the window never
+scrolls, so nothing would move.
+
+A heading keeps clear of a [Klar.PageHeader](Klar.PageHeader.md) that is `sticky`, also one with a
+subtitle, actions and tabs, in the content area of `AppShell` and in a page where the window
+scrolls. The room is a fixed 192 pixels, or 288 in a window of 640 pixels or less (less in a
+low window). Under a header higher than that, or one that is sticky in another box that
+scrolls, where the room is 96 pixels, a heading can end up behind the header.
 
 ### `headingLevel`
 

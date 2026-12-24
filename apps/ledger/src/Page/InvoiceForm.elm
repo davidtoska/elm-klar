@@ -106,7 +106,7 @@ form =
     formIn Locale.en
 
 
-{-| The declaration in a language: the word for a row is a plain String in `Spec.rows`.
+{-| Every text follows the language by itself; the argument is not used.
 -}
 formIn : Locale -> Form.Form () Fields Values
 formIn locale =
@@ -117,7 +117,7 @@ formIn locale =
         |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK") |> Spec.label Lists.currency)
         |> Spec.with (Spec.number "Rate" |> Spec.serverKey "ratePpm" |> Spec.label W.rate)
         |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ] |> Spec.label W.note)
-        |> Spec.with (Spec.rows { label = "Lines", item = W.line locale } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label W.lines)
+        |> Spec.with (Spec.rows { label = "Lines", item = W.line } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label W.lines)
         |> Spec.shownWhen (\f state -> Form.get f.currency state /= Just "NOK") .rate
         |> Spec.requiredWhen (\f state -> Form.get f.currency state /= Just "NOK") .rate
         |> Spec.build

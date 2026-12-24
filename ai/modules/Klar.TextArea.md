@@ -384,9 +384,14 @@ change it. Default `False`.
 autofocus : Attribute msg
 ```
 
-Asks the browser to focus the text area when it is shown (the HTML
-`autofocus` attribute), as `TextInput.autofocus` does: browsers honor it for one
-element at most, so to move the focus yourself, use `Klar.focus` with the `id`.
+Asks the browser to focus the text area when it is shown (the HTML `autofocus`
+attribute). Browsers honor it for one element at most, and not once the user has
+started to move the focus around, so it fails for a text area that appears
+later: after a click, in a dialog. Move the focus from the update that shows it
+instead, with `Klar.focus` and the `id` of the text area:
+
+    Decline ->
+        ( { model | declining = True }, Klar.focus "decline-reason" NoOp )
 
 ### `verbatim`
 

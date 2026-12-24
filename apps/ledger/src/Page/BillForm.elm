@@ -111,7 +111,7 @@ form =
     formIn Locale.en
 
 
-{-| The declaration in a language: the word for a row is a plain String in `Spec.rows`.
+{-| Every text follows the language by itself; the argument is not used.
 -}
 formIn : Locale -> Form.Form () Fields Values
 formIn locale =
@@ -122,7 +122,7 @@ formIn locale =
         |> Spec.with (Spec.date "Due date" |> Spec.required |> Spec.serverKey "dueDate" |> Spec.label B.dueDate)
         |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ] |> Spec.label B.memo)
         |> Spec.with (Spec.text "KID" |> Spec.serverKey "kid" |> Spec.rules [ Validate.maxLength 25 ] |> Spec.label B.kid)
-        |> Spec.with (Spec.rows { label = "Lines", item = B.line locale } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label B.lines)
+        |> Spec.with (Spec.rows { label = "Lines", item = B.line } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label B.lines)
         |> Spec.build
 
 

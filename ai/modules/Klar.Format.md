@@ -25,6 +25,7 @@ duration : Locale.Locale -> Int -> String
 date : Locale.Locale -> Date.Date -> String
 dateShort : Locale.Locale -> Date.Date -> String
 dateLong : Locale.Locale -> Date.Date -> String
+monthYear : Locale.Locale -> Date.Date -> String
 time : Time.Zone -> Time.Posix -> String
 dateTime : Locale.Locale -> Time.Zone -> Time.Posix -> String
 relative : Locale.Locale -> Time.Posix -> Time.Posix -> String
@@ -304,6 +305,34 @@ dateLong : Locale.Locale -> Date.Date -> String
 
 The date with the month spelled out: `20 October 2026` in English and
 `20. oktober 2026` in Norwegian.
+
+With the day of the week in front, join it with `Locale.weekdayLong`. This gives
+`Tuesday 20 October 2026` and `tirsdag 20. oktober 2026`:
+
+    import Klar.Date as Date exposing (Date)
+    import Klar.Format as Format
+    import Klar.Locale as Locale exposing (Locale)
+
+    longDay : Locale -> Date -> String
+    longDay locale day =
+        Locale.weekdayLong locale (Date.weekday day) ++ " " ++ Format.dateLong locale day
+
+### `monthYear`
+
+```elm
+monthYear : Locale.Locale -> Date.Date -> String
+```
+
+The month of a date with its year, for a heading over a calendar, a statement or a
+group of rows. It starts with a capital letter in every language, also in Norwegian,
+where the name of a month has a small one inside a sentence.
+
+    Format.monthYear Locale.en october20 -- "October 2026"
+
+    Format.monthYear Locale.nb october20 -- "Oktober 2026"
+
+For a month you have as two numbers, make its first day:
+`Date.fromParts year month 1 |> Maybe.map (Format.monthYear locale)`.
 
 ### `time`
 

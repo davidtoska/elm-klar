@@ -71,6 +71,18 @@ Quick path: `message`, `init`, `update`, `view`, `onSend`, `acknowledge`
         { label = "Operations assistant", ids = messageIds, messages = model.messages, status = model.status }
         model.chat
 
+**The page draws the heading.** `label` is only the accessible name of the conversation:
+it is never shown. Give a chat that is a part of a page a visible heading above it. The
+messages are `h3`, so an `h2` with the same text fits:
+
+    Html.section []
+        [ Html.h2 [] [ Html.text "Operations assistant" ]
+        , Chat.view ChatMsg
+            [ Chat.onSend SendPrompt ]
+            { label = "Operations assistant", ids = messageIds, messages = model.messages, status = model.status }
+            model.chat
+        ]
+
 Send `submissionText` to your application server. Keep provider keys, tool execution,
 authorization and retrieval on the server. Set `Generating` while awaiting/streaming
 a response. Append chunks to the same assistant message id. Acknowledge the captured
@@ -104,6 +116,8 @@ view :
 
 Conversation history, stable stream status and optional composer. The root
 remains a focus target while history loads or fails. Message ids must be unique.
+`label` is the accessible name of the conversation and is not shown: draw a heading
+above it yourself.
 
 ## Conversation
 

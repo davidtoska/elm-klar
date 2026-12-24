@@ -386,8 +386,9 @@ open : State id -> ( State id, Cmd (Msg id) )
 ```
 
 Opens the list with an empty search and moves focus into its search box,
-for example from a button of your own. Map the command like the one from
-`update`.
+for example from a button of your own. A field that is scrolled away is brought into
+view first, with its list; a field in view scrolls nothing. Map the command like the
+one from `update`.
 
     OpenCategories ->
         let

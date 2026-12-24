@@ -222,14 +222,15 @@ view context categories state =
         l =
             Context.locale context
     in
-    Layout.stack []
-        (RemoteView.view
-            [ RemoteView.onRetry Retry
-            , RemoteView.loadingLabel (Copy.p l "Henter artikkel" "Loading the article")
-            , RemoteView.settings context.settings
-            ]
-            state.answer
-            (\( detail, document ) -> [ articleView context categories state detail document ])
+    Layout.stack [ Layout.gap 4 ]
+        (header context categories state
+            :: RemoteView.view
+                [ RemoteView.onRetry Retry
+                , RemoteView.loadingLabel (Copy.p l "Henter artikkel" "Loading the article")
+                , RemoteView.settings context.settings
+                ]
+                state.answer
+                (\( detail, document ) -> [ articleView context state detail document ])
         )
 
 
@@ -253,8 +254,20 @@ crumbs l categories article =
         ++ [ Breadcrumbs.text article.title ]
 
 
-articleView : Context -> List Kb.Category -> State -> Kb.Detail -> Markdown.Document -> Html Msg
-articleView context categories state detail document =
+{-| The page's heading is there before the article is, and also when it cannot be read.
+-}
+header : Context -> List Kb.Category -> State -> Html Msg
+header context categories state =
+    case Remote.toMaybe state.answer of
+        Just ( detail, _ ) ->
+            articleHeader context categories state detail
+
+        Nothing ->
+            PageHeader.view [ PageHeader.title (Copy.p (Context.locale context) "Artikkel" "Article") ]
+
+
+articleHeader : Context -> List Kb.Category -> State -> Kb.Detail -> Html Msg
+articleHeader context categories state detail =
     let
         settings =
             context.settings
@@ -278,30 +291,44 @@ articleView context categories state detail document =
         move id status text =
             Button.view [ Button.id id, Button.onClick (Move status), Button.loading state.busy, Button.settings settings ] text
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view
-            [ PageHeader.title article.title
-            , PageHeader.breadcrumbs (Breadcrumbs.viewStatic [ Breadcrumbs.items (crumbs l categories article), Breadcrumbs.ariaLabel (Copy.p l "Brødsmulesti" "Breadcrumb"), Breadcrumbs.settings settings ])
-            , PageHeader.badges [ Badge.status (Kb.statusTone article.status) (statusLabel l article.status) ]
-            , PageHeader.meta
-                [ PageHeader.metaItem (Copy.p l "Innholdsspråk" "Content language")
-                    (if article.locale == "nb" then
-                        Copy.p l "Norsk" "Norwegian"
+    PageHeader.view
+        [ PageHeader.title article.title
+        , PageHeader.breadcrumbs (Breadcrumbs.viewStatic [ Breadcrumbs.items (crumbs l categories article), Breadcrumbs.ariaLabel (Copy.p l "Brødsmulesti" "Breadcrumb"), Breadcrumbs.settings settings ])
+        , PageHeader.badges [ Badge.status (Kb.statusTone article.status) (statusLabel l article.status) ]
+        , PageHeader.meta
+            [ PageHeader.metaItem (Copy.p l "Innholdsspråk" "Content language")
+                (if article.locale == "nb" then
+                    Copy.p l "Norsk" "Norwegian"
 
-                     else
-                        Copy.p l "Engelsk" "English"
-                    )
-                , PageHeader.metaItem (Copy.p l "Skrevet av" "Written by") article.authorName
-                , PageHeader.metaItem (Copy.p l "Oppdatert" "Updated") (Fmt.dateTime settings article.updatedAt)
-                ]
-            , PageHeader.actions
-                (toLink "article-history" Icon.history (Route.KbHistory article.id) (Copy.p l "Historikk" "History")
-                    :: when "edit" (toLink "article-edit" Icon.edit (Route.KbEdit article.id) (Copy.p l "Rediger" "Edit"))
-                    ++ when "archive" (move "article-archive" "archived" (Copy.p l "Arkiver" "Archive"))
-                    ++ when "reopen" (move "article-reopen" "draft" (Copy.p l "Gjenåpne som utkast" "Reopen as a draft"))
+                 else
+                    Copy.p l "Engelsk" "English"
                 )
+            , PageHeader.metaItem (Copy.p l "Skrevet av" "Written by") article.authorName
+            , PageHeader.metaItem (Copy.p l "Oppdatert" "Updated") (Fmt.dateTime settings article.updatedAt)
             ]
-        , case state.problem of
+        , PageHeader.actions
+            (toLink "article-history" Icon.history (Route.KbHistory article.id) (Copy.p l "Historikk" "History")
+                :: when "edit" (toLink "article-edit" Icon.edit (Route.KbEdit article.id) (Copy.p l "Rediger" "Edit"))
+                ++ when "archive" (move "article-archive" "archived" (Copy.p l "Arkiver" "Archive"))
+                ++ when "reopen" (move "article-reopen" "draft" (Copy.p l "Gjenåpne som utkast" "Reopen as a draft"))
+            )
+        ]
+
+
+articleView : Context -> State -> Kb.Detail -> Markdown.Document -> Html Msg
+articleView context state detail document =
+    let
+        settings =
+            context.settings
+
+        l =
+            Settings.locale settings
+
+        article =
+            detail.article
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ case state.problem of
             Just text ->
                 Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Artikkelen ble ikke endret" "The article was not changed"), Alert.settings settings ] text
 

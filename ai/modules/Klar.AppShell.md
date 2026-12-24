@@ -199,7 +199,10 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     (`<main tabindex="-1">`, as the skip link does), so the next Tab starts in the new
     page and a screen reader is in it. A control that is still there keeps focus (route
     tabs, a row that opened its detail beside the list, the side menu link chosen with
-    Enter). The shell watches for one second after the new page, so a page that waits a
+    Enter). **The page has the first word**: a field that it focuses itself
+    (`Klar.focus "search-field" NoOp` when it opens, or when its data comes) keeps the
+    focus, and no second call or pause is needed. The shell watches for one second after
+    the new page, so a page that waits a
     moment for its data before it replaces the old one is covered. Focus on the shell
     itself (with `AppShell.shortcuts`, a click on empty space in the top bar) counts as
     nothing. Moving focus to the content may scroll the window to it when the shell is
@@ -338,9 +341,10 @@ landmark of the page.
 field (`onSearch`), your `actions`, and the signed-in user (`userName`,
 `userRole`, `userAvatar`, `userMenu`). A `banner` sits above the bar. Every part
 appears only when you give it. On narrower shells the bar gives way step by step:
-below 900px the search field shrinks to an icon button, at 640px or less the name
-and role of the user disappear, and below 430px the brand name too, when
-`brandLink` has a logo to stand for it. The search field is a button that looks
+below 900px the search field shrinks to an icon button and `actions` that do not fit
+beside the rest go on a line of their own (the bar grows, nothing overlaps), at 640px
+or less the name and role of the user disappear, and below 430px the brand name too,
+when `brandLink` has a logo to stand for it. The search field is a button that looks
 like a text field: connect `onSearch` to whatever opens your search, such as a
 command palette. The shell only draws the key caps (`searchShortcut`); the
 keyboard shortcut itself belongs to the application (see
@@ -731,8 +735,25 @@ actions : List (Html msg) -> Attribute msg
 ```
 
 Buttons at the right of the top bar, before the user: a language switch, help,
-notifications. Pass small, quiet buttons, for example
-`Button.iconOnly [ Button.ghost, Button.onClick OpenHelp ] Icon.help "Help"`.
+notifications. Default: none.
+
+On a phone there is room for two or three icon buttons beside the logo, the search and
+the user. So pass `Button.iconOnly` buttons, and put what is rarely used in `userMenu`
+or in one [`Menu.kebab`](Klar.Menu.md#kebab):
+
+    AppShell.actions
+        [ Button.iconOnly [ Button.ghost, Button.onClick OpenHelp ] Icon.help "Help"
+        , Menu.view MoreMsg
+            [ Menu.kebab "More"
+            , Menu.alignEnd
+            , Menu.items [ Menu.item "Keyboard shortcuts" OpenShortcuts ]
+            ]
+            model.moreMenu
+        ]
+
+Below 900px actions that do not fit go under the search and the user, on one line or
+more, and the top bar grows with them: labelled buttons are never drawn over the logo,
+but they take room from the page.
 
 ### `userName`
 

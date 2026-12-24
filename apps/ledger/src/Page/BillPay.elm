@@ -67,7 +67,6 @@ open : Settings -> Bill -> Model -> ( Model, Cmd Msg )
 open settings bill model =
     let
         ( dialog, cmd ) =
-            -- klar-lint: verified Page.Bill draws the opener with Ledger.Actions.button, which gives it the id "bill-pay"
             Modal.open "bill-pay" model.dialog
     in
     ( { model

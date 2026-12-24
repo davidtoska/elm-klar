@@ -33,6 +33,7 @@ title : String -> Attribute msg
 message : String -> Attribute msg
 action : String -> msg -> Attribute msg
 key : String -> Attribute msg
+onDismiss : msg -> Attribute msg
 
 -- Tone and time
 tone : Theme.Tone -> Attribute msg
@@ -104,12 +105,13 @@ bar with it. The timer of a toast stops while focus is in it.
 Render the stack once, always, near the root of the application: it is the live
 region that screen readers listen to. Put it in the list of overlays of
 [`Overlay.host`](Klar.Overlay.md#host), so that the toasts stay usable while a dialog
-is open: they move out of the corner (to the top of the window, or to the other side
-of a drawer) and `Tab` reaches them after the footer of the dialog. New toasts are
+is open: they move out of the corner (see `view`) and `Tab` reaches them after the
+footer of the dialog. New toasts are
 announced politely, without interrupting what the screen reader is saying; a
 `Danger` toast is announced at once. A toast that goes away is not announced, and
 neither are the ones that stay. Every toast has a close button, and one with an
-action has a button for it; both can be reached with `Tab`. When the toast that has
+action has a button for it; both can be reached with `Tab`, and `Escape` on either
+closes the toast. When the toast that has
 focus goes away (it was closed, its action ran, or the application dismissed it),
 focus moves to the next toast, or back to where it was before it came into the
 stack (to the start of the page content when that element has no id), never to the
@@ -127,10 +129,23 @@ Put it in the list of overlays of [`Overlay.host`](Klar.Overlay.md#host) (or
 `AppShell.overlays`), always, even when there are no toasts: it is the live region
 screen readers listen to. Of the attributes only `settings` has an effect here.
 
-While a dialog is open the stack moves to the top of the window, so that it never
-covers the footer buttons; beside a drawer it goes to the bottom of the other side of
-the window, so that the title and the close button of the drawer stay in reach (on a
-narrow screen, where the drawer fills the window, it is at the top). It becomes the last stop of the dialog's
+**Where the toasts are.** The stack takes clicks only on the toasts themselves.
+
+  - On a page: the bottom right corner. When the page has a row of form actions
+    ([`FormLayout.actions` or `stickyActions`](Klar.Form.Layout.md#stickyactions)) the
+    stack stands above the place that row has at the bottom of the window, so Save can
+    be pressed. Any other button in that corner is under a toast while it shows: say
+    "saved" on the page (`FormLayout.status`) when the next click is likely there.
+  - While a dialog is open: the top of the window, in the middle. It never reaches below
+    the middle of the window (more toasts scroll), so it never covers the footer buttons
+    of a `Modal` or a `ConfirmDialog`. On a phone the title and the close
+    button stay free too: the stack is under the header of a dialog that starts near the
+    top of the window, and above a small dialog in the middle of it (in browsers without
+    CSS anchor positioning it always starts 72px from the top).
+  - Beside a drawer: the bottom of the other side of the window. On a phone, where the
+    drawer fills the window, as for a dialog.
+
+It becomes the last stop of the dialog's
 `Tab` loop: after the footer, `Tab` goes through the toasts (the action and the
 close button of each) and then to the first element of the dialog again.
 
@@ -315,6 +330,29 @@ Names the toast, so that the application can take it away from `update` with
 stacking next to it (a second failed save shows one toast, not two).
 
     Toast.push [ Toast.tone Danger, Toast.key "note-save", Toast.title "Could not save the note" ] model.toasts
+
+### `onDismiss`
+
+```elm
+onDismiss : msg -> Attribute msg
+```
+
+Sent when the user closes the toast: with its close button, or with `Escape` while
+focus is in it. For a notice that must not come back once it has been put away, such as a
+reminder that is marked as read on the server:
+
+    Toast.push
+        [ Toast.sticky
+        , Toast.key ("reminder-" ++ reminder.id)
+        , Toast.title reminder.title
+        , Toast.onDismiss (ReminderRead reminder.id)
+        ]
+        model.toasts
+
+It is not sent when the toast goes away without the user: its time ran out, a toast with
+the same `key` replaced it, or the application called `dismiss` or `dismissAll`. The
+action button does not send it either; it sends its own message. By default nothing is
+sent.
 
 ## Tone and time
 

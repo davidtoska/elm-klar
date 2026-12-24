@@ -61,14 +61,14 @@ type alias Values =
 form : Locale -> Form.Form Step Fields Values
 form l =
     Spec.define "declare" Fields Values
-        |> Spec.step What (pick l "What happened" "Hva skjedde")
+        |> Spec.step What (\_ -> pick l "What happened" "Hva skjedde")
         |> Spec.with (Spec.text "Title" |> Spec.label (named "Title" "Tittel") |> Spec.required |> Spec.rules [ Validate.minLength 5, Validate.maxLength 140 ] |> Spec.serverKey "title")
         |> Spec.with (Spec.choice Ids.string "Severity" |> Spec.label (named "Severity" "Alvorlighet") |> Spec.required |> Spec.serverKey "severity")
         |> Spec.with (Spec.choice Ids.string "Service" |> Spec.label (named "Service" "Tjeneste") |> Spec.required |> Spec.serverKey "serviceKey")
-        |> Spec.step Impact (pick l "Impact" "Konsekvens")
+        |> Spec.step Impact (\_ -> pick l "Impact" "Konsekvens")
         |> Spec.with (Spec.toggle "Customers are affected" |> Spec.label (named "Customers are affected" "Kunder er berørt") |> Spec.serverKey "customerImpact")
         |> Spec.with (Spec.text "Summary" |> Spec.label (named "Summary" "Sammendrag") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "summary")
-        |> Spec.step Review (pick l "Review" "Kontroll")
+        |> Spec.step Review (\_ -> pick l "Review" "Kontroll")
         |> Spec.build
 
 

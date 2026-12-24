@@ -91,8 +91,11 @@ Quick path: `init`, `update`, `view`, `open`, `close`, `isOpen`
 
 The button opens the panel with a click, `Enter`, `Space` or `ArrowDown`. Where
 the browser supports CSS anchor positioning, the panel is drawn next to the
-button, is never clipped by a table or a dialog and flips above the button when
-there is no room below; other browsers get plain positioning. Clicks inside the
+button, is never clipped by a table or a dialog, flips above the button when
+there is no room below, and is moved sideways into the window when it fits on neither
+side of the button (a wide panel on a phone). A panel too tall for the room above and the
+room below is moved over the button, so all of it is in the window. Other browsers get
+plain positioning. Clicks inside the
 panel do not close it, and neither does selecting text in it with a drag that
 ends outside. A click outside, `Escape` or the close button do, and
 focus returns to the button. `Tab` out of the panel closes it too, and focus
@@ -309,7 +312,8 @@ width : Int -> Attribute msg
 ```
 
 Width of the panel in pixels. The default is 320. The panel is never wider
-than 520px or the window.
+than 520px or the window (with 8px free on each side), so there is no need to follow the
+width of the window.
 
 ### `alignEnd`
 
@@ -319,7 +323,8 @@ alignEnd : Attribute msg
 
 Align the right edge of the panel with the right edge of the button, so that
 the panel extends to the left. Use it for a button near the right edge of the
-window.
+window. A panel that does not fit that way takes the other side, or is moved into the
+window, so the same setting works on a phone.
 
 ### `noPadding`
 

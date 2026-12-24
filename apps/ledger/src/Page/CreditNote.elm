@@ -98,21 +98,17 @@ rowForm =
         |> Spec.build
 
 
-{-| The declaration in a language.
-
--- KLAR GAP: `Spec.step` and the `item` of `Spec.rows` take a plain String, not a `Locale -> String`,
-so the declaration cannot be the constant it is elsewhere.
-
+{-| Every text follows the language by itself; the argument is not used.
 -}
 form : Locale -> Form.Form Step Fields Values
 form locale =
     Spec.define "credit" Fields Values
-        |> Spec.step Lines (C.stepLines locale)
-        |> Spec.with (Spec.rows { label = "Lines", item = C.line locale } rowForm |> Spec.label C.lines)
-        |> Spec.step Reason (C.stepReason locale)
+        |> Spec.step Lines C.stepLines
+        |> Spec.with (Spec.rows { label = "Lines", item = C.line } rowForm |> Spec.label C.lines)
+        |> Spec.step Reason C.stepReason
         |> Spec.with (Spec.text "Reason" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ] |> Spec.label C.reason)
         |> Spec.with (Spec.date "Date" |> Spec.required |> Spec.label C.date)
-        |> Spec.step Review (C.stepReview locale)
+        |> Spec.step Review C.stepReview
         |> Spec.build
 
 

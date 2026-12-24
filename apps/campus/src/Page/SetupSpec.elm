@@ -119,7 +119,7 @@ form : Form.Form () Fields Values
 form =
     Spec.define "setup" Fields Values
         |> Spec.with
-            (Spec.rows { label = "categories", item = "Category" } categoryForm
+            (Spec.rows { label = "categories", item = \_ -> "Category" } categoryForm
                 |> Spec.label (say "Kategorier" "Categories")
                 |> Spec.atMost 12
                 |> Spec.rule (\rows -> List.isEmpty rows || weightSum rows == 100)
@@ -127,7 +127,7 @@ form =
                 |> Spec.serverKey "categories"
             )
         |> Spec.with
-            (Spec.rows { label = "assessments", item = "Assessment" } assessmentForm
+            (Spec.rows { label = "assessments", item = \_ -> "Assessment" } assessmentForm
                 |> Spec.label (say "Vurderinger" "Assessments")
                 |> Spec.atMost 200
                 |> Spec.serverKey "assessments"

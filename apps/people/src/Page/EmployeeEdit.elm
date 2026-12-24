@@ -126,7 +126,7 @@ form =
         |> Spec.with (Spec.text "Private phone" |> Spec.label C.privatePhone |> Spec.serverKey "privatePhone")
         |> Spec.with (Spec.date "Birth date" |> Spec.label Copy.birthDate |> Spec.serverKey "birthDate")
         |> Spec.with (Spec.text "Address" |> Spec.label Copy.address |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "address")
-        |> Spec.with (Spec.rows { label = "Emergency contacts", item = C.contactItem } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts")
+        |> Spec.with (Spec.rows { label = "Emergency contacts", item = \_ -> C.contactItem } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts")
         |> Spec.with (Spec.masked MaskedInput.norwegianBankAccount "Bank account" |> Spec.label C.bankAccount |> Spec.serverKey "bankAccount")
         |> Spec.with (Spec.masked MaskedInput.iban "IBAN" |> Spec.label (words "IBAN" "IBAN") |> Spec.serverKey "bankIban")
         |> Spec.build

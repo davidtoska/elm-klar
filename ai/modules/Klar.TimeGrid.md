@@ -96,7 +96,7 @@ staffing or meeting application.
 
 Use when: people see what is booked by the hour or the month, open an event, and create, move or resize one.
 Do not use when: you choose a day or a period, or mark days of a month; use `Klar.Calendar`.
-Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
+Quick path: `init`, `setSpan`, `showDate`, `update`, `change`, `view` with `remote`
 
     import Klar
     import Klar.TimeGrid as TimeGrid
@@ -104,7 +104,8 @@ Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
     -- model: grid : TimeGrid.State
     --        bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
     --        saving : Maybe (TimeGrid.Change BookingId)
-    -- init:  TimeGrid.init "room-bookings" |> TimeGrid.showDate today
+    -- init:  TimeGrid.init "room-bookings" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate today
+    -- (without setSpan it is a work week: every resource then has a column in each of five days)
     -- a booking is the application's record: { id, title, start, end, room, organiser }
     toEvent b =
         TimeGrid.event b.id
@@ -147,7 +148,7 @@ Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
         -- Try again goes away with the failure: put the focus back on the grid
         ( model, Cmd.batch [ fetchBookings (TimeGrid.visibleRange model.grid), Klar.focus "room-bookings" NoOp ] )
 
-    NextWeek ->
+    ShowNext ->
         let
             grid =
                 TimeGrid.showNext model.grid
@@ -185,7 +186,7 @@ to `month`, with the same view call and the same fetch on a new `visibleRange`:
 The grid draws no toolbar, title or Previous and Next buttons in any span, the month
 included: the period shown is the application's, set from its own controls (a
 `Klar.Toolbar`, a `Klar.Calendar`) with `showPrevious`, `showNext`, `showDate` and
-`setSpan`, each followed by a fetch of the new `visibleRange`, as `NextWeek` above.
+`setSpan`, each followed by a fetch of the new `visibleRange`, as `ShowNext` above.
 The keyboard still goes past the edge of the period without them (PageUp and
 PageDown, and an arrow out of the shown days, show the period before or after), so
 compare `visibleRange` after every `update` as above, and fetch when it changes.
@@ -509,9 +510,24 @@ reveal : Int -> State -> Cmd Msg
 ```
 
 Scrolls the body so the hour that holds a minute of the day (0 to 1439) is at
-its top, for "open at 08:00": `TimeGrid.reveal 480 grid`. Nothing happens when that
-hour is not shown, or without `maxHeight` (then the grid is as tall as its hours and
-the body does not scroll; the page does).
+its top, right under the header, for "open at 08:00": `TimeGrid.reveal 480 grid`.
+
+Send it with the message that opens the page, also when the grid is not drawn yet (its
+data is still on its way): it waits up to ten seconds for the grid, and gives up when a
+newer `reveal` is sent or the person scrolls the grid first. No timer of your own is
+needed. While it waits it goes through `update`, so map the command as any other:
+
+    PageOpened ->
+        ( model
+        , Cmd.batch
+            [ fetchBookings (TimeGrid.visibleRange model.grid)
+            , Cmd.map GridMsg (TimeGrid.reveal (8 * 60) model.grid)
+            ]
+        )
+
+Nothing happens when that hour is not among the `hours`, in a `month`, or without
+`maxHeight` (then the grid is as tall as its hours and the body does not scroll; the
+page does).
 
 ### `focusEvent`
 
@@ -584,7 +600,9 @@ only carried along: a move or a resize of the event (keyboard or pointer, also i
 detail : String -> EventAttribute
 ```
 
-A second line under the title, such as the organiser.
+A line under the title and the time, such as the organiser. It is drawn when the
+event is tall enough for all of it: the title comes first, then the time, then this. It
+is always in the event's accessible name.
 
 ### `tone`
 
@@ -679,7 +697,8 @@ Cancelled, it does not take place: drawn muted and struck through, and said
 pending : EventAttribute
 ```
 
-A change of the application that is being saved: drawn dashed, and said.
+A change of the application that is being saved: drawn dashed, and said ("saving").
+A time that is only proposed, and is not on its way to the server, is `tentative`.
 
 ### `locked`
 
@@ -755,7 +774,9 @@ then needs a `resource` of these; the others are not drawn, with a warning. With
 `resources` (or with an empty list) a `resource` on an event is ignored: the event is
 drawn in its day like any other, with no warning (see `resource`).
 
-With more than one day the header has two rows, each day over its resources. Columns
+The header has two rows, each day over its resources; with one day (`setSpan`
+`TimeGrid.day`) its date stands once, over all of them. The span is a work week until you
+set it, so a board of rooms for one day needs that `setSpan`. Columns
 keep a readable width, so a day of many resources (twelve at 1024 px) or a week of
 five scrolls sideways inside the grid while the hours (at the start of the line: the left, or the right in a
 right-to-left page) and the header stay in view; a slot or event that gets the keyboard
@@ -768,7 +789,9 @@ hours : { from : Int, to : Int } -> Attribute id msg
 ```
 
 The hours shown, whole hours with `0 <= from < to <= 24`. Default 0 to 24; other
-values draw 0 to 24 with a visible warning.
+values draw 0 to 24 with a visible warning. An event that lies wholly outside these hours
+is not left out: it is drawn as a thin line at the top or bottom edge of its column,
+which opens it as any event. (`workingHours` takes minutes, not hours.)
 
 ### `workingHours`
 
@@ -776,9 +799,9 @@ values draw 0 to 24 with a visible warning.
 workingHours : List { days : List Time.Weekday, from : Int, to : Int } -> Attribute id msg
 ```
 
-The working hours (business hours): the time outside them is shaded. Each entry names its weekdays and a stretch `from` to `to`
-in minutes of the day (0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes
-whole hours). Entries add up, so a lunch break is two entries and a short Saturday a
+The working hours (business hours), in minutes of the day (`8 * 60` is 08:00): the
+time outside them is shaded. Each entry names its weekdays and a stretch `from` to `to`
+(0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes whole hours). Entries add up, so a lunch break is two entries and a short Saturday a
 third:
 
     TimeGrid.workingHours
@@ -795,7 +818,8 @@ These hours are for every resource; `resourceWorkingHours` gives a resource hour
 its own. It only shades: events may still be created, moved and resized there, so an
 application that must refuse them checks the `Change` before it applies it. Default
 none: nothing is shaded. An entry whose `from` is not before its `to`, or that is
-outside 0 to 1440, is left out with a visible warning. Not used in a `month`.
+outside 0 to 1440, is left out with a visible warning, and one whose numbers are both 24
+or less (hours taken for minutes) is drawn with a warning. Not used in a `month`.
 
 ### `resourceWorkingHours`
 
@@ -806,8 +830,8 @@ resourceWorkingHours :
     -> Attribute id msg
 ```
 
-Working hours of their own for some of the `resources`, with the `Ids` of the
-resources: each listed resource uses its own entries (of the same form as
+Working hours of their own for some of the `resources`, in minutes of the day
+(`6 * 60` is 06:00), with the `Ids` of the resources: each listed resource uses its own entries (of the same form as
 `workingHours`) instead of `workingHours`, on every day shown; the others keep
 `workingHours`. A resource listed with no entry for a weekday is shaded all that day,
 so `[]` is off all week (a person on leave):
@@ -819,7 +843,8 @@ so `[]` is off all week (a person on leave):
 
 Default none. Only used with `resources`, and not in a `month`. Each of these draws a
 visible warning: an id that is not among the `resources` (its hours are not used), an
-id listed twice (the first is used), and an entry outside 0 to 1440 (left out).
+id listed twice (the first is used), an entry outside 0 to 1440 (left out), and one whose
+numbers are both 24 or less (hours taken for minutes).
 
 ### `slotMinutes`
 

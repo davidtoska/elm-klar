@@ -120,17 +120,17 @@ actionForm l =
 form : Locale -> Form.Form Step Fields Values
 form l =
     Spec.define "automation" Fields Values
-        |> Spec.step When (Copy.p l "Når" "When")
+        |> Spec.step When (\_ -> Copy.p l "Når" "When")
         |> Spec.with (Spec.text (Copy.p l "Navn" "Name") |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "name")
         |> Spec.with (Spec.text (Copy.p l "Beskrivelse" "Description") |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "description")
         |> Spec.with (Spec.choice Ids.string (Copy.p l "Type regel" "Kind of rule") |> Spec.required |> Spec.serverKey "kind")
         |> Spec.with (Spec.choice Ids.string (Copy.p l "Hendelse" "Event") |> Spec.serverKey "event")
         |> Spec.with (Spec.toggle (Copy.p l "Aktiv" "Active") |> Spec.initial True |> Spec.serverKey "active")
-        |> Spec.step Conditions (Copy.p l "Betingelser" "Conditions")
+        |> Spec.step Conditions (\_ -> Copy.p l "Betingelser" "Conditions")
         |> Spec.with (Spec.conditions (Copy.p l "Betingelser" "Conditions") (Automations.fields l Automations.emptyOptions) |> Spec.serverKey "conditions")
-        |> Spec.step Actions (Copy.p l "Handlinger" "Actions")
-        |> Spec.with (Spec.rows { label = Copy.p l "Handlinger" "Actions", item = Copy.p l "Handling" "Action" } (actionForm l) |> Spec.atLeast 1 |> Spec.atMost 10 |> Spec.serverKey "actions")
-        |> Spec.step Review (Copy.p l "Se over" "Review")
+        |> Spec.step Actions (\_ -> Copy.p l "Handlinger" "Actions")
+        |> Spec.with (Spec.rows { label = Copy.p l "Handlinger" "Actions", item = \_ -> Copy.p l "Handling" "Action" } (actionForm l) |> Spec.atLeast 1 |> Spec.atMost 10 |> Spec.serverKey "actions")
+        |> Spec.step Review (\_ -> Copy.p l "Se over" "Review")
         |> Spec.requiredWhen (\f state -> Form.get f.kind state == Just "trigger") .event
         |> Spec.build
 

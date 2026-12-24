@@ -24,6 +24,10 @@ update : Msg -> State -> ( State, Cmd Msg )
 selected : Ids.Ids id -> State -> Maybe id
 setSelected : Ids.Ids id -> Maybe id -> State -> State
 query : State -> String
+focusSelected : State -> Cmd Msg
+focusDetail : State -> Cmd Msg
+checkedIds : Ids.Ids id -> List id -> State -> List id
+setCheckedIds : Ids.Ids id -> List id -> State -> State
 
 -- Attributes
 type Attribute record id msg  -- opaque: no constructors are exposed
@@ -32,6 +36,8 @@ assignee : (record -> Maybe String) -> Attribute record id msg
 onKey :
     List { keys : Shortcut.Keys, label : String, onPress : id -> msg }
     -> Attribute record id msg
+appShortcuts : List (Shortcut.Shortcut any) -> Attribute record id msg
+selectable : Attribute record id msg
 searchable : Attribute record id msg
 onLoadMore : msg -> Attribute record id msg
 loadingMore : Bool -> Attribute record id msg
@@ -47,7 +53,7 @@ at a time without losing the surrounding queue.
 
 Use when: a person works through cases, approvals or incoming orders one by one.
 Do not use when: the main task is comparing rows and columns; use `Klar.Table`.
-Quick path: `init`, `update`, `view`, `selected`
+Quick path: `init`, `update`, `view`, `selected`; after a decision `setSelected` and `focusSelected`; `selectable` and `checkedIds` to handle several at once
 
     import Klar.WorkQueue as WorkQueue
 
@@ -112,6 +118,84 @@ so most queues need nothing more. When a record also has a page or a drawer of i
 own, bind Enter with `onKey` (as above: it sends the selected record's id) and put
 an "Open" button in `detail` for the mouse. That is the one way to open: the queue
 has no `onOpen` of its own and no double click.
+
+**After a decision** the application chooses the next record, since only it knows its
+rules: `setSelected` makes it the current one, and `focusSelected` puts the keyboard focus
+on its row, so the arrows and the keys of `onKey` go on from there. (`setSelected` alone
+moves no focus: the button that was pressed goes away with the old record, and the next
+key press would go nowhere.)
+
+    OrderApproved approvedId ->
+        let
+            orders =
+                Remote.withDefault [] model.orders
+
+            queue =
+                WorkQueue.setSelected orderIds (nextAfter approvedId (List.map .id orders)) model.queue
+        in
+        ( { model
+            | queue = queue
+            , orders = Remote.map (List.filter (\order -> order.id /= approvedId)) model.orders
+          }
+        , Cmd.map QueueMsg (WorkQueue.focusSelected queue)
+        )
+
+    nextAfter : id -> List id -> Maybe id
+    nextAfter handled ids =
+        case ids of
+            first :: next :: rest ->
+                if first == handled then
+                    Just next
+
+                else
+                    nextAfter handled (next :: rest)
+
+            _ ->
+                Nothing
+
+After the last record `nextAfter` gives `Nothing`, and the focus goes to the queue itself.
+Use `focusDetail` instead to go straight to the next record's detail pane, where Tab
+reaches its first control.
+
+**A narrow queue.** When the queue itself is at most 640 pixels wide (a phone, or a
+narrow column on a wide screen) it shows either the list or the detail. Choosing a row
+with a tap, Space or Enter shows its detail with a "Back to the list" button on top, which
+returns the focus to the row; the arrow keys only move through the list. The queue starts
+with the list, also when the application has set a selection; `setSelected` with
+`Nothing` and `focusSelected` show the list, `focusDetail` the detail. There is
+nothing to set.
+
+**Several records at once.** With `selectable` every row has a checkbox, apart from the
+selection of the one record in the detail pane. Read the checked records with
+`checkedIds` and offer what can be done with them in a [`Klar.BulkBar`](Klar.BulkBar.md)
+above the queue, which also says the count to screen readers:
+
+    let
+        checked =
+            WorkQueue.checkedIds orderIds (List.map .id (Remote.withDefault [] model.orders)) model.queue
+    in
+    Html.div []
+        [ BulkBar.view [ BulkBar.id "orders-bulk" ]
+            { toolbar = Toolbar.view [ Toolbar.ariaLabel "Orders" ] [ Html.text "Orders to review" ]
+            , selected = List.length checked
+            , onClear = ClearChecked
+            }
+            [ Button.view [ Button.onClick (ApproveOrders checked) ] "Approve" ]
+        , WorkQueue.view QueueMsg
+            [ WorkQueue.selectable ]
+            { label = "Orders to review"
+            , items = model.orders
+            , ids = orderIds
+            , id = .id
+            , title = .number
+            , summary = .customer
+            , detail = viewOrder
+            }
+            model.queue
+        ]
+
+`ClearChecked` sets `WorkQueue.setCheckedIds orderIds [] model.queue` and moves the focus
+with `Klar.focus "orders-bulk"`, as the bar goes away.
 
 **Paging.** The queue draws the records it is given. To fetch the next page from
 the server, add `onLoadMore` (a "Load more" button under the list) and append the
@@ -221,7 +305,8 @@ detail. The stable region id from `init` is also a focus target for retry handle
 type State  -- opaque: no constructors are exposed
 ```
 
-Queue-local selection and search text; no application records are kept here.
+Queue-local selection, checked rows and search text, and whether a narrow queue shows
+the list or the detail; no application records are kept here.
 
 ### `Msg`
 
@@ -262,7 +347,9 @@ It may refer to a record outside the loaded page; the view reports that separate
 setSelected : Ids.Ids id -> Maybe id -> State -> State
 ```
 
-Sets or clears selection without moving focus. Search is preserved.
+Sets or clears selection without moving focus (see `focusSelected`). Search and the
+checked rows are preserved. A narrow queue goes on showing what it shows, the list or the
+detail, except that `Nothing` shows the list.
 
 ### `query`
 
@@ -271,6 +358,55 @@ query : State -> String
 ```
 
 Current search text. Initially empty; search is local to the loaded page.
+
+### `focusSelected`
+
+```elm
+focusSelected : State -> Cmd Msg
+```
+
+Moves the keyboard focus to the selected row, or to the queue itself when nothing is
+selected or the row is not in the list (not loaded, or hidden by the search). A narrow
+queue shows the list. Use it after `setSelected` when a decision has taken the focused
+record away (see "After a decision" above), instead of building the row's DOM id.
+
+    ( { model | queue = queue }, Cmd.map QueueMsg (WorkQueue.focusSelected queue) )
+
+### `focusDetail`
+
+```elm
+focusDetail : State -> Cmd Msg
+```
+
+Moves the keyboard focus to the detail pane, from which Tab reaches the first control
+of the record. A narrow queue shows the detail. For a shortcut that opens the selected
+record's decision, say.
+
+    ( model, Cmd.map QueueMsg (WorkQueue.focusDetail model.queue) )
+
+### `checkedIds`
+
+```elm
+checkedIds : Ids.Ids id -> List id -> State -> List id
+```
+
+The checked records of a `selectable` queue, among the ids you give (those of the
+loaded `items`) and in their order. A record that has left the items is not in the answer,
+so an action never reaches one that is no longer there; one that the queue's search only
+hides still is.
+
+    WorkQueue.checkedIds orderIds (List.map .id orders) model.queue
+
+### `setCheckedIds`
+
+```elm
+setCheckedIds : Ids.Ids id -> List id -> State -> State
+```
+
+Makes the checked records exactly these. Give `[]` when a bulk action has done its
+work or the user clears the selection. The selected record stays.
+
+    { model | queue = WorkQueue.setCheckedIds orderIds [] model.queue }
 
 ## Attributes
 
@@ -281,7 +417,7 @@ type Attribute record id msg  -- opaque: no constructors are exposed
 ```
 
 Queue settings; later attributes of a kind win. No meta, no keys of the
-application's own, no search, no load-more action and no server count by default.
+application's own, no checkboxes, no search, no load-more action and no server count by default.
 `record` and `id` are the application's types, as in `view`.
 
 ### `meta`
@@ -353,20 +489,73 @@ They work while the selected row has focus, and only there: on another row Enter
 selects that row as before, so a key never acts on a record whose detail is not on
 screen. While the selected row is in the list they are named, with their labels,
 under the list and in the row's `aria-keyshortcuts`; while no row is selected, or
-search hides the selected one, they are not listed and do nothing.
+search hides the selected one, they are not listed and do nothing. On a narrow queue
+that shows the detail, the row is not on screen and its keys do nothing.
 
 Reserved, and ignored here: the up and down arrows, `j`, `k`, Home and End (moving
 through the queue), Tab and Shift+Tab (leaving it), Space (selecting a row) and
-Escape (left to a dialog or drawer around the queue, which closes on it). A
+Escape (left to a dialog or drawer around the queue, which closes on it), and `x` in a
+`selectable` queue. A
 `Shortcut.sequence` of two or more keys is ignored too, and of two bindings for the
 same keys the first wins. A bound key no longer does what the browser does with it,
 so leave the browser's own keys alone (`mod (char 'c')` copies, `mod (char 'f')`
-finds).
+finds). Holding a key down sends its message once, as a `Shortcut` does.
+
+If the application has shortcuts of its own, name them with `appShortcuts`, so that the
+row knows when `d` is the end of `g d`.
 
 These keys are not in [`Klar.ShortcutHelp`](Klar.ShortcutHelp.md) by themselves: give
 them to `ShortcutHelp.extra` to list them there. For keys that act wherever the focus
 is, use [`Klar.Shortcut`](Klar.Shortcut.md) with `selected`, and `Shortcut.conflicts` to
 check them.
+
+### `appShortcuts`
+
+```elm
+appShortcuts : List (Shortcut.Shortcut any) -> Attribute record id msg
+```
+
+The application's [`Klar.Shortcut`](Klar.Shortcut.md) list, the same one as
+`Shortcut.listen` gets, so that the rows leave the keys of its sequences to the page. The
+queue only reads the keys: it sends nothing for them.
+
+    WorkQueue.view QueueMsg
+        [ WorkQueue.onKey [ { keys = Shortcut.char 'd', label = "Close", onPress = CloseOrder } ]
+        , WorkQueue.appShortcuts shortcuts
+        ]
+
+With `Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'd' ]` in the list, `d` within
+1.2 seconds after `g` runs the shortcut and not the row's `d`; after a pause, or on its own,
+`d` is the row's key again. This holds for every key of the queue (`j`, `k`, `x`) and for
+steps with a modifier (`mod (char 'k')`, then `d`). Every other key works at once, also right
+after a shortcut of one letter. The first key of a sequence must be free on the row: with
+`g` bound in `onKey` the row takes it.
+
+Without it the queue cannot tell what a character it does not use has started. To be safe, a
+single-character key of `onKey` then does nothing within 1.2 seconds after such a character,
+while keys with Ctrl, Alt or Cmd, named keys (Enter) and the queue's own keys always work.
+
+The list may have messages of any type, so a page can take the root's list as an argument
+of its `view`.
+
+### `selectable`
+
+```elm
+selectable : Attribute record id msg
+```
+
+Puts a checkbox before the title of every row and "Select all loaded" in the bar
+above the list, to handle several records at once. Read the checked ones with
+`checkedIds` and clear them with `setCheckedIds`. Off by default.
+
+Checking a row does not select it: the detail pane goes on showing the selected record.
+`x` checks and unchecks the focused row (it is then reserved, so a binding of `onKey` for
+`x` alone is ignored), and is named under the list; Space still selects the row. While the
+queue's search is in use the box above says "Select all shown" and changes only the
+matching rows; rows checked before stay checked. A screen reader hears "Checked" with a
+checked row, and what `x` did when it is pressed.
+
+    WorkQueue.view QueueMsg [ WorkQueue.selectable, WorkQueue.searchable ]
 
 ### `searchable`
 

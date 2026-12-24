@@ -392,7 +392,9 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 Opens the calendar and moves the focus into it, after reading any pending
 text. It opens on the from date, or else on the day today of the `settings`, kept
 inside `min` and `max`. Pass the same attributes as to `view`: the limits come
-from them. A field that is `disabled` or `readOnly` stays closed.
+from them. A field that is `disabled` or `readOnly` stays closed. A field that is
+scrolled away is brought into view first, with its calendar; a field in view scrolls
+nothing.
 
 ### `close`
 
