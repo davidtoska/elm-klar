@@ -183,6 +183,11 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/domains", scope: "tenant", permission: "domain.manage", handler: addDomain},
 		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/domains/{id}", scope: "tenant", permission: "domain.manage", handler: deleteDomain},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/domains/{id}/verify", scope: "tenant", permission: "domain.manage", handler: verifyDomain},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/sso", scope: "tenant", permission: "security.read", handler: getSso},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/sso", scope: "tenant", permission: "sso.manage", handler: putSso},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/sso/test", scope: "tenant", permission: "sso.manage", handler: testSso},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/sso/activate", scope: "tenant", permission: "sso.manage", handler: activateSso},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/sso/enforce", scope: "tenant", permission: "sso.manage", handler: enforceSso},
 		{kind: "write", method: "POST", pattern: "/api/profile/password", scope: "signedIn", handler: postPassword},
 		{kind: "read", method: "GET", pattern: "/api/mfa/enrol", scope: "signedIn", handler: getEnrol},
 		{kind: "write", method: "POST", pattern: "/api/mfa/enrol", scope: "signedIn", handler: postEnrol},
@@ -213,7 +218,9 @@ func routeTable(demo bool) []route {
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},
-			route{kind: "query", method: "POST", pattern: "/api/session/switch", scope: "open", handler: switchDemo})
+			route{kind: "query", method: "POST", pattern: "/api/session/switch", scope: "open", handler: switchDemo},
+			route{kind: "read", method: "GET", pattern: "/api/sso/{slug}", scope: "open", handler: ssoPage},
+			route{kind: "query", method: "POST", pattern: "/api/sso/{slug}", scope: "open", handler: ssoSignIn})
 	}
 	return rows
 }

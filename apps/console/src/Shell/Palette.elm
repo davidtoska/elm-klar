@@ -175,6 +175,7 @@ entries context =
                 , whenTrue (allowed "role.read") (entry (Route.TenantRoles id) Icon.shield Nothing)
                 , whenTrue (allowed "security.read") (entry (Route.TenantSupport id) Icon.lock Nothing)
                 , whenTrue (allowed "security.read") (entry (Route.TenantSecurity id) Icon.shield Nothing)
+                , whenTrue (allowed "security.read") (entry (Route.TenantSso id) Icon.key Nothing)
                 , whenTrue (allowed "org.audit") (entry (Route.TenantAudit id) Icon.history (Just shortcutKeys.audit))
                 ]
 

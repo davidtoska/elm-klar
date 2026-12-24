@@ -31,6 +31,7 @@ import Page.Role
 import Page.Roles
 import Page.Search
 import Page.Security
+import Page.Sso
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -61,6 +62,7 @@ type alias Model =
     , role : Page.Role.Model
     , support : Page.SupportAccess.Model
     , security : Page.Security.Model
+    , sso : Page.Sso.Model
     , mfa : Page.MfaEnrol.Model
     , sessions : Page.Impersonations.Model
     , audit : Page.Audit.Model
@@ -98,6 +100,7 @@ type Msg
     | RoleMsg Page.Role.Msg
     | SupportMsg Page.SupportAccess.Msg
     | SecurityMsg Page.Security.Msg
+    | SsoMsg Page.Sso.Msg
     | MfaMsg Page.MfaEnrol.Msg
     | SessionsMsg Page.Impersonations.Msg
     | AuditMsg Page.Audit.Msg
@@ -134,6 +137,7 @@ init =
     , role = Page.Role.init
     , support = Page.SupportAccess.init
     , security = Page.Security.init
+    , sso = Page.Sso.init
     , mfa = Page.MfaEnrol.init
     , sessions = Page.Impersonations.init
     , audit = Page.Audit.init

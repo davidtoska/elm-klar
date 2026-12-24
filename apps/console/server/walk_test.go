@@ -251,7 +251,7 @@ func TestClosedAndSuspendedTenantStates(t *testing.T) {
 
 func TestOpenRoutesAreListed(t *testing.T) {
 	ts := newTestServer(t)
-	want := []string{"GET /api/demo-users", "GET /api/health", "GET /api/invitations/accept/{token}", "POST /api/invitations/accept/{token}", "POST /api/session", "POST /api/session/switch"}
+	want := []string{"GET /api/demo-users", "GET /api/health", "GET /api/invitations/accept/{token}", "GET /api/sso/{slug}", "POST /api/invitations/accept/{token}", "POST /api/session", "POST /api/session/switch", "POST /api/sso/{slug}"}
 	got := []string{}
 	for _, rt := range ts.srv.app.Routes() {
 		if rt.Permission == klar.Public {
@@ -263,7 +263,7 @@ func TestOpenRoutesAreListed(t *testing.T) {
 		t.Errorf("open routes %v, want %v: an open route is added by changing this list in the same commit", got, want)
 	}
 	for _, rt := range routeTable(false) {
-		if rt.pattern == "/api/demo-users" {
+		if rt.pattern == "/api/demo-users" || rt.pattern == "/api/sso/{slug}" {
 			t.Error("the demo route exists without --demo")
 		}
 	}

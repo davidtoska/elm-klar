@@ -5,6 +5,7 @@ import Klar.Date as Date
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
 import Page.ApiKeyNew as ApiKeyNew
+import Page.Sso as Sso
 import Page.TenantEdit as TenantEdit
 import Test exposing (Test, describe, test)
 
@@ -33,6 +34,11 @@ suite =
             , test "every field that can be hidden can be empty" <|
                 \_ -> Check.failingWhenHidden (ApiKeyNew.keyForm Locale.default) |> Expect.equal []
             ]
+        , test "a single sign-on connection survives the form, in both languages" <|
+            \_ ->
+                [ Locale.default, Locale.nb ]
+                    |> List.map (\locale -> Check.roundTrip (Sso.connectionForm locale) (Sso.fillValues locale) connection)
+                    |> Expect.equal [ Ok connection, Ok connection ]
         ]
 
 
@@ -59,4 +65,12 @@ key =
     , scopes = [ "documents.read", "usage.read" ]
     , expiry = Date.fromParts 2027 3 14
     , ips = [ "203.0.113.0/24" ]
+    }
+
+
+connection : Sso.Values
+connection =
+    { entityId = "https://idp.example/metadata"
+    , ssoUrl = "https://idp.example/sso"
+    , certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     }

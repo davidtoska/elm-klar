@@ -17,6 +17,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CodeBlock as CodeBlock
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -25,6 +26,7 @@ import Klar.TagInput as TagInput
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Route
 import Time
 import Ui
 
@@ -628,7 +630,7 @@ view context model =
         locale =
             Settings.locale context.settings
     in
-    { header = Ui.pageHeader { title = Texts.navSecurity locale, subtitle = "", actions = [] }
+    { header = Ui.pageHeader { title = Texts.navSecurity locale, subtitle = "", actions = [ Button.view [ Button.secondary, Button.id "security-sso", Button.href (Link.internal (Route.href (Route.TenantSso model.tenantId))), Button.settings context.settings ] (Route.title locale (Route.TenantSso model.tenantId)) ] }
     , body =
         Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.policy (content context model))

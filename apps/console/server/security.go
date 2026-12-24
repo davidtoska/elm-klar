@@ -82,7 +82,7 @@ func (p policy) graceOver(now time.Time) bool {
 var mfaOpen = map[string]bool{
 	"GET /api/session": true, "DELETE /api/session": true, "POST /api/session": true, "POST /api/session/switch": true,
 	"GET /api/mfa/enrol": true, "POST /api/mfa/enrol": true, "POST /api/session/mfa": true,
-	"POST /api/invitations/accept/{token}": true,
+	"POST /api/invitations/accept/{token}": true, "POST /api/sso/{slug}": true,
 }
 
 // sessionPolicy is Config.SessionPolicy: a member's tenant policy on the session of the
@@ -103,6 +103,9 @@ func (s *Server) sessionPolicy(c *klar.Ctx[*User]) error {
 	}
 	if !policyIPAllowed(p.AllowedIPs, ses.Address) {
 		return c.Fail(403, "ipNotAllowed", "Your organisation only allows sign-in from certain addresses.", "Organisasjonen din tillater bare innlogging fra bestemte adresser.")
+	}
+	if err := ssoRefusal(c); err != nil {
+		return err
 	}
 	if !p.RequireMfa || mfaOpen[c.R.Pattern] {
 		return nil

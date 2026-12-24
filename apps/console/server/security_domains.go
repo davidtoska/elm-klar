@@ -114,6 +114,19 @@ func deleteDomain(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d.Status == "verified" {
+		s, err := loadSso(c.DB, c.Tenant())
+		if err != nil {
+			return nil, err
+		}
+		verified, err := verifiedDomains(c.DB, c.Tenant())
+		if err != nil {
+			return nil, err
+		}
+		if s.Enforced && len(verified) < 2 {
+			return nil, c.Fail(409, "ssoNeedsDomain", "Single sign-on is required and needs a verified domain. Stop requiring it first.", "Enkel pålogging er påkrevd og trenger et bekreftet domene. Slutt å kreve det først.")
+		}
+	}
 	if _, err := c.DB.Exec(`DELETE FROM domains WHERE id=?`, id); err != nil {
 		return nil, err
 	}

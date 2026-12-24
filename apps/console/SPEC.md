@@ -125,7 +125,7 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 44 | `/rollouts` | Rollouts | E4 | built (`Kanban` with Draft, 1 %, 10 %, 25 %, 50 %, 100 % and Ended; a move is one stage at a time: the same column is ignored, a skip is not sent and an `Alert` says so, the next stage is applied at once and saved, put back with the server text when refused; a card opens a `Drawer` with the progress, the 24-hour health of exposed and not exposed tenants, pause, resume, next stage, complete and roll back with a `ConfirmDialog`; a modal plans a draft; the flag editor shows "Managed by rollout" with a link in place of the fallthrough control). Not built: the early move with a comment (`force`) has no button, only the API |
 | 45 | plan editor (`/plans/{id}/edit`, `plan.manage`) | | E5 | built (17 Dec 2026): details and limits, new price version, move subscriptions, compare, archive; no "new plan" screen yet |
 | 46 | `/events` | Event log | E6 | built (17 Dec 2026): tenant filter is the address (`?tenant=`), not a filter-bar field |
-| 47 | single sign-on | | E7 | planned, optional |
+| 47 | `/tenants/{id}/sso`, `/sso/{slug}` | Single sign-on | E7 | built (24 Dec 2026): a `Stepper` over four cards (Configure with a `Form.Spec` form and the parsed certificate, Test, Activate, Require with the members outside the verified domains), read by `security.read`, changed by `sso.manage`; reached from the Security page and the palette. `/sso/{slug}` is the page of the simulated identity provider (no shell, three members, only with `--demo`) |
 
 ## Data model (migration 1, built in S1)
 
@@ -172,3 +172,11 @@ Migration 10: subscriptions, invoices, invoice_lines, payments, subscription_cha
 - Trials: `extend-trial` adds 1-30 days to `trial_ends_at` (and to a trialing subscription period end), at most two times (`trial_extensions`), then 409 `trialLimit`; the bulk form skips and reports tenants not in trial or at the limit.
 - A suspended tenant refuses every tenant write outside the Billing group (409 `tenantSuspended`), reads and bills as before; a closed tenant refuses every tenant route for its members except `GET T/`, the three closure files and `POST T/restore` (409 `tenantClosed`); `closure/*.csv` is 409 `notClosed` for an open tenant. Restore makes the tenant and the subscription active, clears the pending change and starts a period today (a month or a year by the interval); it is audited as `tenant.restore`.
 - The scheduled change is applied by the bill run (S21); S20 only stores it.
+
+## Single sign-on (E7, 24 Dec 2026)
+
+- Migration 16: `sso_connections`, one SAML connection per organisation: `draft` -> `tested` (a passed test) -> `active`; `enforced` only on an active one. Saving makes it a draft again; while it is enforced it cannot be edited (409 `ssoEnforced`), and the last verified domain cannot be removed (409 `ssoNeedsDomain`).
+- The test reads the certificate's dates: under 30 days left passes with a warning, expired or not yet valid fails. Testing an active connection never changes its state.
+- Enforced: a right password of a member who is not an Owner answers 409 `ssoRequired` with the organisation's slug in `current`; a wrong password answers as always. Owners keep the password as the way back in when the provider or its certificate fails. Staff, sessions already open, an accepted invitation and the demo switch are not affected.
+- The identity provider is simulated and exists only with `--demo`: `GET /api/sso/{slug}` lists three members, `POST /api/sso/{slug}` signs one of them in (audit `auth.sso`). The security policy of the organisation (address list, second factor) still holds.
+- Seed: Nordlys active, not required, 530 days left; Vestkyst active, 20 days left; Hafslund a draft whose certificate has expired. The certificates are byte-identical between two seeds of one day.

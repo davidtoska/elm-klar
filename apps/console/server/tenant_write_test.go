@@ -272,6 +272,7 @@ func TestServerMessagesNorwegian(t *testing.T) {
 		{"reports", "GET", "/api/reports/revenue?from=2001-03&to=2001-02", nil, "Velg måneder til og med inneværende måned"},
 		{"audit", "GET", "/api/audit?sort=nope", nil, "Ukjent sorteringsnøkkel"},
 		{"domains", "POST", fmt.Sprintf("/api/tenants/%d/domains", id), map[string]any{"name": "nope"}, "Skriv inn et domene som example.com"},
+		{"single sign-on", "PUT", fmt.Sprintf("/api/tenants/%d/sso", id), map[string]any{"version": 1}, "Lim inn ett sertifikat"},
 		{"platform settings", "PUT", "/api/platform-settings", map[string]any{"sellerName": ""}, "Skriv inn et navn på 2 til 120 tegn"},
 		{"preferences", "PUT", "/api/preferences", map[string]any{"bogus": 1}, "Ukjent innstilling"},
 		{"profile", "PUT", "/api/profile", map[string]any{"name": ""}, "Skriv inn et navn på 1 til 120 tegn"},

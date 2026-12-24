@@ -61,6 +61,9 @@ current maybeSession route =
         ( Just session, Route.TenantSecurity id ) ->
             staffOr session Route.Tenants (Route.TenantSecurity id)
 
+        ( Just session, Route.TenantSso id ) ->
+            staffOr session Route.Tenants (Route.TenantSecurity id)
+
         ( Just session, Route.TenantAudit id ) ->
             staffOr session Route.Tenants (Route.TenantAudit id)
 

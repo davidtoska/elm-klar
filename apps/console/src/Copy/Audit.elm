@@ -230,6 +230,9 @@ entityName locale entity =
         "impersonation" ->
             Locale.pick locale { nb = "Støttesesjon", en = "Support session" }
 
+        "sso" ->
+            Locale.pick locale { nb = "Enkel pålogging", en = "Single sign-on" }
+
         "savedViews" ->
             Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
 
@@ -298,6 +301,27 @@ actionName locale action summary =
 
         "export.csv" ->
             Locale.pick locale { nb = "CSV eksportert", en = "CSV exported" }
+
+        "auth.sso" ->
+            Locale.pick locale { nb = "Enkel pålogging", en = "Single sign-on" }
+
+        "sso.configure" ->
+            Locale.pick locale { nb = "Enkel pålogging satt opp", en = "Single sign-on configured" }
+
+        "sso.test" ->
+            Locale.pick locale { nb = "Enkel pålogging testet", en = "Single sign-on tested" }
+
+        "sso.activate" ->
+            Locale.pick locale { nb = "Enkel pålogging aktivert", en = "Single sign-on activated" }
+
+        "sso.deactivate" ->
+            Locale.pick locale { nb = "Enkel pålogging deaktivert", en = "Single sign-on deactivated" }
+
+        "sso.enforce" ->
+            Locale.pick locale { nb = "Enkel pålogging påkrevd", en = "Single sign-on required" }
+
+        "sso.relax" ->
+            Locale.pick locale { nb = "Enkel pålogging ikke lenger påkrevd", en = "Single sign-on no longer required" }
 
         "role.matrix" ->
             Locale.pick locale { nb = "Tilgangsmatrise endret", en = "Permission matrix changed" }

@@ -29,6 +29,7 @@ type Shown
     | RoleOf Int Int
     | SupportOf Int
     | SecurityOf Int
+    | SsoOf Int
     | Sessions
     | AuditOf
     | ReportRevenueOf
@@ -198,6 +199,9 @@ shownOpen context route =
 
         Route.TenantSecurity id ->
             tenantPage context id "security.read" SecurityOf
+
+        Route.TenantSso id ->
+            tenantPage context id "security.read" SsoOf
 
         Route.Audit ->
             staffOnly context "audit.read" AuditOf

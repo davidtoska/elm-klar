@@ -33,13 +33,15 @@ import Url.Builder
 
 
 {-| What went wrong: the server's own error body when there is one. Status 0 is no network,
--1 a timeout, 200 with code `decode` an answer the decoder refused.
+-1 a timeout, 200 with code `decode` an answer the decoder refused. `current` is what the server
+sends with a 409: the record as it is now, or what to do instead.
 -}
 type alias Failure =
     { status : Int
     , code : String
     , message : String
     , fields : Dict String String
+    , current : Maybe Encode.Value
     }
 
 
@@ -237,29 +239,30 @@ resolve : Decoder a -> Http.Response String -> Result Failure a
 resolve decoder response =
     case response of
         Http.BadUrl_ url ->
-            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty }
+            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty, current = Nothing }
 
         Http.Timeout_ ->
-            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, current = Nothing }
 
         Http.NetworkError_ ->
-            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+            Err { status = 0, code = "network", message = "", fields = Dict.empty, current = Nothing }
 
         Http.BadStatus_ metadata body ->
             Err (failureFrom metadata.statusCode body)
 
         Http.GoodStatus_ _ body ->
             Decode.decodeString decoder body
-                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty })
+                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, current = Nothing })
 
 
 failureFrom : Int -> String -> Failure
 failureFrom status body =
     Decode.decodeString
-        (Decode.map3 (\code message fields -> { status = status, code = code, message = message, fields = fields })
+        (Decode.map4 (\code message fields current -> { status = status, code = code, message = message, fields = fields, current = current })
             (Decode.field "code" Decode.string)
             (Decode.field "message" Decode.string)
             (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+            (Decode.maybe (Decode.field "current" Decode.value))
         )
         body
-        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty }
+        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, current = Nothing }

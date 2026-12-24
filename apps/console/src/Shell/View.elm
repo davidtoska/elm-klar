@@ -29,6 +29,7 @@ import Live
 import Navigation
 import Page.AcceptInvitation
 import Page.SignIn
+import Page.SsoLogin
 import Pages
 import Route
 import Shell.Bell as Bell
@@ -49,6 +50,9 @@ view model =
             ( Route.Invite _, _ ) ->
                 InvitationTexts.acceptTitle locale
 
+            ( Route.SsoLogin _, _ ) ->
+                title model
+
             ( _, SignedIn _ ) ->
                 title model
 
@@ -65,6 +69,12 @@ view model =
 
             ( Route.Invite _, SignedIn _ ) ->
                 Page.AcceptInvitation.signedInView model.settings SignOutClicked
+
+            ( Route.SsoLogin _, SignedOut ) ->
+                Html.map ProviderMsg (Page.SsoLogin.view model.settings model.provider)
+
+            ( Route.SsoLogin _, SignedIn _ ) ->
+                Page.SsoLogin.signedInView model.settings SignOutClicked
 
             ( _, Checking ) ->
                 Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]

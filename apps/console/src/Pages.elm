@@ -36,6 +36,7 @@ import Page.Role
 import Page.Roles
 import Page.Search
 import Page.Security
+import Page.Sso
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -94,14 +95,14 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries || Page.AdminArea.isDirty model.admin
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries || Page.AdminArea.isDirty model.admin || Page.Sso.isDirty model.sso
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
 -}
 discard : Model -> Model
 discard model =
-    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init, flags = Page.FlagsArea.discard model.flags }
+    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init, sso = Page.Sso.init, flags = Page.FlagsArea.discard model.flags }
 
 
 {-| The session ended (a 401): nothing is kept but an open draft, which is there again after
@@ -195,6 +196,10 @@ enter context route query model =
         SecurityOf id ->
             Page.Security.enter context id model.security
                 |> (\( next, cmd, out ) -> ( { model | security = next }, Cmd.map SecurityMsg cmd, out ))
+
+        SsoOf id ->
+            Page.Sso.enter context id model.sso
+                |> (\( next, cmd, out ) -> ( { model | sso = next }, Cmd.map SsoMsg cmd, out ))
 
         Sessions ->
             Page.Impersonations.enter context query model.sessions
@@ -318,6 +323,10 @@ update context msg model =
         RoleMsg inner ->
             Page.Role.update context inner model.role
                 |> (\( next, cmd, out ) -> ( { model | role = next }, Cmd.map RoleMsg cmd, out ))
+
+        SsoMsg inner ->
+            Page.Sso.update context inner model.sso
+                |> (\( next, cmd, out ) -> ( { model | sso = next }, Cmd.map SsoMsg cmd, out ))
 
         SecurityMsg inner ->
             Page.Security.update context inner model.security
@@ -445,6 +454,9 @@ view context route model =
 
         SecurityOf _ ->
             wrap SecurityMsg (Page.Security.view context model.security)
+
+        SsoOf _ ->
+            wrap SsoMsg (Page.Sso.view context model.sso)
 
         Sessions ->
             wrap SessionsMsg (Page.Impersonations.view context model.sessions)

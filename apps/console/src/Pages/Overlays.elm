@@ -29,6 +29,7 @@ import Page.Profile
 import Page.Role
 import Page.Roles
 import Page.Search
+import Page.Sso
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -75,6 +76,9 @@ overlays context route model =
 
         SupportOf _ ->
             List.map (Overlay.map SupportMsg) (Page.SupportAccess.overlays context model.support)
+
+        SsoOf _ ->
+            List.map (Overlay.map SsoMsg) (Page.Sso.overlays context model.sso)
 
         Sessions ->
             List.map (Overlay.map SessionsMsg) (Page.Impersonations.overlays context model.sessions)

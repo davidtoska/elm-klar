@@ -18,6 +18,7 @@ import Klar.Toast as Toast
 import Live
 import Page.AcceptInvitation
 import Page.SignIn
+import Page.SsoLogin
 import Pages
 import Route exposing (Route)
 import Shell.Bell as Bell
@@ -46,6 +47,7 @@ type alias Model =
     , demoUsers : List DemoUser
     , signIn : Page.SignIn.Model
     , accept : Page.AcceptInvitation.Model
+    , provider : Page.SsoLogin.Model
     , userMenu : Menu.State
     , toasts : Toast.State Msg
     , pages : Pages.Model
@@ -67,6 +69,7 @@ type Msg
     | GotSession (Result Api.Failure Session)
     | SignInMsg Page.SignIn.Msg
     | AcceptMsg Page.AcceptInvitation.Msg
+    | ProviderMsg Page.SsoLogin.Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
     | PagesMsg Pages.Msg

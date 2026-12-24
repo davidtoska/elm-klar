@@ -8,21 +8,25 @@ has no `Context`: nobody is signed in yet.
 import Api
 import Api.Session exposing (DemoUser)
 import Copy
+import Copy.Sso as SsoTexts
 import Dict
 import Html exposing (Html)
 import Html.Events
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.PasswordInput as PasswordInput
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Route
 
 
 type alias Model =
@@ -164,7 +168,13 @@ view settings model =
                         Html.text ""
                     , case model.failure of
                         Just failure ->
-                            if Dict.isEmpty failure.fields then
+                            if failure.code == "ssoRequired" then
+                                Layout.stack [ Layout.gap 3, Layout.id "sign-in-sso" ]
+                                    [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] failure.message
+                                    , Button.view [ Button.primary, Button.id "sign-in-sso-continue", Button.href (Link.internal (Route.href (Route.SsoLogin (slugFrom failure)))), Button.settings settings ] (SsoTexts.continueWith locale)
+                                    ]
+
+                            else if Dict.isEmpty failure.fields then
                                 Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed locale), Alert.settings settings ] (failureText failure)
 
                             else
@@ -278,3 +288,12 @@ failureText failure =
 
     else
         failure.message
+
+
+{-| The organisation whose identity provider the refusal points to.
+-}
+slugFrom : Api.Failure -> String
+slugFrom failure =
+    failure.current
+        |> Maybe.andThen (Decode.decodeValue (Decode.field "slug" Decode.string) >> Result.toMaybe)
+        |> Maybe.withDefault ""

@@ -19,6 +19,7 @@ import Copy.Requests as RequestTexts
 import Copy.Rollouts as RolloutTexts
 import Copy.Security as SecurityTexts
 import Copy.Shell as Shell
+import Copy.Sso as SsoTexts
 import Copy.Webhooks as WebhookTexts
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
@@ -59,6 +60,7 @@ type Route
     | TenantRole Int Int
     | TenantSupport Int
     | TenantSecurity Int
+    | TenantSso Int
     | Impersonations
     | Audit
     | ReportRevenue
@@ -74,6 +76,7 @@ type Route
     | Rollouts
     | Search
     | Invite String
+    | SsoLogin String
     | Profile
     | Appearance
     | NotFound
@@ -180,6 +183,9 @@ toString route =
         TenantSecurity id ->
             "tenants/" ++ String.fromInt id ++ "/security"
 
+        TenantSso id ->
+            "tenants/" ++ String.fromInt id ++ "/sso"
+
         Impersonations ->
             "impersonations"
 
@@ -224,6 +230,9 @@ toString route =
 
         Invite token ->
             "invite/" ++ token
+
+        SsoLogin slug ->
+            "sso/" ++ slug
 
         Profile ->
             "settings/profile"
@@ -292,6 +301,7 @@ parser =
         , Parser.map TenantRole (Parser.s "tenants" </> Parser.int </> Parser.s "roles" </> Parser.int)
         , Parser.map TenantSupport (Parser.s "tenants" </> Parser.int </> Parser.s "support-access")
         , Parser.map TenantSecurity (Parser.s "tenants" </> Parser.int </> Parser.s "security")
+        , Parser.map TenantSso (Parser.s "tenants" </> Parser.int </> Parser.s "sso")
         , Parser.map TenantAudit (Parser.s "tenants" </> Parser.int </> Parser.s "audit")
         , Parser.map Impersonations (Parser.s "impersonations")
         , Parser.map Audit (Parser.s "audit")
@@ -307,6 +317,7 @@ parser =
         , Parser.map Rollouts (Parser.s "rollouts")
         , Parser.map Search (Parser.s "search")
         , Parser.map Invite (Parser.s "invite" </> Parser.string)
+        , Parser.map SsoLogin (Parser.s "sso" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
         ]
@@ -418,6 +429,9 @@ title locale route =
         TenantSecurity _ ->
             SecurityTexts.navSecurity locale
 
+        TenantSso _ ->
+            SsoTexts.title locale
+
         Impersonations ->
             Copy.supportSessions locale
 
@@ -462,6 +476,9 @@ title locale route =
 
         Invite _ ->
             Copy.invitations locale
+
+        SsoLogin _ ->
+            SsoTexts.providerTitle locale
 
         Profile ->
             Copy.profile locale

@@ -29,6 +29,7 @@ import Live
 import Navigation
 import Page.AcceptInvitation
 import Page.SignIn
+import Page.SsoLogin
 import Pages
 import Preferences
 import Route
@@ -37,7 +38,7 @@ import Shell.Keys exposing (keyRoute, shortcuts)
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
 import Shell.View as View
-import Shell.Wiring exposing (apply, applyAll, contextOf, enter, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, tokenOf)
+import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
 import Task
 import Time
 import Url exposing (Url)
@@ -110,6 +111,7 @@ init raw url key =
       , demoUsers = []
       , signIn = Page.SignIn.init False
       , accept = Page.AcceptInvitation.init (tokenOf route)
+      , provider = Page.SsoLogin.init (slugOf route)
       , userMenu = Menu.init "user-menu"
       , toasts = Toast.init "toasts"
       , pages = Pages.init
@@ -238,11 +240,7 @@ update msg model =
 
         GotSwitch (Ok signedIn) ->
             -- Every page model is dropped: nothing of the earlier person may stay on screen.
-            let
-                ( next, cmd ) =
-                    signedInAs signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard, route = Route.Home, query = "" }
-            in
-            ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href Route.Home) ] )
+            enterHome signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard }
 
         GotSwitch (Err _) ->
             ( model, Cmd.none )
@@ -466,10 +464,22 @@ update msg model =
             case result of
                 Just signedIn ->
                     -- The person has an account now and is signed in: leave the invitation address.
-                    signedInAs signedIn { model | accept = accept, route = Route.Home, query = "" }
+                    enterHome signedIn { model | accept = accept }
 
                 Nothing ->
                     ( { model | accept = accept }, Cmd.map AcceptMsg cmd )
+
+        ProviderMsg inner ->
+            let
+                ( provider, cmd, result ) =
+                    Page.SsoLogin.update model.settings inner model.provider
+            in
+            case result of
+                Just signedIn ->
+                    enterHome signedIn { model | provider = provider }
+
+                Nothing ->
+                    ( { model | provider = provider }, Cmd.map ProviderMsg cmd )
 
         SignOutClicked ->
             ( { model | counter = model.counter + 1 }

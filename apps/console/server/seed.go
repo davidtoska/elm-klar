@@ -72,6 +72,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedSecurity(store, today); err != nil {
 		return err
 	}
+	if err := seedSso(store, today); err != nil {
+		return err
+	}
 	if err := seedOutbox(store, today); err != nil {
 		return err
 	}

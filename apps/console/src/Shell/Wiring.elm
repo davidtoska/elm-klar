@@ -1,4 +1,4 @@
-port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, title, tokenOf)
+port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
 
 {-| What Main does with a session, an address and the answers pages give: sign in and out, open a
 route, apply a page's request.
@@ -20,6 +20,7 @@ import Klar.Toast as Toast
 import Navigation
 import Page.AcceptInvitation
 import Page.SignIn
+import Page.SsoLogin
 import Pages
 import Preferences
 import Route exposing (Route)
@@ -44,13 +45,29 @@ tokenOf route =
             ""
 
 
-{-| The accept page asks what its token is as soon as the address names one.
+{-| The organisation of a single sign-on address, or nothing.
+-}
+slugOf : Route -> String
+slugOf route =
+    case route of
+        Route.SsoLogin slug ->
+            slug
+
+        _ ->
+            ""
+
+
+{-| The accept page asks what its token is, and the identity provider's page whose it is, as soon
+as the address names one.
 -}
 loadAccept : Settings -> Route -> Cmd Msg
 loadAccept settings route =
     case route of
         Route.Invite token ->
             Cmd.map AcceptMsg (Page.AcceptInvitation.load settings token)
+
+        Route.SsoLogin slug ->
+            Cmd.map ProviderMsg (Page.SsoLogin.load settings slug)
 
         _ ->
             Cmd.none
@@ -155,6 +172,18 @@ signedInAs signedIn model =
             Cmd.none
         ]
     )
+
+
+{-| The same from a page that is no place to stay (an accepted invitation, the identity provider,
+the demo switch): the address becomes the start page too.
+-}
+enterHome : Session -> Model -> ( Model, Cmd Msg )
+enterHome signedIn model =
+    let
+        ( next, cmd ) =
+            signedInAs signedIn { model | route = Route.Home, query = "" }
+    in
+    ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href Route.Home) ] )
 
 
 {-| A link the guard let through: the shell follows it with its own rules.
@@ -295,6 +324,7 @@ signedOut ended model =
 
             else
                 Page.AcceptInvitation.init (tokenOf model.route)
+        , provider = Page.SsoLogin.init (slugOf model.route)
         , pages = pages
         , guard = LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
         , demoUsers = []
@@ -305,6 +335,11 @@ signedOut ended model =
     , Cmd.batch
         [ Cmd.map SignInMsg (Page.SignIn.load model.settings)
         , if model.accept.token == tokenOf model.route then
+            Cmd.none
+
+          else
+            loadAccept model.settings model.route
+        , if slugOf model.route == "" then
             Cmd.none
 
           else
@@ -348,5 +383,13 @@ enter model =
                 in
                 applyAll outs ( { shelled | pages = pages }, Cmd.map PagesMsg cmd )
 
-        _ ->
+        SignedOut ->
+            -- a link from the sign-in page to the identity provider: it has no shell and no session
+            if slugOf model.route /= "" && model.provider.slug /= slugOf model.route then
+                ( { model | provider = Page.SsoLogin.init (slugOf model.route) }, loadAccept model.settings model.route )
+
+            else
+                ( model, Cmd.none )
+
+        Checking ->
             ( model, Cmd.none )

@@ -300,4 +300,11 @@ UPDATE klar_sessions SET
   address=CASE WHEN address='' THEN COALESCE((SELECT i.ip FROM session_info i WHERE i.token_hash=klar_sessions.token_hash),'') ELSE address END
 WHERE last_seen_at IS NULL OR address='';
 `},
+	{Version: 16, Name: "single sign-on", SQL: `
+CREATE TABLE sso_connections(
+  tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id), protocol TEXT NOT NULL CHECK(protocol='saml'), entity_id TEXT NOT NULL, sso_url TEXT NOT NULL,
+  certificate_pem TEXT NOT NULL, cert_fingerprint TEXT NOT NULL, cert_not_after TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('draft','tested','active')), enforced INTEGER NOT NULL DEFAULT 0 CHECK(enforced=0 OR status='active'),
+  last_test_at TEXT, last_test_result TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1);
+`},
 }

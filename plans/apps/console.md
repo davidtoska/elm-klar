@@ -2210,7 +2210,7 @@ with its own tests and one journey; none is needed by S23 or S24.
   total, open the first row, the payload tree shows the type, follow a delivery link
   and land on its inspector, and "Event" leads back.
 
-- [ ] E7 Single sign-on with a simulated identity provider. Model: sonnet. Needs: E2.
+- [x] E7 HASH (24 Dec: migration 16, four routes + the simulated provider with --demo only, seeded certificates, Page/Sso + Page/SsoLogin, Failure.current; go -short 41 s under load, elm-test 125, browser-sso 3/3, security 1/1, invitations 3/3, shell 6/6) Single sign-on with a simulated identity provider. Model: sonnet. Needs: E2.
   Server: migration `sso_connections(tenant_id PK, protocol 'saml', entity_id, sso_url,
   certificate_pem, cert_fingerprint, cert_not_after, status 'draft'|'tested'|'active',
   enforced, last_test_at, last_test_result, version)`; the seeder makes certificates
