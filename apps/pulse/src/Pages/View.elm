@@ -242,10 +242,10 @@ printView : Context -> Page -> Maybe (Html Msg)
 printView ctx page =
     case page of
         PrintIncidentPage model ->
-            Just (Html.map PrintIncidentMsg (PrintIncident.view { ctx | settings = styleSettings page ctx.settings } model))
+            Just (Html.main_ [] [ Html.map PrintIncidentMsg (PrintIncident.view { ctx | settings = styleSettings page ctx.settings } model) ])
 
         PrintPostmortemPage model ->
-            Just (Html.map PrintPostmortemMsg (PrintPostmortem.view { ctx | settings = styleSettings page ctx.settings } model))
+            Just (Html.main_ [] [ Html.map PrintPostmortemMsg (PrintPostmortem.view { ctx | settings = styleSettings page ctx.settings } model) ])
 
         _ ->
             Nothing
@@ -285,9 +285,6 @@ fixed ctx route =
             Just (NoAccess.view ctx.settings permission)
 
         ( _, Route.NotFound ) ->
-            Just (NotFound.view ctx.settings)
-
-        ( _, Route.Planned _ ) ->
             Just (NotFound.view ctx.settings)
 
         _ ->

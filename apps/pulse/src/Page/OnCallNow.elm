@@ -201,7 +201,7 @@ view ctx model =
                             else
                                 person i.current
                         )
-                    , CardList.field (pick l "Until" "Til") (\i -> Maybe.map (.endsAt >> time >> Html.text) i.current |> Maybe.withDefault (Html.text ""))
+                    , CardList.field (pick l "Until" "Til") (\i -> Maybe.map (.endsAt >> time >> Html.text) i.current |> Maybe.withDefault (Html.text (pick l "Until the next shift" "Til neste vakt")))
                     , CardList.field (pick l "Next" "Neste") (\i -> person i.next)
                     , CardList.field (pick l "Next shift" "Neste vakt") (\i -> spanTime i.next)
                     , CardList.field ""

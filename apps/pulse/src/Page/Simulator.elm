@@ -190,10 +190,12 @@ endOf ended =
 
 scenarioName : Model -> String -> String
 scenarioName model key =
-    Remote.toMaybe model.sim
-        |> Maybe.andThen (\s -> s.scenarios |> List.filter (\( k, _ ) -> k == key) |> List.head)
-        |> Maybe.map Tuple.second
-        |> Maybe.withDefault key
+    Remote.toMaybe model.sim |> Maybe.map (\sim -> nameIn sim key) |> Maybe.withDefault key
+
+
+nameIn : Simulator -> String -> String
+nameIn sim key =
+    sim.scenarios |> List.filter (\( k, _ ) -> k == key) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault key
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
@@ -302,9 +304,14 @@ faults ctx sim =
             ( String.fromInt f.id
             , ListItem.view
                 [ ListItem.secondary
-                    (f.scenario
-                        ++ " · "
-                        ++ f.kind
+                    ((if String.isEmpty f.scenario then
+                        -- a fault of the platform itself, not one a person started
+                        ""
+
+                      else
+                        nameIn sim f.scenario ++ " · "
+                     )
+                        ++ Copy.faultKind l f.kind
                         ++ (if f.waiting then
                                 " · " ++ Copy.whenWaiting l (Ui.timeText ctx.settings f.startedAt)
 

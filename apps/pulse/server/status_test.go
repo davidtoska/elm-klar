@@ -167,6 +167,7 @@ func TestPublicUpdateWritesStatusPost(t *testing.T) {
 }
 
 func TestSilenceCreatesMaintenancePost(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	x.clearPosts()
 	body := func(page bool, from, to time.Duration) map[string]any {

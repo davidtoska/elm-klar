@@ -231,3 +231,14 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - The tail is a `VirtualList`, not the client `Table` the plan names: `reveal` scrolls to the last row, which is what following is, and the rows are one line of text with its source, not columns to sort. `reveal` also makes the row active, so a person who moves in the list with the arrow keys is taken to the bottom by new lines unless they pause; opening a line pauses for them.
 - The button into the tail is called "Live tail", not "Live": the top bar already has a "Live" for the connection, and two buttons of one name cannot be told apart by a screen reader.
 - A pattern is named by the program, so a chip `pattern is 3` from an address or a saved view has no words until the server is asked. The page asks for the patterns once when the filter names one.
+
+## Z2 (24 Dec 2026)
+
+- `StateMachine` lets an event button ("Acknowledge → Acknowledged") run out of its state's box when the box is narrower than the text, over the neighbour and at 390 px out of the card. The incident page uses plain buttons under 1200 px (KLAR GAP, `Page/Incident/Status.elm`).
+- `Chart.thresholds` on a gauge: the app now picks one `Chart.tone` from the value instead (KLAR GAP, `Ui/PanelChart.elm`).
+- `Rule.describe` leaves out a condition whose operator the field does not offer, and an "all of" with nothing left reads "All rows". A silence of one service, stored with `anyOf` on a text field, was therefore described as covering everything. The seed writes `is` now, but a sentence that says the opposite of the rule should at least be visible.
+- `SegmentedControl` cuts its labels ("Criti…") in half a form row instead of wrapping; the rule form gives it the whole row.
+- `checkPage` in `scripts/lib/browser.mjs` reports the `aria-hidden` openers of `Tree` as unnamed buttons; the roles test gives them a title first.
+- The app's own faults, found by going through every address with every role and by checking a database after 30 minutes of simulation: a viewer's service page asked for alert rules (403); the overview's lists stood still beside a tile that moved; 144 seeded alerts fired again without having ended.
+- The gaps the plan foresaw (G1 to G14) all have their fallback in the app; none stopped a slice. G13 is half closed (see X15), G2 and G3 are covered by the times and the dashed series of a line chart.
+- The Simulator case of `browser-observe` failed once in seven runs on 24 Dec: the choice in the second `Select` was not taken. Not explained.

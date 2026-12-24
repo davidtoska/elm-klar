@@ -182,7 +182,7 @@ suspect ctx d rollback =
         Just s ->
             card ctx
                 (Copy.suspectHeading l)
-                [ Layout.stack [ Layout.gap 1 ]
+                [ Layout.stack [ Layout.gap 1, Layout.alignStart ]
                     [ link ctx (Route.href (Route.Service s.serviceKey)) (s.serviceName ++ " " ++ s.versionTag)
                     , Text.caption (Copy.suspectDetail l s.minutesBefore (Maybe.map .name s.author |> Maybe.withDefault "-") (Ui.timeText ctx.settings s.at))
                     , if s.rolledBack then
@@ -212,7 +212,7 @@ runbook ctx d =
                             []
 
                         else
-                            [ Html.a [ Html.Attributes.href rb.url ] [ Text.text (Copy.runbookOf l rb.title) ] ]
+                            [ Text.caption (Copy.runbookOf l rb.title), Text.text rb.url ]
                        )
                 )
     in

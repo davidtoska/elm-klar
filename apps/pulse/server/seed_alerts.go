@@ -228,7 +228,7 @@ func buildSeedRules(svcs []ruleSeedService, teams map[string]string) []seedRule 
 			runbook: "The error budget is being spent 6 times faster than planned. Look at the burn rate chart of the SLO.",
 		},
 	)
-	long := "Payment-card scope: requests of every tier 1 and tier 2 service that touches card data stay between the agreed bounds (PCI)"
+	long := "Payment-card scope: a tier 1 or tier 2 service that touches card data gets far more requests than the card schemes allow"
 	for len([]rune(long)) < 120 {
 		long += "."
 	}
@@ -236,7 +236,7 @@ func buildSeedRules(svcs []ruleSeedService, teams map[string]string) []seedRule 
 	return append(out, seedRule{
 		name: long, team: "payments",
 		scope: ruleNodeJSON(groupNode("all", condNode("tag", "is", "pci"), condNode("tier", "anyOf", "1", "2"))),
-		cond:  ruleNodeJSON(groupNode("all", condNode("requests", "between", "10", "100000"))),
+		cond:  ruleNodeJSON(groupNode("all", condNode("requests", "between", "60000", "1000000"))),
 		agg:   "avg", window: 15, forMin: 15, rec: 5, noData: "ok", level: "info", act: "none",
 	})
 }
@@ -322,7 +322,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			continue
 		}
 		if _, err = tx.Exec(`INSERT INTO silences(name,scope_json,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?)`,
-			s.name, ruleNodeJSON(groupNode("all", condNode("service", "anyOf", keys...))), stamp(s.from), stamp(s.to), s.reason, s.page, admin); err != nil {
+			s.name, scopeOneOf(keys...), stamp(s.from), stamp(s.to), s.reason, s.page, admin); err != nil {
 			return err
 		}
 	}
@@ -359,7 +359,7 @@ func seedMoreSilences(tx *sql.Tx, rng *rand.Rand, now time.Time, admin int64) er
 			from = now.Add(time.Duration(6+rng.IntN(100)) * h).Truncate(time.Hour)
 		}
 		if _, err := tx.Exec(`INSERT INTO silences(name,scope_json,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?)`,
-			"Maintenance "+key, ruleNodeJSON(groupNode("all", condNode("service", "anyOf", key))), stamp(from), stamp(from.Add(length)),
+			"Maintenance "+key, scopeIs("service", key), stamp(from), stamp(from.Add(length)),
 			reasons[rng.IntN(len(reasons))], rng.IntN(3) == 0, admin); err != nil {
 			return err
 		}

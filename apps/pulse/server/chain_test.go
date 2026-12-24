@@ -267,7 +267,17 @@ func TestOverviewMe(t *testing.T) {
 }
 
 func TestThreeHundredSteps(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
+	// rule V: only a person's save raises a version
+	versions := func() string {
+		var s string
+		if err := x.store.db.QueryRow(`SELECT (SELECT GROUP_CONCAT(version) FROM services)||'/'||(SELECT GROUP_CONCAT(version) FROM alert_rules)||'/'||(SELECT GROUP_CONCAT(version) FROM schedules)||'/'||(SELECT GROUP_CONCAT(version) FROM escalation_policies)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := versions()
 	rng := rand.New(rand.NewPCG(7, 11))
 	now := testNow
 	for i := 0; i < 300; i++ {
@@ -284,14 +294,8 @@ func TestThreeHundredSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, q := range []string{
-		`SELECT COUNT(*) FROM incidents WHERE status='triggered' AND next_escalation_at IS NULL AND escalation_level>0 AND NOT EXISTS(SELECT 1 FROM incident_events e WHERE e.incident_id=incidents.id AND e.body_md LIKE 'No level%')`,
-		`SELECT COUNT(*) FROM incidents WHERE status<>'triggered' AND next_escalation_at IS NOT NULL`,
-		`SELECT COUNT(*) FROM incidents WHERE resolved_at IS NOT NULL AND (acked_at>resolved_at OR opened_at>acked_at)`,
-		`SELECT COUNT(*) FROM (SELECT episode_id FROM incidents WHERE episode_id IS NOT NULL AND source='alert' AND merged_into_id IS NULL GROUP BY episode_id HAVING COUNT(*)>1)`,
-	} {
-		if n := x.scalar(q); n != 0 {
-			t.Errorf("invariant broken (%d): %s", n, q)
-		}
+	checkInvariants(t, x.store.db)
+	if after := versions(); after != before {
+		t.Errorf("the tick changed a version: %s, then %s", before, after)
 	}
 }

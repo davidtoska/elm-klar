@@ -424,13 +424,13 @@ columns ctx =
     [ Table.custom (id "number")
         (Copy.numberColumn l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Incident row.number))) (Copy.label row.number))
-        [ Table.width 110, Table.sortNumber (.number >> toFloat) ]
+        [ Table.width 100, Table.sortNumber (.number >> toFloat) ]
     , Table.badge (id "severity") (Copy.severityColumn l) (\row -> ( Cards.tone row.severity, Copy.severityName l row.severity )) [ Table.width 100 ]
-    , Table.badge (id "status") (Copy.statusColumn l) (\row -> ( Cards.tone row.status, Copy.statusName l row.status )) [ Table.width 140 ]
-    , Table.text (id "title") (Copy.titleColumn l) .title [ Table.minWidth 260 ]
-    , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 150 ]
-    , Table.text (id "commander") (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault (Copy.none l)) [ Table.width 150 ]
-    , Table.text (id "opened") (Copy.openedColumn l) (.openedAt >> Ui.timeText ctx.settings) [ Table.width 170 ]
+    , Table.badge (id "status") (Copy.statusColumn l) (\row -> ( Cards.tone row.status, Copy.statusName l row.status )) [ Table.width 125 ]
+    , Table.text (id "title") (Copy.titleColumn l) .title [ Table.minWidth 220 ]
+    , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 130 ]
+    , Table.text (id "commander") (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault (Copy.none l)) [ Table.width 135 ]
+    , Table.text (id "opened") (Copy.openedColumn l) (.openedAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
     , Table.text (id "duration")
         (Copy.durationColumn l)
         (\row -> Format.duration l (Time.posixToMillis (Maybe.withDefault now row.resolvedAt) - Time.posixToMillis row.openedAt))

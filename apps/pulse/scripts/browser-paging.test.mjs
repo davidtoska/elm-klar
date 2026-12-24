@@ -12,6 +12,8 @@ let page;
 before(async () => {
   app = await startPulse();
   page = await browser({ waitMs: 20000 });
+  // wide enough for the state machine; under 1200 px the incident page has plain buttons (see the Z2 case in browser-paging)
+  await page.setViewport(1280, 900);
 });
 
 after(async () => {
@@ -177,4 +179,27 @@ test('S19 overview: the For you row; a viewer has no on-call line', { timeout: 9
   await see('For you');
   assert.ok(!(await page.evaluate('!!document.getElementById("for-you-oncall")')), 'no on-call line for a viewer');
   assert.ok(!(await page.evaluate('!!document.getElementById("for-you-next-shift")')), 'no next shift for a viewer');
+});
+
+test('Z2 the overview keeps up: an incident declared meanwhile is listed at the next refresh, without a reload', { timeout: 90000 }, async () => {
+  await aisha();
+  await open('/?refresh=10s');
+  await see('Open incidents');
+  await page.evaluate('window.__same = true');
+  const title = 'Receipts are sent twice';
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes(title));
+  const made = await call('POST', '/incidents', { title, severity: 'sev4', serviceKey: 'search', summary: '', customerImpact: false });
+  assert.equal(made.status, 201);
+  await see(title);
+  assert.equal(await page.evaluate('window.__same'), true, 'the page was not loaded again');
+
+  // the buttons of the state machine stay inside their state's box; a smaller window has plain buttons instead
+  await open(`/incidents/${made.body.number}`);
+  await page.wait('!!document.querySelector("#incident-machine button")', 'the state machine');
+  const outside = await page.evaluate(`Array.from(document.querySelectorAll('#incident-machine button')).filter(b => { const box = b.closest('li') ?? b.parentElement.parentElement; return b.getBoundingClientRect().right > box.getBoundingClientRect().right + 1; }).map(b => b.innerText)`);
+  assert.deepEqual(outside, []);
+  await page.setViewport(1024, 768);
+  await page.wait('!document.querySelector("#incident-machine")', 'the plain actions');
+  await page.click(`#${await page.evaluate(`Array.from(document.querySelectorAll('button[id^=incident-machine]')).find(b => b.innerText === 'Acknowledge').id`)}`);
+  await see('Mark mitigated');
 });

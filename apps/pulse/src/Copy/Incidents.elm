@@ -262,7 +262,7 @@ ackLabel l =
 
 mitigateLabel : Locale -> String
 mitigateLabel l =
-    pick l "Mark mitigated" "Merk som dempet"
+    pick l "Mark mitigated" "Merk som begrenset"
 
 
 resolveLabel : Locale -> String
@@ -466,7 +466,7 @@ done l code incident =
             pick l (incident ++ " acknowledged.") (incident ++ " bekreftet.")
 
         "mitigate" ->
-            pick l (incident ++ " marked as mitigated.") (incident ++ " merket som dempet.")
+            pick l (incident ++ " marked as mitigated.") (incident ++ " merket som begrenset.")
 
         _ ->
             pick l (incident ++ " resolved.") (incident ++ " løst.")
@@ -560,7 +560,7 @@ alertState l state =
             pick l "Recovered" "Friskmeldt"
 
         "silenced" ->
-            pick l "Silenced" "Stanset"
+            pick l "Silenced" "Under demping"
 
         other ->
             other
@@ -593,7 +593,7 @@ noRunbook l =
 
 runbookOf : Locale -> String -> String
 runbookOf l title =
-    pick l ("Open the runbook of " ++ title) ("Åpne driftshåndboken for " ++ title)
+    pick l ("The runbook of " ++ title ++ " is kept at") ("Driftshåndboken for " ++ title ++ " ligger på")
 
 
 similarHeading : Locale -> String

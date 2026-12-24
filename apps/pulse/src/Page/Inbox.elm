@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Detail as Detail
+import Page.Incident.Cards as Cards
 import Route
 import Time
 import TimeRange
@@ -612,14 +613,18 @@ levelText l row =
 
 levelTone : Row -> Theme.Tone
 levelTone row =
-    case ( row.needsAck, row.level ) of
-        ( False, _ ) ->
+    case ( row.needsAck, row.incident, row.level ) of
+        ( False, _, _ ) ->
             Theme.Neutral
 
-        ( True, "critical" ) ->
+        ( True, Just incident, _ ) ->
+            -- a severity has one color on every screen
+            Cards.tone incident.severity
+
+        ( True, Nothing, "critical" ) ->
             Theme.Danger
 
-        ( True, "warning" ) ->
+        ( True, Nothing, "warning" ) ->
             Theme.Warning
 
         _ ->

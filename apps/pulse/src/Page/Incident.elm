@@ -40,6 +40,7 @@ import Page.Incident.Actions as Actions
 import Page.Incident.Cards as Cards
 import Page.Incident.Events as Events
 import Page.Incident.Side as Side
+import Page.Incident.Status as Status exposing (Action(..))
 import Page.Incident.Update as PublicUpdate
 import Route
 import Task
@@ -47,12 +48,6 @@ import Time
 import TimeRange
 import Ui
 import Ui.Signals as Signals
-
-
-type Action
-    = Ack
-    | Mitigate
-    | Resolve
 
 
 type alias Model =
@@ -72,6 +67,7 @@ type alias Model =
     , actions : Actions.Model
     , title : InlineEdit.State
     , narrow : Bool
+    , medium : Bool
     , side : Accordion.State Side.Group
     , publicUpdate : PublicUpdate.Model
     }
@@ -118,6 +114,7 @@ init ctx number =
       , actions = Actions.init
       , title = InlineEdit.init "incident-title" ""
       , narrow = False
+      , medium = False
       , side = Accordion.init "incident-side"
       , publicUpdate = PublicUpdate.init
       }
@@ -271,7 +268,7 @@ update ctx msg model =
                         ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
 
         Width w ->
-            ( { model | narrow = w < Side.narrowBelow }, Cmd.none, [] )
+            ( { model | narrow = w < Side.narrowBelow, medium = w < Status.machineFrom }, Cmd.none, [] )
 
         UpdateMsg inner ->
             let
@@ -415,7 +412,7 @@ update ctx msg model =
             ( { model | noting = False }, Cmd.none, failed failure )
 
         Do action ->
-            case currentStatus model |> Maybe.andThen (\status -> Machine.transition action (machine l status)) of
+            case currentStatus model |> Maybe.andThen (\status -> Machine.transition action (Status.machine l status)) of
                 Nothing ->
                     ( model, Cmd.none, [] )
 
@@ -426,7 +423,7 @@ update ctx msg model =
                     else if action == Resolve then
                         let
                             ( confirm, cmd ) =
-                                ConfirmDialog.open (Machine.eventId "incident-machine" Resolve (machine l (currentStatus model |> Maybe.withDefault "triggered"))) model.confirm
+                                ConfirmDialog.open (Status.eventId l Resolve (currentStatus model |> Maybe.withDefault "triggered")) model.confirm
                         in
                         ( { model | confirm = confirm, force = Nothing }, Cmd.map ConfirmMsg cmd, [] )
 
@@ -450,7 +447,7 @@ update ctx msg model =
             in
             ( { model | busy = False, confirm = confirm, force = Nothing, detail = Remote.Loaded detail, metric = Remote.refresh model.metric }
             , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, loadMetric ctx detail ]
-            , [ Notify Theme.Success (Copy.done l (actionName action) (Copy.label model.number)) ]
+            , [ Notify Theme.Success (Copy.done l (Status.actionName action) (Copy.label model.number)) ]
             )
 
         Done _ (Err failure) ->
@@ -497,22 +494,9 @@ loadingIfNew remote =
             other
 
 
-actionName : Action -> String
-actionName action =
-    case action of
-        Ack ->
-            "ack"
-
-        Mitigate ->
-            "mitigate"
-
-        Resolve ->
-            "resolve"
-
-
 send : Context -> Model -> Action -> Bool -> Cmd Msg
 send ctx model action force =
-    Incidents.transition (Settings.locale ctx.settings) (ctx.keySeed ++ "-" ++ actionName action ++ String.fromInt model.counter) model.number (actionName action) force (Done action)
+    Incidents.transition (Settings.locale ctx.settings) (ctx.keySeed ++ "-" ++ Status.actionName action ++ String.fromInt model.counter) model.number (Status.actionName action) force (Done action)
 
 
 endsOn : Api.Failure -> List Out
@@ -559,27 +543,6 @@ onlyIf yes value =
 currentStatus : Model -> Maybe String
 currentStatus model =
     Remote.toMaybe model.detail |> Maybe.map (.row >> .status)
-
-
-machine : Locale -> String -> Machine.Machine String Action
-machine l current =
-    let
-        state id =
-            { id = id, label = Copy.statusName l id, terminal = id == "resolved" }
-
-        tr from to action =
-            { from = from, to = to, event = action, label = Copy.transition l (actionName action) }
-    in
-    { states = List.map state [ "triggered", "acknowledged", "mitigated", "resolved" ]
-    , transitions =
-        [ tr "triggered" "acknowledged" Ack
-        , tr "acknowledged" "mitigated" Mitigate
-        , tr "triggered" "resolved" Resolve
-        , tr "acknowledged" "resolved" Resolve
-        , tr "mitigated" "resolved" Resolve
-        ]
-    , current = current
-    }
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
@@ -666,15 +629,22 @@ columns ctx model d =
     let
         side =
             Side.view ctx model.narrow SideMsg model.side d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
+
+        state =
+            Status.card ctx { busy = model.busy, asButtons = model.medium, onAction = Do } d.row.status
     in
     if model.narrow then
         -- one column: the timeline and its cards first, the side cards in the accordion after them
-        Layout.stack [ Layout.gap 4 ] (main_ ctx model d ++ [ side ])
+        Layout.stack [ Layout.gap 4 ] (state :: main_ ctx model d ++ [ side ])
 
     else
-        Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 280 ]
-            [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
-            , side
+        -- the state over the whole width: its boxes need it (see Page.Incident.Status)
+        Layout.stack [ Layout.gap 4 ]
+            [ state
+            , Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 280 ]
+                [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
+                , side
+                ]
             ]
 
 
@@ -694,18 +664,6 @@ main_ ctx model d =
             , InlineEdit.settings ctx.settings
             ]
             model.title
-        ]
-    , Card.view [ Card.title (Copy.stateHeading l), Card.headingLevel 2 ]
-        [ Machine.view
-            ([ Machine.id "incident-machine", Machine.settings ctx.settings ]
-                ++ (if ctx.can "incident.respond" && not model.busy then
-                        [ Machine.onTransition Do ]
-
-                    else
-                        []
-                   )
-            )
-            (machine l d.row.status)
         ]
     , if String.isEmpty d.summary then
         Html.text ""

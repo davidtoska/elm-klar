@@ -84,9 +84,15 @@ lineView settings config suffix remote =
          , Chart.unit config.unit
          , Chart.height 220
          , Chart.onRetry config.retry
-         , Chart.valueFormat (Format.decimal (Settings.locale settings) 2)
          , Chart.settings settings
          ]
+            ++ (if config.unit == "%" then
+                    [ Chart.valueFormat (Format.decimal (Settings.locale settings) 2) ]
+
+                else
+                    -- requests are whole numbers: the chart's own format draws them without decimals
+                    []
+               )
             ++ picking config.onPick
         )
         (Remote.map (data suffix) remote)

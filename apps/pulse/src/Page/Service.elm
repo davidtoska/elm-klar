@@ -113,15 +113,17 @@ tabName tab =
             "history"
 
 
-tabFromQuery : String -> Tab
-tabFromQuery query =
+{-| The tab the address names. A person who may not read alerts has no such tab and gets the first one.
+-}
+tabFromQuery : Context -> String -> Tab
+tabFromQuery ctx query =
     if String.contains "tab=deploys" query then
         Deploys
 
     else if String.contains "tab=history" query then
         History
 
-    else if String.contains "tab=alerts" query then
+    else if String.contains "tab=alerts" query && ctx.can "alert.read" then
         Alerts
 
     else if String.contains "tab=slos" query then
@@ -147,7 +149,7 @@ init ctx key query =
 
         model =
             { key = key
-            , tabs = Tabs.init "service-tabs" (tabFromQuery query)
+            , tabs = Tabs.init "service-tabs" (tabFromQuery ctx query)
             , service = Remote.Loading
             , deploys = step.state
             , range = TimeRange.fromQuery query
@@ -168,10 +170,15 @@ init ctx key query =
 
 loadRules : Context -> String -> Cmd Msg
 loadRules ctx key =
-    Api.get (Settings.locale ctx.settings)
-        ("/alert-rules?pageSize=100&sort=name&dir=asc&service=" ++ key)
-        (D.field "items" (D.list Alerts.ruleRowDecoder))
-        (GotRules key)
+    if ctx.can "alert.read" then
+        Api.get (Settings.locale ctx.settings)
+            ("/alert-rules?pageSize=100&sort=name&dir=asc&service=" ++ key)
+            (D.field "items" (D.list Alerts.ruleRowDecoder))
+            (GotRules key)
+
+    else
+        -- no Alerts tab for this person (tabsView), so nothing to ask for
+        Cmd.none
 
 
 fetchSignals : Context -> Model -> Cmd Msg
@@ -238,7 +245,7 @@ urlChanged : Context -> String -> Model -> ( Model, Cmd Msg )
 urlChanged ctx query model =
     let
         tabbed =
-            { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+            { model | tabs = Tabs.setActive (tabFromQuery ctx query) model.tabs }
 
         range =
             TimeRange.fromQuery query
@@ -535,21 +542,30 @@ tabsView ctx model d =
         [ Tabs.ariaLabel (Copy.tabsAria l)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ Tabs.tab Overview (Copy.overviewTab l)
-                |> Tabs.withPanel (\() -> signals ctx model)
-            , Tabs.tab Dependencies (Copy.dependenciesTab l)
-                |> Tabs.withCount (d.counts.dependencies + d.counts.dependents)
-                |> Tabs.withPanel (\() -> dependencies ctx d)
-            , Tabs.tab Deploys (Copy.deploysTab l)
-                |> Tabs.withCount d.counts.deploys
-                |> Tabs.withPanel (\() -> deploys ctx model)
-            , Tabs.tab Alerts (AlertCopy.alertsTab l)
-                |> Tabs.withPanel (\() -> alerts ctx model)
-            , Tabs.tab SloTab (ServiceSlos.tabName l)
-                |> Tabs.withPanel (\() -> ServiceSlos.view ctx RetrySlos model.slos)
-            , Tabs.tab History (Copy.historyTab l)
-                |> Tabs.withPanel (\() -> history ctx d)
-            ]
+            (List.concat
+                [ [ Tabs.tab Overview (Copy.overviewTab l)
+                        |> Tabs.withPanel (\() -> signals ctx model)
+                  , Tabs.tab Dependencies (Copy.dependenciesTab l)
+                        |> Tabs.withCount (d.counts.dependencies + d.counts.dependents)
+                        |> Tabs.withPanel (\() -> dependencies ctx d)
+                  , Tabs.tab Deploys (Copy.deploysTab l)
+                        |> Tabs.withCount d.counts.deploys
+                        |> Tabs.withPanel (\() -> deploys ctx model)
+                  ]
+                , if ctx.can "alert.read" then
+                    [ Tabs.tab Alerts (AlertCopy.alertsTab l)
+                        |> Tabs.withPanel (\() -> alerts ctx model)
+                    ]
+
+                  else
+                    []
+                , [ Tabs.tab SloTab (ServiceSlos.tabName l)
+                        |> Tabs.withPanel (\() -> ServiceSlos.view ctx RetrySlos model.slos)
+                  , Tabs.tab History (Copy.historyTab l)
+                        |> Tabs.withPanel (\() -> history ctx d)
+                  ]
+                ]
+            )
         ]
         model.tabs
 

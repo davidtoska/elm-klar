@@ -587,7 +587,7 @@ formView ctx model =
             [ FormLayout.grid 2
                 [ FormLayout.fullRow (Form.textInput v fields.name [])
                 , Form.select v fields.team (Remote.Loaded (List.map (\t -> Select.option t.key t.name) ctx.teams)) []
-                , Form.segmented v fields.level (options (List.map (\k -> ( k, Copy.levelName l k )) [ "critical", "warning", "info" ])) []
+                , FormLayout.fullRow (Form.segmented v fields.level (options (List.map (\k -> ( k, Copy.levelName l k )) [ "critical", "warning", "info" ])) [])
                 , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 2 ])
                 ]
             ]
@@ -636,7 +636,7 @@ formView ctx model =
         , FormLayout.section (pick l "Action" "Handling")
             (pick l "What happens when it fires. Paging opens an incident with this severity." "Hva som skjer når den utløses. Varsling på vakt åpner en hendelse med denne alvorligheten.")
             [ FormLayout.grid 2
-                [ Form.segmented v fields.action (options (List.map (\k -> ( k, Copy.actionName l k )) [ "none", "notify", "page" ])) []
+                [ FormLayout.fullRow (Form.segmented v fields.action (options (List.map (\k -> ( k, Copy.actionName l k )) [ "none", "notify", "page" ])) [])
                 , Form.select v fields.severity (Remote.Loaded (options (List.map (\k -> ( k, String.toUpper k )) [ "sev1", "sev2", "sev3", "sev4" ]))) []
                 ]
             ]

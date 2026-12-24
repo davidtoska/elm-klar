@@ -146,10 +146,29 @@ func deriveAlertHistory(db DB, now time.Time, replayFromMin int64) error {
 				merged = append(merged, s)
 			}
 		}
-		for _, s := range merged {
-			pc := pointCache{}
-			modelPoints(pc, ms, metricsOf(r.fields), s.from-r.window, s.to)
-			for _, ev := range replayRule(r, key[1], pc, s.from, s.to, nil) {
+		for i := 0; i < len(merged); i++ {
+			s := merged[i]
+			var events []replayEvent
+			for {
+				// A busy day can keep a rule firing after the fault has ended: follow it until it recovers,
+				// so that every firing has its end. A span that reaches the next one takes it in.
+				for i+1 < len(merged) && merged[i+1].from <= s.to {
+					i++
+					s.to = max(s.to, merged[i].to)
+				}
+				pc := pointCache{}
+				modelPoints(pc, ms, metricsOf(r.fields), s.from-r.window, s.to)
+				events = replayRule(r, key[1], pc, s.from, s.to, nil)
+				if len(events) == 0 || events[len(events)-1].to != "firing" {
+					break
+				}
+				if s.to >= replayFromMin-1 {
+					events = events[:len(events)-1] // still firing where the replay begins: it is the replay's to write
+					break
+				}
+				s.to = min(s.to+240, replayFromMin-1)
+			}
+			for _, ev := range events {
 				all = append(all, found{key[0], key[1], ev})
 			}
 		}

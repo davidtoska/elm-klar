@@ -102,6 +102,7 @@ func TestRollupMatchesCount(t *testing.T) {
 }
 
 func TestLogCatchUpKeepsL2(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// a gap over seven days empties the table and writes seven days anew, at the small rate
 	later := testNow.Add(9 * 24 * time.Hour)

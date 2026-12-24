@@ -303,6 +303,7 @@ func TestNoDataPolicy(t *testing.T) {
 }
 
 func TestTickDoesNotBumpVersion(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	version := func(path string) float64 { return asMap(t, x.get("admin", path))["version"].(float64) }
 	sv, rv := version("/api/services/payments"), 0.0

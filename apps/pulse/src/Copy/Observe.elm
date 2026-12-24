@@ -9,6 +9,7 @@ module Copy.Observe exposing
     , customRange
     , endFault
     , faultEnded
+    , faultKind
     , faultsEmpty
     , faultsHeading
     , followedByFault
@@ -417,6 +418,27 @@ stepped l =
 steppedHint : Locale -> String
 steppedHint l =
     pick l "The server was started with a frozen clock. Advance it to see what happens next." "Tjeneren er startet med fryst klokke. Still den frem for å se hva som skjer videre."
+
+
+{-| What a fault does, from the server's code.
+-}
+faultKind : Locale -> String -> String
+faultKind l code =
+    case code of
+        "errors" ->
+            pick l "Errors" "Feil"
+
+        "latency" ->
+            pick l "Slow answers" "Trege svar"
+
+        "saturation" ->
+            pick l "Out of capacity" "Full kapasitet"
+
+        "outage" ->
+            pick l "Outage" "Nede"
+
+        _ ->
+            code
 
 
 faultsHeading : Locale -> String

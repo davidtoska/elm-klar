@@ -30,6 +30,7 @@ module Copy.Deploys exposing
     , rollbackLabel
     , rolledBack
     , rootsLabel
+    , searchDeploys
     , serviceColumn
     , statusColumn
     , timeColumn
@@ -227,3 +228,8 @@ plural n =
 openService : Locale -> String
 openService l =
     pick l "Open service" "Åpne tjeneste"
+
+
+searchDeploys : Locale -> String
+searchDeploys l =
+    pick l "Search service, version or author" "Søk i tjeneste, versjon eller person"

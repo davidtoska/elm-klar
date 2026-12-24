@@ -1,7 +1,7 @@
 # Pulse: specification
 
-Updated 14 Dec 2026 (slice S2). The product and the slice order are in the build plan
-(`.autobuild/apps/pulse.md`, sections 1-3 are the source of this file).
+Updated 24 Dec 2026 (slice Z2). The product and the slice order are in the build plan
+(`plans/apps/pulse.md`, sections 1-3 are the source of this file).
 
 Pulse is the operations console of **Brygga Commerce AS**, a fictional Nordic e-commerce and
 payments platform (Oslo, 64 engineers, 32 services). It shows how the system is doing (metrics,
@@ -176,8 +176,11 @@ S17 (17 Dec 2026), seed: in the full seed only (`seedSize.incidentHistory`), `se
 | 24 Rotation and policy editors `/oncall/schedules/new`, `/oncall/schedules/:id/edit`, `/oncall/policies/new`, `/oncall/policies/:id/edit` (`Spec.rows` with `Spec.recurrence`, `Sortable` for the order of the people, `Calendar` for the handoffs) | built (X15, 24 Dec) |
 | 9 Deploys `/deploys`, 6 Dependencies `/dependencies` | built (X11, 17 Dec); partial: no saved views on the deploy list; the blast radius lists every dependent (all edges), not only critical ones |
 | 28 SLOs `/slos`, `/slos/:id` (`ServerList` with a `Progress` for the budget left and the two burn rates, a kind `SegmentedControl`; detail: `Stat` tiles, `Chart.meter` for budget used, two `Chart.lineRemote` (budget left per hour and burn rates, 48 hourly points), the incidents in the window; New / Edit `Modal` + `Form`, Delete behind a `ConfirmDialog`) | built (X12 client, 17 Dec); the burn-down is the server's 48 hourly points, not a point per day over the window; "Create burn-rate alert" opens `/alert-rules/new?service=KEY&burn=1h` with the scope and the condition filled; the service page has an SLOs tab (`Page/ServiceSlos.elm`) |
-| `/audit`, `/admin/users` | planned: the address names its permission (No access) |
-| All other screens of plan section 4 | planned (S5 onwards) |
+| 31 Audit, users, roles, teams `/audit`, `/admin/...`; reports `/reports/reliability`, `/reports/alerts` | built (X1, X10, 17 Dec) |
+| 8 Live tail `/logs/live`; 18-21 postmortems and action items; search `/search` | built (S23, X3, X4, X7, X9) |
+
+Every address in `Route.elm` has its screen. Z2 (24 Dec): the incident page draws the `StateMachine` from 1200 px and a state with
+plain buttons below that; the Alerts tab of a service needs `alert.read`; the overview's refresh also covers "For you", open incidents and on call now.
 
 ## Reconciliation of `03a010b` (S1) and `cede4bf` (S1b)
 

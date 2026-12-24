@@ -51,6 +51,7 @@ module Copy.Alerts exposing
     , scopeFieldLabel
     , scopeLabel
     , searchPlaceholder
+    , searchSilences
     , sentenceColumn
     , serviceAlertsEmpty
     , servicesColumn
@@ -157,6 +158,11 @@ rulesEmptyHint l =
 searchPlaceholder : Locale -> String
 searchPlaceholder l =
     pick l "Search rules" "Søk i regler"
+
+
+searchSilences : Locale -> String
+searchSilences l =
+    pick l "Search silences" "Søk i dempinger"
 
 
 nameColumn : Locale -> String
@@ -399,7 +405,7 @@ stateName l state =
             pick l "Pending" "Venter"
 
         "silenced" ->
-            pick l "Silenced" "Stanset"
+            pick l "Silenced" "Under demping"
 
         "nodata" ->
             pick l "No data" "Ingen data"
@@ -504,7 +510,7 @@ silencesTitle =
 
 silencesLead : Locale -> String
 silencesLead l =
-    pick l "Planned work: while a silence covers a rule and a service, nobody is paged." "Planlagt arbeid: mens en stans dekker en regel og en tjeneste, varsles ingen."
+    pick l "Planned work: while a silence covers a rule and a service, nobody is paged." "Planlagt arbeid: mens en demping dekker en regel og en tjeneste, varsles ingen."
 
 
 silencesAria : Locale -> String
@@ -514,17 +520,17 @@ silencesAria =
 
 silencesEmpty : Locale -> String
 silencesEmpty l =
-    pick l "No silences" "Ingen stanser"
+    pick l "No silences" "Ingen dempinger"
 
 
 newSilence : Locale -> String
 newSilence l =
-    pick l "New silence" "Ny stans"
+    pick l "New silence" "Ny demping"
 
 
 createSilence : Locale -> String
 createSilence l =
-    pick l "Create silence" "Opprett stans"
+    pick l "Create silence" "Opprett demping"
 
 
 cancel : Locale -> String
@@ -559,7 +565,7 @@ silenceStatusPageLabel l =
 
 scopeLabel : Locale -> String
 scopeLabel l =
-    pick l "Services to silence" "Tjenester som stanses"
+    pick l "Services to silence" "Tjenester som dempes"
 
 
 nowhere : Locale -> String
@@ -584,17 +590,17 @@ endSilenceBody l =
 
 silenceCreated : Locale -> String -> String
 silenceCreated l name =
-    pick l ("Silence " ++ name ++ " created.") ("Stansen " ++ name ++ " er opprettet.")
+    pick l ("Silence " ++ name ++ " created.") ("Dempingen " ++ name ++ " er opprettet.")
 
 
 silenceEnded : Locale -> String -> String
 silenceEnded l name =
-    pick l ("Silence " ++ name ++ " ended.") ("Stansen " ++ name ++ " er avsluttet.")
+    pick l ("Silence " ++ name ++ " ended.") ("Dempingen " ++ name ++ " er avsluttet.")
 
 
 editSilence : Locale -> String
 editSilence l =
-    pick l "Edit silence" "Rediger stans"
+    pick l "Edit silence" "Rediger demping"
 
 
 editSilenceButton : Locale -> String
@@ -609,7 +615,7 @@ saveSilenceButton l =
 
 silenceSaved : Locale -> String -> String
 silenceSaved l name =
-    pick l ("Silence " ++ name ++ " saved.") ("Stansen " ++ name ++ " er lagret.")
+    pick l ("Silence " ++ name ++ " saved.") ("Dempingen " ++ name ++ " er lagret.")
 
 
 silenceStateFilter : Locale -> String

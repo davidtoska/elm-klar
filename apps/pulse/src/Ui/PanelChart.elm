@@ -84,6 +84,10 @@ view settings config remote =
                 ]
 
         "gauge" ->
+            let
+                latest =
+                    Remote.toMaybe remote |> Maybe.andThen (.series >> List.head) |> Maybe.andThen (.values >> Explore.latest)
+            in
             Chart.gaugeRemote
                 (Chart.range 0
                     (if percent then
@@ -93,10 +97,10 @@ view settings config remote =
                         number (List.filterMap identity >> List.maximum) |> Maybe.withDefault 1 |> max 1
                     )
                     :: Chart.centerCaption (Copy.latestValue l)
-                    :: zones settings query.metric
+                    :: zoneTone query.metric latest
                     ++ common
                 )
-                (Remote.map (.series >> List.head >> Maybe.andThen (.values >> Explore.latest) >> Maybe.withDefault (0 / 0)) remote)
+                (Remote.map (always (Maybe.withDefault (0 / 0) latest)) remote)
 
         "heatmap" ->
             Chart.heatmapRemote common (Remote.map (heat settings) cut)
@@ -178,18 +182,30 @@ places metric =
             1
 
 
-zones : Settings -> String -> List (Chart.Attribute msg)
-zones settings metric =
-    let
-        l =
-            Settings.locale settings
-    in
+{-| The load a gauge shows, colored by how much is left.
+
+KLAR GAP: `Chart.thresholds` on a gauge draws the borders of its zones as lines from under the middle to the arc,
+across the number, so the zone is chosen here and given as `Chart.tone`.
+
+-}
+zoneTone : String -> Maybe Float -> List (Chart.Attribute msg)
+zoneTone metric latest =
     if List.member metric [ "cpu", "memory", "saturation" ] then
-        [ Chart.thresholds
-            [ { upTo = 70, label = Copy.zoneNormal l, tone = Theme.Success }
-            , { upTo = 90, label = Copy.zoneHigh l, tone = Theme.Warning }
-            , { upTo = 100, label = Copy.zoneCritical l, tone = Theme.Danger }
-            ]
+        [ Chart.tone
+            (case latest of
+                Just value ->
+                    if value > 90 then
+                        Theme.Danger
+
+                    else if value > 70 then
+                        Theme.Warning
+
+                    else
+                        Theme.Success
+
+                Nothing ->
+                    Theme.Neutral
+            )
         ]
 
     else

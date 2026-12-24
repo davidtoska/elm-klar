@@ -402,6 +402,7 @@ func TestServicesCarryTelemetry(t *testing.T) {
 }
 
 func TestTelemetrySeedShape(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.count("fault_episodes"); n != 14 {
 		t.Fatalf("%d episodes", n)

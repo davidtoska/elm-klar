@@ -104,6 +104,7 @@ func TestPastFirings(t *testing.T) {
 
 // TestSeedHistoryFillsLater: a database from before the history area gets it at the next start.
 func TestSeedHistoryFillsLater(t *testing.T) {
+	t.Parallel()
 	store, err := openStore(filepath.Join(t.TempDir(), "older.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +152,7 @@ func TestIncidentListUsesAnIndex(t *testing.T) {
 // TestFullSeedHistory (gated like the other full-seed tests): the size of the 24 months.
 func TestFullSeedHistory(t *testing.T) {
 	x, _ := fullServer(t)
+	checkInvariants(t, x.store.db)
 	past, all := x.scalar(`SELECT COUNT(*) FROM incidents WHERE number<1000`), x.scalar(`SELECT COUNT(*) FROM incidents`)
 	t.Logf("incidents %d (older %d), events %d, pages %d, audit %d", all, past, x.count("incident_events"), x.count("pages"), x.count("klar_audit"))
 	if all < 400 || past >= 1000 {

@@ -266,6 +266,9 @@ endOf ended =
 refreshAll : Context -> Model -> ( Model, Cmd Msg, List Out )
 refreshAll ctx model =
     let
+        ( forYou, forYouCmd ) =
+            ForYou.refresh ctx model.forYou
+
         next =
             { model
                 | tiles = Dict.map (\_ r -> Remote.refresh r) model.tiles
@@ -273,9 +276,10 @@ refreshAll ctx model =
                 , deploys = Remote.refresh model.deploys
                 , requests = Remote.refresh model.requests
                 , errors = Remote.refresh model.errors
+                , forYou = forYou
             }
     in
-    ( next, Cmd.batch [ fetchStatic ctx, fetchSeries ctx next ], [] )
+    ( next, Cmd.batch [ fetchStatic ctx, fetchSeries ctx next, Cmd.map ForYouMsg forYouCmd ], [] )
 
 
 address : Range -> String

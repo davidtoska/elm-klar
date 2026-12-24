@@ -1,4 +1,4 @@
-module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width, zoneCritical, zoneHigh, zoneNormal)
+module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width)
 
 {-| The words of the metricLabel explorer and the dashboards (screen 27).
 -}
@@ -372,21 +372,6 @@ explore l =
 titleBy : Locale -> String -> String -> String
 titleBy l metric group =
     metric ++ pick l " by " " per " ++ String.toLower group
-
-
-zoneNormal : Locale -> String
-zoneNormal l =
-    pick l "Normal" "Normalt"
-
-
-zoneHigh : Locale -> String
-zoneHigh l =
-    pick l "High" "Høyt"
-
-
-zoneCritical : Locale -> String
-zoneCritical l =
-    pick l "Critical" "Kritisk"
 
 
 kindName : Locale -> String -> String

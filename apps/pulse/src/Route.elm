@@ -1,8 +1,7 @@
 module Route exposing (Route(..), href, key, parse, permission, title)
 
 {-| The addresses of Pulse: paths, not fragments (the Go server answers `index.html` for every
-path that is not `/api` or a file). `Planned` is an address that belongs to a later slice: the
-permission is checked, so a person without it sees No access naming it.
+path that is not `/api` or a file).
 -}
 
 import Klar.Locale as Locale exposing (Locale)
@@ -63,7 +62,6 @@ type Route
     | Roles
     | Reliability
     | AlertNoise
-    | Planned { path : String, permission : String }
     | NotFound
 
 
@@ -128,11 +126,6 @@ parser =
         , Parser.map Reliability (Parser.s "reports" </> Parser.s "reliability")
         , Parser.map AlertNoise (Parser.s "reports" </> Parser.s "alerts")
         ]
-
-
-planned : String -> String -> Route
-planned path needs =
-    Planned { path = path, permission = needs }
 
 
 href : Route -> String
@@ -294,9 +287,6 @@ href route =
         AlertNoise ->
             "/reports/alerts"
 
-        Planned p ->
-            p.path
-
         NotFound ->
             "/not-found"
 
@@ -449,9 +439,6 @@ permission route =
 
         AlertNoise ->
             Just "alert.read"
-
-        Planned p ->
-            Just p.permission
 
         _ ->
             Nothing
@@ -772,9 +759,6 @@ title locale route =
 
         Settings ->
             pick "Settings" "Innstillinger"
-
-        Planned _ ->
-            pick "No access" "Ingen tilgang"
 
         NotFound ->
             pick "Not found" "Finnes ikke"

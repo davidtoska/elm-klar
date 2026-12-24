@@ -592,8 +592,8 @@ columns ctx isNarrow =
         [ time
         , level
         , Table.text (id "service") (Copy.columnService l) .serviceKey [ Table.width 130, Table.unsortable ]
-        , Table.text (id "host") (Copy.columnHost l) .host [ Table.width 130, Table.unsortable ]
         , message
+        , Table.text (id "host") (Copy.columnHost l) .host [ Table.width 130, Table.unsortable ]
         ]
 
 

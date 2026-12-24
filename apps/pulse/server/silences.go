@@ -158,7 +158,7 @@ func (c *Ctx) checkSilence(b *silenceBody) (*silenceChecked, error) {
 		case !out.end.After(out.start):
 			f["endsAt"] = c.Say("It must end after it starts.", "Den må slutte etter at den starter.")
 		case out.end.Sub(out.start) > maxSilence:
-			f["endsAt"] = c.Say("A silence lasts 14 days at most.", "En stans varer høyst 14 dager.")
+			f["endsAt"] = c.Say("A silence lasts 14 days at most.", "En demping varer høyst 14 dager.")
 		}
 	}
 	if len(f) > 0 {
@@ -197,7 +197,7 @@ func (c *Ctx) silenceConflict(id int64) error {
 	if e != nil {
 		return e
 	}
-	return &Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else saved this silence first.", "Noen andre lagret denne stansen først."), Fields: map[string]string{}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else saved this silence first.", "Noen andre lagret denne dempingen først."), Fields: map[string]string{}, Current: cur}
 }
 
 // updateSilence is PUT /silences/:id: a silence that has not ended can change.
@@ -215,7 +215,7 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if old.State == "ended" {
-		return nil, c.Fail(409, "alreadyEnded", "That silence has ended and cannot change.", "Den stansen er avsluttet og kan ikke endres.")
+		return nil, c.Fail(409, "alreadyEnded", "That silence has ended and cannot change.", "Den dempingen er avsluttet og kan ikke endres.")
 	}
 	if b.Version != old.Version {
 		return nil, c.silenceConflict(id)
@@ -252,7 +252,7 @@ func (s *Server) endSilence(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if old.State == "ended" {
-		return nil, c.Fail(409, "alreadyEnded", "That silence has already ended.", "Den stansen er allerede avsluttet.")
+		return nil, c.Fail(409, "alreadyEnded", "That silence has already ended.", "Den dempingen er allerede avsluttet.")
 	}
 	now := c.Now().UTC().Truncate(time.Second)
 	if _, err = c.DB.Exec(`UPDATE silences SET ends_at=?,starts_at=MIN(starts_at,?),version=version+1 WHERE id=?`, stamp(now), stamp(now), id); err != nil {

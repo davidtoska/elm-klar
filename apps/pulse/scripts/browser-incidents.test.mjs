@@ -12,6 +12,8 @@ let page;
 before(async () => {
   app = await startPulse();
   page = await browser({ waitMs: 20000 });
+  // wide enough for the state machine; under 1200 px the incident page has plain buttons (see the Z2 case in browser-paging)
+  await page.setViewport(1280, 900);
 });
 
 after(async () => {
@@ -293,6 +295,6 @@ test('S19 narrow: at 390 px the timeline comes first and the side cards sit in a
     await page.wait('document.getElementById("incident-side-header-people").getAttribute("aria-expanded") === "true"', 'the first group open');
     await see('Linked alerts');
   } finally {
-    await page.resetViewport();
+    await page.setViewport(1280, 900);
   }
 });

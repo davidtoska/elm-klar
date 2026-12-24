@@ -70,6 +70,7 @@ func seedChecksum(t *testing.T, x *testServer) string {
 }
 
 func TestSeedDeterministic(t *testing.T) {
+	t.Parallel()
 	counts := func() map[string]int {
 		x := newTestServer(t)
 		m := map[string]int{}
@@ -284,6 +285,7 @@ func TestSignInThrottle(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, p := range []string{"/", "/services/x", "/api/health", "/api/audit", "/api/v1/x"} {
 		w := x.do(req{method: "GET", path: p})
@@ -304,6 +306,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	roles := []string{"admin", "lead", "engineer", "comms", "viewer"}
 	for _, r := range x.s.routeTable() {
@@ -353,6 +356,7 @@ func (x *testServer) rowCounts() string {
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func TestEveryRouteIsHit(t *testing.T) {
+	t.Parallel()
 	for _, r := range newTestServer(t).s.routeTable() {
 		x := newTestServer(t)
 		w := x.do(req{as: "admin", method: r.method, path: walkPath(r.pattern), body: bodyFor(r), key: "walk"})

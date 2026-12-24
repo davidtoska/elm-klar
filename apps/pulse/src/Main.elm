@@ -567,7 +567,7 @@ view model =
                 Frame.signedOutPage SignInMsg ToastMsg model.settings model.toasts state
 
             Public state ->
-                Html.map PublicMsg (PublicStatus.view state)
+                Html.main_ [] [ Html.map PublicMsg (PublicStatus.view state) ]
 
             Checking ->
                 Html.text ""

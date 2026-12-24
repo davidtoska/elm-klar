@@ -5,7 +5,16 @@ logs, alert rules, incidents, on-call and a status page. Elm with Klar, a Go `ne
 server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is synthetic.
 
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
-while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
+while using Klar. The build plan is [plans/apps/pulse.md](../../plans/apps/pulse.md).
+Start with [the tour](#guided-tour), or see what is met and what is not under [Against the bar](#against-the-bar).
+
+## Slice Z2 (24 Dec 2026)
+
+Z2 measures Pulse against the bar (the table at the end) and closes what the measuring found: every role goes through 47 addresses
+in `scripts/browser-roles.test.mjs`; a viewer no longer asks for alert rules on a service page; the overview's "For you", open
+incidents and on call now follow its refresh; the incident page has plain buttons under 1 200 px; seeded alerts no longer fire twice without
+an end between; silences say which service they cover; the Norwegian word for a silence is "demping" everywhere (outage is "stans");
+the slow Go tests run in parallel. `invariants_test.go` holds the rules a database must keep after any time of simulation.
 
 ## Slice X7 (24 Dec 2026)
 
@@ -51,12 +60,12 @@ S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `brows
 | Overview tile; the matrix | 80 ms; 300 ms | 1 to 16 ms; 10 ms |
 | Rule preview over all services, 24 h | 500 ms | 266 ms |
 | Reports | 300 ms | 1 and 10 ms |
-| One simulation step, 95th of 30 (`TestStepBudget`) | 400 ms | 269 to 345 ms in three runs |
+| One simulation step, 95th of 30 (`TestStepBudget`) | 400 ms | 248 to 345 ms in four runs; 424 ms once when the machine was busiest |
 | Catch-up after 3 days; after 5 more | 30 s; 60 s | 23 s; 14 s |
 | Browser: sign in to the start page drawn | 1.5 s | 0.43 s |
 | Browser: a list from the navigation, rows drawn | 500 ms | 86 to 144 ms |
 | `main.js` | 3.5 MB | **open: 7.0 MB** (1.15 MB with gzip). `elm make --optimize` without a minifier; the other apps are at 6 to 7.4 MB |
-| `go test ./server -short` | 20 s | **open: 69 s** with other builds running; `TestThreeHundredSteps` and `TestStepInvariants` are 38 s of it. Coverage 80.5 % |
+| `go test ./server -short` | 20 s | **open: 36 to 56 s** with other builds running (69 to 133 s before the slow tests ran in parallel); not measured on a quiet machine. Coverage 80.4 % |
 
 What the first measurement found, and the repair: the services list 600 to 900 ms and the error-rate tile 251 ms (SQLite read all of `metric_points`; `CROSS JOIN` keeps the series first); every log request paid 100 ms to find the ends of its range (`MIN(id)` over the range; now one step in the index); offset 500 000 took 725 ms (ids have no hole, so it is a sum); the week's histogram 384 ms (grouped in key order now); the preview 1 170 ms (reads only the metrics the rule names); a step 584 ms (it loads six hours of two metrics instead of seven, and the hourly clean-up seeks per series). `speed_test.go` keeps the plans: `TestDefaultListsUseIndexes` runs on every `go test`, `TestListBudgets` with `PULSE_FULL=1`.
 
@@ -174,7 +183,11 @@ npm run build                              # elm make --optimize
 ```
 
 The Go tests seed one small database per test process (`harness_test.go`) and copy it per
-test. elm-test and the browser file arrive with S4 and S22.
+test. `npm run test:elm` runs elm-test, `npm run test:browser` the 24 browser files one after the
+other (about 15 minutes); one file alone: `node --test scripts/browser-roles.test.mjs`.
+`PULSE_FULL=1 go test ./server -run TestFullSeed -v` measures the full seed.
+`PULSE_CHECK_DB=<file> go test ./server -run TestInvariantsOfDatabase -v` checks a database the
+server has run on.
 
 ## Demo users
 
@@ -211,15 +224,15 @@ seed leaves out are left out too.
 
 ## Seed (area `telemetry`, S6)
 
-Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episodes. Full: 224 series, about 806 000 points, 1 830 episodes (not measured yet). The last 24 hours hold five scripted faults: `orders-db` saturation at T-14 h 50 min (reaches `orders` and `checkout`), `search` errors at T-5 h 25 min, `invoicing` latency at T-3 h, and the ongoing `image-proxy` latency (T-40 min) and `shipping` errors (T-25 min). `legacy-batch` has no requests at night, so its error rate there is no data.
+Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episodes. Full: 224 series, 806 000 points, 1 830 episodes. The last 24 hours hold five scripted faults: `orders-db` saturation at T-14 h 50 min (reaches `orders` and `checkout`), `search` errors at T-5 h 25 min, `invoicing` latency at T-3 h, and the ongoing `image-proxy` latency (T-40 min) and `shipping` errors (T-25 min). `legacy-batch` has no requests at night, so its error rate there is no data.
 
 ## Seed (area `alerts`, S11)
 
 | | Small | Full |
 | --- | --- | --- |
 | Alert rules (rule 12 has a 120-character name, one rule is disabled) | 8 | 46 |
-| Silences (ended yesterday, planned, active now on `legacy-batch` and `task-queue` and on the status page, ended a week ago) | 4 | 4 |
-| Replayed history | the 60 stored minutes | the last 3 hours |
+| Silences (ended yesterday, planned, active now on `legacy-batch` and `task-queue` and on the status page, ended a week ago) | 4 | 30 |
+| Replayed history | the 60 stored minutes | the last 3 hours; 90 days of alert events derived from the fault episodes, each firing with its end |
 
 The seed runs the evaluator minute by minute over the replayed span, so with the test clock `shipping` (critical rule, outage) and `image-proxy` (warning rule, degraded) are firing, `legacy-batch` and `task-queue` are in maintenance and `payments` starts green. A scenario such as "Error burst" on `payments` fires "Payments error rate" one step later (its `for` is 0). No message leaves the machine: paging is simulated and arrives with the incidents (S16).
 
@@ -256,21 +269,99 @@ Errors are `{"code","message","fields","current"}`; lists take `page`, `pageSize
 `dir`, `q`, `from`, `to` and answer `{"items","total","page","pageSize"}`; an unknown sort
 key or value is 422.
 
-## Against the bar (COMMON 2.2), after S4 (Elm figures: see the lane report)
+## Guided tour
 
-| | Bar | Now |
+Start with `npm start` and open http://127.0.0.1:8806. About five minutes; steps 4 to 7 follow the real clock.
+
+1. **Sign in** as Aisha Rahman (press her row). The overview's "For you" says who is on call; the health
+   matrix shows last night's `orders-db` fault reach `orders` and `checkout`; two incidents are open.
+2. **Ctrl+K**, type `payments`, choose the service. In the range bar press `7 d`, then Compare "Previous week":
+   the address changes and a dashed second series appears.
+3. **Alert rules**, open "Payments error rate": the rule in words and its state per service. **Edit** shows how often
+   it would have fired in the last 24 hours. Go back without saving.
+4. **Simulator**: Scenario "Bad deploy", Service "Payments", **Run scenario**. "What happens next" fills in as it happens.
+5. **Logs**: type `timeout level:error`, Enter; **Add filter**, Service, Payments. Press a line for the event as JSON,
+   then the tab Context for the lines around it.
+6. After about a minute and a half to two minutes the red banner says "You are being paged" and the tab title starts with "(1) Paged".
+   Open the incident: the alert, the page and the deploy are in the timeline. Press `a` to acknowledge.
+7. On the card "Suspect deploy" press **Roll back** and confirm. The error rate falls and the alerts recover.
+8. Sign out and in as **Emma Nygård** (a public update needs `status.post`, which an engineer does not have). Open the same
+   incident, choose the public update in the note box, template "Identified", and post it. `/status` in a second tab
+   shows it. Settings changes to Norwegian and dark.
+9. As Aisha again: resolve with `r`, then **Start postmortem**: the draft has the impact numbers and the timeline. Add an action
+   item, save, **Request review**.
+10. **On call**, open "Payments primary", **New override**: give Friday evening to Jonas Økland.
+11. Sign in as **Ingrid Solberg**. **Reliability**: the total of the table equals the chart's. **Audit log**: the rollback of
+    step 7 is there with who and when.
+
+## The last 24 hours of the seed
+
+Fixed relative to the moment of the first start, in both sizes, so the first screen is never empty and never all green.
+
+| When | Fault | What it shows |
 | --- | --- | --- |
-| Routed screens | 24+ | 5 (sign-in, services, service, settings, and the not found / no access frame) |
-| Elm + Go code with tests | 18 000+ | about 19 000 after S11: Go 8 634 (non-test, on klar-go; 9 251 before K1, 8 659 after the B18 lane, 8 634 after the B19 Ctx rename) and Go tests 3 432 counted with `wc -l`; Elm as after S10 (6 683 after S9) |
-| Largest table, full seed | 50 000+ | `logs` 1 000 000; `metric_points` about 806 000; database 130 MB (B16, `PULSE_FULL=1 go test ./server -run TestFullSeedBudget`) |
-| Full seed time | 15 s | `TestFullSeedBudget` 17.7 s with the log queries (each under 131 ms, week histogram 112 ms), inside the plan's 75 s / 300 MB risk line; catch-up with logs 12.6 s and 8.6 s (`TestCatchUpBudget`), B16 on a quiet machine |
-| Small seed, largest table | 600 or fewer, under 1 s | `logs` 600 |
-| Roles, permissions, per-record rule | 4+, 12+, 1 | 5, 36, `ownsTeam` |
-| Demo users | 6+ | 6 |
-| Go test functions | 60+ | 91 after S11 (16 in `alerts_test.go`); every route of the table hit; coverage not measured by the lane |
-| `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
-| elm-test cases | 15+ | 92 (S14) |
-| Browser cases | 22+ | 54 over eight files after S19 (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs, 8 alerts, 9 incidents, 4 rules, 6 paging) |
-| klar-lint | 0 and 0 | ok |
-| Largest Elm module / Go file | 800 / 600 | `Page/Service.elm` 620 / `auth.go` 459 |
-| `main.js` | 3.5 MB | 7.0 MB, over (see Speed at the full seed) |
+| T-14 h, 50 min | `orders-db` saturation | reaches `orders` and `checkout` in the health matrix; a resolved SEV2 |
+| T-5 h 25 min, 25 min | `search` errors after a deploy | a resolved SEV2 with a suspect deploy |
+| T-3 h, 1 h | `invoicing` latency | a SEV2 that is mitigated and waits for resolve |
+| T-40 min, ongoing | `image-proxy` latency | a firing warning that pages nobody |
+| T-25 min, ongoing | `shipping` errors | a SEV3 acknowledged by Mari Eide of Fulfilment |
+
+`payments` has no fault, so step 4 of the tour starts from green.
+
+## What is simulated
+
+Everything Pulse watches: metrics, log lines, stack traces, deploys, faults and the people who answer pages that are not for a demo
+user. Push, SMS and phone are rows in the incident's timeline; no message leaves the machine and the server contacts no other host.
+Runbook addresses end in `.example` and lead nowhere. What is not simulated: alert rules are evaluated on the stored points,
+incidents, escalation, on-call, SLOs, uptime and reports are worked out from the rows in the database.
+
+## Against the bar
+
+Measured on 24 December 2026 on the code of slice Z2, on a machine with other builds running.
+
+| Measure | Bar | Now | Met |
+| --- | --- | --- | --- |
+| Routed screens | 32, 54 with every optional slice | 53 addresses in `src/Route.elm`, with not found; No access is drawn on the address that was asked for | yes |
+| Elm | 14 500 lines | 41 200 in 134 modules | yes |
+| Go without seeds; Go tests | 9 500; 4 000 lines | 16 700; 7 450 | yes |
+| Full seed | 1 000 000 log lines, 806 000 points, 75 s, 300 MB | same counts; first start 51 to 77 s; 135 MB | on a quiet machine |
+| Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
+| Small seed | 600 log lines, under 1 s | 600 | yes |
+| Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
+| Go test functions; coverage | 140; 70 % | 203; 80.4 % | yes |
+| `go test ./server -short` | 20 s | 36 to 56 s | **no** on this machine; see Speed |
+| elm-test | 40 | 174 | yes |
+| Browser cases | 35, each file under 4 min | 115 in 24 files; the longest 2 min 44 s (roles) | yes |
+| All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
+| Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
+| `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |
+| klar-lint | 0 and 0 | ok; no `klar-lint: verified` exceptions in the code | yes |
+| Largest Elm module; Go file | 800; 600 | `Page/Service.elm` 765; `alert_rules.go` 598 | yes |
+| 30 minutes of `--simulate` | the invariants of `TestThreeHundredSteps` hold; one incident opened, one resolved | hold on the full seed; 2 opened, 1 resolved; 2 971 log lines | yes |
+| Demo | the eleven steps | built; steps 1 to 7 and 11 were gone through on the full seed with the real clock; 8, 9 and the override of 10 are covered by the browser files (J9, J11, J8) | yes, step 8 as Emma Nygård |
+
+COMMON 2.3, item by item:
+
+| Item | Where |
+| --- | --- |
+| 1 Sign in | `/sign-in` with the demo users |
+| 2 Dashboard | `/`: four tiles, a health matrix, two line charts, each on its own request with retry. **No donut**: a share of a whole says nothing on this page. `/dashboards` has lines, areas, stacked bars, gauge, heat map and ranking |
+| 3 Five lists | services, logs, alert rules, incidents, deploys, SLOs, errors, postmortems, action items, users, audit; saved views on incidents and logs; bulk on incidents, errors and action items; CSV on services, logs, incidents, action items and audit |
+| 4 Five details | service, alert rule, incident, SLO, error, postmortem, schedule, dashboard |
+| 5 Four forms | service, alert rule, SLO, postmortem (rows), user (rows), schedule and policy (rows); declare incident is the flow in steps |
+| 6 Signature screens | log explorer, rule editor with preview, incident page, schedule, alert inbox |
+| 7 Two reports | Reliability, Alert noise |
+| 8 Audit log | `/audit` |
+| 9 Users and roles | `/admin/users`, `/admin/roles`, `/admin/teams` |
+| 10 Settings | `/settings` |
+| 11 Search | `/search` and Ctrl+K |
+| 12 Print | incident and postmortem |
+| 13 Not found, No access | both |
+
+## Deviations from COMMON
+
+D1 Unix time as INTEGER in the three machine tables. D2 the seed takes the minute, not the day. D3 the full seed may take 75 s and
+300 MB, the small one has about 11 000 points. D4 list filters travel as one `rule=`. D5 a POST that only reads
+(`s.query`; COMMON has it now). D6 one public route, `GET /api/public/status`. D7 a simulation step holds several
+events. D8 retention deletes machine data. D9 `/status` and `/print/...` are drawn without the shell. D10 slice S2 replaced
+the first migration list once. D11 the seed is guarded per area. D12 the virtual clock. D13 one browser file per area.

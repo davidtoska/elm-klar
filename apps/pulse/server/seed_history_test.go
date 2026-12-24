@@ -60,6 +60,7 @@ func TestSeedNowState(t *testing.T) {
 }
 
 func TestSeedPagingEpisodeIncidents(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "history.sqlite")
 	store, err := openStore(path)
 	if err != nil {
@@ -78,6 +79,7 @@ func TestSeedPagingEpisodeIncidents(t *testing.T) {
 		}
 		return n
 	}
+	checkInvariants(t, store.db)
 	derived := q(`SELECT COUNT(*) FROM incidents WHERE number>=1012`)
 	t.Logf("derived incidents on the small seed: %d", derived)
 	if derived < 1 {

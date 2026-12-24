@@ -118,7 +118,8 @@ itemColumns ctx =
     , Table.custom (id "due")
         (Copy.dueColumn l)
         (\item ->
-            Layout.row [ Layout.gap 2, Layout.alignCenter ]
+            -- the badge under the date, so that the title and the status both fit beside it
+            Layout.stack [ Layout.gap 1, Layout.alignStart ]
                 (Html.text (dueText item)
                     :: (if item.overdue then
                             [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (overdueText item) ]
@@ -128,7 +129,7 @@ itemColumns ctx =
                        )
                 )
         )
-        [ Table.width 215, Table.sortText .due ]
+        [ Table.width 130, Table.sortText .due ]
     , Table.custom (id "priority") (Copy.priorityColumn l) (.priority >> priorityBadge ctx) [ Table.width 95, Table.sortNumber (.priority >> rank [ "high", "medium", "low" ]) ]
     , Table.custom (id "status") (Copy.statusColumn l) (.status >> statusBadge ctx) [ Table.width 95, Table.sortNumber (.status >> rank [ "open", "done", "wontfix" ]) ]
     ]

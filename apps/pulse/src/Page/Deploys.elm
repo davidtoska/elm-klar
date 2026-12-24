@@ -375,7 +375,7 @@ view ctx model =
                 , Table.rowLabel (\row -> row.serviceName ++ " " ++ row.versionTag)
                 , Table.ariaLabel (Copy.deploysAria l)
                 , Table.searchable
-                , Table.searchPlaceholder (CatalogueCopy.searchPlaceholder l)
+                , Table.searchPlaceholder (Copy.searchDeploys l)
                 , Table.onRowClick Open
                 , Table.settings ctx.settings
                 ]

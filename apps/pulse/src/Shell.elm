@@ -334,7 +334,7 @@ frame ctx messages parts =
         , AppShell.userRole (Copy.roleName l ctx.user.role)
         , AppShell.sidebar (AppShell.sideNav messages.shell [ SideNav.entries (navigation ctx), SideNav.settings settings ] parts.shell)
         , AppShell.pageTitle (Route.title l parts.route)
-        , AppShell.banner (Layout.stack [] (List.filterMap identity [ parts.paged, Just (Text.caption (Copy.demoBanner l)) ]))
+        , AppShell.banner (Layout.stack [] (List.filterMap identity [ parts.paged, Just (Layout.stack [ Layout.padding 1 ] [ Text.caption (Copy.demoBanner l) ]) ]))
         , AppShell.contentMaxWidth 1600
         , AppShell.onSearch messages.openPalette
         , AppShell.searchPlaceholder (Copy.searchHint l)

@@ -518,12 +518,12 @@ columns ctx =
             Table.columnId
     in
     [ Table.text (id "name") (Copy.nameColumn l) .name [ Table.minWidth 180, Table.sortText .name ]
-    , Table.badge (id "state") (Copy.stateColumn l) (\s -> ( stateTone s.state, stateWord l s.state )) [ Table.width 120, Table.unsortable ]
-    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l (teamsOf ctx) s.scope) [ Table.minWidth 200, Table.unsortable ]
-    , Table.text (id "rule") (Copy.ruleColumn l) (\s -> orAll l s.ruleName) [ Table.width 170, Table.unsortable ]
+    , Table.badge (id "state") (Copy.stateColumn l) (\s -> ( stateTone s.state, stateWord l s.state )) [ Table.width 100, Table.unsortable ]
+    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l (teamsOf ctx) s.scope) [ Table.minWidth 160, Table.unsortable ]
+    , Table.text (id "rule") (Copy.ruleColumn l) (\s -> orAll l s.ruleName) [ Table.width 130, Table.unsortable ]
     , Table.int (id "services") (Copy.servicesColumn l) .services [ Table.width 90, Table.alignRight, Table.unsortable ]
-    , Table.text (id "startsAt") (Copy.startsColumn l) (.startsAt >> Ui.timeText ctx.settings) [ Table.width 170 ]
-    , Table.text (id "endsAt") (Copy.endsColumn l) (.endsAt >> Ui.timeText ctx.settings) [ Table.width 170 ]
+    , Table.text (id "startsAt") (Copy.startsColumn l) (.startsAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
+    , Table.text (id "endsAt") (Copy.endsColumn l) (.endsAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
     , Table.custom (id "end")
         ""
         (\s ->
@@ -594,7 +594,7 @@ view ctx model =
                 , Table.rowLabel .name
                 , Table.ariaLabel (Copy.silencesAria l)
                 , Table.searchable
-                , Table.searchPlaceholder (Copy.searchPlaceholder l)
+                , Table.searchPlaceholder (Copy.searchSilences l)
                 , Table.settings ctx.settings
                 ]
                 model.list

@@ -90,6 +90,7 @@ func TestRunningHourUpserted(t *testing.T) {
 }
 
 func TestCatchUpFillsGap(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	later := testNow.Add(3 * time.Hour)
 	if err := catchUp(x.store, later); err != nil {
@@ -129,6 +130,7 @@ func TestCatchUpNoGap(t *testing.T) {
 }
 
 func TestRetentionKeepsWindows(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	later := testNow.Add(48 * time.Hour)
 	if err := catchUp(x.store, later); err != nil {
@@ -159,6 +161,7 @@ func TestRetentionKeepsWindows(t *testing.T) {
 }
 
 func TestVirtualClockAdvances(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "virtual")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -180,6 +183,7 @@ func TestVirtualClockAdvances(t *testing.T) {
 }
 
 func TestScenarioErrorBurstAndBadDeploy(t *testing.T) {
+	t.Parallel()
 	base, _ := newClockServer(t, "frozen")
 	burst, _ := newClockServer(t, "frozen")
 	bad, _ := newClockServer(t, "frozen")
@@ -291,6 +295,7 @@ func TestTileEndpoints(t *testing.T) {
 
 // 300 steps with a fixed seed: the invariants of the simulated system hold.
 func TestStepInvariants(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rng := rand.New(rand.NewPCG(1, 2))
 	deploys, episodes := x.count("deploys"), x.count("fault_episodes")

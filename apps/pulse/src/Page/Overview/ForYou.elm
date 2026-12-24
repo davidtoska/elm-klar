@@ -1,4 +1,4 @@
-module Page.Overview.ForYou exposing (Model, Msg, init, update, view)
+module Page.Overview.ForYou exposing (Model, Msg, init, refresh, update, view)
 
 {-| The overview's incident parts (S19): the "For you" row from `/overview/me` (on-call status, pages that
 wait, incidents this person commands), the open incidents and who is on call now. Viewer and comms get the row
@@ -23,6 +23,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Incident.Cards as Cards
 import Route
 import Time
 import Ui
@@ -124,7 +125,14 @@ update ctx msg model =
             settle model.onCall result |> (\( r, outs ) -> ( { model | onCall = r }, Cmd.none, outs ))
 
         Retry ->
-            ( { model | me = Remote.refresh model.me, open = Remote.refresh model.open, onCall = Remote.refresh model.onCall }, fetch ctx, [] )
+            refresh ctx model |> (\( m, c ) -> ( m, c, [] ))
+
+
+{-| Ask again with the old rows still drawn: the page's refresh setting covers this part too.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    ( { model | me = Remote.refresh model.me, open = Remote.refresh model.open, onCall = Remote.refresh model.onCall }, fetch ctx )
 
 
 pick : Locale -> String -> String -> String
@@ -138,7 +146,7 @@ incidentItem ctx prefix i more =
     , ListItem.view
         ([ ListItem.href (Route.href (Route.Incident i.number))
          , ListItem.secondary (label i.number)
-         , ListItem.trailing [ Badge.view [ Badge.settings ctx.settings ] (severityName (Settings.locale ctx.settings) i.severity) ]
+         , ListItem.trailing [ Badge.view [ Badge.tone (Cards.tone i.severity), Badge.settings ctx.settings ] (severityName (Settings.locale ctx.settings) i.severity) ]
          ]
             ++ more
         )
