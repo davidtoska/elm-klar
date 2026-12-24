@@ -26,7 +26,7 @@ func (p *person) Can(permission string) bool { return p.perms[permission] }
 func (p *person) AuditName() string          { return p.Name }
 
 var tenantMigrations = []Migration{
-	{1, "people", `CREATE TABLE people(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL, tenant_id INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL, password_hash TEXT NOT NULL);
+	{Version: 1, Name: "people", SQL: `CREATE TABLE people(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL, tenant_id INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL, password_hash TEXT NOT NULL);
 CREATE TABLE tenants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
 CREATE TABLE things(id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, name TEXT NOT NULL);`},
 }

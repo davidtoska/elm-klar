@@ -107,7 +107,7 @@ func TestActingForSomeoneElse(t *testing.T) {
 	mayChange := map[string]bool{"POST /api/session": true, "POST /api/leave": true}
 	app, err := Open(Config[*agent]{
 		Name: "orders", Database: filepath.Join(t.TempDir(), "a.sqlite"),
-		Migrations: []Migration{testMigrations[0], {2, "acting", `CREATE TABLE acting(user_id INTEGER PRIMARY KEY, as_id INTEGER NOT NULL, ends_at TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0)`}},
+		Migrations: []Migration{testMigrations[0], {Version: 2, Name: "acting", SQL: `CREATE TABLE acting(user_id INTEGER PRIMARY KEY, as_id INTEGER NOT NULL, ends_at TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0)`}},
 		Now:        func() time.Time { return h.now },
 		LoadUser:   load,
 		Credentials: func(db DB, email string) (id int64, hash string, err error) {

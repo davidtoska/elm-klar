@@ -30,8 +30,8 @@ func (u *user) Can(permission string) bool {
 func (u *user) AuditName() string { return u.Name }
 
 var testMigrations = []Migration{
-	{1, "users", `CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);`},
-	{2, "orders", `CREATE TABLE orders(id INTEGER PRIMARY KEY, number TEXT NOT NULL, customer TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open');`},
+	{Version: 1, Name: "users", SQL: `CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);`},
+	{Version: 2, Name: "orders", SQL: `CREATE TABLE orders(id INTEGER PRIMARY KEY, number TEXT NOT NULL, customer TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open');`},
 }
 
 type order struct {
@@ -284,7 +284,7 @@ func TestMigrations(t *testing.T) {
 	app.Close()
 
 	// Opening again runs nothing twice and keeps the data.
-	cfg.Migrations = append(append([]Migration{}, testMigrations...), Migration{3, "note", `ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT ''`})
+	cfg.Migrations = append(append([]Migration{}, testMigrations...), Migration{Version: 3, Name: "note", SQL: `ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT ''`})
 	app, err = Open(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestMigrations(t *testing.T) {
 		t.Fatalf("older build opened a newer database: %v", err)
 	}
 	// A failing migration leaves nothing behind.
-	cfg.Migrations = append(append([]Migration{}, testMigrations...), Migration{3, "note", ``}, Migration{4, "bad", `CREATE TABLE half(id INTEGER); CREATE TABLE half(id INTEGER);`})
+	cfg.Migrations = append(append([]Migration{}, testMigrations...), Migration{Version: 3, Name: "note", SQL: ``}, Migration{Version: 4, Name: "bad", SQL: `CREATE TABLE half(id INTEGER); CREATE TABLE half(id INTEGER);`})
 	if _, err = Open(cfg); err == nil {
 		t.Fatal("a failing migration opened")
 	}
@@ -317,7 +317,7 @@ func TestMigrations(t *testing.T) {
 	}
 	// Versions with a gap are a programming error.
 	cfg.Database = filepath.Join(t.TempDir(), "gap.sqlite")
-	cfg.Migrations = []Migration{{1, "a", ``}, {3, "c", ``}}
+	cfg.Migrations = []Migration{{Version: 1, Name: "a", SQL: ``}, {Version: 3, Name: "c", SQL: ``}}
 	if _, err = Open(cfg); err == nil {
 		t.Fatal("a gap in the versions opened")
 	}

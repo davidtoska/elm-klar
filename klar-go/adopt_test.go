@@ -82,7 +82,7 @@ func TestAdoptOwnSchemaMigrations(t *testing.T) {
 		}
 		app.Close()
 		// A second Open finds klar's own table and runs only what is new.
-		if app, err = open(path, append(append([]Migration{}, testMigrations...), Migration{3, "note", note})); err != nil {
+		if app, err = open(path, append(append([]Migration{}, testMigrations...), Migration{Version: 3, Name: "note", SQL: note})); err != nil {
 			t.Fatalf("%s: the second Open: %v", c.old, err)
 		}
 		if got := text(app.DB(), versions); got != c.want+"; 3 note 2026-12-15T09:00:00Z" {

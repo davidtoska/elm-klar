@@ -143,7 +143,7 @@ func TestProblemExtra(t *testing.T) {
 		t.Fatalf("%s %v", b, err)
 	}
 	h.reopen(func(cfg *Config[*user]) {
-		cfg.ErrorBody = func(p *Problem) any { return map[string]any{"error": p.Code, "more": p.Extra["n"]} }
+		cfg.ErrorBody = func(_ *http.Request, p *Problem) any { return map[string]any{"error": p.Code, "more": p.Extra["n"]} }
 	})
 	h.app.Route("GET /api/clash", Public, func(c *Ctx[*user]) (any, error) {
 		return nil, &Problem{Status: 409, Code: "x", Extra: map[string]any{"n": 7}}

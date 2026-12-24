@@ -173,7 +173,7 @@ func TestAnyoneChange(t *testing.T) {
 // Config.ErrorBody shapes every error answer of the API; the status stays the Problem's.
 func TestErrorBody(t *testing.T) {
 	h := newHarness(t)
-	h.app.cfg.ErrorBody = func(p *Problem) any {
+	h.app.cfg.ErrorBody = func(_ *http.Request, p *Problem) any {
 		errs := map[string][]string{"body": {p.Message}}
 		if len(p.Fields) > 0 {
 			errs = map[string][]string{}

@@ -498,7 +498,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, lang string, err error) {
 	var p *Problem
 	if errors.As(err, &p) && p.Status >= 400 {
-		status, body, bad := a.problemBody(p)
+		status, body, bad := a.problemBody(r, p)
 		if bad == nil {
 			writeBody(w, status, body)
 			return
@@ -506,7 +506,7 @@ func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, lang strin
 		err = bad // a Problem that cannot be written (Problem.Extra) is a mistake of the program
 	}
 	log.Printf("%s: %s %s: %v", a.cfg.Name, r.Method, r.URL.Path, err)
-	status, body, err := a.problemBody(fail(500, "internal", say(lang, "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen.")))
+	status, body, err := a.problemBody(r, fail(500, "internal", say(lang, "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen.")))
 	if err != nil {
 		log.Printf("%s: Config.ErrorBody: %v", a.cfg.Name, err)
 		body = []byte("null")
@@ -514,7 +514,7 @@ func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, lang strin
 	writeBody(w, status, body)
 }
 
-func (a *App[U]) problemBody(p *Problem) (status int, body []byte, err error) {
+func (a *App[U]) problemBody(r *http.Request, p *Problem) (status int, body []byte, err error) {
 	// A copy: an application may keep a Problem in a variable, and ErrorBody may not change it.
 	q := *p
 	q.Fields = make(map[string]string, len(p.Fields))
@@ -525,7 +525,7 @@ func (a *App[U]) problemBody(p *Problem) (status int, body []byte, err error) {
 	status = q.Status // ErrorBody shapes the body, never the status
 	var shaped any = &q
 	if a.cfg.ErrorBody != nil {
-		shaped = a.cfg.ErrorBody(&q)
+		shaped = a.cfg.ErrorBody(r, &q)
 	}
 	body, err = json.Marshal(shaped)
 	return status, body, err

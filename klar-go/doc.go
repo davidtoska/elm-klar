@@ -129,6 +129,9 @@
 // request with a session, in errors and in files. Every answer names its language in
 // Content-Language.
 //
+// A text the application keeps in both languages (a catalogue with name_en and name_nb) is
+// picked with c.Say(nameEn, nameNb) where the handler builds its answer.
+//
 // # Sessions
 //
 // The browser carries the session in an HttpOnly, SameSite=Strict cookie that no script
@@ -429,6 +432,51 @@
 // end with no request at all (after twelve hours, or by [EndSessions]), so nothing may depend
 // on that work having run: the end time is what ends an acting nobody ended.
 //
+// # A proxy, a prefix, another path
+//
+// A change is refused (403 "forbidden") when the host of its Origin header is not the request's
+// Host, so a proxy in front must pass the browser's Host on (nginx: proxy_set_header Host
+// $host). Behind one that cannot, [Config].Wrap takes the header away for the one origin the
+// proxy serves, which is to trust it; never do so for any origin:
+//
+//	Wrap: func(next http.Handler) http.Handler {
+//		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+//			if r.Header.Get("Origin") == "https://orders.example.com" {
+//				r.Header.Del("Origin")
+//			}
+//			next.ServeHTTP(w, r)
+//		})
+//	},
+//
+// A server whose proxy keeps a prefix in the path takes it off in Wrap:
+//
+//	mux.Handle("/orders-app/", http.StripPrefix("/orders-app", next))
+//
+// The client then writes the prefix itself, in its routes, its API calls and the script paths of
+// index.html. The session cookie keeps Path=/ (a cookie's path keeps nothing from another
+// application on the same host), and its name is Config.Name and "_session": applications on one host need
+// different Names.
+//
+// An API whose paths are given (/calendar/v3/..., /auth/...) is made of routes under /api/ like
+// any other, with the same session, permissions and checks, and Wrap maps the paths:
+//
+//	Wrap: func(next http.Handler) http.Handler {
+//		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+//			if strings.HasPrefix(r.URL.Path, "/calendar/v3/") {
+//				r = r.Clone(r.Context())
+//				r.URL.Path = "/api" + r.URL.Path
+//				if r.URL.RawPath != "" { // an id with an encoded slash
+//					r.URL.RawPath = "/api" + r.URL.RawPath
+//				}
+//			}
+//			next.ServeHTTP(w, r)
+//		})
+//	},
+//
+//	app.Route("GET /api/calendar/v3/users/me/calendarList", "calendar.read", listCalendars)
+//
+// Its errors get their shape in [Config].ErrorBody, by the prefix of r.URL.Path.
+//
 // # The client
 //
 // Everything outside /api/ is the built client (Config.Files). A page (.html, and
@@ -494,9 +542,10 @@
 //	Remote.extension "alternatives" (Decode.list roomDecoder) problem -- Elm: Maybe (List Room)
 //
 // An API whose public spec has an error body of its own sets [Config].ErrorBody, which
-// turns each Problem into that body; the status stays the Problem's (return a non-nil value):
+// turns each Problem into that body; the status stays the Problem's (return a non-nil value).
+// It gets the request too, for a server with two APIs:
 //
-//	ErrorBody: func(p *klar.Problem) any { // RealWorld: {"errors":{"title":["can't be blank"]}}
+//	ErrorBody: func(_ *http.Request, p *klar.Problem) any { // RealWorld: {"errors":{"title":["can't be blank"]}}
 //		errs := map[string][]string{"body": {p.Message}}
 //		if len(p.Fields) > 0 {
 //			errs = map[string][]string{}
@@ -634,6 +683,27 @@
 // taken over on the first Open; the old table stays as migrations_before_klar. So is one whose
 // own table is called schema_migrations, rebuilt in place when its shape is not the package's
 // (see [Migration]).
+//
+// A function of the application's own for SQL (a case folding that knows æ, ø and å, in an
+// index or a WHERE) is registered with the driver before [Open], and every connection of the
+// package then has it. Once it is in an index, every program that writes to the table needs it:
+//
+//	import "modernc.org/sqlite"
+//
+//	func init() {
+//		sqlite.MustRegisterDeterministicScalarFunction("fold", 1, fold)
+//	}
+//
+// Users need an int64 id: sessions, idempotency keys and the audit trail hold it. An application
+// that knows people by e-mail address changes none of its tables for that. One migration makes
+// the ids, and every new user gets a row with its record:
+//
+//	CREATE TABLE accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE);
+//	INSERT INTO accounts(email) SELECT email FROM users ORDER BY email;
+//
+// Credentials answers the id of the address, LoadUser reads the user by the id, address and all,
+// and a handler goes on using c.User.Email. An address that changes is changed in accounts too,
+// and the id stays.
 //
 // # Tests
 //

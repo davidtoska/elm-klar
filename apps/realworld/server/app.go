@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -45,7 +46,7 @@ func newApp(path string, files fs.FS) (*klar.App[*account], error) {
 			u, err := user(c.DB, c.User.ID, "")
 			return map[string]any{"user": u}, err
 		},
-		ErrorBody: func(p *klar.Problem) any {
+		ErrorBody: func(_ *http.Request, p *klar.Problem) any {
 			errs := map[string][]string{"body": {p.Message}}
 			if p.Code == "notFound" && p.Message == "That record does not exist." {
 				errs["body"] = []string{"Not found."} // the text this API always gave a missing record

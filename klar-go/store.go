@@ -21,7 +21,7 @@ type DB interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// changeTx is the transaction of a change or a Run. It prepares the text of an Exec once
+// changeTx is the transaction of a change, a Run or Migration.After. It prepares the text of an Exec once
 // and keeps the statement until the transaction ends (database/sql closes it then), which
 // halves the time of a bulk change that runs one statement thousands of times. Query and
 // QueryRow go straight to the transaction: their rows stay open while the caller reads
@@ -59,6 +59,23 @@ func (t *changeTx) Exec(query string, args ...any) (sql.Result, error) {
 // versions rise from 1 and a migration that has been released is never edited. Each one
 // runs once, in its own transaction.
 //
+// After is for the step SQL cannot write, such as a new column whose values are computed in
+// Go. It runs after SQL, which may then be "", in the same transaction: an error from either
+// undoes both, and Open answers it. db.Exec keeps the statement of each query text, as in a
+// change, so a loop writes ? and arguments. Nothing of the application is open yet: After has
+// only db. Read the rows into a slice and close them before writing to the table they come from.
+//
+//	{Version: 7, Name: "search text", SQL: `ALTER TABLE orders ADD COLUMN search TEXT NOT NULL DEFAULT ''`,
+//		After: func(db klar.DB) error {
+//			orders, err := allOrders(db)
+//			for _, o := range orders {
+//				if _, err = db.Exec(`UPDATE orders SET search=? WHERE id=?`, searchText(o), o.ID); err != nil {
+//					break
+//				}
+//			}
+//			return err
+//		}},
+//
 // A database the application migrated before it used this package, with its own table
 // migrations (a version column, and applied_at or at), is taken over on the first Open
 // when its versions are exactly 1 to n and the build has at least n migrations: they
@@ -78,6 +95,7 @@ type Migration struct {
 	Version int
 	Name    string
 	SQL     string
+	After   func(db DB) error
 }
 
 const schemaMigrations = `
@@ -200,6 +218,12 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 		if _, err = tx.Exec(m.SQL); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("klar: migration %d %s: %w", m.Version, m.Name, err)
+		}
+		if m.After != nil {
+			if err = m.After(&changeTx{Tx: tx}); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("klar: migration %d %s: After: %w", m.Version, m.Name, err)
+			}
 		}
 		if _, err = tx.Exec(`INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)`, m.Version, m.Name, stamp(at)); err != nil {
 			tx.Rollback()

@@ -104,6 +104,10 @@ type Config[U Account] struct {
 	// checks: no session, permission, origin check, Idempotency-Key, transaction, audit row
 	// or security header. Nil serves the App alone.
 	//
+	// A path outside /api/ that needs the session and the checks is a route all the same: Wrap
+	// gives next the request with the path under /api/. See "A proxy, a prefix, another path"
+	// in the package documentation, also for a server mounted under a prefix.
+	//
 	// Open calls Wrap before it returns, so there is no *App yet. A handler that needs the
 	// database declares the variable before Open and reads it when a request comes, never
 	// while Wrap builds the handler:
@@ -138,7 +142,11 @@ type Config[U Account] struct {
 	// Problem as the package would send it (an error that is no Problem is already the 500
 	// "internal") and returns the value sent as JSON with the Problem's Status, which it cannot
 	// change. Return a non-nil value. Nil, the default, sends the Problem itself.
-	ErrorBody func(p *Problem) any
+	//
+	// The request tells which API was called, for an application that serves two with error
+	// bodies of their own: return p itself for the routes that keep the package's. Its path is
+	// the one of the route, after any rewriting in Wrap.
+	ErrorBody func(r *http.Request, p *Problem) any
 
 	// Tenant is for an application whose data is split into tenants (organisations,
 	// warehouses): nil means it has none. It runs on every signed-in request, after the
