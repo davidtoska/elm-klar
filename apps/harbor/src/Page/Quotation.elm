@@ -15,6 +15,7 @@ import Copy.Approval as A
 import Copy.Portal as P
 import Copy.Quotation as Q
 import Copy.Sales as T
+import Copy.Work as W
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -197,6 +198,7 @@ type alias Config msg =
     , refresh : msg
     , editor : Html msg
     , blocked : Bool
+    , discussion : { view : Html msg, count : Int }
     }
 
 
@@ -291,6 +293,7 @@ body ctx config model ( detail, quote ) =
         , Tabs.settings ctx.settings
         , Tabs.tabs
             [ Tabs.tab "lines" (T.lines locale) |> Tabs.withPanel (\_ -> linesPart ctx config model ( detail, quote ))
+            , Tabs.tab "discussion" (W.discussion locale) |> Tabs.withCount config.discussion.count |> Tabs.withPanel (\_ -> config.discussion.view)
             , Tabs.tab "revisions" (A.revisionsTab locale) |> Tabs.withPanel (\_ -> Revisions.view ctx { toMsg = RevisionsMsg >> config.toMsg, retry = config.toMsg RetryRevisions } model.revisions)
             ]
         ]

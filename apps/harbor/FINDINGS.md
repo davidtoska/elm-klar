@@ -86,6 +86,14 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H26 notes (My work, discussions)
+
+- KLAR GAP: `WorkQueue.setSelected` moves the selection without the focus, so after "approve" the next key press went nowhere. The page focuses `<queue id>-item-<record id>` itself, an id the documentation does not promise. A `WorkQueue.focusSelected : Ids -> State -> Cmd Msg` would close it.
+- KLAR GAP: a `WorkQueue` row takes no checkbox, so several items are picked in the detail pane and summed up in a bar above the queue (Calendar's inbox met the same).
+- `CommentThread` with `acknowledge` kept text written while a comment was on its way, with no code in the app.
+- A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
+- Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
+
 ## H25 notes (people, matrix, audit)
 
 - `Spec.shownWhen` with a mode the form is built for gave six dialogs from one `Form.Spec`; `ConfirmDialog.body` takes a field of the same form.

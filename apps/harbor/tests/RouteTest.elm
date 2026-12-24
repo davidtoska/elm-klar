@@ -15,7 +15,7 @@ url fragment =
 routes : List Route
 routes =
     List.concat
-        [ [ Route "harbor" Home, Route "cove" (Report "delivery"), Route "harbor" Settings, Route "harbor" Search, Route "harbor" Audit ]
+        [ [ Route "harbor" Home, Route "harbor" Work, Route "cove" (Report "delivery"), Route "harbor" Settings, Route "harbor" Search, Route "harbor" Audit ]
         , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
         , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
         , [ Route "harbor" (Item "customers" "new"), Route "harbor" (Edit "customers" "harbor-customer-beacon") ]

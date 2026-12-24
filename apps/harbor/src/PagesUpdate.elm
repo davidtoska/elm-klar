@@ -1,4 +1,4 @@
-module PagesUpdate exposing (afterCommand, again, pagesMsg, refreshPages, sameRoutePages)
+module PagesUpdate exposing (afterCommand, again, discuss, pagesMsg, refreshPages, sameRoutePages)
 
 {-| Main's half of the screens in `Pages`: what a reply or a message of one of them changes, and
 what a visit loads.
@@ -55,7 +55,7 @@ import Page.SignIn as SignIn
 import Page.StockLevels
 import Pages exposing (Pages, PagesMsg(..))
 import Route exposing (Route)
-import Screen exposing (Screen(..))
+import Screen exposing (Screen(..), screenOf)
 import Task
 import Time
 
@@ -500,7 +500,7 @@ deskDid model ( desk, cmd, out ) =
             model.pages
 
         next =
-            { model | pages = { pages | desk = desk } }
+            { model | pages = { pages | desk = desk }, guard = LeaveGuard.setDirty "discussion" (Desk.isDirty desk) model.guard }
 
         mapped =
             Cmd.map (DeskMsg >> PagesMsg) cmd
@@ -520,6 +520,20 @@ deskDid model ( desk, cmd, out ) =
 
         Desk.SignedOut failure ->
             ( authenticationFailure failure next, mapped )
+
+
+{-| The discussion follows the page: every load of an order or an offer asks for its comments too.
+-}
+discuss : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+discuss ( model, cmd ) =
+    case currentUser model of
+        Just user ->
+            Desk.discuss (deskEnv model user) (screenOf user model.route) model.pages.desk
+                |> (\( desk, more ) -> deskDid model ( desk, more, Desk.Stay ))
+                |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+        Nothing ->
+            ( model, cmd )
 
 
 {-| A saved action: a queue goes on to its next item, any other screen opens the record.

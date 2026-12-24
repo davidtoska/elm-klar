@@ -167,6 +167,11 @@ DROP VIEW audit;`},
 	// shared views (search.go).
 	{7, "saved views", `
 CREATE TABLE saved_views(org TEXT NOT NULL, actor TEXT NOT NULL, list TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(org,actor,list)) WITHOUT ROWID;`},
+	// The discussions of orders and quotations (discussion.go).
+	{8, "comments", `
+CREATE TABLE comments(id INTEGER PRIMARY KEY, org TEXT NOT NULL, record TEXT NOT NULL, visibility TEXT NOT NULL CHECK(visibility IN ('internal','shared')),
+  parent INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, author_name TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX comments_record ON comments(org,record,id);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

@@ -9,8 +9,9 @@ import (
 // Notifications (H21) are records of the kind `notifications`: one per event for the person who owns
 // the record it is about. Reading one is the ordinary command `read`, for the recipient only.
 
-// notifyOwner tells the owner of a record (or of the record it belongs to) what happened to it.
-func notifyOwner(db DB, command string, r Record, title Text) error {
+// ownerOf is the person a record belongs to: its own owner, else that of the record it belongs to,
+// else the customer's account manager.
+func ownerOf(db DB, r Record) string {
 	owner := firstNonEmpty(str(r.Data, "owner"), str(r.Data, "requestedBy"), str(r.Data, "preparer"))
 	if owner == "" && r.Parent != "" {
 		if parent, e := getRecord(db, r.Org, r.Parent); e == nil {
@@ -22,6 +23,12 @@ func notifyOwner(db DB, command string, r Record, title Text) error {
 			owner = str(customer.Data, "accountManager")
 		}
 	}
+	return owner
+}
+
+// notifyOwner tells the owner of a record what happened to it.
+func notifyOwner(db DB, command string, r Record, title Text) error {
+	owner := ownerOf(db, r)
 	if owner == "" {
 		return nil
 	}

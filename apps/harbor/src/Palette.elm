@@ -208,7 +208,7 @@ here =
 -}
 goKeys : List ( Char, String )
 goKeys =
-    [ ( 'h', "home" ), ( 'o', "orders" ), ( 'q', "quotations" ), ( 'c', "customers" ), ( 'p', "products" ), ( 's', "stock" ), ( 'd', "delivery-board" ), ( 'i', "invoices" ) ]
+    [ ( 'h', "home" ), ( 'w', "work" ), ( 'o', "orders" ), ( 'q', "quotations" ), ( 'c', "customers" ), ( 'p', "products" ), ( 's', "stock" ), ( 'd', "delivery-board" ), ( 'i', "invoices" ) ]
 
 
 places : Context -> List String

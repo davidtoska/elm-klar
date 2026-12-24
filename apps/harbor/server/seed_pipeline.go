@@ -148,9 +148,24 @@ func (g *gen) openQuotations() {
 			total += lineNet(quantity, price, 0)
 			lines = append(lines, Object{"id": fmt.Sprintf("line-%d", k+1), "product": p.id, "site": "site-01", "quantity": quantity, "price": price, "discount": int64(0), "vat": p.vat, "cost": p.cost, "delivered": 0})
 		}
+		// An offer in review has somebody who can approve it, as submitting one demands: a salesperson
+		// prepared it, and its total is within the limit of the commercial seat.
+		preparer := c.manager
+		if i < review {
+			if preparer != "kai" {
+				preparer = "morgan"
+			}
+			for total > 70_000_000 {
+				total = 0
+				for _, l := range lines {
+					l["quantity"] = max(1, num(l, "quantity")/2)
+					total += lineNet(num(l, "quantity"), num(l, "price"), 0)
+				}
+			}
+		}
 		number := g.number("QUO-", 20001)
 		local := fmt.Sprintf("quotation-open-%03d", i)
-		data := Object{"number": number, "lines": lines, "total": total, "currency": "NOK", "preparer": c.manager, "submittedBy": c.manager}
+		data := Object{"number": number, "lines": lines, "total": total, "currency": "NOK", "preparer": preparer, "submittedBy": preparer}
 		status := "in review"
 		if i < review {
 			data["validUntil"] = g.wd(10 + g.intn(15))
@@ -165,7 +180,7 @@ func (g *gen) openQuotations() {
 			data["validUntil"] = g.date(1 + i%14) // a third of them expire within a week
 		}
 		g.put(local, "quotations", number+" · "+c.name, status, "", c.id, "", data)
-		g.event(g.wd(-1-i%5), 11, c.manager, "submit", g.id(local), "quotations", number, "Submitted "+number, "draft", status)
+		g.event(g.wd(-1-i%5), 11, preparer, "submit", g.id(local), "quotations", number, "Submitted "+number, "draft", status)
 	}
 }
 

@@ -65,8 +65,12 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"shipments/pick", "delivery.read", s.h((*Ctx).pickList))
 		app.Route("GET "+p+"deliveries/{number}", "delivery.read", s.h((*Ctx).deliveryNote))
 		app.Route("POST "+p+"deliveries/{number}/commands", klar.SignedIn, s.deliveryCommand)
-		app.Route("POST "+p+"orders/bulk/release", klar.SignedIn, s.bulkOrders("release"))
-		app.Route("POST "+p+"orders/bulk/invoice", klar.SignedIn, s.bulkOrders("invoice"))
+		app.Route("POST "+p+"orders/bulk/release", klar.SignedIn, s.bulk("orders", "release"))
+		app.Route("POST "+p+"orders/bulk/invoice", klar.SignedIn, s.bulk("orders", "invoice"))
+		app.Route("POST "+p+"quotations/bulk/approve", klar.SignedIn, s.bulk("quotations", "approve"))
+		app.Route("POST "+p+"purchases/bulk/approve", klar.SignedIn, s.bulk("purchases", "approve"))
+		app.Route("GET "+p+"work", klar.SignedIn, s.h((*Ctx).work))
+		app.Route("GET "+p+"work-outcome/{id}", klar.SignedIn, s.h((*Ctx).workOutcome))
 		app.Route("GET "+p+"settings/matching", "finance.read", s.matchingSettings)
 		app.Route("GET "+p+"dashboard", klar.SignedIn, s.h((*Ctx).dashboard))
 		app.Route("GET "+p+"dashboard/{tile}", klar.SignedIn, s.h((*Ctx).dashboardTile))
@@ -84,9 +88,11 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"portal-order/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOrder(c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
-		// Revisions only under the scoped prefix: /api/v1/{kind}/{id}/revisions/{n} would collide with
+		// Revisions and comments only under the scoped prefix: /api/v1/{kind}/{id}/revisions/{n} would collide with
 		// /api/v1/scope/{org}/{actor}/preferences.
 		if p != "/api/v1/" {
+			app.Route("GET "+p+"{kind}/{id}/comments", klar.SignedIn, s.h(readable((*Ctx).comments)))
+			app.Route("POST "+p+"{kind}/{id}/comments", "comments.write", s.postComment)
 			app.Route("GET "+p+"{kind}/{id}/revisions", klar.SignedIn, s.h(readable(func(c *Ctx) (any, error) {
 				return c.s.revisions(c.a, c.params["kind"], c.params["id"], "")
 			})))

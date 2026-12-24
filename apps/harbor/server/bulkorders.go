@@ -6,7 +6,7 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// bulkResult is one line of the answer to a bulk release: what happened to one order.
+// bulkResult is one line of the answer to a bulk action: what happened to one record.
 type bulkResult struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
@@ -14,20 +14,24 @@ type bulkResult struct {
 	Reason string `json:"reason"`
 }
 
-type bulkRelease struct {
+type bulkCommand struct {
 	ID  string   `json:"id"`
 	IDs []string `json:"ids"`
+	// Revisions are the ones the person saw. A record that has changed since is refused; one that is
+	// not named here is taken as it stands.
+	Revisions map[string]int    `json:"revisions"`
+	Fields    map[string]string `json:"fields"` // the same for every record
 }
 
-// bulkOrders answers POST P/orders/bulk/release and P/orders/bulk/invoice: the action on every order the
-// person picked. Each order is its own unit inside the request's transaction (a savepoint), so a refusal
-// names the order and the reason and the others still go through.
-func (s *Store) bulkOrders(action string) func(c *klar.Ctx[*Member]) (any, error) {
-	return func(c *klar.Ctx[*Member]) (any, error) { return s.runBulkOrders(c, action) }
+// bulk answers POST P/{kind}/bulk/{action} for the pairs routes.go names: the action on every record the
+// person picked. Each record is its own unit inside the request's transaction (a savepoint), so a refusal
+// names the record and the reason and the others still go through.
+func (s *Store) bulk(kind, action string) func(c *klar.Ctx[*Member]) (any, error) {
+	return func(c *klar.Ctx[*Member]) (any, error) { return s.runBulk(c, kind, action) }
 }
 
-func (s *Store) runBulkOrders(c *klar.Ctx[*Member], action string) (any, error) {
-	var in bulkRelease
+func (s *Store) runBulk(c *klar.Ctx[*Member], kind, action string) (any, error) {
+	var in bulkCommand
 	if e := c.Decode(&in); e != nil {
 		return nil, e
 	}
@@ -35,10 +39,10 @@ func (s *Store) runBulkOrders(c *klar.Ctx[*Member], action string) (any, error) 
 		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
 	}
 	if len(in.IDs) == 0 || len(in.IDs) > 200 {
-		return nil, invalid("ids", "Pick between 1 and 200 orders.")
+		return nil, invalid("ids", "Pick between 1 and 200 records.")
 	}
-	if _, known := permissions["orders."+action]; known {
-		if e := c.Require("orders." + action); e != nil {
+	if _, known := permissions[kind+"."+action]; known {
+		if e := c.Require(kind + "." + action); e != nil {
 			return nil, e
 		}
 	}
@@ -46,18 +50,22 @@ func (s *Store) runBulkOrders(c *klar.Ctx[*Member], action string) (any, error) 
 	done := 0
 	for i, id := range in.IDs {
 		res := bulkResult{ID: id, Title: id}
-		order, e := getRecord(c.DB, c.User.Actor.Org, id)
-		if e != nil || order.Kind != "orders" {
-			res.Reason = "No order has this id."
+		record, e := authorized(c.DB, c.User.Actor, id)
+		if e != nil || record.Kind != kind {
+			res.Reason = "No record of this kind has this id."
 			results = append(results, res)
 			continue
 		}
-		res.Title = order.Title
-		point := fmt.Sprintf("bulk_release_%d", i)
+		res.Title = record.Title
+		revision, seen := in.Revisions[id]
+		if !seen {
+			revision = record.Revision
+		}
+		point := fmt.Sprintf("bulk_%d", i)
 		if _, e = c.DB.Exec("SAVEPOINT " + point); e != nil {
 			return nil, e
 		}
-		_, e = executeIn(c.DB, c.User.Actor, "orders", id, Command{ID: fmt.Sprintf("%s-%d", in.ID, i+1), Action: action, Revision: order.Revision})
+		_, e = executeIn(c.DB, c.User.Actor, kind, id, Command{ID: fmt.Sprintf("%s-%d", in.ID, i+1), Action: action, Revision: revision, Fields: in.Fields})
 		if e != nil {
 			if _, back := c.DB.Exec("ROLLBACK TO " + point); back != nil {
 				return nil, back
@@ -78,5 +86,5 @@ func (s *Store) runBulkOrders(c *klar.Ctx[*Member], action string) (any, error) 
 		results = append(results, res)
 	}
 	return map[string]any{"results": results, "done": done, "refused": len(results) - done},
-		c.Audit("orders."+action, "orders", in.ID, fmt.Sprintf("%s: %s %d of %d orders", c.User.Name, action, done, len(results)), nil)
+		c.Audit(kind+"."+action, kind, in.ID, fmt.Sprintf("%s: %s %d of %d %s", c.User.Name, action, done, len(results), kind), nil)
 }

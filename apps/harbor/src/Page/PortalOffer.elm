@@ -103,6 +103,7 @@ type alias Config msg =
     , refresh : msg
     , editor : Html msg
     , blocked : Bool
+    , discussion : Html msg
     }
 
 
@@ -166,6 +167,7 @@ body ctx config offer =
         |> (\list -> Card.view [ Card.title (P.total locale), Card.id "portal-totals" ] [ list, Layout.stack [] (List.map (\v -> Text.caption (P.vat locale v.rate ++ ": " ++ cash v.vat)) offer.vat) ])
     , Card.view [ Card.title (P.offerLines locale), Card.flush, Card.id "portal-lines" ] [ linesTable ctx config offer ]
     , changesView ctx offer
+    , config.discussion
     ]
 
 

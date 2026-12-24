@@ -54,6 +54,7 @@ var handWritten = map[string][]string{
 	"admin.integrations": roles("admin"),
 	"export.csv":         roles("sales commercial procurement warehouse planner quality finance manager auditor admin"),
 	"workflow.edit":      roles("admin manager"),
+	"comments.write":     roles("sales commercial procurement warehouse planner quality finance manager customer"),
 }
 
 // areaOf maps a record kind to the read permission of its area. A kind that is absent (products,

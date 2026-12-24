@@ -64,7 +64,14 @@ places ctx =
     else
         List.concat
             [ section "work"
-                ([ "home", "notifications", "report-sales", "report-delivery" ]
+                ("home"
+                    :: (if List.member ctx.user.actor.role [ "auditor", "admin" ] then
+                            []
+
+                        else
+                            [ "work" ]
+                       )
+                    ++ [ "notifications", "report-sales", "report-delivery" ]
                     ++ (if ctx.can "finance.read" then
                             [ "report-receivables" ]
 
@@ -85,6 +92,9 @@ kindIcon kind =
     case kind of
         "home" ->
             Icon.dashboard
+
+        "work" ->
+            Icon.inbox
 
         "portal" ->
             Icon.shoppingBag

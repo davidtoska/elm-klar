@@ -1730,7 +1730,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   the server on the four lists (stock levels and invoices only if built). Tests: the two H24
   tests; browser C11. Done when: those pass; typing in a field never triggers a global shortcut;
   the palette lists only screens the role has. Run: `-run 'TestSearch|TestSavedViews'`.
-- [x] **H25 Administration: people, permission matrix, audit log.** Needs: H24. Server: membership
+- [x] **H25 40d65df9 Administration: people, permission matrix, audit log.** Needs: H24. Server: membership
   `invite`, `set-limit`, `set-warehouses`, `P/permissions`, the audit list's filters,
   `P/audit/export.csv`. Client: `Api/Admin.elm`, `Page/People.elm` (table, `Modal`, `Transfer`,
   `PermissionMatrix`), `Page/Audit.elm`, `Copy/Admin.elm`. Tests: the four H25 tests; browser J12,
@@ -1740,7 +1740,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Extension
 
-- [ ] **H26 My work and discussion.** Needs: H25. Server: `P/work`, the bulk plan `approve`, the
+- [x] **H26 My work and discussion.** Needs: H25. Server: `P/work`, the bulk plan `approve`, the
   `comments` table and routes, the seeded comments, the notification for a shared comment. Client:
   `Page/Work.elm` (`WorkQueue`, keys, "Already decided"), the Discussion tab on the order and
   quotation workspaces and on the two portal pages (`CommentThread`). Tests: the four H26 tests;

@@ -390,6 +390,32 @@ func (o Operation) decide(r *Record, today time.Time) error {
 	return nil
 }
 
+// seated reports whether the actor has a seat in the step that is waiting now.
+func (o Operation) seated(r Record, today time.Time) (bool, error) {
+	view, e := approvalView(o.db, r, today)
+	if e != nil {
+		return false, e
+	}
+	return hasSeat(view, o.actor.ID), nil
+}
+
+// hasSeat reads an approval view: a seat in the current step, not yet used, for a person who did
+// not prepare the document.
+func hasSeat(view Object, actor string) bool {
+	steps, current := view["steps"].([]Object), view["current"].(int)
+	if current < 0 || contains(view["preparers"].([]string), actor) {
+		return false
+	}
+	seat := false
+	for _, person := range objects(steps[current], "seats") {
+		seat = seat || str(person, "actor") == actor
+	}
+	for _, d := range objects(steps[current], "decisions") {
+		seat = seat && str(d, "actor") != actor // the others of an "all" step are still to decide
+	}
+	return seat
+}
+
 func objectOf(o Object, k string) Object {
 	m, _ := o[k].(map[string]any)
 	if o2, ok := o[k].(Object); ok {

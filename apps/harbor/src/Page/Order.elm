@@ -20,6 +20,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Order as O
 import Copy.Sales as T
+import Copy.Work as W
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -219,6 +220,7 @@ type alias Config msg =
     , refresh : msg
     , editor : Html msg
     , blocked : Bool
+    , discussion : { view : Html msg, count : Int }
     }
 
 
@@ -322,6 +324,7 @@ tabsView ctx config model detail order =
             , Tabs.tab "shipments" (Copy.kind locale "shipments") |> Tabs.withCount order.chain.shipments |> Tabs.withPanel (\_ -> documentsPanel ctx config "shipments" order)
             , Tabs.tab "invoices" (Copy.kind locale "invoices") |> Tabs.withCount order.chain.invoices |> Tabs.withPanel (\_ -> documentsPanel ctx config "invoices" order)
             , Tabs.tab "money" (T.money locale) |> Tabs.withPanel (\_ -> moneyPanel ctx order)
+            , Tabs.tab "discussion" (W.discussion locale) |> Tabs.withCount config.discussion.count |> Tabs.withPanel (\_ -> config.discussion.view)
             , Tabs.tab "history" (T.history locale) |> Tabs.withCount (List.length detail.history) |> Tabs.withPanel (\_ -> Page.Customer.historyPanel ctx (O.historyLabel locale) detail.history)
             ]
         ]

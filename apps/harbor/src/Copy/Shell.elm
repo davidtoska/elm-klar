@@ -64,7 +64,7 @@ signedInAs locale organisation name role =
 
 goHome : Locale -> String
 goHome locale =
-    pick locale "Go to My work" "Gå til Mitt arbeid"
+    pick locale "Go to Home" "Gå til Hjem"
 
 
 notFoundTitle : Locale -> String

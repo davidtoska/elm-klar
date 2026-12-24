@@ -17,6 +17,7 @@ type Screen
     | ShowNoAccess String
     | ShowSettings
     | ShowHome
+    | ShowWork
     | ShowReport String
     | ShowSearch
     | ShowAudit
@@ -73,6 +74,9 @@ allowedScreen user route =
 
             else
                 ShowHome
+
+        Route.Work ->
+            ShowWork
 
         Route.Portal ->
             ShowPortal

@@ -345,6 +345,7 @@ var areaRights = []struct {
 	{"reports.read", text("See reports", "Se rapporter")},
 	{"export.csv", text("Export lists as CSV", "Eksportere lister som CSV")},
 	{"workflow.edit", text("Edit workflows", "Redigere prosesser")},
+	{"comments.write", text("Write in discussions", "Skrive i diskusjoner")},
 	{"audit.read", text("See the audit log", "Se revisjonsloggen")},
 	{"admin.people", text("Administer people", "Administrere personer")},
 	{"admin.policies", text("Administer approval policies", "Administrere godkjenningsregler")},

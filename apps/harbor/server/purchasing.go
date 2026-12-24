@@ -31,6 +31,21 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e := o.decide(&r, clock()); e != nil {
 			return r, e
 		}
+	case "reject":
+		seated, e := o.seated(r, clock())
+		if e != nil {
+			return r, e
+		}
+		if !seated {
+			return r, fail(403, "notASeat", "Only the named people of the current step can return this purchase.")
+		}
+		r.Status = "draft"
+		r.Data["reviewReason"] = f["reason"]
+		delete(r.Data, "approval")
+		number := firstNonEmpty(str(r.Data, "number"), r.Title)
+		if e = notifyOwner(o.db, o.command.ID, r, text(number+" was returned for correction", number+" ble returnert for retting")); e != nil {
+			return r, e
+		}
 	case "place":
 		if str(r.Data, "approvedBy") == "" {
 			return r, fail(409, "reviewRequired", "Purchase approval is required.")

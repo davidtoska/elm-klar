@@ -57,6 +57,9 @@ kind locale name =
         "home" ->
             pick locale "Home" "Hjem"
 
+        "work" ->
+            pick locale "My work" "Mitt arbeid"
+
         "audit" ->
             auditLog locale
 
@@ -226,7 +229,7 @@ area locale name =
             pick locale "Your workspace" "Ditt arbeidsområde"
 
         _ ->
-            pick locale "My work" "Mitt arbeid"
+            pick locale "Overview" "Oversikt"
 
 
 description : Locale -> String -> String

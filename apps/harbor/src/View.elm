@@ -159,7 +159,7 @@ orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
 orderOverlays model ctx =
     case screenOf ctx.user model.route of
         ShowOrder ->
-            Page.Order.overlays ctx OrderMsg model.order
+            Page.Order.overlays ctx OrderMsg model.order ++ deskOverlays model ctx ShowOrder
 
         ShowOrders ->
             Orders.overlays ctx OrdersMsg model.orders
@@ -174,7 +174,12 @@ orderOverlays model ctx =
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
 
         other ->
-            Desk.overlays ctx other model.pages.desk |> List.map (Overlay.map (DeskMsg >> PagesMsg))
+            deskOverlays model ctx other
+
+
+deskOverlays : Model -> Context -> Screen -> List (Overlay.Overlay Msg)
+deskOverlays model ctx screen =
+    Desk.overlays ctx screen model.pages.desk |> List.map (Overlay.map (DeskMsg >> PagesMsg))
 
 
 editor : Model -> Html.Html Msg
@@ -202,6 +207,10 @@ purchaseEditor ctx model =
 
 screenView : Model -> Context -> Html.Html Msg
 screenView model ctx =
+    let
+        discussion =
+            Desk.discussion ctx (DeskMsg >> PagesMsg) model.pages.desk
+    in
     case screenOf ctx.user model.route of
         ShowNotFound path ->
             Page.NotFound.view ctx model.route.org path
@@ -219,6 +228,9 @@ screenView model ctx =
             deskView model ctx
 
         ShowSearch ->
+            deskView model ctx
+
+        ShowWork ->
             deskView model ctx
 
         ShowAudit ->
@@ -245,6 +257,7 @@ screenView model ctx =
                 , refresh = Refresh
                 , editor = editor model
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , discussion = discussion
                 }
                 model.order
 
@@ -264,6 +277,7 @@ screenView model ctx =
                 , refresh = Refresh
                 , editor = editor model
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , discussion = discussion
                 }
                 model.quotation
 
@@ -351,11 +365,12 @@ screenView model ctx =
                 , refresh = Refresh
                 , editor = editor model
                 , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , discussion = discussion.view
                 }
                 model.pages.offer
 
         ShowPortalOrder ->
-            Page.PortalOrder.view ctx { refresh = Refresh, noOp = NoOp } model.pages.order
+            Page.PortalOrder.view ctx { refresh = Refresh, noOp = NoOp, discussion = discussion.view } model.pages.order
 
         ShowCustomer ->
             Page.Customer.view ctx

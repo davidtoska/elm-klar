@@ -1,4 +1,4 @@
-module Desk exposing (Env, Model, Msg, Out(..), decided, enter, init, overlays, queryChanged, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Page.Audit
+import Page.Discussion as Discussion
 import Page.Home
 import Page.Invoice
 import Page.InvoiceParts as Parts
@@ -18,29 +19,34 @@ import Page.Matching
 import Page.People
 import Page.Reports
 import Page.Search
+import Page.Work
 import Route
 import Screen exposing (Screen(..))
 
 
 type alias Model =
     { audit : Page.Audit.Model
+    , discussion : Discussion.Model
     , home : Page.Home.Model
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
     , people : Page.People.Model
     , reports : Page.Reports.Model
     , search : Page.Search.Model
+    , work : Page.Work.Model
     }
 
 
 type Msg
     = AuditMsg Page.Audit.Msg
+    | DiscussionMsg Discussion.Msg
     | HomeMsg Page.Home.Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
     | PeopleMsg Page.People.Msg
     | ReportsMsg Page.Reports.Msg
     | SearchMsg Page.Search.Msg
+    | WorkMsg Page.Work.Msg
 
 
 type Out
@@ -64,7 +70,37 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init, search = Page.Search.init }
+
+
+{-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
+offer, and their portal pages): it follows the address and is drawn by them.
+-}
+discuss : Env -> Screen -> Model -> ( Model, Cmd Msg )
+discuss env screen model =
+    let
+        path =
+            if List.member screen [ ShowOrder, ShowPortalOrder ] then
+                Just ("orders/" ++ env.record)
+
+            else if List.member screen [ ShowQuotation, ShowPortalOffer ] then
+                Just ("quotations/" ++ env.record)
+
+            else
+                Nothing
+    in
+    Discussion.enter env.scope path model.discussion
+        |> Tuple.mapBoth (\d -> { model | discussion = d }) (Cmd.map DiscussionMsg)
+
+
+discussion : Context -> (Msg -> msg) -> Model -> { view : Html msg, count : Int }
+discussion ctx toMsg model =
+    { view = Discussion.view ctx model.discussion |> Html.map (DiscussionMsg >> toMsg), count = Discussion.count model.discussion }
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Discussion.isDirty model.discussion
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -75,6 +111,10 @@ enter env screen model =
         ShowHome ->
             Page.Home.enter env.scope model.home
                 |> (\( home, cmd ) -> Just ( { model | home = home }, Cmd.map HomeMsg cmd, Stay ))
+
+        ShowWork ->
+            Page.Work.enter env.scope model.work
+                |> (\( work, cmd ) -> Just ( { model | work = work }, Cmd.map WorkMsg cmd, Stay ))
 
         ShowAudit ->
             Page.Audit.enter env.scope env.query (again model.audit) |> auditDid model |> Just
@@ -179,6 +219,34 @@ update env msg model =
 
         PeopleMsg inner ->
             Page.People.update env.ctx env.scope inner model.people |> peopleDid model
+
+        DiscussionMsg inner ->
+            let
+                ( next, cmd, failure ) =
+                    Discussion.update env.ctx env.scope inner model.discussion
+            in
+            ( { model | discussion = next }, Cmd.map DiscussionMsg cmd, failure |> Maybe.map SignedOut |> Maybe.withDefault Stay )
+
+        WorkMsg inner ->
+            let
+                ( work, cmd, out ) =
+                    Page.Work.update env.locked env.ctx env.scope inner model.work
+            in
+            ( { model | work = work }
+            , Cmd.map WorkMsg cmd
+            , case out of
+                Page.Work.Stay ->
+                    Stay
+
+                Page.Work.CloseForm ->
+                    CloseForm
+
+                Page.Work.Open address ->
+                    Open address
+
+                Page.Work.SignedOut failure ->
+                    SignedOut failure
+            )
 
         HomeMsg inner ->
             let
@@ -285,6 +353,9 @@ target screen model =
         ShowInvoice ->
             Remote.toMaybe model.invoice |> Maybe.map (\invoice -> { kind = "invoices", record = invoice.id, revision = invoice.revision })
 
+        ShowWork ->
+            Page.Work.target model.work
+
         ShowMatching ->
             Page.Matching.target model.matching |> Maybe.map (\( id, revision ) -> { kind = "invoices", record = id, revision = revision })
 
@@ -298,6 +369,11 @@ Main open the record.
 decided : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg )
 decided env screen model =
     case screen of
+        ShowWork ->
+            Page.Work.decided env.scope model.work
+                |> Tuple.mapBoth (\work -> { model | work = work }) (Cmd.map WorkMsg)
+                |> Just
+
         ShowMatching ->
             Page.Matching.decided env.scope model.matching
                 |> Tuple.mapBoth (\matching -> { model | matching = matching }) (Cmd.map MatchingMsg)
@@ -325,8 +401,15 @@ overlays ctx screen model =
         ShowPeople ->
             Page.People.overlays ctx model.people |> List.map (Overlay.map PeopleMsg)
 
+        ShowWork ->
+            Page.Work.overlays ctx model.work |> List.map (Overlay.map WorkMsg)
+
         _ ->
-            []
+            if List.member screen [ ShowOrder, ShowQuotation, ShowPortalOffer, ShowPortalOrder ] then
+                Discussion.overlays ctx model.discussion |> List.map (Overlay.map DiscussionMsg)
+
+            else
+                []
 
 
 view : Context -> (Msg -> msg) -> Parts.Config msg -> (String -> String) -> Screen -> Model -> Html msg
@@ -334,6 +417,9 @@ view ctx toMsg config scope screen model =
     case screen of
         ShowHome ->
             Page.Home.view ctx model.home |> Html.map (HomeMsg >> toMsg)
+
+        ShowWork ->
+            Page.Work.view ctx (WorkMsg >> toMsg) config model.work
 
         ShowAudit ->
             Page.Audit.view ctx scope model.audit |> Html.map (AuditMsg >> toMsg)

@@ -20,7 +20,8 @@ module Route exposing
 {-| Fragment routes `#/{org}/...` (SPEC 9.3 keeps them): `parse`, `href` and `title`, with
 `parse (href route) == route` for every route of the table (RouteTest).
 
-    #/harbor/home                  Home         (the dashboard, H22; `#/harbor/work` reads the same until H26)
+    #/harbor/home                  Home         (the dashboard, H22)
+    #/harbor/work                  Work         (what waits for the person, H26)
     #/harbor/reports/sales         Report "sales"  (delivery and receivables too; `#/harbor/reports` is the first)
     #/harbor/search?q=beacon       Search       (every kind the person may read, H24)
     #/harbor/settings              Settings
@@ -46,6 +47,7 @@ import Url exposing (Url)
 
 type Page
     = Home
+    | Work
     | Report String
     | Search
     | Settings
@@ -84,6 +86,9 @@ forKind org name =
     case name of
         "home" ->
             Route org Home
+
+        "work" ->
+            Route org Work
 
         "portal" ->
             Route org Portal
@@ -174,7 +179,7 @@ pageOf segments =
             Home
 
         [ "work" ] ->
-            Home
+            Work
 
         [ "reports" ] ->
             Report "sales"
@@ -254,6 +259,9 @@ href route =
                 Home ->
                     "/home"
 
+                Work ->
+                    "/work"
+
                 Report name ->
                     "/reports/" ++ name
 
@@ -317,6 +325,9 @@ kind route =
     case route.page of
         Home ->
             "home"
+
+        Work ->
+            "work"
 
         Report name ->
             "report-" ++ name
@@ -386,6 +397,9 @@ title locale route =
     case route.page of
         Home ->
             Copy.kind locale "home"
+
+        Work ->
+            Copy.kind locale "work"
 
         Report name ->
             Copy.kind locale ("report-" ++ name)

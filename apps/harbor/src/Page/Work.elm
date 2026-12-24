@@ -1,0 +1,759 @@
+module Page.Work exposing (Model, Msg, Out(..), decided, enter, init, overlays, target, update, view)
+
+{-| Screen 38, My work (H26): what waits for the person as a work queue. `a` approves the selected item,
+`r` opens the form that returns it, `o` opens the record. An item that another person decided
+meanwhile stays on screen and says who decided it. Several approvals of one kind can be selected
+and approved together.
+-}
+
+import Api exposing (Failure)
+import Api.Finance as Finance
+import Api.Records exposing (Action)
+import Api.Work as Work exposing (Item, Outcome)
+import Browser.Dom as Dom
+import Command
+import Context exposing (Context)
+import Copy
+import Copy.Work as T
+import Dict exposing (Dict)
+import Html exposing (Html)
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.Checkbox as Checkbox
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
+import Klar.DescriptionList as DescriptionList
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Money as Money
+import Klar.Overlay as Overlay
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Klar.WorkQueue as WorkQueue
+import Page.Approval
+import Page.InvoiceParts as Parts
+import Route
+import Set exposing (Set)
+import Task
+
+
+type alias Model =
+    { items : Remote (List Item)
+    , more : Bool
+    , queue : WorkQueue.State
+    , held : Bool
+    , busy : Maybe String
+    , done : Maybe String
+    , failed : Maybe String
+    , outcomes : Dict String Outcome
+    , marks : Set String
+    , dialog : ConfirmDialog.State
+    , results : List Work.BulkLine
+    , sequence : Int
+    }
+
+
+type Msg
+    = QueueMsg WorkQueue.Msg
+    | Got (Result Failure Work.Answer)
+    | Approve String
+    | Approved Item (Result Failure ())
+    | GotOutcome String (Result Failure Outcome)
+    | Mark String Bool
+    | ClearMarks
+    | AskAll
+    | ApproveAll
+    | ApprovedAll (Result Failure (List Work.BulkLine))
+    | CancelAll
+    | DialogMsg ConfirmDialog.Msg
+    | DismissResults
+    | OpenItem String
+    | Focused
+
+
+type Out
+    = Stay
+    | CloseForm
+    | Open String
+    | SignedOut Failure
+
+
+type alias Scope =
+    String -> String
+
+
+queueId : String
+queueId =
+    "work-queue"
+
+
+init : Model
+init =
+    { items = Remote.NotAsked
+    , more = False
+    , queue = WorkQueue.init queueId
+    , held = False
+    , busy = Nothing
+    , done = Nothing
+    , failed = Nothing
+    , outcomes = Dict.empty
+    , marks = Set.empty
+    , dialog = ConfirmDialog.init "work-approve-dialog"
+    , results = []
+    , sequence = 0
+    }
+
+
+enter : Scope -> Model -> ( Model, Cmd Msg )
+enter scope model =
+    ( { model | items = Remote.refresh model.items }, Work.load scope Got )
+
+
+loaded : Model -> List Item
+loaded model =
+    Remote.toMaybe model.items |> Maybe.withDefault []
+
+
+selected : Model -> Maybe String
+selected model =
+    WorkQueue.selected Ids.string model.queue
+
+
+find : String -> Model -> Maybe Item
+find id model =
+    loaded model |> List.filter (\item -> item.id == id) |> List.head
+
+
+{-| The record a form on this page is about: the selected item and the revision on screen.
+-}
+target : Model -> Maybe { kind : String, record : String, revision : Int }
+target model =
+    selected model |> Maybe.andThen (\id -> find id model) |> Maybe.map (\item -> { kind = item.kind, record = item.id, revision = item.revision })
+
+
+{-| `locked`: a form with input is open, so the selection stays where it is.
+-}
+update : Bool -> Context -> Scope -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update locked ctx scope msg model =
+    case msg of
+        QueueMsg inner ->
+            let
+                ( queue, cmd ) =
+                    WorkQueue.update inner model.queue
+
+                next =
+                    { model | queue = queue, held = False }
+            in
+            if selected next == selected model then
+                ( { next | held = model.held }, Cmd.map QueueMsg cmd, Stay )
+
+            else if locked then
+                ( { model | held = True }, Cmd.none, Stay )
+
+            else
+                ( leaveDecided { next | failed = Nothing }, Cmd.map QueueMsg cmd, CloseForm )
+
+        Got (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, SignedOut failure )
+
+            else
+                ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+
+        Got (Ok answer) ->
+            got scope answer model
+
+        Approve id ->
+            case ( model.busy, find id model ) of
+                ( Nothing, Just item ) ->
+                    if canApprove model item && not locked then
+                        ( { model | busy = Just id, done = Nothing, failed = Nothing }
+                        , Work.approveItem scope (key ctx model [ item.id, String.fromInt item.revision ]) (T.approvedReason ctx.locale) item (Approved item)
+                        , CloseForm
+                        )
+
+                    else
+                        ( model, Cmd.none, Stay )
+
+                _ ->
+                    ( model, Cmd.none, Stay )
+
+        Approved item (Ok _) ->
+            let
+                ( next, cmd ) =
+                    goOn scope item.id { model | busy = Nothing, done = Just (T.approved ctx.locale item.number), sequence = model.sequence + 1 }
+            in
+            ( next, cmd, Stay )
+
+        Approved item (Err failure) ->
+            let
+                next =
+                    { model
+                        | busy = Nothing
+                        , sequence =
+                            if failure.status == 0 then
+                                model.sequence
+
+                            else
+                                model.sequence + 1
+                    }
+            in
+            if failure.status == 401 then
+                ( next, Cmd.none, SignedOut failure )
+
+            else if failure.status == 409 then
+                -- Somebody was here first: say who, and let the person go on by themselves.
+                ( next, Work.outcome scope item.id (GotOutcome item.id), Stay )
+
+            else
+                ( { next | failed = Just failure.message }, Cmd.none, Stay )
+
+        GotOutcome id result ->
+            case result of
+                Ok outcome ->
+                    ( { model | outcomes = Dict.insert id outcome model.outcomes, marks = Set.remove id model.marks }, Cmd.none, Stay )
+
+                Err failure ->
+                    ( { model | failed = Just failure.message }, Cmd.none, Stay )
+
+        Mark id on ->
+            ( { model
+                | marks =
+                    if on then
+                        Set.insert id model.marks
+
+                    else
+                        Set.remove id model.marks
+              }
+            , Cmd.none
+            , Stay
+            )
+
+        ClearMarks ->
+            ( { model | marks = Set.empty }, Cmd.none, Stay )
+
+        AskAll ->
+            ConfirmDialog.open "work-approve-marked" model.dialog
+                |> (\( dialog, cmd ) -> ( { model | dialog = dialog, results = [], done = Nothing }, Cmd.map DialogMsg cmd, Stay ))
+
+        ApproveAll ->
+            case marked model of
+                (first :: _) as items ->
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog }
+                    , Work.approveAll scope (key ctx model [ "all", String.fromInt (List.length items) ]) (T.approvedReason ctx.locale) first.kind items ApprovedAll
+                    , Stay
+                    )
+
+                [] ->
+                    ( model, Cmd.none, Stay )
+
+        ApprovedAll (Ok results) ->
+            let
+                ( dialog, dialogCmd ) =
+                    ConfirmDialog.close model.dialog
+
+                gone =
+                    List.filter .done results |> List.map .id
+
+                left =
+                    { model
+                        | dialog = dialog
+                        , results = results
+                        , marks = Set.empty
+                        , sequence = model.sequence + 1
+                        , items = Remote.map (List.filter (\item -> not (List.member item.id gone))) model.items
+                    }
+
+                ( next, cmd ) =
+                    enter scope (selectSomething left)
+            in
+            ( next, Cmd.batch [ Cmd.map DialogMsg dialogCmd, cmd ], CloseForm )
+
+        ApprovedAll (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, SignedOut failure )
+
+            else
+                ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Stay )
+
+        CancelAll ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, Stay )
+
+            else
+                ConfirmDialog.close model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Stay ))
+
+        DialogMsg inner ->
+            ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Stay ))
+
+        DismissResults ->
+            ( { model | results = [], done = Nothing }, Cmd.none, Stay )
+
+        OpenItem id ->
+            ( model, Cmd.none, find id model |> Maybe.map (\item -> Open (Route.href (Route.forRecord ctx.user.actor.org item.kind item.id))) |> Maybe.withDefault Stay )
+
+        Focused ->
+            ( model, Cmd.none, Stay )
+
+
+key : Context -> Model -> List String -> String
+key ctx model parts =
+    String.join "-" ([ ctx.keySeed, "work", ctx.user.actor.id ] ++ parts ++ [ String.fromInt model.sequence ])
+
+
+{-| A new answer. The selected item stays where it was when it is no longer in the answer, with who
+decided it: it must not vanish under the person's hands.
+-}
+got : Scope -> Work.Answer -> Model -> ( Model, Cmd Msg, Out )
+got scope answer model =
+    let
+        known id =
+            List.any (\item -> item.id == id) answer.items
+
+        vanished =
+            selected model
+                |> Maybe.andThen (\id -> find id model)
+                |> Maybe.andThen
+                    (\item ->
+                        if known item.id then
+                            Nothing
+
+                        else
+                            Just item
+                    )
+
+        place item =
+            loaded model |> List.map .id |> before item.id |> List.length
+
+        items =
+            case vanished of
+                Just item ->
+                    List.take (place item) answer.items ++ item :: List.drop (place item) answer.items
+
+                Nothing ->
+                    answer.items
+
+        next =
+            { model
+                | items = Remote.Loaded items
+                , more = answer.more
+                , marks = Set.filter known model.marks
+                , outcomes = Dict.filter (\id _ -> not (known id)) model.outcomes
+            }
+    in
+    ( selectSomething next
+    , case vanished of
+        Just item ->
+            if Dict.member item.id model.outcomes then
+                Cmd.none
+
+            else
+                Work.outcome scope item.id (GotOutcome item.id)
+
+        Nothing ->
+            Cmd.none
+    , Stay
+    )
+
+
+before : String -> List String -> List String
+before id ids =
+    case ids of
+        first :: rest ->
+            if first == id then
+                []
+
+            else
+                first :: before id rest
+
+        [] ->
+            []
+
+
+selectSomething : Model -> Model
+selectSomething model =
+    case selected model |> Maybe.andThen (\id -> find id model) of
+        Just _ ->
+            model
+
+        Nothing ->
+            { model | queue = WorkQueue.setSelected Ids.string (loaded model |> List.head |> Maybe.map .id) model.queue }
+
+
+{-| The person moved on: an item somebody else decided leaves the queue.
+-}
+leaveDecided : Model -> Model
+leaveDecided model =
+    { model | items = Remote.map (List.filter (\item -> not (Dict.member item.id model.outcomes) || Just item.id == selected model)) model.items }
+
+
+{-| An item is finished: the next one is selected (the one before it after the last), with the
+focus on its row so the next key goes to it, and the queue is asked for again.
+-}
+goOn : Scope -> String -> Model -> ( Model, Cmd Msg )
+goOn scope id model =
+    let
+        ids =
+            loaded model |> List.map .id
+
+        after =
+            List.drop (List.length (before id ids) + 1) ids |> List.head
+
+        next =
+            case after of
+                Just _ ->
+                    after
+
+                Nothing ->
+                    before id ids |> List.reverse |> List.head
+
+        ( asked, cmd ) =
+            enter scope
+                { model
+                    | items = Remote.map (List.filter (\item -> item.id /= id)) model.items
+                    , marks = Set.remove id model.marks
+                    , queue = WorkQueue.setSelected Ids.string next model.queue
+                }
+    in
+    ( asked, Cmd.batch [ cmd, next |> Maybe.map focusRow |> Maybe.withDefault Cmd.none ] )
+
+
+{-| -- KLAR GAP: WorkQueue has no command that moves the focus to the selected row after `setSelected`,
+so the row's id is written out here.
+-}
+focusRow : String -> Cmd Msg
+focusRow id =
+    Task.attempt (\_ -> Focused) (Dom.focus (queueId ++ "-item-" ++ id))
+
+
+{-| A form of the selected item (return it, start a task) is saved: on to the next item.
+-}
+decided : Scope -> Model -> ( Model, Cmd Msg )
+decided scope model =
+    case selected model of
+        Just id ->
+            goOn scope id { model | done = Nothing }
+
+        Nothing ->
+            enter scope model
+
+
+isApproval : Item -> Bool
+isApproval item =
+    item.why == "approve"
+
+
+canApprove : Model -> Item -> Bool
+canApprove model item =
+    isApproval item && not (Dict.member item.id model.outcomes)
+
+
+marked : Model -> List Item
+marked model =
+    loaded model |> List.filter (\item -> Set.member item.id model.marks && canApprove model item)
+
+
+view : Context -> (Msg -> msg) -> Parts.Config msg -> Model -> Html msg
+view ctx toMsg config model =
+    let
+        locale =
+            ctx.locale
+
+        rejectOf id =
+            find id model
+                |> Maybe.andThen (\item -> actionOf "reject" item)
+                |> Maybe.map (Command.OpenAction >> config.command)
+                |> Maybe.withDefault config.noOp
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view [ PageHeader.title (T.work locale), PageHeader.subtitle (T.intro locale) ]
+        , notices ctx toMsg model
+        , markedBar ctx toMsg model
+        , if Remote.toMaybe model.items == Just [] then
+            Alert.view [ Alert.tone Theme.Success, Alert.id "work-empty", Alert.settings ctx.settings ] (T.empty locale)
+
+          else
+            WorkQueue.view (QueueMsg >> toMsg)
+                [ WorkQueue.searchable
+                , WorkQueue.settings ctx.settings
+                , WorkQueue.onRetry config.refresh
+                , WorkQueue.meta (meta ctx model)
+                , WorkQueue.onKey
+                    [ { keys = Shortcut.char 'a', label = T.approve locale, onPress = Approve >> toMsg }
+                    , { keys = Shortcut.char 'r', label = T.reject locale, onPress = rejectOf }
+                    , { keys = Shortcut.char 'o', label = T.open locale, onPress = OpenItem >> toMsg }
+                    ]
+                ]
+                { label = T.queue locale
+                , items = model.items
+                , ids = Ids.string
+                , id = .id
+                , title = name
+                , summary = \item -> T.why locale item.why ++ " · " ++ firstOf item.party item.title
+                , detail = detail ctx toMsg config model
+                }
+                model.queue
+        , if model.more then
+            Text.caption (T.more locale)
+
+          else
+            Html.text ""
+        ]
+
+
+name : Item -> String
+name item =
+    firstOf item.number item.title
+
+
+firstOf : String -> String -> String
+firstOf a b =
+    if a == "" then
+        b
+
+    else
+        a
+
+
+money : Locale -> Item -> String
+money locale item =
+    Money.toString locale (Finance.money item.currency item.amount)
+
+
+meta : Context -> Model -> Item -> List { text : String, tone : Maybe Theme.Tone }
+meta ctx model item =
+    List.concat
+        [ [ { text = Copy.kind ctx.locale item.kind, tone = Nothing } ]
+        , if item.amount == 0 then
+            []
+
+          else
+            [ { text = money ctx.locale item, tone = Nothing } ]
+        , [ { text = T.age ctx.locale item.age
+            , tone =
+                if item.age > 3 then
+                    Just Theme.Warning
+
+                else
+                    Nothing
+            }
+          ]
+        , if Set.member item.id model.marks then
+            [ { text = T.marked ctx.locale, tone = Just Theme.Info } ]
+
+          else
+            []
+        ]
+
+
+notices : Context -> (Msg -> msg) -> Model -> Html msg
+notices ctx toMsg model =
+    let
+        refused =
+            List.filter (.done >> not) model.results
+    in
+    if not (List.isEmpty model.results) then
+        Alert.view
+            [ Alert.tone
+                (if List.isEmpty refused then
+                    Theme.Success
+
+                 else
+                    Theme.Warning
+                )
+            , Alert.id "work-results"
+            , Alert.polite
+            , Alert.onDismiss (toMsg DismissResults)
+            , Alert.settings ctx.settings
+            ]
+            (T.results ctx.locale { done = List.length model.results - List.length refused, refused = List.length refused }
+                :: List.map (\line -> line.title ++ ": " ++ line.reason) refused
+                |> String.join ". "
+            )
+
+    else
+        case model.done of
+            Just text ->
+                Alert.view [ Alert.tone Theme.Success, Alert.id "work-done", Alert.polite, Alert.onDismiss (toMsg DismissResults), Alert.settings ctx.settings ] text
+
+            Nothing ->
+                Html.text ""
+
+
+{-| -- KLAR GAP: a WorkQueue row takes no checkbox, so items are selected from the detail pane and the selection is
+summed up in a bar above the queue.
+-}
+markedBar : Context -> (Msg -> msg) -> Model -> Html msg
+markedBar ctx toMsg model =
+    let
+        items =
+            marked model
+
+        oneKind =
+            List.map .kind items |> Set.fromList |> Set.size |> (==) 1
+    in
+    if List.isEmpty items then
+        Html.text ""
+
+    else
+        Layout.row [ Layout.gap 3, Layout.wrap ]
+            [ Text.strong (T.markedCount ctx.locale (List.length items) ++ " · " ++ total ctx.locale items)
+            , Button.view
+                [ Button.primary
+                , Button.id "work-approve-marked"
+                , Button.disabled (not oneKind)
+                , Button.onClick (toMsg AskAll)
+                , Button.settings ctx.settings
+                ]
+                (T.approveMarked ctx.locale)
+            , Button.view [ Button.ghost, Button.id "work-clear-marked", Button.onClick (toMsg ClearMarks), Button.settings ctx.settings ] (T.clearMarked ctx.locale)
+            , if oneKind then
+                Html.text ""
+
+              else
+                Text.caption (T.oneKind ctx.locale)
+            ]
+
+
+{-| The sum per currency: "NOK 12 000.00 + EUR 300.00".
+-}
+total : Locale -> List Item -> String
+total locale items =
+    List.map .currency items
+        |> Set.fromList
+        |> Set.toList
+        |> List.map
+            (\currency ->
+                List.filter (\item -> item.currency == currency) items |> List.map .amount |> List.sum |> Finance.money currency |> Money.toString locale
+            )
+        |> String.join " + "
+
+
+actionOf : String -> Item -> Maybe Action
+actionOf id item =
+    List.filter (\action -> action.id == id) item.actions |> List.head
+
+
+detail : Context -> (Msg -> msg) -> Parts.Config msg -> Model -> Item -> Html msg
+detail ctx toMsg config model item =
+    let
+        locale =
+            ctx.locale
+
+        outcome =
+            Dict.get item.id model.outcomes
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ Text.heading (item.title |> orNumber item.number)
+        , if model.held then
+            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "work-held", Alert.settings ctx.settings ] (T.formOpen locale)
+
+          else
+            Html.text ""
+        , case outcome of
+            Just decision ->
+                Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "work-decided", Alert.settings ctx.settings ]
+                    (T.alreadyDecided locale { by = decision.by, action = decision.action, at = Date.posixFromIso decision.at |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault decision.at })
+
+            Nothing ->
+                Html.text ""
+        , case model.failed of
+            Just message ->
+                Alert.view [ Alert.tone Theme.Danger, Alert.id "work-failed", Alert.settings ctx.settings ] message
+
+            Nothing ->
+                Html.text ""
+        , Layout.row [ Layout.gap 2, Layout.wrap ]
+            ((if outcome /= Nothing then
+                []
+
+              else
+                List.map (actionButton ctx toMsg config model item) item.actions
+             )
+                ++ [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord ctx.user.actor.org item.kind item.id))) (T.open locale) ]
+            )
+        , config.editor
+        , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]
+            (List.filterMap identity
+                [ Just (DescriptionList.text (T.reason locale) (T.why locale item.why))
+                , fact (T.party locale) item.party
+                , if item.amount == 0 then
+                    Nothing
+
+                  else
+                    fact (T.amount locale) (money locale item)
+                , fact (T.due locale) item.due
+                , fact (T.waited locale) (T.age locale item.age)
+                ]
+            )
+        , if canApprove model item then
+            Checkbox.view
+                [ Checkbox.id "work-mark"
+                , Checkbox.label (T.mark locale)
+                , Checkbox.checked (Set.member item.id model.marks)
+                , Checkbox.onCheck (Mark item.id >> toMsg)
+                ]
+
+          else
+            Html.text ""
+        , item.approval |> Maybe.map (Page.Approval.view ctx) |> Maybe.withDefault (Html.text "")
+        ]
+
+
+orNumber : String -> String -> String
+orNumber number title =
+    if number == "" || String.contains number title then
+        title
+
+    else
+        number ++ " · " ++ title
+
+
+fact : String -> String -> Maybe (DescriptionList.Item msg)
+fact label value =
+    if value == "" then
+        Nothing
+
+    else
+        Just (DescriptionList.text label value)
+
+
+{-| Approve is one press; every other action opens the server's own form under the buttons.
+-}
+actionButton : Context -> (Msg -> msg) -> Parts.Config msg -> Model -> Item -> Action -> Html msg
+actionButton ctx toMsg config model item action =
+    Button.view
+        ((if action.id == "approve" then
+            [ Button.primary, Button.loading (model.busy == Just item.id), Button.onClick (toMsg (Approve item.id)) ]
+
+          else
+            [ Button.secondary, Button.onClick (config.command (Command.OpenAction action)) ]
+         )
+            ++ [ Button.id ("work-" ++ action.id), Button.disabled config.blocked, Button.settings ctx.settings ]
+        )
+        action.label
+
+
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays ctx model =
+    let
+        items =
+            marked model
+    in
+    [ ConfirmDialog.view DialogMsg
+        [ ConfirmDialog.message (T.approveAsk ctx.locale (List.length items) (total ctx.locale items))
+        , ConfirmDialog.consequences (List.map (\item -> name item ++ ", " ++ item.party ++ ": " ++ money ctx.locale item) items)
+        , ConfirmDialog.confirmLabel (T.approveMarked ctx.locale)
+        , ConfirmDialog.onConfirm ApproveAll
+        , ConfirmDialog.onCancel CancelAll
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.dialog
+        (T.approveMarked ctx.locale)
+    ]

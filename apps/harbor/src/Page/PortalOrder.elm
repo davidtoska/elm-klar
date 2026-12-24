@@ -79,7 +79,7 @@ siteDecoder =
         |> andMap (D.field "shipments" (D.list (D.map4 Shipment (D.field "number" D.string) (D.field "status" D.string) (D.field "quantity" D.int) (D.field "due" D.string))))
 
 
-view : Context -> { refresh : msg, noOp : msg } -> Remote Order -> Html msg
+view : Context -> { refresh : msg, noOp : msg, discussion : Html msg } -> Remote Order -> Html msg
 view ctx config order =
     let
         locale =
@@ -95,7 +95,7 @@ view ctx config order =
         ]
 
 
-body : Context -> { a | noOp : msg } -> Order -> List (Html msg)
+body : Context -> { a | noOp : msg, discussion : Html msg } -> Order -> List (Html msg)
 body ctx config order =
     let
         locale =
@@ -109,6 +109,7 @@ body ctx config order =
     , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
     , Text.heading (P.sitesTitle locale)
     , Layout.stack [ Layout.gap 4 ] (List.map (siteCard ctx config) order.sites)
+    , config.discussion
     ]
 
 

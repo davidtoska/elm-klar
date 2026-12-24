@@ -144,6 +144,11 @@ liveDid ( live, cmd, out ) model =
 
 refresh : Model -> ( Model, Cmd Msg )
 refresh model =
+    loadPage model |> PagesUpdate.discuss
+
+
+loadPage : Model -> ( Model, Cmd Msg )
+loadPage model =
     case currentUser model of
         Nothing ->
             ( model, Cmd.none )
