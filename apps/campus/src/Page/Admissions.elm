@@ -623,7 +623,9 @@ view context model =
                     []
                 )
                     ++ (if Context.can context "admissions.write" then
-                            [ Button.view [ Button.primary, Button.id "application-new", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.ApplicationNew)), Button.settings settings ] (text locale "Ny søknad" "New application") ]
+                            [ Button.view [ Button.id "applications-import", Button.icon Icon.upload, Button.href (Link.internal (Route.href Route.AdmissionsImport)), Button.settings settings ] (text locale "Importer" "Import")
+                            , Button.view [ Button.primary, Button.id "application-new", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.ApplicationNew)), Button.settings settings ] (text locale "Ny søknad" "New application")
+                            ]
 
                         else
                             []

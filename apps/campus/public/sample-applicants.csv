@@ -1,0 +1,6 @@
+firstName,lastName,dateOfBirth,yearLevel,currentSchool,guardianName,guardianEmail,guardianPhone,source
+Tuva,Lindqvist,2014-03-12,8,Hop skole,Erik Lindqvist,erik.lindqvist@example.test,+47 400 10 001,web
+Noor,Haddad,2014-08-02,8,"Minde skole, Bergen",Layla Haddad,layla.haddad@example.test,,fair
+Oskar,Vik,,8,Landås skole,Grete Vik,grete.vik@example.test,,web
+Hedda,Myhre,2012-05-20,7,Slåtthaug skole,Jon Myhre,,+47 400 10 004,referral
+Samuel,Okoro,2012-11-30,10,Bergen International,Grace Okoro,grace.okoro@example.test,,web

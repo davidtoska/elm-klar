@@ -85,6 +85,9 @@ title locale route =
         Route.AdmissionsRanking ->
             Locale.pick locale { nb = "Rangering", en = "Applicant ranking" }
 
+        Route.AdmissionsImport ->
+            Locale.pick locale { nb = "Importer søkere", en = "Import applicants" }
+
         Route.ApplicationNew ->
             Locale.pick locale { nb = "Ny søknad", en = "New application" }
 

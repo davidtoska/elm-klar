@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Slice S33 (an optional extension, server and client): import of applicants from CSV at `/admissions/import`; the sample file is `public/sample-applicants.csv` (two of its five rows are wrong on purpose). Server: `server/import.go`, `TestImportPreviewFlagsDuplicates` and `TestImportAllOrNothing`. Client: `Page.AdmissionsImport`. Tests: browser J21 (2 cases) in `scripts/browser-import.test.mjs`.
+
 Slice S31 (an optional extension, server and client): the billing run, reminders, credit notes, the fee documents, the fee report and the portal tab. Server: `server/billing.go`, `server/fees_follow.go`, `server/fees_report.go`, 8 Go tests in `billing_test.go`. Client: `Page.BillingRun`, `Page.FeesReport`, `Page.PrintFees`, `Api.Billing`; credit and reminder in `Page.Invoice` and `Page.Invoices`; `FeesTab` in `Page.PortalChild`. Tests: browser J19 second half (5 cases) in `scripts/browser-billing.test.mjs`. Not built: payment plans, and money to get back.
 
 Slice S30 (an optional extension, server and client): invoices and payments, and the role bursar. Server: migration 16 (`server/fees_schema.go`), `server/fees.go` (reads), `server/fees_write.go`, `server/seed_fees.go`, 12 Go tests in `fees_test.go`. Client: `Page.Fees` is the one page Main knows; behind it `Invoices`, `Invoice` (with `InvoiceActionSpec`), `InvoiceForm` (with `InvoiceSpec`, a function of the currency), `Payments` and `FeeItems`; `FeesTab` on a student and a guardian; `Api.Fees`, `Copy.Fees`. Tests: `tests/FeesTest.elm`, browser J19 first half (7 cases) in `scripts/browser-fees.test.mjs`.

@@ -24,6 +24,7 @@ import Navigation
 import Page.AbsenceLog
 import Page.Admin
 import Page.Admissions
+import Page.AdmissionsImport
 import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
@@ -409,6 +410,16 @@ update msg model =
 
         ( AdmissionsMsg inner, AdmissionsPage page ) ->
             withContext model (\context -> embed AdmissionsPage AdmissionsMsg (Page.Admissions.update context inner page) model)
+
+        ( AdmissionsImportMsg inner, AdmissionsImportPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.AdmissionsImport.update context inner page
+                    in
+                    embed AdmissionsImportPage AdmissionsImportMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "admissions-import" (Page.AdmissionsImport.isDirty next) model.guard }
+                )
 
         ( ApplicationFormMsg inner, ApplicationFormPage page ) ->
             withContext model

@@ -411,6 +411,9 @@ verbName locale verb =
         "delete" ->
             say locale "slettet" "deleted"
 
+        "import" ->
+            say locale "importert" "imported"
+
         "withdraw" ->
             say locale "avsluttet" "withdrawn"
 

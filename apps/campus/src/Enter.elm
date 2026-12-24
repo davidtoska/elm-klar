@@ -19,6 +19,7 @@ import Navigation
 import Page.AbsenceLog
 import Page.Admin
 import Page.Admissions
+import Page.AdmissionsImport
 import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
@@ -201,7 +202,7 @@ switched session model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "application-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "gradebook-setup" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "application-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "admissions-import" False |> LeaveGuard.setDirty "gradebook-setup" False |> LeaveGuard.setDirty "gradebook" False |> LeaveGuard.setDirty "close-term" False |> LeaveGuard.setDirty "invoice-form" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -422,6 +423,9 @@ enter model =
 
                     Route.AdmissionsRanking ->
                         admissions context nonce True model |> openWith AdmissionsPage AdmissionsMsg open
+
+                    Route.AdmissionsImport ->
+                        Page.AdmissionsImport.init context nonce |> openWith AdmissionsImportPage AdmissionsImportMsg open
 
                     Route.ApplicationNew ->
                         Page.ApplicationForm.init context nonce Nothing |> openWith ApplicationFormPage ApplicationFormMsg open

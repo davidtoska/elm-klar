@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Invoices, InvoiceNew, InvoiceEdit 3, InvoiceDetail 3, Payments, FeeItems, BillingRun, FeesReport, PrintInvoice 3, PrintStatement 3, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, TermCalendar, Cover, Registers, Register 5, Notices, NoticeNew, AbsenceLog, Followups, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Admissions, AdmissionsRanking, ApplicationNew, AdmissionsImport, ApplicationEdit 6, Search, Portal, PortalChild 4, PortalAbsence, PortalMessages, Messages, MessageNew, MessageDetail 7, Invoices, InvoiceNew, InvoiceEdit 3, InvoiceDetail 3, Payments, FeeItems, BillingRun, FeesReport, PrintInvoice 3, PrintStatement 3, Settings, NotFound ]
 
 
 suite : Test

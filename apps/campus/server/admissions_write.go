@@ -27,66 +27,71 @@ type applicationIn struct {
 // stage Applied on: a date of birth and a way to reach a guardian.
 func (c *Ctx) admissionFields(in *applicationIn, needsContact bool) error {
 	v := c.Fields()
+	c.checkApplication(in, needsContact, func(field, en, nb string) { v.Add(field, en, nb) })
+	return v.Err()
+}
+
+// checkApplication is the rules of admissionFields, told one by one to add: the import has them per row.
+func (c *Ctx) checkApplication(in *applicationIn, needsContact bool, add func(field, en, nb string)) {
 	for _, f := range []*string{&in.FirstName, &in.LastName, &in.CurrentSchool, &in.GuardianName, &in.GuardianEmail, &in.GuardianPhone} {
 		*f = strings.TrimSpace(*f)
 	}
 	for field, val := range map[string]string{"firstName": in.FirstName, "lastName": in.LastName} {
 		if val == "" {
-			v.Add(field, "Required.", "Må fylles ut.")
+			add(field, "Required.", "Må fylles ut.")
 		}
 	}
 	for field, val := range map[string]string{"firstName": in.FirstName, "lastName": in.LastName, "currentSchool": in.CurrentSchool, "guardianName": in.GuardianName} {
 		if len([]rune(val)) > 120 {
-			v.Add(field, "At most 120 characters.", "Høyst 120 tegn.")
+			add(field, "At most 120 characters.", "Høyst 120 tegn.")
 		}
 	}
 	var starts string
 	if err := c.DB.QueryRow(`SELECT y.starts_on FROM intakes i JOIN academic_years y ON y.id=i.academic_year_id WHERE i.academic_year_id=? AND i.year_level=?`, in.IntakeYearID, in.YearLevel).Scan(&starts); err != nil {
-		v.Add("yearLevel", "This intake takes no applications for that year level.", "Dette opptaket tar ikke imot søknader til trinnet.")
+		add("yearLevel", "This intake takes no applications for that year level.", "Dette opptaket tar ikke imot søknader til trinnet.")
 	}
 	if in.DateOfBirth != nil && strings.TrimSpace(*in.DateOfBirth) == "" {
 		in.DateOfBirth = nil
 	}
 	if in.DateOfBirth == nil {
 		if needsContact {
-			v.Add("dateOfBirth", "Give the date of birth.", "Oppgi fødselsdatoen.")
+			add("dateOfBirth", "Give the date of birth.", "Oppgi fødselsdatoen.")
 		}
 	} else if birth, err := time.Parse("2006-01-02", *in.DateOfBirth); err != nil {
-		v.Add("dateOfBirth", "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
+		add("dateOfBirth", "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
 	} else if day1, err := time.Parse("2006-01-02", starts); err == nil {
 		if age := ageOn(birth, day1); age < 11 || age > 21 {
-			v.Add("dateOfBirth", "The student must be 11 to 21 years old when the year starts.", "Eleven må være 11 til 21 år når skoleåret starter.")
+			add("dateOfBirth", "The student must be 11 to 21 years old when the year starts.", "Eleven må være 11 til 21 år når skoleåret starter.")
 		}
 	}
 	if in.GuardianEmail != "" {
 		if _, err := mail.ParseAddress(in.GuardianEmail); err != nil {
-			v.Add("guardianEmail", "Not an email address.", "Ikke en e-postadresse.")
+			add("guardianEmail", "Not an email address.", "Ikke en e-postadresse.")
 		}
 	}
 	if len([]rune(in.GuardianPhone)) > 40 {
-		v.Add("guardianPhone", "At most 40 characters.", "Høyst 40 tegn.")
+		add("guardianPhone", "At most 40 characters.", "Høyst 40 tegn.")
 	}
 	if needsContact {
 		if in.GuardianName == "" {
-			v.Add("guardianName", "Give the guardian's name.", "Oppgi navnet på den foresatte.")
+			add("guardianName", "Give the guardian's name.", "Oppgi navnet på den foresatte.")
 		}
 		if in.GuardianEmail == "" && in.GuardianPhone == "" {
-			v.Add("guardianEmail", "Give an email address or a phone number.", "Oppgi en e-postadresse eller et telefonnummer.")
+			add("guardianEmail", "Give an email address or a phone number.", "Oppgi en e-postadresse eller et telefonnummer.")
 		}
 	}
 	if !contains(applicationSources, in.Source) {
-		v.Add("source", "Choose where the application came from.", "Velg hvor søknaden kom fra.")
+		add("source", "Choose where the application came from.", "Velg hvor søknaden kom fra.")
 	}
 	if in.SiblingOf != nil {
 		var n int
 		_ = c.DB.QueryRow(`SELECT count(*) FROM students WHERE id=?`, *in.SiblingOf).Scan(&n)
 		if n == 0 {
-			v.Add("siblingOf", "Unknown student.", "Ukjent elev.")
+			add("siblingOf", "Unknown student.", "Ukjent elev.")
 		}
 	} else if in.Source == "sibling" {
-		v.Add("siblingOf", "Choose the sibling who goes here.", "Velg søskenet som går her.")
+		add("siblingOf", "Choose the sibling who goes here.", "Velg søskenet som går her.")
 	}
-	return v.Err()
 }
 
 func (c *Ctx) applicationEvent(id int64, from, to, note string) error {

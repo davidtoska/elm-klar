@@ -17,6 +17,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Page.AbsenceLog
 import Page.Admin
 import Page.Admissions
+import Page.AdmissionsImport
 import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
@@ -98,6 +99,7 @@ type Page
     | TermCalendarPage Page.TermCalendar.Model
     | AdmissionsPage Page.Admissions.Model
     | ApplicationFormPage Page.ApplicationForm.Model
+    | AdmissionsImportPage Page.AdmissionsImport.Model
     | CloseTermPage Page.CloseTerm.Model
     | ReportCardsPage Page.ReportCards.Model
     | ReportCardPage Page.ReportCard.Model
@@ -178,6 +180,7 @@ type Msg
     | TermCalendarMsg Page.TermCalendar.Msg
     | AdmissionsMsg Page.Admissions.Msg
     | ApplicationFormMsg Page.ApplicationForm.Msg
+    | AdmissionsImportMsg Page.AdmissionsImport.Msg
     | CloseTermMsg Page.CloseTerm.Msg
     | ReportCardsMsg Page.ReportCards.Msg
     | ReportCardMsg Page.ReportCard.Msg

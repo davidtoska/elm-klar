@@ -21,6 +21,7 @@ import Klar.Theme as Theme
 import Page.AbsenceLog
 import Page.Admin
 import Page.Admissions
+import Page.AdmissionsImport
 import Page.ApplicationForm
 import Page.Approvals
 import Page.AttendanceReport
@@ -311,6 +312,9 @@ viewOpen model context =
 
         ( _, AdmissionsPage page ) ->
             Html.map AdmissionsMsg (Page.Admissions.view context page)
+
+        ( _, AdmissionsImportPage page ) ->
+            Html.map AdmissionsImportMsg (Page.AdmissionsImport.view context page)
 
         ( _, ApplicationFormPage page ) ->
             Html.map ApplicationFormMsg (Page.ApplicationForm.view context page)

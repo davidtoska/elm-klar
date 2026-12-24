@@ -151,6 +151,8 @@ func (s *Server) routes() {
 	a.Route("PUT /api/intakes", "school.settings", handle(s.intakePut))
 	a.Route("GET /api/applications", "admissions.read", handle(s.applicationsBoard))
 	a.Route("POST /api/applications", "admissions.write", handle(s.applicationCreate))
+	a.Query("POST /api/applications/import/preview", "admissions.write", handle(s.importPreview))
+	a.Route("POST /api/applications/import", "admissions.write", handle(s.importApplicants))
 	a.Route("GET /api/applications/{id}", "admissions.read", handle(s.applicationGet))
 	a.Route("PUT /api/applications/{id}", "admissions.write", handle(s.applicationUpdate))
 	a.Route("POST /api/applications/{id}/move", "admissions.write", handle(s.applicationMove))

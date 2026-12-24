@@ -64,6 +64,7 @@ type Route
     | Admissions
     | AdmissionsRanking
     | ApplicationNew
+    | AdmissionsImport
     | ApplicationEdit Int
     | Portal
     | PortalChild Int
@@ -262,6 +263,9 @@ permission route =
         ApplicationNew ->
             Just "admissions.write"
 
+        AdmissionsImport ->
+            Just "admissions.write"
+
         ApplicationEdit _ ->
             Just "admissions.write"
 
@@ -344,6 +348,9 @@ section route =
             Admissions
 
         ApplicationNew ->
+            Admissions
+
+        AdmissionsImport ->
             Admissions
 
         ApplicationEdit _ ->
@@ -444,6 +451,9 @@ toString route =
 
         ApplicationNew ->
             "admissions/new"
+
+        AdmissionsImport ->
+            "admissions/import"
 
         ApplicationEdit id ->
             "admissions/" ++ String.fromInt id ++ "/edit"
@@ -665,6 +675,7 @@ parser =
         , Parser.map Admissions (Parser.s "admissions")
         , Parser.map AdmissionsRanking (Parser.s "admissions" </> Parser.s "ranking")
         , Parser.map ApplicationNew (Parser.s "admissions" </> Parser.s "new")
+        , Parser.map AdmissionsImport (Parser.s "admissions" </> Parser.s "import")
         , Parser.map ApplicationEdit (Parser.s "admissions" </> Parser.int </> Parser.s "edit")
         , Parser.map Courses (Parser.s "courses")
         , Parser.map CourseNew (Parser.s "courses" </> Parser.s "new")

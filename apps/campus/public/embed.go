@@ -3,5 +3,5 @@ package public
 
 import "embed"
 
-//go:embed *.html *.js *.css
+//go:embed *.html *.js *.css *.csv
 var Files embed.FS

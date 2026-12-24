@@ -70,7 +70,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 40 | Correct and reissue (S34; a drawer on `/report-cards/:id`, `reportcard.publish`): pick a line of a published card, give the right mark, percent and comment, and a reason; the page goes to the new card. `/print/report-cards?term&group` prints every card of a group, one per page; `/print/transcript/:id` prints all closed terms of a student with credits (the office and the homeroom teacher). "Undo" in the toast after a bulk excuse, and "Undo the bulk change" on its audit entry | built |
 | 36 | Invoices and payments (S30; `fees.read`, changes with `fees.write`): `/fees/invoices` (sums per currency over every match, "Show" and "Currency" filters in the address, search on number, KID, student and payer, CSV, issue the selected drafts), `/fees/invoices/new` and `/:id/edit` (lines from the price list or written by hand, the total as it is typed), `/fees/invoices/:id` (sums, `StateMachine`, lines, payments, history; Issue, Record payment at most what is open, Reverse and Void with a reason), `/fees/payments`, `/fees/items` (the price list). Fees tab on a student and on a guardian; a balance column in both lists; two tiles on the start page | built |
 | 37 | Billing run, fee report and fee documents (S31): `/fees/billing-run` (`fees.run`; a `Stepper` of three steps: term and year levels, the server's preview, the result), `/reports/fees` (`fees.read`; one currency at a time, open by age and year level as a stacked chart and a table, collected per month, CSV), `/print/invoice/:id` (also a credit note; a guardian prints an own invoice), `/print/statement/:guardianId`. On an invoice: Credit, and Send reminder when it is overdue; in the list the overdue selection, or every match, is reminded together. The portal has a Fees tab on each child | built |
-| 39 | Extension: import applicants | planned |
+| 39 | Import applicants (S33): `/admissions/import` (`admissions.write`), from "Import" on the admissions page: a CSV file, the server's reading of it in a `DataGrid` with what is wrong in each cell, "Check again", and the import of all rows or none | built |
 
 ## Data model (migrations 1 to 3)
 
@@ -142,6 +142,12 @@ the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school z
 - Credit note: an invoice of kind `credit` with negative lines, its own number and status `paid`, linked to the
   original, whose `credited_minor` grows. At most what is open, so a payer never has money to get back; to credit a
   paid invoice the payment is reversed first. Credit notes count with their minus in the sums of the list.
+- Import of applicants (S33): at most 512 KiB and 300 rows; comma or semicolon; the headings of
+  `public/sample-applicants.csv` or their Norwegian names, in any order; an unknown, repeated or missing heading and a
+  ragged line refuse the file (422 `csv`). A row has the rules of an application in the stage Applied. An applicant with the same
+  first name, last name and birth date in the same intake, or earlier in the file, is a problem. `sibling` is refused as
+  a source, since a file cannot name the sibling. Any problem at import answers 422 with `rows.<index>.<column>` and
+  nothing is written.
 - The portal shows a guardian the invoices billed to that guardian: no drafts, no void ones, nothing of the other parent.
 
 ## HTTP API (`/api`)
@@ -170,6 +176,7 @@ one transaction with an audit row and replay the stored answer for the same key.
 | POST | `/api/invoices/remind` (`{ids}`, or `{matching: true, except}` with the list's query in the address; answers `{sent, recentlyReminded, notOverdue}`), `/api/invoices/{id}/credit` (`{version, reason, lines: [{description, amountMinor}]}`) | fees.write |
 | GET | `/api/reports/fees?currency` (+ `.csv`), `/api/invoices/{id}/document` | fees.read |
 | GET | `/api/portal/children/{id}/invoices`, `/api/portal/invoices/{id}` | portal.read (own) |
+| POST | `/api/applications/import/preview` (`{intakeYearId, csv}` or `{intakeYearId, rows}`; writes nothing; answers the rows with their problems), `/api/applications/import` (`{intakeYearId, rows}` answers `{created, numbers}`) | admissions.write |
 | GET | `/api/intakes`, `/api/applications?intake&yearLevel` (the board, at most 200 cards), `/api/applications/{id}` | admissions.read |
 | PUT | `/api/intakes` (places, never under those taken) | school.settings |
 | POST, PUT | `/api/applications`, `/api/applications/{id}`, `/{id}/move`, `/{id}/documents` (409 `invalidTransition`, `columnFull`, `noPlaces`; offers and refusals also need admissions.decide) | admissions.write |

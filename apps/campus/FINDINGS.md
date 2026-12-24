@@ -297,3 +297,10 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - A guardian gets no notification (they are for staff), only the message. The seed's Kari has the invoices of the children she pays for.
 - KLAR GAP: `Layout.width` on a child of a `Layout.stack` becomes a height (a flex basis in a column), and 320 px of empty page followed the field. It stands in a `Layout.row` here.
 - KLAR GAP: in `Klar.Chart` the labels of a bar chart with twelve long categories move away from their bars at the edges ("January 2026" stood under February). Short names ("Jan 2026") fit.
+
+## S33 notes (import of applicants)
+
+- The grid holds every cell as text, also dates and year levels: a wrong value from the file has to stay visible, and a `date` column would show it empty. The server judges it.
+- `Grid.rejected` fits the "check again" loop well: `revertAll`, new rows, `rejected`. It does not count against the page's own rule "changed since the check", which is `Grid.changes` not being empty.
+- KLAR GAP: a `Klar.DataGrid` column has no width. A line number of two digits took 192 px, and two pinned columns covered all of a 390 px screen. The line number stands last here, and nothing is pinned on a narrow screen.
+- Found on the way: `cleanGuard` in Enter forgot three forms (invoice, gradebook, close term), so leaving one of them without saving could ask again on the next page. Fixed.
