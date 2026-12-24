@@ -1981,7 +1981,7 @@ Order. Lanes take the first open slice whose needs are met, top to bottom.
   S2-S23, X1 and X10 `[x]` take optional slices. After it: an open required slice
   first, then Z1, then Z2.
 
-- [~] d5973774 (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, `go test -short` 69 s of 20 on a busy machine) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
+- [~] d5973774 (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, which no app can meet without a minifier; `go test -short` 36 to 56 s of 20 on a busy machine after 51d0791f, to be measured on a quiet one) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
   measurements need a machine without lanes.
   Run 1 (a lane, any run after G): `scripts/perf.mjs`; `TestListBudgets`,
   `TestDefaultListsUseIndexes`, `TestStepBudget` beside `TestFullSeedBudget`, all gated
@@ -2001,7 +2001,7 @@ Order. Lanes take the first open slice whose needs are met, top to bottom.
   COMMON 2.6 (the two reports included) is met or listed as open with the number;
   `main.js` is 3.5 MB or less; `go test ./server -short` takes 20 s or less alone.
 
-- [ ] Z2 Measure against the bar and close gaps (opus). Needs Z1 `[x]`, or Z1 `[~]`
+- [x] 51d0791f (24 Dec: README "Against the bar" with a number or a "no" for each line, tour, last-24-hours table; browser-roles 4/4 over 47 addresses; 30 minutes of --simulate on the full seed keep the invariants, 2 incidents opened, 1 resolved; every browser file seen green alone, browser-observe failed once in seven runs; `npm run verify` as one command not run) Z2 Measure against the bar and close gaps (opus). Needs Z1 `[x]`, or Z1 `[~]`
   with no measurement possible before Sunday 20 Dec 14:00.
   Work: section 11 line by line, with the COMMON 2.3 row checked item by item; the
   sweeps C3, C9, C10, C14 over every route that exists; the README's guided tour (the
