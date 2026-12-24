@@ -177,7 +177,7 @@ viewShell user model =
                 [ Menu.kebab (Copy.Calendar.accountMenu (Settings.locale model.settings))
                 , Menu.alignEnd
                 , Menu.settings model.settings
-                , Menu.items (awayItem model ++ keysItem model :: demoItems user model ++ Preferences.menuItems Choose model.settings)
+                , Menu.items (keysItem model :: demoItems user model ++ awayItem model ++ Menu.separator :: Preferences.menuItems Choose model.settings)
                 ]
                 model.userMenu
             )
@@ -299,12 +299,22 @@ viewShell user model =
         ]
 
 
-{-| Days away are the person's own to set, for those who may write in a calendar.
+{-| Days away are the person's own to set, for those who may write in a calendar. The permissions
+arrive after the page is drawn: until then the item is there and disabled. It stands below the
+submenu of the demo users, because the menu knows an open submenu by its place, and an item that
+comes or goes above it would close it.
 -}
 awayItem : Model -> List (Menu.Item Msg)
 awayItem model =
-    if List.member "calendar.write" model.permissions then
-        [ Menu.item (Copy.Away.menuItem (Settings.locale model.settings)) OpenAway |> Menu.withIcon CalendarIcon.calendarX, Menu.separator ]
+    let
+        item =
+            Menu.item (Copy.Away.menuItem (Settings.locale model.settings)) OpenAway |> Menu.withIcon CalendarIcon.calendarX
+    in
+    if List.isEmpty model.permissions then
+        [ Menu.disabledItem item ]
+
+    else if List.member "calendar.write" model.permissions then
+        [ item ]
 
     else
         []
@@ -322,12 +332,11 @@ keysItem model =
 demoItems : User -> Model -> List (Menu.Item Msg)
 demoItems user model =
     if List.isEmpty model.demoUsers then
-        [ Menu.separator ]
+        []
 
     else
         [ Menu.submenu (Copy.Search.demoUsers (Settings.locale model.settings))
             (List.map (\other -> Menu.radioItem other.name (other.email == user.email) (SwitchUser other)) model.demoUsers)
-        , Menu.separator
         ]
 
 

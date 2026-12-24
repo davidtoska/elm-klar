@@ -455,8 +455,8 @@ columns ctx =
         l =
             Context.locale ctx
 
-        text name label get =
-            Table.text (Table.columnId name) label get []
+        text name label width get =
+            Table.text (Table.columnId name) label get [ Table.minWidth width ]
 
         reply row =
             Copy.replyChoices l
@@ -465,20 +465,20 @@ columns ctx =
                 |> Maybe.map .label
                 |> Maybe.withDefault ""
     in
-    [ text "start" (Copy.start l) (startText l ctx)
-    , text "end" (Copy.end l) (endText l ctx)
+    [ text "start" (Copy.start l) 140 (startText l ctx)
+    , text "end" (Copy.end l) 140 (endText l ctx)
     , Table.link (Table.columnId "title")
         (Copy.title l)
         { text = .occurrence >> .title
         , target = \row -> Link.internal (Route.href (Route.EventDetail { calendarId = row.occurrence.calendarId, eventId = row.occurrence.eventId, at = Just row.occurrence.startMs }))
         }
-        []
-    , text "calendar" (Copy.calendar l) .calendar
-    , text "organizer" (Copy.organiser l) (.occurrence >> .organizer)
-    , text "room" (Copy.room l) (.occurrence >> .hasRoom >> Copy.yes l)
+        [ Table.minWidth 200 ]
+    , text "calendar" (Copy.calendar l) 130 .calendar
+    , text "organizer" (Copy.organiser l) 120 (.occurrence >> .organizerName)
+    , text "room" (Copy.room l) 70 (.occurrence >> .hasRoom >> Copy.yes l)
     , Table.int (Table.columnId "attendees") (Copy.attendees l) (.occurrence >> .attendeeCount) []
-    , text "reply" (Copy.myReply l) reply
-    , text "repeats" (Copy.repeats l) (.occurrence >> .recurring >> Copy.yes l)
+    , text "reply" (Copy.myReply l) 100 reply
+    , text "repeats" (Copy.repeats l) 80 (.occurrence >> .recurring >> Copy.yes l)
     ]
 
 

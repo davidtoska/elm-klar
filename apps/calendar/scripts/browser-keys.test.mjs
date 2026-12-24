@@ -202,6 +202,30 @@ test('another demo user keeps the page; each role sees its own pages and command
   assert.deepEqual(problems(), []);
 });
 
+test('a menu that is open while the session answer is on its way keeps its submenu', { timeout: 120000 }, async () => {
+  await open('bob@example.com', 'events');
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/session', requestStage: 'Response' }] });
+  try {
+    await load('events');
+    await page.wait(signedIn, 'the page, without the permissions');
+    await page.click('button[aria-label="Account menu"]');
+    await page.wait(`[...document.querySelectorAll('[role="menuitem"]')].some(e => e.textContent.includes('Switch demo user'))`, 'the demo users are known');
+    await page.click('[role="menuitem"]', 'Switch demo user');
+    const names = `[...document.querySelectorAll('[role=menuitemradio]')].some(e => e.textContent.trim() === 'Cleo Berg')`;
+    await page.wait(names, 'the names');
+    const away = `[...document.querySelectorAll('[role="menuitem"]')].some(e => e.textContent.includes('Out of office') && e.getAttribute('aria-disabled') !== 'true')`;
+    assert.equal(await page.evaluate(away), false, 'the answer is held back');
+    await page.send('Fetch.disable'); // lets the held answer through
+    await page.wait(away, 'the item that needs a permission');
+    assert.ok(await page.evaluate(names), 'the names are still there to choose');
+    await page.key('Escape');
+    await page.key('Escape');
+  } finally {
+    await page.send('Fetch.disable');
+  }
+  assert.deepEqual(problems(), []);
+});
+
 test('the keys of the event dialog: y answers an invitation', { timeout: 120000 }, async () => {
   await open('ada@example.com', 'events');
   const made = await send('POST', 'api/events', { title: 'N19a invites', start: '2026-12-19T19:00', end: '2026-12-19T19:30', zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }] });

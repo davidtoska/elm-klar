@@ -400,7 +400,7 @@ detailsPanel ctx model detail =
                 |> List.filter .organizer
                 |> List.head
                 |> Maybe.map (\g -> nameOf g)
-                |> Maybe.withDefault o.organizer
+                |> Maybe.withDefault o.organizerName
     in
     Layout.stack [ Layout.gap 6 ]
         [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]

@@ -429,7 +429,7 @@ projectPage ctx data =
         (List.map
             (\p ->
                 Card.view [ Card.title p.name ]
-                    [ Layout.stack [ Layout.gap 2 ] [ Text.figure (String.fromInt p.total), Text.secondary (Copy.projectLine l p.done p.review), Button.view [ Button.settings ctx.settings, Button.onClick (SetProject p.name) ] (Copy.openProject l) ] ]
+                    [ Layout.stack [ Layout.gap 2 ] [ Text.figure (Format.int l p.total), Text.secondary (Copy.projectLine l p.done p.review), Button.view [ Button.settings ctx.settings, Button.onClick (SetProject p.name) ] (Copy.openProject l) ] ]
             )
             data.projects
         )

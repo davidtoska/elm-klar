@@ -97,3 +97,24 @@ func TestEventsCSVGuardsFormulasAndNeedsExport(t *testing.T) {
 	_, narrowed, _ := p.h.send("GET", "/api/events/export.csv?"+eventsWeek+"&q=plain", p.olga, nil, "")
 	check(t, strings.Count(strings.TrimSpace(str(narrowed["csv"])), "\n") == 1, "the CSV follows the filters")
 }
+
+func TestOrganiserHasAName(t *testing.T) {
+	p := viewHost(t)
+	team, _ := p.h.call("POST", "/calendar/v3/calendars", p.olga, object{"summary": "Loading bay", "timeZone": "Europe/Oslo"}, 200)
+	p.h.call("POST", primaryEvents(), p.olga, timed("Own", "2027-03-08T10:00:00", "2027-03-08T11:00:00", object{"attendees": []object{{"email": "gus@example.org"}}}), 200)
+	p.h.call("POST", "/calendar/v3/calendars/"+str(team["id"])+"/events", p.olga, timed("Shared", "2027-03-09T10:00:00", "2027-03-09T11:00:00", nil), 200)
+	names := func(list []object) string {
+		out := []string{}
+		for _, item := range list {
+			out = append(out, str(item["title"])+"="+str(item["organizerName"]))
+		}
+		return strings.Join(out, ",")
+	}
+	check(t, names(objects(p.events(p.olga, eventsWeek)["items"])) == "Own=Olga Organiser,Shared=Loading bay", "a person by name, a shared calendar by its own")
+	check(t, names(objects(p.events(p.olga, eventsWeek+"&sort=organizer")["items"])) == "Shared=Loading bay,Own=Olga Organiser", "sorted by what is shown")
+	check(t, names(objects(p.events(p.gus, eventsWeek)["items"])) == "Own=Olga Organiser", "the guest reads the name too")
+	p.share("olga@example.org", "rita@example.org", "freeBusyReader")
+	for _, item := range p.occurrences(p.rita, eventsWeek+"&calendars=olga@example.org") {
+		check(t, item["organizerName"] == nil && item["organizer"] == "", "a busy block names nobody")
+	}
+}

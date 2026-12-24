@@ -353,7 +353,7 @@ strangerEntry item =
             ""
 
         else
-            item.organizer
+            item.organizerName
     , description = ""
     , timeZone = item.zone
     , backgroundColor = "#6b7280"

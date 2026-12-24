@@ -296,6 +296,9 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 			calendarID: r.calendarID, eventID: r.eventID, startUTC: r.start, endUTC: r.end,
 			allDay: r.allDay, invited: r.invited, ownResponse: r.response}, role, say))
 	}
+	if err = nameOrganisers(c.tx, items, cals); err != nil {
+		return nil, false, nil, err
+	}
 	stale, err = staleStreams(c.tx, c.lang, me.Email, wanted, cals)
 	return items, truncated, stale, err
 }

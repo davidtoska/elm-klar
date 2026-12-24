@@ -83,14 +83,7 @@ view ctx config from days occurrences =
                         ""
                    )
 
-        -- KLAR GAP: a ListItem row takes no context menu, so each row is its own list inside a ContextMenu.area.
         row day o =
-            ContextMenu.area config.toContext
-                config.context
-                { id = "agenda-row-" ++ rowId day o, target = o.key }
-                [ ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Occurrence.title l o ++ ", " ++ Occurrence.timeRange l o) ] [ rowView day o ] ]
-
-        rowView day o =
             ListItem.view
                 [ ListItem.icon
                     (if o.allDay then
@@ -114,6 +107,7 @@ view ctx config from days occurrences =
                 , ListItem.meta (Occurrence.timeRange l o)
                 , ListItem.onClick (config.onOpen o)
                 , ListItem.id (rowId day o)
+                , ListItem.contextMenu config.toContext config.context o.key
                 ]
                 (Occurrence.title l o)
 
@@ -128,7 +122,7 @@ view ctx config from days occurrences =
                             Just
                                 (Layout.stack [ Layout.gap 2 ]
                                     [ Text.heading (heading day)
-                                    , Layout.stack [ Layout.gap 1 ] (List.map (row day) occs)
+                                    , ListItem.list [ ListItem.bordered, ListItem.ariaLabel (heading day) ] (List.map (row day) occs)
                                     ]
                                 )
                 )

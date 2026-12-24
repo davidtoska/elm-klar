@@ -221,7 +221,7 @@ tableAttributes ctx model =
             Context.locale ctx
 
         text name label get =
-            Table.text (Table.columnId name) label get []
+            Table.text (Table.columnId name) label get [ Table.minWidth 145 ]
 
         isShown row =
             Drawer.isOpen model.drawer && Maybe.map .id model.shown == Just row.id

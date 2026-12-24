@@ -225,7 +225,11 @@ func eventRows(c *Ctx, l *eventList) (rows []object, truncated bool, err error) 
 	less := func(a, b object) int {
 		switch l.sortKey {
 		case "title", "calendar", "organizer":
-			if x, y := strings.ToLower(str(a[l.sortKey])), strings.ToLower(str(b[l.sortKey])); x != y {
+			key := l.sortKey
+			if key == "organizer" {
+				key = "organizerName" // the list shows the name
+			}
+			if x, y := strings.ToLower(str(a[key])), strings.ToLower(str(b[key])); x != y {
 				if x < y {
 					return -1
 				}
@@ -351,7 +355,7 @@ func eventsCSVRoute(c *Ctx) (any, error) {
 		if row["allDay"] == true {
 			from, to = str(row["from"]), str(row["to"])
 		}
-		_ = w.Write([]string{from, to, csvGuard(str(row["title"])), csvGuard(str(row["calendar"])), csvGuard(str(row["organizer"])),
+		_ = w.Write([]string{from, to, csvGuard(str(row["title"])), csvGuard(str(row["calendar"])), csvGuard(str(row["organizerName"])),
 			yes(row["hasRoom"] == true), strconv.Itoa(row["attendeeCount"].(int)), csvGuard(str(row["response"])), yes(row["recurring"] == true)})
 	}
 	w.Flush()

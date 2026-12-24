@@ -359,7 +359,7 @@ test('a day header of the week opens that day', { timeout: 120000 }, async () =>
   assert.deepEqual(problems(/./), []);
 });
 
-const agendaRow = title => `[...document.querySelectorAll('[id^="agenda-row-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
+const agendaRow = title => `[...document.querySelectorAll('main [id^="occurrence-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
 // Right-clicks the element and waits for the context menu. Under load the row can be redrawn (a poll
 // answer, the end of a scroll) between measuring it and the press, so the press lands beside it and
 // no menu opens: look again at where the row is now and press again, until the menu is there.
@@ -511,13 +511,13 @@ test('J7 series, delete one: "Only" that date goes, the other occurrences stay',
   assert.equal(made.status, 201);
   await open(`${app.url}/?j7#/agenda/2026-12-14`);
   await page.wait(signedInSelector + ' && !!(' + agendaRow('J7 Weekly') + ')', 'the series in the agenda');
-  const rows = () => page.evaluate(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
+  const rows = () => page.evaluate(`[...document.querySelectorAll('main [id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
   assert.equal(await rows(), 3, 'three occurrences listed');
   await rightClick(agendaRow('J7 Weekly'));
   await page.click('[role=menu] [role=menuitem]', 'Delete');
   await page.wait('!!document.querySelector("[role=alertdialog]") && document.querySelector("[role=alertdialog]").textContent.includes("Only")', 'the question which events');
   await page.click('[role=alertdialog] button', 'Delete');
-  await page.wait(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
+  await page.wait(`[...document.querySelectorAll('main [id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
   const left = await page.evaluate(`fetch('api/occurrences?from=2026-12-14&to=2027-01-03&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.filter(i => i.title === 'J7 Weekly').map(i => i.startMs))`);
   assert.deepEqual(left, [Date.parse('2026-12-22T17:00:00+01:00'), Date.parse('2026-12-29T17:00:00+01:00')], 'the others stay');
   assert.deepEqual(problems(/./), []);

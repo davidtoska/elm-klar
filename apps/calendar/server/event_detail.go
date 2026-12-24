@@ -128,6 +128,9 @@ func eventDetailRoute(c *Ctx) (any, error) {
 	}
 	item := viewOccurrence(cal, ev, occurrenceFacts{calendarID: calID, eventID: id, startUTC: start, endUTC: end,
 		allDay: allDay, invited: invited, ownResponse: reply}, role, func(key string) string { return c.say(key) })
+	if err = nameOrganisers(c.tx, []object{item}, cals); err != nil {
+		return nil, err
+	}
 	item["calendar"] = cal.Summary
 	answer := object{"occurrence": item, "description": "", "recurrence": []string{}, "seriesStart": "", "visibility": "default",
 		"version": 0, "canReply": false, "comment": "", "tally": object{"accepted": 0, "tentative": 0, "declined": 0, "needsAction": 0}, "attendees": []object{}, "rooms": []object{}, "trail": []object{}}

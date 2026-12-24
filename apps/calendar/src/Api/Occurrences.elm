@@ -54,6 +54,7 @@ type alias Occurrence =
     , title : String
     , location : String
     , organizer : String
+    , organizerName : String
     , attendeeCount : Int
     , status : String
     , tentative : Bool
@@ -143,6 +144,7 @@ occurrenceDecoder =
         |> andMap (Decode.field "title" Decode.string)
         |> andMap (optional "location" "" Decode.string)
         |> andMap (optional "organizer" "" Decode.string)
+        |> andMap (optional "organizerName" "" Decode.string)
         |> andMap (optional "attendeeCount" 0 Decode.int)
         |> andMap (optional "status" "confirmed" Decode.string)
         |> andMap (optional "tentative" False Decode.bool)

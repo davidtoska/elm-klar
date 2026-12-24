@@ -316,7 +316,7 @@ tableAttributes ctx =
     in
     [ Table.columns
         [ Table.link (Table.columnId "name") (Copy.People.name l) { text = .name, target = .email >> Links.person >> Link.internal } []
-        , text "email" (Copy.People.email l) .email
+        , Table.text (Table.columnId "email") (Copy.People.email l) .email [ Table.minWidth 200 ]
         , text "role" (Copy.People.role l) (.role >> Copy.People.roleName l)
         , text "department" (Copy.People.department l) .department
         , text "manager" (Copy.People.manager l) .manager
