@@ -206,16 +206,12 @@ columns ctx model =
                 , Switch.settings ctx.settings
                 ]
         )
-        [ Table.width 80 ]
+        [ Table.width 70 ]
     , Table.custom (id "name")
         (Copy.nameColumn l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.AlertRule row.id))) row.name)
-        [ Table.minWidth 180, Table.sortText .name ]
+        [ Table.width 190, Table.sortText .name ]
     , Table.badge (id "level") (Copy.levelColumn l) (\row -> ( levelTone row.level, Copy.levelName l row.level )) [ Table.width 110 ]
-    , Table.text (id "sentence") (Copy.sentenceColumn l) (Rules.describeCondition l) [ Table.minWidth 320, Table.unsortable ]
-    , Table.text (id "applies") (Copy.appliesColumn l) (\row -> Rules.describeScope l teams row.scope) [ Table.minWidth 160, Table.unsortable ]
-    , Table.text (id "team") (Copy.teamColumn l) (.team >> .name) [ Table.width 130 ]
-    , Table.text (id "action") (Copy.filterAction l) (.action >> Copy.actionName l) [ Table.width 120 ]
     , Table.custom (id "firing")
         (Copy.stateColumn l)
         (\row ->
@@ -234,7 +230,11 @@ columns ctx model =
                 ]
                 (Copy.firingText l row.firing row.pending)
         )
-        [ Table.width 170 ]
+        [ Table.width 150 ]
+    , Table.text (id "sentence") (Copy.sentenceColumn l) (Rules.describeCondition l) [ Table.minWidth 280, Table.unsortable ]
+    , Table.text (id "applies") (Copy.appliesColumn l) (\row -> Rules.describeScope l teams row.scope) [ Table.width 170, Table.unsortable ]
+    , Table.text (id "team") (Copy.teamColumn l) (.team >> .name) [ Table.width 130, Table.hiddenByDefault ]
+    , Table.text (id "action") (Copy.filterAction l) (.action >> Copy.actionName l) [ Table.width 120, Table.hiddenByDefault ]
     ]
 
 
@@ -269,6 +269,7 @@ view ctx model =
                 , Table.searchable
                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
                 , Table.onRowClick Open
+                , Table.columnChooser
                 , Table.settings ctx.settings
                 ]
                 model.list

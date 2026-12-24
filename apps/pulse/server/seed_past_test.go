@@ -11,6 +11,7 @@ import (
 // X2: the incidents of the 24 months before the newest ones.
 
 func TestSeedHistoryCounts(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	old := stamp(testNow.Add(-31 * 24 * time.Hour))
 	if n := x.scalar(`SELECT COUNT(*) FROM incidents WHERE number<1000`); n != int64(smallSeed.pastFaults) {
@@ -38,6 +39,7 @@ func TestSeedHistoryCounts(t *testing.T) {
 }
 
 func TestSeedTitlesVary(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rows, err := x.store.db.Query(`SELECT title FROM incidents ORDER BY number`)
 	if err != nil {
@@ -62,6 +64,7 @@ func TestSeedTitlesVary(t *testing.T) {
 
 // TestPastFirings: an old episode of the store gives the firing the model's middle minute says.
 func TestPastFirings(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	start := testNow.Add(-200 * 24 * time.Hour)
 	for _, q := range []string{
@@ -131,6 +134,7 @@ func TestSeedHistoryFillsLater(t *testing.T) {
 }
 
 func TestIncidentListUsesAnIndex(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rows, err := x.store.db.Query(`EXPLAIN QUERY PLAN SELECT ` + incidentColumns + ` FROM ` + incidentFrom + ` ORDER BY i.opened_at DESC, i.id DESC LIMIT 25`)
 	if err != nil {

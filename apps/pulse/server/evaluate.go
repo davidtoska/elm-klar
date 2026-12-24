@@ -55,11 +55,14 @@ type pointKey struct {
 }
 type pointCache map[pointKey]map[int64]float64
 
-func loadMinutePoints(db DB, fromMin, toMin int64, metrics []string) (pointCache, error) {
+func loadMinutePoints(db DB, fromMin, toMin int64, metrics []string, onlySlo bool) (pointCache, error) {
 	args := []any{tierMinute, fromMin * 60, toMin * 60}
-	only := ""
+	only := " WHERE 1=1"
+	if onlySlo {
+		only += ` AND m.service_id IN (SELECT service_id FROM slos WHERE sli='availability')`
+	}
 	if len(metrics) > 0 {
-		only = ` WHERE m.metric IN (` + placeholders(len(metrics)) + `)`
+		only += ` AND m.metric IN (` + placeholders(len(metrics)) + `)`
 		for _, m := range metrics {
 			args = append(args, m)
 		}
@@ -572,15 +575,7 @@ func evaluateAlerts(db DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	// Six hours of the two series a burn rate reads, and of the others the longest window, an hour.
-	pts, err := loadPointCache(db, nowMin-burnLookback+1, nowMin, "requests", "errors")
-	if err != nil {
-		return err
-	}
-	others, err := loadMinutePoints(db, nowMin-59, nowMin, metricNames[2:])
-	for k, series := range others {
-		pts[k] = series
-	}
+	pts, err := loadRulePoints(db, rules, nowMin)
 	if err != nil {
 		return err
 	}

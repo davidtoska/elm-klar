@@ -13,6 +13,7 @@ type patternAnswer struct {
 }
 
 func TestPatterns(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	expect(t, x.get("viewer", "/api/logs/patterns"), 403)
 	expect(t, x.get("engineer", "/api/logs/patterns?q=colour:red"), 422)

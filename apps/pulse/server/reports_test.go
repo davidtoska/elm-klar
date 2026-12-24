@@ -10,6 +10,7 @@ import (
 func num(v any) int { f, _ := v.(float64); return int(math.Round(f)) }
 
 func TestReliabilityReportAgrees(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	start := time.Now()
 	w := x.get("viewer", "/api/reports/reliability?from=2026-09-14&to=2026-12-13")
@@ -95,6 +96,7 @@ func TestReliabilityReportAgrees(t *testing.T) {
 }
 
 func TestAlertNoiseReportAgrees(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	expect(t, x.get("viewer", "/api/reports/alerts"), 403)
 	w := x.get("lead", "/api/reports/alerts?from=2026-09-14&to=2026-12-13")
@@ -133,6 +135,7 @@ func TestAlertNoiseReportAgrees(t *testing.T) {
 }
 
 func TestReportRange422(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, path := range []string{"/api/reports/reliability", "/api/reports/alerts"} {
 		w := x.get("lead", path+"?from=2026-12-10&to=2026-12-01")
@@ -153,6 +156,7 @@ func TestReportRange422(t *testing.T) {
 
 // The default range reads through an index, never a scan of the table (plan X10).
 func TestReportsUseIndexes(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, q := range []string{
 		`SELECT i.severity FROM incidents i JOIN services s ON s.id=i.service_id WHERE i.merged_into_id IS NULL AND i.opened_at>=? AND i.opened_at<?`,

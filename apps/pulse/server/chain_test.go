@@ -81,6 +81,7 @@ func TestAlertOpensIncident(t *testing.T) {
 }
 
 func TestAlertJoinsUpstreamIncident(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// an open incident on payments; an alert on a service that depends on payments joins it
 	n := x.declare("lead", "payments", "sev2")
@@ -111,6 +112,7 @@ func TestAlertJoinsUpstreamIncident(t *testing.T) {
 }
 
 func TestRefireReopens(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var rule, svc int64
 	if err := x.store.db.QueryRow(`SELECT r.id,s.id FROM alert_rules r, services s WHERE r.action='page' AND s.key='search' ORDER BY r.id LIMIT 1`).Scan(&rule, &svc); err != nil {
@@ -215,6 +217,7 @@ func TestEscalationSkipsGap(t *testing.T) {
 }
 
 func TestSimulatedResponderLeavesDemoUsers(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("lead", "payments", "sev2") // pages Aisha, a demo user
 	// a simulated person (no password) is paged on another incident

@@ -33,6 +33,7 @@ func (x *testServer) act(role string, number int64, verb string, body any) int {
 }
 
 func TestSeedIncidents(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.scalar(`SELECT COUNT(*) FROM incidents WHERE number>=1000`); n != 12 {
 		t.Fatalf("incidents %d, want 12", n)
@@ -60,6 +61,7 @@ func TestSeedIncidents(t *testing.T) {
 }
 
 func TestDeclarePagesLevelOne(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "payments", "sev2")
 	d := x.incident(n)
@@ -94,6 +96,7 @@ func TestDeclarePagesLevelOne(t *testing.T) {
 }
 
 func TestBadTransition(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "search", "sev3")
 	w := x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/mitigate", n), map[string]any{})
@@ -113,6 +116,7 @@ func TestBadTransition(t *testing.T) {
 }
 
 func TestAckTwice409(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "search", "sev3")
 	expect(t, x.send("comms", "POST", fmt.Sprintf("/api/incidents/%d/ack", n), map[string]any{}), 403)
@@ -129,6 +133,7 @@ func TestAckTwice409(t *testing.T) {
 }
 
 func TestNoteNeedsNoVersion(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "search", "sev3")
 	expect(t, x.send("comms", "POST", fmt.Sprintf("/api/incidents/%d/notes", n), map[string]any{"body": "Customers report errors."}), 201)
@@ -150,6 +155,7 @@ func TestNoteNeedsNoVersion(t *testing.T) {
 }
 
 func TestResolveWhileFiring(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "search", "sev2")
 	x.mustExec(`INSERT OR REPLACE INTO alert_states(rule_id,service_id,state,since) SELECT r.id,s.id,'firing','2026-12-13T11:00:00Z' FROM alert_rules r, services s WHERE r.id=(SELECT MIN(id) FROM alert_rules) AND s.key='search'`)
@@ -168,6 +174,7 @@ func TestResolveWhileFiring(t *testing.T) {
 }
 
 func TestManualEscalate(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "payments", "sev2")
 	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/escalate", n), map[string]any{}), 200)
@@ -190,6 +197,7 @@ func TestManualEscalate(t *testing.T) {
 }
 
 func TestAddResponderPages(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "search", "sev3")
 	jonas := x.scalar(`SELECT id FROM users WHERE name='Jonas Økland'`)
@@ -208,6 +216,7 @@ func TestAddResponderPages(t *testing.T) {
 }
 
 func TestSuspectDeploy(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	d := x.incident(1011)
 	s, _ := d["suspectDeploy"].(map[string]any)
@@ -230,6 +239,7 @@ func TestSuspectDeploy(t *testing.T) {
 }
 
 func TestRollbackEndsEpisode(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	deploy := x.scalar(`SELECT d.id FROM deploys d JOIN services s ON s.id=d.service_id WHERE s.key='shipping' ORDER BY d.at DESC LIMIT 1`)
 	path := fmt.Sprintf("/api/deploys/%d/rollback", deploy)
@@ -261,6 +271,7 @@ func TestRollbackEndsEpisode(t *testing.T) {
 }
 
 func TestReopenWindow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	expect(t, x.send("engineer", "POST", "/api/incidents/1009/reopen", map[string]any{}), 403)
 	w := x.send("lead", "POST", "/api/incidents/1009/reopen", map[string]any{})
@@ -278,6 +289,7 @@ func TestReopenWindow(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	a, b := x.declare("engineer", "search", "sev3"), x.declare("engineer", "payments", "sev2")
 	path := fmt.Sprintf("/api/incidents/%d/merge", a)
@@ -299,6 +311,7 @@ func TestMerge(t *testing.T) {
 }
 
 func TestBulkAckSkips(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	a, b := x.declare("engineer", "search", "sev3"), x.declare("engineer", "payments", "sev3")
 	expect(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/ack", a), map[string]any{}), 200)
@@ -328,6 +341,7 @@ func TestBulkAckSkips(t *testing.T) {
 }
 
 func TestIncidentEventsPaging(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	seen, before := 0, ""
 	for page := 0; page < 5; page++ {
@@ -351,6 +365,7 @@ func TestIncidentEventsPaging(t *testing.T) {
 }
 
 func TestIncidentListAndCSV(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/incidents?pageSize=50")
 	expect(t, w, 200)

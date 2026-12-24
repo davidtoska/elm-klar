@@ -54,6 +54,7 @@ func (x *testServer) publicComponent(name string) map[string]any {
 }
 
 func TestStatusComponentState(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	if got := x.publicComponent("Card payments")["status"]; got != "operational" {
@@ -95,6 +96,7 @@ func TestStatusComponentState(t *testing.T) {
 }
 
 func TestNinetyDayRow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	// testNow is 12:00 UTC: 20 hours ago is yesterday 16:00, for 60 minutes.
@@ -115,6 +117,7 @@ func TestNinetyDayRow(t *testing.T) {
 }
 
 func TestUptimePercent(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	if got := x.publicComponent("Shipping")["uptimePercent"]; got != 100.0 {
@@ -130,6 +133,7 @@ func TestUptimePercent(t *testing.T) {
 }
 
 func TestPublicUpdateWritesStatusPost(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	n := x.declare("engineer", "payments", "sev2")
@@ -212,6 +216,7 @@ func TestSilenceCreatesMaintenancePost(t *testing.T) {
 }
 
 func TestPublicStatusLeaksNothing(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "payments", "sev2")
 	x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/notes", n), map[string]any{"body": "INTERNAL-SECRET-NOTE"})

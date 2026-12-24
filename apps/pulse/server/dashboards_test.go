@@ -12,6 +12,7 @@ func panelBody(title, kind string) map[string]any {
 
 // Every seeded panel is a query the metric route answers, and the first dashboard draws every kind.
 func TestDashboardSeed(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	items := asMap(t, x.get("viewer", "/api/dashboards"))["items"].([]any)
 	if len(items) != 7 {
@@ -49,6 +50,7 @@ func TestDashboardSeed(t *testing.T) {
 }
 
 func TestDashboardByRole(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	payments, platform := x.scalar(`SELECT id FROM teams WHERE key='payments'`), x.scalar(`SELECT id FROM teams WHERE key='data'`)
 	body := map[string]any{"title": " Release ", "description": "", "teamId": payments, "panels": []any{panelBody("P95", "line")}, "version": 0}
@@ -84,6 +86,7 @@ func TestDashboardByRole(t *testing.T) {
 
 // A star is the person's own and puts the dashboard first in that person's list only.
 func TestDashboardStar(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id := x.scalar(`SELECT id FROM dashboards WHERE title='Queues'`)
 	first := func(role string) string {
@@ -101,6 +104,7 @@ func TestDashboardStar(t *testing.T) {
 }
 
 func TestDashboardPanelLimit(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	team := x.scalar(`SELECT id FROM teams WHERE key='payments'`)
 	many := []any{}
@@ -133,6 +137,7 @@ func TestDashboardPanelLimit(t *testing.T) {
 
 // A save keeps the ids of the panels it names, in the new order, drops the others and refuses an old version.
 func TestDashboardSave(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	team := x.scalar(`SELECT id FROM teams WHERE key='payments'`)
 	body := map[string]any{"title": "Order", "description": "", "teamId": team, "panels": []any{panelBody("A", "line"), panelBody("B", "bar"), panelBody("C", "top")}, "version": 0}

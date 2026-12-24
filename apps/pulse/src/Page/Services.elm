@@ -149,14 +149,14 @@ columns ctx =
     [ Table.custom (id "name")
         (Copy.nameColumn l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Service row.key))) row.name)
-        [ Table.minWidth 180, Table.sortText .name ]
-    , Table.text (id "kind") (Copy.kindColumn l) (.kind >> Copy.kindName l) [ Table.width 110 ]
+        [ Table.minWidth 170, Table.sortText .name ]
+    , Table.text (id "kind") (Copy.kindColumn l) (.kind >> Copy.kindName l) [ Table.width 110, Table.hiddenByDefault ]
     , Table.custom (id "tier") (Copy.tierColumn l) (\row -> Ui.tierBadge ctx.settings row.tier) [ Table.width 90, Table.sortNumber (.tier >> toFloat) ]
     , Table.text (id "team") (Copy.teamColumn l) (.team >> .name) [ Table.width 130 ]
     , Table.badge (id "status") (Copy.statusColumn l) (\row -> ( Ui.statusTone row.status, Copy.statusName l row.status )) [ Table.width 130 ]
     , Table.text (id "errorRate") (Copy.errorRateColumn l) (.errorRate >> Ui.errorRateText ctx.settings) [ Table.width 110, Table.alignRight ]
     , Table.text (id "p95") (Copy.p95Column l) (.p95 >> Format.decimal l 0) [ Table.width 90, Table.alignRight ]
-    , Table.custom (id "spark") (Copy.sparkColumn l) (\row -> Chart.sparkline [ Chart.title row.name ] row.spark) [ Table.width 130, Table.unsortable ]
+    , Table.custom (id "spark") (Copy.sparkColumn l) (\row -> Chart.sparkline [ Chart.title row.name ] row.spark) [ Table.width 115, Table.unsortable ]
     , Table.int (id "openIncidents") (Copy.incidentsColumn l) .openIncidents [ Table.width 90, Table.alignRight, Table.unsortable ]
     ]
 
@@ -207,6 +207,7 @@ view ctx model =
                 , Table.searchable
                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
                 , Table.onRowClick Open
+                , Table.columnChooser
                 , Table.settings ctx.settings
                 ]
                 model.list

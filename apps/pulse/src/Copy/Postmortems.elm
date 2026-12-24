@@ -166,7 +166,7 @@ publishedColumn l =
 
 openItemsColumn : Locale -> String
 openItemsColumn l =
-    pick l "Open action items" "Åpne tiltak"
+    pick l "Open items" "Åpne tiltak"
 
 
 teamColumn : Locale -> String

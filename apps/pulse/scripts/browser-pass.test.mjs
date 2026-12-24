@@ -164,6 +164,33 @@ test('C14 narrow: at 390 px in Bokmål and dark no core route scrolls sideways',
   assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
 });
 
+test('W1 tables: at 1280 px no table hides a column behind a sideways scroll, and a hidden column can be shown', { timeout: 280000 }, async () => {
+  await page.setViewport(1280, 900);
+  try {
+    for (const locale of ['en', 'nb']) {
+      assert.equal(await setPreferences({ locale, mode: 'light', density: 'normal' }), 200);
+      for (const path of ['/services', '/deploys', '/errors?rule=', '/alert-rules', '/silences', '/incidents', '/postmortems', '/action-items', '/slos', '/audit', '/admin/users']) {
+        await arrive(path);
+        await page.wait('document.querySelectorAll("main table tbody tr").length > 0', `rows on ${path}`);
+        const wide = await page.evaluate(`Array.from(document.querySelectorAll('main table')).map(t => t.parentElement).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.scrollWidth + ' of ' + e.clientWidth)`);
+        assert.deepEqual(wide, [], `${path} in ${locale} scrolls sideways`);
+      }
+    }
+    // what is hidden to make room is one press away
+    assert.equal(await setPreferences({ locale: 'en', mode: 'light', density: 'normal' }), 200);
+    await arrive('/alert-rules');
+    const heads = () => page.evaluate('Array.from(document.querySelectorAll("main thead th")).map(h => h.innerText.trim())');
+    assert.ok((await heads()).includes('State') && !(await heads()).includes('Team'), 'state shown, team hidden: ' + await heads());
+    await page.click('button', 'Columns');
+    await page.click('label', 'Team');
+    await page.wait('Array.from(document.querySelectorAll("main thead th")).some(h => h.innerText.trim() === "Team")', 'the Team column');
+  } finally {
+    await page.resetViewport();
+    await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
+  }
+  assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
+});
+
 test('S22 incident in Bokmål: the system events are Norwegian and INC-1001 opened at a known local time', { timeout: 90000 }, async () => {
   assert.equal(await setPreferences({ locale: 'nb', mode: 'light', density: 'compact' }), 200);
   try {

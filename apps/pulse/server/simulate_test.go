@@ -56,6 +56,7 @@ func (x *testServer) step(clockServer bool, steps, seconds int) {
 }
 
 func TestStepEndpointOnlyWithClock(t *testing.T) {
+	t.Parallel()
 	plain := newTestServer(t)
 	expect(t, plain.send("engineer", "POST", "/api/simulator/step", map[string]int{"steps": 1}), 404)
 	x, clk := newClockServer(t, "frozen")
@@ -71,6 +72,7 @@ func TestStepEndpointOnlyWithClock(t *testing.T) {
 }
 
 func TestRunningHourUpserted(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	model, _ := loadModel(x.store.db)
 	ms := model.byKey["payments"]
@@ -119,6 +121,7 @@ func TestCatchUpFillsGap(t *testing.T) {
 }
 
 func TestCatchUpNoGap(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	before := x.count("metric_points")
 	if err := catchUp(x.store, testNow.Add(30*time.Second)); err != nil {
@@ -231,6 +234,7 @@ func TestScenarioErrorBurstAndBadDeploy(t *testing.T) {
 }
 
 func TestScenarioBadDeployWaits(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	expect(t, x.send("lead", "POST", "/api/simulator/scenarios", map[string]string{"scenario": "badDeploy", "service": "checkout"}), 201)
 	var waiting int
@@ -241,6 +245,7 @@ func TestScenarioBadDeployWaits(t *testing.T) {
 }
 
 func TestChangesCarriesTelemetry(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var a struct {
 		Latest    int64
@@ -265,6 +270,7 @@ func TestChangesCarriesTelemetry(t *testing.T) {
 }
 
 func TestTileEndpoints(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, name := range []string{"incidents", "alerts", "errorRate", "latency"} {
 		expect(t, x.get("viewer", "/api/overview/tiles/"+name), 200)

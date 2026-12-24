@@ -32,6 +32,7 @@ func (x *testServer) query(role, params string) queryAnswer {
 func nowMs() int64 { return testNow.UnixMilli() }
 
 func TestValueAtIsPure(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	model, err := loadModel(x.store.db)
 	if err != nil {
@@ -75,6 +76,7 @@ func TestValueAtIsPure(t *testing.T) {
 }
 
 func TestStoredEqualsModel(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	model, err := loadModel(x.store.db)
 	if err != nil {
@@ -122,6 +124,7 @@ func TestStoredEqualsModel(t *testing.T) {
 }
 
 func TestEpisodeReachesDependents(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// orders-db saturates from T-14h50 for an hour (the script); orders depends on it and checkout on orders.
 	start := testNow.Add(-14*time.Hour - 50*time.Minute)
@@ -164,6 +167,7 @@ func meanOf(vs []*float64) float64 {
 }
 
 func TestQueryStepTable(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	cases := []struct {
 		span  time.Duration
@@ -216,6 +220,7 @@ func TestQueryStepTable(t *testing.T) {
 }
 
 func TestQueryCompare(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	span := 6 * time.Hour
 	base := fmt.Sprintf("metric=latency_p95&services=payments,search&since=%d&until=%d", nowMs()-span.Milliseconds(), nowMs())
@@ -252,6 +257,7 @@ func TestQueryCompare(t *testing.T) {
 }
 
 func TestErrorRateDerived(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	params := fmt.Sprintf("services=shipping&since=%d&until=%d", nowMs()-time.Hour.Milliseconds(), nowMs())
 	rate := x.query("viewer", "metric=error_rate&"+params)
@@ -286,6 +292,7 @@ func TestErrorRateDerived(t *testing.T) {
 }
 
 func TestHourPointIsMean(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	model, _ := loadModel(x.store.db)
 	ms := model.byKey["orders"]
@@ -313,6 +320,7 @@ func TestHourPointIsMean(t *testing.T) {
 }
 
 func TestMatrixShowsTheDiagonal(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/metrics/matrix?hours=24")
 	expect(t, w, 200)
@@ -358,6 +366,7 @@ func TestMatrixShowsTheDiagonal(t *testing.T) {
 }
 
 func TestServicesCarryTelemetry(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	type row struct {
 		Key       string

@@ -194,14 +194,14 @@ columns ctx =
     [ Table.custom (id "name")
         (Copy.nameLabel l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.UserEdit row.id))) row.name)
-        [ Table.minWidth 170, Table.sortText .name ]
-    , Table.text (id "email") (Copy.emailColumn l) .email [ Table.minWidth 200 ]
-    , Table.text (id "role") (Copy.roleColumn l) (.role >> Copy.roleName l) [ Table.width 150 ]
-    , Table.text (id "teams") (Copy.teamColumn l) (.teams >> List.map .name >> String.join Copy.comma) [ Table.minWidth 160, Table.unsortable ]
+        [ Table.width 160, Table.sortText .name ]
+    , Table.text (id "email") (Copy.emailColumn l) .email [ Table.minWidth 190 ]
+    , Table.text (id "role") (Copy.roleColumn l) (.role >> Copy.roleName l) [ Table.width 130 ]
+    , Table.text (id "teams") (Copy.teamColumn l) (.teams >> List.map .name >> String.join Copy.comma) [ Table.width 140, Table.unsortable ]
     , Table.custom (id "lastSignIn")
         (Copy.lastSignInColumn l)
         (\row -> Html.text (Maybe.map (Ui.timeText ctx.settings) row.lastSignIn |> Maybe.withDefault (Copy.neverSignedIn l)))
-        [ Table.width 160 ]
+        [ Table.width 140 ]
     , Table.custom (id "active")
         (Copy.stateFilter l)
         (\row ->
@@ -211,7 +211,7 @@ columns ctx =
             else
                 Badge.view [ Badge.tone Theme.Neutral, Badge.settings ctx.settings ] (Copy.inactiveBadge l)
         )
-        [ Table.width 120, Table.unsortable ]
+        [ Table.width 110, Table.unsortable ]
     , Table.custom (id "actions")
         ""
         (\row ->
@@ -228,7 +228,7 @@ columns ctx =
             else
                 Html.text ""
         )
-        [ Table.width 120, Table.unsortable ]
+        [ Table.width 110, Table.unsortable ]
     ]
 
 

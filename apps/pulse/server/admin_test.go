@@ -32,6 +32,7 @@ func (x *testServer) userBodyOf(id int64) map[string]any {
 }
 
 func TestLastAdmin(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	ingrid, kristin := x.userID("Ingrid"), x.userID("Kristin")
 	// Kristin steps down: Ingrid is still an admin.
@@ -66,6 +67,7 @@ func TestLastAdmin(t *testing.T) {
 }
 
 func TestAuditFilters(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	kristin := x.userID("Kristin")
 	b := x.userBodyOf(kristin)
@@ -112,6 +114,7 @@ func TestAuditFilters(t *testing.T) {
 }
 
 func TestUserTeamsRows(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var teams []map[string]any
 	var answer struct{ Items []map[string]any }
@@ -174,6 +177,7 @@ func answerTeams(t *testing.T, x *testServer) []map[string]any {
 }
 
 func TestRolesMatrix(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var answer struct {
 		Permissions []struct {

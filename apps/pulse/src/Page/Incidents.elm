@@ -427,14 +427,14 @@ columns ctx =
         [ Table.width 100, Table.sortNumber (.number >> toFloat) ]
     , Table.badge (id "severity") (Copy.severityColumn l) (\row -> ( Cards.tone row.severity, Copy.severityName l row.severity )) [ Table.width 100 ]
     , Table.badge (id "status") (Copy.statusColumn l) (\row -> ( Cards.tone row.status, Copy.statusName l row.status )) [ Table.width 125 ]
-    , Table.text (id "title") (Copy.titleColumn l) .title [ Table.minWidth 220 ]
+    , Table.text (id "title") (Copy.titleColumn l) .title [ Table.minWidth 200 ]
     , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 130 ]
-    , Table.text (id "commander") (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault (Copy.none l)) [ Table.width 135 ]
+    , Table.text (id "commander") (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault (Copy.none l)) [ Table.width 125 ]
     , Table.text (id "opened") (Copy.openedColumn l) (.openedAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
     , Table.text (id "duration")
         (Copy.durationColumn l)
         (\row -> Format.duration l (Time.posixToMillis (Maybe.withDefault now row.resolvedAt) - Time.posixToMillis row.openedAt))
-        [ Table.width 110, Table.alignRight, Table.unsortable ]
+        [ Table.width 110, Table.alignRight, Table.unsortable, Table.hiddenByDefault ]
     ]
 
 
@@ -506,6 +506,7 @@ view ctx model =
                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
                 , Table.bulkActions (bulkButtons ctx)
                 , Table.onRowClick Open
+                , Table.columnChooser
                 , Table.settings ctx.settings
                 ]
                 model.list

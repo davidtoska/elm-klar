@@ -5,6 +5,7 @@ import "testing"
 // Screen 24: what the rotation editor and the policy editor save, who may, and what a second editor meets.
 
 func TestScheduleEditByRole(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := scheduleBodyFor(dailyLayer("Base", []int64{4, 5}, nil, nil))
 	expect(t, x.send("admin", "POST", "/api/schedules", body), 201)
@@ -36,6 +37,7 @@ func TestScheduleEditByRole(t *testing.T) {
 }
 
 func TestPolicyEditByRole(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var team int64
 	if err := x.store.db.QueryRow(`SELECT id FROM teams WHERE key='payments'`).Scan(&team); err != nil {

@@ -29,6 +29,7 @@ func previewBodyFor(scope, cond string, over map[string]any) map[string]any {
 }
 
 func TestPreviewReplay(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	began := time.Now()
 	w := x.send("engineer", "POST", "/api/alert-rules/preview", previewBodyFor(scopeOn("shipping"), errorRateAbove("2"), nil))
@@ -75,6 +76,7 @@ func TestPreviewReplay(t *testing.T) {
 }
 
 func TestPreviewWritesNothing(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	tables := []string{"alert_rules", "alert_states", "alert_events", "silences", "klar_audit"}
 	x.login("engineer")
@@ -101,6 +103,7 @@ func TestPreviewWritesNothing(t *testing.T) {
 // TestSeedHistoryAgreesWithEvaluator runs the real evaluator minute by minute over one seeded firing
 // and gets the same two events the seed derived.
 func TestSeedHistoryAgreesWithEvaluator(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var rule, service int64
 	var firedAt, okAt string
@@ -169,6 +172,7 @@ WHERE f.to_state='firing' AND f.at<? ORDER BY f.at LIMIT 1`, stamp(testNow.Add(-
 
 // TestRuleCatalogueQuietOnCleanDay: 24 hours of the model without any episode fire no rule.
 func TestRuleCatalogueQuietOnCleanDay(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rules, err := loadAlertRules(x.store.db)
 	if err != nil {

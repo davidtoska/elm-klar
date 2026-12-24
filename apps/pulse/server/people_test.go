@@ -7,6 +7,7 @@ import (
 )
 
 func TestNorwegianMessages(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	message := func(w interface{ Bytes() []byte }) string {
 		var p Problem
@@ -44,6 +45,7 @@ func TestNorwegianMessages(t *testing.T) {
 }
 
 func TestSavedViewsPerUser(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	mine := []any{map[string]any{"v": 1, "name": "My errors", "rule": map[string]any{"type": "group"}}}
 	expect(t, x.send("engineer", "PUT", "/api/saved-views/logs", mine), 200)
@@ -65,6 +67,7 @@ func TestSavedViewsPerUser(t *testing.T) {
 }
 
 func TestSavedViewsLockedSurvivePut(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var views []map[string]any
 	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
@@ -83,6 +86,7 @@ func TestSavedViewsLockedSurvivePut(t *testing.T) {
 
 // The client's SavedViews.encode does not write isLocked: a shared view that comes back by its key is not copied.
 func TestSavedViewsSharedKeyComesBackUnlocked(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var views []map[string]any
 	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
@@ -98,6 +102,7 @@ func TestSavedViewsSharedKeyComesBackUnlocked(t *testing.T) {
 }
 
 func TestDemoSwitch(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	old := x.login("engineer")
 	w := x.do(req{token: old, method: "POST", path: "/api/demo-session", body: map[string]string{"email": "ingrid.solberg@brygga.example"}, key: "-"})
@@ -137,6 +142,7 @@ func TestDemoSwitch(t *testing.T) {
 }
 
 func TestProfile(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := map[string]any{"name": "Aisha K. Rahman", "timeZone": "Europe/London", "version": 1}
 	w := x.send("engineer", "PUT", "/api/profile", body)
@@ -154,6 +160,7 @@ func TestProfile(t *testing.T) {
 }
 
 func TestListsAndInjection(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("admin", "/api/audit?pageSize=5")
 	expect(t, w, 200)

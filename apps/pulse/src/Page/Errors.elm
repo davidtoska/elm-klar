@@ -227,7 +227,7 @@ columns ctx =
                 , Text.caption r.culprit
                 ]
         )
-        [ Table.minWidth 260, Table.sortText .title ]
+        [ Table.minWidth 220, Table.sortText .title ]
     , Table.custom (id "status")
         (Copy.statusColumn l)
         (\r ->
@@ -240,8 +240,8 @@ columns ctx =
                     Html.text ""
                 ]
         )
-        [ Table.width 150 ]
-    , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 130 ]
+        [ Table.width 130 ]
+    , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 115 ]
     , Table.badge (id "level")
         (Copy.levelColumn l)
         (\r ->
@@ -253,12 +253,12 @@ columns ctx =
             , Copy.levelName l r.level
             )
         )
-        [ Table.width 80 ]
+        [ Table.width 80, Table.hiddenByDefault ]
     , Table.int (id "events") (Copy.eventsColumn l) .events [ Table.width 90, Table.alignRight ]
-    , Table.custom (id "days") (Copy.weekColumn l) (\r -> Chart.sparkline [ Chart.ariaLabel (Copy.weekColumn l), Chart.settings ctx.settings ] r.days) [ Table.width 110, Table.unsortable ]
+    , Table.custom (id "days") (Copy.weekColumn l) (\r -> Chart.sparkline [ Chart.ariaLabel (Copy.weekColumn l), Chart.settings ctx.settings ] r.days) [ Table.width 100, Table.unsortable ]
     , Table.text (id "lastSeen") (Copy.lastColumn l) (.lastSeen >> Ui.timeText ctx.settings) [ Table.width 140 ]
-    , Table.text (id "firstSeen") (Copy.firstColumn l) (.firstSeen >> Ui.timeText ctx.settings) [ Table.width 140 ]
-    , Table.text (id "assignee") (Copy.assigneeColumn l) (.assignee >> Maybe.map Tuple.second >> Maybe.withDefault Shared.dash) [ Table.width 130 ]
+    , Table.text (id "firstSeen") (Copy.firstColumn l) (.firstSeen >> Ui.timeText ctx.settings) [ Table.width 140, Table.hiddenByDefault ]
+    , Table.text (id "assignee") (Copy.assigneeColumn l) (.assignee >> Maybe.map Tuple.second >> Maybe.withDefault Shared.dash) [ Table.width 115 ]
     ]
 
 
@@ -292,6 +292,7 @@ view ctx model =
                  , Table.ariaLabel (Route.title l Route.Errors)
                  , Table.searchable
                  , Table.searchPlaceholder (Copy.search l)
+                 , Table.columnChooser
                  , Table.settings ctx.settings
                  ]
                     ++ (if ctx.can "error.triage" then

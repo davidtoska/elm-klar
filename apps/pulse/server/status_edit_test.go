@@ -41,6 +41,7 @@ func (x *testServer) publicNames() []string {
 }
 
 func TestStatusPageEdit(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	body := x.statusPageBody("comms")
@@ -80,6 +81,7 @@ func TestStatusPageEdit(t *testing.T) {
 }
 
 func TestStatusPageEditRefusals(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	before := strings.Join(x.publicNames(), ",")
@@ -119,6 +121,7 @@ func TestStatusPageEditRefusals(t *testing.T) {
 }
 
 func TestMaintenancePostTakesItsStateFromItsTimes(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.clearPosts()
 	shipping := x.componentID("Shipping")

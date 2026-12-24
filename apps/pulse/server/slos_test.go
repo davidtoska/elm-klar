@@ -33,6 +33,7 @@ func (x *testServer) sloDetail(id float64) map[string]any {
 }
 
 func TestSloSeedAndBudget(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	page := asMap(t, x.get("viewer", "/api/slos?limit=100"))
 	items := page["items"].([]any)
@@ -73,6 +74,7 @@ func TestSloSeedAndBudget(t *testing.T) {
 }
 
 func TestSloLatencyAndRules(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// Latency: 95 % over 7 days, threshold 500 ms. 10 hours stored, 2 of them over the threshold: bad share 0.2,
 	// budget 0.05 * 168 = 8.4 hours, consumed 0.2 * 168 = 33.6 hours, out of budget.
@@ -108,6 +110,7 @@ func TestSloLatencyAndRules(t *testing.T) {
 // (30 errors over 36 000 requests) 0.000833 / 0.01 = 0.0833; with 15 errors a minute the 1 h burn is
 // 0.15 / 0.01 = 15, so a rule "burn_rate_1h > 10" fires, and the 6 h burn is 900 / 36 000 / 0.01 = 2.5.
 func TestBurnRateRuleFires(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var sid int64
 	if err := x.store.db.QueryRow(`SELECT id FROM services WHERE key='payments'`).Scan(&sid); err != nil {
@@ -178,5 +181,49 @@ func TestBurnRateRuleFires(t *testing.T) {
 	}
 	if got := x.stateOf("Burn test", "payments"); got != "firing" {
 		t.Fatalf("at a burn of 15: %s", got)
+	}
+}
+
+// TestRulePointsAreEnough: the evaluator reads only the minutes the rules name; every rule must get the same values
+// from them as from six hours of every series.
+func TestRulePointsAreEnough(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	// the small seed has no rule on the six-hour burn
+	x.createRule("admin", ruleBody("Slow burn", scopeOn("payments"), ruleJSON("all", condJSON("burn_rate_6h", "gt", "2")), nil))
+	nowMin := minuteOf(testNow)
+	rules, err := loadAlertRules(x.store.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := loadPointCache(x.store.db, nowMin-burnLookback+1, nowMin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enough, err := loadRulePoints(x.store.db, rules, nowMin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sixHours := 0
+	for _, r := range rules {
+		ids, err := scopeServices(x.store.db, r.scope, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			for _, f := range r.fields {
+				want, wantOK := all.windowValue(id, f, r.agg, nowMin, r.window)
+				got, ok := enough.windowValue(id, f, r.agg, nowMin, r.window)
+				if got != want || ok != wantOK {
+					t.Errorf("%s, service %d, %s: %v %v, want %v %v", r.name, id, f, got, ok, want, wantOK)
+				}
+				if f == "burn_rate_6h" && wantOK {
+					sixHours++
+				}
+			}
+		}
+	}
+	if sixHours == 0 {
+		t.Error("no rule had a value for the six-hour burn")
 	}
 }

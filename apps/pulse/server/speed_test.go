@@ -14,6 +14,7 @@ import (
 // TestDefaultListsUseIndexes: no default list over a table that grows reads the whole table or sorts it. "SCAN x USING
 // INDEX" is a walk along the index in the wanted order and stops after a page.
 func TestDefaultListsUseIndexes(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	hour := testNow.Add(-time.Hour).UnixMilli()
 	for _, c := range []struct {
@@ -88,6 +89,7 @@ func TestListBudgets(t *testing.T) {
 
 // The total of a range without a filter is a sum of ids and an offset a jump (logs.go): both must equal the lines.
 func TestLogOffsetIsTheLine(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	since, until := testNow.Add(-7*24*time.Hour).UnixMilli(), testNow.UnixMilli()
 	n := x.scalar(`SELECT COUNT(*) FROM logs WHERE ts>=? AND ts<?`, since, until)

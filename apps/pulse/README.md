@@ -8,6 +8,16 @@ See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the fri
 while using Klar. The build plan is [plans/apps/pulse.md](../../plans/apps/pulse.md).
 Start with [the tour](#guided-tour), or see what is met and what is not under [Against the bar](#against-the-bar).
 
+## Slice W1 (24 Dec 2026)
+
+W1 repairs what Z1 and Z2 left red. Eight tables (services, errors, alert rules, silences, incidents, postmortems, SLOs, users) hid
+columns behind a sideways scroll at 1280 px, among them whether a rule fires and whether an SLO is within its budget. They fit now:
+the state stands beside the name, and on the six lists where something had to go (kind; level and first seen; team and action; number of services;
+duration; service and type) the Columns button brings it back. `browser-pass.test.mjs` measures eleven tables in both languages.
+The alert evaluator reads the last hour of the metrics that enabled rules name, and the five hours before it only for the
+six-hour burn and services with an SLO (`loadRulePoints`, `TestRulePointsAreEnough`); most Go tests run in parallel. The unexplained failure
+of the simulator case is explained (FINDINGS, W1): a click soon after a scroll in a long `Select` can be lost.
+
 ## Slice Z2 (24 Dec 2026)
 
 Z2 measures Pulse against the bar (the table at the end) and closes what the measuring found: every role goes through 47 addresses
@@ -60,12 +70,12 @@ S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `brows
 | Overview tile; the matrix | 80 ms; 300 ms | 1 to 16 ms; 10 ms |
 | Rule preview over all services, 24 h | 500 ms | 266 ms |
 | Reports | 300 ms | 1 and 10 ms |
-| One simulation step, 95th of 30 (`TestStepBudget`) | 400 ms | 248 to 345 ms in four runs; 424 ms once when the machine was busiest |
+| One simulation step, 95th of 30 (`TestStepBudget`) | 400 ms | 248 to 345 ms in four runs, 424 ms once when the machine was busiest; 395 ms after W1, also with other builds running |
 | Catch-up after 3 days; after 5 more | 30 s; 60 s | 23 s; 14 s |
 | Browser: sign in to the start page drawn | 1.5 s | 0.43 s |
 | Browser: a list from the navigation, rows drawn | 500 ms | 86 to 144 ms |
 | `main.js` | 3.5 MB | **open: 7.0 MB** (1.15 MB with gzip). `elm make --optimize` without a minifier; the other apps are at 6 to 7.4 MB |
-| `go test ./server -short` | 20 s | **open: 36 to 56 s** with other builds running (69 to 133 s before the slow tests ran in parallel); not measured on a quiet machine. Coverage 80.4 % |
+| `go test ./server -short` | 20 s | 18.9 s in one run; 27 to 32 s in three more with other builds running (40 s on the same day before W1). Coverage 80.4 % |
 
 What the first measurement found, and the repair: the services list 600 to 900 ms and the error-rate tile 251 ms (SQLite read all of `metric_points`; `CROSS JOIN` keeps the series first); every log request paid 100 ms to find the ends of its range (`MIN(id)` over the range; now one step in the index); offset 500 000 took 725 ms (ids have no hole, so it is a sum); the week's histogram 384 ms (grouped in key order now); the preview 1 170 ms (reads only the metrics the rule names); a step 584 ms (it loads six hours of two metrics instead of seven, and the hourly clean-up seeks per series). `speed_test.go` keeps the plans: `TestDefaultListsUseIndexes` runs on every `go test`, `TestListBudgets` with `PULSE_FULL=1`.
 
@@ -328,10 +338,10 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
 | Small seed | 600 log lines, under 1 s | 600 | yes |
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
-| Go test functions; coverage | 140; 70 % | 203; 80.4 % | yes |
-| `go test ./server -short` | 20 s | 36 to 56 s | **no** on this machine; see Speed |
+| Go test functions; coverage | 140; 70 % | 204; 80.4 % | yes |
+| `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
 | elm-test | 40 | 174 | yes |
-| Browser cases | 35, each file under 4 min | 115 in 24 files; the longest 2 min 44 s (roles) | yes |
+| Browser cases | 35, each file under 4 min | 116 in 24 files; the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
 | `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |

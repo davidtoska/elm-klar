@@ -33,6 +33,7 @@ func problemOf(t *testing.T, m map[string]any, code string) {
 }
 
 func TestPostmortemFlow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	open := fmt.Sprint(x.declare("engineer", "payments", "sev2"))
 	w := x.send("engineer", "POST", "/api/incidents/"+open+"/postmortem", map[string]any{})
@@ -120,6 +121,7 @@ func TestPostmortemFlow(t *testing.T) {
 }
 
 func TestPublishNeedsApprovals(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	at, _ := x.startPostmortem()
 	w := x.send("lead", "POST", at+"/publish", map[string]any{})
@@ -136,6 +138,7 @@ func TestPublishNeedsApprovals(t *testing.T) {
 }
 
 func TestPublishBlockedByOpenComment(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	at, _ := x.startPostmortem()
 	expect(t, x.send("engineer", "POST", at+"/request-review", map[string]any{"reviewerIds": []int64{x.idOf("Marcus Lindqvist")}}), 200)
@@ -157,6 +160,7 @@ func TestPublishBlockedByOpenComment(t *testing.T) {
 }
 
 func TestRejectionBecomesComment(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	at, _ := x.startPostmortem()
 	expect(t, x.send("engineer", "POST", at+"/request-review", map[string]any{"reviewerIds": []int64{x.idOf("Marcus Lindqvist")}}), 200)
@@ -177,6 +181,7 @@ func TestRejectionBecomesComment(t *testing.T) {
 }
 
 func TestActionItemOverdue(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rows := asMap(t, x.get("viewer", "/api/action-items?rule="+urlEscape(`{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"is","values":["open"]}]}`)))["items"].([]any)
 	if len(rows) == 0 {
@@ -210,6 +215,7 @@ func TestActionItemOverdue(t *testing.T) {
 }
 
 func TestWontfixNeedsReason(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id := x.scalar(`SELECT id FROM action_items WHERE status='open' ORDER BY due LIMIT 1`)
 	at := fmt.Sprintf("/api/action-items/%d", id)
@@ -244,6 +250,7 @@ func TestWontfixNeedsReason(t *testing.T) {
 }
 
 func TestSeedPostmortems(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if x.count("postmortems") < 6 {
 		t.Errorf("%d postmortems", x.count("postmortems"))
@@ -267,6 +274,7 @@ func TestSeedPostmortems(t *testing.T) {
 // The editor sends rows without a status, the bulk action leaves what will not be done alone, and the tiles
 // count what their filters list.
 func TestActionItemEditorAndTiles(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	pm := x.scalar(`SELECT p.id FROM postmortems p JOIN action_items a ON a.postmortem_id=p.id WHERE p.status='draft' LIMIT 1`)
 	if pm == 0 {

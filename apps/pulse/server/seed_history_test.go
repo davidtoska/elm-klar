@@ -12,6 +12,7 @@ import (
 // person answering a page.
 
 func TestSeedNowState(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.scalar(`SELECT COUNT(*) FROM incidents WHERE status<>'resolved'`); n != 2 {
 		t.Fatalf("open incidents %d, want 2", n)
@@ -106,6 +107,7 @@ func TestSeedPagingEpisodeIncidents(t *testing.T) {
 }
 
 func TestSimulatedPersonAcksTheirIncident(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var person int64
 	if err := x.store.db.QueryRow(`SELECT id FROM users WHERE password_hash='' AND active=1 AND name<>'' AND name<>'System' ORDER BY id LIMIT 1`).Scan(&person); err != nil {
@@ -150,6 +152,7 @@ func TestSimulatedPersonAcksTheirIncident(t *testing.T) {
 }
 
 func TestOverviewMeOnCallNow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// Aisha Rahman is primary on call for Payments on the seed day (plan 3.4)
 	m := asMap(t, x.get("engineer", "/api/overview/me"))

@@ -37,6 +37,7 @@ func (x *testServer) paymentsGroup() (id, finger int64) {
 
 // The events of every group are the lines with its fingerprint, after the seed, after a step and after old lines leave.
 func TestErrorCounts(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	check := func(when string) {
 		t.Helper()
@@ -75,6 +76,7 @@ func TestErrorCounts(t *testing.T) {
 // A line after the group was resolved reopens it, names the deploy in force and tells the assignee; a line from before
 // does not. The version is a person's alone.
 func TestErrorRegression(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id, finger := x.paymentsGroup()
 	path := "/api/errors/" + fmtID(id)
@@ -119,6 +121,7 @@ func TestErrorRegression(t *testing.T) {
 
 // A new fingerprint names the deploy that was in force at its first line.
 func TestErrorIntroducedIn(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	service := x.scalar(`SELECT id FROM services WHERE key='payments'`)
 	who := x.userID("Aisha")
@@ -144,6 +147,7 @@ func TestErrorIntroducedIn(t *testing.T) {
 }
 
 func TestErrorsByRole(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id, _ := x.paymentsGroup()
 	path := "/api/errors/" + fmtID(id)
@@ -164,6 +168,7 @@ func TestErrorsByRole(t *testing.T) {
 }
 
 func TestErrorWrites(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id, _ := x.paymentsGroup()
 	path := "/api/errors/" + fmtID(id)

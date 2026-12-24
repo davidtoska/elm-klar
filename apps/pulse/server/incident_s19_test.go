@@ -26,6 +26,7 @@ func TestLinkedAlertShowsCurrentState(t *testing.T) {
 }
 
 func TestBulkAssignCommander(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	a, b := x.declare("engineer", "search", "sev3"), x.declare("engineer", "payments", "sev3")
 	who := x.scalar(`SELECT id FROM users WHERE name='Aisha Rahman'`)
@@ -52,6 +53,7 @@ func TestBulkAssignCommander(t *testing.T) {
 }
 
 func TestOverviewMeNextShift(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, role := range []string{"engineer", "lead", "viewer"} {
 		m := asMap(t, x.get(role, "/api/overview/me"))

@@ -33,6 +33,19 @@ async function open(path) {
   await page.wait('!window.__old && document.readyState === "complete"', `the page at ${path} to load`);
 }
 
+// Picks an option of a long Select as a person does: scroll to it, then press. The list draws its rows again after
+// a scroll and moves them between the elements, so a press begun before that redraw ends on another element and
+// the browser sends no click to the option (KLAR GAP, FINDINGS "Slice W1"). page.click scrolls and presses at once.
+async function pickOption(id, words) {
+  await page.click('#' + id);
+  const option = `Array.from(document.querySelectorAll('#${id}-listbox [role=option]')).find(o => o.textContent.trim() === ${JSON.stringify(words)})`;
+  await page.wait(`!!(${option})`, `the option ${words}`);
+  await page.evaluate(`(${option}).scrollIntoView({ block: 'center' })`);
+  await sleep(200);
+  await page.click(`#${id}-listbox [role=option]`, words);
+  await page.wait(`document.querySelector('#${id}').textContent.includes(${JSON.stringify(words)})`, `${words} chosen in ${id}`);
+}
+
 const post = (path, body) => page.evaluate(`fetch(${JSON.stringify('/api' + path)}, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify('s8-' + path + '-')} + Math.random() }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }))`);
 
 async function signInAs(email, password) {
@@ -183,10 +196,8 @@ test('S8 simulator: a scenario on a service starts a fault, a step moves the clo
   await see('Run scenario');
   const before = await page.evaluate('fetch("/api/simulator").then(r => r.json())');
   assert.equal(before.mode, 'frozen');
-  await page.click('#simulator-scenario');
-  await page.click('[role=option]', 'Error burst');
-  await page.click('#simulator-service');
-  await page.click('[role=option]', 'Payments');
+  await pickOption('simulator-scenario', 'Error burst');
+  await pickOption('simulator-service', 'Payments');
   await page.click('#run-scenario');
   await page.wait('document.body.innerText.includes("Error burst") && document.body.innerText.includes("Payments")', 'the fault in the list');
   const running = await page.evaluate('fetch("/api/simulator").then(r => r.json())');

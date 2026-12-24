@@ -26,6 +26,7 @@ func (x *testServer) facets(params string) map[string]facetOut {
 }
 
 func TestFacetsFromRollup(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	expect(t, x.get("viewer", "/api/logs/facets"), 403)
 	expect(t, x.get("engineer", "/api/logs/facets?q=colour:red"), 422)
@@ -73,6 +74,7 @@ func TestFacetsFromRollup(t *testing.T) {
 }
 
 func TestSeededTracesCrossServices(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.scalar(`SELECT COUNT(*) FROM (SELECT trace_id FROM logs WHERE trace_id IS NOT NULL GROUP BY trace_id HAVING COUNT(DISTINCT service_id)>=2)`); n < 20 {
 		t.Fatalf("%d traces cross two services", n)

@@ -7,6 +7,7 @@ import (
 
 // TestSearchRespectsRole: the viewer gets services and incidents but no alert rules; an engineer gets all three, ten at most each.
 func TestSearchRespectsRole(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	n := x.declare("engineer", "payments", "sev2")
 	var viewer, engineer searchAnswer

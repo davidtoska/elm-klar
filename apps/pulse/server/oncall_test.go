@@ -65,6 +65,7 @@ func scheduleBodyFor(layers ...map[string]any) map[string]any {
 }
 
 func TestOnCallLayers(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	// Seeded: Aisha now, Marcus next, for Payments primary.
 	e := x.nowFor("Payments primary")
@@ -95,6 +96,7 @@ func TestOnCallLayers(t *testing.T) {
 }
 
 func TestOverrideWins(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.send("lead", "POST", "/api/schedules/1/overrides", map[string]any{"userId": 5, "startsAt": ms(utc(2026, 12, 13, 18, 0)), "endsAt": ms(utc(2026, 12, 14, 6, 0)), "reason": "Cover"})
 	expect(t, w, 201)
@@ -110,6 +112,7 @@ func TestOverrideWins(t *testing.T) {
 }
 
 func TestOverrideOverlap422(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := func(from, to time.Time) map[string]any {
 		return map[string]any{"userId": 5, "startsAt": ms(from), "endsAt": ms(to), "reason": ""}
@@ -129,6 +132,7 @@ func TestOverrideOverlap422(t *testing.T) {
 }
 
 func TestShiftAcrossClockChange(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	longest := func(from, to time.Time) time.Duration {
 		var d time.Duration
@@ -157,6 +161,7 @@ func TestShiftAcrossClockChange(t *testing.T) {
 }
 
 func TestRestrictedLayer(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	r := x.shifts("viewer", 3, utc(2026, 12, 14, 0, 0), utc(2026, 12, 15, 0, 0))
 	var people []spanOut
@@ -178,6 +183,7 @@ func TestRestrictedLayer(t *testing.T) {
 }
 
 func TestCoverageGap(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if r := x.shifts("viewer", 3, utc(2026, 12, 14, 0, 0), utc(2026, 12, 21, 0, 0)); len(r.Gaps) == 0 {
 		t.Fatal("no gaps over a week of office hours")
@@ -191,6 +197,7 @@ func TestCoverageGap(t *testing.T) {
 }
 
 func TestRRuleSubset(t *testing.T) {
+	t.Parallel()
 	good := map[string]int{"FREQ=DAILY;INTERVAL=1": 1, "FREQ=DAILY": 1, "FREQ=DAILY;INTERVAL=3": 3, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO": 14, "RRULE:FREQ=WEEKLY;BYDAY=FR": 7}
 	for text, days := range good {
 		if got, _, _, err := parseRRule(text); err != nil || got != days {
@@ -221,6 +228,7 @@ func TestRRuleSubset(t *testing.T) {
 }
 
 func TestEngineerOnlyOwnOverride(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	marcus := map[string]any{"userId": 5, "startsAt": ms(utc(2026, 12, 14, 12, 0)), "endsAt": ms(utc(2026, 12, 15, 12, 0)), "reason": ""}
 	before := x.count("overrides")
@@ -244,6 +252,7 @@ func TestEngineerOnlyOwnOverride(t *testing.T) {
 }
 
 func TestGiveAwayOwnShift(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := map[string]any{"userId": 5, "startsAt": ms(utc(2026, 12, 13, 18, 0)), "endsAt": ms(utc(2026, 12, 14, 6, 0)), "reason": "Dinner"}
 	w := x.send("engineer", "POST", "/api/schedules/1/overrides", body)
@@ -268,6 +277,7 @@ func TestGiveAwayOwnShift(t *testing.T) {
 }
 
 func TestPolicyNow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/policies/1/now")
 	expect(t, w, 200)
@@ -294,6 +304,7 @@ func TestPolicyNow(t *testing.T) {
 }
 
 func TestMineIcs(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("engineer", "/api/oncall/mine.ics")
 	expect(t, w, 200)

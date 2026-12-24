@@ -93,6 +93,7 @@ func TestRuleToSQLWhitelist(t *testing.T) {
 }
 
 func TestRuleTagExists(t *testing.T) {
+	t.Parallel()
 	n, _ := parseRule(ruleJSON("all", condJSON("tag", "is", "pci")))
 	sqlText, _ := n.toSQL(serviceFields, testNow)
 	if !strings.Contains(sqlText, "EXISTS (SELECT 1 FROM service_tags") {
@@ -140,6 +141,7 @@ func TestRuleTagExists(t *testing.T) {
 }
 
 func TestRuleRejectsUnknownOperator(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for name, rule := range map[string]string{
 		"operator": ruleJSON("all", condJSON("team", "regex", "pay.*")),
@@ -171,6 +173,7 @@ func TestRuleRejectsUnknownOperator(t *testing.T) {
 }
 
 func TestRuleDepthLimit(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	nest := func(levels int) string {
 		inner := ruleJSON("all", condJSON("team", "is", "payments"))

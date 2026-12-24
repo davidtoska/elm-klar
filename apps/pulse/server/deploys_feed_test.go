@@ -3,6 +3,7 @@ package main
 import "testing"
 
 func TestDeployImpact(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("viewer", "/api/deploys?sort=at&limit=200")
 	expect(t, w, 200)

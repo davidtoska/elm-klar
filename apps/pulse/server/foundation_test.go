@@ -16,6 +16,7 @@ import (
 )
 
 func TestHealthAndNoV1(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.do(req{method: "GET", path: "/api/health"})
 	expect(t, w, 200)
@@ -33,6 +34,7 @@ func TestHealthAndNoV1(t *testing.T) {
 }
 
 func TestMigrateTwice(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if v := x.store.schemaVersion(); v != len(migrations) {
 		t.Fatalf("schema %d, want %d", v, len(migrations))
@@ -109,6 +111,7 @@ func TestSeedDeterministic(t *testing.T) {
 }
 
 func TestSeedEdgeCases(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.count("users"); n != smallSeed.users {
 		t.Fatalf("%d users", n)
@@ -163,6 +166,7 @@ func TestSeedEdgeCases(t *testing.T) {
 }
 
 func TestSeedAreasFillLater(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if _, err := x.store.db.Exec(`CREATE TABLE later(x INTEGER)`); err != nil {
 		t.Fatal(err)
@@ -204,6 +208,7 @@ func TestClockFlag(t *testing.T) {
 }
 
 func TestSessionCarriesNow(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	w := x.get("engineer", "/api/session")
 	expect(t, w, 200)
@@ -245,6 +250,7 @@ func TestSessionCarriesNow(t *testing.T) {
 }
 
 func TestSignOutAndDeactivated(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	tok := x.login("engineer")
 	expect(t, x.do(req{token: tok, method: "GET", path: "/api/session"}), 200)
@@ -253,6 +259,7 @@ func TestSignOutAndDeactivated(t *testing.T) {
 }
 
 func TestDeactivatedSessionEnds(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	expect(t, x.get("comms", "/api/session"), 200)
 	if _, err := x.store.db.Exec(`UPDATE users SET active=0 WHERE role='comms' AND password_hash<>''`); err != nil {
@@ -262,6 +269,7 @@ func TestDeactivatedSessionEnds(t *testing.T) {
 }
 
 func TestSignInThrottle(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	bad := map[string]string{"email": "aisha.rahman@brygga.example", "password": "wrong"}
 	for i := 0; i < 5; i++ {
@@ -386,6 +394,7 @@ func bodyFor(r route) any {
 }
 
 func TestQueryRoutesWriteNothing(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	x.login("admin") // signing in writes a session and an audit row; do it before counting
 	for _, r := range x.s.routeTable() {
@@ -404,6 +413,7 @@ func TestQueryRoutesWriteNothing(t *testing.T) {
 }
 
 func TestIdempotencyReplay(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := map[string]string{"locale": "nb", "mode": "dark", "density": "normal"}
 	first := x.do(req{as: "engineer", method: "PUT", path: "/api/preferences", body: body, key: "k1"})
@@ -417,6 +427,7 @@ func TestIdempotencyReplay(t *testing.T) {
 }
 
 func TestIdempotencyReuse(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	a := map[string]string{"locale": "nb", "mode": "dark", "density": "normal"}
 	b := map[string]string{"locale": "en", "mode": "dark", "density": "normal"}
@@ -429,6 +440,7 @@ func TestIdempotencyReuse(t *testing.T) {
 }
 
 func TestIdempotencyMissing(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	body := map[string]string{"locale": "nb", "mode": "dark", "density": "normal"}
 	w := x.do(req{as: "engineer", method: "PUT", path: "/api/preferences", body: body, key: "-"})

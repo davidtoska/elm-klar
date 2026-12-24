@@ -9,6 +9,7 @@ import (
 // One failing request per area, asked in English and in Bokmål: the sentence differs and the Bokmål
 // one holds none of the English words the server's own messages are made of.
 func TestNorwegianMessagesPerArea(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	cases := []struct {
 		area, as, method, path string

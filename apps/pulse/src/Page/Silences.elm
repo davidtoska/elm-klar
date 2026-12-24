@@ -517,26 +517,28 @@ columns ctx =
         id =
             Table.columnId
     in
-    [ Table.text (id "name") (Copy.nameColumn l) .name [ Table.minWidth 180, Table.sortText .name ]
+    [ Table.text (id "name") (Copy.nameColumn l) .name [ Table.minWidth 160, Table.sortText .name ]
     , Table.badge (id "state") (Copy.stateColumn l) (\s -> ( stateTone s.state, stateWord l s.state )) [ Table.width 100, Table.unsortable ]
-    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l (teamsOf ctx) s.scope) [ Table.minWidth 160, Table.unsortable ]
-    , Table.text (id "rule") (Copy.ruleColumn l) (\s -> orAll l s.ruleName) [ Table.width 130, Table.unsortable ]
-    , Table.int (id "services") (Copy.servicesColumn l) .services [ Table.width 90, Table.alignRight, Table.unsortable ]
+    , Table.text (id "scope") (Copy.appliesColumn l) (\s -> Rules.describeScope l (teamsOf ctx) s.scope) [ Table.minWidth 150, Table.unsortable ]
+    , Table.text (id "rule") (Copy.ruleColumn l) (\s -> orAll l s.ruleName) [ Table.width 102, Table.unsortable ]
+    , Table.int (id "services") (Copy.servicesColumn l) .services [ Table.width 90, Table.alignRight, Table.unsortable, Table.hiddenByDefault ]
     , Table.text (id "startsAt") (Copy.startsColumn l) (.startsAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
     , Table.text (id "endsAt") (Copy.endsColumn l) (.endsAt >> Ui.timeText ctx.settings) [ Table.width 140 ]
     , Table.custom (id "end")
-        ""
+        (Locale.pick l { en = "Actions", nb = "Handlinger" })
         (\s ->
             if s.state /= "ended" && ctx.can "alert.silence" then
                 Layout.row [ Layout.gap 2 ]
                     [ Button.view
-                        [ Button.id ("edit-silence-" ++ String.fromInt s.id)
+                        [ Button.small
+                        , Button.id ("edit-silence-" ++ String.fromInt s.id)
                         , Button.onClick (Edit s)
                         , Button.settings ctx.settings
                         ]
                         (Copy.editSilenceButton l)
                     , Button.view
-                        [ Button.id ("end-silence-" ++ String.fromInt s.id)
+                        [ Button.small
+                        , Button.id ("end-silence-" ++ String.fromInt s.id)
                         , Button.onClick (AskEnd s)
                         , Button.settings ctx.settings
                         ]
@@ -546,7 +548,7 @@ columns ctx =
             else
                 Html.text ""
         )
-        [ Table.width 220, Table.unsortable ]
+        [ Table.width 185, Table.unsortable, Table.alwaysVisible ]
     ]
 
 
@@ -595,6 +597,7 @@ view ctx model =
                 , Table.ariaLabel (Copy.silencesAria l)
                 , Table.searchable
                 , Table.searchPlaceholder (Copy.searchSilences l)
+                , Table.columnChooser
                 , Table.settings ctx.settings
                 ]
                 model.list

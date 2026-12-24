@@ -56,6 +56,7 @@ func (x *testServer) scalar(query string, args ...any) int64 {
 }
 
 func TestLogIdsFollowTime(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	check := func(when string) {
 		if n := x.scalar(`SELECT COUNT(*) FROM logs a JOIN logs b ON b.id=a.id+1 WHERE b.ts<a.ts`); n != 0 {
@@ -82,6 +83,7 @@ func TestLogIdsFollowTime(t *testing.T) {
 }
 
 func TestRollupMatchesCount(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	check := func(when string) {
 		if a, b := x.scalar(`SELECT COALESCE(SUM(n),0) FROM log_rollup`), x.scalar(`SELECT COUNT(*) FROM logs`); a != b {
@@ -172,6 +174,7 @@ func TestLogQueryParser(t *testing.T) {
 }
 
 func TestLogQueryUnknownKey422(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	for _, q := range []string{"foo:bar", "service:nope", "level:loud", "host:nowhere", "status:abc", "trace:x", "-foo:1"} {
 		_, w := x.logs("q=" + url.QueryEscape(q))
@@ -259,6 +262,7 @@ func TestLogSearchCap(t *testing.T) {
 }
 
 func TestLogQueryAndRule(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	rule := ruleJSON("all", condJSON("service", "is", "payments"))
 	a, w := x.logs(logRange() + "&limit=200&q=timeout&rule=" + url.QueryEscape(rule))
@@ -292,6 +296,7 @@ func TestLogQueryAndRule(t *testing.T) {
 }
 
 func TestLogContext(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var id int64
 	x.store.db.QueryRow(`SELECT l.id FROM logs l JOIN hosts h ON h.id=l.host_id WHERE h.name='payments-1' ORDER BY l.id LIMIT 1 OFFSET 150`).Scan(&id)
@@ -325,6 +330,7 @@ func TestLogContext(t *testing.T) {
 }
 
 func TestTraceLines(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var trace int64
 	x.store.db.QueryRow(`SELECT trace_id FROM logs WHERE trace_id IS NOT NULL GROUP BY trace_id HAVING COUNT(*)>1 LIMIT 1`).Scan(&trace)
@@ -353,6 +359,7 @@ func TestTraceLines(t *testing.T) {
 }
 
 func TestTailAfter(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	var first struct {
 		Items []struct {
@@ -406,6 +413,7 @@ func TestTailAfter(t *testing.T) {
 }
 
 func TestHistogramSumsToTotal(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	check := func(query string) string {
 		t.Helper()
@@ -456,6 +464,7 @@ func TestHistogramSumsToTotal(t *testing.T) {
 }
 
 func TestLogExportGuardsFormulas(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if _, err := x.store.db.Exec(`INSERT INTO logs(ts,service_id,host_id,level,template_id,message) SELECT ?,service_id,id,2,0,'=SUM(A1:A9)' FROM hosts WHERE name='payments-1'`, testNow.UnixMilli()-1000); err != nil {
 		t.Fatal(err)

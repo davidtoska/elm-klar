@@ -154,19 +154,19 @@ columns ctx =
                 , Badge.view [ Badge.tone (Cards.tone row.severity), Badge.settings ctx.settings ] (Incidents.severityName l row.severity)
                 ]
         )
-        [ Table.width 170 ]
+        [ Table.width 150 ]
     , Table.custom (id "title")
         (Copy.titleColumn l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Postmortem row.id))) row.title)
-        [ Table.minWidth 260 ]
+        [ Table.minWidth 200 ]
     , Table.custom (id "status")
         (Copy.statusColumn l)
         (\row -> Badge.view [ Badge.tone (statusTone row.status), Badge.dot, Badge.settings ctx.settings ] (Copy.statusName l row.status))
-        [ Table.width 150 ]
+        [ Table.width 125 ]
     , Table.text (id "rootCause") (Copy.causeColumn l) (\row -> Copy.causeName l row.rootCause) [ Table.width 130 ]
-    , Table.text (id "author") (Copy.authorColumn l) (.author >> .name) [ Table.width 170 ]
-    , Table.text (id "published") (Copy.publishedColumn l) (.publishedAt >> Maybe.map (Ui.timeText ctx.settings) >> Maybe.withDefault "-") [ Table.width 170 ]
-    , Table.text (id "openItems") (Copy.openItemsColumn l) (.openItems >> String.fromInt) [ Table.width 150, Table.alignRight ]
+    , Table.text (id "author") (Copy.authorColumn l) (.author >> .name) [ Table.width 120 ]
+    , Table.text (id "published") (Copy.publishedColumn l) (.publishedAt >> Maybe.map (Ui.timeText ctx.settings) >> Maybe.withDefault "-") [ Table.width 135 ]
+    , Table.text (id "openItems") (Copy.openItemsColumn l) (.openItems >> String.fromInt) [ Table.width 120, Table.alignRight ]
     ]
 
 

@@ -165,6 +165,7 @@ func TestAggOverWindow(t *testing.T) {
 }
 
 func TestPendingThenFiring(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	x.createRule("engineer", ruleBody("Pending test", scopeOn("payments"), errorRateAbove("5"), map[string]any{"forMinutes": 3}))
 	x.burst("payments")
@@ -181,6 +182,7 @@ func TestPendingThenFiring(t *testing.T) {
 }
 
 func TestForZeroFiresAtOnce(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	if got := x.stateOf("Payments error rate", "payments"); got != "ok" {
 		t.Fatalf("before the burst: %s", got)
@@ -198,6 +200,7 @@ func TestForZeroFiresAtOnce(t *testing.T) {
 }
 
 func TestNoFlapNearThreshold(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id := x.createRule("admin", ruleBody("Flap test", scopeOn("payments"), ruleJSON("all", condJSON("cpu", "gt", "50")), map[string]any{"recoverMinutes": 3}))
 	rules, err := loadAlertRules(x.store.db)
@@ -236,6 +239,7 @@ func TestNoFlapNearThreshold(t *testing.T) {
 }
 
 func TestSilenceSuppresses(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	w := x.send("engineer", "POST", "/api/silences", map[string]any{
 		"name": "Payments maintenance", "scope": json.RawMessage(scopeOn("payments")), "reason": "Planned",
@@ -262,6 +266,7 @@ func TestSilenceSuppresses(t *testing.T) {
 }
 
 func TestSilenceRules(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	good := func(over map[string]any) map[string]any {
 		b := map[string]any{"name": "S", "scope": json.RawMessage(scopeOn("payments")), "reason": "",
@@ -289,6 +294,7 @@ func TestSilenceRules(t *testing.T) {
 }
 
 func TestNoDataPolicy(t *testing.T) {
+	t.Parallel()
 	x, _ := newClockServer(t, "frozen")
 	expect(t, x.send("admin", "POST", "/api/services", map[string]any{"key": "ghost-svc", "name": "Ghost", "kind": "service", "tier": 3, "teamKey": "payments", "tags": []string{}, "dependsOn": []any{}}), 201)
 	x.createRule("admin", ruleBody("Ghost quiet", scopeOn("ghost-svc"), errorRateAbove("5"), map[string]any{"noData": "ok"}))
@@ -387,6 +393,7 @@ func TestAlertUnack(t *testing.T) {
 // ---- rules: save, conflict, filter ----
 
 func TestRuleSaveRejectsEmptyScope(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	post := func(over map[string]any) map[string]any {
 		w := x.send("admin", "POST", "/api/alert-rules", ruleBody("Bad", scopeOn("payments"), errorRateAbove("5"), over))
@@ -430,6 +437,7 @@ func TestRuleSaveRejectsEmptyScope(t *testing.T) {
 }
 
 func TestRuleConflict409(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	id := x.createRule("engineer", ruleBody("Conflict test", scopeOn("payments"), errorRateAbove("5"), nil))
 	path := "/api/alert-rules/" + itoa(int(id))
@@ -456,6 +464,7 @@ func TestRuleConflict409(t *testing.T) {
 }
 
 func TestAlertRulesByService(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	names := func(path string) map[string]bool {
 		w := x.get("comms", path)
@@ -501,6 +510,7 @@ func TestAlertRulesByService(t *testing.T) {
 
 // TestAlertRulesRuleFilter: the filter bar of the rule list travels as rule= (level, action, team).
 func TestAlertRulesRuleFilter(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	filter := `{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"level","operator":"is","values":["critical"]}]}`
 	w := x.get("comms", "/api/alert-rules?pageSize=100&rule="+url.QueryEscape(filter))
@@ -554,6 +564,7 @@ func TestSeedRuleCatalogue(t *testing.T) {
 }
 
 func TestSeedAlerts(t *testing.T) {
+	t.Parallel()
 	x := newTestServer(t)
 	if n := x.count("alert_rules"); n != 8 {
 		t.Fatalf("%d rules in the small seed", n)
