@@ -133,8 +133,9 @@
 }/* the same ground for the column of Remove buttons pinned to the end (DataGrid.onRemove) */
 .klar-data-grid__cell--pinned-end {
   background: var(--klar-surface);
-}/* The clipboard box: a text box over the focused cell that holds the focus, so the browser's own copy, cut and paste reach the grid (DataGrid.viewProxy). It is not seen and takes no clicks; the cell around it shows the focus. Its font is at least 16px, or iOS zooms the page when it takes the focus. */
-.klar-data-grid__clipboard {/* its selected text is what the browser copies: never user-select none from the cell */
+}/* The clipboard box: a text box over the focused cell that holds the focus, so the browser's own copy, cut and paste reach the grid (DataGrid.viewProxy). It is not seen and takes no clicks; the cell around it shows the focus. A cell the focus is leaving keeps its box, with the other class, until the focus has arrived. Its font is at least 16px, or iOS zooms the page when it takes the focus. */
+.klar-data-grid__clipboard,
+.klar-data-grid__clipboard-left {/* its selected text is what the browser copies: never user-select none from the cell */
   -webkit-user-select: text;
   user-select: text;
   position: absolute;
@@ -249,6 +250,10 @@
 }
 .klar-data-grid__cell--editing {
   padding: 0;
+}
+/* the clipboard box holds the focus until the text box of the edit takes it, and is then neither a Tab stop nor read */
+.klar-data-grid__input:focus ~ .klar-data-grid__clipboard {
+  display: none;
 }
 .klar-data-grid__input {
   -webkit-user-select: text;

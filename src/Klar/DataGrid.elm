@@ -404,7 +404,10 @@ key starts editing with that key as the text; Backspace starts editing with an e
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
 editing with the cell's text. Keys may come faster than the page is drawn (a barcode scanner,
 a numeric keypad, a slow machine): each does what it would have done with a pause before it, so
-19, Enter, 46, Enter fills two cells.
+19, Enter, 46, Enter (or 19, Tab, 46, Tab) fills two cells. There are two exceptions. Tab out of the grid (from a cell that is not being
+edited, or from the first or the last cell to edit) right after another key: the page as it was
+drawn then decides whether the focus leaves. And a cut or a paste does not wait for the keys
+before it: it is of the cell that was drawn as the focused one.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus.
 Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and
@@ -583,7 +586,7 @@ type Msg
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty, pins = Dict.empty, searched = Nothing, wait = 0, turn = 0, held = [] }
+    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty, pins = Dict.empty, searched = Nothing, wait = 0, turn = 0, held = [], reads = 0, left = Nothing, around = Nothing }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -2591,6 +2594,24 @@ view toMsg_ attributes (State s) =
                 Nothing ->
                     first keys columnIds
 
+        -- the row the body is laid out around: the Tab stop's, unless a view drawn before the
+        -- focus could follow keeps the old one (while the Tab stop's row is in the window)
+        around =
+            case ( stop, s.around ) of
+                ( Just ( row, _ ), Just old ) ->
+                    let
+                        at =
+                            indexOf row keys
+                    in
+                    if at >= drawn.first && at < drawn.end && List.member old keys then
+                        Just old
+
+                    else
+                        Just row
+
+                _ ->
+                    Maybe.map Tuple.first stop
+
         geometry =
             geometryOf config rowCount
 
@@ -2627,6 +2648,7 @@ view toMsg_ attributes (State s) =
             , lastCol = colCount - 1
             , dataCols = List.length (List.filter (\c -> not c.removes) config.columns)
             , stop = stop
+            , around = around
             , geometry = geometry
             , footed = hasFooter config
             , pageRows = Maybe.map Window.rowsPerScreen geometry |> Maybe.withDefault pageSize
@@ -2781,7 +2803,7 @@ view toMsg_ attributes (State s) =
                 -- no rows: the header stays (the grid keeps its Tab stop) and a line says so
                 [ fresh config
                     freshness
-                    (viewTable env config (Array.fromList rows) (bodyLayout drawn stop keys rowCount) rowCount colCount
+                    (viewTable env config (Array.fromList rows) (bodyLayout drawn around keys rowCount) rowCount colCount
                         :: (if List.isEmpty loaded then
                                 [ viewEmpty config ]
 

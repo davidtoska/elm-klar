@@ -50,11 +50,11 @@ room height =
 
 
 {-| The rows to draw, in keyed chunks (`Klar.DataGrid.Chunks`): the window, and the row
-of the Tab stop (the focused cell, or the one being edited), which is drawn also when it
-is scrolled out of the window: its cell keeps the focus and its text box, and Tab comes
-back to it.
+of the Tab stop (the focused cell, or the one being edited; `Env.around`), which is drawn
+also when it is scrolled out of the window: its cell keeps the focus and its text box, and Tab
+comes back to it.
 -}
-bodyLayout : Window.Window -> Maybe ( String, String ) -> List String -> Int -> Chunks.Layout
+bodyLayout : Window.Window -> Maybe String -> List String -> Int -> Chunks.Layout
 bodyLayout drawn stop keys rowCount =
     Chunks.layout
         { chunk = chunkRows
@@ -63,7 +63,7 @@ bodyLayout drawn stop keys rowCount =
         , end = drawn.end
         , stop =
             stop
-                |> Maybe.map (\( key, _ ) -> indexOf key keys)
+                |> Maybe.map (\key -> indexOf key keys)
                 |> Maybe.andThen
                     (\index ->
                         if index >= 0 then

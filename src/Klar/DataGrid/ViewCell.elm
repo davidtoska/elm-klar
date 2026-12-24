@@ -11,7 +11,7 @@ import Json.Encode as Encode
 import Klar.DataGrid.Clipboard exposing (boxText, cellTsv, clearing, clipping, copyLimit, proxyInput)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId, saveDomId)
 import Klar.DataGrid.Fill exposing (dataPart, fillHandle, fillOver, fillReleaseAt)
-import Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick, strayKeys, struckText)
+import Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick, strayKeys, struckText, waiting)
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Write(..))
@@ -90,7 +90,10 @@ viewRemoveCell env ri key removing ci c =
                 (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
                 |> Decode.andThen
                     (\( event, repeat ) ->
-                        if env.range /= Nothing then
+                        if waiting env ci key then
+                            Decode.fail "the key waits for the cell the focus goes to"
+
+                        else if env.range /= Nothing then
                             if String.length event.key == 1 && not (event.ctrl || event.meta || event.alt) then
                                 -- typing on a range: not "Enter removes the row", which moves inside it
                                 Decode.succeed { message = env.toMsg NoOp, stopPropagation = False, preventDefault = True }
@@ -147,7 +150,7 @@ viewRemoveCell env ri key removing ci c =
             )
         , Attr.attribute "aria-readonly" "true"
         , Attr.tabindex -1
-        , Event.on "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
+        , Event.custom "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
         , Event.preventDefaultOn "mousedown" (shiftClick env ri ci key Nothing)
         , Event.on "pointerdown" (pressing env ri ci key here)
         , if s.fill /= Nothing then
@@ -175,7 +178,7 @@ viewRemoveCell env ri key removing ci c =
                     -1
                 )
             , Attr.attribute "aria-label" removing.label
-            , Event.on "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
+            , Event.custom "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
             , Event.on "click"
                 (Decode.map4 (\a b c_ d -> a || b || c_ || d) (modifierHeld "shiftKey") (modifierHeld "ctrlKey") (modifierHeld "metaKey") (modifierHeld "altKey")
                     |> Decode.andThen
@@ -189,7 +192,7 @@ viewRemoveCell env ri key removing ci c =
                 )
             ]
             [ Icon.view Icon.trash ]
-        , if ranged then
+        , if ranged || s.left == Just { row = key, column = c.id } then
             viewProxy env ri ci key c { shown = "", own = "", described = [ rangeHintId ], invalid = False }
 
           else
@@ -220,6 +223,10 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
 
         here =
             env.stop == Just ( key, c.id )
+
+        -- the focus is on its way from this cell to another: its clipboard box keeps it
+        leaving =
+            s.left == Just { row = key, column = c.id }
 
         -- a `computed` column shows the row as it is being edited, and `moneyIn` reads its
         -- currency there
@@ -480,7 +487,7 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
 
          -- the Tab stop is the clipboard box inside the focused cell (viewProxy)
          , Attr.tabindex -1
-         , Event.on "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
+         , Event.custom "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
          , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started { row = key, column = c.id, text = shown, own = own } env.outcome))))
          , Internal.attrIf (not isEditing)
             (Event.preventDefaultOn "mousedown"
@@ -526,7 +533,7 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
                 )
             )
          , if isEditing then
-            Event.preventDefaultOn "keydown" (strayKeys env ri ci key domId)
+            Event.custom "keydown" (strayKeys env ri ci key domId)
 
            else
             Event.custom "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own })
@@ -541,36 +548,41 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
                )
         )
         (if isEditing then
-            [ Html.input
-                ([ Internal.cls [ "klar-data-grid__input" ]
-                 , Attr.id (inputDomId s.id key c.id)
-                 , Attr.type_ "text"
-                 , Attr.value shown
-                 , Attr.attribute "aria-label" c.header
-                 , Event.on "input" (Decode.map (\value -> env.toMsg (Typed { text = value, searched = isSearched c, turn = s.turn })) (Decode.at [ "target", "value" ] Decode.string))
-                 , Event.on "focus" (arrivedInText env ri ci { shown = shown, searched = isSearched c })
-                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) { box = inputDomId s.id key c.id, cell = domId })
-                 , Event.preventDefaultOn "keydown" (editKeys env ri ci key)
-                 ]
-                    ++ invalidAttributes
-                    ++ (case choices of
-                            Just _ ->
-                                [ Attr.list (inputDomId s.id key c.id ++ "_-_options") ]
+            -- the clipboard box is at the same place in the cell as below, so it keeps the focus
+            -- until the text box takes it (the stylesheet hides it then)
+            List.map (\_ -> Html.text "") saveMark.icon
+                ++ [ Html.input
+                        ([ Internal.cls [ "klar-data-grid__input" ]
+                         , Attr.id (inputDomId s.id key c.id)
+                         , Attr.type_ "text"
+                         , Attr.value shown
+                         , Attr.attribute "aria-label" c.header
+                         , Event.on "input" (Decode.map (\value -> env.toMsg (Typed { text = value, searched = isSearched c, turn = s.turn })) (Decode.at [ "target", "value" ] Decode.string))
+                         , Event.on "focus" (arrivedInText env ri ci { shown = shown, searched = isSearched c })
+                         , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) { box = inputDomId s.id key c.id, cell = domId })
+                         , Event.preventDefaultOn "keydown" (editKeys env ri ci key)
+                         ]
+                            ++ invalidAttributes
+                            ++ (case choices of
+                                    Just _ ->
+                                        [ Attr.list (inputDomId s.id key c.id ++ "_-_options") ]
 
-                            Nothing ->
-                                []
-                       )
-                )
-                []
-            , case choices of
-                Just labels ->
-                    Html.datalist [ Attr.id (inputDomId s.id key c.id ++ "_-_options") ]
-                        (List.map (\label -> Html.option [ Attr.value label ] []) labels)
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                        []
+                   , case choices of
+                        Just labels ->
+                            Html.datalist [ Attr.id (inputDomId s.id key c.id ++ "_-_options") ]
+                                (List.map (\label -> Html.option [ Attr.value label ] []) labels)
 
-                Nothing ->
-                    Html.text ""
-            , problemView
-            ]
+                        Nothing ->
+                            Html.text ""
+                   , Html.text ""
+                   , problemView
+                   , viewProxy env ri ci key c { shown = shown, own = own, described = [], invalid = False }
+                   ]
 
          else
             -- the save mark comes first only when there is one: the cell's first child is
@@ -591,7 +603,7 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
                         Html.text ""
                    , saveMark.word
                    , problemView
-                   , if here then
+                   , if here || leaving then
                         viewProxy env
                             ri
                             ci
@@ -638,8 +650,9 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
         )
 
 
-{-| The clipboard box: a hidden text box in the focused cell (while it is not edited)
-that holds the focus, because Elm can neither read nor write the clipboard (no ports).
+{-| The clipboard box: a hidden text box in the focused cell that holds the focus (while the
+cell is edited, only until its text box has it; and in the cell the focus is leaving, until it has
+arrived in the next: `StateData.left`), because Elm can neither read nor write the clipboard (no ports).
 
   - **Paste**: the browser pastes into the focused box (Mod+V, Shift+Insert, the menu) and
     its `input` event (`insertFromPaste`) gives the whole text, which `pasting` reads as
@@ -710,6 +723,9 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
                 Nothing ->
                     c.header
 
+        leaving =
+            env.state.left == Just { row = key, column = c.id }
+
         startWith text_ =
             if c.editable then
                 struckText env ci key own text_
@@ -718,9 +734,27 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
                 env.toMsg Restored
     in
     Html.textarea
-        [ Internal.cls [ "klar-data-grid__clipboard" ]
-        , Attr.id (proxyDomId env.state.id)
-        , Attr.tabindex 0
+        [ Internal.cls
+            [ if leaving then
+                "klar-data-grid__clipboard-left"
+
+              else
+                "klar-data-grid__clipboard"
+            ]
+        , Attr.id
+            (if leaving then
+                proxyDomId env.state.id ++ "_-_left"
+
+             else
+                proxyDomId env.state.id
+            )
+        , Attr.tabindex
+            (if leaving then
+                -1
+
+             else
+                0
+            )
         , Attr.attribute "aria-label" label
         , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
         , Internal.attrIf invalid (Attr.attribute "aria-invalid" "true")
@@ -733,7 +767,7 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
         , Attr.value value
         , Attr.property "selectionEnd" (Encode.int (String.length value))
         , Attr.property "selectionStart" (Encode.string ("start " ++ String.fromInt env.state.rounds ++ " " ++ signature))
-        , Event.on "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
+        , Event.custom "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
         , Event.on "input" (proxyInput env ri ci startWith)
         , Event.on "compositionend"
             (Decode.oneOf [ Decode.field "data" Decode.string, Decode.succeed "" ]

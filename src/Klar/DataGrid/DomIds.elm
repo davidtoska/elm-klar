@@ -38,8 +38,8 @@ inputDomId gridId row column =
     cellDomId gridId row column ++ "_-_input"
 
 
-{-| The DOM id of the clipboard box: there is one, in the focused cell (not while it is
-being edited), so its id is the grid's.
+{-| The DOM id of the clipboard box: there is one, in the focused cell, so its id is the
+grid's (the box of a cell the focus is leaving has another: `viewProxy`).
 -}
 proxyDomId : String -> String
 proxyDomId gridId =

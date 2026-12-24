@@ -4,9 +4,9 @@ module Klar.DataGrid.Focus exposing (edgeScroll, edgeStep, edgeStepMax, edgeZone
 -}
 
 import Browser.Dom as Dom
-import Klar.DataGrid.DomIds exposing (cellDomId, gridDomId, proxyDomId)
+import Klar.DataGrid.DomIds exposing (cellDomId, gridDomId, inputDomId, proxyDomId)
 import Klar.DataGrid.Layout exposing (rowPx)
-import Klar.DataGrid.Types exposing (Action(..), Arrival(..), Pointer, Target)
+import Klar.DataGrid.Types exposing (Action(..), Arrival(..), Pointer, StateData, Target)
 import Klar.DataGrid.Values exposing (removeColumnId)
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
@@ -21,13 +21,21 @@ holdFocus gridId =
     Internal.focus (proxyDomId gridId) NoOp
 
 
-{-| Give the clipboard box the focus anew, for its `focus` event.
+{-| A focus event for the focused cell, to read the keys that wait: the cell itself takes the
+focus from its clipboard box (never the page, where a key would be lost), and `Focused` gives it
+back. A cell being edited reads them when its text box takes the focus.
 -}
-refocus : String -> Cmd Action
-refocus gridId =
-    Dom.blur (proxyDomId gridId)
-        |> Task.andThen (\_ -> Dom.focus (proxyDomId gridId))
-        |> Task.attempt (\_ -> NoOp)
+refocus : StateData -> Cmd Action
+refocus s =
+    case ( s.editing, s.cell ) of
+        ( Just e, _ ) ->
+            Internal.focus (inputDomId s.id e.row e.column) NoOp
+
+        ( Nothing, Just cell ) ->
+            Internal.focus (cellDomId s.id cell.row cell.column) NoOp
+
+        ( Nothing, Nothing ) ->
+            Cmd.none
 
 
 {-| Focus the cell a key moved to. The clipboard box takes the focus in the frame that

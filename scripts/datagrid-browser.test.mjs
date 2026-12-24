@@ -21,7 +21,9 @@
 // A serverChoice cell opened with Enter, searched ("Searching…", "No matches", the answer in
 // its datalist) and picked with the keyboard. Mod+Enter and Mod+Shift+Enter reach the page
 // unprevented (a save shortcut), on a cell and while editing. Keys sent without a pause, on a
-// page that draws late, land in the cells they are for: 19, Enter, 46 fills two cells.
+// page that draws late, land in the cells they are for: 19, Enter, 46 fills two cells, and so
+// does 19, Tab, 46, with no digit in a field outside the grid. A key right after a paste or a
+// cut does what it does with a pause before it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -82,7 +84,7 @@ async function open(b, base) {
   await frames(b);
 }
 
-test('the data grid in a real browser', { timeout: 240000 }, async t => {
+test('the data grid in a real browser', { timeout: 360000 }, async t => {
   const server = await serve();
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -929,11 +931,11 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.deepEqual([onCell.tag, onCell.row, onCell.column], ['TEXTAREA', '3', '2'], `no edit started, the focus stays: ${JSON.stringify(onCell)}`);
     assert.equal(await b.evaluate(`${cell('price-list-grid', 2, 2)}.firstChild.textContent`), text, 'the cell is unchanged');
     assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: true, shift: false, prevented: false }, { ctrl: true, shift: true, prevented: false }], 'the page sees both, not prevented');
-    // a plain Enter is still the grid's: it edits, and is prevented
+    // a plain Enter is still the grid's: it edits, and the page does not hear it
     await b.evaluate('window.__enters = []');
     await press(b, 'Enter');
     assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Enter opens a text box');
-    assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: false, shift: false, prevented: true }]);
+    assert.deepEqual(await b.evaluate('window.__enters'), []);
     await typeOver(b, 'Typed before the save');
     await b.evaluate('window.__enters = []');
     await press(b, 'Enter', ctrl);
@@ -955,6 +957,13 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     const rush = async keys => {
       const sent = [];
       for (const pressed of keys) {
+        if (edits[pressed]) {
+          const key = edits[pressed];
+          const code = key.toUpperCase().charCodeAt(0);
+          sent.push(b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers: ctrl, windowsVirtualKeyCode: code, commands: [pressed.toLowerCase()] }));
+          sent.push(b.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers: ctrl, windowsVirtualKeyCode: code }));
+          continue;
+        }
         const [shift, key] = pressed.startsWith('Shift+') ? [8, pressed.slice(6)] : [0, pressed];
         const text = key === 'Enter' ? '\r' : key.length === 1 ? key : undefined;
         const code = codes[key] || key.toUpperCase().charCodeAt(0);
@@ -963,6 +972,8 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
       }
       await Promise.all(sent);
     };
+    // Ctrl+X and Ctrl+V as the browser runs them, sent without waiting for an answer.
+    const edits = { Cut: 'x', Paste: 'v' };
     const settle = async lag => { await new Promise(resolve => setTimeout(resolve, 12 * lag + 600)); await frames(b); };
     const shown = (grid, row, column) => b.evaluate(`${cell(grid, row, column)}.firstChild.textContent.trim()`);
     try {
@@ -983,6 +994,49 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
         assert.deepEqual([await shown('price-list-grid', 1, 4), await shown('price-list-grid', 2, 4)], ['3', '5'], `Escape, Backspace and Shift+Enter (${lag} ms late)`);
         const beside = await focused(b);
         assert.deepEqual([beside.tag, beside.row, beside.column], ['TEXTAREA', '2', '5'], `Tab went sideways (${lag} ms late)`);
+
+        // Tab between the digits: nothing outside the grid gets the focus, whether the Tab follows
+        // digits, an arrow and digits, or Shift+Arrow
+        await focusCell(b, 'price-list-grid', 1, 3);
+        await b.evaluate(`window.__outside = []; document.addEventListener('focusin', window.__watch = e => {
+          if (!e.target.closest('#price-list-grid')) window.__outside.push(e.target.outerHTML.slice(0, 80)); })`);
+        await rush(['2', '1', 'Tab', '3', '8', 'Enter', '4', '7', 'Shift+Tab', '5', '2', 'Tab']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 1, 3), await shown('price-list-grid', 1, 4), await shown('price-list-grid', 2, 4), await shown('price-list-grid', 2, 3)],
+          ['21', '38', '47', '52'], `Tab between the digits (${lag} ms late)`);
+        await focusCell(b, 'price-list-grid', 4, 3);
+        await rush(['ArrowRight', '6', '1', 'Shift+Tab', '6', '2', 'Enter']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 4, 3), await shown('price-list-grid', 4, 4)], ['62', '61'], `an arrow, digits and Shift+Tab (${lag} ms late)`);
+        await focusCell(b, 'price-list-grid', 1, 3);
+        await rush(['Shift+ArrowDown', 'Tab', 'Tab']);
+        await settle(lag);
+        const inside = await focused(b);
+        assert.deepEqual([inside.tag, inside.column], ['TEXTAREA', '3'], `Tab goes round inside the range (${lag} ms late): ${JSON.stringify(inside)}`);
+        assert.deepEqual(await b.evaluate('window.__outside'), [], `the focus never left the grid (${lag} ms late)`);
+        await b.evaluate(`document.removeEventListener('focusin', window.__watch)`);
+        await press(b, 'Escape');
+
+        // a key right after a cut or a paste (the focus stays in its cell, so no focus event comes)
+        await focusCell(b, 'price-list-grid', 1, 4);
+        await rush(['Cut', 'ArrowDown']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 1, 4), (await focused(b)).row], ['', '3'], `a cut, then ArrowDown (${lag} ms late)`);
+        await rush(['Paste', 'ArrowDown']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 2, 4), (await focused(b)).row], ['38', '4'], `a paste, then ArrowDown (${lag} ms late)`);
+        await rush(['Paste', '5', '6', 'Enter']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 3, 4), (await focused(b)).row], ['56', '5'], `a paste, then digits (${lag} ms late)`);
+
+        // the edit started in one chunk of rows from a key pressed in another (rows 16 and 17)
+        await b.evaluate(`${cell('long-grid', 1, 3)}.scrollIntoView({block: 'center'})`);
+        await focusCell(b, 'long-grid', 16, 3);
+        await settle(lag);
+        await rush(['ArrowDown', '3', '1', '4', 'Enter']);
+        await settle(lag);
+        assert.match(await shown('long-grid', 17, 3), /^314/, `digits right after an arrow into the next chunk (${lag} ms late)`);
+        assert.equal((await focused(b)).row, '19');
 
         // a column of a long list, past the bottom of the box
         await b.evaluate(`${cell('long-grid', 1, 3)}.scrollIntoView({block: 'center'})`);

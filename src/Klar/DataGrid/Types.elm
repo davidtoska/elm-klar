@@ -79,6 +79,16 @@ type alias StateData =
     -- has arrived where they belong (`Resumed`)
     , turn : Int
     , held : List Stroke
+
+    -- counts the reads of the held keys: two focus events in one view read them once
+    , reads : Int
+
+    -- some keys are drawn at once (`KeyPress.around`), before the focus can follow to a new
+    -- cell: the cell that still holds it (it keeps a clipboard box meanwhile, whose keys are
+    -- held), and the row the rows were laid out around in the view the key was pressed on
+    -- (`bodyLayout`), so that drawing does not take the focused row out of the page
+    , left : Maybe Cell
+    , around : Maybe String
     }
 
 
@@ -224,9 +234,11 @@ type Action
       -- pressed on. When the state has changed since that view (`turn`), the meaning is
       -- out of date: the key is held and read again by the view of where the focus went
     | Struck KeyPress Action
-      -- the focus has arrived and the view read the first of the held keys: how many, and
-      -- what they mean there
-    | Resumed Int (List Action)
+      -- the focus has arrived and the view read the first of the held keys
+    | Resumed Reading
+      -- the view after a change that keeps the focus in its cell is drawn: no focus event comes
+      -- to read the keys that may wait for it
+    | Woke
       -- the focus is on its way to this cell: scroll it into view (`Arrival`), unless the
       -- keys have gone on to another cell meanwhile
     | Reveal Target Arrival
@@ -270,8 +282,21 @@ type Action
     | NoOp
 
 
+{-| The held keys the view read: which reading of them it is (`reads`), how many, what they
+mean there, and `around` as in `KeyPress`.
+-}
+type alias Reading =
+    { reads : Int
+    , count : Int
+    , actions : List Action
+    , around : Maybe String
+    }
+
+
 {-| A key pressed on a cell, or in the text box of the cell (`inText`), of the view with
-this `turn`; `repeats` for the repeats of a key held down.
+this `turn`; `repeats` for the repeats of a key held down. `around` when Elm draws the state
+at once (the handler stops the propagation), so that the next key meets the new view: the row
+that view's rows were laid out around.
 -}
 type alias KeyPress =
     { row : String
@@ -280,6 +305,7 @@ type alias KeyPress =
     , turn : Int
     , stroke : Stroke
     , repeats : Bool
+    , around : Maybe String
     }
 
 
@@ -476,6 +502,9 @@ type alias Env msg =
     -- is last; the cells counted and written in a range are among these
     , dataCols : Int
     , stop : Maybe ( String, String )
+
+    -- the row the rows are laid out around: the Tab stop's, or `StateData.around`
+    , around : Maybe String
     , range : Maybe Range
 
     -- the row's own text of the cell at a row and a column index (for a paste or a clear,

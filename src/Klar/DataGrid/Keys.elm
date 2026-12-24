@@ -1,4 +1,4 @@
-module Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragMove, dragOver, editKeys, footKeys, hopFor, keyName, plainPress, pressing, shiftClick, strayKeys, struckText)
+module Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragMove, dragOver, editKeys, footKeys, hopFor, keyName, plainPress, pressing, shiftClick, strayKeys, struckText, waiting)
 
 {-| The keys and the pointer presses of a cell.
 -}
@@ -214,23 +214,102 @@ keyName event =
 
 
 {-| The message of a key pressed on a cell or in its text box: what it means in this view,
-and which view this is (`Struck`).
+which view this is (`Struck`), and whether Elm draws the state at once (`atOnce`: the caller
+stops the propagation then).
 -}
-struck : Env msg -> Int -> String -> Bool -> Internal.KeyEvent -> Action -> Decoder msg
-struck env ci key inText event meaning =
+struck : Env msg -> Int -> String -> { inText : Bool, atOnce : Bool, turn : Int } -> Internal.KeyEvent -> Action -> Decoder msg
+struck env ci key how event meaning =
     Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ]
         |> Decode.map
             (\repeats ->
-                env.toMsg (Struck { row = key, column = columnAt ci env, inText = inText, turn = env.state.turn, stroke = Key event, repeats = repeats } meaning)
+                env.toMsg
+                    (Struck
+                        { row = key
+                        , column = columnAt ci env
+                        , inText = how.inText
+                        , turn = how.turn
+                        , stroke = Key event
+                        , repeats = repeats
+                        , around =
+                            if how.atOnce then
+                                env.around
+
+                            else
+                                Nothing
+                        }
+                        meaning
+                    )
             )
 
 
-{-| A text that came to a cell without a key name: it starts editing, as a key does.
+{-| The `turn` of a key that is not for this cell as it is drawn: it is always late.
+-}
+late : Int
+late =
+    -1
+
+
+{-| Whether the cell has the focus only until it arrives in another (`StateData.left`), or
+holds keys that wait: a Tab pressed on it waits too, and is not the browser's.
+-}
+waiting : Env msg -> Int -> String -> Bool
+waiting env ci key =
+    let
+        here =
+            Just { row = key, column = columnAt ci env }
+    in
+    env.state.left == here || (env.state.cell == here && env.state.editing == Nothing && not (List.isEmpty env.state.held))
+
+
+{-| Whether the state is drawn at once after the key (virtual-dom does when a handler stops the
+propagation): after one that starts an edit, says that the cell is read-only or makes a range.
+The next key may be a Tab, which the browser runs from the page as it is: unless the edit or the
+range is drawn, and keeps Tab, the focus leaves the grid and the keys after it are typed into
+the next field of the page. The page does not hear such a key; its default is prevented, so no
+`Klar.Shortcut` took it before either.
+-}
+isDrawnAtOnce : Action -> Bool
+isDrawnAtOnce action =
+    case action of
+        Started _ _ ->
+            True
+
+        Refused _ ->
+            True
+
+        Extended _ _ ->
+            True
+
+        Boxed _ ->
+            True
+
+        Stretched _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A text that came to a cell without a key name: it starts editing, as a key does, or goes
+on in the edit whose text box does not have the focus yet.
 -}
 struckText : Env msg -> Int -> String -> String -> String -> msg
 struckText env ci key own text =
     env.toMsg
-        (Struck { row = key, column = columnAt ci env, inText = False, turn = env.state.turn, stroke = Text text, repeats = False }
+        (Struck
+            { row = key
+            , column = columnAt ci env
+            , inText = False
+            , turn =
+                if env.state.left == Just { row = key, column = columnAt ci env } || env.state.editing /= Nothing then
+                    late
+
+                else
+                    env.state.turn
+            , stroke = Text text
+            , repeats = False
+            , around = Nothing
+            }
             (startedWith env ci key own text)
         )
 
@@ -242,9 +321,9 @@ startedWith env ci key own text =
 
 {-| The focus came to a cell. Keys pressed before it did (`held`) are read here, as if
 pressed on this cell: the first that means something, since the rest belong to where it
-leads.
+leads. An edit they start is drawn at once (`isDrawnAtOnce`).
 -}
-arrived : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> msg
+arrived : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> { message : msg, stopPropagation : Bool, preventDefault : Bool }
 arrived env ri ci key editable texts =
     let
         here =
@@ -262,24 +341,30 @@ arrived env ri ci key editable texts =
                     else
                         Just (Refused (columnAt ci env))
 
+        sent atOnce action =
+            { message = env.toMsg action, stopPropagation = atOnce, preventDefault = False }
+
         read count strokes =
             case strokes of
                 [] ->
-                    Resumed count [ here ]
+                    sent False (Resumed { reads = env.state.reads, count = count, actions = [ here ], around = Nothing })
 
                 stroke :: rest ->
                     case meaningOf stroke of
+                        Just ((Started _ _) as action) ->
+                            sent True (Resumed { reads = env.state.reads, count = count + 1, actions = [ here, action ], around = env.around })
+
                         Just action ->
-                            Resumed (count + 1) [ here, action ]
+                            sent False (Resumed { reads = env.state.reads, count = count + 1, actions = [ here, action ], around = Nothing })
 
                         Nothing ->
                             read (count + 1) rest
     in
     if List.isEmpty env.state.held || env.state.editing /= Nothing || env.state.cell /= Just { row = key, column = columnAt ci env } then
-        env.toMsg here
+        sent False here
 
     else
-        env.toMsg (read 0 env.state.held)
+        read 0 env.state.held
 
 
 {-| The focus came to the text box of the cell being edited: the keys pressed before it
@@ -328,19 +413,21 @@ arrivedInText env ri ci { shown, searched } =
             ( count, actions ) =
                 read 0 shown env.state.held
         in
-        Decode.succeed (env.toMsg (Resumed count actions))
+        Decode.succeed (env.toMsg (Resumed { reads = env.state.reads, count = count, actions = actions, around = Nothing }))
 
 
-{-| The keys pressed on the cell around the text box, which holds the focus for a moment
-when it is scrolled into view (`Klar.DataGrid.Focus.reveal`): they do what they do in the
-text box.
+{-| The keys pressed on the clipboard box of a cell being edited, which holds the focus until
+the text box takes it a frame later, or on the cell itself, which has it for a moment when it is
+scrolled into view (`Klar.DataGrid.Focus.reveal`): they do what they do in the text box. After a
+Tab that leaves the grid the state is drawn at once, so the text box is gone and does not take
+the focus back.
 -}
-strayKeys : Env msg -> Int -> Int -> String -> String -> Decoder ( msg, Bool )
+strayKeys : Env msg -> Int -> Int -> String -> String -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
 strayKeys env ri ci key cellDomId =
     Decode.at [ "target", "id" ] Decode.string
         |> Decode.andThen
             (\id ->
-                if id == cellDomId then
+                if id == cellDomId || id == proxyDomId env.state.id then
                     Internal.keyEvent
 
                 else
@@ -351,15 +438,33 @@ strayKeys env ri ci key cellDomId =
                 case ( Stroke.write (Key event) "", editKey env ri ci event ) of
                     ( Just _, _ ) ->
                         -- written into the text the state has, as a key from an older view is
-                        Decode.succeed
-                            ( env.toMsg (Struck { row = key, column = columnAt ci env, inText = False, turn = -1, stroke = Key event, repeats = False } NoOp), True )
+                        struck env ci key { inText = False, atOnce = False, turn = late } event NoOp
+                            |> Decode.map (\msg -> { message = msg, stopPropagation = False, preventDefault = True })
 
-                    ( Nothing, Just ( action, _ ) ) ->
-                        struck env ci key True event action |> Decode.map (\msg -> ( msg, True ))
+                    ( Nothing, Just ( action, prevent ) ) ->
+                        let
+                            leaves =
+                                not prevent && List.isEmpty env.state.held
+                        in
+                        struck env ci key { inText = False, atOnce = leaves, turn = env.state.turn } event action
+                            |> Decode.map (\msg -> { message = msg, stopPropagation = leaves, preventDefault = not leaves })
 
                     _ ->
-                        Decode.fail "a key the text box keeps"
+                        if isTextBoxKey event then
+                            -- nothing here, but it waits when the state has gone on (or keys wait)
+                            struck env ci key { inText = False, atOnce = False, turn = env.state.turn } event NoOp
+                                |> Decode.map (\msg -> { message = msg, stopPropagation = False, preventDefault = True })
+
+                        else
+                            Decode.fail "a key the text box keeps"
             )
+
+
+{-| A key that moves the caret or changes the text in the text box, and means something on a cell.
+-}
+isTextBoxKey : Internal.KeyEvent -> Bool
+isTextBoxKey event =
+    Stroke.write (Key event) "" /= Nothing || List.member event.key [ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Delete", "F2" ]
 
 
 {-| The keys of a cell that is not being edited: moves (each with the cell it goes
@@ -374,9 +479,30 @@ cellKeys env ri ci key editable texts =
         |> Decode.andThen
             (\event ->
                 let
-                    sent prevent =
-                        struck env ci key False event
-                            >> Decode.map (\msg -> { message = msg, stopPropagation = False, preventDefault = prevent })
+                    -- the cell the focus is leaving: the key is for the next one, Tab too
+                    leaving =
+                        env.state.left == Just { row = key, column = columnAt ci env }
+
+                    sent prevent action =
+                        let
+                            atOnce =
+                                isDrawnAtOnce action && not leaving
+                        in
+                        struck env
+                            ci
+                            key
+                            { inText = False
+                            , atOnce = atOnce
+                            , turn =
+                                if leaving then
+                                    late
+
+                                else
+                                    env.state.turn
+                            }
+                            event
+                            action
+                            |> Decode.map (\msg -> { message = msg, stopPropagation = atOnce, preventDefault = prevent || waiting env ci key })
 
                     otherKeys =
                         case cellKey env ri ci key editable texts event of
@@ -771,11 +897,11 @@ editKeys env ri ci key =
             (\event ->
                 case editKey env ri ci event of
                     Just ( action, prevent ) ->
-                        struck env ci key True event action |> Decode.map (\msg -> ( msg, prevent ))
+                        struck env ci key { inText = True, atOnce = False, turn = env.state.turn } event action |> Decode.map (\msg -> ( msg, prevent ))
 
                     Nothing ->
-                        if Stroke.write (Key event) "" /= Nothing || List.member event.key [ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Delete", "F2" ] then
-                            struck env ci key True event NoOp |> Decode.map (\msg -> ( msg, False ))
+                        if isTextBoxKey event then
+                            struck env ci key { inText = True, atOnce = False, turn = env.state.turn } event NoOp |> Decode.map (\msg -> ( msg, False ))
 
                         else
                             Decode.fail "a key the text box keeps"

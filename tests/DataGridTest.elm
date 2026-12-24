@@ -1877,10 +1877,10 @@ clipboardSuite =
                     |> Query.fromHtml
                     |> Query.find [ S.class "klar-data-grid__clipboard" ]
                     |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true"), S.attribute (Attr.value "p1") ]
-        , test "no clipboard box while the cell is being edited" <|
+        , test "a cell being edited keeps the clipboard box after the text box, whose focus hides it (the stylesheet)" <|
             \_ ->
                 press "p2" "name" "Enter" False start
-                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.findAll [ S.class "klar-data-grid__clipboard" ] |> Query.count (Expect.equal 0))
+                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.findAll [ S.class "klar-data-grid__clipboard" ] |> Query.count (Expect.equal 1))
                     |> Result.withDefault (Expect.fail "no edit")
         , test "with a range the box holds the focused cell's text and is named with the number of cells" <|
             \_ ->

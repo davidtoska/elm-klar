@@ -19,8 +19,13 @@ import Task
 
 
 {-| One step, counted in `turn` when it changed what the keys do: which cell or text box
-takes them, the range around it and the texts in the cells. The browser's own focus on a cell (`Focused`) is not counted: the keys that follow it are
-pressed on that cell and name it.
+takes them, the range around it and the texts in the cells. The browser's own focus on a cell
+(`Focused`) is not counted: the keys that follow it are pressed on that cell and name it.
+
+A key pressed before the change is drawn waits for a focus event (`struckLate`). When the focus
+stays in its cell none comes (a paste, a cut, another range, an edit ended on its own cell), so
+`Woke` looks for such keys once the view is drawn.
+
 -}
 update : Action -> StateData -> ( StateData, Cmd Action )
 update msg state =
@@ -36,7 +41,7 @@ update msg state =
                 Struck _ _ ->
                     False
 
-                Resumed _ _ ->
+                Resumed _ ->
                     False
 
                 Typed _ ->
@@ -47,7 +52,15 @@ update msg state =
                     place next /= place state || ( next.anchor, next.corner, next.typed ) /= ( state.anchor, state.corner, state.typed )
     in
     if counted then
-        ( { next | turn = next.turn + 1 }, cmd )
+        if next.cell /= state.cell then
+            -- the view and the focus follow in one frame
+            ( { next | turn = next.turn + 1, left = Nothing, around = Nothing }, cmd )
+
+        else if next.editing == Nothing then
+            ( { next | turn = next.turn + 1 }, Cmd.batch [ cmd, Task.perform (\_ -> Woke) Dom.getViewport ] )
+
+        else
+            ( { next | turn = next.turn + 1 }, cmd )
 
     else
         ( next, cmd )
@@ -74,53 +87,63 @@ acted msg state =
     in
     case msg of
         Struck struck meaning ->
-            if struck.turn /= s.turn then
+            (if struck.turn /= s.turn then
                 struckLate struck meaning s
 
-            else if struck.inText || List.isEmpty s.held then
-                let
-                    ( next, cmd ) =
-                        update meaning { s | held = [] }
-                in
-                ( next
-                , if next.turn /= s.turn && place next == place s then
-                    -- only the range or the texts changed: no focus event comes to read the keys that
-                    -- may wait for the new view, so look for them when it is drawn
-                    Cmd.batch [ cmd, Task.perform (\_ -> Resumed 0 []) Dom.getViewport ]
+             else if struck.inText || List.isEmpty s.held then
+                update meaning { s | held = [] }
 
-                  else
-                    cmd
-                )
-
-            else
+             else
                 -- other keys still wait: this one comes after them
-                ( { s | held = s.held ++ [ struck.stroke ] }, refocus s.id )
+                ( { s | held = s.held ++ [ struck.stroke ] }, refocus s )
+            )
+                |> Tuple.mapFirst (drawnAtOnce struck)
 
-        Resumed count actions ->
+        Resumed reading ->
             -- the keys that waited, read by the view that has the focus now: they do what
             -- they do when pressed there, in their order
-            let
-                ( next, cmds ) =
-                    List.foldl
-                        (\action ( acc, done ) ->
-                            update action acc |> Tuple.mapSecond (\cmd -> cmd :: done)
-                        )
-                        ( { s | held = List.drop count s.held }, [] )
-                        actions
-            in
-            if place next /= place s then
-                ( next, Cmd.batch cmds )
-
-            else if not (List.isEmpty next.held) then
-                -- the focus stays, so no event would read the rest: it comes again
-                ( next, Cmd.batch (refocus s.id :: cmds) )
-
-            else if next.typed /= s.typed && next.turn == s.turn then
-                -- the text box holds the text only when it is drawn again
-                ( { next | turn = next.turn + 1 }, Cmd.batch cmds )
+            if reading.reads /= s.reads then
+                -- read already: a second focus event of the same view
+                ( s, Cmd.none )
 
             else
-                ( next, Cmd.batch cmds )
+                let
+                    ( done, cmds ) =
+                        List.foldl
+                            (\action ( acc, before_ ) ->
+                                update action acc |> Tuple.mapSecond (\cmd -> cmd :: before_)
+                            )
+                            ( { s | held = List.drop reading.count s.held, reads = s.reads + 1 }, [] )
+                            reading.actions
+
+                    next =
+                        case reading.around of
+                            Just _ ->
+                                { done | around = reading.around }
+
+                            Nothing ->
+                                done
+                in
+                if place next /= place s then
+                    ( next, Cmd.batch cmds )
+
+                else if not (List.isEmpty next.held) then
+                    -- the focus stays, so no event would read the rest: it comes again
+                    ( next, Cmd.batch (refocus next :: cmds) )
+
+                else if next.typed /= s.typed && next.turn == s.turn then
+                    -- the text box holds the text only when it is drawn again
+                    ( { next | turn = next.turn + 1 }, Cmd.batch cmds )
+
+                else
+                    ( next, Cmd.batch cmds )
+
+        Woke ->
+            if List.isEmpty s.held then
+                ( s, Cmd.none )
+
+            else
+                ( s, refocus s )
 
         Reveal t arrival ->
             if s.cell == Just { row = t.row, column = t.column } then
@@ -136,18 +159,20 @@ acted msg state =
                 Just e ->
                     if e.row == row && e.column == column then
                         -- the cell around the text box took the focus (`reveal`)
-                        ( { s | cell = Just { row = row, column = column } }, Internal.focus (inputDomId s.id row column) NoOp )
+                        ( { s | cell = Just { row = row, column = column }, left = Nothing }, Internal.focus (inputDomId s.id row column) NoOp )
 
                     else
-                        ( record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing, held = [] }, holdFocus s.id )
+                        ( record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing, held = [], left = Nothing, around = Nothing }, holdFocus s.id )
 
                 Nothing ->
                     -- the focus that follows a Shift key or click already is the cell: the range stays
                     if s.cell == Just { row = row, column = column } then
-                        ( s, holdFocus s.id )
+                        -- the rows may be laid out around it now: the box, taken out and put back,
+                        -- gets the focus in the same frame
+                        ( { s | left = Nothing, around = Nothing }, holdFocus s.id )
 
                     else
-                        ( { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing, held = [] }, holdFocus s.id )
+                        ( { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing, held = [], left = Nothing, around = Nothing }, holdFocus s.id )
 
         Moved t ->
             let
@@ -455,6 +480,26 @@ struckLate struck meaning s =
 
             else
                 ( { s | held = s.held ++ [ struck.stroke ] }, Cmd.none )
+
+
+{-| A key drawn at once (`KeyPress.around`) may have found the state gone on to another cell, or
+sent it there, while the focus is still where the key was pressed: that cell keeps it, and the
+rows their places, until the focus follows.
+-}
+drawnAtOnce : KeyPress -> StateData -> StateData
+drawnAtOnce struck s =
+    let
+        here =
+            { row = struck.row, column = struck.column }
+    in
+    if struck.around == Nothing || s.cell == Nothing || (s.cell == Just here && struck.around == Just struck.row) then
+        s
+
+    else if s.cell == Just here then
+        { s | around = struck.around }
+
+    else
+        { s | left = Just here, around = struck.around }
 
 
 {-| A block of cells written at once (a paste, a cut, a range emptied, a fill), as one
