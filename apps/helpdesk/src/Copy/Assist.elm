@@ -133,3 +133,30 @@ hintLine l text =
 openAssistant : Locale -> String
 openAssistant l =
     p l "Åpne assistenten" "Open the assistant"
+
+
+chatLabel : Locale -> String
+chatLabel l =
+    p l "Spør assistenten om saken" "Ask the assistant about the ticket"
+
+
+chatHint : Locale -> String
+chatHint l =
+    p l
+        "Den kan oppsummere saken, finne lignende saker, lage et utkast til svar og forklare SLA-en. Bare du ser samtalen."
+        "It can summarise the ticket, find similar tickets, draft a reply and explain the SLA. Only you see the conversation."
+
+
+chatAuthor : Locale -> String
+chatAuthor l =
+    p l "Simulert assistent" "Simulated assistant"
+
+
+useAsReply : Locale -> String
+useAsReply l =
+    p l "Bruk som svar" "Use as reply"
+
+
+stoppedAnswer : Locale -> String
+stoppedAnswer l =
+    p l "Du stoppet svaret her." "You stopped the answer here."

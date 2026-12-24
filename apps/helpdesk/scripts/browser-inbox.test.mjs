@@ -86,6 +86,29 @@ async function blur() {
   await page.evaluate('document.activeElement && document.activeElement.blur()');
 }
 
+test('J1b A key pressed while the ticket is on its way: n opens the note box of the ticket that arrives', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, ADA.email, ADA.password);
+  const rows = (await inbox(cookie, 'unassigned')).items;
+  assert.ok(rows.length >= 2, 'two tickets to move between');
+  await asAda('/inbox/unassigned');
+  await page.wait(`document.getElementById("inbox-queue")?.innerText.includes(${JSON.stringify('#' + rows[0].id)})`, 'the first row');
+  // Hold every ticket answer back for a second, so the key is pressed before the ticket is here.
+  await page.evaluate(`(() => { const send = XMLHttpRequest.prototype.send, open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) { this.slow = m === 'GET' && /\\/api\\/tickets\\/\\d+$/.test(u); return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function (b) { if (this.slow) setTimeout(() => send.call(this, b), 1000); else send.call(this, b); }; })()`);
+  await blur();
+  await type('j');
+  await until(selected, v => v === rows[0].id, 'j selects the first row');
+  assert.ok(!(await page.evaluate('!!document.getElementById("reply-body")')), 'the ticket is not here yet');
+  await type('n');
+  await page.wait('document.activeElement?.id === "reply-body"', 'the focus in the box when the ticket is here');
+  const mode = await page.evaluate('(() => { const on = Array.from(document.querySelectorAll("input[type=radio]:checked, [role=radio][aria-checked=true], button[aria-pressed=true]")).map(e => (e.closest("label") || e.labels?.[0] || e).innerText.trim()); return on.find(t => ["Public reply", "Internal note"].includes(t)) || on.join("|"); })()');
+  assert.equal(mode, 'Internal note', 'a note, not a public reply');
+  await blur();
+  assert.deepEqual(problems(page, /status of 401/), []);
+});
+
 test('J1 Triage by keys: j moves one row, r and typing fire no single key, Ctrl+Enter sends and the next ticket is selected; s solves with Undo', { timeout: 150000 }, async () => {
   page.errors.length = 0;
   const cookie = await sessionCookie(server.url, ADA.email, ADA.password);

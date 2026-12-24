@@ -141,8 +141,8 @@ routeKeys l route composing =
                     , triage 'k' (Copy.p l "Forrige sak" "Previous ticket") (Inbox.Move -1)
                     , triage 'a' (Copy.p l "Tildel meg" "Assign to me") Inbox.Assign
                     , triage 'u' (Copy.p l "Fjern tildeling" "Unassign") Inbox.Unassign
-                    , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (TicketMsg Page.Ticket.writeReply)
-                    , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg Page.Ticket.writeNote)
+                    , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (TicketMsg (Page.Ticket.Write False))
+                    , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg (Page.Ticket.Write True))
                     , macro
                     , article
                     , tags

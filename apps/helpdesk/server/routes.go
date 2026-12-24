@@ -47,6 +47,10 @@ func (s *Server) routes() {
 	a.Route("GET /api/tickets/{id}/suggestions", "assist.use", handle(listSuggestions))
 	a.Route("POST /api/tickets/{id}/suggestions", "assist.use", handle(generateSuggestions))
 	a.Route("POST /api/tickets/{id}/suggestions/decisions", "assist.use", handle(decideSuggestions))
+	a.Route("GET /api/tickets/{id}/assist", "assist.use", handle(assistHistory))
+	a.Route("POST /api/tickets/{id}/assist", "assist.use", handle(askAssistant))
+	a.Route("GET /api/assist/runs/{id}", "assist.use", handle(pollRun))
+	a.Route("DELETE /api/assist/runs/{id}", "assist.use", handle(stopRun))
 
 	a.Route("GET /api/customers", "customer.read", handle(listCustomers))
 	a.Route("GET /api/customers/export.csv", "customer.export", handle(exportCustomers))

@@ -17,6 +17,7 @@ import Api.Assist as Api
 import Api.Tickets as Api
 import Context exposing (Context)
 import Copy.Assist as Copy
+import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.AiReview as Review
@@ -32,6 +33,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Ticket.Chat as Chat
 import Route exposing (Route(..))
 
 
@@ -49,6 +51,7 @@ type alias State =
     , error : Maybe String
     , saved : Bool
     , writes : Int
+    , chat : Chat.State
     }
 
 
@@ -62,13 +65,16 @@ type Msg
     | Saved Int (Result Api.Failure Api.Answer)
     | TabsMsg (Tabs.Msg Side)
     | Open
+    | ChatMsg Chat.Msg
 
 
+{-| `Leave` is for Main (the session ended, another address); `Reply` is text for the reply box.
+-}
 type Out
     = Stay
-    | Expired
     | Refetch
-    | To Route
+    | Leave Context.Out
+    | Reply String
 
 
 init : State
@@ -81,6 +87,7 @@ init =
     , error = Nothing
     , saved = False
     , writes = 0
+    , chat = Chat.init
     }
 
 
@@ -98,14 +105,17 @@ open context id state =
 
             else
                 { init | id = id, answer = Remote.Loading }
-    in
-    ( base
-    , if context.can "assist.use" then
-        Api.get (Context.locale context) (path id) Api.answer (Got id)
 
-      else
-        Cmd.none
-    )
+        ( chat, chatCmd ) =
+            Chat.open context id state.chat
+    in
+    if context.can "assist.use" then
+        ( { base | chat = chat }
+        , Cmd.batch [ Api.get (Context.locale context) (path id) Api.answer (Got id), Cmd.map ChatMsg chatCmd ]
+        )
+
+    else
+        ( base, Cmd.none )
 
 
 path : Int -> String
@@ -154,7 +164,7 @@ update context msg state =
                 ( state, Cmd.none, Stay )
 
             else if Api.expired error then
-                ( state, Cmd.none, Expired )
+                ( state, Cmd.none, Leave Context.SessionEnded )
 
             else if error.code == "stale" then
                 ( { state | saving = False, error = Just (Copy.staleAfterSave l) }, Cmd.none, Refetch )
@@ -175,7 +185,7 @@ update context msg state =
                 ( state, Cmd.none, Stay )
 
             else if Api.expired error then
-                ( state, Cmd.none, Expired )
+                ( state, Cmd.none, Leave Context.SessionEnded )
 
             else
                 ( { state | answer = Remote.settle state.answer (Err error.problem) }, Cmd.none, Stay )
@@ -250,7 +260,25 @@ update context msg state =
                 ( state, Cmd.none, Stay )
 
             else
-                ( show state, Cmd.none, To (TicketAssist state.id) )
+                ( show state, Cmd.none, Leave (Context.Go (TicketAssist state.id)) )
+
+        ChatMsg inner ->
+            let
+                ( chat, cmd, out ) =
+                    Chat.update context inner state.chat
+            in
+            ( { state | chat = chat }
+            , Cmd.map ChatMsg cmd
+            , case out of
+                Chat.Stay ->
+                    Stay
+
+                Chat.Expired ->
+                    Leave Context.SessionEnded
+
+                Chat.Reply text ->
+                    Reply text
+            )
 
 
 decisionOf : Review.Decision Int -> Maybe { id : Int, revision : Int, approved : Bool, reason : String }
@@ -264,7 +292,7 @@ decisionOf d =
 
 {-| The right column: Details (given) and Assistant tabs.
 -}
-side : { settings : Settings, allowed : Bool, toMsg : Msg -> msg, detail : Api.Detail, details : Html msg } -> State -> Html msg
+side : { settings : Settings, allowed : Bool, name : String, toMsg : Msg -> msg, detail : Api.Detail, details : Html msg } -> State -> Html msg
 side cfg state =
     if not cfg.allowed then
         cfg.details
@@ -273,7 +301,7 @@ side cfg state =
         sideTabs cfg state
 
 
-sideTabs : { a | settings : Settings, toMsg : Msg -> msg, detail : Api.Detail, details : Html msg } -> State -> Html msg
+sideTabs : { a | settings : Settings, name : String, toMsg : Msg -> msg, detail : Api.Detail, details : Html msg } -> State -> Html msg
 sideTabs cfg state =
     let
         l =
@@ -286,7 +314,7 @@ sideTabs cfg state =
 
         assistant =
             Tabs.tab AssistantTab (Copy.assistantTab l)
-                |> Tabs.withPanel (\() -> Html.map cfg.toMsg (panel cfg.settings cfg.detail state))
+                |> Tabs.withPanel (\() -> Html.map cfg.toMsg (panel cfg.settings cfg.name cfg.detail state))
     in
     Tabs.view (TabsMsg >> cfg.toMsg)
         [ Tabs.ariaLabel (Copy.sideTabs l)
@@ -303,8 +331,8 @@ sideTabs cfg state =
         state.tabs
 
 
-panel : Settings -> Api.Detail -> State -> Html Msg
-panel settings detail state =
+panel : Settings -> String -> Api.Detail -> State -> Html Msg
+panel settings name detail state =
     let
         l =
             Settings.locale settings
@@ -335,6 +363,16 @@ panel settings detail state =
                             []
                )
             ++ RemoteView.view [ RemoteView.onRetry Generate, RemoteView.id "assist-region", RemoteView.settings settings ] state.answer content
+            ++ [ Text.caption (Copy.chatHint l)
+               , Html.map ChatMsg
+                    (Chat.view
+                        { settings = settings
+                        , name = name
+                        , mayReply = Dict.get "reply" detail.allowed |> Maybe.map .ok |> Maybe.withDefault False
+                        }
+                        state.chat
+                    )
+               ]
         )
 
 

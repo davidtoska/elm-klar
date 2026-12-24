@@ -22,7 +22,7 @@ module Api.Tickets exposing
     , macro
     , macroPreview
     , messagePage
-    , newActivity
+    , newActivityOf
     , presence
     , queue
     , tags
@@ -34,9 +34,10 @@ module Api.Tickets exposing
 conversation, and what a ticket refers to (tags, queues, macros).
 -}
 
-import Api exposing (Customer, maybeMoment, moment)
+import Api exposing (Customer, Failure, maybeMoment, moment)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Klar.Remote as Remote
 import Sla exposing (Sla)
 import Time
 
@@ -337,6 +338,15 @@ presence =
 -}
 type alias NewActivity =
     { messages : List Message, lastMessageId : Int }
+
+
+newActivityOf : Failure -> Maybe NewActivity
+newActivityOf error =
+    if error.status == 409 && error.code == "newActivity" then
+        Remote.extension "current" newActivity error.problem
+
+    else
+        Nothing
 
 
 newActivity : Decoder NewActivity

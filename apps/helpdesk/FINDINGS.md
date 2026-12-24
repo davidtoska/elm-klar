@@ -394,3 +394,10 @@ where, and the application workaround.
 - A klar-go friction: to read a stored query through a list filter, the handler copies `klar.Ctx` and gives the copy another URL (`server/inbox_views.go`), because the readers (`Param`, `Values`, `Filter`) only read the request. The bulk route swaps the URL and puts it back.
 - Repair: saving a view from the ticket list always sent `pinned: false`, which would have unpinned it. It sends what the view had.
 - The navigation's inbox count was only known after the inbox had been opened; the counts are now asked for at sign-in and with every live change of tickets.
+
+## Slice S39 (assistant chat)
+
+- `AiChat` fits: pieces on the same message id, `acknowledge` for the draft, `Interrupted` for Stop, and `content` for links and the "Use as reply" button. No workaround was needed.
+- Minor: `AiChat`'s `label` is only an accessible name, so a page that puts the chat under something else writes its own heading or line above it.
+- An answer is handed out one piece per poll, not by the clock, so the same polls always give the same pieces and the tests need no sleeping.
+- Repair: `r` and `n` in the inbox did nothing when pressed before the ticket had arrived (J1 failed once on it); the key now waits for the ticket, in the right mode (browser case J1b).

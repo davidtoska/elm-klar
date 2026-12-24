@@ -232,6 +232,10 @@ var routeTests = map[string]string{
 	"GET /api/tickets/{id}/suggestions":            "TestSuggestionsAreDeterministic",
 	"POST /api/tickets/{id}/suggestions":           "TestSuggestionsAreDeterministic",
 	"POST /api/tickets/{id}/suggestions/decisions": "TestDecisionsApplyApprovedOnly",
+	"GET /api/tickets/{id}/assist":                 "TestAssistIntents",
+	"POST /api/tickets/{id}/assist":                "TestAssistIntents",
+	"GET /api/assist/runs/{id}":                    "TestAssistChunks",
+	"DELETE /api/assist/runs/{id}":                 "TestAssistChunks",
 }
 
 func TestEveryRouteHasATest(t *testing.T) {

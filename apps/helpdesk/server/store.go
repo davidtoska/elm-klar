@@ -313,6 +313,11 @@ var migrations = []klar.Migration{
 	{Version: 22, Name: "article notifications", SQL: `
 	ALTER TABLE notifications ADD COLUMN article_id INTEGER REFERENCES kb_articles(id);
 	CREATE INDEX ticket_articles_article ON ticket_articles(article_id, linked_at);`},
+	{Version: 23, Name: "assistant chat", SQL: `
+	CREATE TABLE assist_messages(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id), user_id INTEGER NOT NULL REFERENCES users(id),
+	  role TEXT NOT NULL, body TEXT NOT NULL, chunks TEXT NOT NULL DEFAULT '[]', intent TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT '[]',
+	  stopped INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+	CREATE INDEX assist_messages_ticket ON assist_messages(ticket_id, user_id, id);`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

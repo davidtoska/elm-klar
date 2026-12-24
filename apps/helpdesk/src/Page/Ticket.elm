@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -39,6 +39,7 @@ import Page.Ticket.Header as Header
 import Page.Ticket.Problem as Problem
 import Page.Ticket.Properties as Properties
 import Page.TicketSla
+import Process
 import Route exposing (Route(..))
 import Task
 import Time
@@ -250,18 +251,6 @@ blurComposer =
     ComposerMsg Composer.Blur
 
 
-{-| `r` and `n` (inbox): the reply box in reply or note mode.
--}
-writeReply : Msg
-writeReply =
-    Write False
-
-
-writeNote : Msg
-writeNote =
-    Write True
-
-
 {-| `m` opens the macro picker of the reply box.
 -}
 openMacros : Msg
@@ -449,7 +438,12 @@ step context msg state =
                 ( next, cmd, out ) =
                     step context (ComposerMsg (Composer.SetInternal internal)) state
             in
-            ( next, Cmd.batch [ cmd, Task.attempt (\_ -> Focused) (Dom.focus "reply-body") ], out )
+            if Remote.isLoading state.detail then
+                -- `r` or `n` before the ticket is here: its own reply box takes the key
+                ( state, Process.sleep 100 |> Task.perform (\_ -> Write internal), Nothing )
+
+            else
+                ( next, Cmd.batch [ cmd, Task.attempt (\_ -> Focused) (Dom.focus "reply-body") ], out )
 
         Focused ->
             ( state, Cmd.none, Nothing )
@@ -548,14 +542,15 @@ step context msg state =
                 Assistant.Stay ->
                     ( next, Cmd.map AssistantMsg cmd, Nothing )
 
-                Assistant.Expired ->
-                    ( next, Cmd.map AssistantMsg cmd, Just SessionEnded )
+                Assistant.Leave where_ ->
+                    ( next, Cmd.map AssistantMsg cmd, Just where_ )
 
                 Assistant.Refetch ->
                     ( next, Cmd.batch [ Cmd.map AssistantMsg cmd, fetch l state.id ], Nothing )
 
-                Assistant.To route ->
-                    ( next, Cmd.map AssistantMsg cmd, Just (Go route) )
+                Assistant.Reply text ->
+                    Composer.insertReply text state.composer
+                        |> (\( composer, more ) -> ( { next | composer = composer }, Cmd.batch [ Cmd.map AssistantMsg cmd, Cmd.map ComposerMsg more ], Nothing ))
 
         PropertiesMsg inner ->
             let
@@ -752,7 +747,7 @@ content context state detail =
                 state.tabs
             ]
         , Layout.stack [ Layout.gap 4, Layout.width 340 ]
-            [ Assistant.side { settings = settings, allowed = context.can "assist.use", toMsg = AssistantMsg, detail = detail, details = Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg } state.assistant ]
+            [ Assistant.side { settings = settings, allowed = context.can "assist.use", name = context.user.name, toMsg = AssistantMsg, detail = detail, details = Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg } state.assistant ]
         ]
     ]
 

@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, api, sessionCookie, checkPage, problems } from './server.mjs';
 
 // S35: the simulated assistant. J13 (generate, approve one proposal, reject one with a reason,
 // apply: the ticket has the approved change only), D1 step 5 (the pane with reasons and
@@ -124,5 +124,76 @@ test('Keys: . opens the assistant on the ticket page, > approves every proposal 
   const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
   assert.equal(detail.ticket.tags.length, 2, 'the tags');
   assert.equal(detail.messages.filter(m => m.via === 'assistant').length, 1, 'the reply');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('J22 Chat: an answer grows in pieces, Stop keeps what was read, similar tickets are links, and "Use as reply" fills the reply box', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const id = await makeTicket(cookie, `Charged twice J22 ${Date.now()}`);
+  await asLead(`/tickets/${id}/assist`);
+  await page.wait('!!document.querySelector("#assist-chat")', 'the chat');
+  const chat = () => page.evaluate('document.querySelector("#assist-chat").innerText');
+  const box = '#assist-chat textarea';
+  const press = async word => {
+    const button = `Array.from(document.querySelectorAll('#assist-chat button')).find(b => b.innerText.trim().startsWith(${JSON.stringify(word)}) && !b.disabled && b.getAttribute('aria-disabled') !== 'true')`;
+    await page.wait(`!!(${button})`, `the button ${word}`);
+    await page.evaluate(`(${button}).click()`);
+  };
+  const ask = async question => {
+    await page.wait(`!!document.querySelector('${box}') && !document.querySelector('${box}').disabled`, 'the question box');
+    await page.evaluate(`document.querySelector('${box}').focus()`);
+    await page.send('Input.insertText', { text: question });
+    await press('Send');
+  };
+  const messages = async () => (await api(server.url, cookie, 'GET', `/api/tickets/${id}/assist`)).body.items;
+
+  // Watch the answer grow: more than two lengths are drawn before it is whole.
+  await page.evaluate('(() => { window.sizes = new Set(); new MutationObserver(() => window.sizes.add(document.querySelector("#assist-chat")?.innerText.length)).observe(document.body, { subtree: true, childList: true, characterData: true }); })()');
+  await ask('Summarise this ticket');
+  await page.wait('document.querySelector("#assist-chat").innerText.includes("The customer waits for us.")', 'the end of the summary');
+  assert.ok((await page.evaluate('window.sizes.size')) > 3, 'it came in pieces');
+  assert.match(await chat(), /My card was charged twice for the invoice\./);
+  assert.equal(await page.evaluate(`document.querySelector('${box}').value`), '', 'the box is empty again');
+
+  await ask('Find similar tickets');
+  await page.wait('document.querySelectorAll("#assist-chat a[id^=chat-ticket-]").length > 0', 'the similar tickets');
+  assert.match(await page.evaluate('document.querySelector("#assist-chat a[id^=chat-ticket-]").getAttribute("href")'), /^\/tickets\/\d+$/);
+
+  // Stop: the rest of the answer never comes, here or on the server.
+  await ask('hello');
+  await page.wait('document.querySelector("#assist-chat").innerText.includes("I can only")', 'the first piece');
+  await press('Stop');
+  await page.wait('document.querySelector("#assist-chat").innerText.includes("You stopped the answer here.")', 'the stopped answer');
+  const stopped = (await messages()).at(-1);
+  assert.ok(stopped.stopped && stopped.body.startsWith('I can only') && !stopped.body.includes('other questions'), JSON.stringify(stopped));
+
+  await ask('Draft a reply');
+  await page.wait('!!document.querySelector("#assist-chat button[id^=chat-use-]")', 'Use as reply');
+  const drafted = (await messages()).at(-1);
+  await page.click('#assist-chat button[id^=chat-use-]');
+  await page.wait(`Array.from(document.querySelectorAll('textarea')).some(t => !t.closest('#assist-chat') && t.value === ${JSON.stringify(drafted.body)})`, 'the draft in the reply box');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.messages.length, 1, 'nothing was sent');
+
+  // The conversation is there after a reload, in Norwegian too, and fits a phone.
+  await asLead(`/tickets/${id}/assist`);
+  await page.wait('document.querySelector("#assist-chat")?.innerText.includes("Summarise this ticket")', 'the conversation after a reload');
+  await page.setViewport(390, 844, { mobile: true });
+  assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'no sideways scroll at 390 px');
+  await page.setViewport(1280, 900, { mobile: false });
+  const preferences = locale => api(server.url, cookie, 'PUT', '/api/preferences', { locale, mode: 'light', density: 'normal' });
+  await preferences('nb');
+  try {
+    await asLead(`/tickets/${id}/assist`);
+    await page.wait('document.body.innerText.includes("Bare du ser samtalen.")', 'Norwegian');
+    await page.wait(`!!document.querySelector('${box}') && !document.querySelector('${box}').disabled`, 'the question box');
+    await page.evaluate(`document.querySelector('${box}').focus()`);
+    await page.send('Input.insertText', { text: 'Hva er fristen?' });
+    await press('Send');
+    await page.wait('document.querySelector("#assist-chat").innerText.includes("Klokken som går")', 'the answer in Norwegian');
+    assert.deepEqual(await checkPage(page), []);
+  } finally {
+    await preferences('en');
+  }
   assert.deepEqual(problems(page, PROBE_401), []);
 });

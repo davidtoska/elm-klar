@@ -81,6 +81,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S39 (assistant chat): the Assistant tab of a ticket has a chat (`AiChat`) that is as simulated as the proposals: keywords, no outside service. Ask it to summarise, find similar tickets, explain the SLA or draft a reply ("Use as reply" fills the reply box). Browser case J22 in `scripts/browser-assistant.test.mjs`.
+
 S40 (pinned views): a saved view of your own can be pinned to the inbox (`/views`, at most 5): it becomes a tab, a navigation entry with a count, and `/inbox/<key>`. `GET /api/inbox?view=<key>` (`ticket.read`) and the `inbox.<key>` numbers of `GET /api/counts` use the filter of the ticket list (`server/inbox_views.go`). Browser file `scripts/browser-pins.test.mjs`.
 
 S36 (SLA plans and business hours, `sla.write`): `PUT /api/sla/plans/{id}` (name, calendar, match, active, twelve targets, version), `PUT /api/sla/plans/order` (`{ids}`; the last must be active and match everything), `PUT /api/calendars/{id}` (periods per weekday, holidays, version), `GET /api/sla/recalculate` (the count) and `POST` (`{active, changed}`). A ticket's `sla.resumesAt` says when a clock outside business hours starts again. Browser file `scripts/browser-sla.test.mjs`.

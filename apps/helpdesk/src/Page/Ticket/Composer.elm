@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, load, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, insertReply, load, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after
@@ -32,7 +32,6 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Menu as Menu
-import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SplitButton as SplitButton
@@ -66,8 +65,7 @@ type alias State =
     }
 
 
-{-| A reply that met new activity (409 `newActivity`): what the others wrote, and which button
-sent it, so "Send anyway" sends the same way.
+{-| A reply that met new activity (409): what the others wrote, and which button sent it.
 -}
 type alias Review =
     { activity : Api.NewActivity, send : Send }
@@ -217,6 +215,29 @@ changed state =
     )
 
 
+{-| A text drafted by the assistant, as a public reply: the box's text, or a paragraph after it.
+-}
+insertReply : String -> State -> ( State, Cmd Msg )
+insertReply text state =
+    insertText text { state | internal = False }
+
+
+insertText : String -> State -> ( State, Cmd Msg )
+insertText text state =
+    let
+        ( editor, cmd ) =
+            if String.trim (MarkdownEditor.value state.editor) == "" then
+                ( MarkdownEditor.setValue text state.editor, MarkdownEditor.focus state.editor )
+
+            else
+                MarkdownEditor.insert ("\n\n" ++ text) state.editor
+
+        ( next, timer ) =
+            changed { state | editor = editor }
+    in
+    ( next, Cmd.batch [ Cmd.map EditorMsg cmd, timer ] )
+
+
 update : Context -> Msg -> State -> ( State, Cmd Msg, Out )
 update context msg state =
     let
@@ -285,17 +306,10 @@ update context msg state =
 
         GotPreview name (Ok preview) ->
             let
-                ( editor, cmd ) =
-                    if String.trim (MarkdownEditor.value state.editor) == "" then
-                        ( MarkdownEditor.setValue preview.body state.editor, MarkdownEditor.focus state.editor )
-
-                    else
-                        MarkdownEditor.insert ("\n\n" ++ preview.body) state.editor
-
-                ( next, timer ) =
-                    changed { state | editor = editor, internal = preview.internal, macro = Just ( name, preview ) }
+                ( next, cmd ) =
+                    insertText preview.body { state | internal = preview.internal, macro = Just ( name, preview ) }
             in
-            ( next, Cmd.batch [ Cmd.map EditorMsg cmd, timer ], Stay )
+            ( next, cmd, Stay )
 
         GotPreview _ (Err error) ->
             expiredOr error { state | error = Just error.message }
@@ -443,7 +457,7 @@ long, or a status the ticket may not take, such as solving without a contact rea
 -}
 afterFailure : Api.Failure -> State -> State
 afterFailure error state =
-    case newActivityOf error of
+    case Api.newActivityOf error of
         Just activity ->
             -- The server stored nothing and keeps the refusal under the key: the next send
             -- (after Review, or Send anyway) is a new write with a new key.
@@ -461,17 +475,6 @@ afterFailure error state =
                         state.key
                 , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "status" ] |> List.head |> Maybe.withDefault error.message)
             }
-
-
-{-| The messages of a 409 `newActivity`, read from the problem's own `current` member.
--}
-newActivityOf : Api.Failure -> Maybe Api.NewActivity
-newActivityOf error =
-    if error.status == 409 && error.code == "newActivity" then
-        Remote.extension "current" Api.newActivity error.problem
-
-    else
-        Nothing
 
 
 {-| Send the reply: with the id of the last message seen, so the server can refuse when
