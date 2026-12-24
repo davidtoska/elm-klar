@@ -38,6 +38,7 @@ func logFields(src *logSource) map[string]ruleField {
 		"host":     {kind: kindChoice, column: "l.host_id", choices: hostNames, convert: func(v string) (any, bool) { id, ok := src.hostName[v]; return id, ok }},
 		"status":   {kind: kindNumber, column: "l.status"},
 		"duration": {kind: kindNumber, column: "l.duration_ms"},
+		"trace":    {kind: kindNumber, column: "l.trace_id"},
 	}
 }
 

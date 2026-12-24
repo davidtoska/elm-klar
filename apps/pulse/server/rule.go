@@ -260,7 +260,8 @@ func (b *sqlBuilder) condition(f ruleField, n *ruleNode) string {
 	case "is":
 		return col + "=" + add(b.val(f, n.Values[0]))
 	case "isNot":
-		return col + "<>" + add(b.val(f, n.Values[0]))
+		// IS NOT, so that a row without a value counts as "not this one", as the filter bar says it
+		return col + " IS NOT " + add(b.val(f, n.Values[0]))
 	case "contains":
 		return col + " LIKE " + add(likePattern(strings.TrimSpace(n.Values[0]))) + ` ESCAPE '\'`
 	case "notContains":

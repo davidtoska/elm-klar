@@ -8,7 +8,6 @@ module Copy.Logs exposing
     , contextEmpty
     , contextTab
     , detailAria
-    , detailEmpty
     , eventTab
     , excludeHost
     , exportCsv
@@ -18,6 +17,7 @@ module Copy.Logs exposing
     , filterService
     , filterService_
     , filterStatus
+    , filterTrace
     , histogramAria
     , histogramErrors
     , histogramLines
@@ -130,6 +130,11 @@ filterDuration l =
     pick l "Duration (ms)" "Varighet (ms)"
 
 
+filterTrace : Locale -> String
+filterTrace l =
+    pick l "Trace" "Sporing"
+
+
 excludeHost : Locale -> String -> String
 excludeHost l name =
     pick l ("Exclude host " ++ name) ("Utelat verten " ++ name)
@@ -188,11 +193,6 @@ contextTab l =
 detailAria : Locale -> String
 detailAria l =
     pick l "Line details" "Detaljer for linjen"
-
-
-detailEmpty : Locale -> String
-detailEmpty l =
-    pick l "Pick a line to see the event and the lines around it." "Velg en linje for å se hendelsen og linjene rundt."
 
 
 contextEmpty : Locale -> String

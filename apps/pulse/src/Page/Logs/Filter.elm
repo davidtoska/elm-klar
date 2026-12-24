@@ -1,4 +1,4 @@
-module Page.Logs.Filter exposing (addCondition, fields, levelTone)
+module Page.Logs.Filter exposing (addCondition, exclude, fields, has, levelTone, toggle)
 
 {-| What the log list's filter bar offers (screen 7) and the helpers that edit its rule: the fields, the
 tone of a level badge, and "add one condition to what is there" for the row menu's quick filters.
@@ -17,7 +17,53 @@ addCondition current extra =
         extra
 
     else
-        Rule.allOf [ current, extra ]
+        case current of
+            Rule.GroupRule group ->
+                if group.combinator == Rule.All && not group.negated then
+                    -- beside the others, so each is a chip of its own
+                    Rule.allOf (group.children ++ [ extra ])
+
+                else
+                    Rule.allOf [ current, extra ]
+
+            Rule.ConditionRule _ ->
+                Rule.allOf [ current, extra ]
+
+
+{-| Only this value of the field, whatever the filter said about it; the same value again takes it away.
+-}
+toggle : String -> String -> Rule.Rule -> Rule.Rule
+toggle field value rule =
+    Rule.setConditionOn field
+        (if has field value rule then
+            Nothing
+
+         else
+            Just (Rule.is field value)
+        )
+        rule
+
+
+{-| Lines with this value are left out. "Only" on the same value goes away, since nothing could match both.
+-}
+exclude : String -> String -> Rule.Rule -> Rule.Rule
+exclude field value rule =
+    let
+        rest =
+            if has field value rule then
+                Rule.setConditionOn field Nothing rule
+
+            else
+                rule
+    in
+    addCondition rest (Rule.when field Rule.IsNot [ value ])
+
+
+{-| Whether the filter keeps only this value: setting it once more changes nothing.
+-}
+has : String -> String -> Rule.Rule -> Bool
+has field value rule =
+    not (Rule.isEmpty rule) && Rule.setConditionOn field (Just (Rule.is field value)) rule == rule
 
 
 fields : Locale -> List (Rule.Field Line)
@@ -31,6 +77,7 @@ fields l =
     , Rule.textField "host" (Copy.filterHost l) .host |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
     , Rule.numberField "status" (Copy.filterStatus l) (.status >> Maybe.map toFloat)
     , Rule.numberField "duration" (Copy.filterDuration l) (\_ -> Nothing)
+    , Rule.numberField "trace" (Copy.filterTrace l) (.trace >> Maybe.map toFloat)
     ]
 
 

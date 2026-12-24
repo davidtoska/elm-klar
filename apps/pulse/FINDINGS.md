@@ -187,3 +187,9 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 - `Klar.WorkQueue` is made for "handle this one, take the next", but the step between is the application's: after the chosen record is gone, `setSelected` chooses the next one without moving the focus, and the focused row has left the page. The docs name only the region as a focus target, so the page focuses that (`Klar.focus "alert-inbox"`) and `j`/`k` work again only after Tab. Wanted: `WorkQueue.next : Ids id -> List record -> ...` or a command that focuses the chosen row.
 - `WorkQueue.onKey` needs the focus on the chosen row, so it could not carry `e` here for the same reason; the keys are page shortcuts and only Enter is `onKey`.
+
+## X6 (24 Dec 2026)
+
+- The plan has a third pane for the values and Alt+click to leave one out. The lines would be 500 px wide at 1280, so the values are the first tab of the pane, on screen until a line is opened. Alt+click cannot be found without being told and has no key, so each value has a minus button.
+- `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
+- `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.

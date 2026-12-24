@@ -2047,11 +2047,11 @@ the order in which the slice lists its work.
   Done when: the read and review half of J11 passes (start, request review, approve as
   Marcus, a rejection shows as a comment, publish); publish is disabled with the reason
   while a comment is open; the print route has the title.
-- [x] (24 Dec: `/alerts`, `GET /alerts/inbox`, `POST /alerts/ack`, Merge into; browser-inbox 4/4) X5 Alert inbox. Needs S19. Server: `/alerts/inbox`, `POST /alerts/ack`. Client:
+- [x] 94352ef2 (24 Dec: `/alerts`, `GET /alerts/inbox`, `POST /alerts/ack`, Merge into; browser-inbox 4/4) X5 Alert inbox. Needs S19. Server: `/alerts/inbox`, `POST /alerts/ack`. Client:
   screen 10 on `WorkQueue`, `g a`, Merge into on the incident menu.
   Done when: J12 and `TestInboxGroupsByIncident`, `TestAckAllForService` pass; the empty
   state shows when nothing fires; every action has its key in `ShortcutHelp`.
-- [ ] X6 Log work, second part. Needs S10. Server: `/logs/facets`. Client: the facets
+- [x] (24 Dec: `GET /logs/facets`, tabs Values, Correlated and Fields, saved views; browser-facets 3/3) X6 Log work, second part. Needs S10. Server: `/logs/facets`. Client: the facets
   pane, tabs Correlated and Fields, saved views on `/logs` (two locked shared views).
   Done when: J13 and `TestFacetsFromRollup` pass; the Correlated tab of a seeded trace
   lists lines of at least two services with delta ms.

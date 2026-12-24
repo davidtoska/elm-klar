@@ -1,8 +1,8 @@
 module Page.Logs exposing (Model, Msg, init, shortcuts, subscriptions, update, urlChanged, view)
 
 {-| Screen 7: the log explorer (plan 5.2). A scrolling `ServerList` over one million lines, the typed query as
-the table's search (`q`), the chips as the rule, a histogram of the same query above, and a detail pane with
-the Event and Context tabs. The range, the query and the chips are in the address.
+the table's search (`q`), the chips as the rule, a histogram of the same query above, and a pane
+beside the lines (`Page.Logs.Detail`). The range, the query and the chips are in the address.
 -}
 
 import Api
@@ -11,6 +11,7 @@ import Browser.Dom
 import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.LogDetail as DetailCopy
 import Copy.Logs as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -23,7 +24,6 @@ import Klar.Chart as Chart
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids
-import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
@@ -31,16 +31,16 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
-import Klar.RemoteView as RemoteView
 import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Splitter as Splitter
 import Klar.Table as Table
-import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Logs.Detail as Detail
 import Page.Logs.Filter exposing (addCondition, fields, levelTone)
 import Task
 import Time
@@ -49,11 +49,6 @@ import Ui
 import Ui.LogKeys as LogKeys
 import Ui.RangeBar as RangeBar
 import Ui.Signals as Signals
-
-
-type DetailTab
-    = Event
-    | Around
 
 
 type alias Model =
@@ -68,12 +63,8 @@ type alias Model =
     , histGen : Int
     , capped : Maybe Int
     , problem : Maybe String
-    , selected : Maybe Line
-    , detail : Remote D.Value
-    , context : Remote Logs.Context
-    , contextFor : Maybe Int
-    , tabs : Tabs.State DetailTab
-    , viewer : JsonViewer.State
+    , detail : Detail.Model
+    , counter : Int
     , split : Splitter.State
     , help : Popover.State
     , width : Int
@@ -93,17 +84,14 @@ type Msg
     | ShowContext Line
     | FilterService Line
     | ExcludeHost Line
-    | TabsMsg (Tabs.Msg DetailTab)
-    | GotDetail Int (Result Api.Failure D.Value)
-    | GotContext Int (Result Api.Failure Logs.Context)
-    | ViewerMsg JsonViewer.Msg
+    | DetailMsg Detail.Msg
+    | GotViews (Result Api.Failure (List SavedViews.SavedView))
+    | ViewsSaved (Result Api.Failure ())
     | SplitMsg Splitter.Msg
     | HelpMsg Popover.Msg
     | Resized Int
     | GotViewport Int
     | RetryHistogram
-    | RetryDetail
-    | RetryContext
     | Focus String
     | OnSelected (Line -> Msg)
 
@@ -158,12 +146,8 @@ init ctx query =
             , histGen = 0
             , capped = Nothing
             , problem = Nothing
-            , selected = Nothing
-            , detail = Remote.Loading
-            , context = Remote.Loading
-            , contextFor = Nothing
-            , tabs = Tabs.init "log-tabs" Event
-            , viewer = JsonViewer.init "log-json" |> JsonViewer.expandAll
+            , detail = Detail.init
+            , counter = 0
             , split = Splitter.init "log-split" [ Splitter.percent 62, Splitter.percent 38 ]
             , help = Popover.init "query-help"
             , width = 0
@@ -173,8 +157,31 @@ init ctx query =
             follow ctx model step
     in
     ( next
-    , Cmd.batch [ cmd, Task.perform (\v -> GotViewport (round v.viewport.width)) Browser.Dom.getViewport ]
+    , Cmd.batch [ cmd, loadViews ctx, Task.perform (\v -> GotViewport (round v.viewport.width)) Browser.Dom.getViewport ]
     , outs
+    )
+
+
+loadViews : Context -> Cmd Msg
+loadViews ctx =
+    Api.get (Settings.locale ctx.settings)
+        "/saved-views/logs"
+        (D.list (D.maybe SavedViews.decoder) |> D.map (List.filterMap identity))
+        GotViews
+
+
+{-| The person's own views, whole. The shared, locked ones are the server's and are not in the step's `save`.
+-}
+saveViews : Context -> List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
+saveViews ctx views model =
+    ( { model | counter = model.counter + 1 }
+    , Api.send (Settings.locale ctx.settings)
+        "PUT"
+        "/saved-views/logs"
+        (ctx.keySeed ++ "-log-views-" ++ String.fromInt model.counter)
+        (Just (E.list SavedViews.encode views))
+        (D.succeed ())
+        ViewsSaved
     )
 
 
@@ -238,15 +245,26 @@ follow ctx model step =
         key =
             histogramKey moved
 
-        ( shown, histCmd ) =
+        ( counted, histCmd ) =
             if key /= model.histKey then
                 fetchHistogram ctx { moved | histKey = key }
 
             else
                 ( moved, Cmd.none )
+
+        ( detail, detailCmd ) =
+            Detail.refilter ctx (Logs.facetsPath counted.window (ServerList.query counted.list).search (ServerList.rule counted.list)) counted.detail
+
+        ( shown, saveCmd ) =
+            case step.save of
+                Just views ->
+                    saveViews ctx views { counted | detail = detail }
+
+                Nothing ->
+                    ( { counted | detail = detail }, Cmd.none )
     in
     ( shown
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: List.map (fetchLines ctx moved.window) step.requests)
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: Cmd.map DetailMsg detailCmd :: saveCmd :: List.map (fetchLines ctx moved.window) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -306,24 +324,6 @@ urlChanged ctx query model =
 
     else
         follow ctx model (withWindow model.window (ServerList.fromQueryString query model.list))
-
-
-fetchDetail : Context -> Model -> Line -> ( Model, Cmd Msg )
-fetchDetail ctx model line =
-    ( { model | selected = Just line, detail = Remote.Loading }
-    , Api.get (Settings.locale ctx.settings) ("/logs/" ++ String.fromInt line.id) D.value (GotDetail line.id)
-    )
-
-
-fetchContext : Context -> Model -> Line -> ( Model, Cmd Msg )
-fetchContext ctx model line =
-    if model.contextFor == Just line.id then
-        ( model, Cmd.none )
-
-    else
-        ( { model | contextFor = Just line.id, context = Remote.Loading }
-        , Api.get (Settings.locale ctx.settings) (Logs.contextPath line.id) Logs.contextDecoder (GotContext line.id)
-        )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -388,22 +388,6 @@ update ctx msg model =
         RetryHistogram ->
             fetchHistogram ctx { model | hist = Remote.refresh model.hist } |> (\( m, c ) -> ( m, c, [] ))
 
-        RetryDetail ->
-            case model.selected of
-                Just line ->
-                    fetchDetail ctx model line |> (\( m, c ) -> ( m, c, [] ))
-
-                Nothing ->
-                    ( model, Cmd.none, [] )
-
-        RetryContext ->
-            case model.selected of
-                Just line ->
-                    fetchContext ctx { model | contextFor = Nothing } line |> (\( m, c ) -> ( m, c, [] ))
-
-                Nothing ->
-                    ( model, Cmd.none, [] )
-
         RangeChanged range ->
             newRange ctx range model
 
@@ -446,7 +430,7 @@ update ctx msg model =
                 ( model, Klar.focus id (Focus ""), [] )
 
         OnSelected toMsg ->
-            Maybe.map (\line -> update ctx (toMsg line) model) model.selected |> Maybe.withDefault ( model, Cmd.none, [] )
+            Maybe.map (\line -> update ctx (toMsg line) model) (Detail.selected model.detail) |> Maybe.withDefault ( model, Cmd.none, [] )
 
         Tick _ ->
             if model.paused then
@@ -464,66 +448,48 @@ update ctx msg model =
                     follow ctx model (ServerList.refresh model.list)
 
         Open line ->
-            let
-                ( shown, cmd ) =
-                    fetchDetail ctx model line
-
-                ( withContext, contextCmd ) =
-                    if Tabs.active shown.tabs == Around then
-                        fetchContext ctx shown line
-
-                    else
-                        ( shown, Cmd.none )
-            in
-            ( withContext, Cmd.batch [ cmd, contextCmd ], [] )
+            Detail.open ctx line model.detail |> (\( d, c ) -> ( { model | detail = d }, Cmd.map DetailMsg c, [] ))
 
         ShowContext line ->
-            let
-                ( shown, cmd ) =
-                    fetchDetail ctx { model | tabs = Tabs.setActive Around model.tabs } line
+            Detail.showContext ctx line model.detail |> (\( d, c ) -> ( { model | detail = d }, Cmd.map DetailMsg c, [] ))
 
-                ( withContext, contextCmd ) =
-                    fetchContext ctx shown line
+        DetailMsg inner ->
+            let
+                ( detail, cmd, asks ) =
+                    Detail.update ctx inner model.detail
+
+                shown =
+                    { model | detail = detail }
             in
-            ( withContext, Cmd.batch [ cmd, contextCmd ], [] )
+            case asks of
+                (Detail.Filter change) :: _ ->
+                    follow ctx shown (ServerList.setRule (change (ServerList.rule model.list)) model.list)
+                        |> (\( m, c, o ) -> ( m, Cmd.batch [ Cmd.map DetailMsg cmd, c ], o ))
+
+                Detail.Ended :: _ ->
+                    ( shown, Cmd.none, [ SessionEnded ] )
+
+                [] ->
+                    ( shown, Cmd.map DetailMsg cmd, [] )
+
+        GotViews (Ok views) ->
+            follow ctx model (ServerList.setViews views model.list)
+
+        GotViews (Err failure) ->
+            -- the lines are what the page is for: without the views it still works
+            ( model, Cmd.none, sessionOr [] failure )
+
+        ViewsSaved (Ok ()) ->
+            ( model, Cmd.none, [] )
+
+        ViewsSaved (Err failure) ->
+            ( model, Cmd.none, sessionOr [ Notify Theme.Danger failure.message ] failure )
 
         FilterService line ->
-            follow ctx model (ServerList.setRule (addCondition (ServerList.rule model.list) (Rule.is "service" line.serviceKey)) model.list)
+            follow ctx model (ServerList.setRule (Rule.setConditionOn "service" (Just (Rule.is "service" line.serviceKey)) (ServerList.rule model.list)) model.list)
 
         ExcludeHost line ->
             follow ctx model (ServerList.setRule (addCondition (ServerList.rule model.list) (Rule.when "host" Rule.IsNot [ line.host ])) model.list)
-
-        TabsMsg inner ->
-            let
-                ( tabs, cmd ) =
-                    Tabs.update inner model.tabs
-
-                shown =
-                    { model | tabs = tabs }
-            in
-            case ( Tabs.active tabs, model.selected ) of
-                ( Around, Just line ) ->
-                    fetchContext ctx shown line |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map TabsMsg cmd, c ], [] ))
-
-                _ ->
-                    ( shown, Cmd.map TabsMsg cmd, [] )
-
-        GotDetail id result ->
-            if Maybe.map .id model.selected /= Just id then
-                ( model, Cmd.none, [] )
-
-            else
-                settleInto (\remote -> { model | detail = remote }) model.detail result
-
-        GotContext id result ->
-            if model.contextFor /= Just id then
-                ( model, Cmd.none, [] )
-
-            else
-                settleInto (\remote -> { model | context = remote }) model.context result
-
-        ViewerMsg inner ->
-            JsonViewer.update inner model.viewer |> (\( v, c ) -> ( { model | viewer = v }, Cmd.map ViewerMsg c, [] ))
 
         SplitMsg inner ->
             Splitter.update inner model.split |> (\( s, c ) -> ( { model | split = s }, Cmd.map SplitMsg c, [] ))
@@ -538,14 +504,13 @@ update ctx msg model =
             ( { model | width = width }, Cmd.none, [] )
 
 
-settleInto : (Remote a -> Model) -> Remote a -> Result Api.Failure a -> ( Model, Cmd Msg, List Out )
-settleInto put remote result =
-    case Api.settle remote result of
-        ( settled, True ) ->
-            ( put settled, Cmd.none, [ SessionEnded ] )
+sessionOr : List Out -> Api.Failure -> List Out
+sessionOr outs failure =
+    if Api.endsSession failure then
+        [ SessionEnded ]
 
-        ( settled, False ) ->
-            ( put settled, Cmd.none, [] )
+    else
+        outs
 
 
 
@@ -565,7 +530,7 @@ columns ctx isNarrow =
             Table.text (id "time") (Copy.columnTime l) (\line -> Ui.clock ctx.settings (Time.millisToPosix line.ts)) [ Table.width 110, Table.unsortable ]
 
         level =
-            Table.badge (id "level") (Copy.columnLevel l) (\line -> ( levelTone line.level, line.level )) [ Table.width 80, Table.unsortable ]
+            Table.badge (id "level") (Copy.columnLevel l) (\line -> ( levelTone line.level, line.level )) [ Table.width 96, Table.unsortable ]
 
         message =
             Table.text (id "message") (Copy.columnMessage l) .message [ Table.minWidth 200, Table.unsortable ]
@@ -621,77 +586,6 @@ histogramView ctx model =
         ]
 
 
-contextView : Context -> Model -> Html Msg
-contextView ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    Html.div []
-        (RemoteView.view [ RemoteView.id "log-context", RemoteView.onRetry RetryContext, RemoteView.settings ctx.settings ]
-            model.context
-            (\found ->
-                if List.length found.lines <= 1 then
-                    [ Text.muted (Copy.contextEmpty l) ]
-
-                else
-                    [ Html.ol [ Attr.attribute "aria-label" (Copy.contextTab l), Attr.attribute "data-count" (String.fromInt (List.length found.lines)) ]
-                        (List.map
-                            (\line ->
-                                Html.li
-                                    (if line.id == found.anchor then
-                                        [ Attr.attribute "aria-current" "true" ]
-
-                                     else
-                                        []
-                                    )
-                                    [ (if line.id == found.anchor then
-                                        Text.strong
-
-                                       else
-                                        Text.mono
-                                      )
-                                        (Ui.clock ctx.settings (Time.millisToPosix line.ts) ++ "  " ++ line.level ++ "  " ++ line.message)
-                                    ]
-                            )
-                            found.lines
-                        )
-                    ]
-            )
-        )
-
-
-detailView : Context -> Model -> Html Msg
-detailView ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    case model.selected of
-        Nothing ->
-            Text.muted (Copy.detailEmpty l)
-
-        Just _ ->
-            Tabs.view TabsMsg
-                [ Tabs.ariaLabel (Copy.detailAria l)
-                , Tabs.settings ctx.settings
-                , Tabs.tabs
-                    [ Tabs.tab Event (Copy.eventTab l)
-                        |> Tabs.withPanel
-                            (\_ ->
-                                Html.div []
-                                    (RemoteView.view [ RemoteView.id "log-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ]
-                                        model.detail
-                                        (\value -> [ JsonViewer.view ViewerMsg [ JsonViewer.rootLabel "event", JsonViewer.ariaLabel (Copy.eventTab l), JsonViewer.maxHeight 420, JsonViewer.settings ctx.settings ] model.viewer value ])
-                                    )
-                            )
-                    , Tabs.tab Around (Copy.contextTab l)
-                        |> Tabs.withPanel (\_ -> contextView ctx model)
-                    ]
-                ]
-                model.tabs
-
-
 view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 view ctx model =
     let
@@ -715,7 +609,7 @@ view ctx model =
                 , Table.searchable
                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
                 , Table.onRowClick Open
-                , Table.currentRow (\line -> Maybe.map .id model.selected == Just line.id)
+                , Table.currentRow (\line -> Maybe.map .id (Detail.selected model.detail) == Just line.id)
                 , Table.rowActions
                     (\line ->
                         [ Menu.item (Copy.filterService_ l line.serviceKey) (FilterService line)
@@ -766,9 +660,12 @@ view ctx model =
                 Nothing ->
                     Html.text ""
             , histogramView ctx model
-            , ServerList.viewFilterBar ListMsg
-                [ FilterBar.fields (fields l), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
-                model.list
+            , Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
+                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (DetailCopy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                , ServerList.viewFilterBar ListMsg
+                    [ FilterBar.fields (fields l), FilterBar.ariaLabel (Copy.logsAria l), FilterBar.settings ctx.settings ]
+                    model.list
+                ]
             , Splitter.view SplitMsg
                 ([ Splitter.height
                     (if narrow model then
@@ -788,7 +685,7 @@ view ctx model =
                 )
                 model.split
                 [ Splitter.pane (Copy.logsAria l) table |> Splitter.minPixels 200
-                , Splitter.pane (Copy.detailAria l) (detailView ctx model) |> Splitter.minPixels 200
+                , Splitter.pane (Copy.detailAria l) (Html.map DetailMsg (Detail.view ctx (ServerList.rule model.list) model.detail)) |> Splitter.minPixels 200
                 ]
             ]
     , overlays = []

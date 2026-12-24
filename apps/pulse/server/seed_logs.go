@@ -146,8 +146,16 @@ type logRow struct {
 	finger   any
 }
 
-// line makes one line of a service on a host at ts. minuteNo spreads the trace ids over time.
-func (src *logSource) line(rng *rand.Rand, ts, minuteNo int64, s *logService, host int64) logRow {
+// traceOf is the trace a request at ts belongs to. A request passes several services within a moment, so the
+// neighbouring lines share an id, about four of them (at most 64 traces a minute): the Correlated tab
+// has something to show at any rate.
+func traceOf(ts, minuteNo int64, rate int) int64 {
+	groups := int64(max(1, min(rate/4, 64)))
+	return minuteNo*64 + ts%60000*groups/60000 + 1
+}
+
+// line makes one line of a service on a host at ts, where rate lines are written a minute.
+func (src *logSource) line(rng *rand.Rand, ts, minuteNo int64, rate int, s *logService, host int64) logRow {
 	t := logTemplateFor(rng)
 	tpl := logTemplates[t]
 	row := logRow{ts: ts, service: s.id, host: host, level: tpl.level, template: t}
@@ -162,7 +170,8 @@ func (src *logSource) line(rng *rand.Rand, ts, minuteNo int64, s *logService, ho
 	if tpl.http {
 		row.status = tpl.status
 		row.duration = args[tpl.count-1]
-		row.trace = minuteNo*64 + int64(rng.IntN(64)) + 1
+		rng.IntN(64) // the draw this once made is kept: the lines after it stay the same
+		row.trace = traceOf(ts, minuteNo, rate)
 	}
 	if tpl.level >= levelError {
 		row.finger = s.id*100 + int64(t) + 1
@@ -241,10 +250,10 @@ func seedLogs(tx *sql.Tx, rng *rand.Rand, now time.Time, size seedSize) error {
 			ts := minute*60000 + int64(i)*60000/int64(n)
 			var row logRow
 			if pinned != nil && i%2 == 0 {
-				row = src.line(rng, ts, minute, pinned, pinHost)
+				row = src.line(rng, ts, minute, n, pinned, pinHost)
 			} else {
 				s := src.pick(rng)
-				row = src.line(rng, ts, minute, s, s.hosts[rng.IntN(len(s.hosts))])
+				row = src.line(rng, ts, minute, n, s, s.hosts[rng.IntN(len(s.hosts))])
 			}
 			if err = sink.add(row); err != nil {
 				return err
@@ -300,7 +309,7 @@ func writeLogs(tx DB, now time.Time) error {
 			for m := from; m <= last; m++ {
 				for i := 0; i < rate; i++ {
 					s := src.pick(rng)
-					if err = sink.add(src.line(rng, m*60000+int64(i)*60000/int64(rate), m, s, s.hosts[rng.IntN(len(s.hosts))])); err != nil {
+					if err = sink.add(src.line(rng, m*60000+int64(i)*60000/int64(rate), m, rate, s, s.hosts[rng.IntN(len(s.hosts))])); err != nil {
 						return err
 					}
 				}
