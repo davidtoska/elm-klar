@@ -81,6 +81,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S41 (attachments): `POST /api/attachments` (multipart, `ticket.reply`, 2 MiB), `GET /api/attachments/{id}` (`ticket.read`), `DELETE /api/attachments/{id}` (own unsent file); `attachmentIds` on a message and on a new ticket; messages carry `attachments`, the ticket answer my `unsent` files. The seed puts a screenshot, a log or a CSV on 400 recent customer messages (40 in the small seed). Code: `server/attachments.go`, `src/Attach.elm`. Browser file `scripts/browser-files.test.mjs` (J18 and four more).
+
 S39 (assistant chat): the Assistant tab of a ticket has a chat (`AiChat`) that is as simulated as the proposals: keywords, no outside service. Ask it to summarise, find similar tickets, explain the SLA or draft a reply ("Use as reply" fills the reply box). Browser case J22 in `scripts/browser-assistant.test.mjs`.
 
 S40 (pinned views): a saved view of your own can be pinned to the inbox (`/views`, at most 5): it becomes a tab, a navigation entry with a count, and `/inbox/<key>`. `GET /api/inbox?view=<key>` (`ticket.read`) and the `inbox.<key>` numbers of `GET /api/counts` use the filter of the ticket list (`server/inbox_views.go`). Browser file `scripts/browser-pins.test.mjs`.

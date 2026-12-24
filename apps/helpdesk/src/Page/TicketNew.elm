@@ -1,4 +1,4 @@
-module Page.TicketNew exposing (Fields, Msg, Out(..), State, Values, fillValues, form, init, isDirty, open, overlays, update, view)
+module Page.TicketNew exposing (Fields, Msg, Out(..), State, Values, fillValues, form, init, isDirty, open, overlays, subscriptions, update, view)
 
 {-| The new ticket form (screen 5): client rules, the server's message per field (422) mapped
 onto the fields, a busy state and one Idempotency-Key per attempt. The right column shows the
@@ -11,9 +11,11 @@ keeps the person on an empty form.
 import Api
 import Api.Session as Api
 import Api.Tickets as Api
+import Attach
 import Copy
 import Copy.CustomerForm as Text
 import Copy.NewTicket
+import Dict
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -130,6 +132,8 @@ type alias State =
     , lastCreated : Maybe Int
     , key : Maybe String
     , writes : Int
+    , files : Attach.State
+    , filesError : Maybe String
     }
 
 
@@ -147,6 +151,7 @@ type Msg
     | ModalMsg Modal.Msg
     | CustomerMsg CustomerForm.Msg
     | Retry
+    | FilesMsg Attach.Msg
 
 
 init : Locale -> State
@@ -166,12 +171,21 @@ init l =
     , lastCreated = Nothing
     , key = Nothing
     , writes = 0
+    , files = Attach.init "new" Nothing
+    , filesError = Nothing
     }
 
 
 isDirty : State -> Bool
 isDirty state =
-    Form.isDirty state.form
+    Form.isDirty state.form || Attach.hasFiles state.files
+
+
+{-| The bytes sent of the files on their way.
+-}
+subscriptions : State -> Sub Msg
+subscriptions state =
+    Sub.map FilesMsg (Attach.subscriptions state.files)
 
 
 {-| An empty form and the requests for its choices. A dirty form is kept (the person signed
@@ -296,31 +310,35 @@ update l seed msg state =
             update l seed Save { state | another = True }
 
         Save ->
-            let
-                attempt =
-                    Form.submit l (form l) state.form
-            in
-            case attempt.request of
-                Nothing ->
-                    ( { state | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
+            if Attach.blocker l state.files /= Nothing then
+                ( { state | filesError = Attach.blocker l state.files, another = False }, Cmd.none, Stay )
 
-                Just request ->
-                    let
-                        ( key, writes ) =
-                            case state.key of
-                                Just existing ->
-                                    ( existing, state.writes )
+            else
+                let
+                    attempt =
+                        Form.submit l (form l) state.form
+                in
+                case attempt.request of
+                    Nothing ->
+                        ( { state | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
 
-                                Nothing ->
-                                    ( seed ++ "-new-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
-                    in
-                    ( { state | form = attempt.state, key = Just key, writes = writes }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l "POST" key "/api/tickets" (encode request.values) Api.detail (Saved request.ticket)
-                        ]
-                    , Stay
-                    )
+                    Just request ->
+                        let
+                            ( key, writes ) =
+                                case state.key of
+                                    Just existing ->
+                                        ( existing, state.writes )
+
+                                    Nothing ->
+                                        ( seed ++ "-new-" ++ String.fromInt (state.writes + 1), state.writes + 1 )
+                        in
+                        ( { state | form = attempt.state, key = Just key, writes = writes, filesError = Nothing }
+                        , Cmd.batch
+                            [ Cmd.map FormMsg attempt.cmd
+                            , Api.write l "POST" key "/api/tickets" (encode (Attach.ids state.files) request.values) Api.detail (Saved request.ticket)
+                            ]
+                        , Stay
+                        )
 
         Saved ticket result ->
             let
@@ -335,6 +353,7 @@ update l seed msg state =
                             , key = Nothing
                             , another = False
                             , lastCreated = Just detail.ticket.id
+                            , files = Attach.clear state.files
                             , preview = Remote.NotAsked
                             , previewKey = ""
                           }
@@ -343,10 +362,24 @@ update l seed msg state =
                         )
 
                     else
-                        ( { state | form = Form.markClean next, key = Nothing }, Cmd.map FormMsg cmd, Created detail.ticket.id )
+                        ( { state | form = Form.markClean next, key = Nothing, files = Attach.clear state.files }, Cmd.map FormMsg cmd, Created detail.ticket.id )
 
                 Err error ->
-                    ( { state | form = next, another = False }, Cmd.map FormMsg cmd, expired error )
+                    ( { state | form = next, another = False, filesError = Dict.get "attachmentIds" error.fields }, Cmd.map FormMsg cmd, expired error )
+
+        FilesMsg inner ->
+            let
+                ( files, cmd, ended ) =
+                    Attach.update l seed inner state.files
+            in
+            ( { state | files = files, key = Nothing, filesError = Nothing }
+            , Cmd.map FilesMsg cmd
+            , if ended then
+                Expired
+
+              else
+                Stay
+            )
 
         GotCustomers query result ->
             if query /= state.search then
@@ -444,7 +477,7 @@ update l seed msg state =
                 ( next, cmd ) =
                     open l state
             in
-            ( { next | form = state.form }, cmd, Stay )
+            ( { next | form = state.form, files = state.files }, cmd, Stay )
 
 
 customerOption : Api.Customer -> Select.Option Int
@@ -476,8 +509,8 @@ expired error =
         Stay
 
 
-encode : Values -> E.Value
-encode values =
+encode : List Int -> Values -> E.Value
+encode files values =
     E.object
         [ ( "subject", E.string values.subject )
         , ( "customerId", E.int values.customer )
@@ -487,6 +520,7 @@ encode values =
         , ( "assigneeId", Maybe.map E.int values.assignee |> Maybe.withDefault E.null )
         , ( "tags", E.list E.int values.tags )
         , ( "body", E.string values.body )
+        , ( "attachmentIds", E.list E.int files )
         ]
 
 
@@ -552,6 +586,15 @@ view settings state =
                         ]
                     , Form.multiSelect bound f.tags (Options.tags state.tags) [ MultiSelect.settings settings ]
                     , Form.textArea bound f.body [ TextArea.minRows 6, TextArea.hint (Copy.NewTicket.bodyHint l), TextArea.settings settings ]
+                    , Layout.stack [ Layout.gap 1 ]
+                        [ Attach.view settings busy state.files |> Html.map FilesMsg
+                        , case state.filesError of
+                            Just text ->
+                                Alert.view [ Alert.tone Theme.Danger, Alert.id "new-ticket-files-error", Alert.settings settings ] text
+
+                            Nothing ->
+                                Html.text ""
+                        ]
                     , FormLayout.actions
                         [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission state.form)
                         , Layout.spacer

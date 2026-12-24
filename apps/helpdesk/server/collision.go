@@ -149,6 +149,9 @@ func (c *Ctx) newActivity(ticketID, after int64) (*klar.Problem, error) {
 	if len(news) == 0 {
 		return nil, nil
 	}
+	if err = withAttachments(c.DB, news); err != nil {
+		return nil, err
+	}
 	var last int64
 	if err = c.DB.QueryRow(`SELECT COALESCE(MAX(id),0) FROM messages WHERE ticket_id=?`, ticketID).Scan(&last); err != nil {
 		return nil, err

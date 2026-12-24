@@ -35,6 +35,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.ShowMore as ShowMore
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Ticket.Files as Files
 
 
 type alias State =
@@ -314,15 +315,18 @@ card settings toMsg state message =
                         [ Card.accent Theme.Primary ]
                    )
             )
-            [ case Dict.get message.id state.cuts of
-                Just cut ->
-                    ShowMore.view (Cut message.id >> toMsg)
-                        [ ShowMore.lines 12, ShowMore.moreLabel (Copy.showMore l), ShowMore.lessLabel (Copy.showLess l), ShowMore.settings settings ]
-                        cut
-                        [ body ]
+            [ Layout.stack [ Layout.gap 3 ]
+                [ case Dict.get message.id state.cuts of
+                    Just cut ->
+                        ShowMore.view (Cut message.id >> toMsg)
+                            [ ShowMore.lines 12, ShowMore.moreLabel (Copy.showMore l), ShowMore.lessLabel (Copy.showLess l), ShowMore.settings settings ]
+                            cut
+                            [ body ]
 
-                Nothing ->
-                    body
+                    Nothing ->
+                        body
+                , Files.view settings message.attachments
+                ]
             ]
 
 

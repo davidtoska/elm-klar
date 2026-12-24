@@ -29,6 +29,8 @@ type messageInput struct {
 	SolveAnyway bool `json:"solveAnyway"`
 	// ArticleIDs are the knowledge-base articles a public reply links to (S34).
 	ArticleIDs []int64 `json:"articleIds"`
+	// AttachmentIDs are my files that wait on this ticket (S41).
+	AttachmentIDs []int64 `json:"attachmentIds"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
@@ -177,6 +179,15 @@ func postMessage(c *Ctx) (any, error) {
 	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID); err != nil {
 		return nil, err
 	}
+	if len(in.AttachmentIDs) > 0 {
+		var mine int64
+		if err = c.DB.QueryRow(`SELECT MAX(id) FROM messages WHERE ticket_id=? AND author_kind='agent' AND author_id=?`, id, c.User.ID).Scan(&mine); err != nil {
+			return nil, err
+		}
+		if err = c.attach(in.AttachmentIDs, &id, id, mine); err != nil {
+			return nil, err
+		}
+	}
 	if !in.Internal {
 		if err = c.linkArticles(id, in.ArticleIDs); err != nil {
 			return nil, err
@@ -194,7 +205,11 @@ func postMessage(c *Ctx) (any, error) {
 	if in.Internal {
 		action = "ticket.note"
 	}
-	if err = c.Audit(action, "ticket", id, fmt.Sprintf("%d characters", len(in.Body)), nil); err != nil {
+	summary := fmt.Sprintf("%d characters", len(in.Body))
+	if n := len(in.AttachmentIDs); n > 0 {
+		summary += fmt.Sprintf(", %d files", n)
+	}
+	if err = c.Audit(action, "ticket", id, summary, nil); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)

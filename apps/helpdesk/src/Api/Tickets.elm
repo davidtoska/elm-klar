@@ -35,6 +35,7 @@ conversation, and what a ticket refers to (tags, queues, macros).
 -}
 
 import Api exposing (Customer, Failure, maybeMoment, moment)
+import Api.Attachments as Attachments exposing (Attachment)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Klar.Remote as Remote
@@ -90,7 +91,7 @@ type alias Topic =
 
 
 type alias Message =
-    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix, via : String }
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix, via : String, attachments : List Attachment }
 
 
 type alias Brief =
@@ -130,6 +131,7 @@ type alias Detail =
     , followUpOf : Maybe Brief
     , followUps : List Brief
     , articles : List LinkedArticle
+    , unsent : List Attachment
     }
 
 
@@ -246,6 +248,7 @@ message =
         |> field "body" D.string
         |> field "createdAt" moment
         |> field "via" D.string
+        |> D.map2 (|>) (D.oneOf [ D.field "attachments" (D.list Attachments.decoder), D.succeed [] ])
 
 
 detail : Decoder Detail
@@ -268,6 +271,7 @@ detail =
         |> field "followUpOf" (D.oneOf [ D.nullable brief, D.succeed Nothing ])
         |> field "followUps" (D.oneOf [ D.list brief, D.succeed [] ])
         |> field "articles" (D.list (D.map2 LinkedArticle (D.field "id" D.int) (D.field "title" D.string)))
+        |> field "unsent" (D.list Attachments.decoder)
 
 
 draft : Decoder Draft

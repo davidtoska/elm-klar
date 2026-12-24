@@ -69,6 +69,8 @@ type Message struct {
 	// Via is how the message came: email, web, chat, phone, macro, automation or assistant.
 	Via     string `json:"via"`
 	MacroID *int64 `json:"macroId"`
+	// Attachments are the files sent with the message (S41).
+	Attachments []Attachment `json:"attachments"`
 }
 
 const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id
@@ -240,6 +242,8 @@ type Detail struct {
 	FollowUps     []Brief `json:"followUps"`
 	// Articles are the knowledge-base articles linked in replies (S34).
 	Articles []ArticleBrief `json:"articles"`
+	// Unsent are my own files that wait on the ticket's reply box (S41).
+	Unsent []Attachment `json:"unsent"`
 }
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
@@ -262,6 +266,9 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	if d.Articles, err = c.articlesOf(id); err != nil {
+		return d, err
+	}
+	if d.Unsent, err = c.myUnsent(id); err != nil {
 		return d, err
 	}
 	if err = c.problemDetail(&d); err != nil {
@@ -320,6 +327,8 @@ type ticketInput struct {
 	TopicID *int64 `json:"topicId"`
 	// SolveAnyway confirms solving an incident whose problem is not solved (S32).
 	SolveAnyway bool `json:"solveAnyway"`
+	// AttachmentIDs are my uploaded files that come with the first message of a new ticket.
+	AttachmentIDs []int64 `json:"attachmentIds"`
 	// onTicket is the ticket an update changes (0 when creating): an archived tag it
 	// already carries may stay.
 	onTicket int64
@@ -422,6 +431,15 @@ func createTicket(c *Ctx) (any, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(in.AttachmentIDs) > 0 {
+		var first int64
+		if err = c.DB.QueryRow(`SELECT MIN(id) FROM messages WHERE ticket_id=?`, id).Scan(&first); err != nil {
+			return nil, err
+		}
+		if err = c.attach(in.AttachmentIDs, nil, id, first); err != nil {
+			return nil, err
+		}
 	}
 	if err = c.setTagsLogged(id, in.Tags); err != nil {
 		return nil, err

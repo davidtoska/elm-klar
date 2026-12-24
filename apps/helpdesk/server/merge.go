@@ -129,6 +129,12 @@ func mergeTickets(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE messages SET original_ticket_id=COALESCE(original_ticket_id,ticket_id),ticket_id=? WHERE ticket_id=?`, dst.ID, id); err != nil {
 		return nil, err
 	}
+	if _, err = c.DB.Exec(`UPDATE attachments SET ticket_id=? WHERE ticket_id=? AND message_id IS NOT NULL`, dst.ID, id); err != nil {
+		return nil, err
+	}
+	if _, err = c.DB.Exec(`DELETE FROM attachments WHERE ticket_id=? AND message_id IS NULL`, id); err != nil {
+		return nil, err
+	}
 	if _, err = c.DB.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) SELECT ?,tag_id FROM ticket_tags WHERE ticket_id=?`, dst.ID, id); err != nil {
 		return nil, err
 	}

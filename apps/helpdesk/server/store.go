@@ -318,6 +318,14 @@ var migrations = []klar.Migration{
 	  role TEXT NOT NULL, body TEXT NOT NULL, chunks TEXT NOT NULL DEFAULT '[]', intent TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT '[]',
 	  stopped INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 	CREATE INDEX assist_messages_ticket ON assist_messages(ticket_id, user_id, id);`},
+	{Version: 24, Name: "attachments", SQL: `
+	-- message_id is NULL while the file waits to be sent; ticket_id is NULL too when it waits
+	-- on the new-ticket form (S41). uploaded_by is NULL for a file a customer sent.
+	CREATE TABLE attachments(id INTEGER PRIMARY KEY, ticket_id INTEGER REFERENCES tickets(id), message_id INTEGER REFERENCES messages(id),
+	  name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, uploaded_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
+	CREATE INDEX attachments_ticket ON attachments(ticket_id);
+	CREATE INDEX attachments_message ON attachments(message_id) WHERE message_id IS NOT NULL;
+	CREATE INDEX attachments_unsent ON attachments(uploaded_by, ticket_id) WHERE message_id IS NULL;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

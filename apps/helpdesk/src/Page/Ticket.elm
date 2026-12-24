@@ -201,9 +201,9 @@ modeOf state =
 
 {-| Presence is asked every 10 s while a ticket is open.
 -}
-subscriptions : Sub Msg
-subscriptions =
-    Time.every 10000 (\_ -> PollPresence)
+subscriptions : State -> Sub Msg
+subscriptions state =
+    Sub.batch [ Time.every 10000 (\_ -> PollPresence), Sub.map ComposerMsg (Composer.subscriptions state.composer) ]
 
 
 {-| The demo menu: the customer writes on this ticket.

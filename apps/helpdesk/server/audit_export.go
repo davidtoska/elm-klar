@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	stdcsv "encoding/csv"
+	"encoding/json"
 	"strconv"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -84,6 +85,8 @@ type PrintMessage struct {
 	Kind   string `json:"kind"`
 	Body   string `json:"body"`
 	At     moment `json:"at"`
+	// Files are the names of the files sent with the message.
+	Files []string `json:"files"`
 }
 
 type PrintTicket struct {
@@ -114,14 +117,19 @@ func printTicket(c *Ctx) (any, error) {
 	if t.Assignee != nil {
 		out.Assignee = *t.Assignee
 	}
-	rows, err := c.DB.Query(`SELECT author_name,author_kind,body,created_at FROM messages WHERE ticket_id=? AND internal=0 ORDER BY id`, id)
+	rows, err := c.DB.Query(`SELECT m.author_name,m.author_kind,m.body,m.created_at,(SELECT COALESCE(json_group_array(a.name),'[]') FROM attachments a WHERE a.message_id=m.id)
+	  FROM messages m WHERE m.ticket_id=? AND m.internal=0 ORDER BY m.id`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var m PrintMessage
-		if err = rows.Scan(&m.Author, &m.Kind, &m.Body, &m.At); err != nil {
+		var files string
+		if err = rows.Scan(&m.Author, &m.Kind, &m.Body, &m.At, &files); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(files), &m.Files); err != nil {
 			return nil, err
 		}
 		out.Messages = append(out.Messages, m)

@@ -401,3 +401,11 @@ where, and the application workaround.
 - Minor: `AiChat`'s `label` is only an accessible name, so a page that puts the chat under something else writes its own heading or line above it.
 - An answer is handed out one piece per poll, not by the clock, so the same polls always give the same pieces and the tests need no sleeping.
 - Repair: `r` and `n` in the inbox did nothing when pressed before the ticket had arrived (J1 failed once on it); the key now waits for the ticket, in the right mode (browser case J1b).
+
+## Slice S41 (attachments)
+
+- `UploadQueue` with `addImmediately` fits a reply box: validation, progress, Retry, focus after a removal and drag and drop came with it. A file that is already on the server (it came back with the draft) is a row with `completed`.
+- KLAR GAP (minor): `UploadQueue` always draws its queue, also when it is empty: "0 files, 0 waiting, 0 transferring, 0 failed, 0 completed, 0 cancelled" and "No files in the queue" under every reply box. An empty queue, or a compact form for a form's attachments, should be able to stay out of the page. Workaround: the reply box opens it with an "Attach files" button.
+- KLAR GAP (gap): there is no component for a picture whose address the application knows. `Page/Ticket/Files.elm` builds a one-line Markdown text and draws it with `Markdown.imagesFrom []`.
+- klar-go GAP (minor): `klar.File` always answers `Content-Disposition: attachment`; a picture or a PDF cannot be offered for viewing in a tab.
+- `App.Upload` did what COMMON 1.8 asks (key over the parts, 413, 415, one transaction) with no code in the application.

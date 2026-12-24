@@ -23,7 +23,7 @@ import Time
 
 
 type alias Message =
-    { author : String, kind : String, body : String, at : Time.Posix }
+    { author : String, kind : String, body : String, at : Time.Posix, files : List String }
 
 
 type alias Doc =
@@ -75,7 +75,7 @@ decoder =
             (\partial ->
                 D.map2 partial
                     (D.field "createdAt" moment)
-                    (D.field "messages" (D.list (D.map4 Message (D.field "author" D.string) (D.field "kind" D.string) (D.field "body" D.string) (D.field "at" moment))))
+                    (D.field "messages" (D.list (D.map5 Message (D.field "author" D.string) (D.field "kind" D.string) (D.field "body" D.string) (D.field "at" moment) (D.field "files" (D.list D.string)))))
             )
 
 
@@ -157,6 +157,11 @@ document settings l doc =
                 Html.div [ Attr.class "print-row" ]
                     [ Text.strong (m.author ++ " - " ++ Fmt.dateTime settings m.at)
                     , Html.div [ Attr.style "white-space" "pre-wrap" ] [ Text.text m.body ]
+                    , if List.isEmpty m.files then
+                        Html.text ""
+
+                      else
+                        Text.caption (p "Vedlegg: " "Attachments: " ++ String.join ", " m.files)
                     ]
             )
             doc.messages

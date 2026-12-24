@@ -589,22 +589,25 @@ subscriptions model =
         , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
         , case model.route of
             Ticket _ ->
-                ticketSubscriptions
+                ticketSubscriptions model
 
             TicketAssist _ ->
-                ticketSubscriptions
+                ticketSubscriptions model
+
+            NewTicket ->
+                Sub.map NewTicketMsg (Page.TicketNew.subscriptions model.newTicket)
 
             Inbox _ (Just _) ->
-                ticketSubscriptions
+                ticketSubscriptions model
 
             _ ->
                 Sub.none
         ]
 
 
-ticketSubscriptions : Sub Msg
-ticketSubscriptions =
+ticketSubscriptions : Model -> Sub Msg
+ticketSubscriptions model =
     Sub.batch
         [ Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
-        , Sub.map TicketMsg Page.Ticket.subscriptions
+        , Sub.map TicketMsg (Page.Ticket.subscriptions model.ticket)
         ]

@@ -61,6 +61,9 @@ func loadMessages(db DB, ticketID, before int64) ([]Message, int, error) {
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
+	if err = withAttachments(db, out); err != nil {
+		return nil, 0, err
+	}
 	earlier := 0
 	if len(out) > 0 {
 		if err = db.QueryRow(`SELECT COUNT(*) FROM messages WHERE ticket_id=? AND (created_at,id)<(SELECT created_at,id FROM messages WHERE id=?)`, ticketID, out[0].ID).Scan(&earlier); err != nil {

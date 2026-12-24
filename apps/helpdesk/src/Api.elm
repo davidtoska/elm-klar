@@ -10,6 +10,7 @@ module Api exposing
     , empty
     , error
     , expired
+    , fieldProblem
     , get
     , listUrl
     , maybeMoment
@@ -19,6 +20,7 @@ module Api exposing
     , slaPreview
     , toProblem
     , toSubmission
+    , upload
     , write
     )
 
@@ -226,6 +228,36 @@ write l method key path body decoder receive =
         (Http.jsonBody body)
         decoder
         receive
+
+
+{-| Send files: a multipart form with its own key. The tracker names the request, for
+`Http.track` (the bytes sent) and `Http.cancel`. A file gets two minutes, not the fifteen
+seconds of the other requests.
+-}
+upload : Locale -> String -> String -> String -> List Http.Part -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+upload l key tracker path parts decoder receive =
+    Http.request
+        { method = "POST"
+        , headers = [ Http.header "Accept-Language" (Locale.toCode l), Http.header "Idempotency-Key" key ]
+        , url = path
+        , body = Http.multipartBody parts
+        , expect = Http.expectStringResponse receive (resolve decoder)
+        , timeout = Just 120000
+        , tracker = Just tracker
+        }
+
+
+{-| The problem of a failure that has no form field to stand on: with the server's text for
+that field when it refused one, else as it is.
+-}
+fieldProblem : String -> Failure -> Remote.Problem
+fieldProblem name failed =
+    case Dict.get name failed.fields of
+        Just text ->
+            Remote.withDetail text failed.problem
+
+        Nothing ->
+            failed.problem
 
 
 {-| The session is gone: the page hands the person back to the sign-in screen.

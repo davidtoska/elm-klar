@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, insertReply, load, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, insertReply, load, subscriptions, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after
@@ -15,10 +15,11 @@ has answered, so a second press or a retry stores one message.
 import Api
 import Api.Kb
 import Api.Tickets as Api
+import Attach
 import Browser.Dom as Dom
 import Context exposing (Context)
 import Copy
-import Copy.Collision
+import Copy.Attach
 import Copy.Conversation as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -27,7 +28,6 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.MarkdownEditor as MarkdownEditor
@@ -38,9 +38,11 @@ import Klar.SplitButton as SplitButton
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Ticket.ArticlePicker as ArticlePicker
+import Page.Ticket.Draft as Draft
+import Page.Ticket.MacroNote as MacroNote
+import Page.Ticket.Review as Review
 import Process
 import Task
-import Time
 
 
 type alias State =
@@ -55,13 +57,14 @@ type alias State =
     , key : Maybe String
     , pending : Bool
     , error : Maybe String
-    , draft : DraftState
+    , draft : Draft.State
     , draftSeq : Int
     , writes : Int
     , lastMessageId : Int
     , sending : Send
     , review : Maybe Review
     , solveAnyway : Bool
+    , files : Attach.State
     }
 
 
@@ -69,14 +72,6 @@ type alias State =
 -}
 type alias Review =
     { activity : Api.NewActivity, send : Send }
-
-
-type DraftState
-    = NoDraft
-    | Unsaved
-    | Saving
-    | Saved Time.Posix
-    | DraftFailed
 
 
 {-| What the main part and the items of the split button send: the status after sending.
@@ -105,6 +100,8 @@ type Msg
     | Blurred
     | OpenMacros
     | ArticlesMsg ArticlePicker.Msg
+    | FilesMsg Attach.Msg
+    | OpenFiles
     | ReviewActivity
     | SendAnyway
 
@@ -137,13 +134,14 @@ init ticketId =
     , key = Nothing
     , pending = False
     , error = Nothing
-    , draft = NoDraft
+    , draft = Draft.NoDraft
     , draftSeq = 0
     , writes = 0
     , lastMessageId = 0
     , sending = Default
     , review = Nothing
     , solveAnyway = False
+    , files = Attach.init ("t" ++ String.fromInt ticketId) (Just ticketId)
     }
 
 
@@ -160,11 +158,17 @@ status change) leave what is being written alone.
 load : Api.Detail -> State -> State
 load detail state0 =
     let
-        state =
+        seen =
             { state0 | lastMessageId = List.map .id detail.messages |> List.maximum |> Maybe.withDefault 0 }
+
+        id =
+            detail.ticket.id
+
+        state =
+            { seen | files = Attach.init ("t" ++ String.fromInt id) (Just id) |> Attach.load detail.unsent }
     in
-    if state.loaded && state.ticketId == detail.ticket.id then
-        state
+    if seen.loaded && seen.ticketId == id then
+        seen
 
     else
         case detail.draft of
@@ -174,7 +178,7 @@ load detail state0 =
                     , loaded = True
                     , editor = MarkdownEditor.setValue draft.body state.editor
                     , internal = draft.internal
-                    , draft = Saved draft.updatedAt
+                    , draft = Draft.Saved draft.updatedAt
                 }
 
             Nothing ->
@@ -210,7 +214,7 @@ changed state =
         seq =
             state.draftSeq + 1
     in
-    ( { state | draftSeq = seq, draft = Unsaved, key = Nothing, error = Nothing }
+    ( { state | draftSeq = seq, draft = Draft.Unsaved, key = Nothing, error = Nothing }
     , Process.sleep 2000 |> Task.perform (\_ -> DraftDue seq)
     )
 
@@ -351,8 +355,9 @@ update context msg state =
                     , macro = Nothing
                     , review = Nothing
                     , error = Nothing
-                    , draft = NoDraft
+                    , draft = Draft.NoDraft
                     , draftSeq = state.draftSeq + 1
+                    , files = Attach.clear state.files
                   }
                 , Cmd.none
                 , Posted detail
@@ -385,7 +390,7 @@ update context msg state =
                     ( key, keyed ) =
                         freshKey context state
                 in
-                ( { keyed | draft = Saving }
+                ( { keyed | draft = Draft.Saving }
                 , Api.write l "PUT" key (path state "/draft") (E.object [ ( "body", E.string (MarkdownEditor.value state.editor) ), ( "internal", E.bool state.internal ) ]) Api.draftSaved (DraftKept seq)
                 , Stay
                 )
@@ -397,13 +402,13 @@ update context msg state =
             else
                 case result of
                     Ok (Just draft) ->
-                        stay { state | draft = Saved draft.updatedAt }
+                        stay { state | draft = Draft.Saved draft.updatedAt }
 
                     Ok Nothing ->
-                        stay { state | draft = NoDraft }
+                        stay { state | draft = Draft.NoDraft }
 
                     Err error ->
-                        expiredOr error { state | draft = DraftFailed }
+                        expiredOr error { state | draft = Draft.DraftFailed }
 
         Blur ->
             ( state, Task.attempt (\_ -> Blurred) (Dom.blur editorId), Stay )
@@ -417,6 +422,27 @@ update context msg state =
                     openMacros state
             in
             ( next, cmd, Stay )
+
+        FilesMsg inner ->
+            let
+                ( files, cmd, ended ) =
+                    Attach.update l context.keySeed inner state.files
+            in
+            ( { state | files = files, key = Nothing, error = Nothing }
+            , Cmd.map FilesMsg cmd
+            , if ended then
+                Expired
+
+              else
+                Stay
+            )
+
+        OpenFiles ->
+            let
+                ( files, cmd ) =
+                    Attach.show state.files
+            in
+            ( { state | files = files }, Cmd.map FilesMsg cmd, Stay )
 
         ArticlesMsg inner ->
             let
@@ -473,7 +499,7 @@ afterFailure error state =
 
                     else
                         state.key
-                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "status" ] |> List.head |> Maybe.withDefault error.message)
+                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "attachmentIds", "status" ] |> List.head |> Maybe.withDefault error.message)
             }
 
 
@@ -494,6 +520,9 @@ submit context force choice state =
 
     else if String.trim body == "" then
         ( { state | error = Just (Copy.replyEmpty l) }, Cmd.none, Stay )
+
+    else if Attach.blocker l state.files /= Nothing then
+        ( { state | error = Attach.blocker l state.files }, Cmd.none, Stay )
 
     else
         let
@@ -545,9 +574,16 @@ submit context force choice state =
                     []
         in
         ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ) ] ++ status ++ macro ++ articles ++ seen)) Api.detail (Sent state.ticketId)
+        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ), ( "attachmentIds", E.list E.int (Attach.ids state.files) ) ] ++ status ++ macro ++ articles ++ seen)) Api.detail (Sent state.ticketId)
         , Stay
         )
+
+
+{-| The bytes sent of the files on their way.
+-}
+subscriptions : State -> Sub Msg
+subscriptions state =
+    Sub.map FilesMsg (Attach.subscriptions state.files)
 
 
 type alias Data msg =
@@ -602,35 +638,7 @@ reviewView data state =
             Html.text ""
 
         Just review ->
-            let
-                l =
-                    Settings.locale data.settings
-
-                one message =
-                    Layout.stack [ Layout.gap 1 ]
-                        [ Text.strong
-                            (Copy.Collision.activityBy l message.authorName (Format.time (Settings.zone data.settings) message.createdAt)
-                                ++ (if message.internal then
-                                        " (" ++ Copy.Collision.internalNote l ++ ")"
-
-                                    else
-                                        ""
-                                   )
-                            )
-                        , Text.paragraph (String.left 400 message.body)
-                        ]
-            in
-            Alert.viewWith
-                [ Alert.tone Theme.Warning
-                , Alert.title (Copy.Collision.activityTitle l)
-                , Alert.id "activity-review"
-                , Alert.actions
-                    [ Button.view [ Button.primary, Button.id "review-activity", Button.onClick (data.toMsg ReviewActivity), Button.settings data.settings ] (Copy.Collision.review l)
-                    , Button.view [ Button.secondary, Button.id "send-anyway", Button.onClick (data.toMsg SendAnyway), Button.settings data.settings ] (Copy.Collision.sendAnyway l)
-                    ]
-                , Alert.settings data.settings
-                ]
-                [ Layout.stack [ Layout.gap 2 ] (List.map one review.activity.messages) ]
+            Review.view data.settings { onReview = data.toMsg ReviewActivity, onSendAnyway = data.toMsg SendAnyway } review.activity.messages
 
 
 editorView : Data msg -> State -> Api.Allow -> Html msg
@@ -674,6 +682,21 @@ editorView data state current =
                         else
                             []
                        )
+                    ++ (if Attach.isOpen state.files then
+                            []
+
+                        else
+                            [ Button.view
+                                [ Button.secondary
+                                , Button.icon Icon.paperclip
+                                , Button.id "attach-files"
+                                , Button.disabled (not current.ok)
+                                , Button.onClick (toMsg OpenFiles)
+                                , Button.settings data.settings
+                                ]
+                                (Copy.Attach.attach l)
+                            ]
+                       )
                     ++ (if macroAllowed then
                             [ Menu.view (MacroMenuMsg >> toMsg)
                                 [ Menu.label (Copy.macroMenu l)
@@ -691,24 +714,7 @@ editorView data state current =
             ]
         , case state.macro of
             Just ( name, preview ) ->
-                Alert.view
-                    [ Alert.tone Theme.Info
-                    , Alert.title (Copy.macroUsed l name)
-                    , Alert.onDismiss (toMsg ClearMacro)
-                    , Alert.settings data.settings
-                    ]
-                    (Copy.macroChanges l
-                        { status = nonEmpty preview.status |> Maybe.map (Copy.statusName l)
-                        , priority = nonEmpty preview.priority |> Maybe.map (Copy.priorityName l)
-                        , tag = nonEmpty preview.tag
-                        }
-                        ++ (if preview.fallback then
-                                " " ++ Copy.macroFallback l
-
-                            else
-                                ""
-                           )
-                    )
+                MacroNote.view data.settings (toMsg ClearMacro) name preview
 
             Nothing ->
                 Html.text ""
@@ -736,6 +742,11 @@ editorView data state current =
             , MarkdownEditor.settings data.settings
             ]
             state.editor
+        , if Attach.isOpen state.files then
+            Attach.view data.settings (not current.ok || state.pending) state.files |> Html.map (FilesMsg >> toMsg)
+
+          else
+            Html.text ""
         , Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
             [ SplitButton.view (SplitMsg >> toMsg)
                 [ SplitButton.primary
@@ -766,35 +777,6 @@ editorView data state current =
                         ]
                 }
                 state.split
-            , draftLine data.settings state.draft
+            , Draft.view data.settings state.draft
             ]
         ]
-
-
-draftLine : Settings -> DraftState -> Html msg
-draftLine settings draft =
-    let
-        l =
-            Settings.locale settings
-    in
-    case draft of
-        Saved at ->
-            Text.caption (Copy.draftSaved l (Format.time (Settings.zone settings) at))
-
-        Saving ->
-            Text.caption (Copy.draftSaving l)
-
-        DraftFailed ->
-            Text.caption (Copy.draftFailed l)
-
-        _ ->
-            Html.text ""
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if text == "" then
-        Nothing
-
-    else
-        Just text
