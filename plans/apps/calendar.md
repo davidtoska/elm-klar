@@ -1400,7 +1400,7 @@ migrations at the end; uses no insert without a column list.
 
 ### Droppable completion (dropped from the end: N11b, then N18b, then N13b)
 
-- [x] HASH (24 Dec 2026: audit_api.go, people_admin.go, offboard.go, events_cancel.go, Page/Audit.elm, Page/Admin/Users.elm, browser-admin.test.mjs 5/5; Go tests green) **N13b Audit, users, offboarding** (sonnet; needs N13a)
+- [x] 23732b1f (24 Dec 2026: audit_api.go, people_admin.go, offboard.go, events_cancel.go, Page/Audit.elm, Page/Admin/Users.elm, browser-admin.test.mjs 5/5; Go tests green) **N13b Audit, users, offboarding** (sonnet; needs N13a)
   Goal: screens 16 and 17, and the deactivation flow.
   Server: `GET api/audit`, export; `POST api/people`, `PATCH api/people/<email>`, `GET`/`POST .../offboard` (R13); `POST api/events/cancel`.
   Client: `Page/Audit.elm` (`ServerList` + `Drawer` + `Diff`), `Page/Admin/Users.elm` (accounts, create, role with the 409 path, the offboarding dialog, `PermissionMatrix` read-only); the "Cancel" bulk action on `#/events`.
@@ -1408,7 +1408,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: the bulk cancel on `#/events`.
 
-- [ ] **N18b Reports** (sonnet; needs N18a)
+- [x] HASH (24 Dec 2026: reports.go, Page/Reports/*, browser-reports.test.mjs 4/4 with J20; Go tests green) **N18b Reports** (sonnet; needs N18a)
   Goal: screens 18 and 19 and the room heat map.
   Server: `reports.go`: both reports and their CSV, `GET api/rooms/<id>/utilisation`.
   Client: `Page/Reports/Meetings.elm`, `Page/Reports/Rooms.elm`.

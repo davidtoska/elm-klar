@@ -18,6 +18,8 @@ import Page.Events as Events
 import Page.Inbox as Inbox
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -114,6 +116,18 @@ route alreadyThere model =
                 \ctx ->
                     choose alreadyThere AuditPage.addressChanged AuditPage.enter ctx model.key model.eventsQuery model.audit
                         |> Tuple.mapBoth (\s -> { model | audit = s }) (Cmd.map AuditMsg)
+
+        ( MeetingsReportPage, _ ) ->
+            permitted "report.read" model <|
+                \ctx ->
+                    choose alreadyThere MeetingsReport.addressChanged MeetingsReport.enter ctx model.key model.eventsQuery model.meetingsReport
+                        |> Tuple.mapBoth (\s -> { model | meetingsReport = s }) (Cmd.map MeetingsReportMsg)
+
+        ( RoomsReportPage, _ ) ->
+            permitted "report.read" model <|
+                \ctx ->
+                    choose alreadyThere RoomsReport.addressChanged RoomsReport.enter ctx model.key model.eventsQuery model.roomsReport
+                        |> Tuple.mapBoth (\s -> { model | roomsReport = s }) (Cmd.map RoomsReportMsg)
 
         ( CalendarsPage, Route.Calendars id ) ->
             CalendarsPage.enter id model.calendarsPage |> Tuple.mapBoth (\s -> { model | calendarsPage = s }) (Cmd.map CalendarsMsg)

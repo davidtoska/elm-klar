@@ -50,6 +50,8 @@ import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -144,6 +146,8 @@ init flags url key =
       , organization = OrganizationPage.init
       , users = UsersPage.init
       , audit = AuditPage.init
+      , meetingsReport = MeetingsReport.init
+      , roomsReport = RoomsReport.init
       , calendarsPage = CalendarsPage.init
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
@@ -351,6 +355,12 @@ update msg model =
         AuditMsg inner ->
             withContext model (\ctx -> AuditPage.update ctx model.key inner model.audit |> lift (\s -> { model | audit = s }) AuditMsg)
 
+        MeetingsReportMsg inner ->
+            MeetingsReport.update model.key inner model.meetingsReport |> Tuple.mapBoth (\s -> { model | meetingsReport = s }) (Cmd.map MeetingsReportMsg)
+
+        RoomsReportMsg inner ->
+            RoomsReport.update model.key inner model.roomsReport |> Tuple.mapBoth (\s -> { model | roomsReport = s }) (Cmd.map RoomsReportMsg)
+
         CalendarsMsg inner ->
             withContext model (\ctx -> CalendarsPage.update ctx inner model.calendarsPage |> lift (\s -> { model | calendarsPage = s }) CalendarsMsg)
 
@@ -380,7 +390,7 @@ update msg model =
                 |> andThen (adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if next.page == RoomRequestsPage || next.page == UsersPage || next.page == AuditPage || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -536,6 +546,8 @@ forget model =
         , organization = OrganizationPage.init
         , users = UsersPage.init
         , audit = AuditPage.init
+        , meetingsReport = MeetingsReport.init
+        , roomsReport = RoomsReport.init
         , calendarsPage = CalendarsPage.init
     }
 
@@ -596,7 +608,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || page == PeoplePage || page == UsersPage || page == AuditPage || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ] || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )

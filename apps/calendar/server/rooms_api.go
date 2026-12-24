@@ -69,10 +69,15 @@ FROM resources r JOIN sites s ON s.id=r.site_id WHERE r.active=1 AND r.capacity>
 	return out, rows.Err()
 }
 
-func roomByID(tx *sql.Tx, id string) (*roomRow, error) {
+func roomByID(tx *sql.Tx, id string) (*roomRow, error) { return oneRoom(tx, id, " AND r.active=1") }
+
+// anyRoomByID finds a room that has been taken out of use too.
+func anyRoomByID(tx *sql.Tx, id string) (*roomRow, error) { return oneRoom(tx, id, "") }
+
+func oneRoom(tx *sql.Tx, id, only string) (*roomRow, error) {
 	var r roomRow
 	err := tx.QueryRow(`SELECT r.id,r.name,r.site_id,s.name,r.floor,r.capacity,r.features,r.policy,r.departments,r.max_minutes,r.min_notice_minutes
-FROM resources r JOIN sites s ON s.id=r.site_id WHERE r.id=? AND r.active=1`, id).
+FROM resources r JOIN sites s ON s.id=r.site_id WHERE r.id=?`+only, id).
 		Scan(&r.ID, &r.Name, &r.SiteID, &r.Site, &r.Floor, &r.Capacity, &r.Features, &r.Policy, &r.Departments, &r.MaxMinutes, &r.MinNotice)
 	if err == sql.ErrNoRows {
 		return nil, nil

@@ -307,3 +307,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `ServerList` sends messages that change nothing in the list (focus, a closed popup). A page that threw away a finished CSV file on every one of them lost it now and then; it now compares `ServerList.toQueryString` before and after.
 - A column of checkboxes that waits for the permissions moves every other column when it comes, so the events list draws it until it knows better.
 - `PermissionMatrix` without `onChange` is a good read-only table: no work.
+
+## N18b, Reports (24 Dec 2026)
+
+- `Chart` has eight colours and starts again with the ninth series, without a word in the docs of `series`: two departments had the same blue. The page adds up the smallest ones.
+- `Chart.heatmap` with `range 0 1` is one pale blue when the shares are small; the page ends the scale at the busiest hour, in whole tens.
+- `Layout.columns 2` stays two columns on a phone; `minColumn` is what a page of cards needs.

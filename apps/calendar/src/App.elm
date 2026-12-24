@@ -46,6 +46,8 @@ import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -108,6 +110,8 @@ type alias Model =
     , organization : OrganizationPage.Model
     , users : UsersPage.Model
     , audit : AuditPage.Model
+    , meetingsReport : MeetingsReport.Model
+    , roomsReport : RoomsReport.Model
     , calendarsPage : CalendarsPage.Model
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
@@ -175,6 +179,8 @@ type Msg
     | OrganizationMsg OrganizationPage.Msg
     | UsersMsg UsersPage.Msg
     | AuditMsg AuditPage.Msg
+    | MeetingsReportMsg MeetingsReport.Msg
+    | RoomsReportMsg RoomsReport.Msg
     | CalendarsMsg CalendarsPage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
@@ -262,6 +268,12 @@ missingPermission model =
 
         AuditPage ->
             lacking "audit.read" model
+
+        MeetingsReportPage ->
+            lacking "report.read" model
+
+        RoomsReportPage ->
+            lacking "report.read" model
 
         RoomsPage ->
             lacking "room.read" model

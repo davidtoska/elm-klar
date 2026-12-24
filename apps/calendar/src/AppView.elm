@@ -48,6 +48,8 @@ import Page.Inbox as Inbox
 import Page.Invitations as Invitations
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
@@ -176,6 +178,12 @@ viewShell user model =
 
             ( Nothing, AuditPage ) ->
                 AuditPage.view ctx model.audit |> Html.map AuditMsg
+
+            ( Nothing, MeetingsReportPage ) ->
+                MeetingsReport.view ctx model.meetingsReport |> Html.map MeetingsReportMsg
+
+            ( Nothing, RoomsReportPage ) ->
+                RoomsReport.view ctx model.roomsReport |> Html.map RoomsReportMsg
 
             ( Nothing, CalendarsPage ) ->
                 CalendarsPage.view ctx model.calendarsPage |> Html.map CalendarsMsg

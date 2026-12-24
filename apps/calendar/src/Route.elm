@@ -34,6 +34,8 @@ type Page
     | OrganizationPage
     | UsersPage
     | AuditPage
+    | MeetingsReportPage
+    | RoomsReportPage
     | CalendarsPage
     | NotFoundPage
 
@@ -68,6 +70,8 @@ type Route
     | Organization
     | Users
     | Audit
+    | MeetingsReport
+    | RoomsReport
     | Calendars (Maybe String)
     | NotFound
 
@@ -116,6 +120,12 @@ parse url =
 
         [ "", "audit" ] ->
             Audit
+
+        [ "", "reports", "meetings" ] ->
+            MeetingsReport
+
+        [ "", "reports", "rooms" ] ->
+            RoomsReport
 
         [ "", "calendars" ] ->
             Calendars Nothing
@@ -298,6 +308,12 @@ href route =
         Audit ->
             "#/audit"
 
+        MeetingsReport ->
+            "#/reports/meetings"
+
+        RoomsReport ->
+            "#/reports/rooms"
+
         Calendars Nothing ->
             "#/calendars"
 
@@ -367,6 +383,12 @@ page route =
 
         Audit ->
             AuditPage
+
+        MeetingsReport ->
+            MeetingsReportPage
+
+        RoomsReport ->
+            RoomsReportPage
 
         Calendars _ ->
             CalendarsPage
@@ -469,6 +491,12 @@ title locale route =
 
         Users ->
             pick "Users and roles · Calendar" "Brukere og roller · Kalender"
+
+        MeetingsReport ->
+            pick "Meeting load · Calendar" "Møtebelastning · Kalender"
+
+        RoomsReport ->
+            pick "Room utilisation · Calendar" "Rombruk · Kalender"
 
         Audit ->
             pick "Audit log · Calendar" "Revisjonslogg · Kalender"

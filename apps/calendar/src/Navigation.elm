@@ -69,13 +69,19 @@ keys =
                 AuditPage ->
                     "audit"
 
+                MeetingsReportPage ->
+                    "meetings-report"
+
+                RoomsReportPage ->
+                    "rooms-report"
+
                 CalendarsPage ->
                     "calendars"
 
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -112,6 +118,8 @@ places config =
           , place CalendarsPage "Calendars" "Kalendere" "#/calendars" CalendarIcon.calendarDays (Just 'k')
           , place SettingsPage "Settings" "Innstillinger" "#/settings" Icon.settings (Just 's')
           ]
+        , may "report.read" (place MeetingsReportPage "Meeting load" "Møtebelastning" "#/reports/meetings" Icon.barChart (Just 'm'))
+        , may "report.read" (place RoomsReportPage "Room utilisation" "Rombruk" "#/reports/rooms" Icon.trendUp (Just 'b'))
         , may "org.manage" (place OrganizationPage "Organisation" "Organisasjon" "#/admin/organization" Icon.sliders (Just 'o'))
         , may "people.manage" (place UsersPage "Users and roles" "Brukere og roller" "#/admin/users" Icon.lock (Just 'u'))
         , may "audit.read" (place AuditPage "Audit log" "Revisjonslogg" "#/audit" Icon.clock (Just 'a'))
