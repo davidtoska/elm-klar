@@ -2174,6 +2174,8 @@ Optional (in this order):
 
 Discovered (lanes add below):
 
+- For S26 (found after S19b): the full-seed tests that `go test -short` skips are over budget on this machine under load. `TestFullSeedLeaveVolume` takes 21 to 31 s against 15 s (documents and goals are 0.3 s of it, the leave seed is the rest), and `TestListBudgets` had the last page of `/api/leave/requests` at 532 ms against 500 ms.
+
 ## 11. Definition of done
 
 "Required" is what must be true on Sunday: tier 1, the four required slices of tier 2
