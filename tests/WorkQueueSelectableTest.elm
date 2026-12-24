@@ -130,6 +130,58 @@ suite =
                             after [ Queue.selectable ] [ S.id "q-item-a2" ] (press "x")
                     in
                     Expect.equal ( [ "a2" ], [] ) ( init |> x |> checked, init |> x |> x |> checked )
+            , test "the row says that it is checked, in both languages" <|
+                \_ ->
+                    let
+                        describes settings state ids word =
+                            view [ Queue.selectable, Queue.settings settings ] state
+                                |> Expect.all
+                                    [ Query.find [ S.id "q-item-a2" ] >> Query.has [ S.attribute (Html.Attributes.attribute "aria-describedby" ids) ]
+                                    , Query.findAll [ S.id "q-checked-a2", S.containing [ S.text word ] ]
+                                        >> Query.count
+                                            (Expect.equal
+                                                (if state == init then
+                                                    0
+
+                                                 else
+                                                    1
+                                                )
+                                            )
+                                    ]
+
+                        withA2 =
+                            Queue.setCheckedIds Ids.string [ "a2" ] init
+                    in
+                    Expect.all
+                        [ \_ -> describes Settings.default init "q-summary-a2" "Checked"
+                        , \_ -> describes Settings.default withA2 "q-checked-a2 q-summary-a2" "Checked"
+                        , \_ -> describes (Settings.withLocale Locale.nb Settings.default) withA2 "q-checked-a2 q-summary-a2" "Avkrysset"
+                        ]
+                        ()
+            , test "x is announced in a live region, until the user moves on" <|
+                \_ ->
+                    let
+                        x =
+                            after [ Queue.selectable ] [ S.id "q-item-a2" ] (press "x")
+
+                        says settings text state =
+                            view [ Queue.selectable, Queue.settings settings ] state
+                                |> Query.find [ S.attribute (Html.Attributes.attribute "aria-live" "polite") ]
+                                |> Query.has [ S.exactText text ]
+
+                        norwegian =
+                            Settings.withLocale Locale.nb Settings.default
+                    in
+                    Expect.all
+                        [ says Settings.default ""
+                        , x >> says Settings.default "Order a2 checked"
+                        , x >> x >> says Settings.default "Order a2 unchecked"
+                        , x >> says norwegian "Order a2 krysset av"
+                        , x >> x >> says norwegian "Order a2 ikke krysset av"
+                        , x >> after [ Queue.selectable ] [ S.id "q-item-a2" ] (press "ArrowDown") >> says Settings.default ""
+                        , x >> Queue.setCheckedIds Ids.string [] >> says Settings.default ""
+                        ]
+                        init
             , test "x is reserved while the rows have checkboxes" <|
                 \_ ->
                     view [ Queue.selectable, Queue.onKey [ { keys = Shortcut.char 'x', label = "Reject", onPress = Reject } ] ] init

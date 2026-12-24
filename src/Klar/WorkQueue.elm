@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, checkedIds, setCheckedIds
-    , Attribute, meta, assignee, onKey, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+    , Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -249,7 +249,7 @@ when a view should start from no record. The queue's own search is not part of a
 
 # Attributes
 
-@docs Attribute, meta, assignee, onKey, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+@docs Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
 
 -}
 
@@ -293,6 +293,9 @@ type State
         , query : String
         , pane : Pane
         , recentKeys : KeyBindings.Recent
+
+        -- the row last checked or unchecked with `x`, for the live region
+        , toggled : Maybe ( String, Bool )
         }
 
 
@@ -307,7 +310,7 @@ type Pane
 -}
 init : String -> State
 init id =
-    State { id = id, selected = Nothing, checked = Set.empty, query = "", pane = ListPane, recentKeys = KeyBindings.nothingRecent }
+    State { id = id, selected = Nothing, checked = Set.empty, query = "", pane = ListPane, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
 
 
 {-| Internal queue interactions. Route them through `update`.
@@ -331,12 +334,12 @@ update : Msg -> State -> ( State, Cmd Msg )
 update msg (State state) =
     case msg of
         Move key ->
-            ( State { state | selected = Just key, recentKeys = KeyBindings.nothingRecent }
+            ( State { state | selected = Just key, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
             , Internal.focus (partId state.id "item" key) NoOp
             )
 
         Choose key ->
-            ( State { state | selected = Just key, pane = DetailPane, recentKeys = KeyBindings.nothingRecent }
+            ( State { state | selected = Just key, pane = DetailPane, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
             , focusShownDetail state.id (Dom.focus (partId state.id "item" key))
             )
 
@@ -352,7 +355,8 @@ update msg (State state) =
         Check keys isChecked ->
             ( State
                 { state
-                    | checked =
+                    | toggled = Nothing
+                    , checked =
                         if isChecked then
                             Set.union (Set.fromList keys) state.checked
 
@@ -363,14 +367,19 @@ update msg (State state) =
             )
 
         ToggleChecked key ->
+            let
+                isChecked =
+                    not (Set.member key state.checked)
+            in
             ( State
                 { state
-                    | checked =
-                        if Set.member key state.checked then
-                            Set.remove key state.checked
+                    | toggled = Just ( key, isChecked )
+                    , checked =
+                        if isChecked then
+                            Set.insert key state.checked
 
                         else
-                            Set.insert key state.checked
+                            Set.remove key state.checked
                 }
             , Cmd.none
             )
@@ -510,7 +519,7 @@ work or the user clears the selection. The selected record stays.
 -}
 setCheckedIds : Ids id -> List id -> State -> State
 setCheckedIds ids values (State state) =
-    State { state | checked = values |> List.map (Ids.toKey ids) |> Set.fromList }
+    State { state | toggled = Nothing, checked = values |> List.map (Ids.toKey ids) |> Set.fromList }
 
 
 {-| Current search text. Initially empty; search is local to the loaded page.
@@ -540,6 +549,7 @@ type alias Config record id msg =
     , meta : Maybe (record -> List { text : String, tone : Maybe Tone })
     , assignee : Maybe (record -> Maybe String)
     , keys : List { keys : Shortcut.Keys, label : String, onPress : id -> msg }
+    , shortcuts : Maybe (List Shortcut.Keys)
     }
 
 
@@ -616,13 +626,8 @@ same keys the first wins. A bound key no longer does what the browser does with 
 so leave the browser's own keys alone (`mod (char 'c')` copies, `mod (char 'f')`
 finds). Holding a key down sends its message once, as a `Shortcut` does.
 
-**Shortcuts of two keys** (`Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'd' ]`)
-go before a binding for their last key. When a character that the queue does not use (`g`)
-was pressed on the row, a bound character (`d`, and `j` or `k`) within 1.2 seconds after
-it is left to the page: `g d` runs the shortcut and not the row's `d`. After a pause, or on
-its own, `d` is the row's key again. Bindings with Ctrl, Alt or Cmd and named keys (Enter)
-always work. So a letter can be both a row's key and the end of a sequence, but not the
-start of one: with `g` bound here the row takes it.
+If the application has shortcuts of its own, name them with `appShortcuts`, so that the
+row knows when `d` is the end of `g d`.
 
 These keys are not in [`Klar.ShortcutHelp`](Klar-ShortcutHelp) by themselves: give
 them to `ShortcutHelp.extra` to list them there. For keys that act wherever the focus
@@ -635,6 +640,35 @@ onKey bindings =
     Attribute (\c -> { c | keys = bindings })
 
 
+{-| The application's [`Klar.Shortcut`](Klar-Shortcut) list, the same one as
+`Shortcut.listen` gets, so that the rows leave the keys of its sequences to the page. The
+queue only reads the keys: it sends nothing for them.
+
+    WorkQueue.view QueueMsg
+        [ WorkQueue.onKey [ { keys = Shortcut.char 'd', label = "Close", onPress = CloseOrder } ]
+        , WorkQueue.appShortcuts shortcuts
+        ]
+
+With `Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'd' ]` in the list, `d` within
+1.2 seconds after `g` runs the shortcut and not the row's `d`; after a pause, or on its own,
+`d` is the row's key again. This holds for every key of the queue (`j`, `k`, `x`) and for
+steps with a modifier (`mod (char 'k')`, then `d`). Every other key works at once, also right
+after a shortcut of one letter. The first key of a sequence must be free on the row: with
+`g` bound in `onKey` the row takes it.
+
+Without it the queue cannot tell what a character it does not use has started. To be safe, a
+single-character key of `onKey` then does nothing within 1.2 seconds after such a character,
+while keys with Ctrl, Alt or Cmd, named keys (Enter) and the queue's own keys always work.
+
+The list may have messages of any type, so a page can take the root's list as an argument
+of its `view`.
+
+-}
+appShortcuts : List (Shortcut.Shortcut any) -> Attribute record id msg
+appShortcuts list =
+    Attribute (\c -> { c | shortcuts = Just (List.map Shortcut.keysOf list) })
+
+
 {-| Puts a checkbox before the title of every row and "Select all loaded" in the bar
 above the list, to handle several records at once. Read the checked ones with
 `checkedIds` and clear them with `setCheckedIds`. Off by default.
@@ -643,7 +677,8 @@ Checking a row does not select it: the detail pane goes on showing the selected 
 `x` checks and unchecks the focused row (it is then reserved, so a binding of `onKey` for
 `x` alone is ignored), and is named under the list; Space still selects the row. While the
 queue's search is in use the box above says "Select all shown" and changes only the
-matching rows; rows checked before stay checked.
+matching rows; rows checked before stay checked. A screen reader hears "Checked" with a
+checked row, and what `x` did when it is pressed.
 
     WorkQueue.view QueueMsg [ WorkQueue.selectable, WorkQueue.searchable ]
 
@@ -743,7 +778,7 @@ view toMsg attributes data (State state) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { searchable = False, selectable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, assignee = Nothing, keys = [] }
+                { searchable = False, selectable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, assignee = Nothing, keys = [], shortcuts = Nothing }
                 attributes
 
         reserved =
@@ -891,6 +926,27 @@ view toMsg attributes data (State state) =
                         , Checkbox.onCheck (Check (List.map key visible) >> toMsg)
                         ]
 
+                toggledText =
+                    case state.toggled of
+                        Just ( toggledKey, on ) ->
+                            records
+                                |> List.filter (\record -> key record == toggledKey)
+                                |> List.head
+                                |> Maybe.map
+                                    (\record ->
+                                        data.title record
+                                            ++ (if on then
+                                                    pick " checked" " krysset av"
+
+                                                else
+                                                    pick " unchecked" " ikke krysset av"
+                                               )
+                                    )
+                                |> Maybe.withDefault ""
+
+                        Nothing ->
+                            ""
+
                 indexed =
                     Array.fromList visible
 
@@ -911,6 +967,9 @@ view toMsg attributes data (State state) =
                         person =
                             assigneeOf record
 
+                        saysChecked =
+                            c.selectable && isChecked record
+
                         hasMeta =
                             not (List.isEmpty facts) || person /= Nothing
 
@@ -920,7 +979,7 @@ view toMsg attributes data (State state) =
                                 |> List.map Tuple.first
                                 |> String.join " "
 
-                        ownKeys =
+                        appBindings =
                             if isSelected then
                                 List.map (\{ step, binding } -> ( step, binding.onPress (data.id record) )) appKeys
 
@@ -940,14 +999,15 @@ view toMsg attributes data (State state) =
                         onKeys =
                             Event.preventDefaultOn "keydown"
                                 (KeyBindings.hear
-                                    { recent = state.recentKeys, remember = KeysHeard >> toMsg, ignore = toMsg NoOp }
+                                    { recent = state.recentKeys, shortcuts = c.shortcuts, remember = KeysHeard >> toMsg, ignore = toMsg NoOp }
                                     { own = bindings
-                                    , app =
+                                    , ownOnce =
                                         if c.selectable then
-                                            ( "x", toMsg (ToggleChecked (key record)) ) :: ownKeys
+                                            [ ( "x", toMsg (ToggleChecked (key record)) ) ]
 
                                         else
-                                            ownKeys
+                                            []
+                                    , app = appBindings
                                     }
                                 )
                     in
@@ -987,11 +1047,10 @@ view toMsg attributes data (State state) =
                             , Attr.attribute "aria-controls" (detailId state.id)
                             , Attr.attribute "aria-labelledby" (rowPart "title" record)
                             , Attr.attribute "aria-describedby"
-                                (if hasMeta then
-                                    rowPart "summary" record ++ " " ++ rowPart "meta" record
-
-                                 else
-                                    rowPart "summary" record
+                                ([ ( "checked", saysChecked ), ( "summary", True ), ( "meta", hasMeta ) ]
+                                    |> List.filter Tuple.second
+                                    |> List.map (\( part, _ ) -> rowPart part record)
+                                    |> String.join " "
                                 )
                             , Internal.attrIf (rowShortcuts /= "") (Attr.attribute "aria-keyshortcuts" rowShortcuts)
                             , Events.onClick (toMsg (Choose (key record)))
@@ -1002,6 +1061,13 @@ view toMsg attributes data (State state) =
                             , if hasMeta then
                                 Html.span [ Attr.id (rowPart "meta" record), Internal.cls [ "klar-work-queue__meta" ] ]
                                     (List.map viewFact facts ++ [ Internal.viewMaybe viewAssignee person ])
+
+                              else
+                                Html.text ""
+
+                            -- the focus is on the row, not on its checkbox, so the row says it
+                            , if saysChecked then
+                                Html.span [ Attr.id (rowPart "checked" record), Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick "Checked" "Avkrysset") ]
 
                               else
                                 Html.text ""
@@ -1017,6 +1083,9 @@ view toMsg attributes data (State state) =
                       else
                         Html.text ""
                     , Internal.viewIf c.selectable checkAll
+                    , Internal.viewIf c.selectable
+                        -- klar-live: verified a queue is selectable from its first view, and only the text changes
+                        (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "aria-live" "polite" ] [ Html.text toggledText ])
                     , Html.span [ Attr.attribute "role" "status" ]
                         [ Html.text
                             (Format.int c.locale (List.length visible)

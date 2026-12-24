@@ -192,4 +192,37 @@ test('menus run the highlighted item on the keyboard, not the first one', { time
       await b.resetViewport();
     }
   });
+
+  for (const [name, width, height] of [['wide', 1280, 900], ['on a phone', 390, 844]]) {
+    await t.test(`WorkQueue ${name}: focusSelected after a decision, focusDetail when a record is opened`, async () => {
+      const active = () => b.evaluate('document.activeElement.id');
+      const rows = () => b.evaluate('[...document.querySelectorAll("#review-queue .klar-work-queue__item")].map(e => e.id)');
+      const shown = id => b.evaluate(`document.getElementById(${JSON.stringify(id)}).getClientRects().length > 0`);
+      const approve = async () => {
+        await b.evaluate('[...document.querySelectorAll("#review-queue-detail button")].find(e => e.textContent.trim() === "Approve order").focus()');
+        await press(b, 'Enter');
+      };
+      await b.setViewport(width, height);
+      try {
+        await b.navigate('about:blank');
+        await b.navigate(base + '/#/components/workbench');
+        await b.wait('document.querySelectorAll("#review-queue .klar-work-queue__item").length === 2');
+        await frames(b);
+        const [first, second] = await rows();
+        await b.click('#' + escapeId(first));
+        await frames(b);
+        await approve();
+        assert.deepEqual([await active(), await rows(), await shown(second)], [second, [second], true], 'focus lands on the next row');
+        // the title button of the card opens the same record in the queue
+        await b.evaluate('document.querySelector("#review-cards .klar-workbench__title-button").focus()');
+        await press(b, 'Enter');
+        assert.deepEqual([await active(), await shown('review-queue-detail')], ['review-queue-detail', true], 'focusDetail lands on the detail');
+        assert.equal(await b.evaluate(`document.getElementById(${JSON.stringify(second)}).getAttribute('aria-current')`), 'true');
+        await approve();
+        assert.deepEqual([await active(), await rows()], ['review-queue', []], 'after the last record the queue itself has focus');
+      } finally {
+        await b.resetViewport();
+      }
+    });
+  }
 });

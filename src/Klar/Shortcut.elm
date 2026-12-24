@@ -1127,7 +1127,7 @@ that belongs to the composition of an input method, or a modifier by itself.
 -}
 ignored : KeyInfo -> Bool
 ignored info =
-    info.handled || info.composing || isModifierOnly info.key
+    info.handled || info.composing || Notation.isModifierOnly info.key
 
 
 {-| What a key press is, whatever the state: the shortcuts with their place in
@@ -1227,8 +1227,3 @@ firstJust f list =
 isFormField : String -> Bool
 isFormField tag =
     tag == "INPUT" || tag == "TEXTAREA" || tag == "SELECT"
-
-
-isModifierOnly : String -> Bool
-isModifierOnly key =
-    key == "Control" || key == "Shift" || key == "Alt" || key == "Meta" || key == "AltGraph" || key == "CapsLock" || key == "OS" || key == "Fn"

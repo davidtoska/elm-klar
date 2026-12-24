@@ -12,7 +12,7 @@ component's own keyboard never changes behind the application's back.
 **Sequences.** An application shortcut can be two keys, `g` then `d`
 (`Shortcut.sequence`). The component hears both before the root element does, so a
 binding for `d` alone would take the end of the sequence. `hear` is `match` with a
-memory of the last key: the component keeps a `Recent` in its `State` (from
+memory of the keys just pressed: the component keeps a `Recent` in its `State` (from
 `nothingRecent`), stores the one that `remember` carries, and puts `nothingRecent` back
 when one of its own messages moves something. The memory is that of the last drawn view,
 since the browser must be answered at once: a second key within the same frame is not
@@ -71,19 +71,19 @@ match bindings =
                 )
 
 
-{-| What the component remembers of the keys pressed on it: when a character that it
-does not bind was pressed, and which bound character it let through after that (whose
-repeats, while the key is held, go the same way).
+{-| What the component remembers of the keys pressed on it: the steps it left to the page
+that may be the start of a sequence, when the last of them was pressed, and which key it
+let through last (whose repeats, while the key is held, go the same way).
 -}
 type Recent
-    = Recent { at : Maybe Float, passed : String }
+    = Recent { pending : List String, at : Float, passed : String }
 
 
 {-| No key in memory.
 -}
 nothingRecent : Recent
 nothingRecent =
-    Recent { at = Nothing, passed = "" }
+    Recent { pending = [], at = 0, passed = "" }
 
 
 {-| How long after its first key a sequence can go on, as in `Klar.Shortcut`.
@@ -95,19 +95,25 @@ sequenceTimeout =
 
 {-| The message for a `keydown`, and whether the browser's own action is prevented.
 
-  - `own` are the component's keys and fire again while the key is held; `app` are the
-    application's and fire once a press, as in `Klar.Shortcut` (the repeats send `ignore`,
-    so that a held `d` cannot act on the next row too).
-  - A character typed without Ctrl, Alt or Cmd that nothing binds is remembered
-    (`remember`, not prevented). A bound one within 1.2 seconds after it is left to the page
-    (the same message, not prevented) and empties the memory.
-  - A key with Ctrl, Alt or Cmd and a named key (Enter, the arrows, Space) always work.
+  - `own` are the component's keys that fire again while the key is held, `ownOnce` those that
+    do not, and `app` the application's, which fire once a press, as in `Klar.Shortcut` (the
+    repeats send `ignore`, so that a held `d` cannot act on the next row too).
+  - With the application's `shortcuts` known, a key that goes on with a sequence under way is
+    left to the page (`remember`, not prevented) whatever is bound to it, and so is an unbound
+    key that starts one. The rules are those of `decide` in `Klar.Shortcut`: a shortcut of one
+    step fires at once and is never the start of a sequence.
+  - Without them (`Nothing`) any unbound character may have started a sequence, so a character
+    of `app` within 1.2 seconds after one is left to the page: an action lost is better than an
+    action nobody asked for. The component's own keys only move or check, and always work.
 
 Fails for every other key, so a component's further keys can come next (`Decode.oneOf`).
 
 -}
-hear : { recent : Recent, remember : Recent -> msg, ignore : msg } -> { own : List ( String, msg ), app : List ( String, msg ) } -> Decoder ( msg, Bool )
-hear { recent, remember, ignore } { own, app } =
+hear :
+    { recent : Recent, shortcuts : Maybe (List Notation.Keys), remember : Recent -> msg, ignore : msg }
+    -> { own : List ( String, msg ), ownOnce : List ( String, msg ), app : List ( String, msg ) }
+    -> Decoder ( msg, Bool )
+hear { recent, shortcuts, remember, ignore } { own, ownOnce, app } =
     Composition.unlessComposing
         (Decode.map3 (\info repeat time -> { info = info, repeat = repeat, time = time })
             press
@@ -120,6 +126,9 @@ hear { recent, remember, ignore } { own, app } =
                     (Recent memory) =
                         recent
 
+                    keyName =
+                        String.toLower info.key
+
                     steps =
                         Notation.pressed info
 
@@ -128,44 +137,130 @@ hear { recent, remember, ignore } { own, app } =
                             && (info.key /= " ")
                             && (Notation.typedAsText info || not (info.ctrl || info.meta || info.alt))
 
-                    follows =
-                        case memory.at of
-                            Just at ->
-                                time - at < sequenceTimeout
-
-                            Nothing ->
-                                False
-
-                    bound msg =
-                        if character && not repeat && follows then
-                            Decode.succeed ( remember (Recent { at = Nothing, passed = String.toLower info.key }), False )
-
-                        else if character && repeat && memory.passed == String.toLower info.key then
-                            Decode.fail "a held key that was left to the page"
+                    earlier =
+                        if time - memory.at < sequenceTimeout then
+                            memory.pending
 
                         else
-                            Decode.succeed ( msg, True )
+                            []
+
+                    leave pending =
+                        Decode.succeed ( remember (Recent { pending = pending, at = time, passed = keyName }), False )
+
+                    unbound =
+                        Decode.fail "not a key of the component or the application"
+
+                    ownKey =
+                        firstBinding steps (own ++ ownOnce)
+
+                    anyKey =
+                        firstBinding steps (own ++ ownOnce ++ app)
                 in
-                case ( firstBinding steps own, firstBinding steps app ) of
-                    ( Just msg, _ ) ->
-                        bound msg
+                if Notation.isModifierOnly info.key then
+                    -- the Ctrl of Ctrl+D neither starts nor ends a sequence
+                    unbound
 
-                    ( Nothing, Just msg ) ->
-                        bound
-                            (if repeat then
-                                ignore
+                else if repeat then
+                    if memory.passed == keyName then
+                        Decode.fail "a held key that was left to the page"
 
-                             else
-                                msg
-                            )
+                    else
+                        case ( firstBinding steps own, anyKey ) of
+                            ( Just msg, _ ) ->
+                                Decode.succeed ( msg, True )
 
-                    ( Nothing, Nothing ) ->
-                        if character && not repeat then
-                            Decode.succeed ( remember (Recent { at = Just time, passed = "" }), False )
+                            ( Nothing, Just _ ) ->
+                                Decode.succeed ( ignore, True )
 
-                        else
-                            Decode.fail "not a key of the component or the application"
+                            ( Nothing, Nothing ) ->
+                                unbound
+
+                else
+                    case shortcuts of
+                        Just known ->
+                            case ( sequenceStep known earlier steps, anyKey ) of
+                                ( GoesOn pending, _ ) ->
+                                    leave pending
+
+                                ( _, Just msg ) ->
+                                    Decode.succeed ( msg, True )
+
+                                ( Starts pending, Nothing ) ->
+                                    leave pending
+
+                                ( NoSequence, Nothing ) ->
+                                    if List.isEmpty earlier then
+                                        unbound
+
+                                    else
+                                        -- a wrong key ends the sequence, for the page too
+                                        leave []
+
+                        Nothing ->
+                            case ( ownKey, anyKey ) of
+                                ( Just msg, _ ) ->
+                                    Decode.succeed ( msg, True )
+
+                                ( Nothing, Just msg ) ->
+                                    if character && not (List.isEmpty earlier) then
+                                        leave []
+
+                                    else
+                                        Decode.succeed ( msg, True )
+
+                                ( Nothing, Nothing ) ->
+                                    if character then
+                                        leave [ keyName ]
+
+                                    else
+                                        unbound
             )
+
+
+{-| What a key press is to the sequences of the application, with the steps that are then
+under way (none when it completes one).
+-}
+type SequenceStep
+    = GoesOn (List String)
+    | Starts (List String)
+    | NoSequence
+
+
+sequenceStep : List Notation.Keys -> List String -> List String -> SequenceStep
+sequenceStep shortcuts earlier pressed =
+    let
+        all =
+            List.map (\(Notation.Keys notation) -> Notation.steps notation) shortcuts
+
+        isStartOf longer start =
+            List.length longer > List.length start && List.take (List.length start) longer == start
+
+        startsOne start =
+            List.any (\one -> isStartOf one start) all
+
+        sofar =
+            if List.isEmpty earlier then
+                []
+
+            else
+                List.map (\step -> earlier ++ [ step ]) pressed
+    in
+    if List.any (\one -> List.member one all) sofar then
+        GoesOn []
+
+    else if List.any (\step -> List.member [ step ] all) pressed then
+        NoSequence
+
+    else
+        case ( List.filter startsOne sofar, List.filter startsOne (List.map List.singleton pressed) ) of
+            ( pending :: _, _ ) ->
+                GoesOn pending
+
+            ( [], pending :: _ ) ->
+                Starts pending
+
+            ( [], [] ) ->
+                NoSequence
 
 
 {-| What the matcher reads of a `keydown`. A missing modifier is not held.

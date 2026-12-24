@@ -259,7 +259,8 @@ gallery first used. If you built against a source checkout, change these before 
   (`checkedIds`, `setCheckedIds`, `x`) and `focusSelected` and `focusDetail` move the focus
   after a decision. A queue at most 640 pixels wide shows the list or the detail, with "Back
   to the list". The last key of a `Shortcut.sequence` (`g d`) is no longer taken by an
-  `onKey` binding for that letter, and a held key sends its `onKey` message once.
+  `onKey` binding for that letter (`WorkQueue.appShortcuts` names the application's shortcuts,
+  so that only real sequences are waited for), and a held key sends its `onKey` message once.
   `Shortcut.map` lifts a page's shortcuts into the application's messages. ApprovalFlow has `returned` decisions (Returned for
   changes, `onReturn`, `isReturned`) and deputies (`decidedBy`: "Bo Berg for Ada Lund", who
   may decide for a pending seat). `PermissionMatrix.refused` shows a change the application

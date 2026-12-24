@@ -134,8 +134,8 @@ rowKeysUnguarded ctx info =
                 else
                     Decode.oneOf
                         [ KeyBindings.hear
-                            { recent = ctx.model.recentKeys, remember = KeysHeard >> ctx.toMsg, ignore = ctx.toMsg NoOp }
-                            { own = [], app = info.appKeys }
+                            { recent = ctx.model.recentKeys, shortcuts = Nothing, remember = KeysHeard >> ctx.toMsg, ignore = ctx.toMsg NoOp }
+                            { own = [], ownOnce = [], app = info.appKeys }
                         , ownRowKeys ctx info event
                         ]
             )

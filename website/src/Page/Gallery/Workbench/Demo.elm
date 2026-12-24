@@ -206,7 +206,11 @@ update msg model =
             ( { model | selectedCards = ids }, Cmd.none )
 
         OpenCase id ->
-            ( { model | queue = WorkQueue.setSelected caseIds (Just id) model.queue }, Klar.focus "review-queue" NoOp )
+            let
+                queue =
+                    WorkQueue.setSelected caseIds (Just id) model.queue
+            in
+            ( { model | queue = queue }, Cmd.map QueueMsg (WorkQueue.focusDetail queue) )
 
         Decide id approved ->
             case List.filter (\item -> item.id == id) model.cases |> List.head of
@@ -226,6 +230,10 @@ update msg model =
                             AuditLog.entry { id = model.nextId, actor = "You", action = action ++ " " ++ item.number, at = model.now }
                                 |> AuditLog.withDetail item.reason
                                 |> AuditLog.withDiff (Diff.fields [ { label = "Review status", before = Just "Pending", after = Just action } ])
+
+                        -- on to the next loaded case; after the last one the focus goes to the queue
+                        queue =
+                            WorkQueue.setSelected caseIds (nextAfter id (List.map .id (List.take model.loaded model.cases))) model.queue
                     in
                     ( { model
                         | cases = List.filter (\one -> one.id /= id) model.cases
@@ -238,12 +246,12 @@ update msg model =
                             else
                                 model.loaded
                         , selectedCards = List.filter ((/=) id) model.selectedCards
-                        , queue = WorkQueue.setSelected caseIds Nothing model.queue
+                        , queue = queue
                         , audit = event :: model.audit
                         , notices = { id = model.nextId, title = action ++ " " ++ item.number, body = item.customer ++ " · " ++ item.amount, unread = True, at = model.now } :: model.notices
                         , nextId = model.nextId + 1
                       }
-                    , Klar.focus "review-queue" NoOp
+                    , Cmd.map QueueMsg (WorkQueue.focusSelected queue)
                     )
 
         UnreadOnly value ->
@@ -330,6 +338,20 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+nextAfter : id -> List id -> Maybe id
+nextAfter handled ids =
+    case ids of
+        first :: next :: rest ->
+            if first == handled then
+                Just next
+
+            else
+                nextAfter handled (next :: rest)
+
+        _ ->
+            Nothing
 
 
 remote : Model -> List a -> Remote (List a)

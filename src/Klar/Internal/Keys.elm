@@ -2,6 +2,7 @@ module Klar.Internal.Keys exposing
     ( Keys(..)
     , Press
     , canonical
+    , isModifierOnly
     , normalizeStep
     , onMac
     , physical
@@ -354,6 +355,13 @@ isAsciiLetterOrDigit key =
 
         _ ->
             False
+
+
+{-| Is the key a modifier by itself (the press of Ctrl before the K of Ctrl+K)?
+-}
+isModifierOnly : String -> Bool
+isModifierOnly key =
+    key == "Control" || key == "Shift" || key == "Alt" || key == "Meta" || key == "AltGraph" || key == "CapsLock" || key == "OS" || key == "Fn"
 
 
 {-| The canonical name of a key press: `mod+k`, `shift+n`, `esc`, `?`. A letter is
