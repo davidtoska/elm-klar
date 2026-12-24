@@ -1376,7 +1376,7 @@ migrations at the end; uses no insert without a column list.
 
 ### Required completion (never dropped)
 
-- [x] HASH (24 Dec 2026: dashboard.go, Page/Dashboard.elm, browser-dashboard.test.mjs 4/4; Go tests green) **N18a Dashboard** (sonnet; needs N12, N15a)
+- [x] c151c744 (24 Dec 2026: dashboard.go, Page/Dashboard.elm, browser-dashboard.test.mjs 4/4; Go tests green) **N18a Dashboard** (sonnet; needs N12, N15a)
   Goal: screen 13.
   Server: `dashboard.go`: the tile routes with the definitions of section 6.
   Client: `Page/Dashboard.elm` (one `Remote` per tile, `Alert.stale` once, tiles by role).
