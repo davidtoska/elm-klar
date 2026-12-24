@@ -339,6 +339,23 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     })()`);
     const start = await parts();
     assert.equal(start.colcount, '13', 'the hours and twelve docks');
+    // TimeGrid.reveal (7 * 60), sent before the page was drawn: 07:00 is the first hour, whole,
+    // right under the sticky header
+    const revealed = await b.evaluate(`(() => {
+      const head = document.querySelector('#timegrid-docks-grid .klar-time-grid__head').getBoundingClientRect();
+      const row = document.getElementById('timegrid-docks-time-420').getBoundingClientRect();
+      return { gap: row.top - head.bottom, scrollTop: document.getElementById('timegrid-docks-body').scrollTop };
+    })()`);
+    assert.ok(Math.abs(revealed.gap) < 1.5 && revealed.scrollTop > 0, 'reveal puts 07:00 right under the header: ' + JSON.stringify(revealed));
+    // one day of docks: the date once, at the start, also when the docks scroll sideways
+    const date = () => b.evaluate(`(() => {
+      const all = document.querySelectorAll('#timegrid-docks-grid .klar-time-grid__day-number');
+      const body = document.getElementById('timegrid-docks-body').getBoundingClientRect();
+      const corner = document.querySelector('#timegrid-docks-grid .klar-time-grid__corner').getBoundingClientRect();
+      const box = all[0].getBoundingClientRect();
+      return { count: all.length, inView: box.left >= corner.right - 1 && box.right <= body.right };
+    })()`);
+    assert.deepEqual(await date(), { count: 1, inView: true }, 'the date stands once');
     assert.ok(start.wide, 'twelve docks are wider than the grid: it scrolls sideways');
     assert.ok(start.tall, 'and down');
     assert.ok(start.opaque, 'the hours and the header have an opaque background');
@@ -348,6 +365,7 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     assert.ok(scrolled.scrollLeft > 0 && scrolled.scrollTop > 0, 'the body scrolled right and down');
     assert.ok(Math.abs(scrolled.gutterStart - start.gutterStart) < 1.5 && scrolled.gutterStart < 2, 'the hours stay at the start: ' + JSON.stringify(scrolled));
     assert.ok(Math.abs(scrolled.headTop - start.headTop) < 1.5 && scrolled.headTop < 2, 'the header stays at the top: ' + JSON.stringify(scrolled));
+    assert.deepEqual(await date(), { count: 1, inView: true }, 'and the date is still in view');
 
     // the arrow keys to the last dock and back, the focus clear of the sticky hours and header
     const where = () => settle(b).then(() => b.evaluate(`(() => {

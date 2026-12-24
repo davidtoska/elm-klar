@@ -34,7 +34,8 @@ A card with an `id` and a title is a named region: a landmark that screen reader
 list with the other landmarks of the page, named by its title, so a person can jump
 from card to card on a dashboard. Give an `id` to the few cards that are the main
 parts of a page, not to every card: twelve landmarks are as hard to use as none. A
-card needs no id for focus; focus goes to its body (`RemoteView.id` below).
+card with remote data needs no id for the focus of a retry: that goes to its body
+(`RemoteView.id` below).
 
 A card has no built-in text, so it takes no `settings`: every word in it is yours
 (the title, the subtitle, the actions, the body and the footer). Components inside
@@ -222,8 +223,15 @@ accent value =
 landmark of the page: the title gets the id `<id>-title` and the card points at it
 with `aria-labelledby`. So give it only to the main cards of a page, the ones a person
 jumps between; a card does not need an id to be scrolled to or focused inside.
+
+A card with an `id` takes focus from a command: `Klar.focus "order-lines" NoOp` moves
+the focus to the card, and a screen reader then says its title. It is not a Tab stop
+(`tabindex="-1"`), and it shows a focus ring only when the browser shows one for the
+keyboard (`:focus-visible`), not after a click in it.
+
 A card without `id` (or with an empty one) has no `id` attribute at all, never
 `id=""`, also when the same element showed a card with an id before.
+
 -}
 id : String -> Attribute msg
 id value =
@@ -296,6 +304,9 @@ view attributes children =
         -- property by writing "", which leaves `id=""` (a duplicate id on a page
         -- with two of them). An attribute is removed.
         , Internal.idMaybe cardId
+
+        -- so that `Klar.focus` can land on it
+        , Internal.attrIf (cardId /= Nothing) (Attr.tabindex -1)
         , Internal.attrMaybe (Attr.attribute "aria-labelledby") titleId
         ]
         [ Internal.viewIf hasHeader

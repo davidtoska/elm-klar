@@ -166,7 +166,9 @@
 .klar-scroll:focus-visible { outline-offset: -2px; }
 .klar-fill { width: 100%; }
 .klar-grow { flex: 1 1 0; min-width: 0; }
-.klar-fixed-w { flex: 0 0 var(--klar-fixed-w); width: var(--klar-fixed-w); max-width: 100%; min-width: 0; }/* Layout.columnSpan: never more columns than the grid it sits in has. The grid gives the count to its children (--klar-span-max), not to itself, so a grid inside a grid spans the columns of the outer one; a responsive grid is klar-grid--cols-1. */
+/* Layout.width: a width and never a flex basis, which would be a height in a stack. In a row it neither grows nor shrinks; in a stack it may still get lower, as any other child (a scroll area in a stack with a height). */
+.klar-fixed-w { flex: none; width: var(--klar-fixed-w); max-width: 100%; min-width: 0; }
+.klar-stack > .klar-fixed-w { flex-shrink: 1; }/* Layout.columnSpan: never more columns than the grid it sits in has. The grid gives the count to its children (--klar-span-max), not to itself, so a grid inside a grid spans the columns of the outer one; a responsive grid is klar-grid--cols-1. */
 .klar-span { grid-column: span min(var(--klar-span, 1), var(--klar-span-max, 1)); min-width: 0; }
 .klar-grid--cols-1 > * { --klar-span-max: 1; }
 .klar-grid--cols-2 > * { --klar-span-max: 2; }
@@ -234,6 +236,9 @@
   border-radius: var(--klar-radius-lg);
   min-width: 0;
 }
+/* A card with an id takes focus from a command (Klar.focus); a click in it shows no ring. */
+.klar-card:focus { outline: none; }
+.klar-card:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: 2px; }
 .klar-card--raised { box-shadow: var(--klar-shadow-sm); }
 .klar-card--sunken { background: var(--klar-surface-sunken); }
 .klar-card--accent { border-left-width: 3px; }

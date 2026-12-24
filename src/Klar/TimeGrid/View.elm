@@ -75,7 +75,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Event(..), Msg(..), Placement(..), State(..))
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Span as Span
-import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), columnsOf, moreSpots, mostColumns, orderSpots, placeBackdrops, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
+import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), columnsOf, looksLikeHours, moreSpots, mostColumns, orderSpots, placeBackdrops, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
 import Klar.TimeGrid.View.Events as Events exposing (allDayLanes, viewEvents, viewLayer)
 import Klar.TimeGrid.View.Grid exposing (viewGrid)
 import Klar.TimeGrid.View.Pointer as Pointer exposing (Hit(..), dragging, pointerHooks)
@@ -175,9 +175,9 @@ view toMsg config (State model) =
         columns =
             columnsOf config.resources days
 
-        -- resources over more than one day: a header row of days over one of resources
+        -- with resources: a header row of days over one of resources
         split =
-            config.resources /= [] && List.length days > 1
+            config.resources /= []
 
         rows =
             List.range 0 ((hours.to - hours.from) // slot - 1)
@@ -499,6 +499,16 @@ warnings frame duplicates unplaced =
             Nothing
         , if List.any (\w -> not (validWorking w)) (List.concatMap .workingHours config.resourceWorkingHours) then
             Just t.badResourceWorkingHours
+
+          else
+            Nothing
+        , if List.any looksLikeHours config.workingHours then
+            Just (t.workingHoursInHours "TimeGrid.workingHours")
+
+          else
+            Nothing
+        , if List.any looksLikeHours (List.concatMap .workingHours config.resourceWorkingHours) then
+            Just (t.workingHoursInHours "TimeGrid.resourceWorkingHours")
 
           else
             Nothing

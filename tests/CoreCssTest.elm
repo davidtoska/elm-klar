@@ -184,6 +184,18 @@ suite =
                     |> List.filter (\r -> String.contains "forced-colors: active" r.media && r.selector == ":focus-visible")
                     |> List.concatMap .declarations
                     |> Expect.equal [ "outline: 2px solid Highlight !important" ]
+        , test "Layout.width sets a width and no flex basis, which would be a height in a stack" <|
+            \_ ->
+                rules
+                    |> List.filter (\r -> r.media == "" && r.selector == ".klar-fixed-w")
+                    |> List.concatMap .declarations
+                    |> Expect.equal [ "flex: none", "width: var(--klar-fixed-w)", "max-width: 100%", "min-width: 0" ]
+        , test "a card that has the focus shows a ring only for the keyboard" <|
+            \_ ->
+                rules
+                    |> List.filter (\r -> r.media == "" && List.member r.selector [ ".klar-card:focus", ".klar-card:focus-visible" ])
+                    |> List.map (\r -> List.head r.declarations)
+                    |> Expect.equal [ Just "outline: none", Just "outline: 2px solid var(--klar-focus-color)" ]
         , test "a search highlight has a rule of its own, with the highlight color" <|
             \_ ->
                 rules

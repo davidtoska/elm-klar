@@ -180,13 +180,25 @@ splitTests =
                         , Query.find [ cell 4 480 ] >> Query.hasNot [ cls "klar-time-grid__cell--day-start" ]
                         , Query.find [ cell 0 480 ] >> Query.hasNot [ cls "klar-time-grid__cell--day-start" ]
                         ]
-        , test "a day of resources keeps the one header row" <|
+        , test "a day of resources says its date once, over them all, and in each resource's own name" <|
             \_ ->
                 render [ TimeGrid.resources Ids.string rooms ] oneDay
                     |> Expect.all
-                        [ Query.hasNot [ cls "klar-time-grid--split-head" ]
-                        , grid >> Query.findAll [ attr "role" "rowgroup" ] >> Query.count (Expect.equal 0)
-                        , grid >> Query.has [ attr "aria-rowcount" "14", attr "aria-colcount" "6" ]
+                        [ Query.has [ cls "klar-time-grid--split-head" ]
+                        , grid >> Query.findAll [ attr "role" "rowgroup" ] >> Query.count (Expect.equal 1)
+                        , grid >> Query.has [ attr "aria-rowcount" "15", attr "aria-colcount" "6" ]
+                        , Query.findAll [ cls "klar-time-grid__day-number" ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ cls "klar-time-grid__day--span" ]
+                            >> Expect.all
+                                [ Query.count (Expect.equal 1)
+                                , Query.first >> Query.has [ attr "aria-colspan" "5", cls "klar-time-grid__day--once", S.text "Tuesday 15 December" ]
+                                ]
+                        , Query.findAll [ cls "klar-time-grid__resource-head" ]
+                            >> Expect.all
+                                [ Query.count (Expect.equal 5)
+                                , Query.each (Query.has [ S.text "Tuesday 15 December, " ])
+                                , Query.index 4 >> Query.has [ S.text "Room 5" ]
+                                ]
                         ]
         , test "a week without resources keeps the one header row" <|
             \_ ->

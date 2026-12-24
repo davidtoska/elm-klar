@@ -177,13 +177,14 @@ type Action msg
     | Send msg
 
 
-{-| An event with an id, the time it happened and a short title.
+{-| An event with a unique id, the time it happened and a short title.
 
     Timeline.event "ev-1042" shippedAt "Order shipped"
 
-The id must be unique among the events and stay the same for the same event
-between renders (use the id from your database, not the position in the list).
-It keeps the DOM stable when the list changes, for example when a page of older
+The id is that of this one event, such as the id of its row in the audit log. It is
+never the kind of event ("order.shipped"), which two events can share, and never the
+position in the list, since it must stay the same for the same event between renders.
+It is not shown. It keeps the DOM stable when the list changes, for example when a page of older
 events is added. The title is the headline of the event: a few words, in
 sentence case.
 
@@ -229,9 +230,9 @@ eventWhen key when title =
         }
 
 
-{-| A sentence or two under the title. In a `compact` timeline it follows the
-title on the same line and is cut with an ellipsis (the full text is the
-tooltip).
+{-| A sentence or two under the title, shown in full. In a `compact` timeline it is on
+the same line, after the title and the author, and is cut with an ellipsis where the
+line ends (the full text is the tooltip).
 -}
 withDescription : String -> Event msg -> Event msg
 withDescription text (Event data) =
@@ -417,17 +418,23 @@ settings given =
     Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
-{-| Less space: a dot as the marker, one line per event with the description
-after the title, and the time at the right. Good for side panels. Details still
-fold out below the line.
+{-| Less space, for a side panel: a dot as the marker and one line per event, with the
+time at the right. The line never wraps. The description after the title gets the room
+that is left and is cut with an ellipsis, in a narrow panel after a word or two; a long
+title is cut at about half of the line. The full texts are only in tooltips, which a
+finger cannot open, so put text that must be read in `withDetails`, which still folds
+out below the line, or leave `compact` out.
 -}
 compact : Attribute msg
 compact =
     Attribute (\config -> { config | compact = True })
 
 
-{-| One list, with no day headings. The time of an event is still shown, but its
-date is only in the tooltip.
+{-| One list, with no day headings. When the events are not all on one day (in the zone
+of the `settings`), each shows its date before its time: "20 Oct 14:05", or
+"2026-10-20 14:05" when the events, or the time now of the `settings`, are not all in
+one year. A `dayEvent` then shows its date alone. When all events are on one day they
+show only the time, and the date is in the tooltip.
 -}
 ungrouped : Attribute msg
 ungrouped =
@@ -700,6 +707,13 @@ view attributes events =
         scrollsWithoutButton =
             config.maxHeight /= Nothing && config.loadMore == Nothing
 
+        dates =
+            if config.grouped then
+                NoDate
+
+            else
+                datesFor config.settings events
+
         wrap children =
             Html.section
                 [ Internal.cls
@@ -722,6 +736,11 @@ view attributes events =
 
                       else
                         ""
+                    , if dates == NoDate then
+                        ""
+
+                      else
+                        "klar-timeline--dated"
                     ]
                 , Internal.attrMaybe (\pixels -> Internal.styleVars [ ( "max-height", Internal.px pixels ) ]) config.maxHeight
                 , if scrollsWithoutButton then
@@ -808,7 +827,7 @@ view attributes events =
                             )
 
                       else
-                        viewList config events
+                        viewList config dates events
                     , viewFooter config (List.length events)
                     ]
 
@@ -830,18 +849,25 @@ failureView config problem =
 -- DAYS
 
 
+{-| The day of an event, in the zone of the settings.
+-}
+dayOf : Settings -> EventData msg -> Date
+dayOf given data =
+    case data.when of
+        At moment ->
+            Settings.toDate given moment
+
+        OnDay value ->
+            value
+
+
 groupByDay : Settings -> List (Event msg) -> List ( Date, List (Event msg) )
 groupByDay given events =
     List.foldr
         (\((Event data) as current) groups ->
             let
                 day =
-                    case data.when of
-                        At moment ->
-                            Settings.toDate given moment
-
-                        OnDay value ->
-                            value
+                    dayOf given data
             in
             case groups of
                 ( groupDay, items ) :: rest ->
@@ -901,22 +927,68 @@ viewDay config ( day, events ) =
                 Nothing ->
                     [ Html.span [ Internal.cls [ "klar-timeline__day-name" ] ] [ Html.text longDate ] ]
             )
-        , viewList config events
+        , viewList config NoDate events
         ]
 
 
-viewList : Config msg -> List (Event msg) -> Html msg
-viewList config events =
+{-| What an event of an ungrouped timeline writes of its date, beside its time.
+-}
+type DateShown
+    = NoDate
+    | DayAndMonth
+    | FullDate
+
+
+{-| No date when the events share one day; the year too when they, or the time now, are
+not all in one year.
+-}
+datesFor : Settings -> List (Event msg) -> DateShown
+datesFor given events =
+    let
+        days =
+            List.map (\(Event data) -> dayOf given data) events
+
+        years =
+            List.map Date.year (days ++ (Settings.now given |> Maybe.map (Settings.toDate given >> List.singleton) |> Maybe.withDefault []))
+
+        allEqual list =
+            List.all (\value -> Just value == List.head list) list
+    in
+    if allEqual days then
+        NoDate
+
+    else if allEqual years then
+        DayAndMonth
+
+    else
+        FullDate
+
+
+viewDate : Locale -> DateShown -> Date -> String
+viewDate locale dates day =
+    case dates of
+        NoDate ->
+            ""
+
+        DayAndMonth ->
+            Format.dateShort locale day
+
+        FullDate ->
+            Format.date locale day
+
+
+viewList : Config msg -> DateShown -> List (Event msg) -> Html msg
+viewList config dates events =
     Keyed.ol [ Internal.cls [ "klar-timeline__list" ], Attr.attribute "role" "list" ]
-        (List.map (\((Event data) as current) -> ( data.id, viewEvent config current )) events)
+        (List.map (\((Event data) as current) -> ( data.id, viewEvent config dates current )) events)
 
 
 
 -- EVENT ROW
 
 
-viewEvent : Config msg -> Event msg -> Html msg
-viewEvent config (Event data) =
+viewEvent : Config msg -> DateShown -> Event msg -> Html msg
+viewEvent config dates (Event data) =
     let
         t =
             texts config.locale
@@ -938,16 +1010,21 @@ viewEvent config (Event data) =
                                    )
                             )
                         ]
-                        [ Html.text (Settings.time config.settings moment) ]
+                        [ Html.text (String.trimLeft (viewDate config.locale dates (Settings.toDate config.settings moment) ++ " " ++ Settings.time config.settings moment)) ]
 
                 OnDay day ->
-                    -- A day has no clock: the cell stays, so the columns line up.
-                    Html.span
-                        [ Internal.cls [ className ]
-                        , Attr.attribute "aria-hidden" "true"
-                        , Attr.title (Format.date config.locale day)
-                        ]
-                        []
+                    if dates /= NoDate then
+                        Html.time [ Internal.cls [ className, "klar-tabular" ], Attr.attribute "datetime" (Date.toIso day) ]
+                            [ Html.text (viewDate config.locale dates day) ]
+
+                    else
+                        -- A day has no clock: the cell stays, so the columns line up.
+                        Html.span
+                            [ Internal.cls [ className ]
+                            , Attr.attribute "aria-hidden" "true"
+                            , Attr.title (Format.date config.locale day)
+                            ]
+                            []
 
         marker =
             Html.span

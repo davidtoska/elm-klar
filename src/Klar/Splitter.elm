@@ -3,7 +3,7 @@ module Klar.Splitter exposing
     , State, Msg, init, update, sizes, setSizes, isDragging
     , fold, unfold, isFolded, separatorId
     , Share, percent, toPercent
-    , Attribute, stacked, stackBelow, height, fillRest, settings
+    , Attribute, stacked, stackBelow, stackedAsContent, height, fillRest, settings
     )
 
 {-| Two or more panes side by side (or one above the other) that the user can make
@@ -12,7 +12,7 @@ or the keyboard.
 
 Use when: the user should resize a master and its detail, a navigator beside a work area or an editor above a preview.
 Do not use when: the layout is fixed, use `Klar.Layout`, or when sections only open and close, use `Klar.Accordion`.
-Quick path: `init`, `update`, `view`, `sizes`
+Quick path: `init`, `update`, `view` with `height` and `stackBelow`, `sizes`
 
     import Klar.Splitter as Splitter
 
@@ -29,11 +29,14 @@ Quick path: `init`, `update`, `view`, `sizes`
 
     -- view
     Splitter.view SplitterMsg
-        [ Splitter.height 420 ]
+        [ Splitter.height 420, Splitter.stackBelow 700 ]
         model.split
         [ Splitter.pane "Orders" (viewOrderList model) |> Splitter.minPixels 240
         , Splitter.pane "Details" (viewOrderDetail model) |> Splitter.minPixels 320
         ]
+
+Give every side-by-side splitter a `stackBelow`: without it the panes stay side by side
+on a phone, where the second one is off the screen and only found by scrolling sideways.
 
 Use it for a master and its detail, a navigator beside a work area, an editor above
 a preview. Panes can hold another splitter. For a page with a fixed layout that the
@@ -84,10 +87,17 @@ moves, and the content of every pane is drawn all the time, also in a pane that 
 folded away. Right-to-left languages are not mirrored yet.
 
 Narrow screens: give a side-by-side splitter `stackBelow 900` and it lays its panes
-one above the other, each as high as the splitter and with no separators, whenever
+one above the other, with no separators, whenever
 the splitter itself is narrower than 900 pixels (a phone, a narrow column, a window
 made smaller). The stylesheet decides it from the width of the splitter, so the
-page needs no resize message and no `model.narrow` of its own.
+page needs no resize message and no `model.narrow` of its own. Then choose how high the
+stacked panes are:
+
+  - the default: each as high as the splitter, scrolling inside itself. For panes whose
+    content needs a height: a `Klar.VirtualList`, a `Table.fillHeight`, a table with a
+    sticky header, a `Layout.fillRest` stack.
+  - `stackedAsContent`: each as high as its content, and the page scrolls. For a short
+    navigator, a form, text or a preview.
 
 
 # View
@@ -132,7 +142,7 @@ the focus to the separator in the same `update`, with
 
 # Attributes
 
-@docs Attribute, stacked, stackBelow, height, fillRest, settings
+@docs Attribute, stacked, stackBelow, stackedAsContent, height, fillRest, settings
 
 -}
 
@@ -281,6 +291,7 @@ type Attribute msg
 type alias Config =
     { stacked : Bool
     , stackBelow : Maybe Int
+    , stackedAsContent : Bool
     , height : Maybe Int
     , fillRest : Bool
     , locale : Locale
@@ -290,7 +301,7 @@ type alias Config =
 configure : List (Attribute msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { stacked = False, stackBelow = Nothing, height = Nothing, fillRest = False, locale = Locale.default }
+        { stacked = False, stackBelow = Nothing, stackedAsContent = False, height = Nothing, fillRest = False, locale = Locale.default }
         attributes
 
 
@@ -309,7 +320,8 @@ gone: not drawn, not a tab stop and not read by screen readers. The splitter kee
 its height (`height`, `fillRest` or its parent's), each pane is as high as the
 splitter and scrolls inside itself, and the splitter scrolls downwards from one pane
 to the next. So content that fills its pane (a `Klar.VirtualList`, a table with a
-sticky header, a `Layout.fillRest` stack) works the same narrow and wide. The sizes in
+sticky header, a `Layout.fillRest` stack) works the same narrow and wide; for other
+content, see `stackedAsContent`. The sizes in
 the state are kept and come back when the splitter is wide again; a folded pane
 stays folded, so a page that folds a pane gives the user its own button to open it.
 A focused separator that goes away takes the focus with it, to the page.
@@ -343,6 +355,31 @@ stackBelow pixels =
                         Nothing
             }
         )
+
+
+{-| Once `stackBelow` has laid the panes one above the other, the splitter has no height
+of its own: each pane is as high as its content, with a gap between them, and the page
+scrolls instead of the panes. `height` and `fillRest` then only count while the panes
+are side by side.
+
+    Splitter.view SplitterMsg
+        [ Splitter.height 640, Splitter.stackBelow 800, Splitter.stackedAsContent ]
+        model.split
+        [ Splitter.pane "Categories" categoryLinks
+        , Splitter.pane "Products" productForm
+        ]
+
+Use it for a short navigator, a form, text or a preview. Leave it out when a pane holds
+something that needs a height from its parent, which gets none here: a
+`Klar.VirtualList`, a `Table.fillHeight`, a `Layout.fillRest` stack or another splitter
+without a `height` (a sticky table header does not stick either). It does nothing
+without `stackBelow`. With `fillRest` the parent must have a height, as described
+there: in a parent that has none, the side-by-side splitter has no height at all.
+
+-}
+stackedAsContent : Attribute msg
+stackedAsContent =
+    Attribute (\config -> { config | stackedAsContent = True })
 
 
 {-| The height of the splitter in pixels. Without it the splitter is as high as its
@@ -753,11 +790,21 @@ view toMsg attributes (State s) panes =
             Html.div
                 (Internal.cls
                     [ "klar-splitter__frame"
-                    , "klar-splitter__frame--below-" ++ String.fromInt breakpoint
+                    , frameClass config.stackedAsContent breakpoint
+                    , if config.stackedAsContent then
+                        "klar-splitter__frame--as-content"
+
+                      else
+                        ""
+                    , if config.stackedAsContent && not config.fillRest && config.height /= Nothing then
+                        "klar-splitter__frame--sized"
+
+                      else
+                        ""
                     ]
                     :: sizing
                 )
-                [ Html.node "style" [] [ Html.text (narrowRules breakpoint) ]
+                [ Html.node "style" [] [ Html.text (narrowRules config.stackedAsContent breakpoint) ]
                 , box
                 ]
 
@@ -768,25 +815,57 @@ view toMsg attributes (State s) panes =
 {-| The rules of a splitter with `stackBelow`. A container query takes no custom
 property, so the width is written into the rule; the class of the frame carries the
 same number, so two splitters with different widths, one inside the other, each
-follow their own. The rest of the frame is in the stylesheet (css/Arranging.css).
+follow their own; `stackedAsContent` has a class of its own for the same reason. Its
+rules name the frame twice, so they win over the ones that size a wide splitter,
+wherever the application puts the stylesheet. The rest of the frame is in the
+stylesheet (css/Arranging.css).
 -}
-narrowRules : Int -> String
-narrowRules breakpoint =
+narrowRules : Bool -> Int -> String
+narrowRules asContent breakpoint =
     let
         frame =
-            ".klar-splitter__frame--below-" ++ String.fromInt breakpoint ++ " > .klar-splitter"
+            (if asContent then
+                ".klar-splitter__frame.klar-splitter__frame--as-content."
+
+             else
+                "."
+            )
+                ++ frameClass asContent breakpoint
+                ++ " > .klar-splitter"
     in
     "@container klar-splitter (width < "
         ++ String.fromInt breakpoint
         ++ "px){"
-        ++ frame
-        ++ "{flex-direction:column;overflow-x:hidden;overflow-y:auto}"
-        ++ frame
-        ++ " > .klar-splitter__pane{flex:none;height:100%;min-width:0;max-width:none;min-height:0;max-height:none}"
-        ++ frame
-        ++ " > .klar-splitter__pane--folded{height:0}"
+        ++ (if asContent then
+                frame
+                    ++ "{position:relative;flex:none;flex-direction:column;gap:var(--klar-space-4);height:auto;overflow:visible}"
+                    ++ frame
+                    ++ " > .klar-splitter__pane{flex:none;height:auto;min-width:0;max-width:none;min-height:0;max-height:none}"
+                    ++ frame
+                    ++ " > .klar-splitter__pane--folded{display:none}"
+
+            else
+                frame
+                    ++ "{flex-direction:column;overflow-x:hidden;overflow-y:auto}"
+                    ++ frame
+                    ++ " > .klar-splitter__pane{flex:none;height:100%;min-width:0;max-width:none;min-height:0;max-height:none}"
+                    ++ frame
+                    ++ " > .klar-splitter__pane--folded{height:0}"
+           )
         ++ frame
         ++ " > .klar-splitter__separator{display:none}}"
+
+
+frameClass : Bool -> Int -> String
+frameClass asContent breakpoint =
+    "klar-splitter__frame--below-"
+        ++ String.fromInt breakpoint
+        ++ (if asContent then
+                "-content"
+
+            else
+                ""
+           )
 
 
 viewSeparatorAt :

@@ -22,7 +22,7 @@
   --klar-time-grid-slot-h: 32px;
   --klar-time-grid-head-h: 60px;
   --klar-time-grid-lane-h: 30px;
-}/* resources over more than one day: a row of days over a row of resources */
+}/* with resources: a row of days over a row of resources */
 .klar-time-grid--split-head { --klar-time-grid-head-h: calc(2 * var(--klar-time-grid-lane-h) + var(--klar-space-3)); }
 .klar-time-grid__help { margin: 0; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); line-height: var(--klar-leading); }
 .klar-time-grid__menu-keys { display: contents; }
@@ -172,7 +172,16 @@
 .klar-time-grid__day-number { font-size: var(--klar-text-lg); font-weight: var(--klar-weight-medium); font-variant-numeric: tabular-nums; }
 .klar-time-grid__day--today .klar-time-grid__day-number { color: var(--klar-primary); font-weight: var(--klar-weight-bold); }/* a day over its resources: name and number on one line */
 .klar-time-grid__day--span { flex-direction: row; align-items: baseline; gap: var(--klar-space-1); border-inline-start-color: var(--klar-border); }
-.klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }/* TimeGrid.onOpenDay: the day name and number as a button, laid out as the header lays them */
+.klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }/* one day of resources: its date stands once, at the start of the resources, and stays there while they scroll sideways */
+.klar-time-grid__day--once { align-self: start; block-size: calc(var(--klar-time-grid-head-h) - var(--klar-time-grid-lane-h)); box-sizing: border-box; justify-content: flex-start; align-items: center; overflow: visible; }
+.klar-time-grid__day-once {
+  position: sticky;
+  inset-inline-start: calc(var(--klar-time-grid-gutter-w) + 1px);
+  display: flex;
+  align-items: baseline;
+  gap: var(--klar-space-1);
+  padding-inline: var(--klar-space-1);
+}/* TimeGrid.onOpenDay: the day name and number as a button, laid out as the header lays them */
 .klar-time-grid__day-open {
   display: inherit;
   flex-direction: inherit;
@@ -192,7 +201,6 @@
 }
 .klar-time-grid__day-open:hover { background: var(--klar-surface-hover); }
 .klar-time-grid__day-open:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
-.klar-time-grid__resource { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__row { block-size: var(--klar-time-grid-slot-h); }
 .klar-time-grid__row--all-day {
   block-size: calc(var(--klar-time-grid-lanes) * var(--klar-time-grid-lane-h));
@@ -280,6 +288,9 @@
   block-size: calc(var(--klar-time-grid-size) * var(--klar-time-grid-slot-h));
   inline-size: calc(var(--klar-time-grid-w) * 100% - var(--klar-space-1));
 }
+/* The lines of a timed event: the title is always whole; the time, then the detail, are drawn only when all of the line fits in the height of the event. A line that does not fit wraps into a second column, which starts past the edge of the event and is clipped. The gap keeps that column clear of the padding. */
+.klar-time-grid__event--timed { flex-wrap: wrap; align-content: flex-start; column-gap: var(--klar-space-2); }
+.klar-time-grid__event--timed > :not(.klar-time-grid__handle) { flex: none; inline-size: 100%; }
 .klar-time-grid__event--bar {
   flex-direction: row;
   align-items: center;

@@ -21,6 +21,8 @@ module Klar.TimeGrid.Core exposing
     , Placement(..)
     , Point
     , Press
+    , Reveal
+    , RevealMsg(..)
     , Sample
     , Selection
     , SlotMsg(..)
@@ -157,6 +159,8 @@ type State
   - `menu`: the actions menu of an event (`TimeGrid.menu`), a `Klar.ContextMenu`
     whose target is the event's key; opened under the event, focus goes back to it.
     `menuOpening`: the key of a menu asked for whose `openFor` has not answered yet.
+  - `revealed`: when the newest `reveal` heard from was asked for (0: none), so an older
+    one that still waits for the grid gives up (`updateReveal`).
 
 -}
 type alias Model =
@@ -180,6 +184,7 @@ type alias Model =
     , note : Note
     , menu : ContextMenu.State String
     , menuOpening : Maybe String
+    , revealed : Int
     }
 
 
@@ -208,6 +213,7 @@ init domId =
         , note = Quiet
         , menu = ContextMenu.init (menuId domId)
         , menuOpening = Nothing
+        , revealed = 0
         }
 
 
@@ -353,6 +359,25 @@ type Msg
     | MonthMsg MonthMsg
     | MenuOpen String
     | MenuMsg (ContextMenu.Msg String)
+    | RevealMsg RevealMsg
+
+
+{-| A `reveal` on its way: the minute of the hour's row, when it was asked for
+(milliseconds, which tells a newer one from an older), how many times it has been tried
+and where the body was scrolled to at the last try (0 while there is no body).
+-}
+type alias Reveal =
+    { row : Int, asked : Int, tries : Int, top : Float }
+
+
+{-| `RevealDone`: the reveal asked for at this time has scrolled, or given way to the
+person's own scroll. `RevealWaiting`: the hour is not on the page yet. `RevealAgain`:
+the pause after that is over.
+-}
+type RevealMsg
+    = RevealDone Int
+    | RevealWaiting Reveal
+    | RevealAgain Reveal
 
 
 {-| The days of a month (`Klar.TimeGrid.MonthView`). Targets are computed in the view.
@@ -496,6 +521,9 @@ update msg (State model) =
                             ContextMenu.update m model.menu
                     in
                     ( { model | menu = menu, menuOpening = Nothing }, Cmd.map MenuMsg menuCmd )
+
+                RevealMsg m ->
+                    updateReveal m model
     in
     ( State next, cmd )
 
@@ -2216,25 +2244,85 @@ dayTabStop model =
             model.shown
 
 
-{-| Scrolls the body so the hour that holds a minute of the day is at its top.
-Nothing happens when that hour is not shown.
+{-| Scrolls the body so the hour that holds a minute of the day is at its top, under
+the sticky header. While that hour is not on the page (the grid is not drawn yet), it is
+tried again for a while: see `updateReveal`.
 -}
 reveal : Int -> State -> Cmd Msg
 reveal minuteOfTheDay (State model) =
-    let
-        target =
-            rowId model.id (clamp 0 1380 ((minuteOfTheDay // 60) * 60))
+    Time.now
+        |> Task.andThen
+            (\now ->
+                tryReveal model.id
+                    { row = clamp 0 1380 ((minuteOfTheDay // 60) * 60)
+                    , asked = Time.posixToMillis now
+                    , tries = 1
+                    , top = 0
+                    }
+            )
+        |> Task.perform RevealMsg
 
-        body =
-            bodyId model.id
-    in
+
+{-| Scrolls to the hour of a reveal, or says that it is not on the page.
+-}
+tryReveal : String -> Reveal -> Task.Task Never RevealMsg
+tryReveal id r =
     -- the sideways scroll stays where it is (a week of resources is wider than the body)
-    Task.map3 (\viewport row box -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - box.element.y })
-        (Dom.getViewportOf body)
-        (Dom.getElement target)
-        (Dom.getElement body)
-        |> Task.andThen (\to -> Dom.setViewportOf body to.x to.y)
-        |> Task.attempt (\_ -> NoOp)
+    Task.map3 (\viewport row head -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - head.element.y - head.element.height })
+        (Dom.getViewportOf (bodyId id))
+        (Dom.getElement (rowId id r.row))
+        (Dom.getElement (headId id))
+        |> Task.andThen (\to -> Dom.setViewportOf (bodyId id) to.x to.y)
+        |> Task.map (\_ -> RevealDone r.asked)
+        |> Task.onError (\_ -> scrolledTo id |> Task.map (\top -> RevealWaiting { r | top = top }))
+
+
+{-| How far down the body is scrolled; 0 while there is no body.
+-}
+scrolledTo : String -> Task.Task Never Float
+scrolledTo id =
+    Dom.getViewportOf (bodyId id)
+        |> Task.map (\v -> v.viewport.y)
+        |> Task.onError (\_ -> Task.succeed 0)
+
+
+{-| A reveal that waits for the grid: ten times a second for ten seconds (data on its
+way), until its hour is on the page. It gives up when a newer reveal has been heard
+from, and when the body has been scrolled since the last try, by the person or by a
+focus.
+-}
+updateReveal : RevealMsg -> Model -> ( Model, Cmd Msg )
+updateReveal msg model =
+    case msg of
+        RevealDone asked ->
+            ( { model | revealed = max asked model.revealed }, Cmd.none )
+
+        RevealWaiting r ->
+            if r.asked < model.revealed || r.tries >= 100 then
+                ( model, Cmd.none )
+
+            else
+                ( { model | revealed = r.asked }
+                , Process.sleep 100 |> Task.perform (\_ -> RevealMsg (RevealAgain { r | tries = r.tries + 1 }))
+                )
+
+        RevealAgain r ->
+            if r.asked < model.revealed then
+                ( model, Cmd.none )
+
+            else
+                ( model
+                , scrolledTo model.id
+                    |> Task.andThen
+                        (\top ->
+                            if abs (top - r.top) >= 1 then
+                                Task.succeed (RevealDone r.asked)
+
+                            else
+                                tryReveal model.id r
+                        )
+                    |> Task.perform RevealMsg
+                )
 
 
 {-| Focuses an event by its key.

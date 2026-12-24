@@ -137,7 +137,10 @@ events never jump: a gesture is a proposal the application accepts.
    that opens it. `slotMinutes` takes 5, 10, 15, 20, 30 or 60; any other value draws 30 and
    a visible developer warning (bad configuration is shown, never guessed silently, as
    Kanban does). Defaults: 0 to 24, 30 minutes. `reveal minutes state : Cmd Msg` scrolls the
-   body (`Browser.Dom.setViewportOf`) to a time, for "open at 08:00".
+   body (`Browser.Dom.setViewportOf`) to a time, for "open at 08:00", right under the sticky
+   header. It may be sent before the grid is drawn: it goes through `update` ten times a
+   second for up to ten seconds until the hour is on the page, and gives way to a newer
+   `reveal` and to a scroll of the body (`Core.updateReveal`).
 9. **Keyboard: two tab stops, both roving.** DOM order is the event layer, then the slot grid.
    - *Events* (a `role=group` per day column with buttons; one tab stop for all events):
      Up/Down previous/next event in the same column by start, Left/Right the event nearest
@@ -452,7 +455,12 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
   pointer; tested in `TimeGridGrabTest`), cut texts "starts 06:30" / "ends 20:00", edge
   marks, the look classes (tone, category 1-8, tentative, cancelled, pending, locked) on
   tokens, `maxHeight` and `reveal`.
-- **Since done:** headers in two rows for resources (day once over its resources), and
+- **Lines of an event** (`css/TimeGrid.css`, `klar-time-grid__event--timed`): the title is
+  always whole, then the time, then the detail, each only when all of the line fits. The
+  stylesheet decides it (a line that does not fit wraps into a second column that is
+  clipped), so it holds for every density, slot length and font size with no arithmetic in Elm.
+- **Since done:** headers in two rows for resources (day once over its resources; for one
+  day its date stands at the start and stays in view while the resources scroll sideways), and
   horizontal scroll past a minimum column width with sticky hours (`inset-inline-start`, so on
   the right in a right-to-left page) and a sticky header, `scroll-padding` that keeps a focused
   slot clear of both; browser-tested with a week of five docks and a day of twelve.

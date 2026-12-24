@@ -110,6 +110,30 @@ suite =
             \_ ->
                 timeline [ Timeline.settings (Settings.withZone Time.utc Settings.default) ]
                     |> Query.hasNot [ Selector.class "klar-timeline--utc" ]
+        , test "ungrouped, events of several days show their date before the time" <|
+            \_ ->
+                Expect.equal [ ( [ "2 Jan 00:00", "1 Jan" ], True ), ( [ "00:00", "" ], False ) ]
+                    [ ungrouped inUtc [ Timeline.event "b" (Time.millisToPosix 86400000) "Later", Timeline.dayEvent "a" (Date.fromEpochDay 0) "Earlier" ] [ "2 Jan 00:00", "1 Jan" ]
+                    , ungrouped inUtc [ Timeline.event "b" (Time.millisToPosix 1000) "Later", Timeline.dayEvent "a" (Date.fromEpochDay 0) "Earlier" ] [ "00:00", "" ]
+                    ]
+        , test "ungrouped, the date has its year when the events or the time now are of another year" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        ungrouped inUtc [ Timeline.event "b" (Time.millisToPosix (86400000 * 400)) "Later", Timeline.event "a" (Time.millisToPosix 1000) "Earlier" ] [ "1971-02-05 00:00", "1970-01-01 00:00" ]
+                            |> Expect.equal ( [ "1971-02-05 00:00", "1970-01-01 00:00" ], True )
+                    , \_ ->
+                        ungrouped (Settings.withNow (Time.millisToPosix (86400000 * 400)) inUtc) [ Timeline.event "b" (Time.millisToPosix 86400000) "Later", Timeline.event "a" (Time.millisToPosix 1000) "Earlier" ] [ "1970-01-02 00:00", "1970-01-01 00:00" ]
+                            |> Expect.equal ( [ "1970-01-02 00:00", "1970-01-01 00:00" ], True )
+                    ]
+                    ()
+        , test "ungrouped, the days are those of the zone in the settings" <|
+            \_ ->
+                -- 22:30 and 23:30 UTC are 23:30 and 00:30 one hour to the east
+                ungrouped (Settings.withZone (Time.customZone 60 []) Settings.default)
+                    [ Timeline.event "b" (Time.millisToPosix (84600 * 1000)) "Later", Timeline.event "a" (Time.millisToPosix (81000 * 1000)) "Earlier" ]
+                    [ "2 Jan 00:30", "1 Jan 23:30" ]
+                    |> Expect.equal ( [ "2 Jan 00:30", "1 Jan 23:30" ], True )
         , test "there is a day group per day" <|
             \_ ->
                 Timeline.view [ Timeline.settings Settings.default ]
@@ -179,6 +203,35 @@ suite =
                     )
                     ()
         ]
+
+
+inUtc : Settings.Settings
+inUtc =
+    Settings.withZone Time.utc Settings.default
+
+
+{-| Those of the expected texts that the time cells of an ungrouped timeline show (in
+their place), and whether the time column is the wide one.
+-}
+ungrouped : Settings.Settings -> List (Timeline.Event Msg) -> List String -> ( List String, Bool )
+ungrouped settings list expected =
+    let
+        html =
+            Timeline.view [ Timeline.settings settings, Timeline.ungrouped ] list |> Query.fromHtml
+
+        shows index text =
+            html
+                |> Query.findAll [ Selector.class "klar-timeline__time" ]
+                |> Query.index index
+                |> Query.has [ Selector.exactText text ]
+                |> (==) Expect.pass
+    in
+    ( expected
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( index, text ) -> text == "" || shows index text)
+        |> List.map Tuple.second
+    , Query.has [ Selector.class "klar-timeline--dated" ] html == Expect.pass
+    )
 
 
 atTime : Time.Posix -> Settings.Settings

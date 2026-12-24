@@ -733,6 +733,36 @@ stackBelowTests =
                         [ Query.has [ Selector.classes [ "klar-splitter__frame", "klar-fill-rest" ] ]
                         , Query.find [ Selector.id "split" ] >> Query.hasNot [ Selector.class "klar-fill-rest" ]
                         ]
+        , test "stackedAsContent: the stacked panes are as high as their content, and a folded one is gone" <|
+            \_ ->
+                rendered { twoPanes | attributes = [ Splitter.height 640, Splitter.stackBelow 900, Splitter.stackedAsContent ] }
+                    |> Expect.all
+                        [ Query.has
+                            [ Selector.classes [ "klar-splitter__frame--below-900-content", "klar-splitter__frame--as-content", "klar-splitter__frame--sized" ]
+                            , Selector.attribute (Attr.attribute "style" "--klar-split-h:640px")
+                            ]
+                        , Query.hasNot [ Selector.class "klar-splitter__frame--below-900" ]
+                        , Query.find [ Selector.tag "style" ]
+                            >> Query.has
+                                [ Selector.text "@container klar-splitter (width < 900px){"
+                                , Selector.text ".klar-splitter__frame--below-900-content > .klar-splitter{position:relative;flex:none;flex-direction:column;"
+                                , Selector.text ".klar-splitter__frame--below-900-content > .klar-splitter > .klar-splitter__pane{flex:none;height:auto;"
+                                , Selector.text " > .klar-splitter__pane--folded{display:none}"
+                                , Selector.text " > .klar-splitter__separator{display:none}}"
+                                ]
+                        ]
+        , test "stackedAsContent with fillRest keeps no height in pixels, and does nothing without stackBelow" <|
+            \_ ->
+                Expect.all
+                    [ \m ->
+                        rendered { m | attributes = [ Splitter.height 640, Splitter.fillRest, Splitter.stackBelow 900, Splitter.stackedAsContent ] }
+                            |> Expect.all
+                                [ Query.has [ Selector.classes [ "klar-splitter__frame--as-content", "klar-fill-rest" ] ]
+                                , Query.hasNot [ Selector.class "klar-splitter__frame--sized" ]
+                                ]
+                    , \m -> rendered { m | attributes = [ Splitter.stackedAsContent ] } |> Expect.all [ Query.has [ Selector.id "split" ], Query.hasNot [ Selector.class "klar-splitter__frame" ] ]
+                    ]
+                    twoPanes
         , test "a stacked splitter, and a width of 0 or less, draw no frame" <|
             \_ ->
                 Expect.all

@@ -38,6 +38,18 @@ suite =
                         [ Query.hasNot [ Selector.attribute (Attr.attribute "id" "") ]
                         , Query.findAll [ Selector.attribute (Attr.attribute "aria-labelledby" "-title") ] >> Query.count (Expect.equal 0)
                         ]
+        , test "a card with an id takes focus from a command (Klar.focus), a card without one does not" <|
+            \_ ->
+                let
+                    card attributes =
+                        Card.view (Card.title "Recent activity" :: attributes) [ Html.text "content" ] |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ -> card [ Card.id "activity" ] |> Query.has [ Selector.attribute (Attr.tabindex -1) ]
+                    , \_ -> card [] |> Query.hasNot [ Selector.attribute (Attr.tabindex -1) ]
+                    , \_ -> card [ Card.id "" ] |> Query.hasNot [ Selector.attribute (Attr.tabindex -1) ]
+                    ]
+                    ()
         , test "an empty id is no id" <|
             \_ ->
                 Card.view [ Card.id "", Card.title "Recent activity" ] [ Html.text "content" ]

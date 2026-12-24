@@ -326,6 +326,27 @@ resourceTests =
                     week
                     |> Query.find [ cell 1 480 ]
                     |> Query.has [ S.class "klar-time-grid__cell--today", offPart, band (off ++ " 0% 50%, transparent 50% 100%") ]
+        , test "hours taken for minutes are drawn with a warning that says the unit" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        render [ TimeGrid.workingHours [ { days = weekdays, from = 8, to = 16 } ] ] week
+                            |> Query.find [ S.class "klar-time-grid__warning" ]
+                            |> Query.has [ S.text "TimeGrid.workingHours takes minutes: 8 * 60 is 08:00." ]
+                    , \_ ->
+                        render
+                            [ TimeGrid.resources Ids.string rooms
+                            , TimeGrid.resourceWorkingHours Ids.string [ { id = "r1", workingHours = [ { days = weekdays, from = 0, to = 24 } ] } ]
+                            ]
+                            week
+                            |> Query.find [ S.class "klar-time-grid__warning" ]
+                            |> Query.has [ S.text "TimeGrid.resourceWorkingHours takes minutes: 8 * 60 is 08:00." ]
+                    , \_ ->
+                        render [ TimeGrid.workingHours [ { days = weekdays, from = 0, to = 30 }, { days = weekdays, from = 480, to = 500 } ] ] week
+                            |> Query.findAll [ S.class "klar-time-grid__warning" ]
+                            |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         , test "without resources the resource hours are not used" <|
             \_ ->
                 render

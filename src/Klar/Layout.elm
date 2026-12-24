@@ -247,14 +247,24 @@ grow =
     Attribute (\config -> { config | grow = True })
 
 
-{-| Gives the element a fixed width in pixels, and lets it keep that width in a `row`
-(it does not grow or shrink), so that the part next to it can `grow`: a tree, a filter
-panel or a list beside the main area. On a screen narrower than the width it shrinks
-to the width of its parent. At least 16 pixels.
+{-| Gives the element a fixed width in pixels, in a `row`, a `stack` or a `grid`; its
+height is that of its content. On a screen narrower than the width it shrinks to the
+width of its parent. At least 16 pixels.
+
+In a `row` it does not grow or shrink, so that the part next to it can `grow`: a tree, a
+filter panel or a list beside the main area.
 
     Layout.row [ Layout.gap 4, Layout.alignStart ]
         [ Layout.stack [ Layout.width 240 ] [ locationTree ]
         , Layout.stack [ Layout.grow ] [ table ]
+        ]
+
+In a `stack` it is a narrow control at the start of the line, among children that are as
+wide as the stack:
+
+    Layout.stack [ Layout.gap 4 ]
+        [ Layout.stack [ Layout.width 320 ] [ warehouseSelect ]
+        , table
         ]
 
 -}

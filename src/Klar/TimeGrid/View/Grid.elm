@@ -88,17 +88,22 @@ viewHead frame =
         viewOneRowHead frame
 
 
-{-| The header of resources over more than one day: a sticky `rowgroup` of two rows,
+{-| The header with resources: a sticky `rowgroup` of two rows,
 the days (each a `columnheader` with `aria-colspan` over its resources, and
 `aria-colindex` so the columns line up for a screen reader) over the resources (one
 `columnheader` per column, `aria-colindex` from 2). The corner spans both rows
-(`aria-rowspan`). A day's first column is marked, so the days stand apart.
+(`aria-rowspan`). A day's first column is marked, so the days stand apart. The date of
+a single day stands once, at the start, and stays in view while its resources scroll
+sideways (`klar-time-grid__day-once`); every resource says it in its own name.
 -}
 viewSplitHead : Frame id msg -> Html msg
 viewSplitHead frame =
     let
         perDay =
             max 1 (List.length frame.config.resources)
+
+        oneDay =
+            List.length frame.days == 1
     in
     Html.div
         [ Attr.attribute "role" "rowgroup"
@@ -135,10 +140,17 @@ viewSplitHead frame =
                                     Just button ->
                                         -- the header's own name for the cells under it, not the button's;
                                         -- the button alone says the day in browse mode
-                                        ( Attr.attribute "aria-label" (Core.dayLabel frame.locale date), [ button ] )
+                                        ( Attr.attribute "aria-label" (Core.dayLabel frame.locale date), once [ button ] )
 
                                     Nothing ->
-                                        ( Internal.noAttr, dayParts ++ [ dayName ] )
+                                        ( Internal.noAttr, once dayParts ++ [ dayName ] )
+
+                            once parts =
+                                if oneDay then
+                                    [ Html.span [ Internal.cls [ "klar-time-grid__day-once" ] ] parts ]
+
+                                else
+                                    parts
                         in
                         Html.div
                             [ Attr.attribute "role" "columnheader"
@@ -147,6 +159,7 @@ viewSplitHead frame =
                             , Internal.cls
                                 [ "klar-time-grid__day"
                                 , "klar-time-grid__day--span"
+                                , flag oneDay "klar-time-grid__day--once"
                                 , flag isToday "klar-time-grid__day--today"
                                 ]
                             , Internal.styleVars [ ( "grid-column", "span " ++ String.fromInt perDay ) ]
@@ -186,6 +199,8 @@ visibleDay frame date =
     Locale.weekdayShort frame.locale (Date.weekday date) ++ " " ++ String.fromInt (Date.day date)
 
 
+{-| The header without resources: one row, a `columnheader` per day.
+-}
 viewOneRowHead : Frame id msg -> Html msg
 viewOneRowHead frame =
     Html.div [ Attr.attribute "id" (Core.headId frame.model.id), Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
@@ -205,19 +220,11 @@ viewOneRowHead frame =
                             ]
 
                         rest =
-                            [ case col.label of
-                                Just name ->
-                                    Html.span [ Internal.cls [ "klar-time-grid__resource" ], Attr.attribute "aria-hidden" "true" ] [ Html.text name ]
-
-                                Nothing ->
-                                    Html.text ""
-                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (columnLabel frame col) ]
-                            ]
+                            [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (columnLabel frame col) ] ]
                     in
                     case openDayButton frame.config frame.t { date = col.date, visible = visibleDay frame col.date, classes = [ "klar-time-grid__day-open" ], attributes = [], content = dayParts } of
                         Just button ->
-                            -- the header's own name for the cells under it, not the button's;
-                            -- in browse mode the button says the day and the resource follows it
+                            -- the header's own name for the cells under it, not the button's
                             Html.div
                                 [ Attr.attribute "role" "columnheader"
                                 , Attr.attribute "aria-label" (columnLabel frame col)
@@ -227,15 +234,7 @@ viewOneRowHead frame =
                                     ]
                                 , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
                                 ]
-                                (button
-                                    :: (case col.label of
-                                            Just name ->
-                                                [ Html.span [ Internal.cls [ "klar-time-grid__resource" ] ] [ Html.text name ] ]
-
-                                            Nothing ->
-                                                []
-                                       )
-                                )
+                                [ button ]
 
                         Nothing ->
                             Html.div

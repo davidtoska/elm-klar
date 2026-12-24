@@ -219,16 +219,16 @@ hoursTests =
                     |> Query.find [ role "columnheader", attr "aria-label" "Tuesday 15 December" ]
                     |> Query.findAll [ S.class "klar-sr-only" ]
                     |> Query.count (Expect.equal 0)
-        , test "a resource's name stays readable beside the button" <|
+        , test "over the resources of one day there is one button, and the resource says the day too" <|
             \_ ->
                 render settings
                     [ TimeGrid.resources Ids.string [ { id = "r1", label = "Room 1" } ], TimeGrid.onOpenDay OpenDay ]
                     (TimeGrid.setSpan TimeGrid.day week)
-                    |> Query.find [ role "columnheader", attr "aria-label" "Tuesday 15 December, Room 1" ]
-                    |> Query.find [ S.class "klar-time-grid__resource" ]
                     |> Expect.all
-                        [ Query.has [ S.text "Room 1" ]
-                        , Query.hasNot [ attr "aria-hidden" "true" ]
+                        [ Query.findAll [ S.class "klar-time-grid__day-open" ] >> Query.count (Expect.equal 1)
+                        , Query.find [ role "columnheader", attr "aria-label" "Tuesday 15 December" ] >> Query.has [ S.class "klar-time-grid__day-open" ]
+                        , Query.find [ role "columnheader", S.class "klar-time-grid__resource-head" ]
+                            >> Query.has [ S.text "Tuesday 15 December, ", S.text "Room 1" ]
                         ]
         , test "a click on a header sends its day" <|
             \_ ->

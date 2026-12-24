@@ -320,6 +320,15 @@ validWorking w =
     0 <= w.from && w.from < w.to && w.to <= 1440
 
 
+{-| An entry written in hours by mistake (8 to 16, as `TimeGrid.hours` takes them): a
+stretch of the first 24 minutes of the day, which nobody works. It is drawn as it says,
+with a warning.
+-}
+looksLikeHours : { days : List Time.Weekday, from : Int, to : Int } -> Bool
+looksLikeHours w =
+    validWorking w && w.to <= 24
+
+
 {-| The keys of `TimeGrid.resourceWorkingHours` that name no resource of
 `TimeGrid.resources`, and those named more than once (the first is used), for the
 warnings.
@@ -889,6 +898,7 @@ type alias Texts =
     , badHours : String
     , badWorkingHours : String
     , badResourceWorkingHours : String
+    , workingHoursInHours : String -> String
     , unknownWorkingResource : String
     , twiceWorkingResource : String
     , outsideWorkingHours : String
@@ -959,6 +969,10 @@ texts locale =
     , badResourceWorkingHours =
         pick "TimeGrid.resourceWorkingHours takes minutes of the day with 0 <= from < to <= 1440: an entry outside is left out."
             "TimeGrid.resourceWorkingHours tar minutter av døgnet med 0 <= from < to <= 1440: en oppføring utenfor er utelatt."
+    , workingHoursInHours =
+        \name ->
+            pick (name ++ " takes minutes: 8 * 60 is 08:00. An entry here ends within 24 minutes of midnight.")
+                (name ++ " tar minutter: 8 * 60 er 08:00. En oppføring her slutter innen 24 minutter etter midnatt.")
     , unknownWorkingResource =
         pick "TimeGrid.resourceWorkingHours names a resource that is not in TimeGrid.resources: its hours are not used."
             "TimeGrid.resourceWorkingHours nevner en ressurs som ikke er i TimeGrid.resources: arbeidstiden dens brukes ikke."

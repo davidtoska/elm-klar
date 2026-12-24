@@ -260,7 +260,12 @@
 .klar-splitter__frame > .klar-splitter {
   flex: 1 1 0px;
   height: auto;
-}/* A pane shares the room that is left by its size (--klar-grow is a number: the panes' numbers add up to 100). It starts at nothing and grows, so the share is exact; and it may be smaller than its content (min-width: 0), which a flex item does not allow by default - that is what makes a pane scroll instead of pushing the others out. */
+}/* Splitter.stackedAsContent: the frame follows its content once the panes are stacked (narrowRules), so a height given in pixels goes on the splitter inside it. With fillRest the wide splitter is taken out of the flow: it then asks for no height of its own, and the frame gets the room that is left. */
+.klar-splitter__frame--as-content { position: relative; }
+.klar-splitter__frame--as-content.klar-splitter__frame--sized { height: auto; }
+.klar-splitter__frame--as-content.klar-splitter__frame--sized > .klar-splitter { flex: none; height: var(--klar-split-h); }
+.klar-splitter__frame--as-content.klar-fill-rest { min-height: auto; }
+.klar-splitter__frame--as-content.klar-fill-rest > .klar-splitter { position: absolute; inset: 0; }/* A pane shares the room that is left by its size (--klar-grow is a number: the panes' numbers add up to 100). It starts at nothing and grows, so the share is exact; and it may be smaller than its content (min-width: 0), which a flex item does not allow by default - that is what makes a pane scroll instead of pushing the others out. */
 .klar-splitter__pane {/* Splitter.height sets --klar-split-h on the splitter or its frame; a splitter nested in a pane must not inherit it. */
   --klar-split-h: initial;
   position: relative;
