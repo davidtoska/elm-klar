@@ -13,7 +13,7 @@ Types: `Attribute`
 view : List (Attribute msg) -> Html msg
 
 -- Content
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = EmptyState.Setup.Attribute msg
 icon : Icon.Icon -> Attribute msg
 title : String -> Attribute msg
 description : String -> Attribute msg
@@ -77,7 +77,7 @@ optional actions.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = EmptyState.Setup.Attribute msg
 ```
 
 A setting of an empty state. Make them with the functions below and pass a

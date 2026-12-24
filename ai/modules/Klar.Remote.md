@@ -494,10 +494,13 @@ the kind, in the language of the component that draws it.
 withTitle : String -> Problem -> Problem
 ```
 
-Replaces the title of a problem.
+Replaces the title of a problem, and only the title: the ready-made explanation of
+the kind stays under it ("Your session has expired." for `unauthorized`). When that does
+not fit your title, replace it with `withDetail`; `withDetail ""` hides it.
 
     Remote.problem Remote.notFound
         |> Remote.withTitle "Order not found"
+        |> Remote.withDetail "It may have been deleted."
 
 ### `withDetail`
 

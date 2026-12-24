@@ -110,7 +110,7 @@ list of things to open, [Klar.ListItem](Klar.ListItem.md).
     viewOrder order =
         ListItem.content [ ListItem.secondary order.customer, ListItem.meta order.date ] order.number
 
-The list owns its rows: it makes the `ul` and the `li` of every row, gives every row
+The list owns its rows: it makes the list and the `li` of every row, gives every row
 the same height (from the `density`, so you never write a height or a style) and
 tells assistive technology which row of how many it is, although only the rows in
 view are on the page. `viewRow` only says what is inside a row, and the content
@@ -193,7 +193,7 @@ list :
     -> Html msg
 ```
 
-The list: `ul` and `li` of its own, a height from the `density`, the window of
+The list: a list of `li` rows of its own (a list box with `onSelect`), a height from the `density`, the window of
 rows in view, and the keys of a list box when there is an `onSelect`. `toMsg` wraps
 the list's messages into your own message type, `label` names the list for screen
 readers, `items` are all the rows (an `Array`, so that the slice in view is cheap to
@@ -427,8 +427,8 @@ overscan : Int -> Attribute msg
 ```
 
 How many rows are rendered above and below the visible ones, at least. The default
-is 6, so that fast scrolling does not show empty space. `view` and `viewGrouped` draw
-whole blocks of rows, so there are often more.
+is 6, so that fast scrolling does not show empty space. The list draws whole blocks of
+rows, so there are often more.
 
 ## Scrolling
 

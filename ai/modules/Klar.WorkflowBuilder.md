@@ -42,7 +42,9 @@ Do not use when: following an executing instance; use `Klar.WorkflowRun`.
 The application owns the definition, selection and new identifiers. Changes are
 emitted as a complete proposed definition. The editor never repairs invalid
 input; validation remains visible and execution can be blocked by the host.
-Connection labels, endpoints and loop budgets are editable in the inspector.
+Connection labels, endpoints and loop budgets are editable in the inspector. A connection
+with an empty label (the only way out of a step, see `Workflow.edge`) is drawn as its
+destination alone.
 
 ### `Attribute`
 

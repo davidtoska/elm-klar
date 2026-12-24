@@ -24,6 +24,7 @@ type Quorum  -- opaque: no constructors are exposed
 flow : List (Step approver) -> Flow approver
 step : String -> Quorum -> Approver approver -> List (Approver approver) -> Step approver
 withDue : Time.Posix -> Step approver -> Step approver
+withDueDate : Date.Date -> Step approver -> Step approver
 overriddenBy : approver -> Decision -> Step approver -> Step approver
 all : Quorum
 any : Quorum
@@ -258,7 +259,7 @@ step that person in place of the role (`approver (Person grace) (approved ...)`)
 shows its title as a heading (`headingLevel`, `h3` by default), its status as an icon
 and in words (never in colour alone), its rule ("All must approve", "Any one of 2 must
 approve", "1 of 2 approved"), its approvers with their decision, the time and the comment,
-and a due time. Only the approvers of the step being decided are "Pending": on a step that
+and when it is due. Only the approvers of the step being decided are "Pending": on a step that
 is decided the others are "Not needed", on a step that waits they are "Not asked yet", and
 on a step that is not reached "Not reached". The current step is marked with
 `aria-current="step"` and drawn stronger. A line above the steps says where the flow stands,
@@ -268,9 +269,9 @@ announced. The layout is vertical, or `horizontal` for a wide, short strip, whic
 scrolled with the keyboard. A person listed twice in a step counts once: the first entry
 is kept.
 
-**Overdue.** Give the step a due time (`withDue`) and the flow the `settings` with
-the time now (`Settings.withNow`), and an unfinished current step past its due time says
-"Overdue". The component never reads the clock itself: keep the settings in your model
+**Overdue.** Give the step a due time (`withDue`) or a due day (`withDueDate`) and the
+flow the `settings` with the time now (`Settings.withNow`), and an unfinished current step
+past its due time, or on a day after its due day, says "Overdue". The component never reads the clock itself: keep the settings in your model
 and update the time, for example with `Time.every`.
 
 **Deciding.** When `viewer` is one of the approvers who still has to decide on the
@@ -288,6 +289,20 @@ buttons are still there with the focus on them, so the viewer can try again. Whe
 success, reload the flow: the buttons leave with the new decision, and the focus with them
 (it would fall to the page body and a screen reader would say nothing), so give the flow an
 `id` and call `Klar.focus` with it in the same `update`.
+
+With an `id` on the flow the buttons have ids of their own: `<id>-approve`, `<id>-return`
+and `<id>-reject`. Name the one that was pressed as the opener of the dialog that asks for
+the reason ([Klar.ConfirmDialog](Klar.ConfirmDialog.md), [Klar.Modal](Klar.Modal.md)), so that
+Cancel and Escape give the focus back to it. (When the decision is sent, the buttons go
+away: focus the flow, as above.)
+
+    -- ApprovalFlow.id "credit-note-approval", ApprovalFlow.onReject AskWhyRejected
+    AskWhyRejected ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.open "credit-note-approval-reject" model.rejectDialog
+        in
+        ( { model | rejectDialog = dialog }, Cmd.map RejectDialogMsg cmd )
 
 **Remote data.** `viewRemote` draws a skeleton while the flow loads and the problem with
 "Try again" (`onRetry`) when it failed. Data that is `Kept` stays: dimmed and `aria-busy`
@@ -410,7 +425,29 @@ withDue : Time.Posix -> Step approver -> Step approver
 
 The time by which the step should be decided. It is shown on a step that is
 in progress or waiting, and marks the current step "Overdue" once the time now of
-the `settings` (`Settings.now`) is later. Without it a step has no deadline.
+the `settings` (`Settings.now`) is later. It is shown as a date and a time, in the zone of
+the `settings`. For a step that is due on a day, with no time, use `withDueDate`; of the
+two the last one wins. Without either a step has no deadline.
+
+### `withDueDate`
+
+```elm
+withDueDate : Date.Date -> Step approver -> Step approver
+```
+
+The day by which the step should be decided, for a deadline that has no time of day.
+It is shown as the date alone, in the language of the `settings` ("Due 2026-06-17", "Frist
+17.06.2026"), on a step that is in progress or waiting. The whole day counts: the current
+step is "Overdue" from the day after, by the day today of the `settings`
+(`Settings.today`, so in their zone). Of `withDue` and `withDueDate` the last one wins.
+
+    import Klar.ApprovalFlow as ApprovalFlow
+    import Klar.Date exposing (Date)
+
+    leaveStep : Date -> ApprovalFlow.Step String
+    leaveStep lastDay =
+        ApprovalFlow.step "Manager" ApprovalFlow.all (ApprovalFlow.approver "Ada" ApprovalFlow.pending) []
+            |> ApprovalFlow.withDueDate lastDay
 
 ### `overriddenBy`
 
@@ -900,4 +937,6 @@ id : String -> Attribute approver msg
 The DOM id of the flow, which must be unique on the page. It is on the flow in every
 state (loading, failed, empty, the steps), and the flow can then take focus
 (`tabindex` -1), so `Klar.focus` finds it after "Try again" and after a decision, when the
-buttons that had the focus are gone. There is no id by default.
+buttons that had the focus are gone. It also gives the decide buttons their ids,
+`<id>-approve`, `<id>-return` and `<id>-reject`, to name as the opener of a dialog (see
+"Deciding" above). There is no id by default, and then the buttons have none.

@@ -60,6 +60,9 @@ actions and checkboxes are never nested in that button or link.
 Records and ids must be unique within the list. Ordering and paging belong to the
 application; this component never truncates the supplied records.
 
+With `selection` or `onLoadMore` a bar above the cards says how many are loaded.
+Without them the cards stand alone, and the count is there for screen readers only.
+
 Every remote state is drawn, including empty retained data, refresh and failed
 refresh with retry. Give the region a surrounding focus target and use
 `Klar.focus` in its retry handler when the retry button would disappear.

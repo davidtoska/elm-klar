@@ -373,7 +373,7 @@ primary action goes last. The footer is only shown when `footer` or
 [Klar.Form.Layout](Klar.Form.Layout.md) draws, so a `Button.submit` there submits nothing. Put
 the save button in the footer with `Button.onClick Save` (the message your `onSubmit` also
 sends; Enter in a field still submits), or draw the form's own `FormLayout.actions` inside
-the body and give the drawer no footer.
+the body and give the drawer no footer. Toasts keep clear of both.
 
 ### `footerStart`
 

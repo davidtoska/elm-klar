@@ -21,6 +21,7 @@ type Column columnId card  -- opaque: no constructors are exposed
 type Limit  -- opaque: no constructors are exposed
 column : columnId -> String -> List card -> Column columnId card
 remoteColumn : columnId -> String -> Remote.Remote (List card) -> Column columnId card
+columnId : Column columnId card -> columnId
 cards : Column columnId card -> List card
 limit : Int -> Maybe Limit
 withLimit : Limit -> Column columnId card -> Column columnId card
@@ -79,13 +80,32 @@ limits and keyboard operation that does not depend on dragging.
 
 Use when: work moves between stages and the order inside a stage matters.
 Do not use when: one list only needs reordering; use `Klar.Sortable`, or `Klar.WorkQueue` for reviewing one record beside its details.
-Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
+Quick path: `column`, `init`, `update`, `move`, `applyMove`, `columnId`, `cards`, `view`
+
+Keep your records in the model and build the columns from them where they are needed:
 
     import Klar.Kanban as Kanban
+    import Klar.Locale as Locale exposing (Locale)
 
-    -- model: board : Kanban.State, columns : List (Kanban.Column StageId Order)
-    --        moveProblem : Maybe Kanban.Problem
+    -- type alias Order = { id : OrderId, number : String, stage : Stage }
+    -- model: board : Kanban.State, orders : List Order, moveProblem : Maybe Kanban.Problem
     -- init: Kanban.init "orders-board"
+    boardColumns : Locale -> List Order -> List (Kanban.Column Stage Order)
+    boardColumns locale orders =
+        [ ( Received, Locale.pick locale { en = "Received", nb = "Mottatt" } )
+        , ( Packing, Locale.pick locale { en = "Packing", nb = "Pakkes" } )
+        , ( Shipped, Locale.pick locale { en = "Shipped", nb = "Sendt" } )
+        ]
+            |> List.map (\( stage, title ) -> Kanban.column stage title (List.filter (\order -> order.stage == stage) orders))
+
+    -- the records as they stand on the board: each with the stage of its column, and the
+    -- order inside a stage is the order of the list
+    boardOrders : List (Kanban.Column Stage Order) -> List Order
+    boardOrders columns =
+        List.concatMap
+            (\column -> List.map (\order -> { order | stage = Kanban.columnId column }) (Kanban.cards column))
+            columns
+
     BoardMsg inner ->
         let
             ( board, cmd ) =
@@ -96,9 +116,9 @@ Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
         in
         case Kanban.move orderIds stageIds model.board board of
             Just change ->
-                case Kanban.applyMove orderIds stageIds .id change model.columns of
+                case Kanban.applyMove orderIds stageIds .id change (boardColumns (Settings.locale model.settings) model.orders) of
                     Ok columns ->
-                        ( { next | columns = columns, moveProblem = Nothing }, Cmd.map BoardMsg cmd )
+                        ( { next | orders = boardOrders columns, moveProblem = Nothing }, Cmd.map BoardMsg cmd )
 
                     Err problem ->
                         ( { next | moveProblem = Just problem }, Cmd.map BoardMsg cmd )
@@ -107,18 +127,27 @@ Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
                 ( next, Cmd.map BoardMsg cmd )
 
     -- view:
-    Kanban.view BoardMsg []
-        { label = "Order fulfilment", columns = Remote.Loaded model.columns
+    Kanban.view BoardMsg [ Kanban.settings model.settings ]
+        { label = "Order fulfilment"
+        , columns = Remote.Loaded (boardColumns (Settings.locale model.settings) model.orders)
         , columnIds = stageIds, cardIds = orderIds, cardId = .id
         , title = .number, content = viewOrderSummary
         }
         model.board
 
+`boardOrders` holds the records of the board and no others: when the page shows only some
+of them (a filter, a stage without a column), set the stage of the moved record alone,
+`{ order | stage = Kanban.target change }`. When the order inside a stage is not yours to
+keep (a date, a priority), that is enough too: sort the records where you build the columns.
+
+Keep the columns in the model instead when the server sends the board as columns, or when
+the columns load on their own (`remoteColumn`): the result of `applyMove` is then the new
+columns, stored as it is, and `replaceCard` changes one card.
+
 The stage titles are not kept in the `State`: the board reads them from the columns you
-pass to `view` on every render, so build the columns in your `view` from the current
-language (`Kanban.column Todo (Locale.pick locale { en = "To do", nb = "Å gjøre" }) cards`,
-with the locale of your `Settings`) and a language switch changes every heading, count,
-button name and status message at once, with no re-init. Only the ids are stored.
+pass to `view` on every render, so with columns built in the view a language switch changes
+every heading, count, button name and status message at once, with no re-init. Only the ids
+are stored.
 
 Make columns with `column`; `limit` validates a non-negative capacity and `withLimit`
 attaches it. A full column refuses incoming cards, while cards already there may
@@ -168,18 +197,18 @@ Keep the command from `update`: it restores focus to the moved card after a loca
 move.
 
 Saving a move on a server (the server confirms or refuses it): apply the `Move` at once,
-keep the columns and the `Move` from before, send the request, and put the columns back
+keep the records and the `Move` from before, send the request, and put the records back
 if the server refuses. Give the board the save of each card with `saves` (the same
 [Klar.Remote](Klar.Remote.md) `()` as `DataGrid.saves`). While the request is on its way the
 card stands in its new place marked "saving" (`aria-busy`, a clock, dashed), so the
 person sees the result and knows it is not settled; a polite line counts the cards. When
-the server confirms, put its copy of the card in place with `replaceCard` (a new version
-or status; `applyMove` moves your record as it was). When it refuses, the card goes
+the server confirms, put its copy of the record in the place of yours (a new version or
+status; with columns in the model, `replaceCard` does it). When it refuses, the card goes
 back, marked "not saved" with the server's problem (`Remote.withDetail`) and
-"Try again" (`onRetrySave`). Applying the kept `Move` again works, as the columns are
+"Try again" (`onRetrySave`). Applying the kept `Move` again works, as the records are
 back to what it was made against. If the board changed in the meantime (a refresh,
 another move), `applyMove` returns a `Problem`: do not retry; drop the kept move and its
-save (`NotAsked`), keep the columns the refresh gave, and show `problemText` instead.
+save (`NotAsked`), keep the records the refresh gave, and show `problemText` instead.
 Moves the server would always refuse belong in `validateMove`, so they are refused with
 a reason before they are sent. When the card goes back, call `focusCard` with the board
 as it is now: its move button is drawn anew in the old stage, and focus that was on it
@@ -188,21 +217,29 @@ would fall to the page. If the person has put the focus elsewhere since the requ
 no longer the last (a later move, a retry, or a refresh that dropped the kept move):
 putting `before` back then would undo newer work.
 
-    -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
+    -- model: before : List Order, pending : Maybe (Kanban.Move OrderId Stage)
     --        moveSave : Remote (), saveRound : Int
     -- Ok columns from applyMove (saveMove answers with SavedMove (model.saveRound + 1)):
-    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading, saveRound = model.saveRound + 1 }
+    ( { next | orders = boardOrders columns, before = model.orders, pending = Just change, moveSave = Remote.Loading, saveRound = model.saveRound + 1 }
     , saveMove (model.saveRound + 1) change
     )
 
     -- SavedMove round result, result : Result Remote.Problem Order. An older round: ( model, Cmd.none ).
-    -- On Ok the server's copy of the card replaces yours (in the same place); on Err the
+    -- On Ok the server's copy of the order replaces yours (in the same place); on Err the
     -- card goes back to where it was, marked "not saved"
     ( { model
-        | columns =
+        | orders =
             case result of
-                Ok order ->
-                    Kanban.replaceCard orderIds .id order model.columns
+                Ok saved ->
+                    List.map
+                        (\order ->
+                            if order.id == saved.id then
+                                saved
+
+                            else
+                                order
+                        )
+                        model.orders
 
                 Err _ ->
                     model.before
@@ -216,7 +253,7 @@ putting `before` back then would undo newer work.
             Cmd.none
     )
 
-    -- RetryMove _: apply model.pending to model.columns again and send it as a new round,
+    -- RetryMove _: apply model.pending to the board again and send it as a new round,
     -- with moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
     -- view:
     Kanban.saves
@@ -317,6 +354,17 @@ refreshed takes part in moves. `withLimit` works the same; the limit is shown, b
 column without cards is never "full".
 
     Kanban.remoteColumn Shipped "Shipped" model.shipped
+
+### `columnId`
+
+```elm
+columnId : Column columnId card -> columnId
+```
+
+The id of a stage: with `cards`, what `applyMove` made of the board, to write each
+record's stage back where the records are kept on their own.
+
+    column |> Kanban.cards |> List.map (\order -> { order | stage = Kanban.columnId column })
 
 ### `cards`
 

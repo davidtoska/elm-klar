@@ -46,6 +46,21 @@ gallery first used. If you built against a source checkout, change these before 
 - The rows of `VirtualList.view` and `viewGrouped` stand inside block elements with
   `role="presentation"`: a test or a stylesheet that expects rows as direct children of the
   list must look one level deeper.
+- The root of `VirtualList.list` is a `div` with the role (`list` or `listbox`), and its `li`
+  rows stand in `ul` blocks with `role="presentation"`: look one level deeper here too.
+- The button of a `Table` that empties the selection is named "Clear selection" ("Fjern
+  valg") instead of "Cancel" ("Avbryt").
+- A field in a form row shows only its own label ("Debit"); the row ("Line 2, ") is visually
+  hidden text in the same label, so the accessible name is still "Line 2, Debit".
+- An overlay that closes leaves the focus where the same update sent it. An open dialog or
+  popover has a hidden element `<id>-lookout` for this, which stays after the first close,
+  and the page has one `klar-page-lookout`: a test that counts the children of an overlay host
+  finds one more.
+- A `DataGrid` stops the keydown that starts an edit, makes a range or is refused by a
+  read-only cell, so a key listener of your own on the page no longer sees it.
+- `Workflow.validate` accepts a blank label on the only way out of a step that is not a
+  decision, and `Workflow.Engine.choose ""` follows it with the outcome "completed".
+- `CardList` draws its count bar only with a selection or `onLoadMore`.
 - A `Card` with an id can take focus (`tabindex="-1"`), so `Klar.focus` works on it.
 - `Timeline.ungrouped` shows dates when the events span more than one day, and a one-day
   `TimeGrid` with resources has two header rows (its `aria-rowcount` is one higher).
@@ -119,6 +134,17 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Foundations and components
 
+- New from the last round with the example applications and the AI trials: `Kanban.columnId`
+  (read the stage of a record from its column after `applyMove`), `ApprovalFlow.withDueDate`
+  (due on a day, overdue from the day after), `WorkQueue.emptyState` (an empty queue in your own words) and
+  `AiReview.notAi` (proposals no model made). `ApprovalFlow.id` also gives the buttons the ids
+  `<id>-approve`, `<id>-return` and `<id>-reject`, the openers of a dialog that asks for a
+  reason. `WorkflowRun` says the outcomes "completed" and "failed" in the reader's language.
+- Fixed in overlays: toasts never cover the title, the close button, the first field or the
+  footer of a dialog, nor a `FormLayout.actions` row at the end of its body; a page in an
+  `AppShell` no longer jumps 10 pixels when a dialog opens; a brand of your own Html is cut
+  off before the buttons of the bar. A click on a row of `VirtualList.list` that falls across
+  a redraw after a scroll is no longer lost.
 - New from the ten example applications: `Splitter.stackedAsContent` (stacked panes as high
   as their content), `DataGrid.width` (the width of one column), `Format.monthYear` ("October
   2026"), `Shortcut.map`, `Toast.onDismiss` (the user closed the toast, not the clock) and
@@ -339,6 +365,13 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Tables and data grid
 
+- `Table.maybeInt` is a column of whole numbers that may be missing: a dash that sorts last both
+  ways, is an empty field in the CSV export and is left out of ranges and footers.
+- `DataGrid.moneyIn` is an amount in the currency of its row, and `DataGrid.computedMoney` an
+  amount worked out from the row as it is being edited. Both have one footer total for each
+  currency. A changed currency reads a typed text again and never converts an amount.
+- Keys typed into a `DataGrid` faster than it is drawn do what they do with a pause between them:
+  19, Enter, 46 (or 19, Tab, 46) fills two cells, also right after a paste or a cut.
 - `Table.noMatchState` words the state shown when a search or filter hides every row
   ("Clear search and filters" stays). A table ignores messages with another table's id,
   so a message routed to it by a page switch cannot break its update.
@@ -527,6 +560,18 @@ gallery first used. If you built against a source checkout, change these before 
 - The built client is sent gzipped with an `ETag`, so an unchanged file is a 304.
 - The new package `klar-go/klartest` lists the routes no test calls (`Hits`) and the tables a
   list reads from end to end (`Scans`).
+- `Ctx.AuditIn` writes an audit row in the log of a tenant the route learns of on the way, for a
+  platform route that creates or closes one.
+- A path with a dot that is no file (`/users/ada@example.com`) is `index.html` when a browser
+  opens it as a page (its Accept names `text/html`); a script, an image or a fetch still gets
+  the 404.
+- `Open` takes over an application's own `schema_migrations` with the versions 1 to n and
+  rebuilds it in the package's shape. Any other shape (a gap, an unknown column, a version that
+  is no whole number) is an error that says what was found; before, a gap could make it skip a
+  migration.
+- The package documentation has recipes for lists that scroll, acting for someone else, the
+  security policy of the page and `ANALYZE`; `website/HTTP.md` has the Elm side of klar-go as
+  one module.
 
 ### Performance
 

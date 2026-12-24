@@ -41,6 +41,7 @@ onSubmit : (List (Decision id) -> msg) -> Attribute id msg
 saving : Bool -> Attribute id msg
 errorMaybe : Maybe String -> Attribute id msg
 discussion : (id -> String -> Html msg) -> Attribute id msg
+notAi : Attribute id msg
 onRetry : msg -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
@@ -88,7 +89,9 @@ ignore late responses. Reset when changing case or tenant, even with identical i
 evidence beside each statement. Its callback receives id and revision; store threads
 by both so a comment never silently moves to a revised statement. Source excerpts
 are plain text and URLs are checked. Evidence is supplied by the application; the
-component does not verify claims or manufacture confidence scores. All proposal
+component does not verify claims or manufacture confidence scores. Every proposal is
+labelled "AI proposal"; for proposals that no model made (from rules, a lookup, an import)
+say `notAi`. All proposal
 text is shown in full as plain text, including unusually long values.
 
 ### `view`
@@ -261,6 +264,23 @@ discussion : (id -> String -> Html msg) -> Attribute id msg
 
 Content beneath each proposal, receiving its application id and revision.
 Use a separate CommentThread state for each pair. Absent by default.
+
+### `notAi`
+
+```elm
+notAi : Attribute id msg
+```
+
+Says that no model made these proposals: the built-in text calls them "Proposal" and
+not "AI proposal" ("Forslag", not "AI-forslag"), on each card, when there are none and
+while they load. Only for proposals made without a model, such as those of your own rules or
+an import. A proposal from a model must say so, which is the default, also when a rule
+chose which ones to show; for a mix, leave this out or draw two reviews.
+
+    Review.view ReviewMsg
+        [ Review.notAi, Review.onSubmit SaveDecisions ]
+        { label = "Review suggested corrections", ids = proposalIds, proposals = model.proposals }
+        model.review
 
 ### `onRetry`
 

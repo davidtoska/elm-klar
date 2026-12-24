@@ -217,6 +217,34 @@ Make fields with the functions below, one for each kind of value. The getter of
 a number or date field returns a `Maybe`: `Nothing` means that the row has no
 value.
 
+**Labels in several languages.** When the application has more than one language, make the
+fields a function of the `Locale` and call it in `view`, where they are shown:
+
+    fields : Locale -> List (Rule.Field Order)
+    fields locale =
+        [ Rule.textField "country" (Locale.pick locale { en = "Country", nb = "Land" }) .country
+        , Rule.choiceField "status" "Status" (statuses locale) .status
+        ]
+
+    statuses : Locale -> List Rule.Choice
+    statuses locale =
+        [ { value = "open", label = Locale.pick locale { en = "Open", nb = "Åpen" } }
+        , { value = "paid", label = Locale.pick locale { en = "Paid", nb = "Betalt" } }
+        ]
+
+    -- in view
+    FilterBar.view FilterMsg
+        [ FilterBar.fields (fields (Settings.locale model.settings))
+        , FilterBar.settings model.settings
+        ]
+        model.filters
+
+A stored rule and the server know only the ids (`"status"`) and the values of the choices
+(`"open"`), never a label: keep them the same in every language. What shows no text
+(`matches`, `settled`, `valuesOf`, `conditionsOn`) therefore gives the same answer with the
+fields of any language, such as `fields Locale.en`; `describe` and `validate` write text, so
+give them the fields and the `Locale` of the user.
+
 ### `Field`
 
 ```elm

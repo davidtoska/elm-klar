@@ -1085,9 +1085,9 @@
         "build"
       ],
       "related": [
+        "Klar.Form",
         "Klar.Validate",
         "Klar.Date",
-        "Klar.Form",
         "Klar.Money",
         "Klar.Recurrence",
         "Klar.Rule"
@@ -3385,8 +3385,8 @@
         "Klar.Avatar",
         "Klar.Badge",
         "Klar.BulkBar",
-        "Klar.FilterBar",
-        "Klar.ServerList"
+        "Klar.EmptyState",
+        "Klar.FilterBar"
       ],
       "keywords": [
         "work queue",
@@ -3421,8 +3421,8 @@
         "layer"
       ],
       "related": [
-        "Klar.AppShell",
         "Klar.Modal",
+        "Klar.AppShell",
         "Klar.CommandPalette",
         "Klar.ConfirmDialog",
         "Klar.Drawer",
@@ -3698,8 +3698,8 @@
         "toggle"
       ],
       "related": [
-        "Klar.Locale",
         "Klar.Modal",
+        "Klar.Locale",
         "Klar.Overlay"
       ],
       "keywords": [
@@ -4418,17 +4418,19 @@
         "update",
         "move",
         "applyMove",
+        "columnId",
+        "cards",
         "view"
       ],
       "mainFunctions": [
         "view",
         "column",
         "remoteColumn",
+        "columnId",
         "cards",
         "limit",
         "withLimit",
-        "withTotalCount",
-        "init"
+        "withTotalCount"
       ],
       "related": [
         "Klar.Remote"
@@ -5025,15 +5027,17 @@
         "flow",
         "step",
         "withDue",
+        "withDueDate",
         "overriddenBy",
-        "all",
-        "any"
+        "all"
       ],
       "related": [
         "Klar.Stepper",
         "Klar.Timeline",
+        "Klar.ConfirmDialog",
         "Klar.Format",
-        "Klar.Locale"
+        "Klar.Locale",
+        "Klar.Modal"
       ],
       "keywords": [
         "approval flow",

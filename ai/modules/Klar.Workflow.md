@@ -68,12 +68,13 @@ Do not use when: only a form's progress is needed; use `Klar.Stepper`.
             , Workflow.node "done" Workflow.output "Deliver artwork"
             ]
         , edges =
-            [ Workflow.edge "brief" "draw" "Continue"
-            , Workflow.edge "draw" "done" "Continue"
+            [ Workflow.edge "brief" "draw" ""
+            , Workflow.edge "draw" "done" ""
             ]
         }
 
-The list of nodes is the visual order. Every connection is explicit. A return
+The list of nodes is the visual order. Every connection is explicit. It needs a label only
+where there is something to choose between (see `edge`). A return
 must have a positive traversal limit; this makes every accepted cycle bounded.
 Definitions are plain data, suitable for encoding in your own API.
 
@@ -122,7 +123,7 @@ An empty input binding means that no named input is required.
 type alias Edge id = { from : id, to : id, label : String, maxVisits : Maybe Int }
 ```
 
-An explicitly labelled transition. `maxVisits` limits traversals of this edge,
+A transition. The `label` may be empty on the only way out of a step (see `edge`). `maxVisits` limits traversals of this edge,
 not attempts at the destination. `Nothing` is only valid for forward edges.
 
 ### `Kind`
@@ -155,7 +156,18 @@ Standard node with blank instructions and bindings and a two-second wait.
 edge : id -> id -> String -> Edge id
 ```
 
-A forward transition, chosen by its unique label at a branch.
+A forward transition: from, to and the label. Where a step has two or more ways out, and
+on a `decision`, each needs a label of its own ("Approve", "Reject"), since the label is what a
+person or your server chooses. The only way out of any other step can have an empty label:
+nothing is chosen there, and the builder and the runner then show the destination alone.
+
+    [ Workflow.edge "brief" "review" ""
+    , Workflow.edge "review" "done" "Approve"
+    , Workflow.loop 2 "review" "brief" "Ask for more"
+    ]
+
+A person's step (`human`, `task`) with one unlabelled way out goes on with
+`Engine.choose ""`, so give the button for it a text of your own.
 
 ### `loop`
 
@@ -163,7 +175,8 @@ A forward transition, chosen by its unique label at a branch.
 loop : Int -> id -> id -> String -> Edge id
 ```
 
-A bounded return. Invalid limits remain visible to `validate`.
+A bounded return: the limit, from, to and the label, which follows the same rule as that
+of `edge`. Invalid limits remain visible to `validate`.
 
 ### `input`
 
@@ -259,7 +272,9 @@ Icon matching the standard kind.
 validate : Definition id -> List (Issue id)
 ```
 
-Check start/end nodes, reachability, labels, bindings and bounded cycles.
+Check start/end nodes, reachability, labels, bindings and bounded cycles. Labels must be
+unique and nonempty where a step has two or more ways out and on a `decision`; the only way
+out of another step may have an empty one.
 No repair or clamping is performed. An empty list means the design is executable.
 
 ### `issueText`

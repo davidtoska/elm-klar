@@ -136,14 +136,18 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     stack stands above the place that row has at the bottom of the window, so Save can
     be pressed. Any other button in that corner is under a toast while it shows: say
     "saved" on the page (`FormLayout.status`) when the next click is likely there.
-  - While a dialog is open: the top of the window, in the middle. It never reaches below
-    the middle of the window (more toasts scroll), so it never covers the footer buttons
-    of a `Modal` or a `ConfirmDialog`. On a phone the title and the close
-    button stay free too: the stack is under the header of a dialog that starts near the
-    top of the window, and above a small dialog in the middle of it (in browsers without
-    CSS anchor positioning it always starts 72px from the top).
-  - Beside a drawer: the bottom of the other side of the window. On a phone, where the
-    drawer fills the window, as for a dialog.
+  - While a `Modal`, a `ConfirmDialog` or a `Drawer` is open: never over its title, its
+    close button, its first field or its footer, at any width. The stack takes the
+    first of these places that has room: beside the dialog, at the bottom of the
+    window (of the side a drawer leaves free), narrowed to 280px if need be; above a
+    small dialog; or over the end of the dialog's body, just above the footer, where
+    it can cover what is written there until it goes. In a dialog without a footer
+    the row of `FormLayout.actions` at the end of the body stays free in the same
+    way; a button there that is not in such a row does not. More toasts than fit
+    scroll. In a low window (a phone on its side), and in a browser without CSS
+    anchor positioning, the dialog moves down while there are toasts, and they
+    stand above it.
+  - While the command palette is open: the top of the window, in the middle.
 
 It becomes the last stop of the dialog's
 `Tab` loop: after the footer, `Tab` goes through the toasts (the action and the

@@ -256,4 +256,6 @@ event whose button went away or was disabled (`StateMachine.id`), after a save t
 a switch or a checkbox, or on the next tag after one was removed. Dialogs, drawers, the
 palette, the shell and the table move focus themselves; never call it to focus the dialog
 itself. When a dialog's opener is gone after a confirmed change, batch the dialog's `close`
-with `Klar.focus` on the region that replaced it.
+with `Klar.focus` on the region that replaced it, in any order: a dialog, a drawer or a
+popover that closes gives focus back only when focus is not on an element outside it already
+([`Modal.close`](Klar.Modal.md#close)).

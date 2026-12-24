@@ -77,10 +77,12 @@ forget one:
     opened by a route change, or by a command from the palette, returns focus to the
     row the user came from without being told. When nothing is known (the
     shortcut was pressed with focus on `body`), focus goes to the start of the page
-    content, so the next `Tab` does not start at the top of the window.
-  - **The toasts stay reachable.** While a dialog is open they move to the top of
-    the window, or to the bottom of the side that a drawer leaves free (they never
-    cover the footer buttons, the title or the close button), and are the last stop of the
+    content, so the next `Tab` does not start at the top of the window. Focus that the
+    application moved in the same update stays where it put it
+    ([`Modal.close`](Klar.Modal.md#close)).
+  - **The toasts stay reachable.** While a dialog is open they stand beside it,
+    above it or over the end of its body (they never cover the title, the close
+    button, the first field or the footer), and are the last stop of the
     `Tab` loop of the dialog: after the footer, `Tab` goes through the buttons of
     the toasts and then back to the first element of the dialog.
 

@@ -43,6 +43,7 @@ onLoadMore : msg -> Attribute record id msg
 loadingMore : Bool -> Attribute record id msg
 totalCount : Int -> Attribute record id msg
 onRetry : msg -> Attribute record id msg
+emptyState : List (EmptyState.Attribute msg) -> Attribute record id msg
 settings : Settings.Settings -> Attribute record id msg
 ```
 
@@ -111,7 +112,8 @@ the list for the detail pane. Search matches loaded titles, summaries, `meta` te
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
-states, including retained empty data, are drawn.
+states, including retained empty data, are drawn; say what an empty queue means here
+("Nothing waits for you") with `emptyState`.
 
 **Opening a record.** Selecting a row already shows its `detail` beside the list,
 so most queues need nothing more. When a record also has a page or a drawer of its
@@ -619,6 +621,33 @@ onRetry : msg -> Attribute record id msg
 ```
 
 Retry for initial failures and failed refreshes. Absent by default.
+
+### `emptyState`
+
+```elm
+emptyState : List (EmptyState.Attribute msg) -> Attribute record id msg
+```
+
+Changes the empty state of a queue that loaded with no records (titled "Queue is
+empty" by default): say what an empty queue means here, and what to do next. The
+attributes are those of [Klar.EmptyState](Klar.EmptyState.md), applied after the built-in
+ones, so yours win, as with `Table.emptyState`. The title is also what a screen reader
+hears when the last record leaves the queue.
+
+    import Klar.EmptyState as EmptyState
+    import Klar.Icon as Icon
+    import Klar.WorkQueue as WorkQueue
+
+    nothingWaits : WorkQueue.Attribute record id msg
+    nothingWaits =
+        WorkQueue.emptyState
+            [ EmptyState.icon Icon.checkCircle
+            , EmptyState.title "Nothing waits for you"
+            , EmptyState.description "New requests from your team show up here."
+            ]
+
+It is never drawn while the queue loads or has failed, nor for a search that matches
+nothing ("No matches in loaded queue").
 
 ### `settings`
 

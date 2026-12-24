@@ -152,9 +152,11 @@ and 401, saved views, and when plain `Table.server` is enough) is
     import Html exposing (Html)
     import Klar.FilterBar as FilterBar
     import Klar.Ids as Ids
+    import Klar.Locale as Locale exposing (Locale)
     import Klar.Rule as Rule
     import Klar.SavedViews as SavedViews
     import Klar.ServerList as ServerList
+    import Klar.Settings as Settings exposing (Settings)
     import Klar.Table as Table
     import Process
     import Task
@@ -163,37 +165,38 @@ and 401, saved views, and when plain `Table.server` is enough) is
         { id : String, customer : String, status : String }
 
     type alias Model =
-        { orders : ServerList.State String Order }
+        { settings : Settings, orders : ServerList.State String Order }
 
     type Msg
         = OrdersMsg (ServerList.Msg Order)
 
-    fields : List (Rule.Field Order)
-    fields =
-        [ Rule.textField "customer" "Customer" .customer
+    -- the labels follow the language; the ids ("customer") never change
+    fields : Locale -> List (Rule.Field Order)
+    fields locale =
+        [ Rule.textField "customer" (Locale.pick locale { en = "Customer", nb = "Kunde" }) .customer
         , Rule.textField "status" "Status" .status
         ]
 
-    columns : List (Table.Column Order Msg)
-    columns =
-        [ Table.text (Table.columnId "id") "Order" .id []
-        , Table.text (Table.columnId "customer") "Customer" .customer []
+    columns : Locale -> List (Table.Column Order Msg)
+    columns locale =
+        [ Table.text (Table.columnId "id") (Locale.pick locale { en = "Order", nb = "Ordre" }) .id []
+        , Table.text (Table.columnId "customer") (Locale.pick locale { en = "Customer", nb = "Kunde" }) .customer []
         , Table.text (Table.columnId "status") "Status" .status []
         ]
 
     main : Program () Model Msg
     main =
         Browser.element
-            { init = \_ -> follow (ServerList.init "orders" [ SavedViews.savedView "Open" (Rule.is "status" "open") ])
-            , update = \(OrdersMsg m) model -> follow (ServerList.update m model.orders)
+            { init = \_ -> follow Settings.default (ServerList.init "orders" [ SavedViews.savedView "Open" (Rule.is "status" "open") ])
+            , update = \(OrdersMsg m) model -> follow model.settings (ServerList.update m model.orders)
             , view = view
             , subscriptions = \_ -> Sub.none
             }
 
     -- the one place that turns what the list asks for into commands
-    follow : ServerList.Step String Order -> ( Model, Cmd Msg )
-    follow step =
-        ( { orders = step.state }
+    follow : Settings -> ServerList.Step String Order -> ( Model, Cmd Msg )
+    follow settings step =
+        ( { settings = settings, orders = step.state }
         , Cmd.batch
             (Cmd.map OrdersMsg step.cmd
                 :: List.map fetchOrders step.requests
@@ -215,16 +218,32 @@ and 401, saved views, and when plain `Table.server` is enough) is
 
     view : Model -> Html Msg
     view model =
+        let
+            locale =
+                Settings.locale model.settings
+        in
         Html.div []
-            [ ServerList.viewSavedViews OrdersMsg [] model.orders
-            , ServerList.viewFilterBar OrdersMsg [ FilterBar.fields fields ] model.orders
+            [ ServerList.viewSavedViews OrdersMsg [ SavedViews.settings model.settings ] model.orders
+            , ServerList.viewFilterBar OrdersMsg
+                [ FilterBar.fields (fields locale)
+                , FilterBar.settings model.settings
+                ]
+                model.orders
             , ServerList.viewTable OrdersMsg
-                [ Table.columns columns
+                [ Table.columns (columns locale)
                 , Table.rowId Ids.string .id
                 , Table.searchable
+                , Table.settings model.settings
                 ]
                 model.orders
             ]
+
+**The language.** Each of the three parts takes the `settings` of the application for its
+own text (the filter bar's "Add filter", its count and "Try again"; English without them).
+The words of the page, the labels of fields, choices and columns, are yours: make them
+functions of the `Locale` and call them in `view`, as above. A rule, a saved view and the
+server only know the ids, so where nothing is shown (`Rule.matches`, `Rule.valuesOf`,
+`Rule.conditionsOn`) the fields of any language do: `fields Locale.en`.
 
 The request has the table's `Query` (search, sort, page, page size) and the filter bar's
 `Rule`, and the page as `offset` and `limit`: send them, and answer with `got request result`. With `elm/http` that is
@@ -254,7 +273,7 @@ yourself, then cut the page. `Date.fromParts` gives a `Maybe`; get today with
         let
             matching =
                 all
-                    |> List.filter (Rule.matches today fields request.rule)
+                    |> List.filter (Rule.matches today (fields Locale.en) request.rule)
                     |> List.filter (\order -> String.contains (String.toLower request.query.search) (String.toLower order.customer))
         in
         { rows = matching |> List.drop request.offset |> List.take request.limit
@@ -574,7 +593,7 @@ millions of rows).
 
 Put the three parts where you want them: the saved views and the filter bar above the
 table. Each takes the attributes of its component (`Table.columns`, `FilterBar.fields`,
-a `locale`...) and adds the ones that this module owns: the rows, the total, the retry,
+`settings` ...) and adds the ones that this module owns: the rows, the total, the retry,
 the match count, the saved views' current rule and query.
 
 ### `viewTable`
@@ -599,6 +618,15 @@ while the first answer is on its way, the old count dimmed while a new one is,
 a retry when it failed); give it `FilterBar.fields` and the rest. In a list that scrolls
 the retry asks again for the blocks that failed, and while a server that does not count
 has not shown where the rows end there is no count.
+
+Give it `FilterBar.settings` too: the bar, its count line and its retry take their language
+from there, and are English without it, whatever the settings of the table say.
+
+    ServerList.viewFilterBar OrdersMsg
+        [ FilterBar.fields (fields (Settings.locale model.settings))
+        , FilterBar.settings model.settings
+        ]
+        model.orders
 
 ### `viewSavedViews`
 

@@ -213,7 +213,8 @@ close : State -> ( State, Cmd Msg )
 ```
 
 Closes the panel and gives focus back to its button. Call it from a button
-inside the panel when the work is done, such as "Apply".
+inside the panel when the work is done, such as "Apply". Focus that the same update moved
+to an element outside the panel stays there (see [`Modal.close`](Klar.Modal.md#close)).
 
 ### `toggle`
 

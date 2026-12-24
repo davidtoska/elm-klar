@@ -59,6 +59,11 @@ money :
     -> ColumnId
     -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
     -> Column row
+moneyIn :
+    (row -> Money.Currency)
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
 date :
     ColumnId
     -> { header : String, get : row -> Maybe Date.Date, set : Maybe Date.Date -> row -> row }
@@ -69,6 +74,7 @@ choice :
     -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
     -> Column row
 computed : ColumnId -> { header : String, get : row -> String } -> Column row
+computedMoney : ColumnId -> { header : String, get : row -> Maybe Money.Money } -> Column row
 readOnly : Column row -> Column row
 readOnlyWhen : (row -> Bool) -> Column row -> Column row
 required : Column row -> Column row
@@ -475,11 +481,11 @@ settings.
 
 ## Columns
 
-`text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
-[Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
+`text`, `number`, `money` (exact, one currency), `moneyIn` (each row its own currency),
+`date` and `choice` (one of a few [Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
 not editable and `readOnlyWhen` its cells in some rows; `computed` is a read-only column
-worked out from the row as it is being edited. Every column is named by a `ColumnId`, made once with `columnId` and kept
+worked out from the row as it is being edited, and `computedMoney` the same for an amount. Every column is named by a `ColumnId`, made once with `columnId` and kept
 as a value, as in [Klar.Table](Klar.Table.md): the same value names the column in
 `focusedCell`, `changes`, `problems` and `cellId`.
 
@@ -588,10 +594,52 @@ NOK is 12.50 EUR once the column is EUR; for JPY, which has no decimals, it beco
 problem on the cell, never rounded). A row's own
 amount in another currency shows with its currency (as `Money.toString` writes it) and is no change until
 the user edits it, so map the application's rows to the new currency when the amounts
-are to move with it.
+are to move with it. For rows that each have their own currency, use `moneyIn`; for an
+amount worked out from the other cells (a line total), `computedMoney`.
 
     -- model.currency : Currency, picked on the page
     Grid.money model.currency amount { header = "Amount (" ++ Money.currencyCode model.currency ++ ")", get = .amount, set = \value line -> { line | amount = value } }
+
+### `moneyIn`
+
+```elm
+moneyIn :
+    (row -> Money.Currency)
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    -> Column row
+```
+
+An amount of money in the currency of its row: a pay sheet, the lines of a purchase
+from several countries. The currency is read from the row as it is being edited, so it
+follows a currency column of the same grid; otherwise the column is as `money`.
+
+    [ Grid.choice currencyIds
+        currency
+        { header = "Currency"
+        , options = [ Select.option Money.nok "NOK", Select.option Money.eur "EUR" ]
+        , get = .currency >> Just
+        , set = \value line -> { line | currency = Maybe.withDefault line.currency value }
+        }
+        |> Grid.required
+    , Grid.moneyIn .currency price { header = "Price", get = .price, set = \value line -> { line | price = value } }
+        |> Grid.footerSum
+    ]
+
+A cell shows its amount with the code (`EUR 1,234.50`, as `Money.toString`), and a typed text
+as typed. The text is read in the row's currency, with that currency's decimals: the code
+can be left out, and another currency's code is a problem on the cell.
+
+**A changed currency never converts or rewrites an amount.** A typed text stays and is read
+again (`12.50` typed for EUR is NOK 12.50 once the row is in NOK, and a problem in JPY,
+which has no decimals). An amount of the row itself is what the row holds: it keeps
+its own currency, and says so, until it is typed again. If your rows cannot hold an amount
+of another currency than their own, let the `set` of the currency column decide what
+becomes of it (empty it, say); the grid shows that at once.
+
+A paste and a fill are texts too: one without a code is read in the currency of the row it
+lands in, and one with a code of another currency is a problem there, never an amount of the
+wrong currency. The footer has one total for each currency (see `footerSum`).
 
 ### `date`
 
@@ -650,13 +698,42 @@ cell shows `get` of the row with the valid typed values of the other cells writt
 "12" is typed it shows the total for "1" first); a text the rules refuse counts with
 the row's own value. It is `readOnly` (`aria-readonly`, a lock on its header) and never
 in `changes`. It is a text column: format the text yourself, in the language of the
-page; it is drawn at the start of the cell and has no footer total (for a sum, give a
-`number` or `money` column `footerSum`).
+page; it is drawn at the start of the cell and has no footer total. For an amount of money
+use `computedMoney`, which has one.
 
     Grid.computed lineTotal
         { header = "Total"
         , get = \line -> Maybe.map2 (*) line.quantity line.price |> Maybe.map (Format.decimal locale 2) |> Maybe.withDefault ""
         }
+
+### `computedMoney`
+
+```elm
+computedMoney : ColumnId -> { header : String, get : row -> Maybe Money.Money } -> Column row
+```
+
+`computed` for an amount of money: a line total that follows the typed quantity and
+price, exact, with the sum of the lines in the footer. It is drawn, aligned and copied as an
+amount, with its currency code (`NOK 1,234.50`): the `Money` carries the currency, so the
+lines may differ. `Nothing` is an empty cell. `footerSum` and `footerAverage` add the
+amounts as they are worked out now, one total for each currency.
+
+    import Klar.DataGrid as Grid
+    import Klar.Money as Money exposing (Money)
+
+    type alias Line =
+        { id : String, quantity : Maybe Int, price : Maybe Money }
+
+    lineTotal : Grid.Column Line
+    lineTotal =
+        Grid.computedMoney (Grid.columnId "total")
+            { header = "Total"
+            , get = \line -> Maybe.map2 Money.multiply line.quantity line.price |> Maybe.andThen Result.toMaybe
+            }
+            |> Grid.footerSum
+
+A `money` column with `readOnly` shows the saved amount instead, whatever is typed in the
+other cells: use it for an amount the server works out, or to show the old beside the new.
 
 ### `readOnly`
 
@@ -947,7 +1024,11 @@ of `Klar.Table.footerSum`): the numbers of a `number` column, the amounts of a `
 column (exact, in the column's currency), written with the most decimals of the values
 added (0.1 + 0.2 is 0.3). It adds the values as they stand now, edits included: a valid
 typed text counts with its value, a text the rules refuse with the row's own value
-(what `changes` would save). Empty cells add nothing. A `text`, `date` or `choice`
+(what `changes` would save). Empty cells add nothing. A `moneyIn` or `computedMoney` column has
+one exact sum for each currency, in the order of their codes
+(`EUR 300.00 · NOK 1,250.00`), never one across them; give such a column a `width` with
+room for them. A read-only `money` column adds the saved amounts: for a total that follows
+the typing use `computedMoney`. A `text`, `date` or `choice`
 column ignores it. A column has one footer value: the last of `footerSum`,
 `footerAverage` and `footerCount` wins.
 
@@ -964,7 +1045,7 @@ The average of the column in the footer row, as in "Avg 51.2" (as
 `Klar.Table.footerAverage`), over the cells that are not empty. It is written with the
 decimals of the column (the most the values have, one at least, so an average of whole
 numbers is not rounded to a whole number); an amount is rounded to the currency's
-smallest unit. With no values it shows a dash.
+smallest unit, and amounts of several currencies have one average each, as in `footerSum`. With no values it shows a dash.
 
 ### `footerCount`
 
@@ -1522,7 +1603,12 @@ grid in that direction), Mod+Home and Mod+End (the first and the last cell), Pag
 and PageDown (ten rows). Enter (without a range) or F2 starts editing with the cell's text; a printable
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
-editing with the cell's text. A key typed before the text box has the focus is added to the text.
+editing with the cell's text. Keys may come faster than the page is drawn (a barcode scanner,
+a numeric keypad, a slow machine): each does what it would have done with a pause before it, so
+19, Enter, 46, Enter (or 19, Tab, 46, Tab) fills two cells. There are two exceptions. Tab out of the grid (from a cell that is not being
+edited, or from the first or the last cell to edit) right after another key: the page as it was
+drawn then decides whether the focus leaves. And a cut or a paste does not wait for the keys
+before it: it is of the cell that was drawn as the focused one.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus.
 Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and

@@ -179,6 +179,12 @@ link :
     -> List (ColumnAttribute row msg)
     -> Column row msg
 int : ColumnId -> String -> (row -> Int) -> List (ColumnAttribute row msg) -> Column row msg
+maybeInt :
+    ColumnId
+    -> String
+    -> (row -> Maybe Int)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
 float :
     ColumnId
     -> String
@@ -566,7 +572,7 @@ itself; you give it the current value and the message for the retry button
 **Columns** are data: an id (unique in the table), a title and a function that
 reads the cell's value from a row. The value is shown in the default cell and
 used for search, sorting, CSV export and the filters. Helpers set sensible
-defaults for common kinds: `text`, `link`, `int`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
+defaults for common kinds: `text`, `link`, `int`, `maybeInt`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
 `status`, `bool`, `custom` and `actions`. Column attributes such as `width`,
 `pinned` or `filterText` refine them.
 
@@ -1513,7 +1519,7 @@ over earlier ones.
 columns : List (Column row msg) -> Attribute id row msg
 ```
 
-The columns of the table, left to right. Make them with `text`, `int`,
+The columns of the table, left to right. Make them with `text`, `int`, `maybeInt`,
 `float`, `date`, `maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` and `actions`.
 Column ids must be unique and stay the same: sort, filters, hidden columns and
 the `Query` refer to them.
@@ -1787,7 +1793,7 @@ bulkActions : List (Html msg) -> Attribute id row msg
 ```
 
 Controls for the bar that covers the toolbar while rows are selected, next to
-the count, the export menu and a Cancel button that clears the selection. Any
+the count, the export menu and the button "Clear selection". Any
 small control fits: a `Button.small`, a [Klar.Select](Klar.Select.md) with
 `Select.size Small` for an action that takes a value (a tag, a status), a
 [Klar.Menu](Klar.Menu.md) with `Menu.trigger [ Button.small ]`, or a
@@ -2656,7 +2662,7 @@ block has arrived).
 type Column row msg  -- opaque: no constructors are exposed
 ```
 
-One column of the table. Make it with `text`, `int`, `float`, `date`,
+One column of the table. Make it with `text`, `int`, `maybeInt`, `float`, `date`,
 `maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` or `actions`, and give a list of
 them to `columns`.
 
@@ -2738,7 +2744,48 @@ A whole number: `Table.int (Table.columnId "items") "Items" .items []`. It is ri
 with tabular digits and thousands separators (`1,234` in English), sorted
 numerically, exported as a plain number and 104 pixels wide (see `width`). It
 supports `filterRange`, `footerSum` and `footerAverage`, and the search box
-skips it unless you add `includeInSearch`.
+skips it unless you add `includeInSearch`. For a number that may be missing use
+`maybeInt`.
+
+### `maybeInt`
+
+```elm
+maybeInt :
+    ColumnId
+    -> String
+    -> (row -> Maybe Int)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
+```
+
+Like `int`, for a whole number that may be missing: a score not given yet, a stock not
+counted. `Nothing` is shown as a dash and sorts last, whichever way the column is sorted;
+it is an empty field in the CSV export, no `filterRange` finds it, and the footer leaves it
+out (`footerAverage` divides by the rows that have a number).
+
+    import Klar.Table as Table
+
+    type alias Applicant =
+        { name : String, score : Maybe Int }
+
+    scoreColumn : Table.Column Applicant msg
+    scoreColumn =
+        Table.maybeInt (Table.columnId "score") "Score" .score [ Table.filterRange, Table.footerAverage ]
+
+There is no such form of `float` and `money`. For a missing decimal number, or a number
+with a unit, use `text` with the text you want (empty for none, which is shown as a dash)
+and the number to sort, filter and add up by:
+
+    import Klar.Format as Format
+    import Klar.Locale exposing (Locale)
+    import Klar.Table as Table
+
+    weightColumn : Locale -> Table.Column { a | weight : Maybe Float } msg
+    weightColumn locale =
+        Table.text (Table.columnId "weight")
+            "Weight (kg)"
+            (.weight >> Maybe.map (Format.decimal locale 1) >> Maybe.withDefault "")
+            [ Table.alignRight, Table.sortMaybeNumber .weight, Table.notSearchable ]
 
 ### `float`
 

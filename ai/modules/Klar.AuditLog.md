@@ -70,7 +70,8 @@ zone, or explicitly UTC until one is supplied. All `Remote` states are handled.
 
 Paging is yours: `onLoadMore` sends one message and the application appends the next page,
 asked for with the server's cursor, to the rows it holds (the log keeps an open diff by
-entry id). Recipe 25 in `website/RECIPES.md` shows the model, the update and the traps.
+entry id). The button goes away with the last page, and the keyboard focus with it: see
+`onLoadMore`. Recipe 25 in `website/RECIPES.md` shows the model, the update and the traps.
 
 ### `view`
 
@@ -151,7 +152,10 @@ Optional history behaviour. Later attributes win.
 id : String -> Attribute msg
 ```
 
-A DOM id unique on the page, and a stable focus target after retry. It also
+A DOM id unique on the page. It is on the log in every state (loading, failed, empty,
+the events), and the log can always take focus, so `Klar.focus` with it is the way back
+when a button that had the focus goes away: "Try again", and "Load more" with the last page
+(see `onLoadMore`). It also
 names the search input, so use it when two histories appear on the same page.
 Absent by default; then the search field derives its id from its label.
 
@@ -170,7 +174,26 @@ Search ignores case and accents. No search field by default.
 onLoadMore : msg -> Attribute msg
 ```
 
-Adds a load-more button; it also appears when search has no matches.
+Adds a load-more button; it also appears when search has no matches. Leave it out once
+the last page has come. The button is then gone, and the focus with it, so give the log an
+`id` and move the focus there in the same `update`:
+
+    GotPage (Ok page) ->
+        ( { model
+            | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.rows))
+            , next = page.next
+          }
+        , if model.onButton && page.next == Nothing then
+            Klar.focus "order-history" NoOp
+
+          else
+            Cmd.none
+        )
+
+`onButton` is yours: true while a button of the log has the focus. `Klar.focus` does not ask
+where the focus is, so without it somebody who has gone on to type in a field while the page
+loads would lose their place. Recipe 25 in `website/RECIPES.md` keeps it with `focusin` and
+`focusout` around the log, and shows the request, "Try again" and late answers.
 
 ### `onRetry`
 
