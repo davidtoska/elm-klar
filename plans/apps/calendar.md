@@ -1437,7 +1437,7 @@ migrations at the end; uses no insert without a column list.
   Done when: C10, C14, K1 and K2 pass and C11 still passes; `checkPage` is clean on every route in the sweep; klar-lint reports 0 errors and 0 warnings (or verified markers with reasons).
   Verify: V.
 
-- [x] HASH **N22 Performance and hardening** (sonnet; needs N21) **F**
+- [x] 9b637c1b **N22 Performance and hardening** (sonnet; needs N21) **F**
   Goal: the budgets of section 6 are measured and held.
   Server: `perf_test.go`; missing indexes as new migrations; migration "hashed sessions" (existing tokens are hashed in `after`, so sessions stay valid across the change and a restart); expiry checked per request; the cookie keeps `Path=<prefix>/`, `HttpOnly` and the sign-out attribute order, and gains `SameSite=Strict`; body limits per COMMON 1.7 for new routes; `scripts/perf.mjs`.
   Done when: `TestDefaultListsUseIndexes`, `TestListBudgets`, `TestOccurrenceRangeBudget`, `TestLegacyWriteBudget` pass at the full seed (run by the orchestrator); the README has the measured table with the date; `go test -short` is under 60 s on a loaded machine; `TestFrozenLaunchContract` passes with the new cookie.
