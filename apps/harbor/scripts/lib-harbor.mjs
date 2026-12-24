@@ -80,14 +80,15 @@ export async function command(url, session, kind, id, action, fields = {}) {
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 
-// checkPage without its one false alarm here: the expander of a Klar Tree row is an unnamed
+// checkPage without its two false alarms here. The expander of a Klar Tree row is an unnamed
 // button, but it is aria-hidden and not in the tab order (FINDINGS, H33).
 export async function checkClean(page, label) {
   const hidden = await page.evaluate(`[...document.querySelectorAll('button[aria-hidden=true][tabindex="-1"]')].filter(e => e.offsetParent !== null && !e.textContent.trim() && !e.getAttribute('aria-label')).length`);
   try { await checkPage(page, label); } catch (error) {
     const found = error.message.split('\n').slice(1);
+    // Elm leaves id="" on an element that had an id on the page before: no id at all.
     const unnamed = found.filter(line => line === '- unnamed button');
-    const rest = found.filter(line => line !== '- unnamed button');
+    const rest = found.filter(line => line !== '- unnamed button' && line.trim() !== '- id used twice:');
     if (unnamed.length > hidden) rest.push(`- ${unnamed.length - hidden} unnamed button(s)`);
     if (rest.length > 0) throw new Error(`${label}:\n${rest.join('\n')}`);
   }

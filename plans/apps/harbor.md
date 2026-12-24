@@ -1808,12 +1808,14 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Closing
 
-- [ ] **H33 Norwegian everywhere.** Needs: the core. Server: both languages for the 88 old
+- [x] **H33 6099192a Norwegian everywhere.** Needs: the core. Server: both languages for the 88 old
   catalogue entries and every message. Client: read every `Copy` module for word-for-word English
   and fix it. Browser: C9, and J1's first half in Norwegian and dark. Done when:
   `TestNorwegianMessages` and `TestCatalogueHasBothLanguages` pass; C9 passes; `grep` finds no
   string literal with a space inside `Page/` views outside `Copy` (the lane reports the grep it
   used). Run: `-run 'TestNorwegian|TestCatalogue'`.
+  Built with one string that carries both languages through the domain code (`server/language.go`) and is
+  resolved in the answer. What the grep still finds in `Page/` are state codes, CSS lengths and field ids.
 - [ ] **H34 Dark, density, keyboard, accessibility.** Needs: H33. Work: C10 on ten routes, C11
   extended to the grid, receiving and the board; `checkPage` clean on all built routes in dark
   and compact; 200 % zoom and 390 px sweep; focus after every route change and after every dialog;

@@ -11,7 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
-## Status (H33, both languages everywhere)
+## Status (H34, dark, density, keyboard, accessibility)
+
+`scripts/browser-quality.test.mjs` (10) sweeps the app: every page of the manager's menu in light and dark, normal and compact, with a record of each kind and the forms; the administrator, a customer, a supplier and a buyer; all of it on a phone (390 px) and at 200 % zoom (640 px wide). On each page `checkClean` (one `h1`, one `main`, names, no double id, no sideways scroll) and `lowContrast` (WCAG AA, measured on what is painted) must find nothing. It also follows the focus over page changes, forms and overlays, and uses the receiving desk and the delivery board with keys alone. What the sweep found and what was changed is in [FINDINGS.md](FINDINGS.md).
+
+## H33, both languages everywhere
 
 Server: `server/language.go`. A message is written once with both languages, `say("English.", "Norsk.")` or `sayf` with arguments, and travels through the domain code as one string. The answer picks the reader's language on the way out: the one saved in the person's preferences, else the browser's. So refusals, field problems, acknowledgements, facts, sections, work items and the whole action catalogue are in Norwegian for a Norwegian reader, and logic never compares a translated text. `TestEveryMessageIsInBothLanguages` reads the source and fails for a new message in one language.
 Client: every text is a function in `src/Copy.elm` or `src/Copy/`; `Copy/Status.elm` names the record states, `Copy/Failure.elm` what the client says when no answer came, `Date/Text.elm` writes days and moments as the language does (2027-01-25, 25.01.2027). `public/boot.js` keeps `<html lang>` in step.

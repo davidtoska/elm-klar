@@ -585,6 +585,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        FocusOn id ->
+            ( model, Klar.focus id NoOp )
+
         NoOp ->
             ( model, Cmd.none )
 
@@ -762,11 +765,12 @@ applyOut out ( model, cmds ) =
                 (currentUser model |> Maybe.map (\user -> screenOf user model.route) |> Maybe.withDefault ShowHome)
                 (Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)))
                 model
-                |> Tuple.mapSecond (\cmd -> cmd :: cmds)
+                |> Tuple.mapSecond (\cmd -> Klar.focus "harbor-content" NoOp :: cmd :: cmds)
 
         Command.Close ->
+            -- The page first, then the button that opened the form, where the page has it.
             -- "Cancel editing" is the answer itself: nothing is unsaved after it, and the refusal it was about is gone.
-            ( { model | command = Command.closeEditor model.command, guard = LeaveGuard.setDirty "editor" False model.guard, notice = Nothing }, Klar.focus "record-actions" NoOp :: cmds )
+            ( { model | command = Command.closeEditor model.command, guard = LeaveGuard.setDirty "editor" False model.guard, notice = Nothing }, Klar.focus "harbor-content" (FocusOn (Command.openedBy model.command)) :: cmds )
 
 
 {-| The person's choices go to the browser (the port) and, signed in, to the server.

@@ -170,6 +170,23 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
 - The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).
 
+## H34 notes (dark, density, keyboard, accessibility)
+
+Changed after the sweep:
+
+- "Cancel editing" left the focus on nothing on every page except the generic record page: the app asked for `record-actions`, which only that page has. The focus now goes to the page and then to the button that opened the form.
+- A form that was sent and closed left the focus on nothing too; it goes to the page, where the message is.
+- Two notes "Under reorder point" on one page of stock levels had the same id (H33 notes).
+- The language of the document followed the browser and not the app (H33 notes).
+- Days on lists, cards and documents were ISO days in Norwegian as well (H33 notes).
+
+Findings about Klar and the test tools:
+
+- Library finding: the dash of an empty table cell (`klar-table__empty`) has a contrast of 2.2 to 2.3 in light and 3.2 to 3.5 in dark, under the 4.5 of WCAG AA. It is the only text of 60 pages in four appearances that is under. The case leaves this one class out.
+- Test tools: `checkPage` counts `id=""` as an id used twice. Elm leaves the empty id behind when an element that had one is reused on the next page. And it calls the expander of a `Tree` row an unnamed button (H33 notes). `checkClean` in `scripts/lib-harbor.mjs` leaves out these two.
+- Nothing else had to change: no page of the menu scrolls sideways at 390 px or at 640 px, and AppShell puts the focus on `main` after every page change.
+- `Kanban` can be worked with keys alone through its own "Move to…" button; the page's context menu opens with Shift+F10, which the browser driver cannot send as a real menu key.
+
 ## H33 notes (both languages)
 
 - The client's transport failures had English text in `Failure`, made in an `Http` expect that has no language. They are now a code, and the text is chosen where it is shown (`Api.message locale`). klar-go's `Say` answers in the language of the request, but a domain function deep in a transaction has no request: Harbor lets a message carry both languages and picks at the edge. Library request (klar-go): such a two-language message type, which `WriteJSON` resolves.

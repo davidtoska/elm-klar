@@ -11,6 +11,7 @@ module Command exposing
     , isDirty
     , isOpen
     , keepFor
+    , openedBy
     , takeSequence
     , update
     )
@@ -146,6 +147,11 @@ isBusy state =
 isDirty : State -> Bool
 isDirty state =
     state.editor |> Maybe.map .dirty |> Maybe.withDefault False
+
+
+openedBy : State -> String
+openedBy state =
+    state.editor |> Maybe.map (\editor -> "action-" ++ editor.action.id) |> Maybe.withDefault ""
 
 
 closeEditor : State -> State

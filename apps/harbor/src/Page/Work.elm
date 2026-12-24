@@ -15,6 +15,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Work as T
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -688,7 +689,7 @@ detail ctx toMsg config model item =
 
                   else
                     fact (T.amount locale) (money locale item)
-                , fact (T.due locale) item.due
+                , fact (T.due locale) (Date.Text.short locale item.due)
                 , fact (T.waited locale) (T.age locale item.age)
                 ]
             )

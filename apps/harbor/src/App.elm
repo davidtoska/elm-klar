@@ -136,6 +136,7 @@ type Msg
     | ShortcutMsg Shortcut.Msg
     | PaletteMsg Palette.Msg
     | PagesMsg PagesMsg
+    | FocusOn String
     | NoOp
 
 
