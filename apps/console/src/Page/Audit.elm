@@ -247,6 +247,8 @@ fields locale =
                 ""
         )
         |> Rule.withOperators [ Rule.Is ]
+    , Rule.dateField "date" (Texts.filterDate locale) (\_ -> Nothing)
+        |> Rule.withOperators [ Rule.OnOrAfter, Rule.OnOrBefore ]
     ]
 
 
@@ -304,7 +306,7 @@ overlays context model =
 
 searchLink : String -> String
 searchLink text =
-    Route.href Route.Audit ++ "?q=" ++ Url.percentEncode text
+    Route.href Route.Audit ++ "?search=" ++ Url.percentEncode text
 
 
 detailBody : Context -> Row -> List (Html Msg)

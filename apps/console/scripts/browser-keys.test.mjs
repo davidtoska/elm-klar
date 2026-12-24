@@ -152,6 +152,11 @@ test('the key drawer shows facts, scopes and trail', { timeout: 240000 }, async 
   await see(page, 'Created by');
   await see(page, 'Requests per day');
   await see(page, 'See this key');
+  // The link opens the request log searched by this key, not the whole log.
+  const { prefix } = (await api(app.url, cookie, 'GET', keysUrl())).body.items.find((k) => k.name === 'J4 key');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] a')).find(a => a.textContent.startsWith('See this key')).click()`);
+  await settled('API requests');
+  await page.wait(`Array.from(document.querySelectorAll('main input')).some(i => i.value === ${JSON.stringify(prefix)})`, 'the search holds the key');
 });
 
 test('J4 used and J5 revoked (S12): a call with the secret answers 200 and is in API requests; the revoked key is logged 401', { timeout: 240000 }, async () => {

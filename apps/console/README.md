@@ -4,9 +4,220 @@ The admin console of **Fjordbase AS**, a fictional Norwegian company that sells 
 document-and-events API. Staff see every tenant and the platform; tenant members see their own
 organisation. Go server, SQLite, Elm client on Klar.
 
-Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar: `FINDINGS.md`.
+Plan: `plans/apps/console.md`. Specification: `SPEC.md`. Friction with Klar: `FINDINGS.md`.
 
 ## Status
+
+Every slice of the plan is built, required (S1 to S24) and optional (E1 to E7): 51 client routes and 47
+screens (`SPEC.md` lists each with its state), 5 staff roles, 5 system tenant roles and custom roles,
+Norwegian and English, light and dark. All data is synthetic. What each slice added is at the end of
+this file.
+
+**Simulated, inside the app.** Nothing leaves the machine:
+
+| Part | What stands in for it |
+|---|---|
+| The customers' webhook receivers | `deliver.go` answers for each endpoint by its "Demo" behaviour (healthy, flaky, slow, down, gone); the request and its signature are real |
+| Payments and cards | rows written by the bill run and the "Payment demo" buttons on Billing; there is no payment provider |
+| Mail | the outbox (`/outbox`): every message is stored and shown, none is sent |
+| DNS for domain checks | the table `simulated_dns` |
+| The SAML identity provider | `/sso/{slug}`, only with `--demo` |
+| Customer activity | the ticker (`--simulate`): sign-ins, usage, events, deliveries, renewals |
+
+## Guided tour
+
+Five minutes, the same steps as `scripts/browser-tour.test.mjs`. Start with `node scripts/run.mjs`, sign in
+with the demo users on the sign-in page; "Switch to ..." in the user menu changes person in one click.
+
+1. **Ingrid Solberg** (support). "Needs attention" on the Dashboard names a disabled endpoint of Nordlys Energi AS. Open it.
+2. The endpoint was disabled automatically after 72 hours of failures. Enable it, "Send test event": 200. On Deliveries choose
+   Failed, tick the page, Resend selected. Open a delivery: the signed request, the payload, every attempt.
+3. Nordlys, Roles and permissions: take "Revoke API keys" from the custom role Integrations. The dialog says how many
+   members it touches. (Support may not take away "Create API keys"; an Owner may.)
+4. Members, Ola Hansen, "View as Ola", with a reason. A banner stays on every page and New key is gone. Stop. The audit log
+   says "Ingrid Solberg as Ola Hansen".
+5. Switch to **Kari Nordmann** (Owner of Nordlys). Home: 83 % of the month's API calls used, the next invoice, what needs her. API
+   keys, New key: the secret is shown once, with a `curl` line that works. API requests then lists the call.
+6. Switch to **Marte Nilsen** (engineer). Flags, `new-export-pipeline`: Copy targeting from staging; the save bar says how many
+   organisations are added and that none is removed. "Try it" explains Vestkyst Logistikk AS (rule 1) and a Starter organisation (its bucket).
+7. Switch to **Jonas Berg** (billing). Nordlys, Billing, Change plan to Scale: "Applies now", with the credit and the charge to the øre.
+   Open the new invoice and print it: a Norwegian invoice with MVA.
+8. Appearance: Norsk bokmål, Dark, Compact, UTC.
+
+## Run and test
+
+```sh
+npm run build                        # Elm to public/main.js (then run the next line)
+node scripts/run.mjs                 # the demo on http://127.0.0.1:8808 (--demo --simulate; --port 0 for a free port)
+node scripts/run.mjs --test          # go test ./server -short
+npm test                             # the same
+npm run test:browser                 # the first browser file (port 0, small seed, fixed clock)
+node --test scripts/browser-tour.test.mjs   # any other browser file, one at a time
+npm run verify                       # build + Go tests + browser
+```
+
+Go is not on the path: the scripts use `apps/kitchen-sink/.tools/go/bin/go.exe` through
+`scripts/lib/go.mjs`. A database is created at `data/console.sqlite` (git-ignored) and is never
+reset by startup; use a fresh `--db` with `--clock`.
+
+| Flag | Meaning |
+|---|---|
+| `--host` | listen address, loopback only (default `127.0.0.1`) |
+| `--port` | default 8808; `0` picks a free port |
+| `--db` | SQLite file, default `data/console.sqlite` |
+| `--demo` | seed the demo company when the tables are empty; registers `GET /api/demo-users` |
+| `--seed-size` | `small` or `full` (default `full`) |
+| `--simulate`, `--simulate-interval` | simulated activity, one step per interval (default 8 s) |
+| `--clock <RFC 3339>` | start the clock at this time; needs `--demo` |
+| `--poll-ms` | the change-poll interval returned in `GET /api/session` as `pollMs` (default 10000) |
+| `--public <dir>` | serve the client from this directory instead of the embedded `public/` files |
+| `--fault <path>` | **test only, needs `--demo`**: that API path, or several separated by commas, answers 500 (exit 2 with "--fault needs --demo" otherwise) |
+
+The server prints `Console ready at http://127.0.0.1:<port>` as its last line before serving.
+
+## Demo users
+
+The sign-in is a demo facility. Passwords are synthetic: `console-<role>-1`.
+
+| Person | Email | Password |
+|---|---|---|
+| Astrid Lund, staff admin | astrid@fjordbase.example | console-admin-1 |
+| Ingrid Solberg, staff support | ingrid@fjordbase.example | console-support-1 |
+| Jonas Berg, staff billing | jonas@fjordbase.example | console-billing-1 |
+| Marte Nilsen, staff engineer | marte@fjordbase.example | console-engineer-1 |
+| Sindre Aas, staff viewer | sindre@fjordbase.example | console-viewer-1 |
+| Kari Nordmann, Owner of Nordlys Energi AS | kari@nordlys.example | console-owner-1 |
+| Ola Hansen, Integrations (custom role) | ola@nordlys.example | console-integrations-1 |
+| Emma Dahl, Member (read-only) | emma@nordlys.example | console-member-1 |
+
+Only these eight users have a password; every other seeded person has an empty hash.
+
+## Seed
+
+`seedDemo(store, today, size)` seeds per area, each only when its anchor table is empty, with
+its own stream `rand.NewPCG(20260101, area)`: reference data (plans, prices, limits, exchange
+rates, system roles) and core (tenants, staff, members, custom roles, invitations, sessions,
+audit). Two runs with the same date and size give the same rows.
+
+| Table | Small (tests) | Full (demo) |
+|---|---|---|
+| tenants | 80 | 1 200 |
+| members / staff | 500 / 12 | 36 000 / 12 |
+| plans / prices / limits / exchange rates | 5 / 36 / 15 / 125 | same |
+| invitations | 59 | about 4 000 |
+| sessions | 40 | 1 500 |
+| audit rows (core) | 250 | 20 000 |
+| API keys / request log | 80 / 400 | 6 000 / 20 000 |
+| events / deliveries | 300 and their deliveries | 30 100 / 45 700 |
+| invoices | fewer | 13 300 |
+| daily usage | six organisations | about 200 000 |
+
+Named records (by slug): `nordlys` (Nordlys Energi AS, Growth, 86 members, Kari, Ola, Emma, a
+deactivated member, four custom roles, 9 pending and 2 expired invitations), `vestkyst` (Scale,
+40 members), `big-org` (Enterprise, 2 400 members in the full seed, 210 in the small one),
+`dunning-demo` (suspended by dunning), `trial-ending` (trial ends in 2 days), `closed-org`
+(cancelled 10 days ago), `over-cap` (Free). Edge cases: `long-name` (120 characters),
+`blabaroy-sjomat` (æøå), `oneill-sonner` (apostrophe and ampersand), `minimal-org` (every optional
+field empty, including the address), `sum-consulting` (a name that starts with `=`), the
+deactivated member `deaktivert@nordlys.example`, and `big-org` with 200+ members.
+
+## API
+
+`server/routes.go` is the whole route table with the permission of every route; `TestEveryRouteIsHit` calls each of them. The rules, and the
+routes of the first slices:
+
+Errors are `{code, message, fields}` (COMMON 1.11). A change needs `Content-Type: application/json`
+and an `Idempotency-Key`; moments are Unix milliseconds in fields named `at` or ending in `At`.
+Lists take `page`, `pageSize` (at most 200), `sort`, `dir`, `q`, `from`, `to` and their filters;
+an unknown sort key or filter value is 422 with the parameter's name.
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /api/health` | open | `{"status":"ok","app":"console","schema":17}` |
+| `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
+| `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
+| `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
+| `PUT /api/profile`, `GET /api/profile/sessions`, `DELETE /api/profile/sessions/{id}` | signed in | name 1-120; own sessions (the current one marked); end another session (the current one is 409) |
+| `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations`, `requests` (counts; S12); other tiles arrive in S16-S22; unknown tile 404 |
+| `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
+| `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
+| `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
+| `GET /api/tenants` | staff, `tenant.read` | list; filters status, plan, country, region, tag, industry, from, to, mrrMin, mrrMax; sorts name, status, plan, seats, mrr, created, lastActivity |
+| `GET /api/tenants/{tenant}` | tenant scope, `org.read` | the tenant with counts, the caller's permissions and `trail` (last ten audit rows) |
+| `PUT /api/tenants/{tenant}` | tenant scope, `org.update` | edit with `version`; 409 `conflict` with `current` |
+| `POST /api/tenants/{id}/transition` | staff, `tenant.transition` | `event`, `reason` (10+ for suspend, cancel), `confirm` = slug for cancel |
+| `POST /api/tenants/bulk` | staff, `tenant.update` | `ids` or `matching` + `except`; `addTag`/`removeTag`; at most 500 rows |
+| `GET /api/tenants/tags`, `GET /api/tenants/export.csv` | staff, `tenant.read` | distinct tags; CSV of the list's filters, audited |
+| `GET`, `PUT /api/saved-views/{list}` | signed in | `{own, shared}`; only `own` is stored, under 64 KiB |
+| `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions, trail and the roles to offer |
+| `POST /api/tenants`, `GET /api/tenants/slug-available` | staff, `tenant.create` | S5: create a tenant and its owner invitation in one transaction (201, `acceptLink`); free slug check with a suggestion |
+| `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict` or `lastOwner`), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
+
+| `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
+| `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}]}`, exact hits first; under two characters an empty list; only what the caller may read |
+
+A member gets 404 for another tenant and 403 for a missing permission.
+
+## Against the bar (COMMON 2.2)
+
+Measured 24 Dec 2026. The machine was at 90 to 100 % load from other work the whole time, so times are upper limits.
+
+| | Bar | Now |
+|---|---|---|
+| Routed screens | 24+ | 47 (51 client routes) |
+| Application code | 18 000+ (Elm 8 000, Go 6 000, Go tests 2 000) | Elm 50 281, Go 17 600 (and 4 000 of seed), Go tests 9 100 |
+| Largest table at the full seed | 50 000+ | `usage_daily`, about 200 000; five tables over 30 000 |
+| Full seed | 15 s idle, 80 MB | 79.6 MB; 25 s on the loaded machine (26 s of CPU; it was 99 s before the seed fix); idle time not measured |
+| Small seed | under 1 s, 600 rows | 0.2 s; the largest table has 512 members |
+| Roles, permissions, demo users | 4+, 12+, 6+ | 10 and custom, 23 + 31, 8 |
+| Go test functions, coverage | 60+, 70 % | 172, 83.3 % |
+| `go test ./server -short` | 20 s idle, 60 s loaded | 27 to 60 s loaded (154 s once, with the machine out of CPU); idle not measured |
+| elm-test cases | 15+ | 129 |
+| Browser | 22+ cases, each file under 4 min | 123 cases in 28 files, all green one file at a time; the longest file 172 s |
+| klar-lint | 0 and 0 | 0 and 0 (2 findings verified by hand) |
+| Largest Elm module, Go file | 800, 600 | 795, 564 |
+| `main.js` | 3.5 MB | 6.8 MB, over: Klar itself is most of it (the app uses 93 of its modules) |
+
+Speed at the full seed (`node scripts/perf.mjs`, median of 7; every line was within budget):
+
+| | Budget | Now |
+|---|---|---|
+| Start on an existing database | 2 s | 0.2 s |
+| A list, page 1 | 100 ms | 3 to 13 ms; invoices with totals per currency 51 ms |
+| A list, last page or with a search | 250 ms | 3 to 24 ms; searches in the big logs 25 to 81 ms |
+| Dashboard tiles, reports | 300 ms | 2 to 94 ms |
+| Every flag evaluated for one organisation | 100 ms | 34 ms |
+| Sign in to the drawn dashboard | 1.5 s | 0.7, 1.3 and 1.8 s in three runs on the loaded machine |
+| To a list with its rows drawn | 500 ms | 74 to 160 ms (one of twelve 609 ms) |
+
+## Deploy
+
+`npm run build`, then `go build -o <dir>/console ./server`: the client files are embedded (`public/embed.go`); a database is created beside it. `--public public` serves the files from disk instead.
+
+## The /v1 API (S12)
+
+`GET /v1/whoami` (any scope) and `GET /v1/documents` (scope `documents.read`; three fixed documents) answer
+to `Authorization: Bearer <secret>` only; the session cookie opens nothing there and a bearer opens nothing under
+`/api/`. Refusals, in order: no or unknown key 401 `invalidKey` (not logged), 401 `keyRevoked` / `keyExpired`
+(a rotating key works until its grace ends), 403 `ipNotAllowed`, 403 `tenantSuspended`, 403 `insufficientScope`
+(429 `quotaExceeded` is S18: hard cap of the plan). Every call with a known key is a row of `api_requests` (kept 7 days; the
+ticker sweeps older rows); `last_used_at` is set by served calls, at most once a minute. The server answers /v1 in
+its own `ServeHTTP` in front of klar-go (KLAR-GO GAP in server/v1.go). `node scripts/perf.mjs [--small]` measures
+the budgets of COMMON 2.6 (the orchestrator runs it at the full seed).
+
+## Plans, pricing and usage (S18)
+
+`/plans` (any signed-in person) and `/tenants/{id}/usage` (`usage.read`; the CSV needs `usage.export`).
+`priceUsage` is one function in `server/billing.go` and in `src/Pricing.elm`, with the same eight vectors in
+`billing_test.go` and `tests/PricingTest.elm`. Tiers (`plan_tiers`) are graduated over the units above the included
+amount; the last tier is open. Only served `/v1` calls (status below 400) count as `api_calls`; a hard cap (Free)
+answers 429 `quotaExceeded` once the month's calls reach the plan. The 80 and 100 percent alerts are written once a
+month (`usage_alerts`) with a "quota reached" notification to the owners. The small seed has usage for six
+organisations (62 days each); the full seed for every live one. Nothing leaves the machine: there is no payment provider.
+
+## Slice by slice
+
+S24 (speed, the bar, the tour, 24 Dec 2026): migration 17 (event indexes made after the seed, two duplicates and an unused index dropped); the count of the audit, event, delivery and invoice lists reads one table; `tenantPermissions` in the session, so the controls of a staff role follow the server's map; links that open a searched list use `search=`; a date filter on the audit log; copy fields for links and secrets; counts of one. Browser files `browser-errors` (every address as every role, 404, offline, 500) and `browser-tour`.
 
 Slice E7 (single sign-on, 24 Dec 2026): migration 16 (`sso_connections`). Server `sso.go` (`GET/PUT T/sso`, `POST T/sso/test`, `/activate`, `/enforce`; `security.read` to read, `sso.manage` to change), `sso_login.go` (the simulated identity provider `GET/POST /api/sso/{slug}`, only with `--demo`; `ssoRefusal` in the session policy answers a password with 409 `ssoRequired`), `seed_sso.go` (three Ed25519 certificates made from the seed). Client: `Page/Sso`, `Page/SsoLogin`, `Api/Sso`, `Copy/Sso`, the "Continue with SSO" offer on the sign-in page; `Api.Failure` now carries the server's `current`; an accepted invitation leaves the address `/invite/...`. Go: `TestSsoSeedIsDeterministic`, `TestSsoCertificateRules`, `TestSsoEnforceNeedsTestAndDomain`, `TestSsoRequiredOnPasswordSignIn`; browser file `scripts/browser-sso.test.mjs` (3 cases, JE7).
 
@@ -61,149 +272,3 @@ Slice S3 (first pages, 15 Dec 2026) adds the staff Dashboard (four tiles from co
 own endpoint and retry), the Tenant overview (facts, stats, the read-only lifecycle for staff), the Members
 list, Profile (name, own sessions) and Appearance (five preferences, saved to the server and
 `localStorage`), the demo user switch in the user menu, and a member's start on the own tenant's overview.
-
-## Run and test
-
-```sh
-npm run build                        # Elm to public/main.js (then run the next line)
-node scripts/run.mjs                 # the demo on http://127.0.0.1:8808 (--demo --simulate; --port 0 for a free port)
-node scripts/run.mjs --test          # go test ./server -short
-npm test                             # the same
-npm run test:browser                 # the browser file (port 0, small seed, fixed clock)
-npm run verify                       # build + Go tests + browser
-```
-
-Go is not on the path: the scripts use `apps/kitchen-sink/.tools/go/bin/go.exe` through
-`scripts/lib/go.mjs`. A database is created at `data/console.sqlite` (git-ignored) and is never
-reset by startup; use a fresh `--db` with `--clock`.
-
-| Flag | Meaning |
-|---|---|
-| `--host` | listen address, loopback only (default `127.0.0.1`) |
-| `--port` | default 8808; `0` picks a free port |
-| `--db` | SQLite file, default `data/console.sqlite` |
-| `--demo` | seed the demo company when the tables are empty; registers `GET /api/demo-users` |
-| `--seed-size` | `small` or `full` (default `full`) |
-| `--simulate`, `--simulate-interval` | accepted; the ticker arrives in S9 |
-| `--clock <RFC 3339>` | start the clock at this time; needs `--demo` |
-| `--poll-ms` | the change-poll interval returned in `GET /api/session` as `pollMs` (default 10000) |
-| `--public <dir>` | serve the client from this directory instead of the embedded `public/` files |
-| `--fault <path>` | **test only, needs `--demo`**: that API path answers 500 (exit 2 with "--fault needs --demo" otherwise) |
-
-The server prints `Console ready at http://127.0.0.1:<port>` as its last line before serving.
-
-## Demo users
-
-The sign-in is a demo facility. Passwords are synthetic: `console-<role>-1`.
-
-| Person | Email | Password |
-|---|---|---|
-| Astrid Lund, staff admin | astrid@fjordbase.example | console-admin-1 |
-| Ingrid Solberg, staff support | ingrid@fjordbase.example | console-support-1 |
-| Jonas Berg, staff billing | jonas@fjordbase.example | console-billing-1 |
-| Marte Nilsen, staff engineer | marte@fjordbase.example | console-engineer-1 |
-| Sindre Aas, staff viewer | sindre@fjordbase.example | console-viewer-1 |
-| Kari Nordmann, Owner of Nordlys Energi AS | kari@nordlys.example | console-owner-1 |
-| Ola Hansen, Integrations (custom role) | ola@nordlys.example | console-integrations-1 |
-| Emma Dahl, Member (read-only) | emma@nordlys.example | console-member-1 |
-
-Only these eight users have a password; every other seeded person has an empty hash.
-
-## Seed
-
-`seedDemo(store, today, size)` seeds per area, each only when its anchor table is empty, with
-its own stream `rand.NewPCG(20260101, area)`: reference data (plans, prices, limits, exchange
-rates, system roles) and core (tenants, staff, members, custom roles, invitations, sessions,
-audit). Two runs with the same date and size give the same rows.
-
-| Table | Small (tests) | Full (demo) |
-|---|---|---|
-| tenants | 80 | 1 200 |
-| members / staff | 500 / 12 | 36 000 / 12 |
-| plans / prices / limits / exchange rates | 5 / 36 / 15 / 125 | same |
-| invitations | 59 | about 4 000 |
-| sessions | 40 | 1 500 |
-| audit rows (core) | 250 | 20 000 |
-
-Named records (by slug): `nordlys` (Nordlys Energi AS, Growth, 86 members, Kari, Ola, Emma, a
-deactivated member, four custom roles, 9 pending and 2 expired invitations), `vestkyst` (Scale,
-40 members), `big-org` (Enterprise, 2 400 members in the full seed, 210 in the small one),
-`dunning-demo` (suspended by dunning), `trial-ending` (trial ends in 2 days), `closed-org`
-(cancelled 10 days ago), `over-cap` (Free). Edge cases: `long-name` (120 characters),
-`blabaroy-sjomat` (æøå), `oneill-sonner` (apostrophe and ampersand), `minimal-org` (every optional
-field empty, including the address), `sum-consulting` (a name that starts with `=`), the
-deactivated member `deaktivert@nordlys.example`, and `big-org` with 200+ members.
-
-## API (slice S1)
-
-Errors are `{code, message, fields}` (COMMON 1.11). A change needs `Content-Type: application/json`
-and an `Idempotency-Key`; moments are Unix milliseconds in fields named `at` or ending in `At`.
-Lists take `page`, `pageSize` (at most 200), `sort`, `dir`, `q`, `from`, `to` and their filters;
-an unknown sort key or filter value is 422 with the parameter's name.
-
-| Route | Who | Answer |
-|---|---|---|
-| `GET /api/health` | open | `{"status":"ok","app":"console","schema":3}` |
-| `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
-| `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
-| `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
-| `PUT /api/profile`, `GET /api/profile/sessions`, `DELETE /api/profile/sessions/{id}` | signed in | name 1-120; own sessions (the current one marked); end another session (the current one is 409) |
-| `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations`, `requests` (counts; S12); other tiles arrive in S16-S22; unknown tile 404 |
-| `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
-| `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
-| `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
-| `GET /api/tenants` | staff, `tenant.read` | list; filters status, plan, country, region, tag, industry, from, to, mrrMin, mrrMax; sorts name, status, plan, seats, mrr, created, lastActivity |
-| `GET /api/tenants/{tenant}` | tenant scope, `org.read` | the tenant with counts, the caller's permissions and `trail` (last ten audit rows) |
-| `PUT /api/tenants/{tenant}` | tenant scope, `org.update` | edit with `version`; 409 `conflict` with `current` |
-| `POST /api/tenants/{id}/transition` | staff, `tenant.transition` | `event`, `reason` (10+ for suspend, cancel), `confirm` = slug for cancel |
-| `POST /api/tenants/bulk` | staff, `tenant.update` | `ids` or `matching` + `except`; `addTag`/`removeTag`; at most 500 rows |
-| `GET /api/tenants/tags`, `GET /api/tenants/export.csv` | staff, `tenant.read` | distinct tags; CSV of the list's filters, audited |
-| `GET`, `PUT /api/saved-views/{list}` | signed in | `{own, shared}`; only `own` is stored, under 64 KiB |
-| `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions, trail and the roles to offer |
-| `POST /api/tenants`, `GET /api/tenants/slug-available` | staff, `tenant.create` | S5: create a tenant and its owner invitation in one transaction (201, `acceptLink`); free slug check with a suggestion |
-| `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict` or `lastOwner`), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
-
-| `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
-| `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}]}`, exact hits first; under two characters an empty list; only what the caller may read |
-
-A member gets 404 for another tenant and 403 for a missing permission.
-
-## Against the bar (COMMON 2.2)
-
-Numbers as they are after S10 (16 Dec 2026; the Go and Elm line counts and test functions are `wc -l` and a count of `func Test`; the rest were measured after S1).
-
-| | Bar | Now |
-|---|---|---|
-| Routed screens | 24+ | built per SPEC.md (screens 1-21) |
-| Go lines, `server/*.go` | 6 000+ with 2 000+ of tests | 22 500 in all, test files included (`wc -l`, 17 Dec) |
-| Go test functions | 60+ | 128 (the three full-seed ones are skipped by `-short`) |
-| Small seed | under 1 s, 600 rows | 141 ms on a loaded machine (printed by `go test ./server -short -v`; the largest table has 512 rows) |
-| `go test ./server -short` | 20 s | 14.2 s (17 Dec; the run prints its own time) |
-| Largest table at the full seed | 50 000+ | not yet (users 36 012; the other areas add theirs) |
-| elm-test, browser cases | 15+, 22+ | 90, 79 (17 Dec; 16 files, the largest `browser.test.mjs` with 19) |
-| klar-lint | 0 and 0 | 0 and 0 |
-
-## Deploy
-
-`npm run build`, then `go build -o <dir>/console ./server`: the client files are embedded (`public/embed.go`); a database is created beside it. `--public public` serves the files from disk instead.
-
-## The /v1 API (S12)
-
-`GET /v1/whoami` (any scope) and `GET /v1/documents` (scope `documents.read`; three fixed documents) answer
-to `Authorization: Bearer <secret>` only; the session cookie opens nothing there and a bearer opens nothing under
-`/api/`. Refusals, in order: no or unknown key 401 `invalidKey` (not logged), 401 `keyRevoked` / `keyExpired`
-(a rotating key works until its grace ends), 403 `ipNotAllowed`, 403 `tenantSuspended`, 403 `insufficientScope`
-(429 `quotaExceeded` is S18: hard cap of the plan). Every call with a known key is a row of `api_requests` (kept 7 days; the
-ticker sweeps older rows); `last_used_at` is set by served calls, at most once a minute. The server answers /v1 in
-its own `ServeHTTP` in front of klar-go (KLAR-GO GAP in server/v1.go). `node scripts/perf.mjs [--small]` measures
-the budgets of COMMON 2.6 (the orchestrator runs it at the full seed).
-
-## Plans, pricing and usage (S18)
-
-`/plans` (any signed-in person) and `/tenants/{id}/usage` (`usage.read`; the CSV needs `usage.export`).
-`priceUsage` is one function in `server/billing.go` and in `src/Pricing.elm`, with the same eight vectors in
-`billing_test.go` and `tests/PricingTest.elm`. Tiers (`plan_tiers`) are graduated over the units above the included
-amount; the last tier is open. Only served `/v1` calls (status below 400) count as `api_calls`; a hard cap (Free)
-answers 429 `quotaExceeded` once the month's calls reach the plan. The 80 and 100 percent alerts are written once a
-month (`usage_alerts`) with a "quota reached" notification to the owners. The small seed has usage for six
-organisations (62 days each); the full seed for every live one. Nothing leaves the machine: there is no payment provider.

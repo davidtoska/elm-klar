@@ -1,8 +1,8 @@
 module Page.Usage exposing (Model, Msg, enter, init, meterView, seatsMeter, update, view)
 
 {-| Usage (screen 33, S18): the meters of one organisation against its plan, the daily use as lines
-with a dashed quota (months as bars), a heat map of the last seven days' requests and the calls
-per key. The period is chosen with a segmented control; the CSV follows it.
+(months as bars) with the plan as a line where it can be compared, a heat map of the last seven days' requests and the calls
+per key. The period is chosen with radio buttons (they wrap on a phone); the CSV follows it.
 -}
 
 import Api
@@ -22,9 +22,9 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
@@ -269,17 +269,20 @@ seriesChart context answer series =
         values =
             List.map toFloat series.values
 
-        quota =
-            List.map (\_ -> toFloat series.included) series.values
-
         common =
             [ Chart.id ("usage-chart-" ++ series.metric), Chart.settings context.settings, Chart.showTable, Chart.includeZero ]
+                ++ (if answer.granularity == "month" || series.metric == "storage_gb" then
+                        [ Chart.referenceLine (toFloat series.included) (Texts.included locale) ]
+
+                    else
+                        -- the plan is for a month: beside one day's use it would flatten the line
+                        []
+                   )
     in
     if answer.granularity == "month" then
         Chart.bar
             (Chart.title (Texts.perMonthBars locale name)
                 :: Chart.categories answer.labels
-                :: Chart.referenceLine (toFloat series.included) (Texts.included locale)
                 :: common
             )
             [ Chart.series name values ]
@@ -292,12 +295,9 @@ seriesChart context answer series =
         Chart.line
             (Chart.title name
                 :: Chart.dates dates
-                :: Chart.legend
                 :: common
             )
-            [ Chart.series name values
-            , Chart.series (Texts.included locale) quota |> Chart.dashed
-            ]
+            [ Chart.series name values ]
 
 
 heatCard : Context -> Heatmap -> Html Msg
@@ -379,13 +379,13 @@ view context model =
             }
     , body =
         Layout.stack [ Layout.gap 4 ]
-            ([ SegmentedControl.view
-                [ SegmentedControl.options (List.map (\p -> SegmentedControl.option p (Texts.periodLabel locale p)) periods)
-                , SegmentedControl.selected model.period
-                , SegmentedControl.onChange ChangePeriod
-                , SegmentedControl.label (Texts.period locale)
-                , SegmentedControl.id "usage-period"
-                , SegmentedControl.settings context.settings
+            ([ Radio.view
+                [ Radio.options (List.map (\p -> Radio.option p (Texts.periodLabel locale p)) periods)
+                , Radio.selected (Just model.period)
+                , Radio.onChange ChangePeriod
+                , Radio.horizontal
+                , Radio.label (Texts.period locale)
+                , Radio.id "usage-period"
                 ]
              ]
                 ++ RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]

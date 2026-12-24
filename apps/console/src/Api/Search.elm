@@ -60,7 +60,7 @@ hitHref hit =
             Route.href (Route.TenantInvoice hit.tenantId hit.id)
 
         "apiRequest" ->
-            Route.href (Route.TenantApiRequests hit.tenantId) ++ "?q=" ++ Url.percentEncode hit.label
+            Route.href (Route.TenantApiRequests hit.tenantId) ++ "?search=" ++ Url.percentEncode hit.label
 
         _ ->
             Route.href (Route.Tenant hit.id)

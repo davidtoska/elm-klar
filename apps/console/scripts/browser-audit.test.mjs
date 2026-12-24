@@ -47,6 +47,9 @@ async function clickAt(position) {
   await frames(page);
 }
 
+// The list says how many rows match.
+const matches = (n) => page.wait(`new RegExp('(^|\\\\D)' + ${n} + '\\\\s+match').test(document.querySelector('main').innerText.replace(/[,\\u00a0\\u202f]/g, ''))`, `${n} matches`);
+
 async function pressRow(text) {
   const target = `Array.from(document.querySelectorAll('tr,[role=row]')).find(e => e.getBoundingClientRect().width > 0 && e.textContent.includes(${JSON.stringify(text)}) && !e.querySelector('th'))`;
   await page.wait(`!!${target}`, `a row with ${text}`);
@@ -76,14 +79,22 @@ test('the audit log lists the newest events, filters, and a row opens its drawer
   const drawer = await page.evaluate(`document.querySelector('[role=dialog]').innerText`);
   assert.match(drawer, /IP address/);
   assert.match(drawer, /All from /);
-  // The search is remembered in the address, and "All from" uses it.
-  const link = await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] a')).map(a => a.getAttribute('href')).find(h => h && h.startsWith('/audit?q='))`);
-  assert.ok(link, 'an "All from" link');
+  // "All from" opens the log with only that person's rows, as many as the API counts.
+  const cookie = await sessionCookie(app.url, ASTRID);
+  const link = await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] a')).find(a => a.textContent.startsWith('All from ')).getAttribute('href')`);
+  const wanted = decodeURIComponent(link.split('search=')[1] || '');
+  assert.ok(wanted, 'the link carries a search');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] a')).find(a => a.textContent.startsWith('All from ')).click()`);
+  await matches((await api(app.url, cookie, 'GET', '/api/audit?pageSize=1&q=' + encodeURIComponent(wanted))).body.total);
+  // The date filter: only the rows of one day.
+  const rule = { type: 'group', combinator: 'all', not: false, children: [['onOrAfter'], ['onOrBefore']].map(([operator]) => ({ type: 'condition', field: 'date', operator, values: ['2026-12-12'] })) };
+  await open('/audit?rule=' + encodeURIComponent(JSON.stringify(rule)));
+  await settled('Audit log');
+  const day = (await api(app.url, cookie, 'GET', '/api/audit?pageSize=1&from=2026-12-12&to=2026-12-12')).body.total;
+  assert.ok(day > 0, 'the seed has rows on that day');
+  await matches(day);
   const impersonated = (await api(app.url, await sessionCookie(app.url, ASTRID), 'GET', '/api/audit?impersonated=true&pageSize=5')).body;
   assert.ok(impersonated.total > 0, 'the seed has rows written on behalf of someone');
-  await open('/audit?q=' + encodeURIComponent('Support'));
-  await settled('Audit log');
-  await see(page, 'Support');
 });
 
 test('the tenant audit log shows only its own rows and exports them', { timeout: 240000 }, async () => {

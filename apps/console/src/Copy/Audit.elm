@@ -20,6 +20,7 @@ module Copy.Audit exposing
     , exportCsv
     , filterActor
     , filterBehalf
+    , filterDate
     , filterEntity
     , filterLabel
     , ipLabel
@@ -67,6 +68,11 @@ filterLabel locale =
 searchPlaceholder : Locale -> String
 searchPlaceholder locale =
     Locale.pick locale { nb = "Søk i sammendrag, navn og IP", en = "Search summary, name and IP" }
+
+
+filterDate : Locale -> String
+filterDate locale =
+    Locale.pick locale { nb = "Dato", en = "Date" }
 
 
 filterEntity : Locale -> String

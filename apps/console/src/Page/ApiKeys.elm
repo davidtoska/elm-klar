@@ -30,9 +30,9 @@ import Klar.Link as Link
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
+import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Tag as Tag
@@ -685,13 +685,13 @@ body context model listing =
             List.filter (matches context.settings model.pill) listing.items
     in
     [ Text.caption (Texts.limitLine locale listing.active listing.limit)
-    , SegmentedControl.view
-        [ SegmentedControl.id "api-keys-pills"
-        , SegmentedControl.label (Texts.tableLabel locale)
-        , SegmentedControl.selected model.pill
-        , SegmentedControl.onChange Pill
-        , SegmentedControl.settings context.settings
-        , SegmentedControl.options (List.map (\pill -> SegmentedControl.option pill (Texts.pillName locale pill)) Texts.pills)
+    , Radio.view
+        [ Radio.id "api-keys-pills"
+        , Radio.label (Texts.tableLabel locale)
+        , Radio.selected (Just model.pill)
+        , Radio.onChange Pill
+        , Radio.horizontal
+        , Radio.options (List.map (\pill -> Radio.option pill (Texts.pillName locale pill)) Texts.pills)
         ]
     , Table.view TableMsg
         [ Table.ariaLabel (Texts.tableLabel locale)
@@ -769,7 +769,7 @@ detailBody context tenantId { key, events, perDay } =
         [ Chart.ariaLabel (RequestTexts.perDayLabel locale), Chart.area, Chart.height 40 ]
         (List.map toFloat perDay)
     , Link.view [ Link.settings context.settings ]
-        (Link.internal (Route.href (Route.TenantApiRequests tenantId) ++ "?q=" ++ Url.percentEncode key.prefix))
+        (Link.internal (Route.href (Route.TenantApiRequests tenantId) ++ "?search=" ++ Url.percentEncode key.prefix))
         (RequestTexts.keyLink locale)
     , Text.strong (Texts.trailTitle locale)
     , if List.isEmpty events then
