@@ -179,7 +179,7 @@ func TestMatchLinesAndRoles(t *testing.T) {
 	if toned != 1 || len(m.Lines) != len(objects(rows[0].Data, "lines")) {
 		t.Fatalf("%d of %d lines differ: %+v", toned, len(m.Lines), m)
 	}
-	for who, status := range map[string]int{"priya": 200, "taylor": 200, "ellis": 200, "morgan": 200, "sam": 403, "lin": 403, "drew": 403, "casey": 403} {
+	for who, status := range map[string]int{"priya": 200, "taylor": 200, "ellis": 200, "morgan": 200, "sam": 403, "lin": 403, "drew": 200, "casey": 403} {
 		client := clientFor(t, server.URL, who, "harbor")
 		response := httpCall(t, client, "GET", server.URL+"/api/v1/scope/harbor/"+who+"/settings/matching", nil)
 		if text := bodyText(t, response); response.StatusCode != status || (status == 200 && !strings.Contains(text, `"pricePercentBp":200`)) {

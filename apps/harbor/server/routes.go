@@ -74,7 +74,11 @@ func (s *Store) registerRoutes() {
 		app.Route("POST "+p+"purchases/bulk/approve", klar.SignedIn, s.bulk("purchases", "approve"))
 		app.Route("GET "+p+"work", klar.SignedIn, s.h((*Ctx).work))
 		app.Route("GET "+p+"work-outcome/{id}", klar.SignedIn, s.h((*Ctx).workOutcome))
-		app.Route("GET "+p+"settings/matching", "finance.read", s.matchingSettings)
+		// Finance and the administrator read the limits, only the administrator writes them (the handler checks who reads).
+		app.Route("GET "+p+"settings/matching", klar.SignedIn, s.h((*Ctx).matchingSettings))
+		app.Route("PUT "+p+"settings/matching", "admin.policies", s.h((*Ctx).putMatchingSettings))
+		app.Route("GET "+p+"policies/rules", "audit.read", s.h((*Ctx).policyRules))
+		app.Route("GET "+p+"policies/count", "admin.policies", s.h((*Ctx).policyCount))
 		app.Route("GET "+p+"dashboard", klar.SignedIn, s.h((*Ctx).dashboard))
 		app.Route("GET "+p+"dashboard/{tile}", klar.SignedIn, s.h((*Ctx).dashboardTile))
 		app.Route("GET "+p+"dashboard-charts/{chart}", klar.SignedIn, s.h((*Ctx).dashboardChart))

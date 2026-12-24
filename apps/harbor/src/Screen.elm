@@ -53,6 +53,8 @@ type Screen
     | ShowProduct
     | ShowProductForm
     | ShowSchedule
+    | ShowPolicies
+    | ShowIntegrations
 
 
 screenOf : User -> Route -> Screen
@@ -152,6 +154,12 @@ allowedScreen user route =
         Route.Kind "delivery-board" ->
             ShowDeliveryBoard
 
+        Route.Kind "policies" ->
+            ShowPolicies
+
+        Route.Kind "outbox" ->
+            ShowIntegrations
+
         Route.Kind "schedule" ->
             ShowSchedule
 
@@ -187,6 +195,9 @@ allowedScreen user route =
 
         Route.Item "requests" _ ->
             ShowRequest
+
+        Route.Item "policies" _ ->
+            ShowPolicies
 
         Route.Item "stock" _ ->
             ShowBatch

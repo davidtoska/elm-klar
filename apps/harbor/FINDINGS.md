@@ -100,6 +100,13 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H32 notes (approval policies, outbox)
+
+- `RuleBuilder` with `Rule.bareField` and `withOperators` was enough for a rule that runs in Go: the stored JSON, the sentence in both languages, the count and the errors came without code of our own but the debounce of the count.
+- A `Toast` lies over a `Modal`. The notice of a refused switch covered "Save policy" and took its clicks, with nothing to see but a button that did not answer. The page now dismisses its notices when a dialog opens. Library request: keep the toasts clear of an open modal's footer, or say so in the documentation of both.
+- `Sortable.reorder` gives the new list, not which item moved to which place. A server command of the form "move this one to place 3" has to work it out (`movedOne`, twelve lines).
+- A field with `min` and `max` shows its own range error in place of `errorMaybe`, so the page's text for the same mistake is never seen. The page keeps it for an empty field.
+
 ## H29 notes (schedule)
 
 - `TimeGrid` carried the whole signature: `change` on the state before and after gives the move, `pending` draws it, and dropping the draft puts the event back with its focus. The keyboard path could be driven in the browser test as documented, Space included.

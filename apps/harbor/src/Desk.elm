@@ -16,10 +16,12 @@ import Klar.Remote as Remote exposing (Remote)
 import Page.Audit
 import Page.Discussion as Discussion
 import Page.Home
+import Page.Integrations
 import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
 import Page.People
+import Page.Policies
 import Page.Product
 import Page.ProductForm
 import Page.Products
@@ -45,6 +47,8 @@ type alias Model =
     , productTabs : Page.Product.Model
     , products : Page.Products.Model
     , reports : Page.Reports.Model
+    , integrations : Page.Integrations.Model
+    , policies : Page.Policies.Model
     , schedule : Page.Schedule.Model
     , search : Page.Search.Model
     , visits : Int
@@ -64,6 +68,8 @@ type Msg
     | ProductReply String (Result Failure Product)
     | ProductsMsg Page.Products.Msg
     | ReportsMsg Page.Reports.Msg
+    | IntegrationsMsg Page.Integrations.Msg
+    | PoliciesMsg Page.Policies.Msg
     | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
     | WorkMsg Page.Work.Msg
@@ -90,7 +96,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, schedule = Page.Schedule.init, search = Page.Search.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, visits = 0 }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -140,7 +146,7 @@ createProduct model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Page.Schedule.isDirty model.schedule || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -201,6 +207,13 @@ enter env screen model =
             Page.Reports.enter env.scope name env.query model.reports
                 |> (\( reports, cmd ) -> Just ( { model | reports = reports }, Cmd.map ReportsMsg cmd, Stay ))
 
+        ShowPolicies ->
+            Page.Policies.enter env.scope model.policies
+                |> (\( policies, cmd ) -> Just ( { model | policies = policies }, Cmd.map PoliciesMsg cmd, Stay ))
+
+        ShowIntegrations ->
+            Page.Integrations.enter env.scope env.query (again model.integrations) |> integrationsDid model |> Just
+
         ShowSchedule ->
             Page.Schedule.enter env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
 
@@ -237,6 +250,9 @@ queryChanged env screen model =
 
         ShowProducts ->
             Page.Products.enter env.scope env.query model.products |> productsDid model |> Just
+
+        ShowIntegrations ->
+            Page.Integrations.enter env.scope env.query model.integrations |> integrationsDid model |> Just
 
         ShowSchedule ->
             Page.Schedule.queryChanged env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
@@ -280,6 +296,22 @@ peopleDid model ( people, cmd, out ) =
             Replace query
 
         Page.People.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+integrationsDid : Model -> ( Page.Integrations.Model, Cmd Page.Integrations.Msg, Page.Integrations.Out ) -> ( Model, Cmd Msg, Out )
+integrationsDid model ( integrations, cmd, out ) =
+    ( { model | integrations = integrations }
+    , Cmd.map IntegrationsMsg cmd
+    , case out of
+        Page.Integrations.Stay ->
+            Stay
+
+        Page.Integrations.Replace query ->
+            Replace query
+
+        Page.Integrations.SignedOut failure ->
             SignedOut failure
     )
 
@@ -424,6 +456,24 @@ update env msg model =
                     SignedOut failure
             )
 
+        IntegrationsMsg inner ->
+            Page.Integrations.update env.ctx env.scope inner model.integrations |> integrationsDid model
+
+        PoliciesMsg inner ->
+            let
+                ( policies, cmd, out ) =
+                    Page.Policies.update env.ctx env.scope inner model.policies
+            in
+            ( { model | policies = policies }
+            , Cmd.map PoliciesMsg cmd
+            , case out of
+                Page.Policies.Stay ->
+                    Stay
+
+                Page.Policies.SignedOut failure ->
+                    SignedOut failure
+            )
+
         ScheduleMsg inner ->
             Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
@@ -562,6 +612,12 @@ overlays ctx screen model =
         ShowPeople ->
             Page.People.overlays ctx model.people |> List.map (Overlay.map PeopleMsg)
 
+        ShowPolicies ->
+            Page.Policies.overlays ctx model.policies |> List.map (Overlay.map PoliciesMsg)
+
+        ShowIntegrations ->
+            Page.Integrations.overlays ctx model.integrations |> List.map (Overlay.map IntegrationsMsg)
+
         ShowSchedule ->
             Page.Schedule.overlays ctx model.schedule |> List.map (Overlay.map ScheduleMsg)
 
@@ -602,6 +658,12 @@ view ctx toMsg config scope screen model =
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)
+
+        ShowPolicies ->
+            Page.Policies.view ctx model.policies |> Html.map (PoliciesMsg >> toMsg)
+
+        ShowIntegrations ->
+            Page.Integrations.view ctx model.integrations |> Html.map (IntegrationsMsg >> toMsg)
 
         ShowSchedule ->
             Page.Schedule.view ctx model.schedule |> Html.map (ScheduleMsg >> toMsg)

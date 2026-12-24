@@ -83,7 +83,7 @@ places ctx =
             , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "schedule", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
-            , section "admin" [ "imports", "bulk-jobs", "memberships", "audit", "connectors", "outbox" ]
+            , section "admin" [ "imports", "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
             ]
 
 
@@ -125,6 +125,9 @@ kindIcon kind =
 
         "shipments" ->
             Icon.truck
+
+        "policies" ->
+            Icon.shieldCheck
 
         "schedule" ->
             Icon.calendar

@@ -1766,7 +1766,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   category, the count equals the API, the deep link keeps it) and C5's pattern on the product
   form. Done when: those pass; a discontinued product cannot be added to a quotation and the error
   summary says why. Run: `-run 'TestCategory|TestProduct'`.
-- [x] **H29 Schedule (opus).** (Built with `P/schedule` and `P/schedule/backlog` in place of `P/bookings...`, which is the generic list of the kind; the backlog holds installations and work whose booking was cancelled, not all work items.) Goal: signature D. Needs: H19. Server: `P/bookings`,
+- [x] **H29 069ab694 Schedule (opus).** (Built with `P/schedule` and `P/schedule/backlog` in place of `P/bookings...`, which is the generic list of the kind; the backlog holds installations and work whose booking was cancelled, not all work items.) Goal: signature D. Needs: H19. Server: `P/bookings`,
   `P/bookings/backlog`, `book` with the new rules, `rebook`, `unbook`, the holiday rule,
   utilisation. Client: `Page/Schedule.elm` (screen 43: backlog, `TimeGrid` with resources, spans,
   pending drafts, create gesture, refusal handling, mini `Calendar`, resource `MultiSelect`,
@@ -1794,7 +1794,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Done when: those pass; the existing return tests pass; Jamie's navigation has Returns,
   Incidents, Stock and her dashboard; a credit over the invoice is refused on its field. Run:
   `-run 'TestReturn|TestCredit|TestIncident'`.
-- [ ] **H32 Approval policy editor and settings.** Goal: the UI half of signature C. Needs: H25.
+- [x] **H32 Approval policy editor and settings.** Goal: the UI half of signature C. Needs: H25.
   (Ledger's tail slice S28, bank rules, has the same shape: conditions, an outcome, a priority
   order with `Sortable`. H32 is kept because its server half, H14, is core and already enforced;
   the editor only makes the seeded policies editable.)

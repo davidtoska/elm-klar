@@ -208,6 +208,12 @@ pageOf segments =
         [ "admin", "people" ] ->
             Kind "memberships"
 
+        [ "admin", "policies" ] ->
+            Kind "policies"
+
+        [ "admin", "integrations" ] ->
+            Kind "outbox"
+
         [ "portal" ] ->
             Portal
 
@@ -504,7 +510,7 @@ areaPermission name =
         Just "admin.people"
 
     else if name == "policies" then
-        Just "admin.policies"
+        Just "audit.read"
 
     else if List.member name [ "connectors", "outbox", "imports", "bulk-jobs" ] then
         Just "admin.integrations"

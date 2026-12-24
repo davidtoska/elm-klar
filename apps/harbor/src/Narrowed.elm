@@ -39,6 +39,9 @@ names kind =
         "stock" ->
             [ "below", "held" ]
 
+        "outbox" ->
+            [ "status" ]
+
         "products" ->
             [ "branch", "status", "quick", "supplier" ]
 

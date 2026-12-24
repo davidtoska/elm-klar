@@ -330,6 +330,9 @@ searchBox model =
         Just Screen.ShowProducts ->
             Just "products-search"
 
+        Just Screen.ShowIntegrations ->
+            Just "outbox-search"
+
         Just Screen.ShowSearch ->
             Just "search-all"
 

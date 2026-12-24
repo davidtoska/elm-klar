@@ -251,6 +251,12 @@ screenView model ctx =
         ShowSchedule ->
             deskView model ctx
 
+        ShowPolicies ->
+            deskView model ctx
+
+        ShowIntegrations ->
+            deskView model ctx
+
         ShowCustomers ->
             Customers.view ctx
                 { toMsg = CustomersMsg

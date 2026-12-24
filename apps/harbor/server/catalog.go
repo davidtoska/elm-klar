@@ -131,6 +131,8 @@ func actionCatalog(kind string) []Action {
 		return customerActions()
 	case "products":
 		return productActions()
+	case "policies":
+		return policyActions()
 	case "requests":
 		return []Action{
 			action("edit", "Edit request", "Preserve the original in version history; explicitly save your interpretation.", "sales customer", "received|qualified|clarification needed", field("title", "Title", "").is("text"), field("quantity", "Quantity", "").is("quantity"), dateField, multiline("notes", "Requirements", "Keep uncertainties explicit.").is("multiline")),
@@ -275,6 +277,8 @@ func createAction(kind string) (Action, bool) {
 	switch kind {
 	case "memberships":
 		return inviteAction(), true
+	case "policies":
+		return policyCreateAction(), true
 	case "bulk-jobs":
 		return action("create", "Prepare bulk reassignment", "Capture matching task IDs and their revisions before review. New tasks entering the search are not added later.", "planner manager", "", field("search", "Task title contains", "The exact server search to capture.").is("text"), field("owner", "New owner", "").is("choice")), true
 	case "customers":

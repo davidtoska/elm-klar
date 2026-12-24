@@ -1,9 +1,5 @@
 package main
 
-import (
-	klar "github.com/davidtoska/elm-klar/klar-go"
-)
-
 // The three-way match (H20, plan section 5 E): a supplier invoice against its purchase and what was
 // received, per line, inside the organisation's tolerances.
 
@@ -24,10 +20,6 @@ func tolerances(db DB, org string) matchTolerances {
 		return defaultTolerances
 	}
 	return matchTolerances{PricePercentBp: num(r.Data, "pricePercentBp"), AmountMinor: num(r.Data, "amountMinor"), FreightMinor: num(r.Data, "freightMinor")}
-}
-
-func (s *Store) matchingSettings(c *klar.Ctx[*Member]) (any, error) {
-	return tolerances(c.DB, c.User.Org), nil
 }
 
 type matchLine struct {

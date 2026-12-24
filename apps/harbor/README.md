@@ -11,6 +11,11 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H32, approval policies, outbox)
+
+Server: `server/policyedit.go` has the policy commands `create`, `edit`, `enable`, `disable` and `reorder`, `GET P/policies/rules`, `GET P/policies/count?target=&rule=` (documents of the last twelve months the rule would have caught) and `GET`/`PUT P/settings/matching` (percent, amount and freight, with bounds and a revision). Quotations and purchases must each keep one enabled policy without conditions, so no document is without a step. Client: `Page/Policies.elm` (the list per kind of document), `Page/PolicyForm.elm` (the editor), `Page/Integrations.elm` (outbox and limits), `Api/Policies.elm` (its `fields` is the client's copy of the server's facts).
+Tests: `-run 'TestUnknownOperator|TestPolicyC|TestMatchingSettings'`, elm-test `PoliciesTest` (3), `scripts/browser-policies.test.mjs` (3: J22, the order and the readers, the outbox with the limits).
+
 ## Status (H29, schedule)
 
 Server: `server/schedule.go` has the booking rules and the two reads; the "unscheduled" tile of the home page and the backlog share one condition (`backlogSQL`). Client: `Page/Schedule.elm` (updates), `Page/ScheduleModel.elm`, `Page/ScheduleView.elm`, `Page/ScheduleForm.elm` (the dialog), `LocalMoment.elm` (a wall-clock time that is skipped or comes twice). The seed books its appointments at 08:00 and 11:30 Oslo time; before, half of them were outside the teams' hours.

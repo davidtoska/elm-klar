@@ -198,6 +198,8 @@ func (o Operation) create(kind string) (Record, error) {
 		return o.prepareBulk()
 	case "memberships":
 		return o.invite()
+	case "policies":
+		return o.createPolicy()
 	case "customers":
 		return o.createCustomer()
 	case "quotations":
@@ -291,6 +293,8 @@ func (o Operation) change(r Record) (Record, error) {
 		return o.changeCustomer(r)
 	case "products":
 		return o.changeProduct(r)
+	case "policies":
+		return o.changePolicy(r)
 	case "requests":
 		switch a {
 		case "edit":
