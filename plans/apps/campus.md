@@ -2059,7 +2059,7 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   lapsed" tile, the seeded view "Admitted for 2027/28". Done when: the last three tests
   of `admissions_test.go` pass; a bulk offer over the places is refused as a whole with
   the count; J18 gains the documents step. (450 / 600 / 100)
-- [ ] **S32 Term calendar** (sonnet; needs S10). Server: `calendar.go` (writes with the
+- [x] 67456980 (migration 14 status_before, /api/calendar writes and preview; 3 Go tests, J20 3/3) **S32 Term calendar** (sonnet; needs S10). Server: `calendar.go` (writes with the
   no-school rule of 3.2). Client: screen 38. Browser: J20. Done when: the three tests of
   `calendar_test.go` pass; J20 passes; a no-school day shows in the timetable's
   `Calendar` and its lessons are drawn cancelled. (350 / 550 / 100)
