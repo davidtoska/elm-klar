@@ -147,11 +147,11 @@ overlays model =
 - After a save that succeeded call `Drawer.close` yourself, not `CloseRequested`: `Form.finish` with
   `Ok` made the form clean, but only for the values that were sent.
 - A page with a form and a route of its own needs `LeaveGuard` as well; a link inside the drawer changes
-  the route too.
+  the route too. The drawer stays open over the next page unless the same update closes it (`Drawer.close`).
 
 ## 2. Edit form with server errors and a 409 conflict
 
-Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`.
+Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`, `Text`.
 
 For a plain 409 only (keep the edits, show the server's version), [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version) is enough.
 A text field is a `ConflictResolver.field` with `Maybe String` versions. Any other kind of field (a number,
@@ -171,7 +171,7 @@ type FieldId = NameField | NoteField
 type Msg
     = FormMsg Form.Msg | Save | Saved Submission.Ticket (Result Failure Customer)
     | GotLatest (Result Remote.Problem Customer) | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( FieldId, Maybe String ))
+    | Merged (List ( FieldId, Maybe String )) | NoOp
 
 type alias Model =
     { form : Form.State (), base : Customer, latest : Remote Customer
@@ -206,7 +206,8 @@ update msg model =
                 Err failure ->
                     if failure.status == 409 then
                         ( { model | form = form, latest = Remote.refresh model.latest }
-                        , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest ] )
+                        , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest
+                                    , Klar.focus "customer-conflict" NoOp ] )   -- Save may be far from the resolver
                     else ( { model | form = form }, Cmd.map FormMsg cmd )
                 Ok saved -> ( { model | form = form, base = saved }, Cmd.map FormMsg cmd )
 
@@ -217,12 +218,15 @@ update msg model =
                 Just theirs ->
                     ( { model | form = List.foldl applyField (loadInto model.form theirs) pairs    -- theirs is the new baseline
                               , base = theirs, latest = Remote.NotAsked
-                              , conflict = ConflictResolver.reset model.conflict }, Cmd.none )
+                              , conflict = ConflictResolver.reset model.conflict }
+                    , Cmd.map FormMsg (Form.focus customerFields.name) )   -- the button that was pressed is gone
                 Nothing -> ( model, Cmd.none )
 
         ConflictMsg inner ->
             ConflictResolver.update inner model.conflict
                 |> Tuple.mapBoth (\c -> { model | conflict = c }) (Cmd.map ConflictMsg)
+
+        NoOp -> ( model, Cmd.none )
 
 -- the one way a record gets into the form. The first load is `loadInto (Form.init customerForm) customer`
 loadInto : Form.State () -> Customer -> Form.State ()
@@ -248,10 +252,12 @@ conflictFields model theirs =
 
 view model =
     if Remote.isNotAsked model.latest then Html.text "" else   -- shown from the 409 until the merge
-    ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
-        { label = "Resolve changes", ids = Ids.list fieldKey [ NameField, NoteField ]
-        , fields = Remote.map (conflictFields model) model.latest }
-        model.conflict
+    Layout.stack []
+        [ Text.heading "Changed by someone else"                -- the label below is only for screen readers
+        , ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
+            { label = "Resolve changes", ids = Ids.list fieldKey [ NameField, NoteField ]
+            , fields = Remote.map (conflictFields model) model.latest }
+            model.conflict ]
 ```
 
 Declare the form with `Spec.define ... |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.serverKey "name")`
@@ -278,7 +284,7 @@ Traps:
   problem as soon as the record opens, `Form.reveal` after loading (see `Spec.masked`).
 - Keep `base` (what the form was loaded from) apart from the form: it is the common
   ancestor of the three-way merge. Reapply only edits the form; saving again uses the new version.
-- After the merge the server's version is the form's baseline (`loadInto` in `Merged`): see the traps of
+- Focus, the baseline after the merge (`loadInto` in `Merged`) and what "Use all theirs" does: see the traps of
   [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version).
 - `Form.finish` with `Ok` makes the values that were sent clean. No `Form.markClean` after it: that would call
   clean what the user typed while the save ran, and it would be lost without a question.
@@ -414,9 +420,10 @@ Real: `ToggleLocale`, `GotZone` and `persistPreferences` in
 ## 5. Wizard (Form steps + stepper)
 
 Modules: `Form`, `Form.Spec`, `Form.Layout`, `Form.Submission`, `Stepper` (drawn by `Form.stepper`).
+How the reply of a request becomes a `Submission.Error`: `toError` in recipe 2.
 
 ```elm
-type Step = Company | Pricing | Review
+type Step = Company | Pricing | Lines | Review
 
 supplierForm : Form.Form Step Fields Values
 supplierForm =
@@ -425,20 +432,51 @@ supplierForm =
         |> Spec.with (Spec.text "Name" |> Spec.required)
         |> Spec.step Pricing (\_ -> "Pricing")
         |> Spec.with (Spec.number "Discount %" |> Spec.range 0 50)
-        |> Spec.step Review (\_ -> "Review")   -- no fields: the review step
+        |> Spec.step Lines (\_ -> "Price lines")   -- no fields, not last: the page draws it
+        |> Spec.step Review (\_ -> "Review")       -- no fields, last: the review step
         |> Spec.build
 
-type Msg = FormMsg Form.Msg | Next | Previous | Created (Result Failure Supplier)
+type Msg
+    = FormMsg Form.Msg | Next | Previous | AddLine
+    | Saved Submission.Ticket (Result Submission.Error String)
 
+-- what the form cannot see goes in after every message, so Next stops on the step
 update msg model =
+    let ( next, cmd ) = step msg model
+    in ( { next | form = Form.outside supplierForm (linesProblems next) next.form }, cmd )
+
+linesProblems : { model | lines : List line } -> List (Form.Problem Step)
+linesProblems model =
+    if List.isEmpty model.lines then
+        [ { step = Just Lines, field = "price-lines", label = "Price lines", message = "Add at least one line." } ]
+    else []
+
+step msg model =
     case msg of
+        FormMsg inner ->
+            Form.update supplierForm inner model.form
+                |> Tuple.mapBoth (\f -> { model | form = f }) (Cmd.map FormMsg)
+
         Next ->                                -- also the last step's Save button
-            let next = Form.advance supplierForm model.form
-            in ( { model | form = next.state }
-               , Cmd.batch [ Cmd.map FormMsg next.cmd, Maybe.map createSupplier next.submit |> Maybe.withDefault Cmd.none ] )
+            let next = Form.advance supplierForm model.form in
+            case next.submit of
+                Nothing -> ( { model | form = next.state }, Cmd.map FormMsg next.cmd )
+                Just _ ->                      -- everything is valid: save as any form does
+                    let
+                        attempt = Form.submit (Settings.locale model.settings) supplierForm next.state
+                        send r = createSupplier r.values model.lines (Saved r.ticket)
+                    in
+                    ( { model | form = attempt.state }
+                    , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ] )
+
+        Saved ticket result ->                 -- a 422 goes to the step of its first field
+            Form.finish ticket result supplierForm model.form
+                |> Tuple.mapBoth (\f -> { model | form = f }) (Cmd.map FormMsg)
+
         Previous ->
             Form.back supplierForm model.form |> Tuple.mapBoth (\f -> { model | form = f }) (Cmd.map FormMsg)
-        _ -> ...
+
+        AddLine -> ( { model | lines = model.lines ++ [ "New line" ] }, Cmd.none )
 
 view model =
     let v = Form.bind (Settings.locale model.settings) FormMsg supplierForm model.form
@@ -451,7 +489,11 @@ view model =
             (case Form.currentStep supplierForm model.form of
                 Just Company -> [ Form.textInput v f.name [] ]
                 Just Pricing -> [ Form.numberInput v f.discount [] ]
+                Just Lines ->                  -- your DataGrid or UploadQueue; the id in the problem is one in here
+                    [ Text.paragraph (String.fromInt (List.length model.lines) ++ " lines")
+                    , Layout.row [] [ Button.view [ Button.id "price-lines", Button.onClick AddLine ] "Add line" ] ]
                 _ -> [ Text.paragraph "Check the values, then save." ])
+        , Submission.view [ FormLayout.onRetry Next ] (Form.submission model.form)
         , FormLayout.actions
             [ Button.view [ Button.onClick Previous ] "Back", Layout.spacer
             , Button.view [ Button.primary, Button.submit ] "Next" ] ]
@@ -464,14 +506,15 @@ Traps:
 - `advance` checks the step and moves focus; do not keep your own step index. A click
   forward in the stepper must pass every step on the way. `Form.goTo` serves an "Edit"
   button on the review page.
-- On the last step `submit` is `Just values` and has no ticket, so `Form.finish` does not
-  apply: keep a `FormLayout.Status` yourself (`Submitting` while the request runs, ignore
-  Next meanwhile), and on a 422 turn the server problems into `Form.Problem`s with their
-  `step` and call `Form.rejected`, which shows them and goes to that step (see the
-  wizard in website/src/Page/Gallery/FormModel/Wizard.elm). Stepper alone (no form) is `Stepper.view [ Stepper.current 1 ] [ Stepper.step "Company" ]`.
+- On the last step `advance` gives `submit = Just values`: hand its `state` to `Form.submit` in the same
+  update, send the request with its ticket and settle it with `Form.finish`, as above. The form then holds the
+  busy state (a second press sends nothing) and the server's messages; keep neither in the model.
+- A step whose content is not the form's (a `DataGrid`, an `UploadQueue`, a `Tree`) blocks Next only through
+  `Form.outside`. Its `field` is the DOM id the summary's link moves the focus to. More:
+  ["A step you draw yourself"](../ai/modules/Klar.Form.Spec.md#a-step-you-draw-yourself).
+- Stepper alone (no form) is `Stepper.view [ Stepper.current 1 ] [ Stepper.step "Company" ]`.
 
-Real: no consumer wizard yet; the Form docs ("Steps") and `Stepper` card in
-[kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm). KLAR GAP: add one to an app.
+Real: the booking wizard in [calendar Wizard.elm](../apps/calendar/src/Page/Booking/Wizard.elm).
 
 ## 6. Remote picker (Select.serverSearch)
 
@@ -793,14 +836,21 @@ navigation =
     [ SideNav.item pageKeys { key = Orders, label = "Orders", href = "/orders" }
     , SideNav.item pageKeys { key = Customers, label = "Customers", href = "/customers" }
     ]
+
+-- the menu entry a page belongs to: a page without one of its own marks none
+section : Page -> Page
+section page =
+    case page of
+        OrderDetail _ -> Orders
+        _ -> page
 ```
 
 The rest is the wiring in the [AppShell](../ai/modules/README.md) module docs, unchanged:
-`init` calls `pageFromUrl url` and `AppShell.setPage navigation page`; the `Just url` that
-`AppShell.update` returns goes through `pageFromUrl` again; `Browser.application` gets
+`init` calls `pageFromUrl url` and `AppShell.setPage navigation (section page)`; the `Just url` that
+`AppShell.update` returns goes through `pageFromUrl` and `setPage` again; `Browser.application` gets
 `onUrlRequest = AppShell.onUrlRequest ShellMsg` and `onUrlChange = AppShell.onUrlChange ShellMsg`.
 A side-menu link is an ordinary `<a href="/orders">`: the shell follows it with `pushUrl`,
-marks the entry as current, closes the drawer and moves focus to the content.
+marks the entry as current, closes the side menu on a phone and moves focus to the content.
 
 Your own navigation uses `Nav.pushUrl` with the same paths. Keep the key from `init`:
 
@@ -843,6 +893,7 @@ Traps:
   A fragment that does not start with `/` stays an element of the page (a scroll target).
 - The page that the parser does not know is a value (`NotFound`), not a crash: draw a
   not-found page inside the shell.
+- A `Klar.Drawer` or a `Modal` stays open across a route change: close it in the update that navigates.
 
 Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
 [fleet http.go](../apps/fleet/server/http.go).
@@ -1550,7 +1601,7 @@ type FieldId = NameField | NoteField
 type Msg
     = FormMsg Form.Msg | Saved Submission.Ticket (Result Remote.Problem Customer)
     | GotLatest (Result Remote.Problem Customer) | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( FieldId, Maybe String ))
+    | Merged (List ( FieldId, Maybe String )) | NoOp
 
 update msg model =
     case msg of
@@ -1560,7 +1611,8 @@ update msg model =
             in
             if Remote.kind problem == Remote.conflict then
                 ( { model | form = form, latest = Remote.refresh model.latest }
-                , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest ] )
+                , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest
+                            , Klar.focus "customer-conflict" NoOp ] )   -- the id of ConflictResolver.init
             else ( { model | form = form }, Cmd.map FormMsg cmd )
 
         Saved ticket (Ok saved) ->
@@ -1581,8 +1633,11 @@ update msg model =
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( { model | form = List.foldl applyChoice (loadInto model.form theirs) choices, base = theirs
-                              , latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict }, Cmd.none )
+                              , latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict }
+                    , Cmd.map FormMsg (Form.focus f.name) )
                 Nothing -> ( model, Cmd.none )
+
+        NoOp -> ( model, Cmd.none )
 
 -- the one way a record gets into the form. The first load is `loadInto (Form.init customerForm) customer`
 loadInto : Form.State () -> Customer -> Form.State ()
@@ -1601,7 +1656,7 @@ applyChoice ( fieldId, chosen ) state =
 conflictView model =
     if Remote.isNotAsked model.latest then Html.text "" else   -- shown from the 409 until the merge
     ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
-        { label = "Changed by someone else", ids = Ids.list fieldKey [ NameField, NoteField ]
+        { label = "Changed by someone else", ids = Ids.list fieldKey [ NameField, NoteField ]   -- with a Text.heading above it
         , fields = Remote.map (\theirs ->
             [ ConflictResolver.field NameField "Name" { base = Just model.base.name, yours = Just (Form.get f.name model.form), theirs = Just theirs.name }
             , ConflictResolver.field NoteField "Note" { base = Just model.base.note, yours = Just (Form.get f.note model.form), theirs = Just theirs.note } ]) model.latest }
@@ -1615,8 +1670,14 @@ Traps:
   a field only one side changed resolves by itself. After `Merged` it is the server's version.
 - The merge only edits the draft; the user saves again, with the new version.
 - **The merge starts from the server's version** (`loadInto model.form theirs`, which ends in `Form.markClean`), and
-  the choices go on top. Folded over `model.form` alone, the form would keep the old baseline: "Use all theirs"
-  would still say "Unsaved changes" and arm the leave guard, with nothing that differs from the server.
+  the choices go on top. Folded over `model.form` alone, the form would keep the old baseline and say "Unsaved
+  changes" with nothing that differs from the server.
+- **"Use all yours" and "Use all theirs" answer only the conflicts**, the fields both sides changed. A field only you
+  changed keeps your value, so after "Use all theirs" the form is still dirty when there is one. Your own "Discard
+  my changes" button is `loadInto model.form theirs`, with `base`, `latest` and `conflict` set as in `Merged`.
+- **Move the focus twice**, as above: to the resolver when it appears (Save can be far below it), and to a field
+  when it goes away, since the pressed button goes with it and the focus would fall to the body.
+- `label` is the resolver's name for screen readers and is not drawn: draw a `Text.heading` above it.
 - **List every field the user can edit** in the resolver. `loadInto` writes the server's value in all of them, so
   an edit in a field that is not listed is lost. For one that you leave out on purpose, copy the user's value
   over after `loadInto`: `Form.set f.note (Form.get f.note model.form)`.
@@ -1926,6 +1987,9 @@ Traps:
   never draws a dialog in its `view` (wrapped in `Html.map` it would sit in the `inert` page).
 - Return the closed dialogs too: a closed dialog in the list is the one that remembers where focus
   was. When the page changes, the old page's dialogs leave the list; that does no harm.
+- Never list the dialogs of every page at once. Only the first 32 closed ones remember where focus was; any after
+  them return focus to the opener given to `open`, or to the start of the page. Keep the page's own
+  before the application's, as here.
 - The toasts and the palette belong to `Main` (one stack for the app) and come after the page's
   dialogs. A page that wants a toast or a route change tells `Main` through its own return value
   (an effect type of the app), not through a second stack.
@@ -2074,6 +2138,8 @@ Traps:
 - Declare every name with `setParamNames` before the first `fromQueryString`; `setParams` keeps no
   pair whose name was not declared. The list's own names (`view`, `search`, `sort`, `rule`,
   `filters`, `page`, `size`) cannot be declared.
+- `setParams` replaces every pair: `setParams [ ( "kind", "credit" ) ]` alone drops `overdue`. Change one by
+  building all of them from `filtersOf`, as the controls here do (`{ filters | kind = kind }`).
 - Do not append your own pairs to `toQueryString` by hand: the list writes the declared ones already.
 - Keep no `scope` field in the model beside the list: read it with `ServerList.params` (as
   `filtersOf`), or Back and a saved link show one thing and fetch another.

@@ -66,7 +66,7 @@ apps/<app>/
   package.json        scripts build, start, test, verify (1.20); no dependencies
   public/
     index.html        loads /main.js then /boot.js; links /print.css with media="print"
-    boot.js           mounting, flags and the two ports of 1.14; nothing else
+    boot.js           mounting, flags and the ports of 1.14; nothing else
     print.css         1.19
     main.js           build output, git-ignored
   scripts/
@@ -538,9 +538,13 @@ using it.
   the person's language and mode. This is the one reason for a port.
 - `public/boot.js` (reference `apps/fleet/public/boot.js`, 10 lines) does only this:
   read `localStorage`, call `Elm.Main.init({ flags: { seed: crypto.randomUUID(),
-  language: navigator.language, preferences: <text or null> } })`, and subscribe the two
-  ports an app may have: `savePreferences : String -> Cmd msg` and
-  `printPage : () -> Cmd msg` (calls `window.print()`). No other port, no other JavaScript.
+  language: navigator.language, preferences: <text or null> } })`, and subscribe the three
+  ports an app may have: `savePreferences : String -> Cmd msg`,
+  `printPage : () -> Cmd msg` (calls `window.print()`) and
+  `copyToClipboard : String -> Cmd msg` (calls `navigator.clipboard.writeText`), only for
+  `Klar.CopyField`: `CopyField.update Ports.copyToClipboard`. Elm leaves out a port the app does not
+  use, so guard each one: `if (app.ports.copyToClipboard) { ... }`, as `apps/console/public/boot.js`
+  does. No other port, no other JavaScript.
 
 ### 1.15 Routing and Elm module layout
 

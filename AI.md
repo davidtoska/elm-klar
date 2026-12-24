@@ -71,17 +71,18 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   table chooses between `ServerList` and a plain `Table.server`, see `Klar.Table`). Add no extra debounce.
 - Declare record forms with `Klar.Form.Spec` and keep one `Form.State`.
   `Form.submit` validates and returns one request with a ticket;
-  `Form.finish` settles its reply. Draw the shared save state with
-  `Form.submission` and `Klar.Form.Submission`; do not keep a second save status.
+  `Form.finish` settles its reply. Values put in with `Form.set` make the form dirty: end the load of a record with `Form.markClean`.
+  Draw the save state with `Form.submission` and `Klar.Form.Submission`; do not keep a second save status.
   `Spec.serverKey` maps backend field names; unmatched problems remain in the summary.
   A form is a module-level constant, so translate its labels with
   `Spec.label (\locale -> Locale.pick locale { nb = "Navn", en = "Name" })`; `Form.bind` takes the `Locale`.
   `Form.setOptions` swaps loaded options. Downloads: `Link.serverFile`; `Table.noMatchState` for no matches.
   For hand-wired forms, use `Klar.Form.Layout` and `Klar.Form.Submission` directly.
-- Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed
-  (`Drawer.view`, `Modal.view` return `Overlay.Overlay msg`: `import Klar.Overlay as Overlay`).
+- Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed, but those of a page only while it is the current page (recipe 16): only
+  32 closed dialogs remember where focus was. (`Drawer.view`, `Modal.view` return `Overlay.Overlay msg`: `import Klar.Overlay as Overlay`.)
   An opener needs an id (`Button.id`; from a `Table.rowActions` item `Table.rowActionsId`) passed
   to `open` so focus can return. Use `setInitialFocus` for a field inside a dialog, drawer or popover.
+  An open `Drawer` or `Modal` stays open across a route change: close it in the same update as the navigation.
 - Do not implement popup positioning, click-away layers, focus traps, scrolling,
   date arithmetic or keyboard infrastructure. Find the corresponding Klar module.
   Explicit page focus uses `Klar.focus id NoOp`.
@@ -97,11 +98,10 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   focused input can crash a page switch. Prefer path routes (recipe 10) over `#/` routes
   unless the app is served as a static file.
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
-  `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
-  as a direct application dependency.
+  `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url` as a direct application dependency.
 - Keep a page's one `h1` outside remote content so it exists during loading and failure; the name in the top bar is `AppShell.brandLink`, no heading. A card or form-section title is an `h2`; nested sections need the right heading level.
 - Retry controls may disappear. Follow the component's retry-focus wiring; a retry region needs a stable id.
-- Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the focused input from the previous step.
+- Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the focused input from the previous step. A step that holds a `DataGrid` or an `UploadQueue` blocks Next with `Form.outside` (recipe 5).
 - In a server table, `AllMatching { except }` is not a list of selected ids. Inspect `Table.selection`; cross-page exports belong on the backend.
 - An event handler whose decoder is a `Decode.oneOf` keeps its FIRST view's value:
   elm/json compares two `oneOf` decoders as equal, so the virtual DOM never replaces

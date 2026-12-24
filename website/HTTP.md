@@ -420,6 +420,9 @@ A save is `Form.submit`, `WriteKey.for` and `Api.write`, as in the section above
 Form.finish ticket (result |> Result.map (\_ -> "Saved.") |> Result.mapError Api.submissionError) orderForm model.form
 ```
 
+A proxy in front, a server mounted under a path prefix and an API whose paths are given (not under `/api/`):
+"A proxy, a prefix, another path" in [klar-go/doc.go](../klar-go/doc.go).
+
 ### A 409 with the record in it
 
 A handler that finds another revision than the one that was sent answers with the record as it is now:
