@@ -209,9 +209,9 @@ formFrame settings config =
          ]
             ++ config.body bound (Form.fields config.form)
             ++ [ FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty config.state)
+               , Submission.view [ FormLayout.onRetry config.onSave, FormLayout.settings settings ] (Form.submission config.state)
                , FormLayout.actions
-                    [ Submission.view [ FormLayout.onRetry config.onSave, FormLayout.settings settings ] (Form.submission config.state)
-                    , Layout.spacer
+                    [ Layout.spacer
                     , case config.cancel of
                         Just href ->
                             Button.view [ Button.secondary, Button.href (Link.internal href), Button.settings settings ] (Copy.cancel (Settings.locale settings))

@@ -51,6 +51,9 @@ everyRoute =
     , Budget (Just 2026)
     , Audit
     , Users
+    , Products
+    , Company
+    , Rates
     , Roles
     , Settings
     , Profile

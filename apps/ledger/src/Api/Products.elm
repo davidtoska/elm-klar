@@ -26,6 +26,9 @@ type alias Product =
     , accountId : Int
     , vatCode : String
     , vatBp : Int
+    , kind : String
+    , active : Bool
+    , revision : Int
     }
 
 
@@ -41,6 +44,9 @@ productDecoder =
         |> req "accountId" Decode.int
         |> req "vatCode" Decode.string
         |> req "vatBp" Decode.int
+        |> req "kind" Decode.string
+        |> req "active" Decode.bool
+        |> req "version" Decode.int
 
 
 productsDecoder : Decoder (List Product)

@@ -55,8 +55,8 @@ Tail, in this order (taken only while the closing rule below allows):
 - [ ] S28 Bank rules with RuleBuilder. needs: S16
 - [ ] S29 Aged, reminder run, holds, customer statement print. needs: S12
 - [ ] S30 Credit note wizard, refunds, advances, write-off. needs: S13
-- [ ] S31 Products, company settings, exchange rate table. needs: S13
-- [x] S32 Corrected VAT return. needs: S20 24 Dec (migration 23; T6 in browser-vat; the diff is per code, since the last filing while the term is open)
+- [x] S31 Products, company settings, exchange rate table. needs: S13 24 Dec (T5, C6 and the roles in browser-setup; the reminder fee waits for S29)
+- [x] S32 Corrected VAT return. needs: S20 c4e4ec97 (migration 23; T6 in browser-vat; the diff is per code, since the last filing while the term is open)
 
 Closing (always run, last):
 

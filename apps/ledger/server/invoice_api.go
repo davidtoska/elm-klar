@@ -16,14 +16,15 @@ type Company struct {
 	BankAccountNo string `json:"bankAccountNo"`
 	Iban          string `json:"iban"`
 	TermsDays     int    `json:"invoiceTermsDays"`
+	Threshold     int64  `json:"billApprovalThreshold"` // gross, NOK minor units
 	Version       int    `json:"version"`
 }
 
 func loadCompany(db DB) (*Company, error) {
 	var co Company
 	var reg int
-	err := db.QueryRow(`SELECT name,org_no,vat_registered,address,postal_code,city,bank_account_no,iban,invoice_terms_days,version FROM company WHERE id=1`).
-		Scan(&co.Name, &co.OrgNo, &reg, &co.Address, &co.PostalCode, &co.City, &co.BankAccountNo, &co.Iban, &co.TermsDays, &co.Version)
+	err := db.QueryRow(`SELECT name,org_no,vat_registered,address,postal_code,city,bank_account_no,iban,invoice_terms_days,bill_approval_threshold,version FROM company WHERE id=1`).
+		Scan(&co.Name, &co.OrgNo, &reg, &co.Address, &co.PostalCode, &co.City, &co.BankAccountNo, &co.Iban, &co.TermsDays, &co.Threshold, &co.Version)
 	co.VatRegistered = reg == 1
 	return &co, err
 }

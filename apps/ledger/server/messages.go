@@ -10,6 +10,19 @@ import "regexp"
 // forms, keyed by the English text; Server.handle applies it. New messages are written
 // with c.say where they are made.
 var nbMessages = map[string]string{
+	"Enter the product number.":                                                                   "Skriv inn produktnummeret.",
+	"Use at most 30 characters.":                                                                  "Bruk høyst 30 tegn.",
+	"Enter the product name.":                                                                     "Skriv inn produktnavnet.",
+	"Enter a unit of 1 to 12 characters.":                                                         "Skriv en enhet på 1 til 12 tegn.",
+	"Enter a price from 0 to 100,000,000.":                                                        "Skriv en pris fra 0 til 100 000 000.",
+	"Choose an active revenue account that can be posted to.":                                     "Velg en aktiv inntektskonto som kan bokføres på.",
+	"Choose a VAT code for sales.":                                                                "Velg en mva-kode for salg.",
+	"Another product already uses this number.":                                                   "Et annet produkt bruker allerede dette nummeret.",
+	"That product does not exist.":                                                                "Produktet finnes ikke.",
+	"Someone else changed this product. Review their version before saving.":                      "Noen andre har endret produktet. Se over deres versjon før du lagrer.",
+	"Someone else changed the company. Review their version before saving.":                       "Noen andre har endret selskapet. Se over deres versjon før du lagrer.",
+	"Enter the company name.":                                                                     "Skriv inn selskapets navn.",
+	"Enter an amount of 0 or more.":                                                               "Skriv et beløp på 0 eller mer.",
 	"Say what the correction is for.":                                                             "Skriv hva rettelsen gjelder.",
 	"Only a filed term can be reopened for correction.":                                           "Bare en levert termin kan åpnes for rettelse.",
 	"This step is decided by an administrator.":                                                   "Dette trinnet avgjøres av en administrator.",

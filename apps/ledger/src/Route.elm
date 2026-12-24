@@ -12,6 +12,7 @@ import Copy.Bank as Bank
 import Copy.Bills as Bills
 import Copy.Budget as Budgets
 import Copy.Reconcile as Reconcile
+import Copy.Setup as Setup
 import Copy.Shell as Shell
 import Copy.Statements as Statements
 import Copy.Suppliers as Suppliers
@@ -63,6 +64,9 @@ type Route
     | PeriodDetail Int
     | Audit
     | Users
+    | Products
+    | Company
+    | Rates
     | Roles
     | Settings
     | Profile
@@ -75,7 +79,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bills, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Audit, Users, Roles, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Suppliers, Invoices, Bills, Products, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Budget Nothing, Rates, Audit, Company, Users, Roles, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -293,6 +297,15 @@ toString route =
         Users ->
             "admin/users"
 
+        Products ->
+            "products"
+
+        Company ->
+            "admin/company"
+
+        Rates ->
+            "admin/rates"
+
         Roles ->
             "admin/roles"
 
@@ -374,6 +387,9 @@ parser =
         , Parser.map Periods (Parser.s "periods")
         , Parser.map PeriodDetail (Parser.s "periods" </> Parser.int)
         , Parser.map Audit (Parser.s "audit")
+        , Parser.map Products (Parser.s "products")
+        , Parser.map Company (Parser.s "admin" </> Parser.s "company")
+        , Parser.map Rates (Parser.s "admin" </> Parser.s "rates")
         , Parser.map Users (Parser.s "admin" </> Parser.s "users")
         , Parser.map Roles (Parser.s "admin" </> Parser.s "roles")
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
@@ -509,6 +525,15 @@ title locale route =
 
         Audit ->
             Copy.auditLog locale
+
+        Products ->
+            Setup.products locale
+
+        Company ->
+            Setup.company locale
+
+        Rates ->
+            Setup.rates locale
 
         Users ->
             A.usersTitle locale

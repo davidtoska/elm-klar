@@ -57,7 +57,7 @@ type RateRow struct {
 	Source   string `json:"source"`
 }
 
-// listRates answers GET /api/rates?currency=&from=&to=.
+// listRates answers GET /api/rates?currency=&from=&to=: the rates known today.
 func listRates(c *Ctx) (any, error) {
 	l := &klar.List{
 		Columns: `currency,rate_date,rate_ppm,source`,
@@ -69,6 +69,7 @@ func listRates(c *Ctx) (any, error) {
 		l.Where("currency = ?", c.str("currency"))
 	}
 	c.dateFilter(l, "rate_date")
+	l.Where("rate_date <= ?", c.today) // the seed knows tomorrow
 	return c.paged(l, func(r *sql.Rows) (any, error) {
 		var x RateRow
 		err := r.Scan(&x.Currency, &x.Date, &x.RatePpm, &x.Source)

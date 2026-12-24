@@ -73,6 +73,15 @@ requiresSection section =
         Route.Audit ->
             Just "audit.read"
 
+        Route.Products ->
+            Just "invoice.read"
+
+        Route.Company ->
+            Just "company.manage"
+
+        Route.Rates ->
+            Just "ledger.read"
+
         Route.Users ->
             Just "user.manage"
 
@@ -109,7 +118,7 @@ entries settings permissions =
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
-        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ) ]
-        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ), ( Route.Bills, Icon.fileText ) ]
-        , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
+        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ), ( Route.VatTerms, Icon.receipt ), ( Route.Budget Nothing, Business.wallet ), ( Route.Rates, Icon.barChart ) ]
+        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Suppliers, Business.wallet ), ( Route.Invoices, Icon.receipt ), ( Route.Bills, Icon.fileText ), ( Route.Products, Icon.table ) ]
+        , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Company, Business.landmark ), ( Route.Users, Icon.users ), ( Route.Roles, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

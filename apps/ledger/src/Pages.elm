@@ -41,13 +41,12 @@ import Page.Periods
 import Page.Profile
 import Page.ProfitLoss
 import Page.Reconcile
-import Page.Roles
 import Page.Search
+import Page.Setup
 import Page.Supplier
 import Page.SupplierForm
 import Page.Suppliers
 import Page.TrialBalance
-import Page.Users
 import Page.VatReturn
 import Page.VatTerms
 import Route exposing (Route)
@@ -75,8 +74,7 @@ type Page
     | PeriodsPage Page.Periods.Model
     | PeriodPage Page.Period.Model
     | AuditPage Page.Audit.Model
-    | UsersPage Page.Users.Model
-    | RolesPage Page.Roles.Model
+    | SetupPage Page.Setup.Model
     | ProfilePage Page.Profile.Model
     | BankPage Page.Bank.Model
     | BankImportPage Page.BankImport.Model
@@ -128,8 +126,7 @@ type Msg
     | PeriodsMsg Page.Periods.Msg
     | PeriodMsg Page.Period.Msg
     | AuditMsg Page.Audit.Msg
-    | UsersMsg Page.Users.Msg
-    | RolesMsg Page.Roles.Msg
+    | SetupMsg Page.Setup.Msg
     | ProfileMsg Page.Profile.Msg
     | BankMsg Page.Bank.Msg
     | BankImportMsg Page.BankImport.Msg
@@ -182,6 +179,9 @@ isDirty model =
 
         BudgetPage page ->
             Page.Budget.isDirty page
+
+        SetupPage page ->
+            Page.Setup.isDirty page
 
         _ ->
             False
@@ -355,11 +355,8 @@ update settings msg model =
         ( AuditMsg inner, AuditPage page ) ->
             embed AuditPage AuditMsg (Page.Audit.update inner page) model
 
-        ( UsersMsg inner, UsersPage page ) ->
-            embed UsersPage UsersMsg (Page.Users.update settings inner page) model
-
-        ( RolesMsg inner, RolesPage page ) ->
-            embed RolesPage RolesMsg (Page.Roles.update settings inner page) model
+        ( SetupMsg inner, SetupPage page ) ->
+            embed SetupPage SetupMsg (Page.Setup.update settings inner page) model
 
         ( ProfileMsg inner, ProfilePage page ) ->
             embed ProfilePage ProfileMsg (Page.Profile.update settings inner page) model
@@ -440,6 +437,19 @@ openRoute permissions seed settings query route model =
 
         open toPage toMsg ( page, cmd ) =
             ( { fresh | page = toPage page }, Cmd.map toMsg cmd, NoEffect )
+
+        setup =
+            Page.Setup.enter seed
+                query
+                route
+                (case model.page of
+                    SetupPage page ->
+                        Just page
+
+                    _ ->
+                        Nothing
+                )
+                |> embedIn SetupPage SetupMsg fresh
     in
     case route of
         Route.AccountNew ->
@@ -558,11 +568,20 @@ openRoute permissions seed settings query route model =
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg
 
+        Route.Products ->
+            setup
+
+        Route.Company ->
+            setup
+
+        Route.Rates ->
+            setup
+
         Route.Users ->
-            Page.Users.init seed |> open UsersPage UsersMsg
+            setup
 
         Route.Roles ->
-            Page.Roles.init seed |> open RolesPage RolesMsg
+            setup
 
         Route.Profile ->
             Page.Profile.init seed |> open ProfilePage ProfileMsg
@@ -646,8 +665,8 @@ overlays settings model =
                 AuditPage page ->
                     List.map (Overlay.map AuditMsg) (Page.Audit.overlays settings page)
 
-                UsersPage page ->
-                    List.map (Overlay.map UsersMsg) (Page.Users.overlays settings page)
+                SetupPage page ->
+                    List.map (Overlay.map SetupMsg) (Page.Setup.overlays settings page)
 
                 _ ->
                     []
@@ -697,11 +716,8 @@ view context allowed userName route model =
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
 
-        ( Route.Users, UsersPage page ) ->
-            Html.map UsersMsg (Page.Users.view settings context.user page)
-
-        ( Route.Roles, RolesPage page ) ->
-            Html.map RolesMsg (Page.Roles.view settings page)
+        ( _, SetupPage page ) ->
+            Html.map SetupMsg (Page.Setup.view context page)
 
         ( Route.Profile, ProfilePage page ) ->
             Html.map ProfileMsg (Page.Profile.view settings page)
