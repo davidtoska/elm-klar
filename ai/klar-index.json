@@ -291,6 +291,7 @@
       "related": [
         "Klar.PageHeader",
         "Klar.RemoteView",
+        "Klar.Table",
         "Klar.Text"
       ],
       "keywords": [
@@ -3421,8 +3422,8 @@
         "layer"
       ],
       "related": [
-        "Klar.Modal",
         "Klar.AppShell",
+        "Klar.Modal",
         "Klar.CommandPalette",
         "Klar.ConfirmDialog",
         "Klar.Drawer",
@@ -3526,16 +3527,16 @@
       "mainFunctions": [
         "view",
         "init",
+        "setInitialFocus",
         "update",
         "isOpen",
         "isBusy",
         "problem",
-        "open",
-        "setBusy"
+        "open"
       ],
       "related": [
-        "Klar.Overlay",
         "Klar.Modal",
+        "Klar.Overlay",
         "Klar.Remote",
         "Klar.Locale",
         "Klar.Theme"
@@ -3940,10 +3941,10 @@
         "toggleSidebar"
       ],
       "related": [
+        "Klar.Overlay",
         "Klar.Shortcut",
         "Klar.LeaveGuard",
         "Klar.Menu",
-        "Klar.Overlay",
         "Klar.SideNav",
         "Klar.FileDrop",
         "Klar.Ids",

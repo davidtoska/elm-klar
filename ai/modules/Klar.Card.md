@@ -182,7 +182,8 @@ flush : Attribute msg
 ```
 
 No padding around the body, so that a table, a list or a picture goes edge to
-edge. The header and the footer keep their padding.
+edge. The header and the footer keep their padding. A [Klar.Table](Klar.Table.md) given
+straight to the card (not inside a `Layout.stack`) then has no border of its own.
 
 ### `sunken`
 

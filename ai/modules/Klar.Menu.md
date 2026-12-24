@@ -387,8 +387,9 @@ resting on its item (and leaves it open for 300 ms while it crosses other rows o
 its way into it). Picking an item in it sends that item's message and closes
 the whole menu. Its items can be anything a menu holds, submenus too, but keep to
 one level where you can: every level is a step more for the keyboard. A submenu
-with nothing to pick in it is drawn disabled. The open submenus are remembered by
-position: change the items above an open one and another may be open instead.
+with nothing to pick in it is drawn disabled. When the items
+change while the menu is open (one that depends on permissions arrives late), the open
+submenus and the highlight stay on the rows with the same label, wherever they stand now.
 
     Menu.items
         [ Menu.item "Edit" EditOrder

@@ -17,7 +17,14 @@ gallery first used. If you built against a source checkout, change these before 
 - `ConfirmDialog.setInitialFocus` starts the focus in a field of the question (the reason
   of a rejection).
 - `TimeGrid.keepInSight` marks the events a full group draws before the others.
-- `DateRangePicker.isEditing` says whether `setValue` would throw typed work away.
+- `DateRangePicker.isEditing` says whether `setValue` would throw typed work away. An accepted
+  period that `setLimits` refused later is not typing, so it does not count until the user
+  changes it.
+- `Overlay.host` remembers the focus for 32 closed dialogs instead of 12, so 20 more wrapper
+  elements lie around the page: a test that finds the page by its depth must look for an id.
+- A stepped form can be saved again after a refusal that no shown field owns (another key, or
+  `""`): `Form.advance`, `Form.goTo` and the stepper no longer stop on it, and the summary
+  lists it until the next save.
 - A `Menu` keeps its highlight and its open submenu on the same item when the items
   change while it is open; a `Shortcut` with a plain key fires with the focus on a
   checkbox, a radio button or another input nobody types in; the title of a `Kanban` card
@@ -553,6 +560,10 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Go servers (klar-go)
 
+- `Migration.After` ends a migration in Go, in the same transaction as its SQL. A `Migration`
+  written without field names no longer compiles: name them (`Version`, `Name`, `SQL`).
+- `Config.ErrorBody` is `func(r *http.Request, p *Problem) any` (was `func(p *Problem) any`), so
+  an application with two APIs can tell which one was called: add the request parameter.
 - `List.Joins` names the joins only the shown columns need: the list counts, sorts and skips
   rows without them, which keeps the last page of a large table fast. A default sort that is
   no key of `Sorts`, and with `Joins` a sort that names a joined column or an alias, is now a

@@ -90,8 +90,10 @@ Keep every overlay in the list all the time, also while it is closed (a closed
 dialog draws nothing, but it is the one that remembers where focus was). A list
 that changes length does no harm to the page (it keeps its place in the DOM, with
 its focus, its typed text and its scroll positions), but a dialog that is not in
-the list cannot remember anything. Up to 12 closed dialogs remember where focus
-was; any further ones return focus to their opener, or to the start of the page.
+the list cannot remember anything. Up to 32 closed dialogs remember where focus
+was; any further ones return focus to their opener, or to the start of the page. An
+application with that many lists the dialogs of a page only while the page is shown:
+[`AppShell.overlays`](Klar.AppShell.md#overlays) shows how.
 The order of the list is the stacking order: put a dialog that another one opens
 after it, and the toasts anywhere; they are always drawn last.
 

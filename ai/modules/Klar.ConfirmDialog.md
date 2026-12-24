@@ -16,6 +16,7 @@ view : (Msg -> msg) -> List (Attribute msg) -> State -> String -> Overlay.Overla
 type State  -- opaque: no constructors are exposed
 type Msg  -- opaque: no constructors are exposed
 init : String -> State
+setInitialFocus : List String -> State -> State
 update : Msg -> State -> ( State, Cmd Msg )
 isOpen : State -> Bool
 isBusy : State -> Bool
@@ -165,7 +166,34 @@ handler do nothing while `ConfirmDialog.isBusy`, as in
         else
             closeDialog model
 
-Focus starts on the typed-confirmation field if there is one, otherwise on
+**A reason the user must give.** Put the field in `body`, start the focus in it with
+`setInitialFocus`, and keep the confirm button disabled until something is written:
+
+    -- model:   reject : ConfirmDialog.State, reason : String
+    --          (ConfirmDialog.init "reject-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ])
+    -- view
+    ConfirmDialog.view RejectMsg
+        [ ConfirmDialog.message "The employee gets your reason by email."
+        , ConfirmDialog.body
+            [ TextArea.view
+                [ TextArea.id "reject-reason"
+                , TextArea.label "Reason"
+                , TextArea.required
+                , TextArea.value model.reason
+                , TextArea.onInput ReasonTyped
+                ]
+            ]
+        , ConfirmDialog.confirmLabel "Reject"
+        , ConfirmDialog.confirmDisabled (String.trim model.reason == "")
+        , ConfirmDialog.onConfirm RejectConfirmed
+        ]
+        model.reject
+        "Reject the claim?"
+
+Empty `reason` in the branch that opens the dialog, or it starts with the last one.
+
+Focus starts on the element named with `setInitialFocus`, else on the
+typed-confirmation field if there is one, otherwise on
 "Cancel", so that a stray `Enter` never confirms a destructive action. Screen
 readers announce the dialog as an `alertdialog` and read the message and the
 consequences at once; the `body` is not part of that description. The
@@ -230,6 +258,20 @@ have the same id.
 
     ConfirmDialog.init "delete-dialog"
 
+### `setInitialFocus`
+
+```elm
+setInitialFocus : List String -> State -> State
+```
+
+The ids of the elements that get focus when the dialog opens, the first one that
+exists: the field of a reason or a choice in `body`. As
+[`Modal.setInitialFocus`](Klar.Modal.md#setinitialfocus): set it when you create the state,
+or right before `open`. Without it focus starts on the typed-confirmation field, or on
+the cancel button; do not name the confirm button of a dangerous action.
+
+    ConfirmDialog.init "reject-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ]
+
 ### `update`
 
 ```elm
@@ -281,7 +323,7 @@ Opens the dialog in its idle state, clearing any earlier failure and typed
 text. `opener` is the DOM id of the element that gets focus back when the dialog
 closes, usually the button that asked the question (with `""`, the element that
 had focus when the dialog opened, if it has an id). Focus starts on the
-typed-confirmation field if there is one, otherwise on the cancel button.
+element of `setInitialFocus`, else on the typed-confirmation field if there is one, otherwise on the cancel button.
 
 ### `setBusy`
 

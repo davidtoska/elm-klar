@@ -766,7 +766,32 @@ column the same test.
 required : Column row -> Column row
 ```
 
-An empty cell is a problem ("Required"), as `Form.Spec.required`.
+A cell the user empties is a problem ("Required"). A rule is checked on what is
+typed: an empty value the row came with, or a row the application added and nobody has
+typed in, is no problem to `problems` and `canSave`, and shows none. When such rows can
+exist (an "Add line" button), name their empty cells yourself when the user saves, with
+`rejected`; the cells then say it and `canSave` is `False` until they are filled in:
+
+    SaveClicked ->
+        let
+            edited =
+                Dict.fromList (List.map (\change -> ( change.id, change.after )) (Grid.changes (gridAttributes model) model.grid))
+
+            missing =
+                Remote.toMaybe model.lines
+                    |> Maybe.withDefault []
+                    |> List.map (\line -> Dict.get line.id edited |> Maybe.withDefault line)
+                    |> List.filter (\line -> line.quantity == Nothing)
+                    |> List.map (\line -> { row = line, column = quantity, problem = "Required" })
+
+            grid =
+                Grid.rejected (gridAttributes model) missing model.grid
+        in
+        if Grid.canSave (gridAttributes model) grid then
+            ( { model | grid = grid }, saveLines model )
+
+        else
+            ( { model | grid = grid }, Cmd.none )
 
 ### `range`
 
@@ -1119,7 +1144,9 @@ row's: the edit stays open, and Enter or Escape on it then changes nothing.
 problems : List (Attribute id row msg) -> State id -> List (Problem id)
 ```
 
-The cells whose typed text cannot be saved, in the order of the rows and columns.
+The cells whose typed text cannot be saved, in the order of the rows and columns, and
+those named by `rejected`. An empty cell of a row nobody has typed in is not one of them,
+even in a `required` column (see `required`).
 
 ### `canSave`
 
@@ -1127,7 +1154,9 @@ The cells whose typed text cannot be saved, in the order of the rows and columns
 canSave : List (Attribute id row msg) -> State id -> Bool
 ```
 
-Whether the typed values can be saved: there is no problem. Draw the save button
+Whether the typed values can be saved: there is no problem in `problems`. It says
+nothing about rows nobody has typed in: check lines the application added yourself (see
+`required`). Draw the save button
 disabled (or show the problems) while this is `False`.
 
 ### `accept`

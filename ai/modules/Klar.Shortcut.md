@@ -152,7 +152,9 @@ it, such as moving to the address bar).
 
 **When shortcuts fire**: while the user types in a text field, a text area, a
 select or any editable element, a shortcut fires only if it is marked
-`inInputs`, also when it uses Ctrl, Alt or Cmd. Keys pressed inside a modal
+`inInputs`, also when it uses Ctrl, Alt or Cmd. A checkbox, a radio button and a
+slider hold no text: there every shortcut fires, except on the keys that work the
+control (Space, `Enter`, the arrows, `Home`, `End`, `PageUp` and `PageDown`). Keys pressed inside a modal
 dialog ([Klar.Modal](Klar.Modal.md), [Klar.Drawer](Klar.Drawer.md) or the
 [command palette](Klar.CommandPalette.md)) or inside an open popup (a menu, a
 context menu, the list of a select), but not in a field, only reach shortcuts

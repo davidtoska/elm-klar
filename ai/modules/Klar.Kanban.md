@@ -629,6 +629,19 @@ onOpen : (cardId -> msg) -> Attribute cardId msg
 
 Turns card titles into buttons sending their application id. Absent by default.
 
+Open a dialog or drawer from it with `""` as the opener: focus goes back to the title
+when it closes, also after a save that moved the card to another column.
+
+    OpenOrder id ->
+        let
+            ( drawer, cmd ) =
+                Drawer.open "" model.orderDrawer
+        in
+        ( { model | open = Just id, orderDrawer = drawer }, Cmd.map DrawerMsg cmd )
+
+The DOM id of a title is `<board id>-title-<card key>` (`orders-board-title-1042`), the key
+from the card's `Ids`, percent-encoded.
+
 ### `disabled`
 
 ```elm

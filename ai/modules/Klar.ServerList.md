@@ -999,6 +999,15 @@ the user should save in a view (a quick filter, a status) is named with
 `setViewParamNames` too; a filter the user should see as a chip is a condition of the rule
 (`setRule` with `Rule.setConditionOn`).
 
+The list given takes the place of all the parameters the list has. A control that sets one
+of several says the others too, or keeps them from `params`:
+
+    setParam : String -> String -> ServerList.State id row -> ServerList.Step id row
+    setParam name value state =
+        ServerList.setParams
+            (( name, value ) :: List.filter (\( other, _ ) -> other /= name) (ServerList.params state))
+            state
+
 With no names declared, `setParams` keeps nothing and asks for nothing: when a control of
 the page has no effect, look for the missing `setParamNames` first.
 

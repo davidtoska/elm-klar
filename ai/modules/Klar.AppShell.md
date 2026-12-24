@@ -185,11 +185,13 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     new application served by a server that falls back to `index.html`; `#/orders`
     when it is served as a static file. The shell wiring is the same.
   - A new page (another path, or another route before the `?` of a `#/route?query`) closes
-    the drawer and scrolls the content to the top. After a link that the shell followed,
+    the side menu that is open as a drawer on a phone, and scrolls the content to the
+    top. An open [Klar.Drawer](Klar.Drawer.md) or [Klar.Modal](Klar.Modal.md) of yours stays
+    open over the new page: close it (`Drawer.close`) in the update that navigates. After a link that the shell followed,
     focus goes to the content, because the element that had it went with the old page;
     when the user chose the page with Enter on a link of the side menu, focus stays on
     that link. An address that only changes the query (filters, the sort, a tab kept in
-    the address with `replaceUrl`) keeps the scroll position, the drawer and the focus; it
+    the address with `replaceUrl`) keeps the scroll position, the side menu and the focus; it
     is still reported to you.
   - **Focus after a new page.** Whatever brought the new page (a link, a `pushUrl` of
     yours from a `Klar.Shortcut` such as `g o`, the Back button), focus never stays on
@@ -445,6 +447,25 @@ only to reveal the page's group; the labels you see come from the entries you gi
 `sideNav`, so a change of language needs no new `setPage`.
 
     AppShell.setPage navigation Orders model.shell
+
+A page that has no entry marks none. Give a page that belongs to an entry (the detail of
+an order, a form) as that entry, so the user sees which part of the application it is in:
+
+    type Page
+        = Orders
+        | OrderDetail String
+        | Customers
+
+    section : Page -> Page
+    section shown =
+        case shown of
+            OrderDetail _ ->
+                Orders
+
+            _ ->
+                shown
+
+    AppShell.setPage navigation (section model.page) model.shell
 
 ### `update`
 
@@ -975,6 +996,28 @@ list takes care of.
         [ Modal.view ModalMsg [] model.modal "Edit order" [ orderForm model ]
         , Toast.view ToastMsg [] model.toasts
         ]
+
+Closed dialogs stay in the list: that is how they know where focus goes back to. In an
+application with many pages, give the dialogs of a page only while that page is shown, for
+no more than 32 closed dialogs in one list remember it (see [Klar.Overlay](Klar.Overlay.md)):
+
+    AppShell.overlays (dialogsOf model ++ [ Toast.view ToastMsg [] model.toasts ])
+
+    type Page
+        = Orders
+        | Customers
+        | Reports
+
+    dialogsOf current =
+        case current.page of
+            Orders ->
+                [ ConfirmDialog.view CancelMsg [] current.cancelDialog "Cancel the order?" ]
+
+            Customers ->
+                [ Drawer.view CustomerMsg [] current.customerDrawer "Customer" [ customerForm current ] ]
+
+            Reports ->
+                []
 
 ## Shortcuts
 

@@ -25,6 +25,7 @@ to : State -> Maybe Date.Date
 isValid : State -> Bool
 problem : List (Attribute msg) -> State -> Maybe String
 text : State -> { from : String, to : String }
+isEditing : State -> Bool
 setValue : Maybe ( Date.Date, Date.Date ) -> State -> State
 clear : State -> State
 setText : { from : String, to : String } -> State -> State
@@ -320,6 +321,27 @@ is empty when its input shows an accepted date or nothing. Together with `from`
 and `to` it tells an empty input from garbage, as
 [DatePicker.text](Klar.DatePicker.md#text) does for one date.
 
+### `isEditing`
+
+```elm
+isEditing : State -> Bool
+```
+
+`True` while the user is in the middle of a period: the calendar is open, a field
+holds text that has not been read as a date (also one just emptied), or only one of the
+two days is given. `setValue` then throws that work away. A period that was accepted and
+that `setLimits` refused later is nobody's typing: it stays in the fields with its message,
+and `isEditing` is `False` until the user changes it. A page that puts a period in by
+itself (from the address, or with an answer that comes on a timer) asks first:
+
+    -- fromAddress : Maybe ( Date, Date )
+    period =
+        if DateRangePicker.isEditing model.period then
+            model.period
+
+        else
+            DateRangePicker.setValue fromAddress model.period
+
 ### `setValue`
 
 ```elm
@@ -328,8 +350,8 @@ setValue : Maybe ( Date.Date, Date.Date ) -> State -> State
 
 Sets the period, or empties both fields with `Nothing`. The two days may be
 given in either order, the earlier one becoming the from date. Text that was
-being typed is dropped, and the period is not checked against the limits until
-`setLimits` is called.
+being typed is dropped (ask `isEditing` first when the user did not press anything), and
+the period is not checked against the limits until `setLimits` is called.
 
     DateRangePicker.setValue (Just ( quarterStart, quarterEnd )) model.period
 

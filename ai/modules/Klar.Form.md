@@ -700,7 +700,8 @@ Puts a value in a field, for every kind of field. The type of the handle
 decides what is accepted: a select takes a `Maybe CountryId`, a switch a `Bool`.
 Use it to load a record. A select shows its label as soon as its options have
 arrived; `get` returns the value at once. The rows of a group are loaded with
-`fillRows`.
+`fillRows`. The form counts the value as an edit, so `isDirty` is `True` and a guard asks
+before the page is left: end the loading of a record with `markClean`.
 
     Form.init form
         |> Form.set f.name "Acme Supplies"
@@ -1613,8 +1614,10 @@ hand its `state` to `Form.submit`, send the `request` it gives with its ticket,
 and settle the reply with `finish`. The form then keeps the busy status
 (`Submission.status (Form.submission state)`, `Submitting` while the request
 runs, so a second press sends nothing), and a 422 given to `finish` moves the
-form to the step of the first problem with its message at the field. Keep no
-busy flag or second copy of the problems in the model.
+form to the step of the first problem with its message at the field. That problem
+holds its step until the field is edited; one that no field shown owns (another key,
+or `""`) is listed in the summary until the next save and holds nothing back. Keep
+no busy flag or second copy of the problems in the model.
 
     Next ->
         let

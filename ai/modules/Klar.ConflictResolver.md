@@ -111,7 +111,9 @@ when reading back, and read every typed field on apply:
         , ConflictResolver.fieldWith yesNo Cooled "Cooled" (cooledVersions page)
         ]
 
-    -- update, after the apply click (the payload's text is not used):
+    -- update, after the apply click (the payload's text is not used). The merge starts from
+    -- their record: `loadInto` puts a record into every field of the form and ends in
+    -- `Form.markClean`, so only what differs from the server counts as unsaved
     ApplyMergedFields _ ->
         let
             locale =
@@ -128,14 +130,17 @@ when reading back, and read every typed field on apply:
                         form
         in
         ( { model
-            | form =
-                model.form
+            | loaded = model.latest -- the next save sends their version
+            , conflict = ConflictResolver.reset model.conflict
+            , form =
+                loadInto model.form model.latest
                     |> take identity Note (noteVersions model) (Maybe.withDefault "" >> Form.set formFields.note)
                     |> take (Money.toString locale) Price (priceVersions model) (Form.set formFields.price)
                     -- absent (Nothing) cannot happen here: every version is Just
                     |> take yesNo Cooled (cooledVersions model) (Maybe.withDefault False >> Form.set formFields.cooled)
           }
-        , Cmd.none
+          -- the resolver goes away with the button that was pressed
+        , Cmd.map FormMsg (Form.focus formFields.note)
         )
 
 For a whole edit form with a 409, see recipe 2 in `website/RECIPES.md` (the 409
@@ -237,7 +242,7 @@ Here a `Site` is `{ id : Maybe String, street : String, postalCode : String }`, 
         storedIds model
             |> List.map (\id -> ConflictResolver.fieldWith siteText ("addresses." ++ id) "Address" (siteVersions model id))
 
-    -- on apply (ids = Ids.string; apply is enabled only when every row is resolved):
+    -- on apply, from `loadInto model.form model.latest` too (ids = Ids.string; apply is enabled only when every row is resolved):
     -- the winning row, or none where the winning side removed it
     mergedSites : Model -> List Site
     mergedSites model =
@@ -272,7 +277,15 @@ view :
 The three versions and per-field choices, for the fields that differ (all
 fields with `showUnchangedFields`). Radio groups are named by the
 resolver id and field id; two resolvers on a page must have distinct `init` ids.
-The root is a stable focus target for retry handlers.
+
+`label` is the accessible name of the region and is not shown: give the panel a heading,
+such as a `Card.title`. The root (the `init` id) can take focus, for a retry handler and
+for the moment the resolver appears: after a 409 focus is still on Save, which may be far
+from it, so send `Klar.focus "order-conflict" NoOp` in the branch that shows it.
+
+"Use all yours" and "Use all theirs" answer the fields that need a choice, the ones both
+sides changed. A field only one side changed keeps that change whichever is pressed, so
+after "Use all theirs" an edit of yours that nobody else touched is still in the result.
 
 ## Fields
 

@@ -50,6 +50,7 @@ declined : EventAttribute
 cancelled : EventAttribute
 pending : EventAttribute
 locked : EventAttribute
+keepInSight : EventAttribute
 background : EventAttribute
 
 -- Attributes
@@ -278,7 +279,8 @@ of the hidden events, where a pick opens one (`onOpen`). No event is dropped: ea
 drawn or listed there. The event of the last move or resize is never put behind "+n":
 one just dropped (by keyboard or pointer) into a full group is drawn in the group's
 last drawn column, and the event that was there goes into the list, so the focus stays
-on the moved event. Focus alone changes no layout. A browser test that looks for a hidden event looks in the "+n" list (the
+on the moved event. An event with `keepInSight` is drawn before the others of its group.
+Focus alone changes no layout. A browser test that looks for a hidden event looks in the "+n" list (the
 button's text is "+2", not "+2 more").
 
 Times are moments in and moments out; the grid lays them out on the wall clock of the
@@ -397,6 +399,46 @@ days : Int -> Span
 ```
 
 A number of days from the shown date, 1 to 14 (a number outside is held to it).
+
+A column is as wide as the grid allows, whatever is written in it, so a week on a phone
+is hard to read. The span is the application's (it decides what is fetched), so choose it
+from the width of the window, at the start and on `Browser.Events.onResize`. Set it only
+when the width calls for another span than before (`setSpan` cancels a gesture in progress,
+and a resize also comes when only the height changes), and not over a span the user chose:
+
+    spanFor : Int -> TimeGrid.Span
+    spanFor windowWidth =
+        if windowWidth < 600 then
+            TimeGrid.day
+
+        else if windowWidth < 960 then
+            TimeGrid.days 3
+
+        else
+            TimeGrid.workWeek
+
+    -- model: windowWidth : Int
+    --        spanChosen : Bool   -- True once the user picks a span (ShowMonth)
+    WindowResized width _ ->
+        let
+            resized =
+                { model | windowWidth = width }
+        in
+        if model.spanChosen || spanFor width == spanFor model.windowWidth then
+            ( resized, Cmd.none )
+
+        else
+            let
+                grid =
+                    TimeGrid.setSpan (spanFor width) model.grid
+            in
+            ( { resized | grid = grid }
+            , if TimeGrid.visibleRange grid /= TimeGrid.visibleRange model.grid then
+                fetchBookings (TimeGrid.visibleRange grid)
+
+              else
+                Cmd.none
+            )
 
 ### `workWeek`
 
@@ -708,6 +750,27 @@ locked : EventAttribute
 
 This event cannot be moved or resized (it can still be opened).
 
+### `keepInSight`
+
+```elm
+keepInSight : EventAttribute
+```
+
+Draws this event before the others when more overlap than there are columns (see
+"Overlapping" at the top): the events without it go behind "+n" first. For the events
+that matter most to the person who looks, such as their own among those of other teams.
+In the hours only; a `month` lists its days as before. Without it the shorter and later
+events of a full group are the ones that go behind "+n".
+
+    TimeGrid.event b.id
+        { title = b.title, when = b.when }
+        (if b.organiser == me then
+            [ TimeGrid.keepInSight ]
+
+         else
+            []
+        )
+
 ### `background`
 
 ```elm
@@ -1016,6 +1079,19 @@ change : Ids.Ids id -> State -> State -> Maybe (Change id)
 
 The gesture that finished in one `update`, read from the states before and after
 it; `Nothing` when none did. An event id that `Ids` does not know gives `Nothing`.
+
+When the change opens a dialog or drawer (the details of a new event), give `""` as its
+opener: focus goes back to the slot the event was made in, where the arrow keys go on.
+With the id of the grid it would go to the grid's root, where they do nothing.
+
+    Just c ->
+        let
+            ( dialog, cmd ) =
+                Modal.open "" model.newBooking
+        in
+        ( { model | grid = grid, draft = Just c, newBooking = dialog }
+        , Cmd.batch [ gridCmd, Cmd.map NewBookingMsg cmd ]
+        )
 
 ### `changeEvent`
 
