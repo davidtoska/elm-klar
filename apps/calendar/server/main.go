@@ -19,7 +19,7 @@ import (
 func main() {
 	port := flag.String("port", first(os.Getenv("PORT"), "8080"), "loopback HTTP port")
 	addr := flag.String("addr", "", "listen address (overrides port)")
-	assets := flag.String("assets", ".", "directory containing index.html and main.js")
+	assets := flag.String("assets", "", "serve index.html and main.js from this directory instead of the binary")
 	dbFile := flag.String("db", os.Getenv("CALENDAR_DB"), "SQLite path (default data/calendar.sqlite)")
 	legacy := flag.String("import-json", os.Getenv("CALENDAR_DATA"), "legacy JSON imported once into a new database")
 	prefix := flag.String("prefix", "", "HTTP mount prefix, for example /calendar-app")
@@ -43,9 +43,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "calendar:", err)
 		os.Exit(2)
 	}
-	appDir, err := filepath.Abs(*assets)
+	appDir, err := filepath.Abs(*assets) // without --assets the working directory, for the database
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *assets != "" {
+		*assets = appDir
 	}
 	if *dbFile == "" {
 		*dbFile = filepath.Join(appDir, "data", "calendar.sqlite")
@@ -76,7 +79,7 @@ func main() {
 			log.Fatal("This database contains private Google connections; start it without --demo.")
 		}
 	}
-	a := &application{store: s, assets: appDir, prefix: strings.TrimRight(*prefix, "/"), googleClientID: *google, demo: *demo, now: now}
+	a := &application{store: s, assets: *assets, prefix: strings.TrimRight(*prefix, "/"), googleClientID: *google, demo: *demo, now: now}
 	a.googleSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
 	a.googleRedirect = os.Getenv("GOOGLE_REDIRECT_URI")
 	a.googleKey = os.Getenv("GOOGLE_TOKEN_KEY")

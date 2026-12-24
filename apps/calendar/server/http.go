@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -86,7 +85,7 @@ func securityHeaders(w http.ResponseWriter) {
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 }
 
-// staticFiles is the explicit list served from the assets directory.
+// staticFiles is the explicit list served from the binary or the --assets directory (serveFile).
 var staticFiles = map[string]string{"/": "index.html", "/index.html": "index.html", "/main.js": "main.js", "/boot.js": "boot.js", "/print.css": "print.css"}
 
 func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -108,8 +107,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if file, ok := staticFiles[path]; ok && r.Method == "GET" {
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, filepath.Join(a.assets, file))
+		a.serveFile(w, r, file)
 		return
 	}
 	r = a.withLanguage(r)

@@ -382,4 +382,10 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - The feed is written from the stored dates. A rule with exceptions and a time zone block would ask every program to come to the same answer as the server.
 - The answer to "make an address" holds a secret, and stored answers are kept for repeats. `Ctx.replay` says what is stored instead. klar-go's idempotency has the same question to answer when K1 moves the app over.
 - The list of calendars can arrive before the permissions of the session. A page that decides at that moment what to read never reads it; the read asks only what the list tells, and the view asks for the permission.
-- KLAR GAP: there is no way to copy a text with a button, so an address that is shown once has to be marked by hand (as the link of a booking page).
+- `Klar.CopyField` is made for an address that is shown once, but it copies through a port, and COMMON 1.14 allows an app two ports, neither of them this one. The address is in a read-only `TextInput` (as the link of a booking page) and is marked by hand. With a third port allowed, both are a one-line change.
+
+## E7, Embedded files; the `state` type stays for now (24 Dec 2026)
+
+- `go:embed` sees only files below its own package, and the launchers read the page from the app's root, so the package that embeds is the root of the module.
+- Embedded files have no time of change. Without an ETag of their own a browser reads 6 MB of main.js at every visit.
+- The other half of the slice contradicts itself: `TestLegacyWriteTouchesOnlyChangedRows` must pass unchanged, and it says that a read with an unchanged version reads none of users, calendars and preferences, while the slice wants every legacy handler to read them by SQL; `state_test.go` also names the type. Somebody has to choose between the cache and the deletion first.

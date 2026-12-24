@@ -64,13 +64,17 @@ cd apps/calendar
 go run ./server --demo
 ```
 
+To deploy, run `npm run build` and then `go build -o northstar.exe ./server`: the page is built into the server
+(`public.go`), so that one file and a database (`--db`) are the whole app, from any directory. After a new
+Elm build, build the server again, or give `--assets .` while developing.
+
 | Setting | Default |
 | --- | --- |
 | `--port` / `PORT` | `8080`, on loopback |
 | `--addr` | Overrides host/port; `127.0.0.1:0` chooses a free port |
 | `--db` / `CALENDAR_DB` | `data/calendar.sqlite` |
 | Showcase database | `data/showcase.sqlite`, independent of standalone data |
-| `--assets` | Working directory containing `index.html` and compiled `main.js` |
+| `--assets` | Serve `index.html`, `main.js`, `boot.js` and `print.css` from this directory. Without it the server serves the files built into it, so one file is the whole app |
 | `--prefix` | Empty; the showcase uses `/calendar-app` and scoped cookies |
 | `--google-client-id` / `GOOGLE_CLIENT_ID` | Empty; Google OAuth client identifier (private server) |
 | `--import-json` / `CALENDAR_DATA` | Legacy JSON to import into an uninitialized database |
