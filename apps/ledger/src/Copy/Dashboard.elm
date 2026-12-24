@@ -42,7 +42,7 @@ import Klar.Locale as Locale exposing (Locale)
 
 vatLabel : Locale -> String
 vatLabel locale =
-    Locale.pick locale { nb = "MVA å betale", en = "VAT payable" }
+    Locale.pick locale { nb = "Mva å betale", en = "VAT payable" }
 
 
 vatCaption : Locale -> String -> String

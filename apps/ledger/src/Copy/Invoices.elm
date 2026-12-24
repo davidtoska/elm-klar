@@ -189,7 +189,7 @@ issueConsequences : Locale -> { gross : String, net : String, vat : String } -> 
 issueConsequences locale amounts =
     [ Locale.pick locale { nb = "Debet 1500 Kundefordringer " ++ amounts.gross, en = "Debit 1500 Accounts receivable " ++ amounts.gross }
     , Locale.pick locale { nb = "Kredit salgsinntekt " ++ amounts.net, en = "Credit sales revenue " ++ amounts.net }
-    , Locale.pick locale { nb = "Kredit utgående MVA " ++ amounts.vat, en = "Credit output VAT " ++ amounts.vat }
+    , Locale.pick locale { nb = "Kredit utgående mva " ++ amounts.vat, en = "Credit output VAT " ++ amounts.vat }
     , Locale.pick locale { nb = "Nummer og KID tildeles når du utsteder.", en = "The number and the KID are assigned when you issue." }
     ]
 

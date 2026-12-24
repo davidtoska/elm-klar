@@ -104,8 +104,9 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 ```sh
 npm test               # go test ./server (temporary databases; the tests of the full seed need one to two minutes, `-short` skips them)
 node scripts/perf.mjs  # the budgets of "Against the bar" over HTTP on the full seed (--small, --no-fail)
-npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9 language and C10 dark and compact survive a reload and a new sign-in, C2 deep link and sign out, C12 empty and failed, S7 customers, C6, C7, S7 customer page, S9 chart and ledger, S9 account form, S10 journal, J1, J2, S11 copy to new: 20 cases); needs Chrome or Edge, builds the server into a temp directory
-npm run test:elm       # elm-test --offline: tests/RouteTest.elm, tests/ApiTest.elm, tests/CustomerFormTest.elm, tests/AccountFormTest.elm, tests/VatTest.elm (the 14 vectors), tests/BalanceTest.elm, tests/BudgetTest.elm, tests/SupplierFormTest.elm
+npm run test:browser   # the 24 browser files one after the other (118 cases, about ten minutes); needs Chrome or Edge
+                       # one alone: node --test scripts/browser-demo.test.mjs
+npm run test:elm       # elm-test --offline: routes, decoders, every form (Check.roundTrip), VAT vectors, totals, texts of the log
 npm run verify         # build + go test + elm-test + browser cases
 ```
 
@@ -129,6 +130,41 @@ no production identity. The passwords below are synthetic.
 
 With `--demo` the user menu has "Switch demo user": it signs in as another demo user without a
 password (`POST /api/demo-session`). Without `--demo` that route and `GET /api/demo-users` do not exist.
+
+## Guided tour
+
+Five minutes, in the order `scripts/browser-demo.test.mjs` (J14) walks it in English and in Norwegian. Start with
+`npm run build && go run ./server --demo --seed-size small --clock 2026-12-13T09:00:00+01:00 --db data/tour.sqlite` to see
+the numbers named here (`npm start` runs the full company with simulated events, so its numbers move).
+
+1. Sign in as Anna Berg (accountant). The dashboard shows cash, receivables with the overdue part, VAT payable for
+   the open term, 14 bank lines to reconcile and a cash forecast of eight weeks.
+2. Bank accounts, then Reconcile (or `g b`): "Accept 9 exact matches" names the count and the sum, and 5 lines are
+   left. Leave "Bank charges" and press `j`: the next line pays two invoices, `m` accepts. For Telenor press `c`,
+   account 6900, VAT code 1 (or `m`: a bank rule proposes it). The next equals a payment registered by hand: "In
+   ledger"; `m` links it and posts nothing.
+3. Journal, New journal entry (`g j`, `n`): copy "Example to paste" into the grid, choose EUR, remove the last
+   credit, "Balance on last line", post with Mod+Enter. The entry page shows NOK beside EUR.
+4. Invoices, New invoice for `C-00007` (Germany, EUR): two products, VAT code 52 "Export, zero-rated", a discount,
+   issue. The number and the KID appear; the print view is in English, as the customer is.
+5. Profit and loss: a revenue amount opens the account ledger of the period, a line opens the entry, the entry the
+   invoice. Choose Budget as the comparison to read the variance per account.
+6. VAT terms, 2026-T5: the return by code, the reconciliation box at 0, the lines behind code 3.
+7. Periods, 2026-11: one item of the checklist fails (the bank charges). Book it to 7770 from the workbench, come
+   back, request the close. As Kari Hansen (controller) approve it. An entry dated in November is now refused, and the
+   message names the period.
+8. Settings: Norwegian and dark. The invoice still prints light and in English.
+
+Then try, as other roles: Sara Dahl (sales) sends reminders and sees no bank or journal; Vera Lund (auditor) reads
+everything and changes nothing; Ingrid Solheim (admin) edits roles, users and the company.
+
+## Deploy
+
+`npm run build`, then `go build -o ledger ./server`: one file with the client inside. Run it as
+`./ledger --db /path/ledger.sqlite` behind a proxy that ends TLS (it binds to a loopback address only). Without
+`--demo` nothing is seeded and the demo routes do not exist. The database is one SQLite file in WAL mode: back it
+up with `sqlite3 ledger.sqlite ".backup copy.sqlite"`. Migrations run at start and only add. This is an example
+application: it has not been certified for bookkeeping under any law.
 
 ## Demo data
 
@@ -174,9 +210,9 @@ upper bounds. `node scripts/perf.mjs` prints the whole table.
 
 | Measure | Bar | Now |
 | --- | --- | --- |
-| Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 208; 78.6 %; 21 to 37 s |
+| Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 207; 78.6 %; 21 to 37 s |
 | Every API route called by a test | all | 159 of 159 (`TestEveryRouteIsHitByATest`) |
-| elm-test; browser cases | 35; 37 | 186; 117 in 24 files |
+| elm-test; browser cases | 35; 37 | 186; 118 in 24 files |
 | Lines of code | 30 000 | Elm 45 700, Go 24 500 of which 7 400 tests |
 | Full seed | 15 s, 80 MB | **29 to 46 s**, 51.6 MB |
 | Start on an existing database | 2 s | 0.15 s |

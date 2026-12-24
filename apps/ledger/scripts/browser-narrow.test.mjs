@@ -69,6 +69,7 @@ test('C14 narrow: 390 px, no route scrolls sideways outside a table and every pa
   }
   // Back to the size browser() starts with: clearing the override leaves a 500 px window in headless Chrome.
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  await new Promise(done => setTimeout(done, 500)); // the page settles at its width before the next click
   assert.deepEqual(wide, [], 'nothing scrolls sideways');
   assert.deepEqual(bad, [], 'every route passes the page checks');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);

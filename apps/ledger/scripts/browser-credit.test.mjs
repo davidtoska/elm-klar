@@ -45,6 +45,7 @@ async function shoot(name) {
     fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}-${width}.png`), Buffer.from(picture.data, 'base64'));
   }
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  await new Promise(done => setTimeout(done, 500)); // the page settles at its width before the next click
   await frames(page);
 }
 

@@ -21,7 +21,7 @@ VAT, a close needs a second person, the six journeys below.
 
 Rules that hold today (server): an entry needs two or more lines and equal debit and credit; a
 closed or closing period refuses postings; reversal posts a mirror entry; issuing assigns the
-number and posts; a credit note reverses an issued unpaid invoice in full; a payment may not
+number and posts; a credit note takes back units of chosen lines of an issued or paid invoice, at most what is left of each; a payment may not
 exceed the outstanding amount; a stale `revision` on an account, customer or draft invoice is 409.
 
 Journeys: (1) post a foreign-currency entry and fix a validation error on a line; (2) draft,
@@ -58,9 +58,7 @@ pageSize (sort or q is 422) and answers opening, closing, debit, credit and a ru
 
 ## 4. Screens
 
-State per screen: `built`, `partial: what is missing`, `planned (slice)`. The five pages of run
-B3 are `partial`: they work and are tested in a browser, but keep their texts in `Copy.Legacy` and
-their own transport types until the slice that replaces them.
+State per screen: `built`, `partial: what is missing`, `planned (slice)`. Everything is `built` as of 24 December 2026 (S35).
 
 | Route | Screen | State |
 |---|---|---|
@@ -105,8 +103,8 @@ their own transport types until the slice that replaces them.
 | `/search`, `/notifications` | Search, notifications | built (S24, 17 Dec): `Page/Search.elm` (`?q=` in the address), `Frame.viewNotifications`; the palette, help, bell and Live mark are in `Frame.elm`. Recents are kept in memory only |
 | `/budget`, `/budget/:year` | Budget | built (S24b, 17 Dec): one page per fiscal year (last, this, next) chosen with a `SegmentedControl`; two `Klar.Budget` sheets (Income, Costs) with Account, Q1-Q4 and the calculated Year (`Ledger.Budget.formula` adds the four quarters); `Stat` row with budgeted income, costs and result; "Fill from last year's actuals" and "Copy last year's budget" (`GET /api/budgets/:year/proposal`, nothing is written until Save); Save is `aria-disabled` with the sheet's own problem text while a line is incomplete; a refused line (`lines.N.account`) is listed by number, a stale version is an Alert with Reload; without `account.manage` the sheets are `Budget.readOnly`; a year without a budget shows "No budget for 2027 yet" with both fill buttons; `isDirty` feeds the `LeaveGuard`. Navigation: Reports group; palette through `Route.all` |
 | `/suppliers` | Suppliers | built (S25, 17 Dec): `ServerList` (number, name, country, currency, bank account, postings, last posting) with search, sort and page in the address, the server's CSV; needs `supplier.read`; "New supplier" for `supplier.manage`. Filter bar (status, country; the rule lives in the address, old `?country=DE` addresses still open) and saved views per person (`/api/views/suppliers`) like the customers'; the CSV link carries the filters. Left: figures from bills (S26) |
-| `/suppliers/:id` | Supplier | partial (S25): facts (name, e-mail, org. no., address, bank account, IBAN, payment days, default account, default VAT code), two `Stat` tiles (postings, last posting), Edit. The bills and their timeline are cards |
-| `/suppliers/new`, `/suppliers/:id/edit` | Supplier form | partial (S25): sections Company, Contact, Payment; org. no. as `MaskedInput` for Norway (check digit and uniqueness on the server); bank account with MOD11 on the server (the error lands on the field); IBAN; currency, payment days, default VAT code, active; default expense account as a clearable `Select` (active postable expense accounts from `/api/accounts`); a 409 opens `ConflictResolver` with both versions (name, e-mail, bank account, country) as on the customer form. `isDirty` feeds the `LeaveGuard` |
+| `/suppliers/:id` | Supplier | built (S25, S26): facts (name, e-mail, org. no., address, bank account, IBAN, payment days, default account, default VAT code), two `Stat` tiles (postings, last posting), Edit. The bills and their timeline are cards |
+| `/suppliers/new`, `/suppliers/:id/edit` | Supplier form | built (S25): sections Company, Contact, Payment; org. no. as `MaskedInput` for Norway (check digit and uniqueness on the server); bank account with MOD11 on the server (the error lands on the field); IBAN; currency, payment days, default VAT code, active; default expense account as a clearable `Select` (active postable expense accounts from `/api/accounts`); a 409 opens `ConflictResolver` with both versions (name, e-mail, bank account, country) as on the customer form. `isDirty` feeds the `LeaveGuard` |
 | `/bills` | Bills | built (S26, S27): four `Stat` tiles from `GET /api/bills/summary` (awaiting my approval, only for `bill.approve`; accounts payable; overdue; due within a week), a `ServerList` with search, sort and page in the address, filters status (with the derived `paid`), awaiting (`?approver=me`) and due (`?due=overdue` or `week`), the server's CSV, and `SavedViews`: three fixed ones ("Awaiting my approval", "Due this week", "Approved, unpaid", opened with `?view=<name>`) and the person's own (`/api/views/bills`). "Approve selected" (`bill.approve`) posts `POST /api/bills/bulk/approve` with ids or the list's query, at most 200; each bill is decided alone and a refused one is named with its reason. Needs `bill.read`; "New bill" for `bill.enter` |
 | `/bills/new`, `/bills/:id/edit` | Bill form | built (S26): supplier (fills account and VAT code), supplier invoice number (duplicate per supplier lands on the field), dates, KID (MOD10 or MOD11), memo and up to 100 lines (expense account, input or reverse-charge VAT code, amount); saves a draft; `ConflictResolver` with the lines as one choice. Kroner only: a foreign bill is entered at its kroner amount with a reverse-charge code |
 | `/bills/:id` | Bill | built (S26, S27): facts, lines, `ApprovalFlow` of the latest round, payments, history. Edit, Submit and Void (`bill.enter`; draft or rejected), Approve and Reject with a reason (`bill.approve`; unavailable with the reason for the author, for a controller at step 2 and for whoever gave step 1; the server answers 403 `sameUser`, `notYourStep`, `alreadyDecided`), Register payment (`payment.register`), Reverse with a reason (`journal.reverse`; not while it has payments). A bill of `company.bill_approval_threshold` (100 000 kr gross) or more needs a controller or administrator and then another administrator; the last approval posts it to accounts payable. `paid` is derived from the payments, so undoing a bank match makes the bill owed again |
@@ -121,8 +119,7 @@ Navigation shows only built screens. Addresses are real paths (`/journal/12`), p
 seed, `meta`), `Navigation`, `Api` (transport, `Failure`, `toProblem`, list URLs, idempotency keys)
 with `Api.Session`, `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Reports`
 and `Api.Json`, `Flags`, `Copy` and `Copy.Shell`, `Copy.Lists`, `Copy.Reports` (texts as
-functions, COMMON 1.13), `Copy.Legacy` (the old `Key` union, read only by the three partial pages that are left (entry, new entry, invoice);
-S12 deletes it), `Ui`, and `Page.*` one module per screen. `Api.elm` is transport only; the pages
+functions, COMMON 1.13), `Ui`, and `Page.*` one module per screen. `Api.elm` is transport only; the pages
 import the types from `Api.<Area>`.
 
 ## 6. HTTP API (summary)

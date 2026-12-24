@@ -133,7 +133,7 @@ email locale =
 
 vatNo : Locale -> String
 vatNo locale =
-    Locale.pick locale { nb = "MVA-nummer", en = "VAT number" }
+    Locale.pick locale { nb = "Mva-nummer", en = "VAT number" }
 
 
 paymentDays : Locale -> String

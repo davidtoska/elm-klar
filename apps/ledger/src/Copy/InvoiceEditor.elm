@@ -127,7 +127,7 @@ discount locale =
 
 vatCode : Locale -> String
 vatCode locale =
-    Locale.pick locale { nb = "MVA-kode", en = "VAT code" }
+    Locale.pick locale { nb = "Mva-kode", en = "VAT code" }
 
 
 account : Locale -> String
@@ -152,7 +152,7 @@ net locale =
 
 vatAt : Locale -> String -> String
 vatAt locale percent =
-    Locale.pick locale { nb = "MVA " ++ percent, en = "VAT " ++ percent }
+    Locale.pick locale { nb = "Mva " ++ percent, en = "VAT " ++ percent }
 
 
 grandTotal : Locale -> String

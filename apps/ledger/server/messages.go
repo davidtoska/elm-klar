@@ -145,7 +145,7 @@ var nbMessages = map[string]string{
 	"The credit limit cannot be negative.":                                                        "Kredittgrensen kan ikke være negativ.",
 	"This is not a valid organisation number.":                                                    "Dette er ikke et gyldig organisasjonsnummer.",
 	"Another customer already uses this organisation number.":                                     "En annen kunde bruker allerede dette organisasjonsnummeret.",
-	"A Norwegian VAT number is nine digits, optionally followed by MVA.":                          "Et norsk MVA-nummer er ni siffer, eventuelt etterfulgt av MVA.",
+	"A Norwegian VAT number is nine digits, optionally followed by MVA.":                          "Et norsk mva-nummer er ni siffer, eventuelt etterfulgt av MVA.",
 	"That account does not exist.":                                                                "Kontoen finnes ikke.",
 	"Someone else changed this account. Review their version before saving.":                      "Noen andre har endret kontoen. Se gjennom deres versjon før du lagrer.",
 	"Unknown value.":                                                                              "Ukjent verdi.",

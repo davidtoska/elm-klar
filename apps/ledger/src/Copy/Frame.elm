@@ -293,7 +293,7 @@ noteTitle locale kind =
             Locale.pick locale { nb = "Regningen din ble avvist", en = "Your bill was rejected" }
 
         "vat.filed" ->
-            Locale.pick locale { nb = "MVA-melding levert", en = "A VAT return was filed" }
+            Locale.pick locale { nb = "Mva-melding levert", en = "A VAT return was filed" }
 
         _ ->
             kind

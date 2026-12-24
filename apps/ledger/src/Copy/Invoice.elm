@@ -197,12 +197,12 @@ unitPrice locale =
 
 vatRate : Locale -> String
 vatRate locale =
-    Locale.pick locale { nb = "MVA-sats", en = "VAT rate" }
+    Locale.pick locale { nb = "Mva-sats", en = "VAT rate" }
 
 
 vatCode : Locale -> String
 vatCode locale =
-    Locale.pick locale { nb = "MVA-kode", en = "VAT code" }
+    Locale.pick locale { nb = "Mva-kode", en = "VAT code" }
 
 
 net : Locale -> String
@@ -212,7 +212,7 @@ net locale =
 
 vat : Locale -> String
 vat locale =
-    Locale.pick locale { nb = "MVA", en = "VAT" }
+    Locale.pick locale { nb = "Mva", en = "VAT" }
 
 
 gross : Locale -> String
@@ -427,7 +427,7 @@ basis locale =
 
 vatSummary : Locale -> String
 vatSummary locale =
-    Locale.pick locale { nb = "MVA per sats", en = "VAT per rate" }
+    Locale.pick locale { nb = "Mva per sats", en = "VAT per rate" }
 
 
 total : Locale -> String

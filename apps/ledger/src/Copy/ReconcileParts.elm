@@ -94,7 +94,7 @@ chooseAccount locale =
 
 vat : Locale -> String
 vat locale =
-    pick locale "MVA-kode" "VAT code"
+    pick locale "Mva-kode" "VAT code"
 
 
 memo : Locale -> String

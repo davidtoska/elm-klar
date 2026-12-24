@@ -251,3 +251,25 @@ Format: what, where, workaround. Nothing in the library was changed.
 - S33: found and fixed: fields declared without `Spec.label` showed their Norwegian label but stood in English in the error summary (a label given to the control does not reach `Form.summary`); "Line 1" in Norwegian forms (the `item` gap of S30, `formIn locale`); amounts and fixed words of the audit log (`Copy.Trail.detail`); the id `reconcile-split` twice; the customer's history used the action as the id of an event. No new library gap.
 
 - S34: (1) `main.js` is 6.7 MB of the 3.5 the plan allows: 4.4 MB is Klar (0.5 MB of it `Klar.Internal.Css`), so no application of this size can meet the bar by its own work; gzip makes it 1.07 MB. (2) `database/sql` starts a goroutine for each query of a `*sql.Tx`, a third of the time of the full seed on a busy machine; the seed runs `BEGIN` on a `*sql.Conn` instead. (3) `klar.List` with a window function in its `From` cost 0.9 s on the busiest account; the running balance is now one sum and an addition per line. (4) One reminder route had no test until `TestEveryRouteIsHitByATest` said so. The routes come from `App.Routes()` and the hits from `http.Request.Pattern`; klar-go could offer that as a test helper.
+
+- S35: Norwegian labels wrote both "MVA-kode" and "Mva-kode"; they are now "Mva-kode" (the suffix of an organisation number stays "MVA"). The demo found no other fault.
+
+## The gaps of plan section 8, at the end (24 December 2026)
+
+| Gap | State |
+| --- | --- |
+| 1 DataGrid shows no problem of the server on a cell | struck: `DataGrid.rejected` |
+| 2 DataGrid cannot add or remove rows | confirmed; the page keeps spare rows and has a button that removes one |
+| 3 `DataGrid.choice` matches a whole label only | struck: the start of exactly one label is enough |
+| 4 Tree has no columns | confirmed; the balance is in the node's description |
+| 5 `Table.groupBy` has one level | confirmed; `groupSubtotals` gives sums per group, one level was enough |
+| 6 Footers of a server list cover one page | struck: `ServerList.setTotals`; the tiles here come from the server |
+| 7 ApprovalFlow has no "returned" | struck: `ApprovalFlow.returned`; a rejected close or bill goes back to its editor here |
+| 8 WorkQueue rows are plain strings | struck: `meta` and `assignee`; Ledger keeps `Splitter` with `ListItem` |
+| 9 No print support | answered by RECIPES 15; the documents use `public/print.css` |
+| 10 ConflictResolver values are text | struck: `fieldWith` takes a formatter |
+| 11 Form does not bind TreeSelect or DataGrid | TreeSelect struck (`Form.treeSelect`); the grid stays outside the form |
+| 12 StateMachine has no disabled event | struck: `notAllowed` |
+| 13 Shortcut cannot tell a focused grid cell | struck: single keys skip an editable cell |
+| 14 Budget: fixed rows, a problem per cell, totals per column | a problem per cell struck (`Budget.rejected`); a read-only column and totals per column confirmed |
+| Found on the way | `Spec.step` and `Spec.rows` in one language (S30); one action per `Toast` (S28); the typed text of a Create row (S13); chart labels at 390 px (S29, S31); the size of `main.js` (S34) |

@@ -155,3 +155,18 @@ export function problems(page, allow) {
   const text = item => JSON.stringify(item);
   return page.errors.map(text).filter(line => !(allow && allow.test(line)));
 }
+
+/** Every [English, Norwegian] pair of fixed texts in src/Copy.elm and src/Copy/. */
+export function copyPairs() {
+  const src = path.join(appDir, 'src');
+  const word = '"((?:[^"\\\\]|\\\\.)*)"';
+  const pairs = [];
+  for (const file of [...fs.readdirSync(path.join(src, 'Copy')).map(name => path.join(src, 'Copy', name)), path.join(src, 'Copy.elm')]) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(new RegExp(`nb = ${word}\\s*,\\s*en =\\s*${word}`, 'g'))) pairs.push([m[2], m[1]]);
+    for (const m of text.matchAll(new RegExp(`en = ${word}\\s*,\\s*nb =\\s*${word}`, 'g'))) pairs.push([m[1], m[2]]);
+    for (const m of text.matchAll(new RegExp(`\\bt ${word}\\s+${word}`, 'g'))) pairs.push([m[1], m[2]]);
+    for (const m of text.matchAll(new RegExp(`\\bpick(?: locale)? ${word}\\s+${word}`, 'g'))) pairs.push([m[2], m[1]]);
+  }
+  return pairs;
+}

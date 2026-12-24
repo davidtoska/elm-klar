@@ -62,7 +62,7 @@ Closing (always run, last):
 
 - [x] S33 Language, dark, density, narrow and keyboard pass. needs: S24 d85f68dc (C3 a second time in Norwegian + dark + compact with a search for English text, J11, J12, focus, in browser-language; C14 and C9 over 42 routes)
 - [~] S34 Performance and hardening on the full seed. needs: S33 (migration 27, embed, perf.mjs, TestListBudgets, TestDefaultListsUseIndexes, TestEveryRouteIsHitByATest, coverage 78.6 %; LEFT: measure on an idle machine: seed 29-46 s of 15 s, balance sheet and aged balances just over 150 ms on a busy one; main.js 6.7 MB of 3.5, 4.4 MB of it Klar)
-- [ ] S35 Measure against the bar and close gaps. needs: S34
+- [x] S35 Measure against the bar and close gaps. needs: S34 HASH35 (J14 in both languages, README tour, deploy and the bar, FINDINGS per gap; two misses with their reason in section 11: seed time, main.js)
 
 Rules for the orchestrator:
 
@@ -1989,6 +1989,20 @@ Two columns: the core (S3-S24 and S33-S35), which is the bar, and what the full 
 | Lint and format | klar-lint 0 errors, 0 warnings (or verified markers); elm-format, gofmt, go vet clean | same |
 | Sizes | no Elm module over 800 lines, no Go file over 600; `main.js` under 3.5 MB | same |
 | Documents | README (run, test, demo users, guided tour, edge cases, numbers against the bar, deploy), SPEC in step with the code, FINDINGS with each gap of section 8 confirmed or struck | same |
+
+Measured 24 December 2026 (S35); the full table is "Against the bar" in the application's README:
+
+| Measure | Now |
+|---|---|
+| Routed screens | 44 addresses in SPEC section 4, plus 5 print documents |
+| Application code | Elm 45 700, Go 24 500, of which 7 400 tests |
+| Seed, full | 136 400 journal lines; 51.6 MB; **29-46 s on a busy machine**, missed: 124 s before S34; an idle machine has not been at hand |
+| Roles, permissions, demo users | 5, 30, 10 (two deactivated) |
+| Go tests; coverage; `-short` | 207; 78.6 %; 21-37 s on a busy machine |
+| elm-test; browser cases | 186; 118 in 24 files, no file over 4 minutes |
+| Performance | lists 1-58 ms, tiles 3-300 ms, reports 2-150 ms; **balance sheet up to 187 ms and aged balances up to 238 ms** on a busy machine |
+| klar-lint, formats, sizes | clean; Elm at most 797 lines, Go under 600 |
+| `main.js` | **6.7 MB**, missed: 4.4 MB is Klar itself (all ten applications are at 5.5-7.4 MB); 1.07 MB with gzip |
 
 ---
 

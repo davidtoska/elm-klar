@@ -79,7 +79,7 @@ WHERE kind='invoice' AND status<>'draft' AND substr(issue_date,1,7)=?`, c.today[
 
 func exportInvoices(c *Ctx) (any, error) {
 	header := []string{c.say("Number", "Nummer"), c.say("Kind", "Type"), c.say("Customer", "Kunde"), c.say("Issue date", "Fakturadato"),
-		c.say("Due date", "Forfallsdato"), c.say("Currency", "Valuta"), c.say("Net", "Netto"), c.say("VAT", "MVA"), c.say("Gross", "Brutto"),
+		c.say("Due date", "Forfallsdato"), c.say("Currency", "Valuta"), c.say("Net", "Netto"), c.say("VAT", "Mva"), c.say("Gross", "Brutto"),
 		c.say("Outstanding", "Utestående"), c.say("Status", "Status")}
 	return c.writeCSV("invoices", header, invoiceList(c), func(r *sql.Rows) ([]string, error) {
 		x, err := scanInvoiceRow(r, c.today)

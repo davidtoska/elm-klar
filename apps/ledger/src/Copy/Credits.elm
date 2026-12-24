@@ -209,7 +209,7 @@ creditNet locale =
 
 creditVat : Locale -> String
 creditVat locale =
-    Locale.pick locale { nb = "Kreditnota MVA", en = "Credit note VAT" }
+    Locale.pick locale { nb = "Kreditnota mva", en = "Credit note VAT" }
 
 
 creditedQuantity : Locale -> String
@@ -249,7 +249,7 @@ writeOffTitle locale =
 
 writeOffIntro : Locale -> String
 writeOffIntro locale =
-    Locale.pick locale { nb = "Det utestående føres som tap på krav, og avgiften i det tilbakeføres fra utgående MVA. Purregebyr har ikke avgift. Dette kan ikke angres.", en = "What is owed goes to bad debts, and the VAT in it is taken back from output VAT. Reminder fees have no VAT. This cannot be undone." }
+    Locale.pick locale { nb = "Det utestående føres som tap på krav, og avgiften i det tilbakeføres fra utgående mva. Purregebyr har ikke avgift. Dette kan ikke angres.", en = "What is owed goes to bad debts, and the VAT in it is taken back from output VAT. Reminder fees have no VAT. This cannot be undone." }
 
 
 amount : Locale -> String

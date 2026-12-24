@@ -5,9 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, checkPage, copyPairs, frames, problems, see, sessionCookie, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
@@ -65,23 +64,14 @@ async function shoot(name) {
     fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}-${width}.png`), Buffer.from(picture.data, 'base64'));
   }
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  await new Promise(done => setTimeout(done, 500)); // the page settles at its width before the next click
   await frames(page);
 }
 
 // The English texts of src/Copy that differ from their Norwegian: none of them may stand on a page.
-const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
-const english = new Set();
-const norwegian = new Set();
-for (const file of [...fs.readdirSync(path.join(src, 'Copy')).map(name => path.join(src, 'Copy', name)), path.join(src, 'Copy.elm')]) {
-  const text = fs.readFileSync(file, 'utf8');
-  const word = '"((?:[^"\\\\]|\\\\.)*)"';
-  const pair = (en, nb) => { english.add(en); norwegian.add(nb); };
-  for (const m of text.matchAll(new RegExp(`nb = ${word}\\s*,\\s*en =\\s*${word}`, 'g'))) pair(m[2], m[1]);
-  for (const m of text.matchAll(new RegExp(`en = ${word}\\s*,\\s*nb =\\s*${word}`, 'g'))) pair(m[1], m[2]);
-  for (const m of text.matchAll(new RegExp(`\\bt ${word}\\s+${word}`, 'g'))) pair(m[1], m[2]);
-  for (const m of text.matchAll(new RegExp(`\\bpick(?: locale)? ${word}\\s+${word}`, 'g'))) pair(m[2], m[1]);
-}
-const leftovers = [...english].filter(text => text.length > 2 && !norwegian.has(text));
+const pairs = copyPairs();
+const norwegian = new Set(pairs.map(([, nb]) => nb));
+const leftovers = [...new Set(pairs.map(([en]) => en))].filter(text => text.length > 2 && !norwegian.has(text));
 
 /** The English texts on the page: whole lines, labels, placeholders and tooltips. */
 async function englishOnPage() {

@@ -65,12 +65,12 @@ t en nb locale =
 
 vatTerms : Locale -> String
 vatTerms =
-    t "VAT terms" "MVA-terminer"
+    t "VAT terms" "Mva-terminer"
 
 
 vatReturn : Locale -> String
 vatReturn =
-    t "VAT return" "MVA-melding"
+    t "VAT return" "Mva-melding"
 
 
 termsIntro : Locale -> String
