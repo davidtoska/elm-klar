@@ -22,6 +22,12 @@ statusTone status =
         "trial" ->
             Theme.Info
 
+        "trialing" ->
+            Theme.Info
+
+        "pastDue" ->
+            Theme.Warning
+
         "active" ->
             Theme.Success
 

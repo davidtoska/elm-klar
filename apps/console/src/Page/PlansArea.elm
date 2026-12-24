@@ -1,4 +1,4 @@
-module Page.PlansArea exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.PlansArea exposing (Model, Msg, discard, enter, init, isDirty, overlays, update, view)
 
 {-| The two plan screens behind one door, so that `Pages` stays small: the price list
 (`/plans`) and the usage of one organisation (`/tenants/{id}/usage`), each with its own model.
@@ -54,6 +54,16 @@ enter context route model =
                     Page.Plans.enter context model.plans
             in
             ( { model | plans = next }, Cmd.map PlansMsg cmd, out )
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Page.PlanEdit.isDirty model.edit
+
+
+discard : Model -> Model
+discard model =
+    { model | edit = Page.PlanEdit.discard model.edit }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

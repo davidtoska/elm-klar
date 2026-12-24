@@ -36,6 +36,7 @@ module Copy.Dashboard exposing
 {-| The words of the S22 dashboard, the attention list and the organisation home.
 -}
 
+import Copy.Billing as Billing
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -188,7 +189,7 @@ attentionRow locale item =
             who ++ pick locale ("prøveperioden slutter om " ++ String.fromInt item.n ++ " dager") ("the trial ends in " ++ String.fromInt item.n ++ " days")
 
         "quotaReached" ->
-            who ++ pick locale ("kvoten for " ++ item.subject ++ " er nådd") ("the quota for " ++ item.subject ++ " is reached")
+            who ++ pick locale ("kvoten for " ++ Billing.metricName locale item.subject ++ " er nådd") ("the quota for " ++ Billing.metricName locale item.subject ++ " is reached")
 
         "keyExpiring" ->
             who ++ pick locale ("nøkkelen " ++ item.subject ++ " utløper om " ++ String.fromInt item.n ++ " dager") ("key " ++ item.subject ++ " expires in " ++ String.fromInt item.n ++ " days")

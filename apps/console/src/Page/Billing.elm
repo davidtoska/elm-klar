@@ -479,7 +479,7 @@ subscriptionCard context subscription =
                     Nothing ->
                         Money.toString locale subscription.price
                 )
-             , DescriptionList.html (Texts.colStatus locale) (Badge.view [ Badge.settings context.settings ] (Texts.subscriptionStatus locale subscription.status))
+             , DescriptionList.html (Texts.colStatus locale) (Badge.view [ Badge.tone (Ui.statusTone subscription.status), Badge.settings context.settings ] (Texts.subscriptionStatus locale subscription.status))
              , DescriptionList.text (Texts.period locale) (date subscription.periodStart ++ " - " ++ date subscription.periodEnd)
              , DescriptionList.text (Texts.paymentMethod locale) (Texts.methodText locale subscription.paymentMethod subscription.cardLast4)
              , DescriptionList.text (Texts.creditBalance locale) (Money.toString locale subscription.creditBalance)

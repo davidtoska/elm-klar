@@ -176,10 +176,15 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 
 ## E5 (plan editor)
 
-- KLAR GAP: the six currency rows of a price version are plain text inputs in dictionaries, not `Spec.rows` with `Spec.money`: `Spec.money` takes one fixed currency per spec and a row cannot start with a different currency per row (`Spec.initial` is the same for every row). A request would be a money field whose currency is another field of the row, or `Spec.rows` with seeded initial rows. Marked in `Page/PlanEdit.elm`.
+- FIXED (24 Dec, library: `Form.setCurrency`): the six currency rows of a price version are a `Spec.rows` group with one `Spec.money` field per amount, each row in its own currency (`Page/PlanEdit/Version.elm`); a server problem lands on its field.
+- Library (minor): the rows of a group are named by number ("Price 2, Per month"); `MoneyInput.label` given to `Form.moneyInput` is replaced by the declaration, so a row cannot be called by its currency ("EUR, Per month") in the label or in the summary. The suffix shows the currency.
+- The usage tiers stay beside the form: a list per metric and currency, shown one at a time, with unit prices in millionths, which `Spec.money` (minor units) does not hold.
 - The "new plan" screen is not built (the endpoint `POST /api/plans` is); features are not editable on the client (the server takes them).
 
-## S23 (language, dark, compact, narrow; partly)
+## S23 (language, dark, compact, narrow)
+
+- App, fixed 24 Dec: "Leave" in the unsaved-changes dialog did not give up the draft of a new API key, a webhook, an endpoint or the platform settings, so the next page asked again; the plan editor and the invite form did not ask at all. `Pages.discard` and `Pages.isDirty` name the same pages now.
+- App, fixed 24 Dec: a grep for string literals in `src/Page` found the system role names in the "Based on" picker (English in Norwegian) and "hard limit"; the dashboard showed `api_calls` and `storage_gb`; a past-due subscription had a grey badge.
 
 - FIXED (B30 L6, track A run 42: the header wraps its actions; marker removed from `Ui.pageHeader`; `browser-language` now fails when a header action passes the right edge at 390 px). KLAR GAP (library): `PageHeader.actions` moves below the title when narrow, but the row of actions does not wrap. At 390 px the third action of Billing ("Demo: OK") and of the tenant overview ("Se som eier") runs past the right edge and is clipped (the page itself does not scroll sideways, so the C14 check passes). A `Layout.row [ Layout.wrap, Layout.fill ]` inside the actions did not change it. Request: let the actions wrap, or fold the rest into a menu, when there is no room. Marked in `Ui.pageHeader`; no fallback in the app.
 - FIXED (B30 L6, track A runs 41-42: the axis follows `valueFormat` and categories thin out by width; `browser-language` fails on chart text that ends in an ellipsis). Left, small: at 390 px the revenue report's month labels thin to every third, but "2026-01" and "2026-04" still touch with no gap ("2026-012026-04" on the screenshot). Library (request): `Chart` writes its axis ticks without grouping and with a hyphen minus ("30000", "-10000") and cuts month categories to "20..." at 390 px. The table under the chart follows `Chart.valueFormat`, which the app now gives `Format.int locale`; the axis does not seem to. Request: ticks through `valueFormat` (or `Format.abbreviated`), and categories that thin out instead of truncating.

@@ -4,7 +4,9 @@ import Expect
 import Klar.Date as Date
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
+import Klar.Money as Money
 import Page.ApiKeyNew as ApiKeyNew
+import Page.PlanEdit.Version as Version
 import Page.Sso as Sso
 import Page.TenantEdit as TenantEdit
 import Test exposing (Test, describe, test)
@@ -39,7 +41,26 @@ suite =
                 [ Locale.default, Locale.nb ]
                     |> List.map (\locale -> Check.roundTrip (Sso.connectionForm locale) (Sso.fillValues locale) connection)
                     |> Expect.equal [ Ok connection, Ok connection ]
+        , test "a price version keeps the currency of every row" <|
+            \_ ->
+                [ Locale.default, Locale.nb ]
+                    |> List.map (\locale -> Check.roundTrip (Version.versionForm locale) (Version.fill locale) version)
+                    |> Expect.equal [ Ok version, Ok version ]
         ]
+
+
+version : Version.Values
+version =
+    let
+        price currency minor =
+            { code = Money.currencyCode currency, monthly = money currency minor, annual = money currency (minor * 10), seat = Money.zero currency }
+
+        money currency minor =
+            Money.fromMinor currency minor |> Maybe.withDefault (Money.zero currency)
+    in
+    { effective = Date.fromIso "2027-01-01"
+    , prices = [ price Money.nok 49900, price Money.eur 4950, price Money.gbp 100 ]
+    }
 
 
 tenant : TenantEdit.Values

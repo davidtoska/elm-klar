@@ -1,4 +1,4 @@
-module Page.InviteMembers exposing (Model, Msg, enter, init, update, view)
+module Page.InviteMembers exposing (Model, Msg, enter, init, isDirty, update, view)
 
 {-| Invite members: rows of email and role (`Spec.rows`), several addresses pasted into one email
 field become rows, the server answers every row problem at once (`invitations.2.email`), and
@@ -145,6 +145,11 @@ enter context tenantId model =
         }
     , []
     )
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
 
 
 {-| Several addresses typed or pasted into one field (separated by commas, semicolons, spaces or

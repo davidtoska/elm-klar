@@ -1,6 +1,7 @@
 module PlanWriteTest exposing (suite)
 
 import Api.PlanWrite as PlanWrite
+import Dict
 import Expect
 import Test exposing (Test, describe, test)
 
@@ -22,6 +23,10 @@ suite =
             \_ ->
                 Expect.equal [ Nothing, Nothing, Nothing ]
                     [ PlanWrite.parseDecimal 2 "abc", PlanWrite.parseDecimal 2 "-5", PlanWrite.parseDecimal 0 "" ]
-        , test "minor units as text" <|
-            \_ -> Expect.equal "99.05" (PlanWrite.minorText 9905)
+        , test "tiers with a word in them are not sent" <|
+            \_ ->
+                Expect.equal [ True, False ]
+                    [ PlanWrite.tiersOk (Dict.singleton "api_calls/NOK" [ { upTo = "1000", unit = "0.0004" }, { upTo = "", unit = "0" } ])
+                    , PlanWrite.tiersOk (Dict.singleton "api_calls/NOK" [ { upTo = "many", unit = "0" } ])
+                    ]
         ]

@@ -39,6 +39,9 @@ async function settled(heading) {
   await frames(page);
 }
 
+// The id of the control a label names.
+const field = (label) => page.evaluate(`(Array.from(document.querySelectorAll('label')).find((l) => l.textContent.replace('*', '').trim().startsWith(${JSON.stringify(label)})) || {}).htmlFor`);
+
 test('JE5 a new price version leaves existing subscribers alone until they are moved', { timeout: 300000 }, async () => {
   const plans = (await api(app.url, cookie, 'GET', '/api/plans?pageSize=50')).body.items;
   const starter = plans.find((p) => p.key === 'starter');
@@ -62,8 +65,11 @@ test('JE5 a new price version leaves existing subscribers alone until they are m
   assert.deepEqual(await checkPage(page), [], 'the editor passes the page checks');
 
   await see(page, 'Every subscription is on the newest version.');
-  await page.text('#planedit-effective', TODAY);
-  await page.text('#planedit-price-NOK-monthly', String((monthlyBefore + 5000) / 100));
+  const monthly = await field('Price 1, Per month');
+  await page.text('#' + (await field('Effective from')), TODAY);
+  await page.text('#' + monthly, String((monthlyBefore + 5000) / 100));
+  // each row is in its own currency
+  assert.deepEqual(await page.evaluate(`document.getElementById('planedit-version').innerText.match(/(?<=Per month\\*?\\s+)[A-Z]{3}/g)`), ['NOK', 'EUR', 'USD', 'SEK', 'DKK', 'GBP']);
   await page.click('#planedit-add-version');
   await see(page, 'The price version is added.');
   await see(page, 'stay on version');
@@ -71,9 +77,10 @@ test('JE5 a new price version leaves existing subscribers alone until they are m
   assert.ok((await estimate()) > estimateBefore, 'a new tenant is estimated at the new price');
 
   // an old date is refused with the server text
-  await page.text('#planedit-effective', TODAY);
+  await page.text('#' + (await field('Effective from')), TODAY);
   await page.click('#planedit-add-version');
-  await page.wait(`!!document.querySelector('#planedit-problem')`, 'the problem alert');
+  await see(page, 'The date must be later');
+  await page.wait(`document.getElementById('${await field('Effective from')}').getAttribute('aria-invalid') === 'true'`, 'the server message on the date field');
 
   // move the subscribers: the dialog needs the plan key typed
   await page.click('#planedit-move');
@@ -85,4 +92,24 @@ test('JE5 a new price version leaves existing subscribers alone until they are m
   await see(page, 'subscriptions moved');
   assert.notDeepEqual(await upcoming(), before, 'after the move the next invoice is priced on the new version');
   assert.deepEqual(await checkPage(page), [], 'the editor passes the page checks after the move');
+});
+
+test('S23 an amount that is no amount is said at its field; leaving asks once, and only once', { timeout: 120000 }, async () => {
+  await open('/plans');
+  await settled('Plans');
+  await page.click('#plan-edit-growth');
+  await settled('Growth');
+  await page.text('#' + (await field('Price 2, Per month')), 'many');
+  await page.click('#planedit-add-version');
+  await see(page, 'Must be an amount');
+  assert.deepEqual(await checkPage(page), [], 'the editor passes the page checks with a problem showing');
+  const go = async (path) => { await page.evaluate(`document.querySelector('nav a[href="${path}"]').click()`); await frames(page); };
+  await go('/flags');
+  await page.wait(`!!document.querySelector('#leave-dialog-stay')`, 'the leave dialog');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=alertdialog] button,[role=dialog] button')).find((b) => /^(Leave|Discard)/.test(b.textContent.trim())).click()`);
+  await settled('Flags');
+  await go('/plans');
+  await settled('Plans');
+  await go('/audit');
+  await settled('Audit log');
 });

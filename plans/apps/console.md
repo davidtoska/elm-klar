@@ -2210,7 +2210,7 @@ with its own tests and one journey; none is needed by S23 or S24.
   total, open the first row, the payload tree shows the type, follow a delivery link
   and land on its inspector, and "Event" leads back.
 
-- [x] E7 HASH (24 Dec: migration 16, four routes + the simulated provider with --demo only, seeded certificates, Page/Sso + Page/SsoLogin, Failure.current; go -short 41 s under load, elm-test 125, browser-sso 3/3, security 1/1, invitations 3/3, shell 6/6) Single sign-on with a simulated identity provider. Model: sonnet. Needs: E2.
+- [x] 561b9598 E7 (24 Dec: migration 16, four routes + the simulated provider with --demo only, seeded certificates, Page/Sso + Page/SsoLogin, Failure.current; go -short 41 s under load, elm-test 125, browser-sso 3/3, security 1/1, invitations 3/3, shell 6/6) Single sign-on with a simulated identity provider. Model: sonnet. Needs: E2.
   Server: migration `sso_connections(tenant_id PK, protocol 'saml', entity_id, sso_url,
   certificate_pem, cert_fingerprint, cert_not_after, status 'draft'|'tested'|'active',
   enforced, last_test_at, last_test_result, version)`; the seeder makes certificates
@@ -2231,7 +2231,7 @@ with its own tests and one journey; none is needed by S23 or S24.
 
 Closing slices (fixed last two; they start by the clock rule whatever is open):
 
-- [~] f04bc78d + af560ac7 + 6f7a68fa (B30 L6: PageHeader/chart/focus answers pinned in tests, N1 to C4/J1/J6/J11, K1 per area, invoice lines in the invoice language, nb system role names; LEFT: done-when (3), string-literal grep over src/Page, one more full browser-language run; E5 PlanEdit Form.setCurrency is its own slice) (B29 L2 opus: roles test race fixed (one click after #role-add-save is ready); env names, Format numbers, chart valueFormat; 25 more nb server-message cases; browser-language (ten routes at 390 px nb+dark+compact and en+light); LEFT: keyboard pass (focus after route change waits on HANDOFF B29 Console (3)), N1 to C3/C4/J1/J6/J11, K1 one journey per area, invoice lines in the invoice language, system role names in nb, PageHeader actions clipped at 390 px (library)) S23 Language, dark, compact, narrow and keyboard pass. Model: opus (reads screens
+- [x] f04bc78d + af560ac7 + 6f7a68fa + the commit after 561b9598 (24 Dec: literal grep clean, plan editor on Form.setCurrency, leave guard complete; browser-language 5/5, planedit 2/2, plans 3/3, roles 5/5, invitations 3/3, admin 4/4, webhooks 3/3) S23 Language, dark, compact, narrow and keyboard pass. Model: opus (reads screens
   for quality). Needs: E1, or the clock rule (Sat 19 Dec 20:00) whatever is open.
   Goal: every screen reads as a product in Norwegian Bokmål, dark, compact, at 390 px,
   and with keys alone.

@@ -5,6 +5,7 @@ module Copy.PlanEdit exposing
     , archive
     , archived
     , badNumbers
+    , badTiers
     , compareA
     , compareB
     , compareTitle
@@ -14,6 +15,7 @@ module Copy.PlanEdit exposing
     , editTitle
     , effective
     , effectiveHint
+    , hardLimit
     , intro
     , limitLabel
     , monthly
@@ -24,6 +26,8 @@ module Copy.PlanEdit exposing
     , name
     , noStragglers
     , openEnded
+    , price
+    , prices
     , removeTier
     , saveDetails
     , saved
@@ -56,6 +60,11 @@ editTitle locale =
 editButton : Locale -> String
 editButton locale =
     pick locale "Rediger" "Edit"
+
+
+hardLimit : Locale -> String
+hardLimit locale =
+    pick locale "fast grense" "hard limit"
 
 
 intro : Locale -> String
@@ -142,17 +151,32 @@ versionTitle locale =
 
 versionIntro : Locale -> String
 versionIntro locale =
-    pick locale "Skriv beløp som 99,50. Hver valuta trenger en pris. Bruksnivåene er stigende, og det siste nivået har ingen grense." "Write amounts like 99.50. Every currency needs a price. Usage tiers rise, and the last tier has no limit."
+    pick locale "Hver valuta trenger en pris. Bruksnivåene er stigende, og det siste nivået har ingen grense." "Every currency needs a price. Usage tiers rise, and the last tier has no limit."
 
 
 effective : Locale -> String
 effective locale =
-    pick locale "Gjelder fra (ÅÅÅÅ-MM-DD)" "Effective from (YYYY-MM-DD)"
+    pick locale "Gjelder fra" "Effective from"
 
 
 effectiveHint : Locale -> String
 effectiveHint locale =
     pick locale "Tomt betyr den første dagen i neste måned." "Empty means the first day of next month."
+
+
+prices : Locale -> String
+prices locale =
+    pick locale "Priser" "Prices"
+
+
+price : Locale -> String
+price locale =
+    pick locale "Pris" "Price"
+
+
+badTiers : Locale -> String
+badTiers locale =
+    pick locale "Sjekk bruksnivåene: grenser som hele tall, enhetspriser som 0,0004." "Check the usage tiers: limits as whole numbers, unit prices like 0.0004."
 
 
 monthly : Locale -> String
@@ -222,7 +246,7 @@ versionAdded locale =
 
 badNumbers : Locale -> String
 badNumbers locale =
-    pick locale "Sjekk tallene: beløp som 99,50, grenser som hele tall." "Check the numbers: amounts like 99.50, limits as whole numbers."
+    pick locale "Sjekk grensene: hele tall fra 0." "Check the limits: whole numbers from 0."
 
 
 compareTitle : Locale -> String

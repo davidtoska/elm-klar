@@ -297,7 +297,7 @@ limitText locale metric plan =
         Just limit ->
             number limit.included
                 ++ (if limit.hardCap then
-                        " (" ++ hardLabel locale ++ ")"
+                        " (" ++ PlanTexts.hardLimit locale ++ ")"
 
                     else
                         ""
@@ -305,15 +305,6 @@ limitText locale metric plan =
 
         Nothing ->
             "-"
-
-
-hardLabel : Locale -> String
-hardLabel locale =
-    if Klar.Locale.toCode locale == "nb" then
-        "fast grense"
-
-    else
-        "hard limit"
 
 
 priceText : Locale -> String -> Plan -> String

@@ -95,14 +95,15 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries || Page.AdminArea.isDirty model.admin || Page.Sso.isDirty model.sso
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries || Page.AdminArea.isDirty model.admin || Page.Sso.isDirty model.sso || Page.PlansArea.isDirty model.plans || Page.InviteMembers.isDirty model.invite
 
 
-{-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
+{-| "Leave" gave the unsaved work up: every page that `isDirty` asks starts from the server next
+time. A page left out here would ask again on the next page.
 -}
 discard : Model -> Model
 discard model =
-    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init, sso = Page.Sso.init, flags = Page.FlagsArea.discard model.flags }
+    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init, sso = Page.Sso.init, flags = Page.FlagsArea.discard model.flags, plans = Page.PlansArea.discard model.plans, invite = Page.InviteMembers.init, apiKeyNew = Page.ApiKeyNew.init, webhooks = Page.Webhooks.init, deliveries = Page.DeliveriesArea.init, admin = Page.AdminArea.init }
 
 
 {-| The session ended (a 401): nothing is kept but an open draft, which is there again after

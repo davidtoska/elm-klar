@@ -1,4 +1,4 @@
-module Page.PlanEdit exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.PlanEdit exposing (Model, Msg, discard, enter, init, isDirty, overlays, update, view)
 
 {-| Plan editor (screen 45, E5). The details and limits of a plan are saved in place; a price change
 is a new version with an effective date: prices in every currency and the usage tiers, which the
@@ -6,14 +6,12 @@ server never writes over an older version. Subscriptions keep the version they w
 until "Move" (typed confirmation) puts them on the newest one; `Compare` sets two versions side by
 side.
 
-KLAR GAP (E5): the price and tier rows are plain text inputs kept in dictionaries, not a `Form` with
-`Spec.rows` and `Spec.money`: a row's `Spec.money` has one fixed currency, and the six currency
-rows differ in currency, so one rows-spec cannot carry them.
+The version is a `Form` (`Page.PlanEdit.Version`); the tiers beside it are kept per metric and currency.
 
 -}
 
 import Api
-import Api.PlanWrite exposing (TierRow, currencies, detailsBody, metrics, minorText, money, priceKey, versionBody)
+import Api.PlanWrite exposing (TierRow, currencies, detailsBody, metrics, money, tiersOk, versionBody)
 import Api.Plans as Plans exposing (Plan)
 import Context exposing (Context, Out(..))
 import Copy.Billing as BillingTexts
@@ -28,9 +26,15 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.DatePicker as DatePicker
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -39,13 +43,13 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.PlanEdit.Version as Version
 import Route
 import Ui
 
 
 type Kind
     = Details
-    | NewVersion
     | Archiving
 
 
@@ -55,8 +59,7 @@ type alias Model =
     , name : String
     , description : String
     , limits : Dict String String
-    , effective : String
-    , prices : Dict String String
+    , version : Form.State ()
     , tiers : Dict String (List TierRow)
     , tierMetric : Select.State String
     , tierCurrency : Select.State String
@@ -66,6 +69,7 @@ type alias Model =
     , keys : Api.Keys
     , busy : Bool
     , problem : Maybe String
+    , tierProblem : Bool
     }
 
 
@@ -75,8 +79,7 @@ type Msg
     | NameInput String
     | DescriptionInput String
     | LimitInput String String
-    | EffectiveInput String
-    | PriceInput String String
+    | VersionMsg Form.Msg
     | UpToInput Int String
     | UnitInput Int String
     | AddTier
@@ -89,6 +92,7 @@ type Msg
     | SaveVersion
     | Archive
     | Written Kind (Result Api.Failure Plan)
+    | Added Submission.Ticket (Result Api.Failure Plan)
     | AskMove
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmMove
@@ -103,8 +107,7 @@ init =
     , name = ""
     , description = ""
     , limits = Dict.empty
-    , effective = ""
-    , prices = Dict.empty
+    , version = Form.init (Version.versionForm Klar.Locale.default)
     , tiers = Dict.empty
     , tierMetric = Select.init "planedit-tier-metric" |> Select.setValue (Just "api_calls")
     , tierCurrency = Select.init "planedit-tier-currency" |> Select.setValue (Just "NOK")
@@ -114,6 +117,7 @@ init =
     , keys = Api.initKeys "plan-edit"
     , busy = False
     , problem = Nothing
+    , tierProblem = False
     }
 
 
@@ -149,28 +153,59 @@ enter context id model =
     )
 
 
-{-| The form fields from the plan as the server has it now; the new version starts as a copy of the
-version in effect.
+{-| The name, the description and the limits as the server has them.
 -}
-load : Plan -> Model -> Model
-load plan model =
+loadDetails : Plan -> Model -> Model
+loadDetails plan model =
+    { model | name = plan.name, description = plan.description, limits = limitTexts plan }
+
+
+limitTexts : Plan -> Dict String String
+limitTexts plan =
+    List.map (\l -> ( l.metric, String.fromInt l.included )) plan.limits |> Dict.fromList
+
+
+{-| The new version starts as a copy of the version in effect.
+-}
+loadVersion : Locale -> Plan -> Model -> Model
+loadVersion locale plan model =
+    { model
+        | version =
+            Form.init (Version.versionForm locale)
+                |> Version.fill locale { effective = Nothing, prices = List.concatMap (\code -> List.filter (\p -> p.currency == code) plan.prices) currencies |> List.filterMap priceRow }
+                |> Form.markClean
+        , tiers = tierTexts plan
+        , tierProblem = False
+    }
+
+
+priceRow : Plans.Price -> Maybe Version.Price
+priceRow p =
+    Money.currency p.currency
+        |> Maybe.andThen
+            (\currency ->
+                Maybe.map3 (Version.Price p.currency)
+                    (Money.fromMinor currency p.monthlyMinor)
+                    (Money.fromMinor currency p.annualMinor)
+                    (Money.fromMinor currency p.seatMinor)
+            )
+
+
+tierTexts : Plan -> Dict String (List TierRow)
+tierTexts plan =
     let
-        priceFields p =
-            [ ( priceKey p.currency "monthly", minorText p.monthlyMinor )
-            , ( priceKey p.currency "annual", minorText p.annualMinor )
-            , ( priceKey p.currency "seat", minorText p.seatMinor )
-            ]
+        add t =
+            Dict.update (t.metric ++ "/" ++ t.currency)
+                (\old -> Just (Maybe.withDefault [] old ++ [ { upTo = Maybe.map String.fromInt t.upTo |> Maybe.withDefault "", unit = Plans.unitPriceText t.unitMicro } ]))
+    in
+    List.foldl add Dict.empty plan.tiers
 
-        addTierTo t acc =
-            let
-                key =
-                    t.metric ++ "/" ++ t.currency
 
-                row =
-                    { upTo = Maybe.map String.fromInt t.upTo |> Maybe.withDefault "", unit = Plans.unitPriceText t.unitMicro }
-            in
-            Dict.update key (\old -> Just (Maybe.withDefault [] old ++ [ row ])) acc
-
+{-| The plan as the server has it now, with the two versions to compare.
+-}
+hold : Plan -> Model -> Model
+hold plan model =
+    let
         versions =
             List.map .version plan.history
 
@@ -182,17 +217,39 @@ load plan model =
     in
     { model
         | plan = Remote.Loaded plan
-        , name = plan.name
-        , description = plan.description
-        , limits = List.map (\l -> ( l.metric, String.fromInt l.included )) plan.limits |> Dict.fromList
-        , effective = ""
-        , prices = List.concatMap priceFields plan.prices |> Dict.fromList
-        , tiers = List.foldl addTierTo Dict.empty plan.tiers
         , cmpA = Select.setValue (Maybe.map Just before |> Maybe.withDefault newest) model.cmpA
         , cmpB = Select.setValue newest model.cmpB
-        , busy = False
-        , problem = Nothing
     }
+
+
+detailsDirty : Model -> Bool
+detailsDirty model =
+    case Remote.toMaybe model.plan of
+        Just plan ->
+            model.name /= plan.name || model.description /= plan.description || model.limits /= limitTexts plan
+
+        Nothing ->
+            False
+
+
+versionDirty : Model -> Bool
+versionDirty model =
+    case Remote.toMaybe model.plan of
+        Just plan ->
+            Form.isDirty model.version || model.tiers /= tierTexts plan
+
+        Nothing ->
+            False
+
+
+isDirty : Model -> Bool
+isDirty model =
+    detailsDirty model || versionDirty model
+
+
+discard : Model -> Model
+discard _ =
+    init
 
 
 
@@ -246,6 +303,35 @@ ended failure =
 -- UPDATE
 
 
+{-| The plan arrived: a part the person is editing keeps the text.
+-}
+arrived : Locale -> Plan -> Model -> Model
+arrived locale plan model =
+    let
+        part dirty change next =
+            if dirty then
+                next
+
+            else
+                change next
+    in
+    hold plan model
+        |> part (detailsDirty model) (loadDetails plan)
+        |> part (versionDirty model) (loadVersion locale plan)
+        |> (\next -> { next | busy = False, problem = Nothing })
+
+
+{-| The plan a 409 answer carries.
+-}
+current : Api.Failure -> Maybe Plan
+current failure =
+    if failure.status == 409 then
+        failure.current |> Maybe.andThen (Decode.decodeValue Plans.decoder >> Result.toMaybe)
+
+    else
+        Nothing
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     let
@@ -277,7 +363,7 @@ update context msg model =
             else
                 case result of
                     Ok plan ->
-                        plain (load plan model)
+                        plain (arrived locale plan model)
 
                     Err failure ->
                         ( { model | plan = Remote.settle model.plan (Err (Api.toProblem failure)) }, Cmd.none, ended failure )
@@ -294,11 +380,9 @@ update context msg model =
         LimitInput metric text ->
             plain { model | limits = Dict.insert metric text model.limits }
 
-        EffectiveInput text ->
-            plain { model | effective = text }
-
-        PriceInput key text ->
-            plain { model | prices = Dict.insert key text model.prices }
+        VersionMsg inner ->
+            Form.update (Version.versionForm locale) inner model.version
+                |> (\( next, cmd ) -> ( { model | version = next }, Cmd.map VersionMsg cmd, [] ))
 
         UpToInput index text ->
             tierEdit (rowAt index (\row -> { row | upTo = text }))
@@ -339,18 +423,40 @@ update context msg model =
                     plain model
 
         SaveVersion ->
-            case Remote.toMaybe model.plan of
-                Just plan ->
-                    case versionBody plan model of
-                        Just payload ->
-                            send context model "POST" (planPath model "/prices") payload Plans.decoder (Written NewVersion)
-                                |> (\( next, cmd ) -> ( next, cmd, [] ))
+            if not (tiersOk model.tiers) then
+                plain { model | tierProblem = True }
 
-                        Nothing ->
-                            plain { model | problem = Just (Texts.badNumbers locale) }
+            else
+                let
+                    attempt =
+                        Form.submit locale (Version.versionForm locale) model.version
 
-                Nothing ->
-                    plain model
+                    tried =
+                        { model | version = attempt.state, tierProblem = False }
+                in
+                case ( Remote.toMaybe model.plan, attempt.request ) of
+                    ( Just plan, Just r ) ->
+                        send context tried "POST" (planPath model "/prices") (versionBody plan r.values model.tiers) Plans.decoder (Added r.ticket)
+                            |> (\( next, cmd ) -> ( next, Cmd.batch [ Cmd.map VersionMsg attempt.cmd, cmd ], [] ))
+
+                    _ ->
+                        ( tried, Cmd.map VersionMsg attempt.cmd, [] )
+
+        Added ticket result ->
+            let
+                ( form, cmd ) =
+                    Form.finish ticket (Result.map (\_ -> Texts.versionAdded locale) result |> Result.mapError Api.toSubmission) (Version.versionForm locale) model.version
+
+                settled =
+                    { model | keys = Api.settleKey result model.keys, busy = False, version = form }
+            in
+            case result of
+                Ok plan ->
+                    ( hold plan settled |> loadVersion locale plan, Cmd.map VersionMsg cmd, [ Notify Theme.Success (Texts.versionAdded locale) ] )
+
+                Err failure ->
+                    -- a plan someone else changed: the draft stays, the next try carries the newer version
+                    ( current failure |> Maybe.map (\plan -> hold plan settled) |> Maybe.withDefault settled, Cmd.map VersionMsg cmd, ended failure )
 
         Archive ->
             send context model "POST" (planPath model "/archive") (Encode.object []) Plans.decoder (Written Archiving)
@@ -363,15 +469,12 @@ update context msg model =
             in
             case result of
                 Ok plan ->
-                    ( load plan settled
+                    ( hold plan settled |> loadDetails plan
                     , Cmd.none
                     , [ Notify Theme.Success
                             (case kind of
                                 Details ->
                                     Texts.saved locale
-
-                                NewVersion ->
-                                    Texts.versionAdded locale
 
                                 Archiving ->
                                     Texts.archived locale
@@ -380,12 +483,11 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | problem = Just (failureText failure) }
-                    , if failure.status == 409 && failure.code == "conflict" then
-                        fetch context model.id
-
-                      else
-                        Cmd.none
+                    ( current failure
+                        |> Maybe.map (\plan -> hold plan settled |> loadDetails plan)
+                        |> Maybe.withDefault settled
+                        |> (\next -> { next | problem = Just (failureText failure) })
+                    , Cmd.none
                     , ended failure
                     )
 
@@ -433,7 +535,7 @@ update context msg model =
 -- VIEW
 
 
-textField : Context -> { id : String, label : String, value : String, onInput : String -> Msg, hint : Maybe String } -> Html Msg
+textField : Context -> { id : String, label : String, value : String, onInput : String -> Msg, placeholder : Maybe String } -> Html Msg
 textField context f =
     TextInput.view
         ([ TextInput.id f.id
@@ -442,9 +544,9 @@ textField context f =
          , TextInput.onInput f.onInput
          , TextInput.settings context.settings
          ]
-            ++ (case f.hint of
-                    Just hint ->
-                        [ TextInput.hint hint ]
+            ++ (case f.placeholder of
+                    Just text ->
+                        [ TextInput.placeholder text ]
 
                     Nothing ->
                         []
@@ -464,13 +566,13 @@ detailsCard context model plan =
                 , label = Texts.limitLabel locale metric
                 , value = Dict.get metric model.limits |> Maybe.withDefault ""
                 , onInput = LimitInput metric
-                , hint = Nothing
+                , placeholder = Nothing
                 }
     in
     Card.view [ Card.title (Texts.detailsTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
-            ([ textField context { id = "planedit-name", label = Texts.name locale, value = model.name, onInput = NameInput, hint = Nothing }
-             , textField context { id = "planedit-description", label = Texts.description locale, value = model.description, onInput = DescriptionInput, hint = Nothing }
+            ([ textField context { id = "planedit-name", label = Texts.name locale, value = model.name, onInput = NameInput, placeholder = Nothing }
+             , textField context { id = "planedit-description", label = Texts.description locale, value = model.description, onInput = DescriptionInput, placeholder = Nothing }
              ]
                 ++ List.map (.metric >> limit) plan.limits
                 ++ [ Layout.row [ Layout.gap 2 ]
@@ -520,34 +622,6 @@ stayCard context plan =
         ]
 
 
-priceRows : Context -> Model -> Html Msg
-priceRows context model =
-    let
-        locale =
-            Settings.locale context.settings
-
-        cell currency field label =
-            textField context
-                { id = "planedit-price-" ++ currency ++ "-" ++ field
-                , label = currency ++ ": " ++ label
-                , value = Dict.get (priceKey currency field) model.prices |> Maybe.withDefault ""
-                , onInput = PriceInput (priceKey currency field)
-                , hint = Nothing
-                }
-    in
-    Layout.stack [ Layout.gap 2 ]
-        (List.map
-            (\currency ->
-                Layout.row [ Layout.gap 2, Layout.alignEnd ]
-                    [ cell currency "monthly" (Texts.monthly locale)
-                    , cell currency "annual" (Texts.annual locale)
-                    , cell currency "seat" (Texts.seat locale)
-                    ]
-            )
-            currencies
-        )
-
-
 tierRows : Context -> Model -> Html Msg
 tierRows context model =
     let
@@ -564,14 +638,14 @@ tierRows context model =
                     , label = Texts.tierUpTo locale (index + 1)
                     , value = r.upTo
                     , onInput = UpToInput index
-                    , hint = Just (Texts.openEnded locale)
+                    , placeholder = Just (Texts.openEnded locale)
                     }
                 , textField context
                     { id = "planedit-tier-unit-" ++ String.fromInt (index + 1)
                     , label = Texts.tierUnit locale (index + 1)
                     , value = r.unit
                     , onInput = UnitInput index
-                    , hint = Nothing
+                    , placeholder = Nothing
                     }
                 , Button.view [ Button.secondary, Button.id ("planedit-tier-remove-" ++ String.fromInt (index + 1)), Button.onClick (RemoveTier index), Button.settings context.settings ] (Texts.removeTier locale (index + 1))
                 ]
@@ -602,15 +676,29 @@ versionCard context model =
     let
         locale =
             Settings.locale context.settings
+
+        v =
+            Form.bind locale VersionMsg (Version.versionForm locale) model.version
     in
     Card.view [ Card.title (Texts.versionTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
             [ Text.paragraph (Texts.versionIntro locale)
-            , textField context { id = "planedit-effective", label = Texts.effective locale, value = model.effective, onInput = EffectiveInput, hint = Just (Texts.effectiveHint locale) }
-            , priceRows context model
-            , Html.h3 [] [ Html.text (Texts.tiersTitle locale) ]
-            , tierRows context model
-            , Button.view [ Button.primary, Button.id "planedit-add-version", Button.loading model.busy, Button.onClick SaveVersion, Button.settings context.settings ] (Texts.addVersion locale)
+            , FormLayout.view [ FormLayout.id "planedit-version", FormLayout.onSubmit SaveVersion, FormLayout.settings context.settings ]
+                [ Form.summary v
+                , Layout.row [] [ Form.datePicker v (Form.fields (Version.versionForm locale)).effective [ DatePicker.settings context.settings ] ]
+                , Version.pricesView context.settings locale VersionMsg model.version
+                , Text.headingAt 3 (Texts.tiersTitle locale)
+                , tierRows context model
+                , if model.tierProblem then
+                    Alert.view [ Alert.tone Theme.Danger, Alert.id "planedit-tier-problem", Alert.settings context.settings ] (Texts.badTiers locale)
+
+                  else
+                    Html.text ""
+                , FormLayout.actions
+                    [ Submission.view [ FormLayout.onRetry SaveVersion, FormLayout.settings context.settings ] (Form.submission model.version)
+                    , Button.view [ Button.primary, Button.submit, Button.id "planedit-add-version", Button.loading model.busy, Button.settings context.settings ] (Texts.addVersion locale)
+                    ]
+                ]
             ]
         ]
 

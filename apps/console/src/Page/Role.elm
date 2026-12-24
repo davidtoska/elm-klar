@@ -24,6 +24,7 @@ import Klar.Drawer as Drawer
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -613,7 +614,7 @@ body context model role =
 
                     else
                         [ Select.view BaseMsg
-                            [ Select.options (baseOptions role)
+                            [ Select.options (baseOptions locale role)
                             , Select.label (Texts.baseLabel locale)
                             , Select.disabled (not editable)
                             , Select.errorMaybe (Dict.get "baseRoleId" model.errors)
@@ -685,11 +686,11 @@ body context model role =
     ]
 
 
-baseOptions : Role -> List (Select.Option Int)
-baseOptions role =
+baseOptions : Locale -> Role -> List (Select.Option Int)
+baseOptions locale role =
     -- the five system roles have the ids 1 to 5 on every tenant
     List.filterMap
-        (\( id, name ) -> Just (Select.option id name))
+        (\( id, name ) -> Just (Select.option id (Copy.tenantRoleName locale name)))
         [ ( 1, "Owner" ), ( 2, "Admin" ), ( 3, "Developer" ), ( 4, "Billing" ), ( 5, "Member" ) ]
         |> (\options ->
                 if role.system then
