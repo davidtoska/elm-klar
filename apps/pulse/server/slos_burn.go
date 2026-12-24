@@ -9,14 +9,15 @@ const burnLookback = 360
 // (the smallest one when it has several), under minute 0, which no real point uses.
 const sloAllowedMetric = "slo_allowed"
 
-func loadPointCache(db DB, fromMin, toMin int64) (pointCache, error) {
-	pc, err := loadMinutePoints(db, fromMin, toMin)
+// loadPointCache reads the minutes of every series, or only of the metrics named.
+func loadPointCache(db DB, fromMin, toMin int64, metrics ...string) (pointCache, error) {
+	pc, err := loadMinutePoints(db, fromMin, toMin, metrics)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT service_id,MIN(1-target_ppm/1000000.0) FROM slos WHERE sli=availability GROUP BY service_id`)
+	rows, err := db.Query(`SELECT service_id,MIN(1-target_ppm/1000000.0) FROM slos WHERE sli='availability' GROUP BY service_id`)
 	if err != nil {
-		return pc, nil // a store without the table has no SLOs
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {

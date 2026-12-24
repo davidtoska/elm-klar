@@ -44,6 +44,7 @@ test('J12 `e` acknowledges two alerts and the next is chosen each time; Undo bri
   for (const name of ['J12 first', 'J12 second', 'J12 third']) await rule(name, 'payments');
   await step(2);
   await s.open('/');
+  await s.see('Recent changes'); // the overview is drawn, so the shell listens to keys
   await page.key('g');
   await page.key('a');
   await page.wait('location.pathname === "/alerts"', 'g a opens the inbox');

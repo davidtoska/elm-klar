@@ -194,6 +194,12 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 - `Rule.setConditionOn` is what makes a facet pane short: "only this", "is it chosen" (set it again and compare) and "take it away" are one function. It leaves nested groups alone, so a condition that is added by wrapping (`allOf [ rule, extra ]`) is out of its reach; the page adds beside the others instead. A `Rule.and : Rule -> Rule -> Rule` that adds to a plain "all of" would have saved finding that out from a failing test.
 - `ServerList` has `setRule` but nothing that sets the typed search, so a plus beside the trace could not write `trace:42` in the search box. The server's rule learned the field instead.
 
+## Z1 (24 Dec 2026)
+
+- A `klar.List` over a join with a big table can be ten times slower than it looks at the small seed: SQLite without `ANALYZE` picked the million-row side first. `CROSS JOIN` fixes the order. Nothing in klar-go warns; an `EXPLAIN QUERY PLAN` helper for lists in `klartest` would let every app test its default lists in a line.
+- `c.Page` counts with the whole `From`, so a join that is there for one sort key is paid twice on every request.
+- `main.js` is 7.0 MB before gzip and no app of the repository meets the 3.5 MB bar without a minifier.
+
 ## X14 (24 Dec 2026)
 
 - `Chart` has no whole-number axis: a count of 1 gets ticks 0.0, 0.2 ... 1.0, and a `valueFormat` without decimals writes 0, 0, 1, 1. The error charts keep the decimals.

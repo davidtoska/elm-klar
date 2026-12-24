@@ -55,9 +55,16 @@ type pointKey struct {
 }
 type pointCache map[pointKey]map[int64]float64
 
-func loadMinutePoints(db DB, fromMin, toMin int64) (pointCache, error) {
-	rows, err := db.Query(`SELECT m.service_id,m.metric,p.ts,p.value FROM metric_series m JOIN metric_points p ON p.series_id=m.id AND p.tier=? AND p.ts>=? AND p.ts<=?`,
-		tierMinute, fromMin*60, toMin*60)
+func loadMinutePoints(db DB, fromMin, toMin int64, metrics []string) (pointCache, error) {
+	args := []any{tierMinute, fromMin * 60, toMin * 60}
+	only := ""
+	if len(metrics) > 0 {
+		only = ` WHERE m.metric IN (` + placeholders(len(metrics)) + `)`
+		for _, m := range metrics {
+			args = append(args, m)
+		}
+	}
+	rows, err := db.Query(`SELECT m.service_id,m.metric,p.ts,p.value FROM metric_series m CROSS JOIN metric_points p ON p.series_id=m.id AND p.tier=? AND p.ts>=? AND p.ts<=?`+only, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -70,18 +77,21 @@ func loadMinutePoints(db DB, fromMin, toMin int64) (pointCache, error) {
 		if err = rows.Scan(&k.service, &k.metric, &ts, &v); err != nil {
 			return nil, err
 		}
-		if pc[k] == nil {
-			pc[k] = map[int64]float64{}
+		series := pc[k]
+		if series == nil {
+			series = make(map[int64]float64, toMin-fromMin+1)
+			pc[k] = series
 		}
-		pc[k][ts/60] = v
+		series[ts/60] = v
 	}
 	return pc, rows.Err()
 }
 
 func (pc pointCache) sum(service int64, metric string, from, to int64) (float64, bool) {
 	total, any := 0.0, false
+	series := pc[pointKey{service, metric}]
 	for m := from; m <= to; m++ {
-		if v, ok := pc[pointKey{service, metric}][m]; ok {
+		if v, ok := series[m]; ok {
 			total += v
 			any = true
 		}
@@ -562,7 +572,15 @@ func evaluateAlerts(db DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	pts, err := loadPointCache(db, nowMin-burnLookback+1, nowMin)
+	// Six hours of the two series a burn rate reads, and of the others the longest window, an hour.
+	pts, err := loadPointCache(db, nowMin-burnLookback+1, nowMin, "requests", "errors")
+	if err != nil {
+		return err
+	}
+	others, err := loadMinutePoints(db, nowMin-59, nowMin, metricNames[2:])
+	for k, series := range others {
+		pts[k] = series
+	}
 	if err != nil {
 		return err
 	}

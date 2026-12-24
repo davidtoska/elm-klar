@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -135,7 +136,15 @@ func (s *Server) previewRule(c *Ctx) (any, error) {
 	now := c.Now().UTC().Truncate(time.Minute)
 	nowMin := minuteOf(now)
 	startMin := nowMin - 1439
-	pc, err := loadPointCache(c.DB, startMin-max(r.window, burnLookback), nowMin)
+	back, metrics := r.window, []string{"requests", "errors"}
+	for _, f := range r.fields {
+		if strings.HasPrefix(f, "burn_rate") {
+			back = burnLookback
+		} else {
+			metrics = append(metrics, f) // error_rate is no series: it is read from the two above
+		}
+	}
+	pc, err := loadPointCache(c.DB, startMin-back, nowMin, metrics...)
 	if err != nil {
 		return nil, err
 	}

@@ -142,13 +142,14 @@ func writePoints(db DB, now time.Time, from, hourFrom int64) error {
 }
 
 // retention deletes machine data only: minute points past 24 hours and hour points past 90 days
-// (idempotency keys are klar's to prune). Logs join in S9.
+// (idempotency keys are klar's to prune). Naming the series lets each delete start at its oldest point; without it
+// SQLite reads the whole table.
 func retention(db DB, now time.Time) error {
 	nowMin := minuteOf(now)
-	if _, err := db.Exec(`DELETE FROM metric_points WHERE tier=? AND ts<?`, tierMinute, (nowMin-retentionMinutes+1)*60); err != nil {
+	if _, err := db.Exec(`DELETE FROM metric_points WHERE series_id IN(SELECT id FROM metric_series) AND tier=? AND ts<?`, tierMinute, (nowMin-retentionMinutes+1)*60); err != nil {
 		return err
 	}
-	_, err := db.Exec(`DELETE FROM metric_points WHERE tier=? AND ts<?`, tierHour, (nowMin/60-retentionHours+1)*3600)
+	_, err := db.Exec(`DELETE FROM metric_points WHERE series_id IN(SELECT id FROM metric_series) AND tier=? AND ts<?`, tierHour, (nowMin/60-retentionHours+1)*3600)
 	return err
 }
 

@@ -35,6 +35,33 @@ S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`s
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 
+## Speed at the full seed (slice Z1, 24 Dec 2026)
+
+`node scripts/perf.mjs` measures it (median of 7; `--no-fail`, `--server`, `--small`): 1 000 000 log lines, 806 000 metric points, 136 MB. Measured on a developer machine with other builds running, so a quiet machine is faster.
+
+| What | Budget | Measured |
+| --- | --- | --- |
+| First start, full seed; start on an existing database | 75 s; 2 s | 51 s (74 s and once 77 s when the machine was busiest); 0.09 s |
+| Every table list, page 1; last page and with `q` | 100 ms; 250 ms | 1 to 39 ms (SLOs the slowest); 1 to 11 ms |
+| Logs, 1 h with a level; 7 days with a level | 60 ms; 250 ms | 3 ms; 138 ms |
+| Logs, 7 days, offset 500 000 | 250 ms | 3 ms |
+| Log list or histogram with a capped scan | 400 ms | 4 to 7 ms; 51 to 170 ms |
+| Histogram of the week from the rollup | 150 ms | 101 ms |
+| `metrics/query`, 6 series, with compare | 80 ms | 36 ms |
+| Overview tile; the matrix | 80 ms; 300 ms | 1 to 16 ms; 10 ms |
+| Rule preview over all services, 24 h | 500 ms | 266 ms |
+| Reports | 300 ms | 1 and 10 ms |
+| One simulation step, 95th of 30 (`TestStepBudget`) | 400 ms | 269 to 345 ms in three runs |
+| Catch-up after 3 days; after 5 more | 30 s; 60 s | 23 s; 14 s |
+| Browser: sign in to the start page drawn | 1.5 s | 0.43 s |
+| Browser: a list from the navigation, rows drawn | 500 ms | 86 to 144 ms |
+| `main.js` | 3.5 MB | **open: 7.0 MB** (1.15 MB with gzip). `elm make --optimize` without a minifier; the other apps are at 6 to 7.4 MB |
+| `go test ./server -short` | 20 s | **open: 69 s** with other builds running; `TestThreeHundredSteps` and `TestStepInvariants` are 38 s of it. Coverage 80.5 % |
+
+What the first measurement found, and the repair: the services list 600 to 900 ms and the error-rate tile 251 ms (SQLite read all of `metric_points`; `CROSS JOIN` keeps the series first); every log request paid 100 ms to find the ends of its range (`MIN(id)` over the range; now one step in the index); offset 500 000 took 725 ms (ids have no hole, so it is a sum); the week's histogram 384 ms (grouped in key order now); the preview 1 170 ms (reads only the metrics the rule names); a step 584 ms (it loads six hours of two metrics instead of seven, and the hourly clean-up seeks per series). `speed_test.go` keeps the plans: `TestDefaultListsUseIndexes` runs on every `go test`, `TestListBudgets` with `PULSE_FULL=1`.
+
+The same work found a fault in X12: the query for what an SLO allows lacked its quotes and its error was swallowed, so a burn-rate rule never had a value outside its own test. The test now reads the real cache.
+
 ## Slice X14 (24 Dec 2026)
 
 X14 adds the errors (`/errors`, `/errors/:id`; `g e`). A group is every log line of one kind of failure in one service (the `fingerprint` the log writer has set since S11). `errors_sync.go` reads the counts from the kept lines after every simulator step and at catch-up: a new fingerprint makes a group with the deploy in force at its first line, and a line after a group was resolved reopens it, names the deploy it came back in and tells the person it is assigned to. Decisions are Resolve, Resolve in next deploy, Ignore and Reopen, each with an Undo. Tests: `errors_test.go` (5: the counts equal the lines, regression, introduced in, by role, writes) and `scripts/browser-errors.test.mjs` (4, among them J18 on the virtual clock).
@@ -246,4 +273,4 @@ key or value is 422.
 | Browser cases | 22+ | 54 over eight files after S19 (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs, 8 alerts, 9 incidents, 4 rules, 6 paging) |
 | klar-lint | 0 and 0 | ok |
 | Largest Elm module / Go file | 800 / 600 | `Page/Service.elm` 620 / `auth.go` 459 |
-| `main.js` | 3.5 MB | 0.25 MB |
+| `main.js` | 3.5 MB | 7.0 MB, over (see Speed at the full seed) |

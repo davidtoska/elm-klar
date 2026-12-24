@@ -57,7 +57,7 @@ func tilePoints(c *Ctx, metrics string, tierOne bool, mean bool) (map[string]map
 	nowMin := minuteOf(c.Now())
 	q := `SELECT m.metric,p.ts,` + map[bool]string{true: "AVG", false: "SUM"}[mean] + `(p.value) FROM metric_series m JOIN services sv ON sv.id=m.service_id AND sv.archived_at IS NULL` +
 		map[bool]string{true: " AND sv.tier=1", false: ""}[tierOne] +
-		` JOIN metric_points p ON p.series_id=m.id AND p.tier=60 AND p.ts>? AND p.ts<=? WHERE m.metric IN (` + metrics + `) GROUP BY m.metric,p.ts`
+		` CROSS JOIN metric_points p ON p.series_id=m.id AND p.tier=60 AND p.ts>? AND p.ts<=? WHERE m.metric IN (` + metrics + `) GROUP BY m.metric,p.ts`
 	rows, err := c.DB.Query(q, (nowMin-120)*60, nowMin*60)
 	if err != nil {
 		return nil, err

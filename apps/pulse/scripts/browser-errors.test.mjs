@@ -26,7 +26,7 @@ after(async () => {
 
 const rows = () => page.evaluate('Array.from(document.querySelectorAll("tbody tr")).map(e => e.innerText)');
 const everyRow = (word, what) => page.wait(`document.querySelectorAll('tbody tr').length > 0 && Array.from(document.querySelectorAll('tbody tr')).every(r => r.innerText.includes(${JSON.stringify(word)}))`, what);
-const list = async (at = s) => (await at.call('GET', '/errors?limit=100')).body.items;
+const list = async (at = s) => (await at.call('GET', '/errors?pageSize=100')).body.items;
 const group = async (id) => (await s.call('GET', `/errors/${id}`)).body;
 const heading = (word) => page.wait(`document.querySelector('main h1')?.closest('header, div')?.parentElement.innerText.includes(${JSON.stringify(word)})`, `"${word}" by the heading`);
 
@@ -129,7 +129,7 @@ test('J18 live: a resolved error comes back in the simulator, names the deploy a
       const now = (await l.call('GET', `/errors/${e.id}`)).body;
       assert.equal((await l.call('PATCH', `/errors/${e.id}`, { status: 'resolved', assigneeId: me, version: now.version })).status, 200);
     }
-    const back = () => page.evaluate("fetch('/api/errors?limit=100').then(r => r.json()).then(b => b.items.filter(e => e.regressed && e.status === 'unresolved'))");
+    const back = () => page.evaluate("fetch('/api/errors?pageSize=100').then(r => r.json()).then(b => b.items.filter(e => e.regressed && e.status === 'unresolved'))");
     let found = [];
     for (let i = 0; i < 300 && found.length === 0; i++) {
       found = await back();

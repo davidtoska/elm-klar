@@ -465,7 +465,7 @@ func (s *Server) getMatrix(c *Ctx) (any, error) {
 // ---- the services list ----
 
 // telemetryJoin gives a services query the error rate and the p95 of the last hour as tm.e, tm.r
-// and tm.p95, for sorting. The two moments are numbers computed from the clock, never from the request.
+// and tm.p95, for sorting. CROSS JOIN keeps the series first: SQLite otherwise reads all of metric_points. The two moments are numbers computed from the clock, never from the request.
 func telemetryJoin(now time.Time) string {
 	to := minuteOf(now) * 60
 	from := to - 59*60
@@ -473,7 +473,7 @@ func telemetryJoin(now time.Time) string {
   SUM(CASE WHEN ms.metric='errors' THEN p.value END) AS e,
   SUM(CASE WHEN ms.metric='requests' THEN p.value END) AS r,
   AVG(CASE WHEN ms.metric='latency_p95' THEN p.value END) AS p95
- FROM metric_series ms JOIN metric_points p ON p.series_id=ms.id AND p.tier=60 AND p.ts>=%d AND p.ts<=%d
+ FROM metric_series ms CROSS JOIN metric_points p ON p.series_id=ms.id AND p.tier=60 AND p.ts>=%d AND p.ts<=%d
  WHERE ms.metric IN('errors','requests','latency_p95') GROUP BY ms.service_id) tm ON tm.sid=s.id`, from, to)
 }
 

@@ -84,6 +84,7 @@ test('J15 live lines follow the chip, pause counts them, and leaving stops the a
 test('J15b patterns count the lines; a press filters to one and names its chip', { timeout: 120000 }, async () => {
   await s.signIn('engineer');
   await s.open('/logs?range=1h');
+  await page.wait(`performance.getEntriesByType('resource').some(e => e.name.includes('/logs/facets'))`, 'the values asked for');
   const window = await page.evaluate(`performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/logs/facets')).pop()`);
   const server = (await s.call('GET', `/logs/patterns${new URL(window).search}`)).body.items;
   assert.ok(server.length > 5);

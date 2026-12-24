@@ -1981,7 +1981,7 @@ Order. Lanes take the first open slice whose needs are met, top to bottom.
   S2-S23, X1 and X10 `[x]` take optional slices. After it: an open required slice
   first, then Z1, then Z2.
 
-- [ ] Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
+- [~] HASH (24 Dec: `scripts/perf.mjs`, `speed_test.go`; every row of 6.7 and 2.6 met, table in the README; left: `main.js` 7.0 MB of 3.5, `go test -short` 69 s of 20 on a busy machine) Z1 Speed at the full seed (opus). Needs G. Two runs by design, because the
   measurements need a machine without lanes.
   Run 1 (a lane, any run after G): `scripts/perf.mjs`; `TestListBudgets`,
   `TestDefaultListsUseIndexes`, `TestStepBudget` beside `TestFullSeedBudget`, all gated
@@ -2083,7 +2083,7 @@ the order in which the slice lists its work.
   `dashboards.go`, seven seeded dashboards. Client: screen 27.
   Done when: J17 and `TestDashboardPanelLimit` pass; every panel kind draws on
   "Platform overview"; a panel's failure does not blank the others.
-- [x] HASH (24 Dec: migration 13, seed area 13, `errors_sync.go`; browser-errors 4/4) X14 Errors. Needs S10. Migration `errors`, `errors.go`, `error_templates` with
+- [x] 8c9c4f0a (24 Dec: migration 13, seed area 13, `errors_sync.go`; browser-errors 4/4) X14 Errors. Needs S10. Migration `errors`, `errors.go`, `error_templates` with
   stack frames, groups and counters kept by the seed and the tick. Client: screen 29.
   Done when: J18, `TestErrorRegression`, `TestErrorIntroducedIn` pass; the group's event
   count equals the number of log lines with its fingerprint in the kept window; the

@@ -195,7 +195,7 @@ func TestErrorWrites(t *testing.T) {
 		t.Fatalf("matching: %v of %d", done, left)
 	}
 	// The list: filters, the default order and the sparkline that adds up to the events.
-	page := asMap(t, x.get("lead", "/api/errors?limit=100&sort=events&dir=desc"))
+	page := asMap(t, x.get("lead", "/api/errors?pageSize=100&sort=events&dir=desc"))
 	last := 1e9
 	for _, it := range page["items"].([]any) {
 		r := it.(map[string]any)

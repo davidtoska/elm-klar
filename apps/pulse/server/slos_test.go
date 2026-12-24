@@ -131,6 +131,21 @@ func TestBurnRateRuleFires(t *testing.T) {
 	if _, ok := pts.windowValue(sid+1000, "burn_rate_1h", "avg", nowMin, 5); ok {
 		t.Fatal("a service without an availability SLO has no burn rate")
 	}
+	// The cache of the evaluator and the preview knows what every availability SLO allows.
+	loaded, err := loadPointCache(x.store.db, nowMin-5, nowMin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := x.scalar(`SELECT COUNT(DISTINCT service_id) FROM slos WHERE sli='availability'`)
+	var allowed int64
+	for k := range loaded {
+		if k.metric == sloAllowedMetric {
+			allowed++
+		}
+	}
+	if want == 0 || allowed != want {
+		t.Fatalf("%d services with an allowed ratio, want %d", allowed, want)
+	}
 	id := x.createRule("admin", ruleBody("Burn test", scopeOn("payments"), ruleJSON("all", condJSON("burn_rate_1h", "gt", "10")), nil))
 	rules, err := loadAlertRules(x.store.db)
 	if err != nil {

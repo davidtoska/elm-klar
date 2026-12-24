@@ -121,10 +121,11 @@ func (c *Ctx) readLogRequest(l *filter) (*logRequest, error) {
 		return nil, c.invalid(l.fields)
 	}
 	var lo, hi sql.NullInt64
-	if err = c.DB.QueryRow(`SELECT MIN(id) FROM logs WHERE ts>=?`, r.since).Scan(&lo); err != nil {
+	// The ends by walking one step in logs_ts: MIN(id) and MAX(id) would read every line of the range. Ids follow time.
+	if err = c.DB.QueryRow(`SELECT id FROM logs WHERE ts>=? ORDER BY ts,id LIMIT 1`, r.since).Scan(&lo); err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
-	if err = c.DB.QueryRow(`SELECT MAX(id) FROM logs WHERE ts<?`, r.until).Scan(&hi); err != nil {
+	if err = c.DB.QueryRow(`SELECT id FROM logs WHERE ts<? ORDER BY ts DESC,id DESC LIMIT 1`, r.until).Scan(&hi); err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
 	if lo.Valid && hi.Valid {
@@ -143,6 +144,9 @@ func (r *logRequest) total(db DB) (int64, bool, error) {
 	}
 	if r.empty() {
 		return 0, true, nil
+	}
+	if len(r.conds) == 0 { // lines are written in a row and leave from the oldest end, so their ids have no hole
+		return r.hi - r.lo + 1, true, nil
 	}
 	cond, args := r.where()
 	var n int64
@@ -271,9 +275,17 @@ func (s *Server) listLogs(c *Ctx) (any, error) {
 	} else if exact {
 		total = n
 	}
+	if total == r.hi-r.lo+1 { // every line of the range: the ids run without a hole, so the offset is a sum
+		if dir == "DESC" {
+			r.hi -= int64(offset)
+		} else {
+			r.lo += int64(offset)
+		}
+		offset = 0
+	}
 	if !r.empty() {
 		cond, args := r.where()
-		items, err = queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+cond+` ORDER BY l.id `+dir+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+		items, err = queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.id IN (SELECT l.id FROM logs l WHERE `+cond+` ORDER BY l.id `+dir+` LIMIT ? OFFSET ?) ORDER BY l.id `+dir, append(args, limit, offset)...)
 		if err != nil {
 			return nil, err
 		}
@@ -317,6 +329,9 @@ func (s *Server) logHistogram(c *Ctx) (any, error) {
 				return err
 			}
 			b.At *= step * 1000
+			if had := counts[b.At]; had != nil {
+				b.Total, b.Errors = b.Total+had.Total, b.Errors+had.Errors
+			}
 			counts[b.At] = &b
 		}
 		return rows.Err()
@@ -332,7 +347,7 @@ func (s *Server) logHistogram(c *Ctx) (any, error) {
 		for _, cond := range r.conds {
 			where += " AND " + cond
 		}
-		rows, err := c.DB.Query(`SELECT l.bucket/?, SUM(l.n), SUM(CASE WHEN l.level>=4 THEN l.n ELSE 0 END) FROM log_rollup l WHERE `+where+` GROUP BY 1`, append(append([]any{step}, args...), r.args...)...)
+		rows, err := c.DB.Query(`SELECT l.bucket/?, SUM(l.n), SUM(CASE WHEN l.level>=4 THEN l.n ELSE 0 END) FROM log_rollup l WHERE `+where+` GROUP BY l.bucket`, append(append([]any{step}, args...), r.args...)...) // by bucket: the key's order needs no sort
 		if err != nil {
 			return nil, err
 		}
