@@ -402,7 +402,9 @@ grid in that direction), Mod+Home and Mod+End (the first and the last cell), Pag
 and PageDown (ten rows). Enter (without a range) or F2 starts editing with the cell's text; a printable
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
-editing with the cell's text. A key typed before the text box has the focus is added to the text.
+editing with the cell's text. Keys may come faster than the page is drawn (a barcode scanner,
+a numeric keypad, a slow machine): each does what it would have done with a pause before it, so
+19, Enter, 46, Enter fills two cells.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus.
 Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and
@@ -581,7 +583,7 @@ type Msg
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty, pins = Dict.empty, searched = Nothing, wait = 0 }
+    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty, pins = Dict.empty, searched = Nothing, wait = 0, turn = 0, held = [] }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.

@@ -503,7 +503,7 @@ suite =
                         |> Expect.equal (Ok (Just ( "p1", "name" )))
             , test "Tab without a range is left to the browser (it leaves the grid)" <|
                 \_ ->
-                    press "p2" "name" "Tab" start |> Result.map (always ()) |> Expect.err
+                    press "p2" "name" "Tab" start |> Expect.equal (Ok start)
             , test "Escape after Tab inside a range ends the range on the focused cell" <|
                 \_ ->
                     ranged

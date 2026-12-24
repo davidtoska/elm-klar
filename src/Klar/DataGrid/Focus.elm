@@ -1,4 +1,4 @@
-module Klar.DataGrid.Focus exposing (edgeScroll, edgeStep, edgeStepMax, edgeZone, holdFocus, moveFocus, revealColumn, revealInPage)
+module Klar.DataGrid.Focus exposing (edgeScroll, edgeStep, edgeStepMax, edgeZone, holdFocus, moveFocus, refocus, reveal)
 
 {-| The commands that move the focus and scroll the grid.
 -}
@@ -6,7 +6,7 @@ module Klar.DataGrid.Focus exposing (edgeScroll, edgeStep, edgeStepMax, edgeZone
 import Browser.Dom as Dom
 import Klar.DataGrid.DomIds exposing (cellDomId, gridDomId, proxyDomId)
 import Klar.DataGrid.Layout exposing (rowPx)
-import Klar.DataGrid.Types exposing (Action(..), Pointer, Target)
+import Klar.DataGrid.Types exposing (Action(..), Arrival(..), Pointer, Target)
 import Klar.DataGrid.Values exposing (removeColumnId)
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
@@ -21,63 +21,87 @@ holdFocus gridId =
     Internal.focus (proxyDomId gridId) NoOp
 
 
-{-| Focus the cell a key moved to. In a `virtual` grid the rows are scrolled first, so
-the cell is drawn (the offset is in the state) and in view when it gets the focus;
-focus in a cell out of view would make the browser scroll a second time.
+{-| Give the clipboard box the focus anew, for its `focus` event.
+-}
+refocus : String -> Cmd Action
+refocus gridId =
+    Dom.blur (proxyDomId gridId)
+        |> Task.andThen (\_ -> Dom.focus (proxyDomId gridId))
+        |> Task.attempt (\_ -> NoOp)
+
+
+{-| Focus the cell a key moved to. The clipboard box takes the focus in the frame that
+draws it (a `virtual` grid draws the row at once: the offset is in the state), so no key
+typed on falls outside the grid. The grid and the page are scrolled in the frames after
+that, which ends in `Reveal`: by then the keys may have gone on.
 -}
 moveFocus : String -> Target -> Cmd Action
 moveFocus gridId t =
-    case t.top of
-        Just top ->
-            -- the offset again from the box as it is (its real height, a sideways
-            -- scroll bar, the size of the font), so the row is in view under the header
-            -- and above a footer of totals (both sticky: `pinned` rows)
-            Dom.getViewportOf (gridDomId gridId)
-                |> Task.andThen
-                    (\viewport ->
-                        Dom.setViewportOf (gridDomId gridId)
-                            viewport.viewport.x
-                            (Window.scrollToRow
-                                { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx * top.pinned, count = top.index + 1 }
-                                viewport.viewport.y
-                                top.index
-                            )
-                    )
-                |> Task.andThen (\_ -> revealInPage gridId t)
-                |> Task.andThen (\_ -> Dom.focus t.domId)
-                |> Task.andThen (\_ -> revealColumn gridId t)
-                |> Task.attempt (\_ -> NoOp)
+    let
+        arrived =
+            Task.attempt (Result.map (Reveal t) >> Result.withDefault NoOp)
+    in
+    Cmd.batch
+        [ Internal.focus t.domId NoOp
+        , case t.top of
+            Just top ->
+                -- the offset again from the box as it is (its real height, a sideways
+                -- scroll bar, the size of the font), so the row is in view under the header
+                -- and above a footer of totals (both sticky: `pinned` rows)
+                Dom.getViewportOf (gridDomId gridId)
+                    |> Task.andThen
+                        (\viewport ->
+                            Dom.setViewportOf (gridDomId gridId)
+                                viewport.viewport.x
+                                (Window.scrollToRow
+                                    { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx * top.pinned, count = top.index + 1 }
+                                    viewport.viewport.y
+                                    top.index
+                                )
+                        )
+                    |> Task.andThen (\_ -> arrival gridId t)
+                    |> arrived
 
-        Nothing ->
-            revealInPage gridId t
-                |> Task.andThen (\_ -> Dom.focus t.domId)
-                |> Task.andThen (\_ -> revealColumn gridId t)
-                |> Task.attempt (\_ -> NoOp)
+            Nothing ->
+                arrival gridId t |> arrived
+        ]
+
+
+arrival : String -> Target -> Task.Task Dom.Error Arrival
+arrival gridId t =
+    Dom.getElement (cellDomId gridId t.row t.column)
+        |> Task.map
+            (\e ->
+                if e.element.y < e.viewport.y || e.element.y + e.element.height > e.viewport.y + e.viewport.height then
+                    OutOfPage
+
+                else
+                    InPage
+            )
 
 
 {-| Bring the target cell into the page's view when the page does not show all of it (the
-grid runs below the window). The focus goes to the clipboard box, whose text is
+grid runs below the window), and then into the grid's own (`revealColumn`). The focus goes to the clipboard box, whose text is
 selected, and Chrome scrolls nothing for that focus (it would show only a caret); the
 cell itself, focused first, is scrolled into view by the browser in whatever scrolls the
 page (Elm can scroll only the window or an element it knows the id of). Its `focus`
-event (`Focused`, the cell the state already has) changes nothing; the clipboard box
-takes the focus right after.
+event (`Focused`, the cell the state already has) changes nothing; the clipboard box, or
+the text box (`input`) of an edit the user has started meanwhile, takes the focus right
+after.
 -}
-revealInPage : String -> Target -> Task.Task Dom.Error ()
-revealInPage gridId t =
-    let
-        id =
-            cellDomId gridId t.row t.column
-    in
-    Dom.getElement id
-        |> Task.andThen
-            (\e ->
-                if e.element.y < e.viewport.y || e.element.y + e.element.height > e.viewport.y + e.viewport.height then
-                    Dom.focus id
+reveal : String -> Maybe String -> Target -> Arrival -> Cmd Action
+reveal gridId input t place =
+    (case place of
+        OutOfPage ->
+            Dom.focus (cellDomId gridId t.row t.column)
 
-                else
-                    Task.succeed ()
-            )
+        InPage ->
+            Task.succeed ()
+    )
+        |> Task.andThen (\_ -> Dom.focus (Maybe.withDefault t.domId input))
+        |> Task.onError (\_ -> Task.succeed ())
+        |> Task.andThen (\_ -> revealColumn gridId t)
+        |> Task.attempt (\_ -> NoOp)
 
 
 {-| Scroll the box sideways so the target cell is in view. The focus is in the

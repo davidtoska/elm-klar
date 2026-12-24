@@ -1,4 +1,4 @@
-module Klar.DataGrid.Keys exposing (blurDecoder, cellKey, cellKeys, dragMove, dragOver, editKeys, editKeysOutsideRange, footKeys, hopFor, keyName, plainPress, pressing, shiftClick)
+module Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragMove, dragOver, editKeys, footKeys, hopFor, keyName, plainPress, pressing, shiftClick, strayKeys, struckText)
 
 {-| The keys and the pointer presses of a cell.
 -}
@@ -10,7 +10,8 @@ import Klar.DataGrid.DomIds exposing (footDomId, proxyDomId)
 import Klar.DataGrid.Fill exposing (filling)
 import Klar.DataGrid.Layout exposing (indexOf)
 import Klar.DataGrid.Selection exposing (columnAt, cycleIn, editableFrom, lookup, positionOf, rangeStart, stopCell, target)
-import Klar.DataGrid.Types exposing (Action(..), Env, Hop, Scope(..), Start(..), Write(..))
+import Klar.DataGrid.Stroke as Stroke
+import Klar.DataGrid.Types exposing (Action(..), Env, Hop, Scope(..), Stroke(..), Write(..))
 import Klar.DataGrid.Values exposing (typedText)
 import Klar.Internal as Internal
 
@@ -163,17 +164,23 @@ dragMove env =
         |> Decode.andThen identity
 
 
-{-| A blur of the text box commits the edit, unless the window lost the focus.
+{-| A blur of the text box commits the edit, unless the window lost the focus or its own
+cell took it (to be scrolled into view: `Klar.DataGrid.Focus.reveal`).
 -}
-blurDecoder : msg -> String -> Decoder msg
-blurDecoder commit boxId =
+blurDecoder : msg -> { box : String, cell : String } -> Decoder msg
+blurDecoder commit ids =
     -- When the window loses focus (the user switches to another application) the
     -- text box gets a blur but stays the document's active element: editing goes on.
-    Decode.oneOf [ Decode.at [ "target", "ownerDocument", "activeElement", "id" ] Decode.string, Decode.succeed "" ]
+    Decode.map2 Tuple.pair
+        (Decode.oneOf [ Decode.at [ "target", "ownerDocument", "activeElement", "id" ] Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ])
         |> Decode.andThen
-            (\active ->
-                if active == boxId then
+            (\( active, next ) ->
+                if active == ids.box then
                     Decode.fail "the window lost focus, not the text box"
+
+                else if next == ids.cell then
+                    Decode.fail "the focus comes back from the cell"
 
                 else
                     Decode.succeed commit
@@ -206,6 +213,155 @@ keyName event =
             )
 
 
+{-| The message of a key pressed on a cell or in its text box: what it means in this view,
+and which view this is (`Struck`).
+-}
+struck : Env msg -> Int -> String -> Bool -> Internal.KeyEvent -> Action -> Decoder msg
+struck env ci key inText event meaning =
+    Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ]
+        |> Decode.map
+            (\repeats ->
+                env.toMsg (Struck { row = key, column = columnAt ci env, inText = inText, turn = env.state.turn, stroke = Key event, repeats = repeats } meaning)
+            )
+
+
+{-| A text that came to a cell without a key name: it starts editing, as a key does.
+-}
+struckText : Env msg -> Int -> String -> String -> String -> msg
+struckText env ci key own text =
+    env.toMsg
+        (Struck { row = key, column = columnAt ci env, inText = False, turn = env.state.turn, stroke = Text text, repeats = False }
+            (startedWith env ci key own text)
+        )
+
+
+startedWith : Env msg -> Int -> String -> String -> String -> Action
+startedWith env ci key own text =
+    Started { row = key, column = columnAt ci env, text = text, own = own } env.outcome
+
+
+{-| The focus came to a cell. Keys pressed before it did (`held`) are read here, as if
+pressed on this cell: the first that means something, since the rest belong to where it
+leads.
+-}
+arrived : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> msg
+arrived env ri ci key editable texts =
+    let
+        here =
+            Focused key (columnAt ci env)
+
+        meaningOf stroke =
+            case stroke of
+                Key event ->
+                    cellKey env ri ci key editable texts event |> Maybe.map Tuple.first
+
+                Text text ->
+                    if editable then
+                        Just (startedWith env ci key texts.own text)
+
+                    else
+                        Just (Refused (columnAt ci env))
+
+        read count strokes =
+            case strokes of
+                [] ->
+                    Resumed count [ here ]
+
+                stroke :: rest ->
+                    case meaningOf stroke of
+                        Just action ->
+                            Resumed (count + 1) [ here, action ]
+
+                        Nothing ->
+                            read (count + 1) rest
+    in
+    if List.isEmpty env.state.held || env.state.editing /= Nothing || env.state.cell /= Just { row = key, column = columnAt ci env } then
+        env.toMsg here
+
+    else
+        env.toMsg (read 0 env.state.held)
+
+
+{-| The focus came to the text box of the cell being edited: the keys pressed before it
+did go on in its text, up to the first that ends the edit. The browser runs no Tab for a
+key read here, so one that would leave the grid ends the edit on its own cell.
+-}
+arrivedInText : Env msg -> Int -> Int -> { shown : String, searched : Bool } -> Decoder msg
+arrivedInText env ri ci { shown, searched } =
+    let
+        read count text strokes =
+            case strokes of
+                [] ->
+                    ( count, typed text )
+
+                stroke :: rest ->
+                    case ( Stroke.write stroke text, stroke ) of
+                        ( Just written, _ ) ->
+                            read (count + 1) written rest
+
+                        ( Nothing, Key event ) ->
+                            case editKey env ri ci event of
+                                Just ( Committed Nothing outcome, _ ) ->
+                                    ( count + 1, typed text ++ [ Committed (target env ri ci) outcome ] )
+
+                                Just ( action, _ ) ->
+                                    ( count + 1, typed text ++ [ action ] )
+
+                                Nothing ->
+                                    read (count + 1) text rest
+
+                        ( Nothing, Text _ ) ->
+                            read (count + 1) text rest
+
+        typed text =
+            if text == shown then
+                []
+
+            else
+                [ Typed { text = text, searched = searched, turn = env.state.turn } ]
+    in
+    if List.isEmpty env.state.held then
+        Decode.fail "no key came before the focus"
+
+    else
+        let
+            ( count, actions ) =
+                read 0 shown env.state.held
+        in
+        Decode.succeed (env.toMsg (Resumed count actions))
+
+
+{-| The keys pressed on the cell around the text box, which holds the focus for a moment
+when it is scrolled into view (`Klar.DataGrid.Focus.reveal`): they do what they do in the
+text box.
+-}
+strayKeys : Env msg -> Int -> Int -> String -> String -> Decoder ( msg, Bool )
+strayKeys env ri ci key cellDomId =
+    Decode.at [ "target", "id" ] Decode.string
+        |> Decode.andThen
+            (\id ->
+                if id == cellDomId then
+                    Internal.keyEvent
+
+                else
+                    Decode.fail "the text box has its own keys"
+            )
+        |> Decode.andThen
+            (\event ->
+                case ( Stroke.write (Key event) "", editKey env ri ci event ) of
+                    ( Just _, _ ) ->
+                        -- written into the text the state has, as a key from an older view is
+                        Decode.succeed
+                            ( env.toMsg (Struck { row = key, column = columnAt ci env, inText = False, turn = -1, stroke = Key event, repeats = False } NoOp), True )
+
+                    ( Nothing, Just ( action, _ ) ) ->
+                        struck env ci key True event action |> Decode.map (\msg -> ( msg, True ))
+
+                    _ ->
+                        Decode.fail "a key the text box keeps"
+            )
+
+
 {-| The keys of a cell that is not being edited: moves (each with the cell it goes
 to; a key that would go nowhere is left to the browser) and the keys that start
 editing.
@@ -218,9 +374,23 @@ cellKeys env ri ci key editable texts =
         |> Decode.andThen
             (\event ->
                 let
+                    sent prevent =
+                        struck env ci key False event
+                            >> Decode.map (\msg -> { message = msg, stopPropagation = False, preventDefault = prevent })
+
                     otherKeys =
-                        cellKey env ri ci key editable texts event
-                            |> Decode.map (\( msg, prevent ) -> { message = msg, stopPropagation = False, preventDefault = prevent })
+                        case cellKey env ri ci key editable texts event of
+                            Just ( action, prevent ) ->
+                                sent prevent action
+
+                            Nothing ->
+                                if List.member (keyName event) [ Just "Tab", Just "Shift+Tab", Just "Escape" ] then
+                                    -- the browser's on a cell, but the text box's when an edit
+                                    -- started that is not drawn yet
+                                    sent False NoOp
+
+                                else
+                                    Decode.fail "a key the grid leaves alone"
                 in
                 -- a copy or cut key on a range puts the range in the clipboard box first
                 -- (`clipping`); the browser then copies (its default is not prevented)
@@ -282,7 +452,10 @@ footKeys env ci =
             )
 
 
-cellKey : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Internal.KeyEvent -> Decoder ( msg, Bool )
+{-| What a key does on a cell that is not being edited, and whether the browser's own
+default is prevented; `Nothing` for a key the grid leaves alone.
+-}
+cellKey : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Internal.KeyEvent -> Maybe ( Action, Bool )
 cellKey env ri ci key editable texts event =
     let
         lastRow =
@@ -364,7 +537,7 @@ cellKey env ri ci key editable texts event =
         -- a key that would edit a read-only cell says why nothing happens
         start name value =
             if editable then
-                Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } env.outcome )
+                Just ( name, startedWith env ci key texts.own value )
 
             else
                 Just ( name, Refused (columnAt ci env) )
@@ -467,64 +640,64 @@ cellKey env ri ci key editable texts event =
             keyName event
     in
     case pressed |> Maybe.andThen (\n -> lookup n bindings) of
-        Just msg ->
-            Decode.succeed ( env.toMsg msg, True )
+        Just action ->
+            Just ( action, True )
 
         Nothing ->
             -- Delete and Backspace on a range empty it (its cells are worked out only when the
             -- key comes); Mod+Z, Mod+Y and Mod+Shift+Z are always the grid's on a cell (never
             -- the browser's), also when there is nothing to undo
             if env.range /= Nothing && (pressed == Just "Delete" || pressed == Just "Backspace") then
-                Decode.succeed ( env.toMsg (Wrote Clear (clearing env ri ci)), True )
+                Just ( Wrote Clear (clearing env ri ci), True )
 
             else if List.member pressed [ Just "Mod+d", Just "Mod+D", Just "Mod+r", Just "Mod+R" ] then
                 -- fill down or right; always the grid's on a cell (never the browser's
                 -- bookmark or reload), also when there is nothing to fill from
-                Decode.succeed
+                Just
                     ( case filling env (pressed == Just "Mod+d" || pressed == Just "Mod+D") ri ci of
                         Just writes ->
-                            env.toMsg (Wrote Fill writes)
+                            Wrote Fill writes
 
                         Nothing ->
-                            env.toMsg NoOp
+                            NoOp
                     , True
                     )
 
             else if List.member pressed [ Just "Mod+z", Just "Mod+Z" ] then
-                Decode.succeed ( env.toMsg (Undid (hopFor env True)), True )
+                Just ( Undid (hopFor env True), True )
 
             else if List.member pressed [ Just "Mod+y", Just "Mod+Y", Just "Mod+Shift+z", Just "Mod+Shift+Z" ] then
-                Decode.succeed ( env.toMsg (Redid (hopFor env False)), True )
+                Just ( Redid (hopFor env False), True )
 
             else if event.alt && not (event.ctrl || event.meta) then
                 -- Alt alone is the browser's and the system's (Alt+ArrowLeft goes back, Alt+D
                 -- to the address bar). A character typed with Option on a Mac reaches the
                 -- clipboard box and starts editing from its `input` event (`proxyInput`).
-                Decode.fail "an Alt key the grid leaves alone"
+                Nothing
 
-            else if String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
+            else if Stroke.textOf (Key event) /= Nothing then
                 if editable then
                     -- a printable key starts editing with that key as the text
-                    Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own } env.outcome), True )
+                    Just ( startedWith env ci key texts.own event.key, True )
 
                 else
                     -- the focus is in the clipboard box: no key may type into it; the
                     -- status line says why the cell does not edit
-                    Decode.succeed ( env.toMsg (Refused (columnAt ci env)), True )
+                    Just ( Refused (columnAt ci env), True )
 
             else if event.key == "Enter" && (event.ctrl || event.meta) then
                 -- Mod+Enter and Mod+Shift+Enter are no key of the grid: they are left to the
                 -- page (a save shortcut of `Klar.Shortcut`, which skips a prevented key); in
                 -- the clipboard box (a textarea) they type nothing
-                Decode.fail "a modified Enter the grid leaves to the page"
+                Nothing
 
             else if pressed /= Nothing && pressed /= Just "Shift+Delete" && List.member event.key [ "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ] then
                 -- a key that goes nowhere, or does nothing on a read-only cell: in the clipboard
                 -- box it would type or move the caret (and lose the selection a copy takes)
-                Decode.succeed ( env.toMsg NoOp, True )
+                Just ( NoOp, True )
 
             else
-                Decode.fail "a key the grid leaves alone"
+                Nothing
 
 
 {-| The first undo (or redo) step whose row is still in the grid, with the cell to focus: the
@@ -585,59 +758,77 @@ hopFor env undoing =
 {-| The keys of the text box of a cell being edited. With a range (the edit began in
 it), Enter and Tab keep the text and move inside the range (`cycleIn`): Enter down the
 column, wrapping to the top of the next column, Tab along the row, wrapping to the next
-row, the last cell to the first; Shift goes back. Otherwise see `editKeysOutsideRange`.
+row, the last cell to the first; Shift goes back. Otherwise see `editKeyOutsideRange`.
+
+The keys the text box keeps are heard too, and do nothing here: after the Enter that ended
+the edit they come from a text box that is on its way out (`Struck`).
+
 -}
-editKeys : Env msg -> Int -> Int -> Decoder ( msg, Bool )
-editKeys env ri ci =
+editKeys : Env msg -> Int -> Int -> String -> Decoder ( msg, Bool )
+editKeys env ri ci key =
+    Internal.keyEvent
+        |> Decode.andThen
+            (\event ->
+                case editKey env ri ci event of
+                    Just ( action, prevent ) ->
+                        struck env ci key True event action |> Decode.map (\msg -> ( msg, prevent ))
+
+                    Nothing ->
+                        if Stroke.write (Key event) "" /= Nothing || List.member event.key [ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Delete", "F2" ] then
+                            struck env ci key True event NoOp |> Decode.map (\msg -> ( msg, False ))
+
+                        else
+                            Decode.fail "a key the text box keeps"
+            )
+
+
+{-| What a key does in the text box of a cell being edited, and whether the browser's own
+default is prevented; `Nothing` for a key the text box keeps.
+-}
+editKey : Env msg -> Int -> Int -> Internal.KeyEvent -> Maybe ( Action, Bool )
+editKey env ri ci event =
     let
         -- a range with no other cell to go to ends the edit on its own cell
         inRange maybeTarget =
             case maybeTarget of
                 Just t ->
-                    ( env.toMsg (Cycled t env.outcome), True )
+                    ( Cycled t env.outcome, True )
 
                 Nothing ->
-                    ( env.toMsg (Committed Nothing env.outcome), True )
-
-        noRange =
-            editKeysOutsideRange env ri ci
+                    ( Committed Nothing env.outcome, True )
     in
-    Internal.keyEvent
-        |> Decode.andThen
-            (\event ->
-                case ( env.range, keyName event ) of
-                    ( _, Nothing ) ->
-                        -- Alt+ArrowDown after a failed search asks for it again (`Retried`)
-                        if env.searchFailed && event.key == "ArrowDown" && not (event.ctrl || event.meta || event.shift) then
-                            Decode.succeed ( env.toMsg Retried, True )
+    case ( env.range, keyName event ) of
+        ( _, Nothing ) ->
+            -- Alt+ArrowDown after a failed search asks for it again (`Retried`)
+            if env.searchFailed && event.key == "ArrowDown" && not (event.ctrl || event.meta || event.shift) then
+                Just ( Retried, True )
 
-                        else
-                            noRange Nothing
+            else
+                Nothing
 
-                    ( Just r, Just "Enter" ) ->
-                        Decode.succeed (inRange (cycleIn env r True 1 ri ci))
+        ( Just r, Just "Enter" ) ->
+            Just (inRange (cycleIn env r True 1 ri ci))
 
-                    ( Just r, Just "Shift+Enter" ) ->
-                        Decode.succeed (inRange (cycleIn env r True -1 ri ci))
+        ( Just r, Just "Shift+Enter" ) ->
+            Just (inRange (cycleIn env r True -1 ri ci))
 
-                    ( Just r, Just "Tab" ) ->
-                        Decode.succeed (inRange (cycleIn env r False 1 ri ci))
+        ( Just r, Just "Tab" ) ->
+            Just (inRange (cycleIn env r False 1 ri ci))
 
-                    ( Just r, Just "Shift+Tab" ) ->
-                        Decode.succeed (inRange (cycleIn env r False -1 ri ci))
+        ( Just r, Just "Shift+Tab" ) ->
+            Just (inRange (cycleIn env r False -1 ri ci))
 
-                    ( _, pressed ) ->
-                        noRange pressed
-            )
+        ( _, Just pressed ) ->
+            editKeyOutsideRange env ri ci pressed
 
 
 {-| The keys of the text box of a cell being edited. Tab and Shift+Tab at the ends
 of the grid keep the text and leave the grid (the browser's Tab is not prevented).
 With a range, Enter, Tab and their Shift keys keep the text and move inside the range
-(`editKeys`).
+(`editKey`).
 -}
-editKeysOutsideRange : Env msg -> Int -> Int -> Maybe String -> Decoder ( msg, Bool )
-editKeysOutsideRange env ri ci pressed =
+editKeyOutsideRange : Env msg -> Int -> Int -> String -> Maybe ( Action, Bool )
+editKeyOutsideRange env ri ci pressed =
     let
         lastCol =
             env.lastCol
@@ -654,10 +845,10 @@ editKeysOutsideRange env ri ci pressed =
         commitTo maybeTarget =
             case maybeTarget of
                 Just t ->
-                    ( env.toMsg (Committed (Just t) env.outcome), True )
+                    ( Committed (Just t) env.outcome, True )
 
                 Nothing ->
-                    ( env.toMsg (Committed Nothing env.outcome), True )
+                    ( Committed Nothing env.outcome, True )
 
         next =
             editableFrom env 1 (ri * (lastCol + 1) + ci + 1)
@@ -666,34 +857,34 @@ editKeysOutsideRange env ri ci pressed =
             editableFrom env -1 (ri * (lastCol + 1) + ci - 1)
     in
     case pressed of
-        Just "Enter" ->
-            Decode.succeed (commitTo (orHere (target env (ri + 1) ci)))
+        "Enter" ->
+            Just (commitTo (orHere (target env (ri + 1) ci)))
 
-        Just "Shift+Enter" ->
-            Decode.succeed (commitTo (orHere (target env (ri - 1) ci)))
+        "Shift+Enter" ->
+            Just (commitTo (orHere (target env (ri - 1) ci)))
 
-        Just "Tab" ->
-            Decode.succeed
+        "Tab" ->
+            Just
                 (case next of
                     Just t ->
-                        ( env.toMsg (Committed (Just t) env.outcome), True )
+                        ( Committed (Just t) env.outcome, True )
 
                     Nothing ->
-                        ( env.toMsg (Committed Nothing env.outcome), False )
+                        ( Committed Nothing env.outcome, False )
                 )
 
-        Just "Shift+Tab" ->
-            Decode.succeed
+        "Shift+Tab" ->
+            Just
                 (case previous of
                     Just t ->
-                        ( env.toMsg (Committed (Just t) env.outcome), True )
+                        ( Committed (Just t) env.outcome, True )
 
                     Nothing ->
-                        ( env.toMsg (Committed Nothing env.outcome), False )
+                        ( Committed Nothing env.outcome, False )
                 )
 
-        Just "Escape" ->
-            Decode.succeed ( env.toMsg Cancelled, True )
+        "Escape" ->
+            Just ( Cancelled, True )
 
         _ ->
-            Decode.fail "a key the text box keeps"
+            Nothing

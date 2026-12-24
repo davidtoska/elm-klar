@@ -258,6 +258,26 @@ expectNoKey row column key =
         |> Expect.err
 
 
+{-| A key the grid hears (an edit may have started that is not drawn yet) but neither
+prevents nor acts on.
+-}
+expectLeft : String -> String -> String -> Expect.Expectation
+expectLeft row column key =
+    let
+        pressed =
+            view start
+                |> Query.fromHtml
+                |> Query.find [ S.id (cell row column) ]
+                |> Event.simulate (keyDown key False)
+    in
+    Expect.all
+        [ \_ -> Event.expectNotPreventDefault pressed
+        , \_ -> Event.expectNotStopPropagation pressed
+        , \_ -> press row column key False start |> Expect.equal (Ok start)
+        ]
+        ()
+
+
 suite : Test
 suite =
     describe "Klar.DataGrid"
@@ -386,7 +406,7 @@ suite =
             , test "Tab and the clipboard keys are left to the browser" <|
                 \_ ->
                     Expect.all
-                        [ \_ -> expectNoKey "p3" "name" "Tab"
+                        [ \_ -> expectLeft "p3" "name" "Tab"
                         , \_ -> press "p3" "name" "c" True start |> Result.map (always ()) |> Expect.err
                         , \_ -> press "p3" "name" "v" True start |> Result.map (always ()) |> Expect.err
                         , \_ -> press "p3" "name" "x" True start |> Result.map (always ()) |> Expect.err
@@ -438,8 +458,7 @@ suite =
                         |> Result.map (\state -> ( selectionOf state, focusedOf state ))
                         |> Expect.equal (Ok ( Nothing, Just ( "p2", "name" ) ))
             , test "Escape with no range is left to the page" <|
-                \_ ->
-                    press "p2" "name" "Escape" False start |> Result.map (always ()) |> Expect.err
+                \_ -> expectLeft "p2" "name" "Escape"
             , test "Mod+A selects every cell and the focus stays on its cell" <|
                 \_ ->
                     focusOn "p3" "name" start

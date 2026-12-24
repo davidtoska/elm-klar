@@ -1,4 +1,4 @@
-module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Known, Outcome(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Search, Start(..), StateData, Step, Target, Total(..), Write(..), Writes)
+module Klar.DataGrid.Types exposing (Action(..), Arrival(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, KeyPress, Kind(..), Known, Outcome(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Search, StateData, Step, Stroke(..), Target, Total(..), Write(..), Writes)
 
 {-| What the parts of the data grid share: what the state keeps, the settings, the messages and the view's environment.
 -}
@@ -6,6 +6,7 @@ module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, 
 import Array exposing (Array)
 import Dict exposing (Dict)
 import Klar.Date as Date exposing (Date)
+import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
@@ -71,7 +72,22 @@ type alias StateData =
     -- counts the pauses, so an old one is dropped
     , searched : Maybe { row : String, column : String, text : String }
     , wait : Int
+
+    -- counts the times what the keys do changed (a move, an edit that starts or ends,
+    -- another range, a text written into a cell): every key carries the count of the
+    -- view it was pressed on, so a key of an older view is known (`Struck`). Such keys wait here, oldest first, until the focus
+    -- has arrived where they belong (`Resumed`)
+    , turn : Int
+    , held : List Stroke
     }
+
+
+{-| A key as pressed, or a text that came without one (an input method, a scanner that
+sends no key names).
+-}
+type Stroke
+    = Key Internal.KeyEvent
+    | Text String
 
 
 {-| A `serverChoice` option a written text was resolved to: the cell, the text and the
@@ -204,6 +220,16 @@ type alias Editing =
 -}
 type Action
     = Focused String String
+      -- a key pressed on a cell or in its text box, with what it means in the view it was
+      -- pressed on. When the state has changed since that view (`turn`), the meaning is
+      -- out of date: the key is held and read again by the view of where the focus went
+    | Struck KeyPress Action
+      -- the focus has arrived and the view read the first of the held keys: how many, and
+      -- what they mean there
+    | Resumed Int (List Action)
+      -- the focus is on its way to this cell: scroll it into view (`Arrival`), unless the
+      -- keys have gone on to another cell meanwhile
+    | Reveal Target Arrival
     | Moved Target
     | Extended Cell Target
     | Boxed Box
@@ -220,10 +246,10 @@ type Action
     | FilledDown (Maybe Filling)
     | Scrolled Float
       -- the outcome of the searched cell, settled as the new edit starts
-    | Started Start { row : String, column : String, text : String, own : String } Outcome
-      -- the text of the cell being edited, and whether its column is searched on the
-      -- server (only then does a pause follow)
-    | Typed String Bool
+    | Started { row : String, column : String, text : String, own : String } Outcome
+      -- the text of the cell being edited, whether its column is searched on the server
+      -- (only then does a pause follow) and the `turn` of the view the text box is of
+    | Typed { text : String, searched : Bool, turn : Int }
     | Committed (Maybe Target) Outcome
       -- a pause in the typing of the cell being edited: the search text follows it (`query`)
     | Settle Int
@@ -244,13 +270,24 @@ type Action
     | NoOp
 
 
-{-| How a key started editing: with the cell's text (Enter, F2, a double click) or
-an empty text (Backspace, Delete), or with a printable key, which a fast typist's
-next key adds to while the text box is not focused yet.
+{-| A key pressed on a cell, or in the text box of the cell (`inText`), of the view with
+this `turn`; `repeats` for the repeats of a key held down.
 -}
-type Start
-    = WithText
-    | WithKey
+type alias KeyPress =
+    { row : String
+    , column : String
+    , inText : Bool
+    , turn : Int
+    , stroke : Stroke
+    , repeats : Bool
+    }
+
+
+{-| Whether the page shows all of the cell the focus goes to.
+-}
+type Arrival
+    = InPage
+    | OutOfPage
 
 
 {-| A whole box selected by one key (Mod+A, Shift+Space, Mod+Space): its anchor and far

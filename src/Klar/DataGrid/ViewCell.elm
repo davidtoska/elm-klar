@@ -11,10 +11,10 @@ import Json.Encode as Encode
 import Klar.DataGrid.Clipboard exposing (boxText, cellTsv, clearing, clipping, copyLimit, proxyInput)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId, saveDomId)
 import Klar.DataGrid.Fill exposing (dataPart, fillHandle, fillOver, fillReleaseAt)
-import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick)
+import Klar.DataGrid.Keys exposing (arrived, arrivedInText, blurDecoder, cellKeys, dragOver, editKeys, keyName, pressing, shiftClick, strayKeys, struckText)
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
-import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
+import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Write(..))
 import Klar.DataGrid.Values exposing (cellEditable, isNumeric, isSearched, serverProblem, shownOf, typedFor, verdictAt)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -147,7 +147,7 @@ viewRemoveCell env ri key removing ci c =
             )
         , Attr.attribute "aria-readonly" "true"
         , Attr.tabindex -1
-        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+        , Event.on "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
         , Event.preventDefaultOn "mousedown" (shiftClick env ri ci key Nothing)
         , Event.on "pointerdown" (pressing env ri ci key here)
         , if s.fill /= Nothing then
@@ -175,7 +175,7 @@ viewRemoveCell env ri key removing ci c =
                     -1
                 )
             , Attr.attribute "aria-label" removing.label
-            , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+            , Event.on "focus" (Decode.succeed (arrived env ri ci key False { shown = "", own = "" }))
             , Event.on "click"
                 (Decode.map4 (\a b c_ d -> a || b || c_ || d) (modifierHeld "shiftKey") (modifierHeld "ctrlKey") (modifierHeld "metaKey") (modifierHeld "altKey")
                     |> Decode.andThen
@@ -480,8 +480,8 @@ viewDataCell env ri key row draft shownRowSave ci column =
 
          -- the Tab stop is the clipboard box inside the focused cell (viewProxy)
          , Attr.tabindex -1
-         , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
-         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome))))
+         , Event.on "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
+         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started { row = key, column = c.id, text = shown, own = own } env.outcome))))
          , Internal.attrIf (not isEditing)
             (Event.preventDefaultOn "mousedown"
                 (shiftClick env
@@ -489,7 +489,7 @@ viewDataCell env ri key row draft shownRowSave ci column =
                     ci
                     key
                     (if c.editable then
-                        Just (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome))
+                        Just (env.toMsg (Started { row = key, column = c.id, text = shown, own = own } env.outcome))
 
                      else
                         Nothing
@@ -517,7 +517,7 @@ viewDataCell env ri key row draft shownRowSave ci column =
                 (Decode.succeed
                     (env.toMsg
                         (if c.editable then
-                            Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome
+                            Started { row = key, column = c.id, text = shown, own = own } env.outcome
 
                          else
                             Refused c.id
@@ -525,7 +525,11 @@ viewDataCell env ri key row draft shownRowSave ci column =
                     )
                 )
             )
-         , Internal.attrIf (not isEditing) (Event.custom "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
+         , if isEditing then
+            Event.preventDefaultOn "keydown" (strayKeys env ri ci key domId)
+
+           else
+            Event.custom "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own })
          ]
             -- the problem is on one element: the text box while editing, the clipboard box
             -- in the focused cell, else the cell
@@ -543,9 +547,10 @@ viewDataCell env ri key row draft shownRowSave ci column =
                  , Attr.type_ "text"
                  , Attr.value shown
                  , Attr.attribute "aria-label" c.header
-                 , Event.on "input" (Decode.map (\value -> env.toMsg (Typed value (isSearched c))) (Decode.at [ "target", "value" ] Decode.string))
-                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) (inputDomId s.id key c.id))
-                 , Event.preventDefaultOn "keydown" (editKeys env ri ci)
+                 , Event.on "input" (Decode.map (\value -> env.toMsg (Typed { text = value, searched = isSearched c, turn = s.turn })) (Decode.at [ "target", "value" ] Decode.string))
+                 , Event.on "focus" (arrivedInText env ri ci { shown = shown, searched = isSearched c })
+                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) { box = inputDomId s.id key c.id, cell = domId })
+                 , Event.preventDefaultOn "keydown" (editKeys env ri ci key)
                  ]
                     ++ invalidAttributes
                     ++ (case choices of
@@ -707,7 +712,7 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
 
         startWith text_ =
             if c.editable then
-                env.toMsg (Started WithKey { row = key, column = c.id, text = text_, own = own } env.outcome)
+                struckText env ci key own text_
 
             else
                 env.toMsg Restored
@@ -728,7 +733,7 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
         , Attr.value value
         , Attr.property "selectionEnd" (Encode.int (String.length value))
         , Attr.property "selectionStart" (Encode.string ("start " ++ String.fromInt env.state.rounds ++ " " ++ signature))
-        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+        , Event.on "focus" (Decode.succeed (arrived env ri ci key c.editable { shown = shown, own = own }))
         , Event.on "input" (proxyInput env ri ci startWith)
         , Event.on "compositionend"
             (Decode.oneOf [ Decode.field "data" Decode.string, Decode.succeed "" ]

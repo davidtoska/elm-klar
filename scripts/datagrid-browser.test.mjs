@@ -20,7 +20,8 @@
 // stay at the start while it scrolls sideways, and under 480px they scroll with the rest.
 // A serverChoice cell opened with Enter, searched ("Searching…", "No matches", the answer in
 // its datalist) and picked with the keyboard. Mod+Enter and Mod+Shift+Enter reach the page
-// unprevented (a save shortcut), on a cell and while editing.
+// unprevented (a save shortcut), on a cell and while editing. Keys sent without a pause, on a
+// page that draws late, land in the cells they are for: 19, Enter, 46 fills two cells.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -940,6 +941,69 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.equal(await b.evaluate('document.activeElement.value'), 'Typed before the save', 'and its text');
     assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: true, shift: false, prevented: false }], 'the page sees it, not prevented');
     await press(b, 'Escape');
+  });
+
+  await t.test('v: keys that come faster than the page is drawn (a scanner, a keypad, a slow machine) land in the cells they are for', async () => {
+    // Every frame of Elm comes late, so the keys below are pressed on views that are out of date.
+    const { identifier } = await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const frame = window.requestAnimationFrame.bind(window);
+      window.__lag = 0;
+      window.requestAnimationFrame = f => window.__lag ? setTimeout(() => frame(f), window.__lag) : frame(f);
+    })()` });
+    const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40 };
+    // No pause and no answer awaited between the keys: 19, then Enter, then 46.
+    const rush = async keys => {
+      const sent = [];
+      for (const pressed of keys) {
+        const [shift, key] = pressed.startsWith('Shift+') ? [8, pressed.slice(6)] : [0, pressed];
+        const text = key === 'Enter' ? '\r' : key.length === 1 ? key : undefined;
+        const code = codes[key] || key.toUpperCase().charCodeAt(0);
+        sent.push(b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers: shift, windowsVirtualKeyCode: code, ...(text ? { text, unmodifiedText: text } : {}) }));
+        sent.push(b.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers: shift, windowsVirtualKeyCode: code }));
+      }
+      await Promise.all(sent);
+    };
+    const settle = async lag => { await new Promise(resolve => setTimeout(resolve, 12 * lag + 600)); await frames(b); };
+    const shown = (grid, row, column) => b.evaluate(`${cell(grid, row, column)}.firstChild.textContent.trim()`);
+    try {
+      for (const lag of [0, 40, 150]) {
+        await open(b, base);
+        await focusCell(b, 'price-list-grid', 1, 4);
+        await b.evaluate(`window.__lag = ${lag}`);
+        await rush(['1', '9', 'Enter', '4', '6', 'Enter']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 1, 4), await shown('price-list-grid', 2, 4)], ['19', '46'], `two quantities in two cells (${lag} ms late)`);
+        const after = await focused(b);
+        assert.deepEqual([after.tag, after.row, after.column], ['TEXTAREA', '4', '4'], `the focus is on the third row (${lag} ms late)`);
+
+        // in the text box that is drawn: Escape, Shift+Enter and Tab, with keys right after
+        await focusCell(b, 'price-list-grid', 2, 4);
+        await rush(['7', '7', 'Escape', '8', 'Backspace', '5', 'Shift+Enter', '3', 'Tab']);
+        await settle(lag);
+        assert.deepEqual([await shown('price-list-grid', 1, 4), await shown('price-list-grid', 2, 4)], ['3', '5'], `Escape, Backspace and Shift+Enter (${lag} ms late)`);
+        const beside = await focused(b);
+        assert.deepEqual([beside.tag, beside.row, beside.column], ['TEXTAREA', '2', '5'], `Tab went sideways (${lag} ms late)`);
+
+        // a column of a long list, past the bottom of the box
+        await b.evaluate(`${cell('long-grid', 1, 3)}.scrollIntoView({block: 'center'})`);
+        await focusCell(b, 'long-grid', 1, 3);
+        const prices = Array.from({ length: 14 }, (_, i) => String(200 + i));
+        await rush(prices.flatMap(price => [...price, 'Enter']));
+        await b.wait(`document.activeElement.closest('#long-grid [role=row]')?.getAttribute('aria-rowindex') === '16'`, `the focus below the fourteen prices (${lag} ms late)`);
+        await settle(lag);
+        const read = [];
+        for (let row = 1; row <= 14; row++) read.push(await b.evaluate(`${cell('long-grid', row, 3)}?.firstChild.textContent.trim() ?? 'not drawn'`));
+        assert.deepEqual(read.map(text => text === 'not drawn' ? text : text.replace(/\.00$/, '')), prices, `fourteen prices in fourteen rows (${lag} ms late)`);
+        const last = await b.evaluate(`(() => {
+          const box = document.getElementById('long-grid-grid').getBoundingClientRect();
+          const e = document.activeElement.closest('[role=gridcell]').getBoundingClientRect();
+          return { row: document.activeElement.closest('[role=row]').getAttribute('aria-rowindex'), inside: e.top >= box.top && e.bottom <= box.bottom + 1 };
+        })()`);
+        assert.deepEqual(last, { row: '16', inside: true }, `the focus is below them, in view (${lag} ms late)`);
+      }
+    } finally {
+      await b.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
   });
 
   await t.test('u: switching the currency of the price column keeps the typed price and the undo history', async () => {

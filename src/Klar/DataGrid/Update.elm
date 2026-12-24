@@ -4,20 +4,64 @@ module Klar.DataGrid.Update exposing (normal, pinAll, record, stepped, update, w
 the result in its opaque `State`. Internal; not part of the public API.
 -}
 
+import Browser.Dom as Dom
 import Dict exposing (Dict)
 import Klar.DataGrid.DomIds exposing (inputDomId)
-import Klar.DataGrid.Focus exposing (edgeScroll, holdFocus, moveFocus)
+import Klar.DataGrid.Focus exposing (edgeScroll, holdFocus, moveFocus, refocus, reveal)
 import Klar.DataGrid.Layout exposing (first)
 import Klar.DataGrid.Selection exposing (farCorner)
-import Klar.DataGrid.Types exposing (Action(..), Editing, Hop, Known, Outcome(..), Saying(..), Scope(..), Start(..), StateData, Target, Write(..), Writes)
+import Klar.DataGrid.Stroke as Stroke
+import Klar.DataGrid.Types exposing (Action(..), Cell, Editing, Hop, KeyPress, Known, Outcome(..), Saying(..), Scope(..), StateData, Target, Write(..), Writes)
 import Klar.DataGrid.Values exposing (setTyped, typedText)
 import Klar.Internal as Internal
 import Process
 import Task
 
 
+{-| One step, counted in `turn` when it changed what the keys do: which cell or text box
+takes them, the range around it and the texts in the cells. The browser's own focus on a cell (`Focused`) is not counted: the keys that follow it are
+pressed on that cell and name it.
+-}
 update : Action -> StateData -> ( StateData, Cmd Action )
 update msg state =
+    let
+        ( next, cmd ) =
+            acted msg state
+
+        counted =
+            case msg of
+                Focused _ _ ->
+                    False
+
+                Struck _ _ ->
+                    False
+
+                Resumed _ _ ->
+                    False
+
+                Typed _ ->
+                    -- the text box has this text already
+                    False
+
+                _ ->
+                    place next /= place state || ( next.anchor, next.corner, next.typed ) /= ( state.anchor, state.corner, state.typed )
+    in
+    if counted then
+        ( { next | turn = next.turn + 1 }, cmd )
+
+    else
+        ( next, cmd )
+
+
+{-| The cell or the text box that takes the keys.
+-}
+place : StateData -> ( Maybe Cell, Maybe Cell )
+place s =
+    ( s.cell, Maybe.map (\e -> { row = e.row, column = e.column }) s.editing )
+
+
+acted : Action -> StateData -> ( StateData, Cmd Action )
+acted msg state =
     let
         -- the text of the range lives for one view only (`clip`)
         s =
@@ -29,16 +73,73 @@ update msg state =
                     { state | clip = Nothing }
     in
     case msg of
+        Struck struck meaning ->
+            if struck.turn /= s.turn then
+                struckLate struck meaning s
+
+            else if struck.inText || List.isEmpty s.held then
+                let
+                    ( next, cmd ) =
+                        update meaning { s | held = [] }
+                in
+                ( next
+                , if next.turn /= s.turn && place next == place s then
+                    -- only the range or the texts changed: no focus event comes to read the keys that
+                    -- may wait for the new view, so look for them when it is drawn
+                    Cmd.batch [ cmd, Task.perform (\_ -> Resumed 0 []) Dom.getViewport ]
+
+                  else
+                    cmd
+                )
+
+            else
+                -- other keys still wait: this one comes after them
+                ( { s | held = s.held ++ [ struck.stroke ] }, refocus s.id )
+
+        Resumed count actions ->
+            -- the keys that waited, read by the view that has the focus now: they do what
+            -- they do when pressed there, in their order
+            let
+                ( next, cmds ) =
+                    List.foldl
+                        (\action ( acc, done ) ->
+                            update action acc |> Tuple.mapSecond (\cmd -> cmd :: done)
+                        )
+                        ( { s | held = List.drop count s.held }, [] )
+                        actions
+            in
+            if place next /= place s then
+                ( next, Cmd.batch cmds )
+
+            else if not (List.isEmpty next.held) then
+                -- the focus stays, so no event would read the rest: it comes again
+                ( next, Cmd.batch (refocus s.id :: cmds) )
+
+            else if next.typed /= s.typed && next.turn == s.turn then
+                -- the text box holds the text only when it is drawn again
+                ( { next | turn = next.turn + 1 }, Cmd.batch cmds )
+
+            else
+                ( next, Cmd.batch cmds )
+
+        Reveal t arrival ->
+            if s.cell == Just { row = t.row, column = t.column } then
+                ( s, reveal s.id (Maybe.map (\e -> inputDomId s.id e.row e.column) s.editing) t arrival )
+
+            else
+                ( s, Cmd.none )
+
         Focused row column ->
             -- Another cell taking the focus ends an edit whose text box is gone (its
             -- row was filtered away; not every browser sends a blur for a removed box).
             case s.editing of
                 Just e ->
                     if e.row == row && e.column == column then
-                        ( { s | cell = Just { row = row, column = column } }, Cmd.none )
+                        -- the cell around the text box took the focus (`reveal`)
+                        ( { s | cell = Just { row = row, column = column } }, Internal.focus (inputDomId s.id row column) NoOp )
 
                     else
-                        ( record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing }, holdFocus s.id )
+                        ( record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing, held = [] }, holdFocus s.id )
 
                 Nothing ->
                     -- the focus that follows a Shift key or click already is the cell: the range stays
@@ -46,7 +147,7 @@ update msg state =
                         ( s, holdFocus s.id )
 
                     else
-                        ( { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing }, holdFocus s.id )
+                        ( { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing, held = [] }, holdFocus s.id )
 
         Moved t ->
             let
@@ -134,7 +235,7 @@ update msg state =
 
         Pressed press ->
             -- a new press (or a touch that became a scroll) ends a fill drag too
-            ( { s | drag = press.drag, tap = press.tap, fill = Nothing }, Cmd.none )
+            ( { s | drag = press.drag, tap = press.tap, fill = Nothing, held = [] }, Cmd.none )
 
         Released ->
             ( { s | drag = Nothing }, Cmd.none )
@@ -181,7 +282,7 @@ update msg state =
         Scrolled top ->
             ( { s | scroll = max 0 top }, Cmd.none )
 
-        Started how start outcome ->
+        Started start outcome ->
             let
                 { row, column, own } =
                     start
@@ -189,15 +290,8 @@ update msg state =
             case s.editing of
                 Just e ->
                     if e.row == row && e.column == column then
-                        -- a key that came before the text box had the focus
-                        case how of
-                            WithKey ->
-                                ( { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ start.text)) s.typed, wait = s.wait + 1 }
-                                , pause (s.wait + 1)
-                                )
-
-                            WithText ->
-                                ( s, Cmd.none )
+                        -- a second start of the same edit (a double click is two): it goes on
+                        ( s, Cmd.none )
 
                     else
                         -- the open edit lost its text box without a blur (its row went
@@ -209,16 +303,18 @@ update msg state =
                     -- answer gave it before the new edit takes the search
                     beginEdit row column start.text own (pinOutcome outcome s)
 
-        Typed value searchedColumn ->
-            case s.editing of
-                Just e ->
-                    if searchedColumn then
-                        ( { s | typed = setTyped e.row e.column (Just value) s.typed, wait = s.wait + 1 }, pause (s.wait + 1) )
+        Typed typed ->
+            case ( s.editing, typed.turn == s.turn ) of
+                ( Just e, True ) ->
+                    if typed.searched then
+                        ( { s | typed = setTyped e.row e.column (Just typed.text) s.typed, wait = s.wait + 1 }, pause (s.wait + 1) )
 
                     else
-                        ( { s | typed = setTyped e.row e.column (Just value) s.typed }, Cmd.none )
+                        ( { s | typed = setTyped e.row e.column (Just typed.text) s.typed }, Cmd.none )
 
-                Nothing ->
+                _ ->
+                    -- a text box on its way out, or one that does not hold the keys that
+                    -- waited yet: the key itself was heard (`struckLate`)
                     ( s, Cmd.none )
 
         Settle n ->
@@ -321,6 +417,44 @@ update msg state =
 
         NoOp ->
             ( s, Cmd.none )
+
+
+{-| A key pressed on a view older than the state: the user typed on before the page was
+drawn. In the cell whose edit just started, text (and Backspace) goes on in the text, as
+it would in the text box; every other key waits until the focus has arrived, where the
+view reads it as if it was pressed there (`Resumed`), so Enter ends the edit and the
+digits after it land in the next cell. A held-down arrow does not queue up: its repeats
+are dropped.
+-}
+struckLate : KeyPress -> Action -> StateData -> ( StateData, Cmd Action )
+struckLate struck meaning s =
+    let
+        inTheEdit =
+            List.isEmpty s.held && Maybe.map (\e -> { row = e.row, column = e.column }) s.editing == Just { row = struck.row, column = struck.column }
+
+        writing =
+            if inTheEdit then
+                Stroke.write struck.stroke (Maybe.withDefault "" (typedText struck.row struck.column s.typed))
+
+            else
+                Nothing
+    in
+    case writing of
+        Just written ->
+            ( { s | typed = setTyped struck.row struck.column (Just written) s.typed, wait = s.wait + 1 }
+            , pause (s.wait + 1)
+            )
+
+        Nothing ->
+            if inTheEdit && struck.inText then
+                -- its text box is drawn and has the focus: only the text in it is behind
+                update meaning s
+
+            else if struck.repeats && Stroke.textOf struck.stroke == Nothing then
+                ( s, Cmd.none )
+
+            else
+                ( { s | held = s.held ++ [ struck.stroke ] }, Cmd.none )
 
 
 {-| A block of cells written at once (a paste, a cut, a range emptied, a fill), as one
