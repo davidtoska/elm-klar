@@ -1724,7 +1724,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   report's footer equals its headline to the minor unit; the receivables total equals the sum of
   open customer invoices and the exposure rule uses the same query.
   Run: `-run 'TestReport'`.
-- [ ] **H24 Search, palette, shortcuts, saved views.** Needs: H12. Server: `P/search`,
+- [x] 67d1e13b **H24 Search, palette, shortcuts, saved views.** Needs: H12. Server: `P/search`,
   `P/views/{list}` with seeded shared views. Client: `CommandPalette` with remote sections and
   recents, `ShortcutHelp`, the shortcut list of section 7, `Page/Search.elm`, saved views wired to
   the server on the four lists (stock levels and invoices only if built). Tests: the two H24
