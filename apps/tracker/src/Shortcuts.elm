@@ -27,6 +27,7 @@ type Target
     | Audit
     | Flow
     | Trash
+    | Calendar
 
 
 type alias Actions msg =
@@ -56,6 +57,7 @@ all l a =
     , go l a Audit 'u' (F.goAudit l)
     , go l a Flow 'f' (Flow.goFlow l)
     , go l a Trash 'x' (Flow.goTrash l)
+    , go l a Calendar 'k' (R.goCalendar l)
     ]
 
 

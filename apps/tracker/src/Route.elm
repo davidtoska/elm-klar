@@ -49,6 +49,7 @@ type ProjectTab
 -}
 type WorkspaceTarget
     = WorkspaceFlow
+    | WorkspaceCalendar
     | WorkspaceTrash
 
 
@@ -146,6 +147,7 @@ parser =
         , Parser.map ViewsRoute (Parser.s "views")
         , Parser.map DashboardRoute (Parser.s "dashboard")
         , Parser.map (WorkspaceRoute WorkspaceFlow) (Parser.s "reports" </> Parser.s "flow")
+        , Parser.map (WorkspaceRoute WorkspaceCalendar) (Parser.s "calendar")
         , Parser.map (WorkspaceRoute WorkspaceTrash) (Parser.s "trash")
         , Parser.map VelocityRoute (Parser.s "reports" </> Parser.s "velocity")
         , Parser.map BoardRoute (Parser.s "board")
@@ -228,6 +230,9 @@ href route =
 
         WorkspaceRoute WorkspaceFlow ->
             "/reports/flow"
+
+        WorkspaceRoute WorkspaceCalendar ->
+            "/calendar"
 
         WorkspaceRoute WorkspaceTrash ->
             "/trash"
@@ -421,6 +426,9 @@ title l route =
         WorkspaceRoute WorkspaceFlow ->
             CopyFlow.title l
 
+        WorkspaceRoute WorkspaceCalendar ->
+            CopyRoadmap.calendar l
+
         WorkspaceRoute WorkspaceTrash ->
             CopyFlow.trash l
 
@@ -458,6 +466,9 @@ workspacePermission : WorkspaceTarget -> String
 workspacePermission target =
     case target of
         WorkspaceFlow ->
+            "report.read"
+
+        WorkspaceCalendar ->
             "report.read"
 
         WorkspaceTrash ->

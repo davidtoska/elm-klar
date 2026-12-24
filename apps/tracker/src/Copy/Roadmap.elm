@@ -197,6 +197,31 @@ scheduleHint l =
     pick l "Epics from start to due date, or to their projected finish, and the sprint periods." "Epics fra start til frist, eller til forventet ferdig, og sprintperiodene."
 
 
+calendar : Locale -> String
+calendar l =
+    pick l "Calendar" "Kalender"
+
+
+calendarHint : Locale -> String
+calendarHint l =
+    pick l "Sprints, epics and releases, the due dates of your issues, and overdue issues that nobody has." "Sprinter, epicer og utgivelser, fristene på sakene dine, og saker over fristen som ingen har."
+
+
+goCalendar : Locale -> String
+goCalendar l =
+    pick l "Go to the calendar" "Gå til kalenderen"
+
+
+allProjects : Locale -> String
+allProjects l =
+    pick l "All projects" "Alle prosjekter"
+
+
+dateLabel : Locale -> String
+dateLabel l =
+    pick l "Date" "Dato"
+
+
 today : Locale -> String
 today l =
     pick l "Today" "I dag"
@@ -253,6 +278,12 @@ state l code =
 
         "closed" ->
             pick l "Closed" "Lukket"
+
+        "open" ->
+            pick l "Open" "Åpen"
+
+        "overdue" ->
+            pick l "Overdue" "Over fristen"
 
         _ ->
             onTrack l

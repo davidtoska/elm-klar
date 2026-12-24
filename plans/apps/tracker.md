@@ -1009,7 +1009,7 @@ routes, health, demo users and preferences are as COMMON 1.5, 1.7.
 | GET `/api/trash`, DELETE `/api/trash/{id}` | trash.restore (purge: user.manage) | W | E4 | purge of an epic with children: 409 `hasChildren` |
 | POST `/api/issues/{id}/attachments`, GET, DELETE `/api/attachments/{id}` | issue.comment / issue.read | W | E5 | 2 MiB each, 10 per issue |
 | POST `/api/imports/preview`, `/api/imports` | issue.import | W (both) | E6 | body cap 2 MiB; the preview writes only its stored answer and an audit row |
-| GET `/api/calendar?from=&to=&projects=` | issue.read | | E9 | at most 62 days and 300 events, `truncated` |
+| GET `/api/calendar?from=&to=&projects=` | report.read | | E9 | at most 62 days and 300 events, `truncated` |
 
 Issue list filters (COMMON 1.12; an unknown parameter, value or sort key is 422):
 `project` (keys), `status` (needs exactly one project), `category` (`todo`, `doing`,
@@ -2032,7 +2032,7 @@ only when all eight others are ticked.
   `TestCycleTimePercentiles`, `TestFlowSumsEqualIssueCount`, `TestAgingWip`,
   `TestTrashListAndPurge`. Done when: the four tests pass; both routes are in C3; the
   flow chart's last day equals the project's open and done counts from the list.
-- [x] 24 Dec 2026, the commit "Add attachments to Tracker's issues (E5)" (multipart through klar-go's `App.Upload` instead of base64 in JSON) E5 Attachments (sonnet). Needs: S13.
+- [x] 24 Dec 2026, c1fadf45 (multipart through klar-go's `App.Upload` instead of base64 in JSON) E5 Attachments (sonnet). Needs: S13.
   Server: migration `attachments(id, issue, name, mime, size, bytes BLOB, created_by,
   created_at, deleted_at)` with cascade; upload as a JSON body with base64 content, so
   the write wrapper and Idempotency-Key apply unchanged (2 MiB decoded, 10 per issue,
@@ -2061,7 +2061,7 @@ only when all eight others are ticked.
   Client: the lanes of 5.2 in an `Accordion`. Server: `lanes=assignee` on the board
   answer. Tests: `TestBoardLanesSumEqualsTotal`. Browser: JE6. Done when: both pass; a
   move inside a lane still honours WIP through the server.
-- [ ] E9 Calendar across projects (sonnet). Needs: E1.
+- [x] 24 Dec 2026, the commit "Add the calendar over the projects to Tracker (E9)" E9 Calendar across projects (sonnet). Needs: E1.
   Server: `GET /api/calendar` (sprints, epics, releases if E3, issues with a due date
   that are assigned to the caller or unassigned and overdue; caps). Client:
   `Page/Calendar.elm` (screen 34, route `/calendar`, added to `Route.elm`, the navigation

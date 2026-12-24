@@ -37,6 +37,7 @@ routes =
     , ( "/projects/PKEY/settings/labels", ProjectsRoute (ProjectsSettings "PKEY" TabLabels) )
     , ( "/projects/PKEY/workflow", ProjectsRoute (ProjectsWorkflow "PKEY") )
     , ( "/reports/flow", WorkspaceRoute WorkspaceFlow )
+    , ( "/calendar", WorkspaceRoute WorkspaceCalendar )
     , ( "/trash", WorkspaceRoute WorkspaceTrash )
     , ( "/projects/PKEY/releases", ProjectsRoute (ProjectsReleases "PKEY") )
     , ( "/releases/1", ProjectsRoute (ProjectsRelease 1) )

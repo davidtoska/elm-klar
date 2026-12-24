@@ -361,6 +361,9 @@ addressOfTarget model target =
         Flow ->
             Route.href (WorkspaceRoute Route.WorkspaceFlow)
 
+        Calendar ->
+            Route.href (WorkspaceRoute Route.WorkspaceCalendar)
+
         Trash ->
             Route.href (WorkspaceRoute Route.WorkspaceTrash)
 

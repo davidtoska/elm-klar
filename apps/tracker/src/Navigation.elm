@@ -31,6 +31,7 @@ type Entry
     | EntryVelocity
     | EntryFlow
     | EntryTrash
+    | EntryCalendar
     | EntryAudit
     | EntryUsers
     | EntryRoles
@@ -70,6 +71,9 @@ entryOf route =
 
         WorkspaceRoute WorkspaceFlow ->
             Just EntryFlow
+
+        WorkspaceRoute WorkspaceCalendar ->
+            Just EntryCalendar
 
         WorkspaceRoute WorkspaceTrash ->
             Just EntryTrash
@@ -139,7 +143,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTrash, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTrash, EntryCalendar, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -186,6 +190,9 @@ keyOf entry =
 
         EntryTrash ->
             "trash"
+
+        EntryCalendar ->
+            "calendar"
 
         EntryAudit ->
             "audit"
@@ -238,6 +245,7 @@ entries l session views unread =
             , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.folder)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.activity)
             , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.trendUp)
+            , whenCan "report.read" session (item EntryCalendar (CopyRoadmap.calendar l) "/calendar" Icon.calendar)
             , whenCan "report.read" session (item EntryFlow (CopyFlow.title l) "/reports/flow" Icon.layers)
             , whenCan "trash.restore" session (item EntryTrash (CopyFlow.trash l) "/trash" Icon.trash)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)

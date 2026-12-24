@@ -3,6 +3,7 @@ module Api.Roadmap exposing
     , Roadmap
     , Schedule
     , Span
+    , calendar
     , get
     , openChildren
     , schedule
@@ -71,8 +72,19 @@ get project =
 -}
 schedule : String -> { from : Date, to : Date } -> (Result Failure Schedule -> msg) -> Cmd msg
 schedule project { from, to } =
-    Api.get ("projects/" ++ project ++ "/schedule?from=" ++ Date.toIso from ++ "&to=" ++ Date.toIso to)
-        (D.map2 Schedule (D.field "items" (D.list spanDecoder)) (D.field "truncated" D.bool))
+    Api.get ("projects/" ++ project ++ "/schedule?from=" ++ Date.toIso from ++ "&to=" ++ Date.toIso to) scheduleDecoder
+
+
+{-| What has a date in a period, over the projects with these keys, or over all of them for none.
+-}
+calendar : List String -> { from : Date, to : Date } -> (Result Failure Schedule -> msg) -> Cmd msg
+calendar projects { from, to } =
+    Api.get ("calendar?from=" ++ Date.toIso from ++ "&to=" ++ Date.toIso to ++ "&projects=" ++ String.join "," projects) scheduleDecoder
+
+
+scheduleDecoder : Decoder Schedule
+scheduleDecoder =
+    D.map2 Schedule (D.field "items" (D.list spanDecoder)) (D.field "truncated" D.bool)
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b

@@ -337,3 +337,9 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - `TestPrivateProjectIsInvisible` walks every read route and failed until the new route had a fixture. That is the test doing its work: worth copying to the other apps.
 - `UploadQueue.addImmediately` always draws the queue: with nothing to send the card still says "0 files · 0 waiting · 0 transferring · 0 failed · 0 completed · 0 cancelled" and "No files in the queue" under the drop zone. On an issue page, where the files themselves are listed above, that is noise. KLAR GAP, minor: hide an empty queue (or an attribute for it).
 - Seen on the way, not new: a transition with a long name ("Request changes → In progress") runs out of its box in the state diagram of the issue page, and is cut off at 390 px. LIBRARY, bug: the text of a transition button should wrap.
+
+## E9 Calendar (24 Dec 2026)
+
+- `TimeGrid.month`, `visibleRange` and `remote ids range` carried a second page without a change: the whole month moved into one module (`Page/Month.elm`) that takes the request as an argument.
+- A month cell shows three entries and "+3 more". The long epics always come first, so a sprint or a one-day release in a busy month lies behind "more". LIBRARY, minor: an attribute for how many entries a day shows, or a priority on the event.
+- The plan gave the route `issue.read`. A customer holds that, and epics, sprints and releases are not for customers, so the route asks for `report.read` like the schedule.

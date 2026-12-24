@@ -206,6 +206,9 @@ overlay ctx input model =
                 Trash ->
                     'x'
 
+                Calendar ->
+                    'k'
+
         go target route label =
             if input.allowed route then
                 Just (pick label (GoTarget target) |> CommandPalette.withIcon Icon.arrowRight |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char (keys target) ]))
@@ -224,6 +227,7 @@ overlay ctx input model =
                 , go Activity ActivityRoute (F.goActivity l)
                 , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)
                 , go Flow (WorkspaceRoute Route.WorkspaceFlow) (Flow.goFlow l)
+                , go Calendar (WorkspaceRoute Route.WorkspaceCalendar) (R.goCalendar l)
                 , go Trash (WorkspaceRoute Route.WorkspaceTrash) (Flow.goTrash l)
                 ]
 
