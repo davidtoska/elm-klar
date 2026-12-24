@@ -334,7 +334,7 @@ html:has(.klar-modal-lock) {
   margin-inline: 0;
   max-height: none;
   overflow: visible;
-}/* On a phone a dialog fills the width, so the top of the window is its title and its close button: the stack starts below that header (its padding, the 32px of the close button and the edge of the dialog). */
+}/* On a phone a dialog fills the width, so the stack would cover its title and its close button: it starts below that header (its padding, the 32px of the close button and the edge of the dialog), as for a dialog that fills the window. */
 @media (max-width: 640px) {
   :root:has(.klar-modal-lock) .klar-toasts,
   :root:has(.klar-modal--side.klar-modal--right) .klar-toasts,
@@ -349,6 +349,23 @@ html:has(.klar-modal-lock) {
     max-height: calc(50dvh - var(--_top));
     overflow: hidden auto;
   }
+  @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {/* Where the header really is: a small dialog stands in the middle of the window, and the toasts then stay above it (and scroll when they need more). With less room there than one toast takes (min-height), they are under the header. A header that cannot be found (100dvh: no room above) counts as one at the top. */
+    .klar-modal__header { anchor-name: --klar-dialog-header; }
+    :root:has(.klar-modal-lock) .klar-toasts,
+    :root:has(.klar-modal--side.klar-modal--right) .klar-toasts,
+    :root:has(.klar-modal--side.klar-modal--left) .klar-toasts {
+      top: var(--klar-space-4);
+      bottom: calc(anchor(--klar-dialog-header top, 100dvh) + var(--klar-space-2));
+      min-height: 96px;
+      max-height: none;
+      position-try-fallbacks: --klar-toasts-under-header;
+    }
+  }
+}
+@position-try --klar-toasts-under-header {
+  top: calc(anchor(--klar-dialog-header bottom, var(--_top)) + var(--klar-space-2));
+  bottom: 50dvh;
+  min-height: 0;
 }
 .klar-toast {
   --_accent: var(--klar-blue-600);
@@ -424,8 +441,20 @@ html:has(.klar-modal-lock) {
   outline: none;
 }/* A panel that would touch the edge of the window counts as one that does not fit: the margin on the side it grows to is part of the test. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
-  .klar-popover__popup { margin-right: var(--klar-space-2); }
+  .klar-popover__popup {
+    margin-right: var(--klar-space-2);
+    position-try-fallbacks: flip-block, flip-inline, --klar-popup-below-shift, --klar-popup-above-shift, --klar-popover-window; /* Chrome tries five at most */
+  }
   .klar-popover__popup.klar-popup--end { margin-right: 0; margin-left: var(--klar-space-2); }
+}/* A panel too tall for the room below and the room above: anywhere in the window, as near the button as it gets. It always fits, since the body of a panel scrolls. */
+@position-try --klar-popover-window {
+  top: var(--klar-space-2);
+  bottom: var(--klar-space-2);
+  left: var(--klar-space-2);
+  right: var(--klar-space-2);
+  margin: 0;
+  justify-self: anchor-center;
+  align-self: anchor-center;
 }
 .klar-popover__header {
   display: flex;

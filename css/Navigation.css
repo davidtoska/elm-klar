@@ -948,8 +948,8 @@
 @media (hover: hover) {
   .klar-tabs__tab:hover { color: var(--klar-text); }
 }
-/* a strip wider than its container starts at the active tab (Tabs.links has no state, so no reveal) */
-.klar-tabs__tab--active { scroll-initial-target: nearest; }
+/* A strip wider than its container starts at the active tab (Tabs.links has no state, so no reveal). Not a vertical strip: it does not scroll itself, so the page would open scrolled down to the tab. */
+.klar-tabs:not(.klar-tabs--vertical) > .klar-tabs__scroller .klar-tabs__tab--active { scroll-initial-target: nearest; }
 /* Tabs.links: the tabs are links, never underlined */
 a.klar-tabs__tab,
 a.klar-tabs__tab:hover { text-decoration: none; }
@@ -1423,18 +1423,17 @@ button.klar-stepper__head:disabled { cursor: not-allowed; }
   flex: none;
   background: var(--klar-gray-300);
 }
-.klar-stepper__step--passed > .klar-stepper__line { background: var(--klar-primary); }/* horizontal: markers in a row, connected by a thin line that takes the room left. With very many steps the row scrolls sideways (the padding keeps the focus ring and the marker glow from being clipped). The row is a size container for its steps (see the narrow row below); the intrinsic size stands in for the content that the containment hides, where a parent asks for it. */
+.klar-stepper__step--passed > .klar-stepper__line { background: var(--klar-primary); }/* horizontal: markers in a row, connected by a thin line that takes the room left. With very many steps the row scrolls sideways (the padding keeps the focus ring and the marker glow from being clipped). */
 .klar-stepper--horizontal {
-  container: klar-stepper / inline-size;
-  contain-intrinsic-inline-size: 640px;
   flex-direction: row;
   padding: var(--klar-space-1);
   margin: calc(var(--klar-space-1) * -1);
   overflow-x: auto;
 }
-.klar-stepper--horizontal .klar-stepper__step {/* a step with its label takes its marker, a stretch of line and enough of the label to read it ("Contact", not "C..."). --_room is very large when all the steps (--klar-steps of them) have that in the row and negative when they do not: a clamp around it is then its upper or its lower end */
+/* A step with its label takes its marker, a stretch of line and enough of the label to read it ("Contact", not "C..."). --_room is very large when all the steps (--klar-steps of them) have that in the row and negative when they do not: a clamp around it is then its upper or its lower end. Its percentage is of the row, so it works on the step itself only. Percentages, and not a size container, so that the row keeps the width of its content where the parent asks for it (Card.actions, a toolbar): there they count as nothing. */
+.klar-stepper--horizontal .klar-stepper__step {
   --_labelled: calc(var(--_marker) + 100px);
-  --_room: calc((100cqi - var(--klar-steps, 1) * var(--_labelled)) * 999);
+  --_room: calc((100% - var(--klar-steps, 1) * var(--_labelled)) * 999);
   flex: 1 1 0;
   align-items: center;
   min-width: var(--_labelled);
@@ -1443,26 +1442,50 @@ button.klar-stepper__head:disabled { cursor: not-allowed; }
   flex: 0 1 auto;
   min-width: var(--_marker);
 }
+/* The line takes what the labels leave. A percentage of the step again: the margins shrink with a step that is only a marker. */
 .klar-stepper--horizontal .klar-stepper__line {
-  flex: 1 1 24px;
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  flex: 1 1 0;
   min-width: 8px;
   height: 1px;
-  margin: 0 clamp(2px, var(--_room), var(--klar-space-2));
-}/* No room for every label: only the current step (whatever its state, so aria-current and not the class) shows its label, and the others are markers. Their labels have no width but stay in the page for a screen reader, and in the tooltip. */
+  margin: 0 clamp(2px, calc((100% - 2.6 * var(--_marker)) * 999), var(--klar-space-2));
+  overflow: hidden;
+}
+/* Seen only by a parent that fits its content: the width that, with labels of about 30px or more, gives the row the 100px a step that --_room asks for. */
+.klar-stepper--horizontal .klar-stepper__line::before {
+  content: "";
+  width: calc(54px * var(--klar-steps, 2) / (var(--klar-steps, 2) - 1));
+}
+.klar-card__actions:has(> .klar-stepper--horizontal) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* The text can be cut to nothing (the column starts at 0), so a parent that is squeezed does not grow with the labels. The hidden status text is cut with it: it must not scroll the row. The space after the marker is inside the text, and goes with it. */
+.klar-stepper--horizontal .klar-stepper__head { gap: 0; }
+.klar-stepper--horizontal .klar-stepper__text {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  overflow: hidden;
+}
+.klar-stepper--horizontal .klar-stepper__title,
+.klar-stepper--horizontal .klar-stepper__description { padding-left: var(--klar-space-2h); }/* No room for every label: only the current step (whatever its state, so aria-current and not the class) shows its label, and the others are markers. Their labels have no width but stay in the page for a screen reader, and in the tooltip. */
 .klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) {
   min-width: clamp(calc(var(--_marker) + 18px), var(--_room), var(--_labelled)); /* the space after the marker, 8px of line and its margins */
   max-width: clamp(calc(2.5 * var(--_marker)), var(--_room), 100%);
 }
-.klar-stepper--horizontal .klar-stepper__step--last:not([aria-current], :has(> [aria-current])) { min-width: var(--_marker); }
+/* here the percentages are of the step: narrower than any step with a label, it has only its marker */
 .klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) > .klar-stepper__head {
   flex: 0 1 auto;
-  gap: clamp(0px, var(--_room), var(--klar-space-2h));
   min-width: calc(var(--_marker) + var(--klar-space-1h));
+  max-width: clamp(calc(var(--_marker) + var(--klar-space-1h)), calc((100% - 2.6 * var(--_marker)) * 999), 100%);
 }
-.klar-stepper--horizontal .klar-stepper__step:not([aria-current], :has(> [aria-current])) .klar-stepper__text {
-  max-width: clamp(0px, var(--_room), 1000px); /* a length, not a percentage: it has to count in the width of the head too */
-  overflow: hidden;
-}/* vertical: markers in a column, the line runs down from the marker */
+.klar-stepper--horizontal .klar-stepper__step--last:not([aria-current], :has(> [aria-current])) {
+  min-width: calc(var(--_marker) + var(--klar-space-1h));
+  max-width: clamp(calc(var(--_marker) + var(--klar-space-1h)), var(--_room), 100%);
+}
+.klar-stepper--horizontal .klar-stepper__step--last:not([aria-current], :has(> [aria-current])) > .klar-stepper__head { max-width: none; }/* vertical: markers in a column, the line runs down from the marker */
 .klar-stepper--vertical { flex-direction: column; }
 .klar-stepper--vertical .klar-stepper__step {
   flex-direction: column;

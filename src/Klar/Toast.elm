@@ -856,8 +856,10 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     "saved" on the page (`FormLayout.status`) when the next click is likely there.
   - While a dialog is open: the top of the window, in the middle. It never reaches below
     the middle of the window (more toasts scroll), so it never covers the footer buttons
-    of a `Modal` or a `ConfirmDialog`. On a phone it is under the header of the dialog,
-    so the title and the close button stay free too.
+    of a `Modal` or a `ConfirmDialog`. On a phone the title and the close
+    button stay free too: the stack is under the header of a dialog that starts near the
+    top of the window, and above a small dialog in the middle of it (in browsers without
+    CSS anchor positioning it always starts 72px from the top).
   - Beside a drawer: the bottom of the other side of the window. On a phone, where the
     drawer fills the window, as for a dialog.
 

@@ -254,3 +254,81 @@ test('AppShell sends focus to the content after a route change', { timeout: 2400
     }
   });
 });
+
+// Layout only the browser can answer, on plain markup with the package's own stylesheet
+// (from css/, so no build is needed).
+test('strips, steps, panels and toasts stay inside the window and clear of the header', { timeout: 120000 }, async t => {
+  const css = ['Tokens', 'Base', 'Core', 'Navigation', 'Overlay'].map(name => fs.readFileSync(new URL(`../css/${name}.css`, import.meta.url), 'utf8')).join('\n');
+  let body = '';
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(`<!DOCTYPE html><meta name="viewport" content="width=device-width"><style>${css}</style>${body}`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const b = await browser();
+  t.after(() => b.close());
+  const show = async (html, width, height = 600) => {
+    body = html;
+    await b.setViewport(width, height);
+    await b.navigate('about:blank');
+    await b.navigate(`http://127.0.0.1:${server.address().port}/`);
+    await frames(b);
+  };
+  const box = selector => b.evaluate(`(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+  const insideWindow = (r, width, height, what) => assert.ok(r.left >= 0 && r.right <= width && r.top >= 0 && r.bottom <= height, `${what}: ${JSON.stringify(r)} in ${width}x${height}`);
+
+  await t.test('a vertical tab strip below the fold does not scroll the page', async () => {
+    const strip = modifier => `<div style="height:1500px"></div><div class="klar-tabs ${modifier}"><div class="klar-tabs__scroller"><div class="klar-tabs__list">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<a class="klar-tabs__tab${i === 8 ? ' klar-tabs__tab--active' : ''}">Section ${i}</a>`).join('')}</div></div></div><div style="height:900px"></div>`;
+    for (const width of [390, 1280]) {
+      await show(strip('klar-tabs--line klar-tabs--vertical'), width);
+      assert.equal(await b.evaluate('scrollY'), 0, `vertical at ${width}`);
+    }
+    await show(strip('klar-tabs--line'), 390);
+    assert.equal(await b.evaluate('scrollY'), 0, 'horizontal');
+    assert.ok(await b.evaluate('document.querySelector(".klar-tabs__scroller").scrollLeft') > 0, 'the horizontal strip starts at its active tab');
+  });
+
+  const stepper = (labels, current, lastText = '') => `<ol class="klar-stepper klar-stepper--horizontal" style="--klar-steps:${labels.length}">${labels.map((label, i) => {
+    const last = i === labels.length - 1;
+    return `<li class="klar-stepper__step${last ? ' klar-stepper__step--last' : ''}"${i === current ? ' aria-current="step"' : ''}><div class="klar-stepper__head"><span class="klar-stepper__marker">${i + 1}</span><span class="klar-stepper__text"><span class="klar-stepper__title"><span class="klar-stepper__label">${label}${last ? lastText : ''}</span></span></span></div>${last ? '' : '<span class="klar-stepper__line"></span>'}</li>`;
+  }).join('')}</ol>`;
+  const steps = () => b.evaluate('[...document.querySelectorAll(".klar-stepper")].map(e => ({ scrolls: e.scrollWidth > e.clientWidth, right: e.getBoundingClientRect().right, width: e.offsetWidth, cut: [...e.querySelectorAll(".klar-stepper__label")].filter(l => l.scrollWidth > l.offsetWidth).length }))');
+
+  await t.test('a stepper is as wide as its content where the parent asks, and never wider than the window', async () => {
+    const holders = labels => `<div style="padding:16px"><div><div style="display:inline-block">${stepper(labels, 0)}</div></div><div style="display:flex">${stepper(labels, 0)}<button>Next</button></div><div class="klar-card__header"><div class="klar-card__heading">Order</div><div class="klar-card__actions">${stepper(labels, 0)}</div></div></div>`;
+    for (const width of [390, 1280]) {
+      await show(holders(['Draft', 'Sent']), width);
+      for (const s of await steps()) assert.ok(s.width < 320 && s.right <= width && !s.scrolls && s.cut === 0, `two steps at ${width}: ${JSON.stringify(s)}`);
+      await show(holders(['Customer', 'Shipping', 'Payment', 'Documents', 'Review']), width);
+      for (const s of await steps()) assert.ok(s.right <= width && !s.scrolls && s.cut === (width === 390 ? 4 : 0), `five steps at ${width}: ${JSON.stringify(s)}`);
+    }
+  });
+
+  await t.test('the hidden status of the last step does not scroll a narrow row', async () => {
+    await show(stepper(['Quote', 'Order', 'Invoice'], 0, '<span class="klar-sr-only"> (has errors)</span>'), 366);
+    const [row] = await steps();
+    assert.equal(row.cut, 2, 'the row is narrow');
+    assert.equal(row.scrolls, false);
+  });
+
+  await t.test('a panel too tall for either side of its button is inside the window', async () => {
+    for (const [width, height] of [[390, 500], [1280, 500]]) for (const end of ['', 'klar-popup--end']) {
+      await show(`<div style="height:200px"></div><div style="padding-left:150px"><div class="klar-anchor" style="display:inline-block"><button>Open</button><div class="klar-popup klar-popover__popup ${end}" style="width:400px"><div class="klar-popover__body"><div style="height:900px">Text</div></div></div></div></div>`, width, height);
+      insideWindow(await box('.klar-popup'), width, height, `the panel ${end}`);
+    }
+  });
+
+  await t.test('on a phone the toasts cover neither the title nor the close button of a dialog', async () => {
+    const toasts = n => `<div class="klar-toasts"><div class="klar-toasts__alerts">${'<div class="klar-toast"><div style="height:60px">Could not save</div></div>'.repeat(n)}</div></div>`;
+    const dialog = lines => `<div class="klar-modal klar-modal--sm"><div class="klar-modal-lock"></div><div class="klar-modal__dialog"><div class="klar-modal__header"><div class="klar-modal__heading"><h2 class="klar-modal__title">Delete order?</h2></div></div><div class="klar-modal__body"><div style="height:${lines * 20}px"></div></div></div></div>`;
+    for (const lines of [4, 60]) for (const n of [1, 2, 4]) for (const first of [false, true]) {
+      // a stack before the dialog in the page cannot see where the header is: it then takes the header at the top
+      if (first && lines === 4) continue;
+      await show(first ? toasts(n) + dialog(lines) : dialog(lines) + toasts(n), 390);
+      const [stack, header] = [await box('.klar-toasts'), await box('.klar-modal__header')];
+      assert.ok(stack.bottom <= header.top || stack.top >= header.bottom, `${n} toasts, ${lines} lines: ${JSON.stringify({ stack, header })}`);
+      assert.ok(stack.bottom <= 300, 'never below the middle of the window');
+    }
+  });
+});
