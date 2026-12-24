@@ -276,6 +276,7 @@ navigation l env =
     , keyed (Search "") Icon.search 's'
     , keyed (Kb Nothing) Icon.book 'k'
     , entry Views Icon.search Nothing
+    , entry (Shifts "") Icon.calendar Nothing
     , entry Settings Icon.settings Nothing
     ]
         ++ List.filterMap

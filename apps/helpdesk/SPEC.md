@@ -6,7 +6,7 @@ modules only), a Go `net/http` server and SQLite. All data is synthetic.
 
 ## Users and roles
 
-Five roles, 34 named permissions (S10, 15 Dec 2026; `server/permissions.go`, `GET /api/roles`
+Five roles, 35 named permissions (S10, 15 Dec 2026; `server/permissions.go`, `GET /api/roles`
 answers the table). A route names the permission it needs; a route with none needs only a
 session. `users.role_name` holds the role; the old `users.role` column is written as `agent`
 and never read.
@@ -16,8 +16,8 @@ and never read.
 | observer (Oda Viken) | Read tickets, customers, macros and reports (5 permissions). Cannot export, write or sign anything off. |
 | agent (Ada Lindqvist, Jonas Moen) | Everything an observer may, plus create tickets, reply, add internal notes, apply macros, change a ticket of a queue they belong to, take an unassigned ticket or release their own (`ticket.assignSelf`), keep personal saved views, export, edit customers (19). |
 | editor (Eirin Åsheim) | Everything an agent may, plus publish articles, write macros, manage tags (22). |
-| lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, import customers, read the audit log (32). Changes any open queue's ticket without membership. |
-| admin (Alma Strand) | Everything a lead may, plus manage staff and queues (34). Sees every queue. Cannot demote or deactivate themselves. |
+| lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, import customers, change the shift plan, read the audit log (33). Changes any open queue's ticket without membership. |
+| admin (Alma Strand) | Everything a lead may, plus manage staff and queues (35). Sees every queue. Cannot demote or deactivate themselves. |
 
 Per-record rules (`server/queues.go`): a queue marked `restricted` ("Security and privacy") is
 invisible to everyone who is not a member of it, except an administrator: every query that
@@ -191,6 +191,14 @@ The rating card of a solved ticket has "Make a survey link", then the link with 
 The file is CSV in UTF-8 with commas, semicolons or tabs, English or Norwegian headings, at most 1 MB and 2 000 rows. Name, email and organisation are required columns; phone, language (blank is English) and notes are optional; other columns are ignored, so an edited export can be read back. The organisation is found by its name and must exist. A row is refused for what the customer form refuses, for an address that a customer has, and for an address earlier in the same file.
 
 `POST /api/customer-imports` (multipart, `file`) answers 201 `{id, fileName, ready, rows: [{line, name, email, phone, org, language, notes, problems: [{field, message}]}]}`, or 422 on `file` when nothing can be read. `POST /api/customer-imports/{id}/confirm` is for the person who uploaded the file (404 for others), checks the rows again and answers `{created, skipped}`; 409 `alreadyImported` or `nothingToImport`. Table `customer_imports` (migration 27) holds the draft; its rows are emptied when the customers are made, and a draft nobody confirms is deleted after a day. Each customer has its own `customer.create` in the audit trail beside one `customer.import`.
+
+### Shift plan (X3, 24 Dec 2026: built)
+
+`/shifts?queue=&date=` (`Page/Shifts.elm`; everyone reads, `shift.write` changes: team lead and admin). On top the week of the queue, people by days with their hours; a cell goes to its day. Below, a month calendar, previous, next and today, and the day as a `TimeGrid` with a column for each person who works that week. A line says how many work and which opening hours nobody covers. A lead makes a shift with "New shift" or in the grid, drags it or moves it with the keyboard, and opens it to change or delete it. The dialog reads an end before the start as the next day.
+
+Table `shifts` (migration 28): `queue_id`, `agent_id`, `starts_at`, `ends_at`, `version`. Rules: an active member of the queue who is not an observer, 15 minutes to 12 hours, and never two shifts at once for one person, whatever the queue. `GET /api/shifts?queue=&date=` answers the week (Monday to Sunday, Oslo time) of the date: `{queueId, from, to, agents, shifts}`; `GET /api/shifts/coverage?queue=&date=` answers `{date, agents, open, gaps}`, with the opening hours of the queue's SLA plan or else the last plan. Without parameters both take the person's first queue and today. `POST /api/shifts`, `PUT /api/shifts/{id}` (with `version`, 409 `conflict`) and `DELETE /api/shifts/{id}`. A restricted queue's plan is a 404 for those who may not see the queue.
+
+Round robin (automations and the bulk action) picks somebody on shift in the queue now before anybody else; among them, and when nobody is on shift, the old order holds (fewest active tickets, longest since the last one). A ticket never waits because a plan was not made.
 
 ## API conventions
 

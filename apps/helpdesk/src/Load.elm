@@ -33,6 +33,7 @@ import Page.Print
 import Page.Reports
 import Page.Search
 import Page.Settings
+import Page.Shifts
 import Page.Sla
 import Page.Survey
 import Page.Ticket
@@ -274,6 +275,13 @@ loadAllowed user model =
 
         CustomerEdit id ->
             openCustomerForm (Page.CustomerForm.Edit id) model
+
+        Shifts query ->
+            let
+                ( shifts, cmd ) =
+                    Page.Shifts.open ctx query model.shifts
+            in
+            ( { model | shifts = shifts }, Cmd.map ShiftsMsg cmd )
 
         CustomerImport ->
             ( { model | customerImport = Page.CustomerImport.open model.customerImport }, Cmd.none )

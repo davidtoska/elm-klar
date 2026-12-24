@@ -195,7 +195,10 @@ func TestTimeRuleFiresOncePerPeriod(t *testing.T) {
 
 func onlyAgents(t *testing.T, e *env, n int, capacity int) []int64 {
 	t.Helper()
-	_, err := e.store.db.Exec(`UPDATE tickets SET assignee_id=NULL`)
+	// No shift plan here: shifts_test.go has what a plan changes.
+	_, err := e.store.db.Exec(`DELETE FROM shifts`)
+	must1(t, err)
+	_, err = e.store.db.Exec(`UPDATE tickets SET assignee_id=NULL`)
 	must1(t, err)
 	_, err = e.store.db.Exec(`UPDATE users SET availability='offline'`)
 	must1(t, err)
@@ -224,7 +227,7 @@ func TestRoundRobinFairness(t *testing.T) {
 	inTx(t, e.store, func(db DB) {
 		for i := 0; i < 9; i++ {
 			tk := makeTicket(t, db, "RR "+strconv.Itoa(i))
-			who, ok, err := pickRoundRobin(db, 2)
+			who, ok, err := pickRoundRobin(db, testNow, 2)
 			must1(t, err)
 			if !ok {
 				t.Fatal("somebody is eligible")
@@ -247,7 +250,7 @@ func TestRoundRobinRespectsCapacity(t *testing.T) {
 	inTx(t, e.store, func(db DB) {
 		for i := 0; i < 2; i++ {
 			tk := makeTicket(t, db, "Cap "+strconv.Itoa(i))
-			who, ok, err := pickRoundRobin(db, 2)
+			who, ok, err := pickRoundRobin(db, testNow, 2)
 			must1(t, err)
 			if !ok {
 				t.Fatalf("ticket %d: somebody is eligible", i)
@@ -256,7 +259,7 @@ func TestRoundRobinRespectsCapacity(t *testing.T) {
 			_, err = assignAuto(db, testNow, autoRule{Name: "rr"}, tk, cur, who)
 			must1(t, err)
 		}
-		if _, ok, _ := pickRoundRobin(db, 2); ok {
+		if _, ok, _ := pickRoundRobin(db, testNow, 2); ok {
 			t.Error("both agents are at capacity: nobody is eligible")
 		}
 		// and as a rule: a skipped run, not a failure

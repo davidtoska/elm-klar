@@ -35,6 +35,7 @@ import Page.Print
 import Page.Reports
 import Page.Search
 import Page.Settings
+import Page.Shifts
 import Page.SignIn
 import Page.Sla
 import Page.Survey
@@ -113,6 +114,7 @@ type alias Model =
     , newTicket : Page.TicketNew.State
     , customerForm : Page.CustomerForm.State
     , customerImport : Page.CustomerImport.State
+    , shifts : Page.Shifts.State
     , guard : LeaveGuard.Guard Source Route
     , survey : Page.Survey.State
     , notice : Maybe ( Theme.Tone, String )
@@ -147,6 +149,7 @@ type Msg
     | NewTicketMsg Page.TicketNew.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
     | CustomerImportMsg Page.CustomerImport.Msg
+    | ShiftsMsg Page.Shifts.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
     | InboxMsg Page.Inbox.Msg

@@ -65,6 +65,8 @@ test('J13: generate, approve one proposal, reject one with a reason, apply; the 
   const id = await makeTicket(cookie, `Charged twice J13 ${Date.now()}`);
   await propose(id);
   // D1 step 5: the banner, a reason and its sources on each proposal.
+  // The review panel is drawn while the proposals are still on their way.
+  await page.wait(`document.querySelector("#assist-region").innerText.includes("Matched 'charged twice'")`, 'the rationale');
   const text = await page.evaluate('document.querySelector("#assist-region").innerText');
   assert.ok(await page.evaluate('document.body.innerText.includes("Simulated assistant: rule-based, runs on this server, calls no outside service.")'), 'the banner');
   assert.ok(text.includes("Matched 'charged twice'"), 'the rationale names the matched words');

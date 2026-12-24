@@ -351,6 +351,12 @@ var migrations = []klar.Migration{
 	-- customers are made, and a draft nobody confirms is deleted after a day.
 	CREATE TABLE customer_imports(id INTEGER PRIMARY KEY, file_name TEXT NOT NULL, rows TEXT NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id),
 	  created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '');`},
+	{Version: 28, Name: "shifts", SQL: `
+	-- Who works in a queue and when (X3). A queue's week and one person's shifts are the reads.
+	CREATE TABLE shifts(id INTEGER PRIMARY KEY, queue_id INTEGER NOT NULL REFERENCES queues(id), agent_id INTEGER NOT NULL REFERENCES users(id),
+	  starts_at TEXT NOT NULL, ends_at TEXT NOT NULL CHECK(ends_at>starts_at), version INTEGER NOT NULL DEFAULT 1);
+	CREATE INDEX shifts_queue ON shifts(queue_id,starts_at);
+	CREATE INDEX shifts_agent ON shifts(agent_id,starts_at);`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

@@ -71,6 +71,7 @@ import Page.Print
 import Page.Reports
 import Page.Search
 import Page.Settings
+import Page.Shifts
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
@@ -429,6 +430,7 @@ resetSession notice model =
         , newTicket = Page.TicketNew.init (locale model)
         , customerForm = Page.CustomerForm.init (locale model)
         , customerImport = Page.CustomerImport.init
+        , shifts = Page.Shifts.init (locale model)
     }
 
 

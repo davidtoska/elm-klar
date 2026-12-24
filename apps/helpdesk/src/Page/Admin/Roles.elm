@@ -1,6 +1,6 @@
 module Page.Admin.Roles exposing (Msg, State, init, open, update, view)
 
-{-| The roles (screen 29): a read-only `PermissionMatrix` of the five roles and the 34
+{-| The roles (screen 29): a read-only `PermissionMatrix` of the five roles and the 35
 permissions of `GET /api/roles`, in groups. The roles are fixed in this version.
 -}
 

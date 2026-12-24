@@ -50,6 +50,7 @@ import Page.Print
 import Page.Reports
 import Page.Search
 import Page.Settings
+import Page.Shifts
 import Page.SignIn
 import Page.Sla
 import Page.Survey
@@ -145,6 +146,8 @@ navigation settings can inbox =
                     |> SideNav.withIcon Icon.building
                , SideNav.item ids { key = Kb Nothing, label = Route.title l (Kb Nothing), href = Route.href (Kb Nothing) }
                     |> SideNav.withIcon Icon.book
+               , SideNav.item ids { key = Shifts "", label = Route.title l (Shifts ""), href = Route.href (Shifts "") }
+                    |> SideNav.withIcon Icon.calendar
                , SideNav.item ids { key = ReportSla "", label = Route.title l (ReportSla ""), href = Route.href (ReportSla "") }
                     |> SideNav.withIcon Icon.shieldCheck
                , SideNav.item ids { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
@@ -199,7 +202,7 @@ slaHome =
 
 routeIds : List Route -> Ids Route
 routeIds pinned =
-    Ids.list Route.href (pinned ++ [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, slaHome, Automations, Audit, Users, Roles, Queues, Tags, Views ])
+    Ids.list Route.href (pinned ++ [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Shifts "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, slaHome, Automations, Audit, Users, Roles, Queues, Tags, Views ])
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -368,6 +371,9 @@ shellView model user =
 
                         Queues ->
                             Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
+
+                        Shifts _ ->
+                            Page.Shifts.overlays (context model user) model.shifts |> List.map (Overlay.map ShiftsMsg)
 
                         Tags ->
                             Page.Admin.overlays model.settings model.route model.admin |> List.map (Overlay.map AdminMsg)
@@ -598,7 +604,7 @@ allowedPage model user =
             Page.CustomerImport.view model.settings model.customerImport |> Html.map CustomerImportMsg
 
         Shifts _ ->
-            Page.NotFound.view model.settings
+            Page.Shifts.view (context model user) model.shifts |> Html.map ShiftsMsg
 
         NotFound ->
             Page.NotFound.view model.settings

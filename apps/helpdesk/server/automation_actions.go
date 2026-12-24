@@ -39,13 +39,16 @@ func autoWho(r autoRule) actor { return actor{name: "Automation: " + r.Name} }
 func autoCause(r autoRule) string { return "automation:" + strconv.FormatInt(r.ID, 10) }
 
 // pickRoundRobin chooses among the active members of the queue who are online and under
-// their capacity: fewest active tickets first, then the oldest last_assigned_at.
-func pickRoundRobin(db DB, queue int64) (int64, bool, error) {
+// their capacity: those on shift in the queue now first (shifts.go), then the fewest active
+// tickets, then the oldest last_assigned_at. Nobody on shift, or no plan at all, leaves the
+// others in turn: a ticket never waits because a plan was not made.
+func pickRoundRobin(db DB, now time.Time, queue int64) (int64, bool, error) {
 	var id int64
 	err := db.QueryRow(`SELECT u.id FROM users u JOIN queue_members m ON m.user_id=u.id AND m.queue_id=?
 	  WHERE u.active=1 AND u.availability='online' AND u.role_name<>'observer'
 	  AND (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id=u.id AND t.status IN ('new','open','pending'))<u.capacity
-	  ORDER BY (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id=u.id AND t.status IN ('new','open','pending')), u.last_assigned_at, u.id LIMIT 1`, queue).Scan(&id)
+	  ORDER BY EXISTS(SELECT 1 FROM shifts s WHERE s.agent_id=u.id AND s.queue_id=m.queue_id AND s.starts_at<=? AND s.ends_at>?) DESC,
+	    (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id=u.id AND t.status IN ('new','open','pending')), u.last_assigned_at, u.id LIMIT 1`, queue, stamp(now), stamp(now)).Scan(&id)
 	if err == sql.ErrNoRows {
 		return 0, false, nil
 	}
@@ -205,7 +208,7 @@ func applyAutoAction(db DB, env *slaEnv, now time.Time, r autoRule, f *autoFacts
 		if n, err := strconv.ParseInt(a.Value, 10, 64); err == nil && n > 0 {
 			queue = n
 		}
-		who, ok, err := pickRoundRobin(db, queue)
+		who, ok, err := pickRoundRobin(db, now, queue)
 		if err != nil {
 			return nil, "", err
 		}

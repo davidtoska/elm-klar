@@ -449,3 +449,11 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - `Klar.FileDrop` with `rawFiles`, `Http.filePart` and a client `Table` with `rowTone` made the page without a workaround. The plan named `UploadQueue`; one file that is checked and thrown away needs no queue, so `FileDrop` was the simpler choice.
 - docs: in the address of a `ServerList` the direction is a minus sign (`sort=-created`); a link written with `dir=desc`, as klar-go's own API reads it, is ignored in silence. The two spellings are easy to mix up.
 - klar-go: `Upload` and `Parts` were enough for the file. There is no CSV reader beside the CSV writer; delimiter, byte order mark, heading aliases and the export's apostrophe are 60 lines of the application, and the next application with an import will write them again.
+
+## Slice X3 (shift plan)
+
+- `Klar.TimeGrid` did the hard parts without help: resources as columns, moving and resizing by keyboard and pointer, the pending draft, the zone. `Klar.Calendar` and `Table.unpaged` beside it needed nothing special.
+- `TimeGrid.init` starts on a week, and with `resources` a week is a very wide grid. The quick path's example uses resources and never mentions `setSpan day`; the first version here showed the wrong day because of it.
+- `Layout.width` on a child of a `stack` becomes its height: `Layout.stack [] [ Layout.stack [ Layout.width 320 ] [ field ] ]` leaves 320 pixels of empty page under the field. It has to sit in a `Layout.row`. `Layout.container [ Layout.maxWidth 320 ]` centres instead, so a narrow control at the start of a stack has no obvious layout.
+- A wall-clock time of a date as a moment (`Date` + `TimePicker.Time` + zone) is written by hand in `Page/Shifts.elm` (`wallClock`, right on days the clock changes). `DateTimePicker` must have the same inside; a `Date.toPosixAt` would spare each application the trap.
+- `Klar.Format` has no date with its weekday; a plan needs one. Put together here from `Locale.weekdayLong` and `Format.dateLong`.

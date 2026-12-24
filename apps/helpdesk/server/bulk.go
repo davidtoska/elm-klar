@@ -244,7 +244,7 @@ func (c *Ctx) bulkOne(in *bulkInput, macro Macro, id int64) (string, error) {
 		return err
 	}
 	if in.Action == "roundRobin" {
-		who, ok, err := pickRoundRobin(c.DB, t.QueueID)
+		who, ok, err := pickRoundRobin(c.DB, c.Now(), t.QueueID)
 		if err != nil {
 			return "", err
 		}

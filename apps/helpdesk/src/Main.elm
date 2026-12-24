@@ -41,6 +41,7 @@ import Page.Print
 import Page.Reports
 import Page.Search
 import Page.Settings
+import Page.Shifts
 import Page.SignIn
 import Page.Sla
 import Page.Survey
@@ -130,6 +131,7 @@ init flags url key =
       , newTicket = Page.TicketNew.init Locale.en
       , customerForm = Page.CustomerForm.init Locale.en
       , customerImport = Page.CustomerImport.init
+      , shifts = Page.Shifts.init Locale.en
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , survey = survey
       , notice = Nothing
@@ -543,6 +545,16 @@ update msg model =
 
         CustomerFormMsg inner ->
             fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
+
+        ShiftsMsg inner ->
+            withContext model
+                (\ctx ->
+                    let
+                        ( shifts, cmd, out ) =
+                            Page.Shifts.update ctx inner model.shifts
+                    in
+                    following out (Cmd.map ShiftsMsg cmd) { model | shifts = shifts }
+                )
 
         CustomerImportMsg inner ->
             withContext model

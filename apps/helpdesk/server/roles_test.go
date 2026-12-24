@@ -328,10 +328,10 @@ func TestRolesAndPermissionTable(t *testing.T) {
 	if e.observer().get("/api/roles", &table) != 200 {
 		t.Fatal("GET /api/roles")
 	}
-	if len(table.Roles) != 5 || len(table.Permissions) != 34 {
-		t.Fatalf("%d roles and %d permissions, want 5 and 34", len(table.Roles), len(table.Permissions))
+	if len(table.Roles) != 5 || len(table.Permissions) != 35 {
+		t.Fatalf("%d roles and %d permissions, want 5 and 35", len(table.Roles), len(table.Permissions))
 	}
-	sizes := map[string]int{"observer": 5, "agent": 19, "editor": 22, "lead": 32, "admin": 34}
+	sizes := map[string]int{"observer": 5, "agent": 19, "editor": 22, "lead": 33, "admin": 35}
 	for _, r := range table.Roles {
 		if len(r.Permissions) != sizes[r.Name] {
 			t.Fatalf("%s holds %d permissions, want %d", r.Name, len(r.Permissions), sizes[r.Name])

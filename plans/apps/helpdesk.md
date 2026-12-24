@@ -169,11 +169,11 @@ One permission per row group; an `x` is exactly what goes into the Go map.
 | `ticket.create`, `ticket.reply`, `ticket.note`, `ticket.update`, `ticket.assignSelf`, `macro.use`, `assist.use`, `view.save` (8) | | x | x | x | x |
 | `customer.write`, `ticket.export`, `customer.export`, `kb.write`, `automation.read`, `demo.simulate` (6; the demo routes exist only with `--demo`) | | x | x | x | x |
 | `kb.publish`, `macro.write`, `tag.manage` (3) | | | x | x | x |
-| `ticket.assignAny`, `ticket.bulk`, `ticket.merge`, `view.share`, `customer.block`, `organisation.write`, `automation.write`, `sla.write`, `audit.read`, `customer.import` (10) | | | | x | x |
+| `ticket.assignAny`, `ticket.bulk`, `ticket.merge`, `view.share`, `customer.block`, `organisation.write`, `automation.write`, `sla.write`, `audit.read`, `customer.import`, `shift.write` (11) | | | | x | x |
 | `user.manage`, `queue.manage` (2) | | | | | x |
 
-34 named permissions (5 + 8 + 6 + 3 + 10 + 2). `TestEveryWriteNeedsItsPermission` also
-asserts `len(permissions) == 34`, so this number, screen "Roles" and section 11 cannot
+35 named permissions (5 + 8 + 6 + 3 + 11 + 2). `TestEveryWriteNeedsItsPermission` also
+asserts `len(permissions) == 35`, so this number, screen "Roles" and section 11 cannot
 drift. The observer cannot export: an export of every ticket or all 9 000 customers is not
 a read-only act. An agent's export contains only what the agent may see.
 
@@ -716,7 +716,7 @@ Per screen (layout; states; keys; what makes a practitioner nod):
 28. **User.** Role, availability, capacity, queues; deactivate (`ConfirmDialog` with the
     server's consequence "14 active tickets return to their queues unassigned"; sessions
     end at once).
-29. **Roles.** `PermissionMatrix`, read-only: five roles, 34 permissions in groups, with a
+29. **Roles.** `PermissionMatrix`, read-only: five roles, 35 permissions in groups, with a
     note that roles are fixed in this version.
 30. **Queues.** Queue list; a drawer with members in a `Transfer` and the restricted switch.
 31. **Tags.** Colour (`Select.withColor`), rename, archive, usage count.
@@ -1958,9 +1958,9 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 `Calendar`, a client `Table` "This week" above it (agents by days) whose cell calls
 `TimeGrid.showDate`, `GET /shifts/coverage?date=&queue=`, and round robin reading shifts.
 
-- [x] X1 (this commit) Customer CSV import: `customer.import` for leads, migration 27, check and confirm, TestImport*, browser-import 3 cases. `FileDrop` instead of `UploadQueue`: one file at a time.
+- [x] X1 (41be456e) Customer CSV import: `customer.import` for leads, migration 27, check and confirm, TestImport*, browser-import 3 cases. `FileDrop` instead of `UploadQueue`: one file at a time.
 - [x] X2 (fc87439e) Customer survey: link on the rating card, `/survey/<token>` without an account, migration 26, TestSurvey*, browser-survey 3 cases.
-- [ ] X3 Agent shift plan.
+- [x] X3 (this commit) Agent shift plan: `shift.write` for leads, migration 28, week, coverage, round robin puts those on shift first, TestShift*, TestRoundRobinReadsShifts, browser-shifts 3 cases.
 
 Discovered:
 
@@ -1981,7 +1981,7 @@ reach; the target is with the eleven depth slices.
 | File sizes | no Elm module over 800, no Go file over 600 | same |
 | Seed | 30 000 tickets, 102 000 messages, about 235 000 rows; 15 s target, 25 s accepted and stated; 80 MB; small seed under 1 s, 600 rows or fewer in its largest table | same, plus articles, attachments |
 | Wire format | moments as Unix milliseconds in `...At` fields on every route (`TestMomentsAreMillis`); no deviation from COMMON's contract (the multipart upload of S41 is COMMON 1.8's `s.upload`) | same |
-| Roles | 5 roles, 34 permissions, 7 demo users, queue membership and the restricted queue enforced by `TestRestrictedQueueNeverLeaks` over every GET route | same |
+| Roles | 5 roles, 35 permissions, 7 demo users, queue membership and the restricted queue enforced by `TestRestrictedQueueNeverLeaks` over every GET route | same |
 | Go tests | 75+ functions (60+ after tier 1), every route hit, coverage 70 %+, `-short` under 20 s idle | 95+ |
 | elm-test | 28+ cases (25+ after tier 1) | 35+ |
 | Browser | C1-C16, T0, 15 journeys, D1, K1, N1 = 35 cases (33 after tier 1); each file under 4 minutes alone, all files together under 6 (COMMON 4.2) | 43 cases |
