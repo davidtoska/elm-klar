@@ -59,7 +59,16 @@ func managerHost(t *testing.T) viewPeople {
 // The seeded year, counted once more row by row, without the report's SQL.
 func TestMeetingReportTotalsEqualDirectCount(t *testing.T) {
 	s, h, _ := tickerHost(t)
-	from, to := "2026-10-01", "2027-02-28"
+	for _, days := range []struct {
+		from, to string
+		least    float64
+	}{{"2026-10-01", "2027-02-28", 100}, {"2026-12-07", "2026-12-13", 20}} {
+		compareMeetingReport(t, s, h, days.from, days.to, days.least)
+	}
+}
+
+func compareMeetingReport(t *testing.T, s *store, h *testHost, from, to string, least float64) {
+	t.Helper()
 	got, _ := h.call("GET", "/api/reports/meetings?from="+from+"&to="+to, h.login("bob@example.com"), nil, 200)
 	type sum struct{ meetings, minutes, people float64 }
 	direct, weeks := map[string]*sum{}, map[string]float64{}
@@ -122,7 +131,7 @@ WHERE o.busy=1 AND o.all_day=0 AND e.event_type NOT IN ('focus','outOfOffice') A
 		}
 	}
 	total := obj(got["total"])
-	check(t, meetings > 100 && total["meetings"] == meetings && total["minutes"] == minutes, "the total is the sum of the rows")
+	check(t, meetings > least && total["meetings"] == meetings && total["minutes"] == minutes, "the total is the sum of the rows")
 	for week, want := range weeks {
 		check(t, byWeek[week] == want, "the week "+week)
 	}

@@ -303,55 +303,56 @@ The editor also copies these: `LeaveGuard` in `Main` (`LinkClicked`, `GuardMsg`,
 
 ### Speed at the full size (N22)
 
-`node scripts/perf.mjs` seeds the full company in a temporary folder, starts the server on it and asks each address seven times over HTTP; `--small` tries the script and `--no-fail` always ends with 0. Measured 24 December 2026 at all within budget, on a development machine that ran other builds at the same time:
+`node scripts/perf.mjs` seeds the full company in a temporary folder, starts the server on it and asks each address seven times over HTTP; `--small` tries the script and `--no-fail` always ends with 0. Measured late on 24 December 2026, all within budget, on a development machine with little else to do (26 to 69 % of the processor in use, seeding included):
 
 | Request | Median (slowest), ms | Budget, ms |
 | --- | --- | --- |
-| server start on an existing database (first start with seeding: 43.7 s) | 106 | 2000 |
-| sign-in request | 137 | 1000 |
-| events, page 1 (1123 rows) | 69 (76) | 100 |
-| events, last page | 59 (67) | 250 |
-| events, with q=plan | 56 (69) | 250 |
-| people, page 1 (5006 rows) | 4 (5) | 100 |
-| people, last page | 8 (10) | 250 |
-| people, with q=an | 10 (13) | 250 |
-| rooms, page 1 (80 rows) | 14 (17) | 100 |
-| rooms, last page | 16 (17) | 250 |
-| rooms, with q=oslo | 3 (3) | 250 |
-| invitations, page 1 (6 rows) | 12 (13) | 100 |
-| invitations, last page | 10 (13) | 250 |
-| invitations, with q=plan | 5 (7) | 250 |
-| room requests, page 1 (12 rows) | 17 (18) | 100 |
-| room requests, last page | 16 (20) | 250 |
-| room requests, with q=plan | 3 (4) | 250 |
-| notifications, page 1 (0 rows) | 2 (2) | 100 |
-| notifications, last page | 2 (2) | 250 |
-| notifications, with q=plan | 2 (2) | 250 |
-| audit log, page 1 (20000 rows) | 11 (14) | 100 |
-| audit log, last page | 12 (15) | 250 |
-| audit log, with q=ada | 65 (67) | 250 |
-| calendar, a week of 40 calendars (11 of them listed) | 19 (21) | 100 |
-| calendar, a month of them | 61 (66) | 200 |
-| free/busy, 8 people for 14 days | 19 (25) | 150 |
-| suggested times for 8 people | 10 (13) | 300 |
-| rooms board, one day | 12 (14) | 100 |
-| Google-shaped range, one week | 14 (36) | 150 |
-| search "plan" | 64 (73) | 250 |
-| meeting report, 366 days | 441 (713) | 500 |
-| room report, 12 weeks | 139 (387) | 300 |
-| workplace | 41 (42) | 300 |
-| changes poll | 4 (6) | 100 |
-| Google-shaped write | 24 (37) | 150 |
-| write of a weekday series | 53 (297) | 150 |
+| server start on an existing database (first start with seeding: 45.7 s) | 121 | 2000 |
+| sign-in request | 107 | 1000 |
+| events, page 1 (1131 rows) | 29 (33) | 100 |
+| events, last page | 27 (33) | 250 |
+| events, with q=plan | 25 (28) | 250 |
+| people, page 1 (5006 rows) | 2 (2) | 100 |
+| people, last page | 4 (5) | 250 |
+| people, with q=an | 6 (6) | 250 |
+| rooms, page 1 (80 rows) | 6 (6) | 100 |
+| rooms, last page | 6 (7) | 250 |
+| rooms, with q=oslo | 1 (2) | 250 |
+| invitations, page 1 (6 rows) | 4 (5) | 100 |
+| invitations, last page | 4 (5) | 250 |
+| invitations, with q=plan | 3 (5) | 250 |
+| room requests, page 1 (12 rows) | 7 (7) | 100 |
+| room requests, last page | 7 (8) | 250 |
+| room requests, with q=plan | 2 (3) | 250 |
+| notifications, page 1 (0 rows) | 1 (1) | 100 |
+| notifications, last page | 1 (1) | 250 |
+| notifications, with q=plan | 1 (1) | 250 |
+| audit log, page 1 (20000 rows) | 6 (9) | 100 |
+| audit log, last page | 7 (7) | 250 |
+| audit log, with q=ada | 25 (28) | 250 |
+| calendar, a week of 40 calendars (11 of them listed) | 7 (9) | 100 |
+| calendar, a month of them | 26 (42) | 200 |
+| team day | 8 (10) | 150 |
+| free/busy, 8 people for 14 days | 7 (8) | 150 |
+| suggested times for 8 people | 4 (4) | 300 |
+| rooms board, one day | 6 (6) | 100 |
+| Google-shaped range, one week | 6 (14) | 150 |
+| search "plan" | 26 (27) | 250 |
+| meeting report, 366 days | 104 (113) | 500 |
+| room report, 12 weeks | 142 (148) | 300 |
+| workplace | 36 (48) | 300 |
+| changes poll | 5 (6) | 100 |
+| Google-shaped write | 30 (38) | 150 |
+| write of a weekday series | 57 (191) | 150 |
 
-The report on 366 days joins every meeting of a year. Its query alone took 290 ms when the machine was quiet and up to 700 ms when it was not, so measure it on an idle machine before you judge it.
+The report on 366 days joins every meeting of a year. Run on the same database, its query varied by a factor of three with what else the machine did, so measure it on an idle machine before you judge it.
 
 `server/perf_test.go` holds wider limits at the same size (`go test ./server -run 'TestListBudgets|TestOccurrenceRangeBudget|TestLegacyWriteBudget|TestDefaultListsUseIndexes'`, about a minute; skipped with `-short`). `TestDefaultListsUseIndexes` asks SQLite for the plan of the first page of every list and refuses one that reads a table of more than 1 000 rows without an index. Set `CALENDAR_PERF_DB=<file>` to seed once and use the file again while you work on a query.
 
-On 24 December, after N23, the script was run twice more while other jobs kept the machine busy (seeding took 98 s, against 43.7 s for
-the table). Everything was within budget but the meeting report (884 to 998 ms) and the room report (319 to 327 ms); in the first of the two also the
-month of calendars (231 ms) and the weekday series (172 ms). The code of the reports had not changed since the table was made, so read
-those as the machine, not as proof: they have not been confirmed on an idle one.
+Earlier that day, under load, the meeting report took 581 to 998 ms (budget 500) and the room report up to 422 ms (budget 300). The meeting
+report counted the guests of every meeting the company has; it now counts only those of meetings that reach into the range, which
+took that step from 158 to 45 ms (best of 15). The rest of the difference to the table is the machine. The room report
+is unchanged: it is within budget on a calm machine and can go over it on a busy one.
 
 ### Against the bar
 
@@ -367,7 +368,7 @@ Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 | Go tests | 60+, coverage 70 % | 219, coverage 84.6 % (all of them, without `-short`, 194 s) | `go test ./server -cover` |
 | elm-test cases | 15+ | 152 | `npm run test:elm` |
 | Browser cases | 22+ | 123 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
-| Performance | the budgets of the plan | within budget in the table above; two reports not confirmed since | `node scripts/perf.mjs` |
+| Performance | the budgets of the plan | all within budget in the table above, on a calm machine | `node scripts/perf.mjs` |
 | Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
 

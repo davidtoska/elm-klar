@@ -97,14 +97,17 @@ func average(sum, count int64) float64 {
 	return oneDecimal(float64(sum) / float64(count))
 }
 
+// The parameters are the widened range (?1, ?2) and the first and last local date (?3, ?4). Only
+// events that reach into the range are counted for guests: until_utc is the end of the last date
+// of a single event, and has no end for a series.
 const meetingLoadSQL = `WITH m AS MATERIALIZED (
  SELECT e.calendar_id,e.id,COALESCE(w.department,'') AS department,(e.rrule<>'' OR e.series_id<>'') AS repeating,
   (SELECT COUNT(*) FROM event_attendees a WHERE a.calendar_id=e.calendar_id AND a.event_id=e.id AND a.is_resource=0 AND a.email<>e.organizer) AS guests
  FROM events e LEFT JOIN work_employees w ON w.email=e.organizer
- WHERE e.all_day=0 AND e.event_type NOT IN ('focus','outOfOffice') AND e.attendee_count>0)
+ WHERE e.start_utc<?2 AND e.until_utc>=?1 AND e.all_day=0 AND e.event_type NOT IN ('focus','outOfOffice') AND e.attendee_count>0)
 SELECT m.department,o.local_date,COUNT(*),SUM(o.end_utc-o.start_utc),SUM(m.repeating),SUM(m.guests+1)
 FROM occurrences o CROSS JOIN m ON m.calendar_id=o.calendar_id AND m.id=o.event_id
-WHERE o.start_utc>=? AND o.start_utc<? AND o.local_date BETWEEN ? AND ? AND o.busy=1 AND o.all_day=0 AND m.guests>0
+WHERE o.start_utc>=?1 AND o.start_utc<?2 AND o.local_date BETWEEN ?3 AND ?4 AND o.busy=1 AND o.all_day=0 AND m.guests>0
 GROUP BY 1,2`
 
 func meetingsReportOf(c *Ctx) (*meetingsReport, error) {
