@@ -1987,7 +1987,7 @@ Rules for every slice:
   (one source list); klar-lint reports no `shortcut-without-listen` and no
   `opener-without-id`; no sideways scroll at 390 px on the ten main routes; the report
   lists each string changed. (150 / 500 / 300)
-- [ ] **S24 Hardening, speed, tour, the bar** (opus, see "Model" above; needs S23).
+- [x] 38e4c228 (T1, perf.mjs, 3 perf tests; over budget: grade approvals, main.js 7.4 MB, seed time on a busy machine, see README) **S24 Hardening, speed, tour, the bar** (opus, see "Model" above; needs S23).
   Work: embedded files and the header set (COMMON 1.16) if not complete; `perf_test.go`
   (`TestDefaultListsUseIndexes`, `TestListBudgets`); `scripts/perf.mjs`; every index of
   3.1 checked against the queries; file-size splits; the journey T1 and the README's
