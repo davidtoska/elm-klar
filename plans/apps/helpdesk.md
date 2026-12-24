@@ -1869,7 +1869,7 @@ Done:
   draft and the table.
   Check: `-run 'TestRecalculate|TestHoliday'`; pattern `J15`.
 
-- [ ] S37 Organisation page and form. Tier 2. Model: sonnet. Needs: S21.
+- [x] S37 (a88b0578) Organisation page and form. Tier 2. Model: sonnet. Needs: S21.
   Goal: screen 12.
   Server: organisation detail (tiles, 12-month counts, contacts, open tickets); update
   with `slaPlanChanges` and the re-plan of active tickets.
