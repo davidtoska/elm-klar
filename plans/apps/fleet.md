@@ -2025,7 +2025,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
 
 ### Depth (reached only after F32; every open D slice is cut Sat 19 Dec 20:00, see the rules above)
 
-- [x] HASHD1 (check and close-out for the driver and for a dispatcher, 5 Go tests, browser-closeout 4/4) **D1 Route start and close-out** (sonnet; needs: F13; F27 for the work order page)
+- [x] 0f4ee253 (check and close-out for the driver and for a dispatcher, 5 Go tests, browser-closeout 4/4) **D1 Route start and close-out** (sonnet; needs: F13; F27 for the work order page)
   Goal: starting and finishing a route are flows, and the driver's findings reach the workshop.
   Server: migration `closeout` (the two tables of section 3), `closeout.go`: vehicle check
   (`checkMissing` on `out`; "not safe to drive" refuses the start, opens `vehicleBreakdown`,
@@ -2041,7 +2041,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   in section 1 and the README includes the check.
   Must not touch: seeded ids.
 
-- [ ] **D2 Breakdown, rescue and the driver's notices** (sonnet; needs: F14)
+- [x] HASHD2 (report, rescue with a suggested route per stop, notices, offline queue; 3 Go tests, browser-rescue 2/2, J7 offline) **D2 Breakdown, rescue and the driver's notices** (sonnet; needs: F14)
   Goal: the rest of 5.4.
   Server: `POST /api/my/route/problem`, `/routes/{id}/problem`, the `rescue` resolution (a
   `split` of all remaining stops over one or more routes), `driver_seen_version` and `seen`.

@@ -37,6 +37,11 @@ async function pressMatching(selector, pattern) {
 }
 
 const mySheet = async cookie => (await api(server.url, cookie, 'GET', '/api/my/route')).body;
+async function shot(name) {
+  if (!process.env.FLEET_SHOTS) return;
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+  fs.writeFileSync(path.join(process.env.FLEET_SHOTS, name + '.png'), Buffer.from(data, 'base64'));
+}
 const noSideways = () => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1');
 
 test('J7 run sheet: arrive, photo, cash and the code, a wrong code is refused on its field, the right one delivers', { timeout: 180000 }, async () => {
@@ -88,6 +93,36 @@ test('J7 run sheet: arrive, photo, cash and the code, a wrong code is refused on
   const after = await mySheet(cookie);
   assert.equal(after.stops.find(s => s.id === next.id).status, 'delivered');
   assert.equal(after.stops.find(s => s.id === next.id).codCollectedMinor, 125000);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('J7 offline: arrive and deliver without a network, the recording waits and reaches the server once', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ola);
+  const next = (await mySheet(cookie)).stops.find(s => s.status === 'pending');
+  await goto(page, server.url + `/my-route/stops/${next.id}`);
+  await page.wait('!!document.querySelector("#arrive")', 'the stop page');
+  const network = offline => page.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await page.send('Network.enable');
+  await network(true);
+  await page.click('#arrive');
+  await page.wait('!!document.querySelector("#record-stop")', 'the result form without a network');
+  await pressMatching('label, [role=radio]', /Not delivered/);
+  await pressMatching('label, [role=radio]', /Nobody at the address/);
+  await page.click('#record-stop');
+  await page.wait('location.pathname === "/my-route" && !!document.querySelector("#waiting-to-send")', 'the waiting recording on the run sheet');
+  await see(page, 'Kept here and sent when you are online: ' + next.orderNumber);
+  assert.ok(await noSideways());
+  assert.deepEqual(await checkPage(page), []);
+  await shot('d2-waiting-390');
+  assert.equal((await mySheet(cookie)).stops.find(s => s.id === next.id).status, 'pending', 'the server has heard nothing');
+  await network(false);
+  await page.wait('!!document.querySelector("#send-now") && document.querySelector("#send-now").getAttribute("aria-busy") !== "true"', 'Send now to be ready');
+  await page.click('#send-now');
+  await page.wait('!document.querySelector("#waiting-to-send")', 'the queue to be empty');
+  assert.equal((await mySheet(cookie)).stops.find(s => s.id === next.id).status, 'failed');
+  const dana = await apiSignIn(server.url, people.dana);
+  const trail = (await api(server.url, dana, 'GET', `/api/orders/${next.orderId}`)).body;
+  assert.equal(trail.exceptions.filter(e => e.kind === 'failedDelivery').length, 1, 'the stop is recorded once');
   assert.deepEqual(problems(page, refusals), []);
 });
 

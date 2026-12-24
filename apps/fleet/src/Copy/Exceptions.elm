@@ -2,8 +2,10 @@ module Copy.Exceptions exposing
     ( ackAll
     , ackAllDone
     , clock
+    , freeRoom
     , kind
     , queueLabel
+    , remaining
     , resolutionName
     , resolved
     , severity
@@ -17,6 +19,7 @@ short labels by name; an unknown name answers itself, so a missing text shows in
 -}
 
 import Copy exposing (pick)
+import Copy.Routes as Routes
 import Klar.Locale exposing (Locale)
 
 
@@ -99,6 +102,18 @@ status locale code =
             other
 
 
+{-| A route that can take stops: where it stands and what it has room for.
+-}
+freeRoom : Locale -> String -> String -> String
+freeRoom locale routeStatus free =
+    Routes.statusName locale routeStatus ++ ", " ++ pick locale (free ++ " ledig") (free ++ " free")
+
+
+remaining : Locale -> Int -> String -> String -> String
+remaining locale seq order recipient =
+    pick locale "Stopp " "Stop " ++ String.fromInt seq ++ ": " ++ order ++ ", " ++ recipient
+
+
 resolutionName : Locale -> String -> String
 resolutionName locale code =
     case code of
@@ -122,6 +137,9 @@ resolutionName locale code =
 
         "reassign" ->
             pick locale "Bytt mannskap" "Change crew"
+
+        "rescue" ->
+            pick locale "Overfør stoppene" "Hand over the stops"
 
         "cancelRoute" ->
             pick locale "Avlys ruten" "Cancel the route"
@@ -242,6 +260,27 @@ word locale name =
 
         "note" ->
             pick locale "Notat" "Note"
+
+        "rescueHint" ->
+            pick locale "Kjøretøyene møtes, og varene flyttes. Hvert stopp har fått ruten med minst ekstra kjøring som ikke bryter en regel." "The vehicles meet and the goods change hands. Each stop has the route with the least extra driving that breaks no rule."
+
+        "rescueNone" ->
+            pick locale "Ingen rute kan ta stoppet uten å bryte en regel" "No route can take this stop without breaking a rule"
+
+        "rescueBack" ->
+            pick locale "Tilbake til depotet" "Back to the depot"
+
+        "rescueBackText" ->
+            pick locale "Ordren blir ny igjen og venter i dagsplanen" "The order is new again and waits in the day plan"
+
+        "rescueAll" ->
+            pick locale "Rute som tar alle stoppene" "Route that takes all the stops"
+
+        "cooledVehicle" ->
+            pick locale "kjølebil" "refrigerated"
+
+        "cooled" ->
+            pick locale "kjølevarer" "chilled"
 
         "target" ->
             pick locale "Rute som tar stoppet" "Route that takes the stop"

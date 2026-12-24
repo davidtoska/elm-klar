@@ -23,6 +23,7 @@ Instants are Unix milliseconds on the wire and `Time.Posix` here.
 
 import Api
 import Api.Orders as Orders
+import Api.Problem as Problem
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Time
@@ -136,6 +137,8 @@ type alias Detail =
     , stops : List Stop
     , plan : Plan
     , trail : List Orders.Trail
+    , problem : String
+    , unseen : List Problem.Change
     }
 
 
@@ -213,11 +216,13 @@ statusBody to version =
 
 decoder : Decoder Detail
 decoder =
-    D.map4 Detail
+    D.map6 Detail
         rowDecoder
         (D.field "stops" (D.list stopDecoder))
         (D.field "plan" planDecoder)
         (D.field "trail" (D.list Orders.trailDecoder))
+        (D.field "problem" D.string)
+        (D.field "unseen" (D.list Problem.changeDecoder))
 
 
 rowDecoder : Decoder Row

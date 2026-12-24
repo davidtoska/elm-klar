@@ -65,6 +65,16 @@ The navigation is built from permissions: an entry shows only with its read perm
     when it is closed out (409 `closeoutMissing`), and a route is closed out once. The route page shows both under "Check
     and close-out". The ticker, the day roll and the seed write them for simulated drivers.
 
+18. built (D2, 24 Dec 2026): Breakdown and the driver's notices. "Report a problem" (the vehicle broke down, accident,
+    cannot continue with a note) on the run sheet and on the page of a route that is out opens `vehicleBreakdown`; a second
+    report adds to it. Resolution `rescue` ("Hand over the stops"): every remaining stop gets another route of the day, or
+    goes back to the depot (the order is new again); the engine suggests the route with the least extra driving that breaks no
+    hard rule, and refuses the whole rescue when a target would break one. In a rescue the vehicles meet, so a route that is out
+    may take deliveries. When dispatch changes a route that is out, the run sheet shows "Your route changed" with each change
+    until the driver presses Seen, and the route page says "Not yet seen by the driver"; a change that is undone disappears.
+    An arrival or a result without a network is kept on the page with its Idempotency-Key and sent in order when the run sheet
+    answers, every 15 seconds, or by "Send now"; a refused one says why. Closing the tab loses what is not sent.
+
 16. built (F32): Command palette, keys and search. `Mod+K` or the search field of the top bar opens the palette: hits of
     `GET /api/search` (from two characters), "Go to" (the navigation of the role), "Create", "Actions" (language, mode,
     density, live updates, help, sign out) and the last five records. Keys: `g` then `o` orders, `p` plan for tomorrow, `d`

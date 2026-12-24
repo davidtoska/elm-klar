@@ -356,3 +356,16 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
   from the board when the driver has no account, which is most drivers of the demo.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
+
+## D2 Breakdown, rescue and the driver's notices (24 Dec 2026)
+
+- Differs from the plan: the rescue is a form in the exception pane, not the Move stops dialog. That dialog moves to one
+  route; a real rescue needs several, and with the demo's rules (chilled goods, the length of the day) one route could never
+  take them all. The engine fills the form, and "Back to the depot" takes what nobody can.
+- `driver_seen_version` alone could not say what changed, and the driver's own check and close-out bump the version too. The
+  route keeps the sequence the driver last saw, from the first change until Seen.
+- A refusal now says the rule in words ("chilled goods need a refrigerated vehicle (coldChain)"), not only its code.
+- KLAR: no gap for the queue of unsent recordings; it is an application module (`src/Outbox.elm`). It is not kept over a
+  reload, because the app has no storage port of its own.
+- KLAR GAP: `StateMachine` lets a long transition name run out of its box at 1280 px with six states ("Cancel the route →
+  Cancelled" covers the next box on the route page).

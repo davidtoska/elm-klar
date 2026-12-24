@@ -9,17 +9,19 @@ import (
 // code). It never carries the delivery code: only `codeRequired`.
 
 type myRoute struct {
-	ID         int64  `json:"id"`
-	Code       string `json:"code"`
-	PlannedOn  string `json:"plannedOn"`
-	Status     string `json:"status"`
-	Version    int    `json:"version"`
-	DepartsAt  int64  `json:"departsAt"`
-	Plate      string `json:"plate"`
-	StopsTotal int    `json:"stopsTotal"`
-	StopsDone  int    `json:"stopsDone"`
-	CheckState string `json:"checkState"`
-	ClosedOut  bool   `json:"closedOut"`
+	ID         int64         `json:"id"`
+	Code       string        `json:"code"`
+	PlannedOn  string        `json:"plannedOn"`
+	Status     string        `json:"status"`
+	Version    int           `json:"version"`
+	DepartsAt  int64         `json:"departsAt"`
+	Plate      string        `json:"plate"`
+	StopsTotal int           `json:"stopsTotal"`
+	StopsDone  int           `json:"stopsDone"`
+	CheckState string        `json:"checkState"`
+	ClosedOut  bool          `json:"closedOut"`
+	Problem    string        `json:"problem"` // the number of the reported breakdown while it is unresolved
+	Changes    []routeChange `json:"changes"` // what dispatch changed and the driver has not seen
 }
 
 type myStop struct {
@@ -134,6 +136,12 @@ func (s *Server) myRouteOf(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if r.CheckState, err = c.checkState(r.ID, r.Status); err != nil {
+		return nil, err
+	}
+	if r.Problem, err = openBreakdown(c.db, r.ID); err != nil {
+		return nil, err
+	}
+	if r.Changes, err = unseenChanges(c.db, r.ID); err != nil {
 		return nil, err
 	}
 	r.DepartsAt = millis(departs)

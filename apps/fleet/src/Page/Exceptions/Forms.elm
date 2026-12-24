@@ -23,6 +23,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.TimePicker as TimePicker
+import Page.Exceptions.Rescue as Rescue
 
 
 type alias Model =
@@ -35,6 +36,7 @@ type alias Model =
     , driver : Select.State Int
     , vehicle : Select.State Int
     , amount : String
+    , rescue : Rescue.Model
     , fields : Dict String String
     }
 
@@ -49,6 +51,7 @@ type Msg
     | DriverMsg (Select.Msg Int)
     | VehicleMsg (Select.Msg Int)
     | AmountInput String
+    | RescueMsg Rescue.Msg
 
 
 init : Model
@@ -62,6 +65,7 @@ init =
     , driver = Select.init "exception-driver"
     , vehicle = Select.init "exception-vehicle"
     , amount = ""
+    , rescue = Rescue.init []
     , fields = Dict.empty
     }
 
@@ -90,6 +94,7 @@ reset ctx detail =
                 Just detail.default
         , dueOn = DatePicker.setValue (Just tomorrow) init.dueOn
         , from = TimePicker.setValue (Just (TimePicker.fromMinutes from)) init.from
+        , rescue = Rescue.init detail.remaining
         , to = TimePicker.setValue (Just (TimePicker.fromMinutes to)) init.to
     }
 
@@ -119,6 +124,9 @@ update msg model =
 
         AmountInput text ->
             ( clean { model | amount = text }, Cmd.none )
+
+        RescueMsg inner ->
+            Rescue.update inner model.rescue |> Tuple.mapBoth (\s -> clean { model | rescue = s }) (Cmd.map RescueMsg)
 
         DueMsg inner ->
             DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> clean { model | dueOn = s }) (Cmd.map DueMsg)
@@ -181,6 +189,9 @@ ready model =
         Just "moveStop" ->
             Select.value model.target /= Nothing
 
+        Just "rescue" ->
+            Rescue.ready model.rescue
+
         Just "reassign" ->
             Select.value model.driver /= Nothing || Select.value model.vehicle /= Nothing
 
@@ -212,6 +223,9 @@ body version model =
 
                     "moveStop" ->
                         optionalId model.target "routeId"
+
+                    "rescue" ->
+                        [ ( "moves", Rescue.moves model.rescue ) ]
 
                     "reassign" ->
                         optionalId model.driver "driverId" ++ optionalId model.vehicle "vehicleId"
@@ -386,6 +400,9 @@ view ctx detail model =
                         Nothing ->
                             Html.text ""
                     ]
+
+                Just "rescue" ->
+                    List.map (Html.map RescueMsg) (Rescue.view ctx detail.remaining detail.targets (error "moves") model.rescue)
 
                 Just "cancelRoute" ->
                     [ Text.paragraph (Words.word locale "cancelHint") ]

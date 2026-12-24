@@ -73,6 +73,9 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/customers/{id}/deactivate": true,
 	// the run sheet of F13 is hit by stops_test.go
 	"POST /api/stops/{id}/arrive":    true,
+	"POST /api/my/route/seen":        true, // driver_notice_test.go
+	"POST /api/my/route/problem":     true,
+	"POST /api/routes/{id}/problem":  true,
 	"POST /api/my/route/check":       true, // closeout_test.go
 	"POST /api/routes/{id}/check":    true,
 	"POST /api/routes/{id}/closeout": true,

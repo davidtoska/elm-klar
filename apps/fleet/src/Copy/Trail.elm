@@ -168,6 +168,8 @@ phrases =
     , ( "Took an order off route ", "Tok en ordre av rute " )
     , ( "Deleted draft route ", "Slettet ruteutkast " )
     , ( "Checked the vehicle of route ", "Kontrollerte kjøretøyet på rute " )
+    , ( "Reported a problem on route ", "Meldte et problem på rute " )
+    , ( "Saw the changes of route ", "Så endringene på rute " )
     , ( "Closed out route ", "Gjorde opp rute " )
     , ( "Route ", "Rute " )
     , ( "Created customer ", "Opprettet kunde " )

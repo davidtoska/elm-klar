@@ -168,9 +168,11 @@ type routeStop struct {
 
 type routeDetailAnswer struct {
 	routeRow
-	Stops []routeStop  `json:"stops"`
-	Plan  planAnswer   `json:"plan"`
-	Trail []auditEntry `json:"trail"`
+	Stops   []routeStop   `json:"stops"`
+	Plan    planAnswer    `json:"plan"`
+	Trail   []auditEntry  `json:"trail"`
+	Problem string        `json:"problem"`
+	Unseen  []routeChange `json:"unseen"` // changes the driver has not seen
 }
 
 // routeDetail is GET /api/routes/{id}: the route and its stops as stored, the plan computed now
@@ -232,6 +234,12 @@ func (c *Ctx) routeDetailOf(id int64) (any, error) {
 	}
 	rows.Close()
 	if out.Plan, err = routePlan(c.db, id); err != nil {
+		return nil, err
+	}
+	if out.Problem, err = openBreakdown(c.db, id); err != nil {
+		return nil, err
+	}
+	if out.Unseen, err = unseenChanges(c.db, id); err != nil {
 		return nil, err
 	}
 	if out.Trail, err = c.trailOf("route", id); err != nil {

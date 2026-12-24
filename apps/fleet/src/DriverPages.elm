@@ -7,11 +7,12 @@ address to go to when a stop is recorded.
 -}
 
 import Api exposing (Failure)
-import Api.Driver as Driver exposing (Sheet)
+import Api.Driver as Driver exposing (Sheet, Stop)
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.CloseOut as CloseOutWords
 import Copy.Driver as Words
+import Copy.Problem as ProblemWords
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -21,6 +22,7 @@ import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Theme as Theme
+import Outbox
 import Page.CloseOut as CloseOut
 import Page.MyCheck as MyCheck
 import Page.MyRoute as MyRoute
@@ -28,6 +30,7 @@ import Page.MyStop as MyStop
 import Page.NotFound as NotFound
 import Route exposing (Route)
 import Ui
+import Ui.ReportProblem as ReportProblem
 
 
 type alias Model =
@@ -44,6 +47,9 @@ type alias Model =
     , problem : Maybe Failure
     , attempt : Ui.Attempt
     , moves : Int
+    , outbox : Outbox.Model
+    , report : ReportProblem.Model
+    , seeing : Bool
     }
 
 
@@ -55,11 +61,17 @@ type Msg
     | CloseOutMsg CloseOut.Msg
     | Move String
     | Moved String (Result Failure ())
+    | OutboxMsg Outbox.Msg
+    | SendNow
+    | DismissRefused
+    | ReportMsg ReportProblem.Msg
+    | Seen
+    | SeenAnswer (Result Failure ())
 
 
 init : Model
 init =
-    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0 }
+    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False }
 
 
 load : Cmd Msg
@@ -73,7 +85,7 @@ enter : String -> Route -> Model -> ( Model, Cmd Msg )
 enter seed route before =
     let
         model =
-            { before | seed = seed, route = route, problem = Nothing, check = Nothing, closeOut = Nothing }
+            { before | seed = seed, route = route, problem = Nothing, check = Nothing, closeOut = Nothing, report = ReportProblem.init seed "/api/my/route/problem" }
 
         open =
             case route of
@@ -139,18 +151,30 @@ failure msg =
         Moved _ (Err f) ->
             Just f
 
+        SeenAnswer (Err f) ->
+            Just f
+
+        OutboxMsg inner ->
+            Outbox.failure inner
+
+        ReportMsg inner ->
+            ReportProblem.failure inner
+
         _ ->
             Nothing
 
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    case model.stop of
-        Just stop ->
-            Sub.map StopMsg (MyStop.subscriptions stop)
+    Sub.batch
+        [ Sub.map OutboxMsg (Outbox.subscriptions model.outbox)
+        , case model.stop of
+            Just stop ->
+                Sub.map StopMsg (MyStop.subscriptions stop)
 
-        Nothing ->
-            Sub.none
+            Nothing ->
+                Sub.none
+        ]
 
 
 {-| The third part is an address to go to (after a recorded stop), with the text to show there.
@@ -160,15 +184,18 @@ update seed ctx msg model =
     case msg of
         Got (Ok answer) ->
             let
+                ( outbox, sending ) =
+                    Outbox.flush model.outbox
+
                 opened =
-                    openStop seed { model | sheet = Remote.Loaded answer }
+                    openStop seed { model | outbox = outbox, sheet = Remote.Loaded (Maybe.map (Outbox.apply model.outbox) answer) }
             in
             case ( model.route, model.closeOut, answer ) of
                 ( Route.MyCloseOut, Nothing, Just sheet ) ->
-                    openCloseOut sheet.route.id opened |> (\( next, cmd ) -> ( next, cmd, Nothing ))
+                    openCloseOut sheet.route.id opened |> (\( next, cmd ) -> ( next, Cmd.batch [ cmd, Cmd.map OutboxMsg sending ], Nothing ))
 
                 _ ->
-                    ( opened, Cmd.none, Nothing )
+                    ( opened, Cmd.map OutboxMsg sending, Nothing )
 
         Got (Err f) ->
             if f.status == 404 then
@@ -248,25 +275,149 @@ update seed ctx msg model =
         Moved _ (Err f) ->
             ( { model | moving = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt, sheet = Remote.refresh model.sheet }, load, Nothing )
 
+        OutboxMsg inner ->
+            let
+                ( outbox, cmd, answered ) =
+                    Outbox.update inner model.outbox
+
+                next =
+                    { model | outbox = outbox }
+            in
+            case answered of
+                Just stop ->
+                    ( { next | stop = Maybe.map (MyStop.sync stop) next.stop, sheet = replaceStop stop next.sheet, flash = Nothing }
+                    , Cmd.batch
+                        [ Cmd.map OutboxMsg cmd
+                        , if Outbox.empty outbox then
+                            load
+
+                          else
+                            Cmd.none
+                        ]
+                    , Nothing
+                    )
+
+                Nothing ->
+                    ( next, Cmd.map OutboxMsg cmd, Nothing )
+
+        SendNow ->
+            Outbox.flush model.outbox |> (\( outbox, cmd ) -> ( { model | outbox = outbox }, Cmd.map OutboxMsg cmd, Nothing ))
+
+        DismissRefused ->
+            ( { model | outbox = Outbox.dismiss model.outbox }, Cmd.none, Nothing )
+
+        ReportMsg inner ->
+            let
+                ( report, cmd ) =
+                    ReportProblem.update inner model.report
+            in
+            if ReportProblem.sent inner then
+                ( { model | report = report, sheet = Remote.refresh model.sheet, flash = Nothing }, Cmd.batch [ Cmd.map ReportMsg cmd, load ], Nothing )
+
+            else
+                ( { model | report = report }, Cmd.map ReportMsg cmd, Nothing )
+
+        Seen ->
+            case ( model.seeing, Remote.toMaybe model.sheet |> Maybe.andThen identity ) of
+                ( False, Just sheet ) ->
+                    ( { model | seeing = True, problem = Nothing }
+                    , Api.send "POST"
+                        "/api/my/route/seen"
+                        (Just (model.seed ++ "-seen-" ++ String.fromInt sheet.route.version))
+                        (Just (E.object [ ( "version", E.int sheet.route.version ) ]))
+                        (D.succeed ())
+                        SeenAnswer
+                    , Nothing
+                    )
+
+                _ ->
+                    ( model, Cmd.none, Nothing )
+
+        SeenAnswer (Ok ()) ->
+            ( { model | seeing = False, sheet = Remote.refresh model.sheet }, load, Nothing )
+
+        SeenAnswer (Err f) ->
+            ( { model
+                | seeing = False
+                , problem =
+                    if f.code == "conflict" then
+                        Nothing
+
+                    else
+                        Just f
+                , sheet = Remote.refresh model.sheet
+              }
+            , load
+            , Nothing
+            )
+
         StopMsg inner ->
             case model.stop of
                 Just page ->
-                    let
-                        ( next, cmd ) =
-                            MyStop.update ctx inner page
-
-                        synced =
-                            { model | stop = Just next, sheet = Remote.settle model.sheet (Ok (Maybe.map (Driver.replaceStop (MyStop.stop next)) (Remote.toMaybe model.sheet |> Maybe.andThen identity))) }
-                    in
-                    case MyStop.recorded inner of
-                        Just done ->
-                            ( { synced | flash = Just (Words.recorded ctx.locale done.orderNumber done.status) }, Cmd.map StopMsg cmd, Just (Route.toPath Route.MyRoute) )
+                    case MyStop.unsent inner page of
+                        Just item ->
+                            keepRecording ctx item page model
 
                         Nothing ->
-                            ( synced, Cmd.map StopMsg cmd, Nothing )
+                            stopStep ctx inner page model
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
+
+
+{-| A recording that met no network goes to the outbox: an arrival lets the driver go on with the
+stop, an outcome leads back to the run sheet.
+-}
+keepRecording : Context -> { action : String, key : String, body : String } -> MyStop.Model -> Model -> ( Model, Cmd Msg, Maybe String )
+keepRecording ctx item page model =
+    let
+        stop =
+            MyStop.stop page
+
+        kept =
+            { model
+                | outbox =
+                    Outbox.add
+                        { stopId = stop.id
+                        , orderNumber = stop.orderNumber
+                        , action = item.action
+                        , key = item.key
+                        , payload = D.decodeString D.value item.body |> Result.withDefault E.null
+                        }
+                        model.outbox
+            }
+    in
+    if item.action == "arrive" then
+        let
+            ( next, cmd ) =
+                MyStop.arriveHere ctx page
+        in
+        ( { kept | stop = Just next, sheet = replaceStop (MyStop.stop next) kept.sheet }, Cmd.map StopMsg cmd, Nothing )
+
+    else
+        ( { kept | flash = Nothing }, Cmd.none, Just (Route.toPath Route.MyRoute) )
+
+
+replaceStop : Stop -> Remote (Maybe Sheet) -> Remote (Maybe Sheet)
+replaceStop stop =
+    Remote.map (Maybe.map (Driver.replaceStop stop))
+
+
+stopStep : Context -> MyStop.Msg -> MyStop.Model -> Model -> ( Model, Cmd Msg, Maybe String )
+stopStep ctx inner page model =
+    let
+        ( next, cmd ) =
+            MyStop.update ctx inner page
+
+        synced =
+            { model | stop = Just next, sheet = Remote.settle model.sheet (Ok (Maybe.map (Driver.replaceStop (MyStop.stop next)) (Remote.toMaybe model.sheet |> Maybe.andThen identity))) }
+    in
+    case MyStop.recorded inner of
+        Just done ->
+            ( { synced | flash = Just (Words.recorded ctx.locale done.orderNumber done.status) }, Cmd.map StopMsg cmd, Just (Route.toPath Route.MyRoute) )
+
+        Nothing ->
+            ( synced, Cmd.map StopMsg cmd, Nothing )
 
 
 {-| Once the sheet is here, the stop page that was asked for gets its state from the stop on it.
@@ -277,7 +428,18 @@ openStop seed model =
         ( Just id, Nothing, Just sheet ) ->
             case List.filter (\s -> s.id == id) sheet.stops of
                 found :: _ ->
-                    { model | stop = Just (MyStop.init (seed ++ "-" ++ String.fromInt model.visits) found) }
+                    { model
+                        | stop =
+                            Just
+                                (MyStop.init (seed ++ "-" ++ String.fromInt model.visits) found
+                                    |> (if Outbox.holds model.outbox id then
+                                            MyStop.hold
+
+                                        else
+                                            identity
+                                       )
+                                )
+                    }
 
                 [] ->
                     model
@@ -347,7 +509,14 @@ view ctx route model =
         Route.MyStop _ ->
             case ( Remote.toMaybe model.sheet |> Maybe.andThen identity, model.stop ) of
                 ( Just sheet, Just stop ) ->
-                    MyStop.view ctx (sheet.route.status == "out") stop |> Html.map StopMsg
+                    if List.any (\i -> i.stopId == (MyStop.stop stop).id) (Outbox.waiting model.outbox) then
+                        Layout.stack [ Layout.gap 4 ]
+                            [ PageHeader.view [ PageHeader.title (Words.stopTitle ctx.locale (MyStop.stop stop).seq), PageHeader.backLink { href = "/my-route", label = Words.word ctx.locale "back" } ]
+                            , Alert.view [ Alert.tone Theme.Warning, Alert.id "stop-waiting", Alert.settings ctx.settings ] (ProblemWords.word ctx.locale "stopWaiting")
+                            ]
+
+                    else
+                        MyStop.view ctx (sheet.route.status == "out") stop |> Html.map StopMsg
 
                 ( Just _, Nothing ) ->
                     NotFound.view ctx
@@ -362,6 +531,20 @@ view ctx route model =
             Layout.stack [ Layout.gap 4 ]
                 (List.filterMap identity
                     [ Maybe.map (\text -> Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "stop-flash", Alert.settings ctx.settings ] text) model.flash
-                    , Just (MyRoute.view ctx { sheet = model.sheet, onReload = Reload, onMove = Move, moving = model.moving, problem = model.problem })
+                    , Just
+                        (MyRoute.view ctx
+                            { sheet = model.sheet
+                            , onReload = Reload
+                            , onMove = Move
+                            , moving = model.moving
+                            , problem = model.problem
+                            , outbox = model.outbox
+                            , onSendNow = SendNow
+                            , onDismiss = DismissRefused
+                            , onSeen = Seen
+                            , seeing = model.seeing
+                            , report = ReportProblem.view ctx model.report |> Html.map ReportMsg
+                            }
+                        )
                     ]
                 )

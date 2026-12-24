@@ -24,7 +24,7 @@ stopJson id status =
 
 sheetJson : String
 sheetJson =
-    "{\"route\":{\"id\":1,\"code\":\"OSL-261213-01\",\"plannedOn\":\"2026-12-13\",\"status\":\"out\",\"version\":3,\"departsAt\":0,\"plate\":\"EL 10001\",\"stopsTotal\":2,\"stopsDone\":0,\"checkState\":\"ok\",\"closedOut\":false},\"stops\":["
+    "{\"route\":{\"id\":1,\"code\":\"OSL-261213-01\",\"plannedOn\":\"2026-12-13\",\"status\":\"out\",\"version\":3,\"departsAt\":0,\"plate\":\"EL 10001\",\"stopsTotal\":2,\"stopsDone\":0,\"checkState\":\"ok\",\"closedOut\":false,\"problem\":\"\",\"changes\":[]},\"stops\":["
         ++ stopJson 1 "pending"
         ++ ","
         ++ stopJson 2 "pending"

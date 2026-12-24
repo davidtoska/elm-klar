@@ -1,4 +1,4 @@
-module Page.MyStop exposing (Model, Msg, failure, init, recorded, stop, subscriptions, update, view)
+module Page.MyStop exposing (Model, Msg, arriveHere, failure, hold, init, recorded, stop, subscriptions, sync, unsent, update, view)
 
 {-| One stop on the driver's run sheet (plan screen 27): arrive, then the outcome with what the
 order asks for: a photo and the recipient's name, the cash, the four-digit code the recipient
@@ -9,7 +9,6 @@ own field and the stop stays arrived.
 import Api exposing (Failure)
 import Api.Driver as Driver exposing (Outcome(..), Stop)
 import Api.Orders as Orders
-import Clock
 import Context exposing (Context)
 import Copy.Driver as Words
 import Copy.Failure as Failure
@@ -35,12 +34,13 @@ import Klar.PinInput as PinInput
 import Klar.Radio as Radio
 import Klar.Remote as Remote
 import Klar.Settings as Settings
-import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.MyRoute as MyRoute
+import Page.MyStop.Done as Done
+import Task
 import Time
 import Ui
 
@@ -69,6 +69,7 @@ type alias Model =
     , fields : Dict String String
     , attempt : Ui.Attempt
     , done : Bool
+    , held : Bool
     }
 
 
@@ -118,7 +119,61 @@ init seed s =
     , fields = Dict.empty
     , attempt = Nothing
     , done = False
+    , held = False
     }
+
+
+{-| The arrival of this stop waits for the network, so its outcome must wait behind it.
+-}
+hold : Model -> Model
+hold model =
+    { model | held = True }
+
+
+{-| The stop as the server has it, after a waiting recording was sent.
+-}
+sync : Stop -> Model -> Model
+sync s model =
+    if s.id == model.stop.id then
+        { model | stop = s, held = False }
+
+    else
+        model
+
+
+{-| What a recording that met no network needs to be sent later: the action and the body with the
+key of the first try. `model` is the page as it was when the answer came.
+-}
+unsent : Msg -> Model -> Maybe { action : String, key : String, body : String }
+unsent msg model =
+    let
+        keep action f =
+            if f.status == 0 then
+                Maybe.map (\a -> { action = action, key = a.key, body = a.body }) model.attempt
+
+            else
+                Nothing
+    in
+    case msg of
+        Arrived (Err f) ->
+            keep "arrive" f
+
+        Recorded (Err f) ->
+            keep "complete" f
+
+        _ ->
+            Nothing
+
+
+{-| The driver goes on as arrived although the server has not heard of it.
+-}
+arriveHere : Context -> Model -> ( Model, Cmd Msg )
+arriveHere ctx model =
+    let
+        s =
+            model.stop
+    in
+    update ctx (Arrived (Ok { s | status = "arrived", version = s.version + 1 })) (hold model)
 
 
 stop : Model -> Stop
@@ -337,7 +392,11 @@ write model action payload toMsg =
             Ui.attemptKey (model.seed ++ "-" ++ action ++ "-" ++ String.fromInt model.counter) model.attempt (E.encode 0 payload)
     in
     ( { model | busy = True, problem = Nothing, counter = model.counter + 1, attempt = attempt }
-    , Api.send "POST" ("/api/stops/" ++ String.fromInt model.stop.id ++ "/" ++ action) (Just key) (Just payload) Driver.stopDecoder toMsg
+    , if model.held then
+        Task.perform toMsg (Task.succeed (Err { status = 0, code = "network", message = "", fields = Dict.empty }))
+
+      else
+        Api.send "POST" ("/api/stops/" ++ String.fromInt model.stop.id ++ "/" ++ action) (Just key) (Just payload) Driver.stopDecoder toMsg
     )
 
 
@@ -479,7 +538,7 @@ view ctx routeOut model =
                         [ proofCard ctx model, recordCard ctx model ]
 
                     _ ->
-                        [ doneCard ctx model ]
+                        [ Done.view ctx s ]
                 ]
         )
 
@@ -722,33 +781,3 @@ lateBy ctx s =
 
         Nothing ->
             0
-
-
-doneCard : Context -> Model -> Html Msg
-doneCard ctx model =
-    let
-        s =
-            model.stop
-
-        completed =
-            case s.completedAt of
-                Just at ->
-                    [ Text.paragraph (Words.doneText ctx.locale (Settings.time ctx.settings at)) ]
-
-                Nothing ->
-                    []
-
-        reason =
-            if String.isEmpty s.failureReason then
-                []
-
-            else
-                [ Text.paragraph (Words.failureReason ctx.locale s.failureReason) ]
-    in
-    Card.view [ Card.title (Words.outcome ctx.locale s.status), Card.headingLevel 2, Card.id "stop-done" ]
-        (completed
-            ++ reason
-            ++ [ Text.caption (Clock.window s.windowFromMin s.windowToMin)
-               , ListItem.list [ ListItem.ariaLabel (Words.word ctx.locale "added"), ListItem.settings ctx.settings ] (List.map (\f -> ListItem.view [] f.filename) s.files)
-               ]
-        )

@@ -66,6 +66,7 @@ type Ctx struct {
 	w        http.ResponseWriter
 	s        *Server
 	auditErr error
+	handover bool // the goods change vehicles on the road (a rescue), so a route that is out takes deliveries
 }
 
 type handler func(c *Ctx) (any, error)

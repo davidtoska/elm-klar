@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy.CloseOut as CloseOutWords
 import Copy.Driver as Words
 import Copy.Failure as Failure
+import Copy.Problem as ProblemWords
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -27,13 +28,14 @@ import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Outbox
 import Route
 import Ui
 
 
 {-| `Nothing` inside a loaded answer is a driver without a route on the day.
 -}
-view : Context -> { sheet : Remote (Maybe Sheet), onReload : msg, onMove : String -> msg, moving : Bool, problem : Maybe Failure } -> Html msg
+view : Context -> Config msg -> Html msg
 view ctx config =
     Layout.stack [ Layout.gap 4 ]
         (PageHeader.view [ PageHeader.title (Words.myRoute ctx.locale) ]
@@ -60,15 +62,29 @@ isOpen stop =
     stop.status == "pending" || stop.status == "arrived"
 
 
-type alias Config a msg =
-    { a | onMove : String -> msg, moving : Bool, problem : Maybe Failure }
+type alias Config msg =
+    { sheet : Remote (Maybe Sheet)
+    , onReload : msg
+    , onMove : String -> msg
+    , moving : Bool
+    , problem : Maybe Failure
+    , outbox : Outbox.Model
+    , onSendNow : msg
+    , onDismiss : msg
+    , onSeen : msg
+    , seeing : Bool
+    , report : Html msg
+    }
 
 
-body : Context -> Config a msg -> Sheet -> List (Html msg)
+body : Context -> Config msg -> Sheet -> List (Html msg)
 body ctx config sheet =
     let
+        waiting =
+            List.map .stopId (Outbox.waiting config.outbox)
+
         open =
-            List.filter isOpen sheet.stops
+            List.filter (\stop -> isOpen stop && not (List.member stop.id waiting)) sheet.stops
 
         finished =
             List.filter (isOpen >> not) sheet.stops
@@ -90,10 +106,11 @@ body ctx config sheet =
 
             Nothing ->
                 []
+        , notices ctx config route
         , if route.status == "published" || route.status == "loading" then
             [ beforeCard ctx config route ]
 
-          else if route.status == "out" && List.isEmpty open then
+          else if route.status == "out" && List.isEmpty open && List.isEmpty waiting then
             [ afterCard ctx config route ]
 
           else
@@ -116,12 +133,79 @@ body ctx config sheet =
 
           else
             [ section ctx "finished" finished ]
+        , if route.status == "out" && String.isEmpty route.problem && not (List.isEmpty open) then
+            [ config.report ]
+
+          else
+            []
+        ]
+
+
+{-| What the driver must know before the next stop: what waits for the network, what was refused, a
+problem that dispatch works on, and what dispatch changed.
+-}
+notices : Context -> Config msg -> Driver.Route -> List (Html msg)
+notices ctx config route =
+    let
+        word =
+            ProblemWords.word ctx.locale
+
+        waiting =
+            List.map .orderNumber (Outbox.waiting config.outbox)
+
+        button attributes name =
+            Button.view (attributes ++ [ Button.secondary, Button.small, Button.settings ctx.settings ]) (word name)
+    in
+    List.concat
+        [ if List.isEmpty waiting then
+            []
+
+          else
+            [ Alert.view
+                [ Alert.tone Theme.Warning
+                , Alert.id "waiting-to-send"
+                , Alert.title (word "waitingTitle")
+                , Alert.actions [ button [ Button.id "send-now", Button.loading config.outbox.sending, Button.onClick config.onSendNow ] "sendNow" ]
+                , Alert.settings ctx.settings
+                ]
+                (ProblemWords.waiting ctx.locale waiting)
+            ]
+        , List.map
+            (\r ->
+                Alert.view
+                    [ Alert.tone Theme.Danger
+                    , Alert.polite
+                    , Alert.id ("refused-" ++ String.fromInt r.stopId)
+                    , Alert.title (word "refusedTitle")
+                    , Alert.actions [ button [ Button.onClick config.onDismiss ] "dismiss" ]
+                    , Alert.settings ctx.settings
+                    ]
+                    (ProblemWords.refused ctx.locale r.orderNumber (Failure.text ctx.locale r.failure))
+            )
+            config.outbox.refused
+        , if String.isEmpty route.problem then
+            []
+
+          else
+            [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "problem-reported", Alert.settings ctx.settings ] (ProblemWords.reported ctx.locale route.problem) ]
+        , if List.isEmpty route.changes then
+            []
+
+          else
+            [ Card.view [ Card.title (word "changed"), Card.headingLevel 2, Card.accent Theme.Warning, Card.id "route-changed" ]
+                (List.map (ProblemWords.change ctx.locale >> Text.paragraph) route.changes
+                    ++ [ Button.view
+                            [ Button.primary, Button.id "route-seen", Button.loading config.seeing, Button.onClick config.onSeen, Button.settings ctx.settings ]
+                            (word "seen")
+                       ]
+                )
+            ]
         ]
 
 
 {-| Before the route leaves: the vehicle check, and the start once it is loading.
 -}
-beforeCard : Context -> Config a msg -> Driver.Route -> Html msg
+beforeCard : Context -> Config msg -> Driver.Route -> Html msg
 beforeCard ctx config route =
     let
         word =
@@ -150,7 +234,7 @@ beforeCard ctx config route =
 
 {-| Every stop is recorded: the close-out, or the last press when only that is left.
 -}
-afterCard : Context -> Config a msg -> Driver.Route -> Html msg
+afterCard : Context -> Config msg -> Driver.Route -> Html msg
 afterCard ctx config route =
     let
         word =
@@ -169,7 +253,7 @@ afterCard ctx config route =
         )
 
 
-moveButton : Context -> Config a msg -> String -> String -> Html msg
+moveButton : Context -> Config msg -> String -> String -> Html msg
 moveButton ctx config to label =
     Button.view
         [ Button.primary, Button.large, Button.block, Button.id ("route-" ++ to), Button.loading config.moving, Button.onClick (config.onMove to), Button.settings ctx.settings ]

@@ -4,6 +4,7 @@ module Api.Exceptions exposing
     , Option
     , Order
     , Page
+    , Remaining
     , Row
     , Stop
     , Target
@@ -69,7 +70,13 @@ type alias Option =
 
 
 type alias Target =
-    { id : Int, code : String, status : String, freeG : Int }
+    { id : Int, code : String, status : String, freeG : Int, cooled : Bool }
+
+
+{-| A stop that a rescue hands over.
+-}
+type alias Remaining =
+    { orderId : Int, orderNumber : String, seq : Int, recipient : String, weightG : Int, cooled : Bool, routeId : Maybe Int }
 
 
 type alias Crew =
@@ -87,7 +94,20 @@ type alias Detail =
     , drivers : List Crew
     , vehicles : List Crew
     , message : String
+    , remaining : List Remaining
     }
+
+
+remainingDecoder : Decoder Remaining
+remainingDecoder =
+    D.map7 Remaining
+        (D.field "orderId" D.int)
+        (D.field "orderNumber" D.string)
+        (D.field "seq" D.int)
+        (D.field "recipient" D.string)
+        (D.field "weightG" D.int)
+        (D.field "cooled" D.bool)
+        (D.field "routeId" (D.nullable D.int))
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
@@ -177,7 +197,7 @@ crewDecoder =
 
 targetDecoder : Decoder Target
 targetDecoder =
-    D.map4 Target (D.field "id" D.int) (D.field "code" D.string) (D.field "status" D.string) (D.field "freeG" D.int)
+    D.map5 Target (D.field "id" D.int) (D.field "code" D.string) (D.field "status" D.string) (D.field "freeG" D.int) (D.field "cooled" D.bool)
 
 
 detailDecoder : Decoder Detail
@@ -193,3 +213,4 @@ detailDecoder =
         |> field "drivers" (D.list crewDecoder)
         |> field "vehicles" (D.list crewDecoder)
         |> field "message" D.string
+        |> field "remaining" (D.list remainingDecoder)

@@ -240,6 +240,7 @@ type excTarget struct {
 	Code   string `json:"code"`
 	Status string `json:"status"`
 	FreeG  int    `json:"freeG"`
+	Cooled bool   `json:"cooled"`
 }
 
 type resolutionOption struct {
@@ -256,6 +257,7 @@ type excDetail struct {
 	Resolutions []resolutionOption `json:"resolutions"`
 	Default     string             `json:"defaultResolution"`
 	Targets     []excTarget        `json:"targets"`
+	Remaining   []remainingStop    `json:"remaining"`
 	Drivers     []crewRow          `json:"drivers"`
 	Vehicles    []crewRow          `json:"vehicles"`
 	Message     string             `json:"message"`
@@ -276,7 +278,7 @@ func (c *Ctx) exceptionDetailOf(id int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := excDetail{excRow: rec.excRow, Targets: []excTarget{}, Drivers: []crewRow{}, Vehicles: []crewRow{}, Now: c.now().UnixMilli()}
+	d := excDetail{excRow: rec.excRow, Targets: []excTarget{}, Remaining: []remainingStop{}, Drivers: []crewRow{}, Vehicles: []crewRow{}, Now: c.now().UnixMilli()}
 	if rec.OrderID != nil {
 		var o excOrder
 		o.ID = *rec.OrderID
@@ -313,6 +315,15 @@ func (c *Ctx) exceptionDetailOf(id int64) (any, error) {
 			return nil, err
 		}
 		if d.Vehicles, err = c.crewOf(day, depot, "vehicle"); err != nil {
+			return nil, err
+		}
+		if d.Remaining, err = remainingStops(c.db, d.Route.ID); err != nil {
+			return nil, err
+		}
+		if d.Targets, err = c.rescueTargets(*d.Route); err != nil {
+			return nil, err
+		}
+		if err := c.suggestRescue(d.Remaining, d.Targets); err != nil {
 			return nil, err
 		}
 	}
@@ -415,6 +426,13 @@ func (c *Ctx) resolutionOptions(d excDetail) []resolutionOption {
 		case "reassign":
 			if d.Route == nil || !contains([]string{"draft", "published", "loading", "out"}, d.Route.Status) {
 				no("The route can no longer change crew.", "Ruten kan ikke lenger bytte mannskap.")
+			}
+		case "rescue":
+			switch {
+			case len(d.Remaining) == 0:
+				no("The route has no stops left to hand over.", "Ruten har ingen stopp igjen å overføre.")
+			case len(d.Targets) == 0:
+				no("There is no other route of the day in the depot.", "Det er ingen annen rute den dagen på depotet.")
 			}
 		case "cancelRoute":
 			if d.Route == nil || (d.Route.Status != "draft" && d.Route.Status != "published") {

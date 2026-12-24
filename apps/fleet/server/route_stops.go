@@ -43,8 +43,12 @@ func notFeasible(code string, p Plan) error {
 			names = append(names, v.Code)
 		}
 	}
-	list := strings.Join(names, ", ")
-	e := apiError(409, "notFeasible", "Route "+code+" breaks hard rules: "+list+".", "Rute "+code+" bryter harde regler: "+list+".")
+	en, nb := make([]string, len(names)), make([]string, len(names))
+	for i, name := range names {
+		text := ruleTexts[name]
+		en[i], nb[i] = strings.TrimSpace(text[0]+" ("+name+")"), strings.TrimSpace(text[1]+" ("+name+")")
+	}
+	e := apiError(409, "notFeasible", "Route "+code+" breaks hard rules: "+strings.Join(en, ", ")+".", "Rute "+code+" bryter harde regler: "+strings.Join(nb, ", ")+".")
 	e.Current = p.Violations
 	return e
 }
@@ -170,7 +174,7 @@ func (c *Ctx) putOn(r routeRow, orderID int64) (int64, error) {
 	if dueOn != r.PlannedOn {
 		return 0, orderProblem("orderIds", number, "is due "+dueOn+", route "+r.Code+" runs "+r.PlannedOn+".", "skal leveres "+dueOn+", rute "+r.Code+" kjører "+r.PlannedOn+".")
 	}
-	if service != "pickup" && r.Status == "out" {
+	if service != "pickup" && r.Status == "out" && !c.handover {
 		return 0, orderProblem("orderIds", number, "is a delivery and route "+r.Code+" has left the depot: the goods must be on board.",
 			"er en levering og rute "+r.Code+" har forlatt depotet: varene må være lastet.")
 	}
@@ -204,6 +208,9 @@ func (c *Ctx) putOn(r routeRow, orderID int64) (int64, error) {
 func (c *Ctx) setSequence(r routeRow, orderIDs []int64) error {
 	if !contains([]string{"draft", "published", "loading", "out"}, r.Status) {
 		return wrongState("Route "+r.Code+" is "+r.Status+": its stops can no longer change.", "Rute "+r.Code+" er "+r.Status+": stoppene kan ikke lenger endres.")
+	}
+	if err := c.keepSeen(r); err != nil {
+		return err
 	}
 	cur, err := activeStops(c.db, r.ID)
 	if err != nil {

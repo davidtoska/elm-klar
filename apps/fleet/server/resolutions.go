@@ -16,24 +16,25 @@ var resolutionsByKind = map[string][]string{
 	"damaged":            {"newAttempt", "returnToSender", "hold"},
 	"addressProblem":     {"newAttempt", "returnToSender", "hold"},
 	"lateRisk":           {"resequence", "moveStop", "informRecipient"},
-	"vehicleBreakdown":   {"reassign", "cancelRoute"},
-	"driverAbsent":       {"reassign", "cancelRoute"},
-	"vehicleUnavailable": {"reassign", "cancelRoute"},
+	"vehicleBreakdown":   {"reassign", "rescue", "cancelRoute"},
+	"driverAbsent":       {"reassign", "rescue", "cancelRoute"},
+	"vehicleUnavailable": {"reassign", "rescue", "cancelRoute"},
 	"missingProof":       {"noted", "credit"},
 	"cashDifference":     {"noted", "credit"},
 }
 
 type resolveIn struct {
-	Version       int    `json:"version"`
-	Resolution    string `json:"resolution"`
-	Note          string `json:"note"`
-	DueOn         string `json:"dueOn"`
-	WindowFromMin int    `json:"windowFromMin"`
-	WindowToMin   int    `json:"windowToMin"`
-	RouteID       int64  `json:"routeId"`
-	DriverID      *int64 `json:"driverId"`
-	VehicleID     *int64 `json:"vehicleId"`
-	AmountMinor   int    `json:"amountMinor"`
+	Version       int          `json:"version"`
+	Moves         []rescueMove `json:"moves"`
+	Resolution    string       `json:"resolution"`
+	Note          string       `json:"note"`
+	DueOn         string       `json:"dueOn"`
+	WindowFromMin int          `json:"windowFromMin"`
+	WindowToMin   int          `json:"windowToMin"`
+	RouteID       int64        `json:"routeId"`
+	DriverID      *int64       `json:"driverId"`
+	VehicleID     *int64       `json:"vehicleId"`
+	AmountMinor   int          `json:"amountMinor"`
 }
 
 // exceptionResolve is POST /api/exceptions/{id}/resolve.
@@ -72,6 +73,8 @@ func (s *Server) exceptionResolve(c *Ctx) (any, error) {
 		err = c.resolveInform(e)
 	case "reassign":
 		err = c.resolveReassign(e, in)
+	case "rescue":
+		err = c.resolveRescue(e, in)
 	case "cancelRoute":
 		err = c.resolveCancelRoute(e)
 	case "noted":
@@ -271,6 +274,13 @@ func (c *Ctx) resolveReassign(e excRecord, in resolveIn) error {
 		if !found {
 			return fieldProblem(p.field, "That is not of this depot.", "Den hører ikke til dette depotet.")
 		}
+	}
+	if in.DriverID != nil { // a new driver has nothing to be told: the run sheet is new
+		if _, err := c.db.Exec("UPDATE routes SET driver_seen='' WHERE id=?", r.ID); err != nil {
+			return err
+		}
+	} else if err := c.keepSeen(r); err != nil {
+		return err
 	}
 	if in.DriverID != nil {
 		if _, err := c.db.Exec("UPDATE routes SET driver_id=? WHERE id=?", *in.DriverID, r.ID); err != nil {

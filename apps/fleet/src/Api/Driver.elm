@@ -15,6 +15,7 @@ the access note and what the stop needs. The delivery code is never in it: only 
 -}
 
 import Api.Orders as Orders
+import Api.Problem as Problem exposing (Change)
 import Json.Decode as D exposing (Decoder)
 import Time
 
@@ -30,6 +31,8 @@ type alias Route =
     , stopsDone : Int
     , checkState : String
     , closedOut : Bool
+    , problem : String
+    , changes : List Change
     }
 
 
@@ -138,6 +141,8 @@ routeDecoder =
         |> with "stopsDone" D.int
         |> with "checkState" D.string
         |> with "closedOut" D.bool
+        |> with "problem" D.string
+        |> with "changes" (D.list Problem.changeDecoder)
 
 
 instant : Decoder Time.Posix

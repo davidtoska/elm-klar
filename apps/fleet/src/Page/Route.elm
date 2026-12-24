@@ -44,6 +44,8 @@ import RouteState
 import Ui
 import Ui.Detail as Detail
 import Ui.MoveStops as MoveStops
+import Ui.ReportProblem as ReportProblem
+import Ui.RouteNotices as RouteNotices
 import Ui.Schematic as Schematic
 
 
@@ -59,6 +61,7 @@ type alias Model =
     , attempt : Ui.Attempt
     , move : MoveStops.Model
     , closeOut : Remote CloseOut.Sheet
+    , report : ReportProblem.Model
     }
 
 
@@ -76,6 +79,7 @@ type Msg
     | MoveMsg MoveStops.Msg
     | MoveCancel
     | CloseOutGot (Result Failure CloseOut.Sheet)
+    | ReportMsg ReportProblem.Msg
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -91,6 +95,7 @@ init seed id =
       , attempt = Nothing
       , move = MoveStops.init seed "route-move"
       , closeOut = Remote.Loading
+      , report = ReportProblem.init seed ("/api/routes/" ++ String.fromInt id ++ "/problem")
       }
     , loadAll id
     )
@@ -137,6 +142,9 @@ failure msg =
         MoveMsg inner ->
             MoveStops.failure inner
 
+        ReportMsg inner ->
+            ReportProblem.failure inner
+
         _ ->
             Nothing
 
@@ -160,6 +168,17 @@ update ctx msg model =
 
         CloseOutGot result ->
             ( { model | closeOut = Remote.settle model.closeOut (Result.mapError Api.failureProblem result) }, Cmd.none )
+
+        ReportMsg inner ->
+            let
+                ( report, cmd ) =
+                    ReportProblem.update inner model.report
+            in
+            if ReportProblem.sent inner then
+                ( { model | report = report, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map ReportMsg cmd, load model.id ] )
+
+            else
+                ( { model | report = report }, Cmd.map ReportMsg cmd )
 
         StopsMsg inner ->
             let
@@ -428,7 +447,13 @@ body ctx permissions model detail =
         can to =
             List.member (RouteState.permission to) permissions
     in
-    [ tiles ctx detail
+    [ RouteNotices.view ctx detail
+    , if detail.route.status == "out" && String.isEmpty detail.problem && List.member "route.execute" permissions then
+        ReportProblem.view ctx model.report |> Html.map ReportMsg
+
+      else
+        Html.text ""
+    , tiles ctx detail
     , Detail.card ctx
         (word "state")
         [ Machine.view
